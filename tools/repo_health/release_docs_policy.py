@@ -1231,6 +1231,11 @@ def test_serena_tooling_is_first_class_for_codex_and_opencode(repo_root: Path) -
     assert "latest `serena-agent` release" in serena_text
     assert '"--from", "serena-agent@latest"' in serena_text
     assert "serena project create --language python --language typescript" in serena_text
+    # A cp1252 console cannot encode the ✅ in Serena's health-check success line, so the
+    # documented command exits non-zero after the checks already passed. The doc must carry
+    # the UTF-8 stdout setting (BASIC_MEMORY.md does the same for basic-memory commands).
+    assert 'PYTHONIOENCODING = "utf-8"' in serena_text
+    assert "cp1252" in serena_text
     assert "There is no separate JavaScript Serena language key; use `typescript`" in serena_text
     assert "Node.js and npm" in serena_text
     assert "OpenCode-specific context" in serena_text

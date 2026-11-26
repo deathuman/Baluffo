@@ -33,8 +33,14 @@ optional and nothing here launches it.
 Run one-off Serena CLI commands through the same `uvx` prefix for the same reason:
 
 ```powershell
-uvx -p 3.13 --from "serena-agent@latest" serena project health-check
+$env:PYTHONIOENCODING = "utf-8"; uvx -p 3.13 --from "serena-agent@latest" serena project health-check
 ```
+
+Set `PYTHONIOENCODING=utf-8` for Serena CLI runs on Windows. `project health-check` finishes its
+work and then exits non-zero only because the ✅ in its success line cannot be encoded in the
+console's default cp1252 code page. The setting is required when the output is piped or redirected
+too (`| Tee-Object`, `> log.txt`), where Python encodes stdout with the locale code page instead of
+the console's UTF-8 writer. On bash/WSL the equivalent prefix is `PYTHONIOENCODING=utf-8 uvx ...`.
 
 The `serena-agent@latest` reference re-resolves on every launch, so updating is the next launch, not
 a separate command. Normal repo checks report the resolved version and never auto-upgrade it. If a
@@ -115,6 +121,7 @@ treating the servers as missing.
 After installing Serena, create the repo-local project config from the repo root:
 
 ```powershell
+$env:PYTHONIOENCODING = "utf-8"
 uvx -p 3.13 --from "serena-agent@latest" serena project create --language python --language typescript
 uvx -p 3.13 --from "serena-agent@latest" serena project health-check
 ```
@@ -144,13 +151,15 @@ Use these checks when you want to confirm the local Serena setup is actually wor
 
 ```powershell
 Get-Content "$env:CODEX_HOME\baluffo.config.toml"
+$env:PYTHONIOENCODING = "utf-8"
 uvx -p 3.13 --from "serena-agent@latest" serena project health-check
 ```
 
 Expected working results in this repo:
 
 - The profile contains a live Serena MCP registration using the unpinned `uvx` command.
-- `serena project health-check` passes successfully.
+- `serena project health-check` passes successfully and exits `0` with `PYTHONIOENCODING=utf-8`
+  set; without it a cp1252 console fails to print the ✅ success line after the checks pass.
 - The health check started both configured language servers:
   - Python via Pyright
   - TypeScript via `typescript-language-server`
