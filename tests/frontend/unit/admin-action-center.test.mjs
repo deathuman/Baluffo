@@ -2,7 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createActionCenterController } from "../../../frontend/admin/app/action-center.js";
 import { createElement } from "./helpers/admin-controller-test-helpers.mjs";
-import { cleanHealthPayload, cleanStoragePayload, cleanSyncPayload, createActionCenterFixture as createFixture } from "./helpers/action-center-fixture.mjs";
+import { cleanHealthPayload, cleanReclaimPayload, cleanStoragePayload, cleanSyncPayload, createActionCenterFixture as createFixture } from "./helpers/action-center-fixture.mjs";
+
+test("action center forwards the reclaim payload it polls to the storage panel", async () => {
+  const seen = [];
+  const { controller } = createFixture({ onStorageReclaim: payload => seen.push(payload) });
+
+  await controller.pollActionCenter({ includeStorage: false });
+  assert.deepEqual(seen, [], "a core-only poll reads no reclaim route");
+
+  await controller.pollActionCenter({ includeStorage: true });
+  assert.deepEqual(seen, [cleanReclaimPayload()]);
+});
 
 test("action center renders partial state after lightweight clean core poll", async () => {
   const { refs, calls, controller } = createFixture();
@@ -19,7 +30,12 @@ test("action center renders healthy only after storage is checked", async () => 
 
   await controller.pollActionCenter({ includeStorage: true });
 
-  assert.deepEqual(calls, ["/ops/fetch-kpis?view=summary", "/sync/status?view=summary", "/ops/storage-health"]);
+  assert.deepEqual(calls, [
+    "/ops/fetch-kpis?view=summary",
+    "/sync/status?view=summary",
+    "/ops/storage-health",
+    "/ops/storage-reclaim"
+  ]);
   assert.match(refs.actionCenterItemsEl.innerHTML, /All systems operational/);
 });
 

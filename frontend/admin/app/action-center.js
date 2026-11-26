@@ -11,7 +11,10 @@ const STALE_FETCH_HOURS = 12;
 const DISMISS_TTL_HOURS = 4;
 const POLL_INTERVAL_MS = 30000;
 const DISMISS_KEY_PREFIX = "baluffo_action_dismissed_";
-const MAX_ITEMS = 4;
+// Six signal ids exist, but `stale_fetch` and `failed_sources` are mutually
+// exclusive, so at most five can be active at once. The cap covers all five; the
+// removed "View all" row would be required only if that invariant breaks.
+const MAX_ITEMS = 5;
 // The Action Center reads three things off the health payload:
 // `alerts` (for `fetch_never_run` / `stale_fetch`), `kpis`
 // (`lastSuccessfulFetchAge`, `failedSourceRatioLatest`), and the run-level
@@ -41,6 +44,7 @@ const UNAVAILABLE_SUMMARY = "Operational signals unavailable. Retry or copy diag
 
 const SIGNAL_ORDER = [
   "storage_health",
+  "storage_run",
   "stale_fetch",
   "sync_status",
   "failed_sources",
@@ -49,6 +53,7 @@ const SIGNAL_ORDER = [
 
 const SIGNAL_LABELS = {
   storage_health: "Storage health issue detected",
+  storage_run: "Storage operation needs attention",
   stale_fetch: "Jobs fetch is stale",
   sync_status: "Sync needs attention",
   failed_sources: "Source outcomes need review",
@@ -376,6 +381,40 @@ function evaluateStorageHealth(storageData) {
   };
 }
 
+// A storage run that did not finish cleanly is not necessarily a storage-health
+// verdict: the store can be healthy while the operation the operator asked for
+// failed, lost its database to a restart, or was superseded by a write. It
+// therefore gets its own row, read from the maintenance record already in the
+// storage-health payload and the reclaim route's current status. A stopped run is
+// the operator's own action, so it is not promoted here.
+function evaluateStorageRunAttention(storageData, reclaimData) {
+  const clip = value => String(value || "").trim().replace(/\s+/g, " ").slice(0, 160);
+  const findings = [];
+  const maintenance = storageData?.storage?.runtimeRetention;
+  if (String(maintenance?.status || "").trim() === "failed") {
+    const error = clip(maintenance.error);
+    findings.push(`Maintenance failed${error ? `: ${error}` : ""}`);
+  }
+  const reclaim = reclaimData?.storageReclaim;
+  const reclaimStatus = String(reclaim?.status || "").trim();
+  const verb = String(reclaim?.mode || "").trim() === "rehearsal" ? "Rehearsal" : "Reclaim";
+  if (reclaimStatus === "failed") {
+    const error = clip(reclaim.error);
+    findings.push(`${verb} failed${error ? `: ${error}` : ""}`);
+  } else if (reclaimStatus === "interrupted") {
+    findings.push(`${verb} interrupted by a restart`);
+  } else if (reclaimStatus === "superseded") {
+    findings.push(`${verb} superseded by a database write`);
+  }
+  if (findings.length === 0) return null;
+  return {
+    id: "storage_run",
+    severity: "warning",
+    summary: findings.join("; "),
+    actions: ["review", "copy_diagnostics", "dismiss"]
+  };
+}
+
 function evaluateStaleFetch(healthData) {
   if (!healthData) return null;
   const alerts = Array.isArray(healthData.alerts) ? healthData.alerts : [];
@@ -615,6 +654,7 @@ export function createActionCenterController({
   logAdminError,
   onSyncStatus,
   onStorageHealth,
+  onStorageReclaim,
   shouldDeferCoreSignals = () => false,
   shouldDeferStorageHealth = () => false,
   // HEALTH_ROUTE is a startup-heavy route (see STARTUP_HEAVY_ROUTES in
@@ -628,7 +668,7 @@ export function createActionCenterController({
   let pollTimer = null;
   let fullPollTimer = null;
   let lastCheckedAtMs = 0;
-  const pollCache = { health: null, sync: null, storage: null };
+  const pollCache = { health: null, sync: null, storage: null, reclaim: null };
   const healthFeed = fetchKpisSummaryFeed || createFetchKpisSummaryFeed();
   let hasCompletedPoll = false;
   let lastPollMeta = null;
@@ -651,10 +691,12 @@ export function createActionCenterController({
     return [...critical, ...warning];
   }
 
-  function evaluateAll(healthData, syncData, storageData) {
+  function evaluateAll(healthData, syncData, storageData, reclaimData) {
     const map = {};
     const storage = evaluateStorageHealth(storageData);
     if (storage) map.storage_health = storage;
+    const storageRun = evaluateStorageRunAttention(storageData, reclaimData);
+    if (storageRun) map.storage_run = storageRun;
     const stale = evaluateStaleFetch(healthData);
     if (stale) map.stale_fetch = stale;
     const sync = evaluateSyncStatus(syncData);
@@ -701,13 +743,13 @@ export function createActionCenterController({
     const nowMs = Date.now();
     clearAllDismissed(nowMs);
 
-    // The cap never binds today: `stale_fetch` (age > 12h) and `failed_sources`
-    // (age <= 12h) are mutually exclusive, so at most four signals can be active:
-    // storage_health, one of the fetch signals, sync_status, and
-    // browser_fallback_health. MAX_ITEMS is 4. It is kept as a display contract so
+    // The cap does not bind today: `stale_fetch` (age > 12h) and `failed_sources`
+    // (age <= 12h) are mutually exclusive, so at most five signals can be active:
+    // storage_health, storage_run, one of the fetch signals, sync_status, and
+    // browser_fallback_health. MAX_ITEMS is 5. It is kept as a display contract so
     // the panel cannot grow unbounded if the signal set ever expands. The "View all"
     // overflow row that used to sit behind it was unreachable by construction and
-    // has been removed — if a sixth signal is added, that row should come back.
+    // has been removed — if both fetch signals could fire, that row should come back.
     const visible = allSignals.filter(s => !isDismissed(s.id, nowMs)).slice(0, MAX_ITEMS);
 
     const status = resolveStatusState(pollMeta, visible);
@@ -750,7 +792,7 @@ export function createActionCenterController({
       activeWorkDeferred: false
     };
     lastPollMeta = pollMeta;
-    renderSignals(evaluateAll(payload, pollCache.sync, pollCache.storage), pollMeta);
+    renderSignals(evaluateAll(payload, pollCache.sync, pollCache.storage, pollCache.reclaim), pollMeta);
   });
 
   async function handleAction(action, signalId, preset) {
@@ -788,6 +830,17 @@ export function createActionCenterController({
       const overviewBtn = document.querySelector("#admin-ops-tab-overview-btn");
       if (overviewBtn) {
         overviewBtn.click();
+      }
+      if (signalId === "storage_run") {
+        // Advanced hides the shrink controls, and the reclaim modal may already be
+        // hidden. Open both so Review lands on the failed run, not just the panel.
+        const storageEl = document.querySelector("#admin-storage-tables");
+        if (storageEl) {
+          storageEl.open = true;
+          const advancedEl = document.querySelector("#admin-storage-advanced");
+          if (advancedEl) advancedEl.open = true;
+          storageEl.scrollIntoView?.({ behavior: "smooth", block: "start" });
+        }
       }
     }
   }
@@ -828,6 +881,7 @@ export function createActionCenterController({
   async function copySignalDiagnostics(signalId) {
     let json;
     if (signalId === "storage_health") json = pollCache.storage;
+    else if (signalId === "storage_run") json = { storage: pollCache.storage, reclaim: pollCache.reclaim };
     else if (signalId === "sync_status") json = pollCache.sync;
     else json = pollCache.health;
     const ok = await copyTextToClipboard(JSON.stringify(json || {}, null, 2));
@@ -838,11 +892,12 @@ export function createActionCenterController({
     const payload = {
       _meta: {
         generatedAt: nowIso(),
-        partial: !pollCache.health || !pollCache.sync || !pollCache.storage
+        partial: !pollCache.health || !pollCache.sync || !pollCache.storage || !pollCache.reclaim
       },
       health: pollCache.health || { error: "endpoint not available" },
       sync: pollCache.sync || { error: "endpoint not available" },
-      storage: pollCache.storage || { error: "endpoint not available" }
+      storage: pollCache.storage || { error: "endpoint not available" },
+      reclaim: pollCache.reclaim || { error: "endpoint not available" }
     };
     const ok = await copyTextToClipboard(JSON.stringify(payload, null, 2));
     showToast(ok ? "All diagnostics copied" : "Could not copy diagnostics", ok ? "success" : "warn");
@@ -856,8 +911,8 @@ export function createActionCenterController({
       const includeStorage = options?.includeStorage !== false
         && !deferCore
         && !shouldDeferStorageHealth();
-      const [health, sync, storage] = deferCore
-        ? [pollCache.health || null, pollCache.sync || null, pollCache.storage || null]
+      const [health, sync, storage, reclaim] = deferCore
+        ? [pollCache.health || null, pollCache.sync || null, pollCache.storage || null, pollCache.reclaim || null]
         : await Promise.all([
           healthFeed.load(
             // The summary is a passive data read. A slow summary computation must
@@ -874,15 +929,28 @@ export function createActionCenterController({
             // offline, because every data route in the same batch answered.
             ? getBridge("/ops/storage-health", { timeoutMs: 5000, affectsReachability: false })
               .catch(() => null)
-            : Promise.resolve(pollCache.storage || null)
+            : Promise.resolve(pollCache.storage || null),
+          includeStorage
+            // The reclaim route is the only place a failed shrink or rehearsal
+            // is visible; a hidden modal must not be the only record of it.
+            ? getBridge("/ops/storage-reclaim", { timeoutMs: 5000, affectsReachability: false })
+              .catch(() => null)
+            : Promise.resolve(pollCache.reclaim || null)
         ]);
       const storagePayload = includeStorage ? storage : pollCache.storage || null;
+      const reclaimPayload = includeStorage ? reclaim : pollCache.reclaim || null;
       if (pollHealthPayload) pollCache.health = pollHealthPayload;
       else if (!deferCore || hasPayload(health)) pollCache.health = health;
       if (!deferCore || hasPayload(sync)) pollCache.sync = sync;
       pollCache.storage = storagePayload;
+      pollCache.reclaim = reclaimPayload;
       if (includeStorage && storagePayload && typeof onStorageHealth === "function") {
         onStorageHealth(storagePayload);
+      }
+      // The reclaim panel reads this route only when it is opened, so the poll is
+      // the only way a page reloaded during a live run sees it settle.
+      if (includeStorage && hasPayload(reclaimPayload) && typeof onStorageReclaim === "function") {
+        onStorageReclaim(reclaimPayload);
       }
       if (!deferCore && hasPayload(sync) && typeof onSyncStatus === "function") {
         onSyncStatus(sync);
@@ -898,7 +966,7 @@ export function createActionCenterController({
         activeWorkDeferred: deferCore,
         allRequiredChecked: healthChecked && syncChecked && storageChecked
       };
-      const signals = evaluateAll(resolvedHealth, sync, storagePayload);
+      const signals = evaluateAll(resolvedHealth, sync, storagePayload, reclaimPayload);
       lastPollMeta = pollMeta;
       hasCompletedPoll = true;
       renderSignals(signals, pollMeta);

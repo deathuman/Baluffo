@@ -69,8 +69,38 @@ test("renders estimated table sizes with share, row estimates, and pooled bytes"
   assert.match(html, /Sampled estimate/);
   assert.match(html, /rowid-sample/);
   assert.match(html, /Time budget/);
-  assert.match(html, /Technical details/);
+  assert.match(html, /Technical details: method, coverage, and capture time/);
   assert.match(html, /data-table-name="source_runs"/);
+});
+
+test("the storage card embeds the quick report in one section", () => {
+  const quick = renderStorageDiagnosticHtml({
+    mode: "quick",
+    status: "complete",
+    capturedAt: "2026-11-11T10:00:00Z",
+    durationMs: 8,
+    rowBytesProbe: {
+      status: "ok",
+      method: "bounded-rowid-sample",
+      currentComplete: true,
+      totalComplete: true,
+      currentBytes: 400,
+      oldBytes: 600,
+      totalBytes: 1_000,
+      tables: []
+    }
+  }, formatBytes, { embedded: true });
+
+  const html = renderStorageTablesHtml(payload(), formatBytes, null, quick);
+
+  assert.match(html, /<h3 class="admin-storage-card-title">Storage<\/h3>/);
+  assert.match(html, /data-storage-quick-report/);
+  assert.match(html, /Space used by saved rows/);
+  assert.match(html, /Quick check details/);
+  assert.match(html, /Reusable space/);
+  assert.doesNotMatch(html, /Free space/);
+  assert.doesNotMatch(html, /Space at a glance/);
+  assert.doesNotMatch(html, /Checks and results/);
 });
 
 test("renders exact dbstat sizes without estimate tildes", () => {
@@ -429,6 +459,29 @@ test("renders maintenance phase, elapsed time, counters, and compaction", () => 
   assert.match(html, /data-maintenance-phase="prune-source-runs"/);
 });
 
+test("a finished maintenance card prints one Complete label", () => {
+  const html = renderStorageMaintenanceHtml(
+    {
+      status: "ok",
+      running: false,
+      phase: "complete",
+      completionState: "complete",
+      fullyComplete: true
+    },
+    null,
+    formatBytes
+  );
+  const visibleText = html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+
+  assert.equal(
+    (visibleText.match(/complete/gi) ?? []).length,
+    1,
+    "the headline is the only visible Complete label"
+  );
+  assert.match(html, /<strong>Maintenance complete<\/strong>/);
+  assert.doesNotMatch(html, /admin-storage-maintenance-phase/);
+});
+
 test("renders the write-lock holder, operation, and held duration", () => {
   const html = renderStorageWriteLockHtml({
     held: true,
@@ -469,12 +522,17 @@ test("admin shell places the runtime storage panel beside the profiles overview"
   assert.match(adminHtml, /Database storage/);
   assert.match(adminHtml, /Full storage audit/);
   assert.match(adminHtml, /admin-storage-advanced/);
-  assert.match(adminHtml, /admin-storage-check-title/);
+  assert.doesNotMatch(adminHtml, /Checks and results/);
+  assert.match(adminHtml, /data-ui="admin-storage-diagnostic-status"/);
   assert.match(adminHtml, /data-ui="admin-storage-tables-body"/);
   assert.match(adminHtml, /data-ui="admin-storage-diagnostic-btn"/);
   assert.match(adminHtml, /data-ui="admin-storage-diagnostic-cancel-btn"/);
   assert.match(adminHtml, /data-ui="admin-storage-diagnostic-export-btn"/);
   assert.match(adminHtml, /data-ui="admin-storage-diagnostic-body"/);
+
+  const advancedIndex = adminHtml.indexOf('data-ui="admin-storage-advanced"');
+  const auditBodyIndex = adminHtml.indexOf('data-ui="admin-storage-diagnostic-body"');
+  assert.ok(auditBodyIndex > advancedIndex, "the audit report stays inside Advanced");
 });
 
 test("runtime storage panel starts collapsed and says it loads on open", () => {
@@ -490,7 +548,7 @@ test("runtime storage panel starts collapsed and says it loads on open", () => {
   assert.doesNotMatch(adminHtml, /Waiting for startup/);
 });
 
-test("runtime storage panel keeps only Refresh and Quick check outside Advanced", () => {
+test("runtime storage panel keeps mutating controls inside Advanced", () => {
   const adminHtml = readFileSync(new URL("../../../admin.html", import.meta.url), "utf8");
   const advancedTag = adminHtml.match(/<details[^>]*data-ui="admin-storage-advanced"[^>]*>/);
 
@@ -508,6 +566,10 @@ test("runtime storage panel keeps only Refresh and Quick check outside Advanced"
     "maintenance-preview-btn",
     "maintenance-btn",
     "maintenance-cancel-btn",
+    "reclaim-dialog",
+    "reclaim-rehearse-btn",
+    "reclaim-run-btn",
+    "reclaim-stop-btn",
     "rebuild-btn",
     "rebuild-cancel-btn",
     "rebuild-rollback-btn",
@@ -520,6 +582,67 @@ test("runtime storage panel keeps only Refresh and Quick check outside Advanced"
     const index = adminHtml.indexOf(`data-ui="admin-storage-${token}"`);
     assert.ok(index > advancedIndex, `${token} must sit inside the Advanced disclosure`);
   }
+
+  const reclaimPanelIndex = adminHtml.indexOf('id="admin-storage-reclaim-panel"');
+  assert.ok(
+    reclaimPanelIndex > advancedIndex,
+    "the shrink panel must sit inside the Advanced disclosure"
+  );
+
+  assert.ok(
+    adminHtml.indexOf('data-ui="admin-storage-reclaim-live"') > 0,
+    "a live reclaim needs a body-level progress line"
+  );
+  assert.ok(
+    adminHtml.indexOf('data-ui="admin-storage-maintenance-status-stop-btn"') > 0,
+    "maintenance needs a body-level Stop"
+  );
+  assert.ok(
+    adminHtml.indexOf('data-ui="admin-storage-rebuild-status-stop-btn"') > 0,
+    "rebuild needs a body-level Stop"
+  );
+  const maintenanceStatusTag = adminHtml.match(
+    /<div[^>]*data-ui="admin-storage-maintenance-status"[^>]*>/
+  );
+  assert.ok(maintenanceStatusTag, "expected the maintenance status line");
+  assert.match(maintenanceStatusTag[0], /\bhidden\b/);
+
+  const advancedBlock = adminHtml.slice(advancedIndex, adminHtml.indexOf("</details>", advancedIndex));
+  assert.doesNotMatch(
+    advancedBlock,
+    /admin-storage-reclaim-modal/,
+    "the live reclaim modal stays outside Advanced"
+  );
+  assert.doesNotMatch(
+    advancedBlock,
+    /admin-storage-reclaim-live/,
+    "a live reclaim keeps progress and Stop in the panel body"
+  );
+  assert.doesNotMatch(
+    advancedBlock,
+    /admin-storage-maintenance-status-stop-btn/,
+    "maintenance Stop must be reachable without opening Advanced"
+  );
+  assert.doesNotMatch(
+    advancedBlock,
+    /admin-storage-rebuild-status-stop-btn/,
+    "rebuild Stop must be reachable without opening Advanced"
+  );
+});
+
+test("Advanced groups follow the order of consequence", () => {
+  const adminHtml = readFileSync(new URL("../../../admin.html", import.meta.url), "utf8");
+  const labels = [...adminHtml.matchAll(/admin-storage-advanced-group-label">([^<]+)</g)].map(
+    match => match[1]
+  );
+
+  assert.deepEqual(labels, ["Cleanup", "Shrink", "Rebuild", "Audit"]);
+  assert.match(adminHtml, /Cleanup, shrink, rebuild, rollback, delete, and the full audit/);
+  assert.match(
+    adminHtml,
+    /Run maintenance deletes older saved feed versions, then compacts; compaction cannot be interrupted\./
+  );
+  assert.doesNotMatch(adminHtml, />Rollback copy</);
 });
 
 test("irreversible storage actions state their cost and carry the warning tooltip tone", () => {
@@ -559,11 +682,15 @@ test("the storage panel states check cost once and keeps the empty state short",
     "how long the audit takes belongs in the one sentence beside its result line"
   );
   assert.match(adminHtml, /Quick check takes seconds and reports a snapshot from when it ran/);
-  assert.match(adminHtml, /Run Quick check to fill this panel/);
+  assert.match(adminHtml, /No full audit has run yet/);
   assert.doesNotMatch(adminHtml, /Quick check is the routine health check/);
   assert.doesNotMatch(adminHtml, /Database storage details load once after startup/);
   assert.match(
+    renderStorageDiagnosticHtml({ status: "idle" }, formatBytes, { embedded: true }),
+    /Run Quick check above for exact row counts and saved-source details/
+  );
+  assert.match(
     renderStorageDiagnosticHtml({ status: "idle" }, formatBytes),
-    /Run Quick check to fill this panel/
+    /Run Full storage audit for exact table and index allocation/
   );
 });

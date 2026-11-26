@@ -136,6 +136,7 @@ function fixture({
   const postCalls = [];
   const downloads = [];
   const listeners = {};
+  const quickReportEl = createElement();
   const refs = {
     adminStorageTablesEl: createElement({
       open: false,
@@ -144,7 +145,7 @@ function fixture({
       }
     }),
     adminStorageTablesStatusEl: createElement(),
-    adminStorageTablesBodyEl: createElement(),
+    adminStorageTablesBodyEl: createElement({ querySelector: () => quickReportEl }),
     adminStorageTablesRefreshBtnEl: createElement({
       addEventListener(type, handler) {
         listeners.refresh = handler;
@@ -194,7 +195,7 @@ function fixture({
     renderStorageTablesMessageHtml,
     shouldDefer
   });
-  return { controller, refs, calls, postCalls, downloads, listeners };
+  return { controller, refs, quickReportEl, calls, postCalls, downloads, listeners };
 }
 
 
@@ -329,14 +330,19 @@ test("quick check starts with quick mode and renders generation counts", async (
   assert.equal(f.postCalls[0].path, "/ops/storage-diagnostic");
   assert.deepEqual(f.postCalls[0].payload, { mode: "quick" });
   assert.doesNotMatch(
-    f.refs.adminStorageDiagnosticBodyEl.innerHTML,
+    f.quickReportEl.innerHTML,
     /Current feed/,
     "the quick check report carries the space estimate, not a second feed card"
   );
-  assert.match(f.refs.adminStorageDiagnosticBodyEl.innerHTML, /Space used by saved rows/);
-  assert.match(f.refs.adminStorageDiagnosticBodyEl.innerHTML, /gen-current/);
-  assert.match(f.refs.adminStorageDiagnosticBodyEl.innerHTML, /Jobs by feed version/);
-  assert.match(f.refs.adminStorageDiagnosticBodyEl.innerHTML, /bounded-rowid-sample/);
+  assert.match(f.quickReportEl.innerHTML, /Space used by saved rows/);
+  assert.match(f.quickReportEl.innerHTML, /gen-current/);
+  assert.match(f.quickReportEl.innerHTML, /Jobs by feed version/);
+  assert.match(f.quickReportEl.innerHTML, /bounded-rowid-sample/);
+  assert.match(
+    f.refs.adminStorageDiagnosticBodyEl.innerHTML,
+    /No full audit has run yet/,
+    "a quick check resets the audit report it replaced"
+  );
   assert.equal(f.refs.adminStorageDiagnosticStatusEl.textContent, "Check complete");
   assert.equal(f.refs.adminStorageDiagnosticExportBtnEl.hidden, false);
 });

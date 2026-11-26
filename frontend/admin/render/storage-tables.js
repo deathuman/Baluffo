@@ -188,13 +188,18 @@ export function renderStorageMaintenanceHtml(
   );
   const followUpScheduled = storageMaintenanceFollowUpScheduled(status);
   const retryScheduled = storageMaintenanceRetryScheduled(status);
-  const phaseLabel = followUpScheduled
-    ? "Follow-up scheduled"
-    : retryScheduled
-      ? "Retry scheduled"
-      : phase === "prune-job-generations" && status.stage === "counting"
-        ? storageMaintenancePhaseLabel("counting")
-        : storageMaintenancePhaseLabel(phase);
+  const active = running || compactionRunning;
+  // A finished card's headline is the status. The phase is a detail of a live
+  // pass, so a terminal card must not render a second status label beside it.
+  const phaseLabel = !active
+    ? ""
+    : followUpScheduled
+      ? "Follow-up scheduled"
+      : retryScheduled
+        ? "Retry scheduled"
+        : phase === "prune-job-generations" && status.stage === "counting"
+          ? storageMaintenancePhaseLabel("counting")
+          : storageMaintenancePhaseLabel(phase);
   const elapsed = toNumber(status.elapsedMs ?? status.durationMs);
   const totalRuns = toNumber(status.totalRunCount);
   const processedRuns = toNumber(status.processedRunCount);
@@ -227,7 +232,6 @@ export function renderStorageMaintenanceHtml(
     : null;
   const details = [];
 
-  details.push(`<span class="admin-storage-maintenance-phase">${escapeHtml(phaseLabel)}</span>`);
   if (elapsed > 0) details.push(`<span>Elapsed ${escapeHtml(formatDuration(elapsed))}</span>`);
   if (followUpScheduled) {
     const followUpInS = Math.max(0, toNumber(status.followUpInS ?? status.nextRunInS));
@@ -313,11 +317,9 @@ export function renderStorageMaintenanceHtml(
               : compactionRunning
                 ? "Compaction running"
                 : "Maintenance complete";
-  const active = running || compactionRunning;
   return `<div class="admin-storage-maintenance-progress${active ? " is-running" : ""}" data-maintenance-phase="${escapeHtml(phase)}" data-maintenance-running="${active ? "true" : "false"}" data-maintenance-follow-up="${followUpScheduled || retryScheduled ? "true" : "false"}" data-maintenance-completion-state="${escapeHtml(String(status.completionState || ""))}">
     <div class="admin-storage-maintenance-progress-head">
-      <strong>${escapeHtml(headline)}</strong>
-      <span>${escapeHtml(phaseLabel)}</span>
+      <strong>${escapeHtml(headline)}</strong>${phaseLabel ? `<span>${escapeHtml(phaseLabel)}</span>` : ""}
     </div>
     <div class="admin-storage-maintenance-progress-meta">${details.join("")}</div>
   </div>`;
@@ -390,7 +392,7 @@ function renderTechnicalDetails(tableSizes, formatBytes, tableCount) {
     renderFact("Method", tableSizes.method || "Not reported"),
     renderFact("Allocated space", formatBytes(toNumber(tableSizes.allocatedBytes))),
     renderFact("Database file", formatBytes(toNumber(tableSizes.databaseBytes))),
-    renderFact("Free space", formatBytes(toNumber(tableSizes.freelistBytes))),
+    renderFact("Reusable space", formatBytes(toNumber(tableSizes.freelistBytes))),
     renderFact(
       "Tables measured",
       tableSizes.truncated
@@ -408,7 +410,7 @@ function renderTechnicalDetails(tableSizes, formatBytes, tableCount) {
   ].filter(Boolean);
 
   return `<details class="admin-storage-technical">
-    <summary>Technical details</summary>
+    <summary>Technical details: method, coverage, and capture time</summary>
     <div class="admin-storage-technical-body">
       <dl class="admin-storage-facts">${facts.join("")}</dl>
       <p class="admin-storage-card-note">These are the raw values from the storage-health API. Row counts marked ~ are estimates, and sampled tables use a bounded row-id sample rather than a full scan.</p>
@@ -468,7 +470,12 @@ function integrityStatValue(integrityCheck) {
   return "Never verified";
 }
 
-export function renderStorageTablesHtml(tableSizes, formatBytesFormatter, integrityCheck = null) {
+export function renderStorageTablesHtml(
+  tableSizes,
+  formatBytesFormatter,
+  integrityCheck = null,
+  quickReportHtml = ""
+) {
   const format = typeof formatBytesFormatter === "function" ? formatBytesFormatter : formatBytes;
   if (!tableSizes || typeof tableSizes !== "object") {
     return renderStorageTablesMessageHtml("Storage health did not include a table-size breakdown.");
@@ -539,15 +546,15 @@ export function renderStorageTablesHtml(tableSizes, formatBytesFormatter, integr
   return `<section class="admin-storage-card admin-storage-overview" data-storage-api="storage-health" data-storage-method="${escapeHtml(String(tableSizes.method || ""))}" data-storage-complete="${tableSizes.complete === false ? "false" : "true"}">
     <div class="admin-storage-card-head">
       <div>
-        <h3 class="admin-storage-card-title">Space at a glance</h3>
-        <p class="admin-storage-card-copy">The local database holds the current job feed and the history needed to keep it up to date.</p>
+        <h3 class="admin-storage-card-title">Storage</h3>
+        <p class="admin-storage-card-copy">What the local database holds, how much room it takes, and how healthy it is.</p>
       </div>
       <span class="admin-storage-pill${statusClass}">${escapeHtml(snapshotLabel)}</span>
     </div>
     <div class="admin-storage-stats">
       ${renderStat("Database size", format(toNumber(tableSizes.databaseBytes)))}
       ${renderStat("Allocated space", format(allocatedBytes))}
-      ${renderStat("Free space", format(toNumber(tableSizes.freelistBytes)))}
+      ${renderStat("Reusable space", format(toNumber(tableSizes.freelistBytes)), "free pages inside the file")}
       ${renderStat("Last checked", formatTime(tableSizes.capturedAt))}
       ${renderStat("Integrity", integrityStatValue(integrityCheck))}
     </div>
@@ -569,6 +576,7 @@ export function renderStorageTablesHtml(tableSizes, formatBytesFormatter, integr
         ${rows}${otherRow}
       </div>
     </div>
+    <div class="admin-storage-card-report" data-storage-quick-report>${quickReportHtml}</div>
     ${renderTechnicalDetails(tableSizes, format, tables.length)}
   </section>`;
 }

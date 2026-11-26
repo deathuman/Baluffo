@@ -20,10 +20,39 @@ import {
   DAY_SECONDS,
   MB,
   controller,
+  fakeTimers,
   payload,
   refs,
   settle
 } from "./helpers/admin-storage-reclaim-fixtures.mjs";
+
+test("a live reclaim reports each terminal result once", () => {
+  const target = refs();
+  const clock = fakeTimers();
+  const finished = [];
+  const { instance } = controller(target, {}, {
+    onFinish: reclaim => finished.push(reclaim),
+    ...clock
+  });
+
+  // A page loading yesterday's result must not announce it as a new finish.
+  instance.accept(payload({ status: "complete", phase: "complete", runId: "run-30", mode: "reclaim" }));
+  assert.equal(finished.length, 0);
+
+  instance.accept(payload({ status: "running", phase: "copying", runId: "run-31", mode: "reclaim" }));
+  instance.accept(
+    payload({ status: "failed", phase: "failed", runId: "run-31", mode: "reclaim", error: "copy verification failed" })
+  );
+
+  assert.equal(finished.length, 1);
+  assert.equal(finished[0].status, "failed");
+  assert.equal(finished[0].runId, "run-31");
+
+  instance.accept(
+    payload({ status: "failed", phase: "failed", runId: "run-31", mode: "reclaim", error: "copy verification failed" })
+  );
+  assert.equal(finished.length, 1, "repeated terminal reads do not report again");
+});
 
 test("an idle payload offers both starts and no Stop", () => {
   const target = refs();
@@ -31,7 +60,7 @@ test("an idle payload offers both starts and no Stop", () => {
 
   instance.accept(payload());
 
-  assert.equal(target.adminStorageReclaimStatusEl.textContent, "Not started");
+  assert.match(target.adminStorageReclaimDialogEl.innerHTML, /Not started/);
   assert.equal(target.adminStorageReclaimRehearseBtnEl.disabled, false);
   assert.equal(target.adminStorageReclaimRunBtnEl.disabled, false);
   assert.equal(target.adminStorageReclaimStopBtnEl.hidden, true);
@@ -47,7 +76,7 @@ test("a container run opens the modal from the same payload", () => {
   assert.equal(target.adminStorageReclaimModalEl.hidden, false);
   assert.match(target.adminStorageReclaimModalBodyEl.innerHTML, /copying the database/);
   assert.match(target.adminStorageReclaimModalBodyEl.innerHTML, /only Stop cancels it/);
-  assert.equal(target.adminStorageReclaimStatusEl.textContent, "Reclaim running — copying the database");
+  assert.match(target.adminStorageReclaimDialogEl.innerHTML, /Reclaim running — copying the database/);
   assert.equal(target.adminStorageReclaimStopBtnEl.hidden, false);
   assert.equal(target.adminStorageReclaimModalStopBtnEl.disabled, false);
   // Starting is refused while the bridge owns the run; Stop is the only action.
@@ -78,7 +107,7 @@ test("the container modal opens from the start response, not the refresh", async
 
   assert.equal(target.adminStorageReclaimModalEl.hidden, false);
   assert.match(target.adminStorageReclaimModalBodyEl.innerHTML, /copying the database/);
-  assert.equal(target.adminStorageReclaimStatusEl.textContent, "Reclaim running — copying the database");
+  assert.match(target.adminStorageReclaimDialogEl.innerHTML, /Reclaim running — copying the database/);
   releaseRead(payload({ scope: "modal" }));
 });
 
@@ -232,7 +261,7 @@ test("the panel explains an armed host from the verdict's own decision", () => {
   assert.match(html, /data-auto-source="rehearsal"/);
 });
 
-test("the panel says when no rehearsal has armed auto", () => {
+test("the panel says the bridge is still measuring auto-reclaim", () => {
   const target = refs();
   const { instance } = controller(target);
 
@@ -251,7 +280,10 @@ test("the panel says when no rehearsal has armed auto", () => {
   );
 
   const html = target.adminStorageReclaimDialogEl.innerHTML;
-  assert.match(html, /Auto-reclaim is not armed yet: a rehearsal has to measure this host first/);
+  assert.match(html, /Auto-reclaim is measuring this host/);
+  assert.match(html, /the bridge rehearses on its own after startup/);
+  assert.match(html, /No action needed/);
+  assert.doesNotMatch(html, /not armed yet/);
   assert.match(html, /data-auto-source="none"/);
 });
 

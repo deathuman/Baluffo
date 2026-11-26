@@ -26,7 +26,14 @@ function fixture({ cancelPayload = null, previewPayload = null } = {}) {
         listeners.cancel = handler;
       }
     }),
-    adminStorageMaintenanceStatusEl: createElement(),
+    adminStorageMaintenanceStatusEl: createElement({ hidden: true }),
+    adminStorageMaintenanceStatusTextEl: createElement(),
+    adminStorageMaintenanceStatusStopBtnEl: createElement({
+      hidden: true,
+      addEventListener(type, handler) {
+        listeners.statusStop = handler;
+      }
+    }),
     adminStorageMaintenanceProgressEl: createElement({ hidden: true }),
     adminStorageWriteLockEl: createElement(),
     adminStorageTablesStatusEl: createElement(),
@@ -180,11 +187,34 @@ test("maintenance stop control appears only while maintenance is running", async
   try {
     f.controller.init();
     assert.equal(f.refs.adminStorageMaintenanceCancelBtnEl.hidden, true);
+    assert.equal(f.refs.adminStorageMaintenanceStatusStopBtnEl.hidden, true);
 
     await f.controller.startMaintenance();
 
     assert.equal(f.refs.adminStorageMaintenanceCancelBtnEl.hidden, false);
     assert.equal(f.refs.adminStorageMaintenanceCancelBtnEl.disabled, false);
+    assert.equal(f.refs.adminStorageMaintenanceStatusStopBtnEl.hidden, false);
+    assert.equal(f.refs.adminStorageMaintenanceStatusStopBtnEl.disabled, false);
+  } finally {
+    f.controller.stopMaintenancePoll();
+    timers.restore();
+  }
+});
+
+test("the body-level maintenance stop cancels the run", async () => {
+  const timers = stubScheduledTimers();
+  const f = fixture();
+  try {
+    f.controller.init();
+    await f.controller.startMaintenance();
+
+    f.listeners.statusStop();
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(f.postCalls.at(-1).path, "/ops/storage-maintenance/cancel");
+    assert.deepEqual(f.postCalls.at(-1).payload, { runId: "retention_test" });
+    assert.equal(f.refs.adminStorageMaintenanceStatusStopBtnEl.disabled, true);
   } finally {
     f.controller.stopMaintenancePoll();
     timers.restore();
@@ -204,7 +234,7 @@ test("maintenance stop posts the cancel route and disables the control", async (
     assert.equal(f.postCalls.at(-1).path, "/ops/storage-maintenance/cancel");
     assert.deepEqual(f.postCalls.at(-1).payload, { runId: "retention_test" });
     assert.deepEqual(f.postCalls.at(-1).options.allowStatuses, [409]);
-    assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /stopping/i);
+    assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /stopping/i);
     assert.equal(f.refs.adminStorageMaintenanceCancelBtnEl.disabled, true);
     assert.match(f.refs.adminStorageMaintenanceProgressEl.innerHTML, /Maintenance stopping/);
   } finally {
@@ -234,7 +264,7 @@ test("maintenance stop reports a stale run without pretending it stopped", async
 
     assert.equal(result.stale, true);
     assert.deepEqual(f.postCalls.at(-1).payload, { runId: "retention_test" });
-    assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /stale/i);
+    assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /stale/i);
     assert.equal(f.refs.adminStorageMaintenanceCancelBtnEl.hidden, false);
   } finally {
     f.controller.stopMaintenancePoll();
@@ -262,7 +292,8 @@ test("maintenance stop hides after the cancelled status arrives", async () => {
     });
 
     assert.equal(f.refs.adminStorageMaintenanceCancelBtnEl.hidden, true);
-    assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /stopped/i);
+    assert.equal(f.refs.adminStorageMaintenanceStatusStopBtnEl.hidden, true);
+    assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /stopped/i);
     assert.match(f.refs.adminStorageMaintenanceProgressEl.innerHTML, /Maintenance stopped/);
   } finally {
     f.controller.stopMaintenancePoll();
@@ -288,8 +319,9 @@ test("maintenance stop names feed cleanup while compaction is running", () => {
 
     assert.equal(f.refs.adminStorageMaintenanceCancelBtnEl.hidden, false);
     assert.equal(f.refs.adminStorageMaintenanceCancelBtnEl.textContent, "Stop feed cleanup");
-    assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /compaction/i);
-    assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /cannot be safely interrupted/i);
+    assert.equal(f.refs.adminStorageMaintenanceStatusStopBtnEl.textContent, "Stop feed cleanup");
+    assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /compaction/i);
+    assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /cannot be safely interrupted/i);
     assert.match(f.refs.adminStorageMaintenanceProgressEl.innerHTML, /Compaction is running/);
   } finally {
     f.controller.stopMaintenancePoll();
@@ -307,8 +339,9 @@ test("compaction-only status explains that nothing can be stopped", () => {
     });
 
     assert.equal(f.refs.adminStorageMaintenanceCancelBtnEl.hidden, true);
-    assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /Compaction is running/);
-    assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /cannot be safely interrupted/);
+    assert.equal(f.refs.adminStorageMaintenanceStatusStopBtnEl.hidden, true);
+    assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /Compaction is running/);
+    assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /cannot be safely interrupted/);
     assert.match(f.refs.adminStorageMaintenanceProgressEl.innerHTML, /Cannot be safely interrupted/);
   } finally {
     f.controller.stopMaintenancePoll();
@@ -334,8 +367,8 @@ test("cancelled feed cleanup does not claim compaction stopped", async () => {
     });
 
     assert.equal(f.refs.adminStorageMaintenanceCancelBtnEl.hidden, true);
-    assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /Feed cleanup stopped/);
-    assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /compaction is still running/i);
+    assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /Feed cleanup stopped/);
+    assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /compaction is still running/i);
     assert.match(f.refs.adminStorageMaintenanceProgressEl.innerHTML, /Feed cleanup stopped/);
     assert.doesNotMatch(f.refs.adminStorageMaintenanceProgressEl.innerHTML, /Maintenance stopped/);
   } finally {

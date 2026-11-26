@@ -64,7 +64,9 @@ test("admin markup declares the data-ui tokens the registry resolves", () => {
   // registry entry. The literals are checked against its source below rather than
   // trusted: a rename there would otherwise pass this guard silently.
   const reclaimPanelHandles = [
-    "admin-storage-reclaim-status",
+    "admin-storage-reclaim-live",
+    "admin-storage-reclaim-live-text",
+    "admin-storage-reclaim-live-stop-btn",
     "admin-storage-reclaim-dialog",
     "admin-storage-reclaim-rehearse-btn",
     "admin-storage-reclaim-run-btn",

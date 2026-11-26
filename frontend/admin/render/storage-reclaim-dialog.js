@@ -31,6 +31,11 @@ const TERMINAL_COPY = {
   superseded: { text: "Superseded by a database write", tone: "warning" }
 };
 
+/** A settled run, whether it completed, failed, stopped, or lost its database. */
+export function reclaimTerminal(reclaim) {
+  return Object.prototype.hasOwnProperty.call(TERMINAL_COPY, String(reclaim?.status || "").trim());
+}
+
 // Safety blockers refuse a click as well as an automatic start; `cooldown` and
 // `auto-disabled` do not, because Run is the explicit override for both.
 const SAFETY_BLOCKERS = [
@@ -100,8 +105,8 @@ function reclaimAutoStartLine(verdict, formatBytes) {
   }
   if (reason === "not-armed") {
     return {
-      text: "Auto-reclaim is not armed yet: a rehearsal has to measure this host first.",
-      tone: "warning",
+      text: "Auto-reclaim is measuring this host: the bridge rehearses on its own after startup and arms itself when the copy qualifies. No action needed.",
+      tone: "",
       source
     };
   }

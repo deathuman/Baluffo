@@ -272,11 +272,11 @@ test("a passing browser fallback probe adds no action center signal", async () =
 });
 
 test("action center renders every reachable signal and no unreachable overflow row", async () => {
-  // Four is the ceiling: `stale_fetch` needs a fetch age above 12h and
+  // Five is the ceiling: `stale_fetch` needs a fetch age above 12h and
   // `failed_sources` needs one at or below 12h, so they are mutually exclusive. The
-  // reachable maximum is storage_health + one fetch signal + sync_status +
-  // browser_fallback_health, and all four must render. The "View all" row that used
-  // to follow them could never appear and has been removed.
+  // reachable maximum is storage_health + storage_run + one fetch signal +
+  // sync_status + browser_fallback_health, and all five must render. The "View all"
+  // row that used to follow them could never appear and has been removed.
   const { refs, controller } = createFixture({
     getBridge: async path => {
       if (path === "/ops/fetch-kpis?view=summary") {
@@ -298,6 +298,9 @@ test("action center renders every reachable signal and no unreachable overflow r
       if (path === "/ops/storage-health") {
         return { ok: true, storage: { healthy: false, diagnostics: [{ ok: false }] } };
       }
+      if (path === "/ops/storage-reclaim") {
+        return { ok: true, storageReclaim: { status: "failed", mode: "reclaim", error: "copy verification failed" } };
+      }
       return null;
     }
   });
@@ -305,18 +308,18 @@ test("action center renders every reachable signal and no unreachable overflow r
   await controller.pollActionCenter({ includeStorage: true });
 
   const html = refs.actionCenterItemsEl.innerHTML;
-  for (const id of ["storage_health", "sync_status", "failed_sources", "browser_fallback_health"]) {
+  for (const id of ["storage_health", "storage_run", "sync_status", "failed_sources", "browser_fallback_health"]) {
     assert.match(html, new RegExp(`data-signal="${id}"`), `${id} must render`);
   }
-  assert.equal((html.match(/class="action-center-signal /g) || []).length, 4);
+  assert.equal((html.match(/class="action-center-signal /g) || []).length, 5);
   assert.doesNotMatch(html, /view-all/);
 });
 
 test("stale_fetch and failed_sources are mutually exclusive in the live signal set", async () => {
   // This is the invariant that keeps the display cap unreachable in practice. If a
-  // future change lets both fire while storage, sync, and browser health also report
-  // issues, the signal count reaches five, the cap binds, and the removed overflow
-  // row becomes necessary again — so this test is the tripwire.
+  // future change lets both fire while storage, storage_run, sync, and browser health
+  // also report issues, the signal count reaches six, the cap binds, and the removed
+  // overflow row becomes necessary again — so this test is the tripwire.
   const at = async (age, alerts, ratio) => {
     const { refs, controller } = createFixture({
       getBridge: async path => {

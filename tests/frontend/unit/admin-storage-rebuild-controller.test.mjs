@@ -99,6 +99,12 @@ function fixture({
         listeners.cancel = handler;
       }
     }),
+    adminStorageRebuildStatusStopBtnEl: createElement({
+      hidden: true,
+      addEventListener(type, handler) {
+        listeners.statusCancel = handler;
+      }
+    }),
     adminStorageRebuildRollbackBtnEl: createElement({
       addEventListener(type, handler) {
         listeners.rollback = handler;
@@ -162,6 +168,7 @@ test("rebuild button starts the background rebuild", async () => {
     assert.equal(f.posts[0].options.affectsReachability, false);
     assert.equal(f.refs.adminStorageRebuildStatusEl.textContent, "Rebuild running");
     assert.equal(f.refs.adminStorageRebuildCancelBtnEl.hidden, false);
+    assert.equal(f.refs.adminStorageRebuildStatusStopBtnEl.hidden, false);
     assert.equal(f.refs.adminStorageRebuildBtnEl.hidden, true);
     assert.match(f.refs.adminStorageRebuildBodyEl.innerHTML, /Copying current feed and history/);
     assert.match(f.refs.adminStorageRebuildBodyEl.innerHTML, /4 of 16 tables/);
@@ -183,6 +190,7 @@ test("a completed rebuild renders verified hashes and rollback controls", () => 
   assert.match(f.refs.adminStorageRebuildBodyEl.innerHTML, /Rollback copy/);
   assert.equal(f.refs.adminStorageRebuildRollbackBtnEl.hidden, false);
   assert.equal(f.refs.adminStorageRebuildBackupDeleteBtnEl.hidden, false);
+  assert.equal(f.refs.adminStorageRebuildStatusStopBtnEl.hidden, true);
   f.controller.stopRebuildPoll();
 });
 
@@ -196,6 +204,21 @@ test("stopping a rebuild posts the active run id", async () => {
   assert.equal(f.posts[0].path, "/ops/storage-rebuild/cancel");
   assert.deepEqual(f.posts[0].body, { runId: RUNNING.runId });
   assert.match(f.refs.adminStorageRebuildStatusEl.textContent, /Stopping rebuild/);
+  assert.equal(f.refs.adminStorageRebuildStatusStopBtnEl.disabled, true);
+  f.controller.stopRebuildPoll();
+});
+
+test("the body-level rebuild stop cancels the run", async () => {
+  const f = fixture();
+  f.controller.acceptRebuild({ ok: true, storageRebuild: RUNNING });
+  f.controller.init();
+
+  f.listeners.statusCancel();
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(f.posts.at(-1).path, "/ops/storage-rebuild/cancel");
+  assert.deepEqual(f.posts.at(-1).body, { runId: RUNNING.runId });
   f.controller.stopRebuildPoll();
 });
 

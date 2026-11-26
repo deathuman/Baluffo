@@ -96,34 +96,48 @@
             <span class="admin-storage-subtitle">Space used by Baluffo's local job index, current feed, and saved history.</span>
           </span>
           <span id="admin-storage-tables-status" data-ui="admin-storage-tables-status" class="admin-storage-tables-status" role="status">Open to load</span>
+          <button id="admin-storage-tables-outcome-dismiss-btn" data-ui="admin-storage-tables-outcome-dismiss-btn" class="btn clear-filters-btn admin-storage-outcome-dismiss" type="button" hidden aria-label="Dismiss the last storage result" data-tooltip="Dismiss the last storage result from the collapsed summary.">Dismiss</button>
         </summary>
         <div class="admin-storage-tables-body">
           <div class="admin-storage-actions" role="group" aria-label="Database storage actions">
             <div class="admin-storage-actions-primary">
               <button id="admin-storage-tables-refresh-btn" data-ui="admin-storage-tables-refresh-btn" class="btn clear-filters-btn admin-storage-btn" type="button" data-tooltip="Reload the database storage summary.">Refresh</button>
               <button id="admin-storage-quick-check-btn" data-ui="admin-storage-quick-check-btn" class="btn clear-filters-btn admin-storage-btn admin-storage-btn-primary" type="button" data-tooltip="Check the current feed and estimate stored row space without scanning the whole database.">Quick check</button>
+              <span id="admin-storage-diagnostic-status" data-ui="admin-storage-diagnostic-status" class="admin-storage-diagnostic-status" role="status" aria-live="polite">Not run</span>
             </div>
+            <p class="admin-storage-check-copy admin-storage-actions-note">Quick check takes seconds and reports a snapshot from when it ran. The full audit measures exact allocation and can take hours on a large database.</p>
             <div id="admin-storage-retained-copy" data-ui="admin-storage-retained-copy" class="admin-storage-retained-copy" role="status" hidden></div>
             <details id="admin-storage-advanced" data-ui="admin-storage-advanced" class="admin-storage-advanced">
               <summary class="admin-storage-advanced-summary">
                 <span class="admin-storage-advanced-label">Advanced</span>
-                <span class="admin-storage-advanced-hint">Cleanup, rebuild, rollback, delete, and the full audit</span>
+                <span class="admin-storage-advanced-hint">Cleanup, shrink, rebuild, rollback, delete, and the full audit</span>
               </summary>
               <div class="admin-storage-advanced-body">
                 <div class="admin-storage-advanced-group" role="group" aria-label="Database cleanup">
                   <span class="admin-storage-advanced-group-label">Cleanup</span>
-                  <button id="admin-storage-maintenance-preview-btn" data-ui="admin-storage-maintenance-preview-btn" class="btn clear-filters-btn admin-storage-btn" type="button" data-tooltip="Preview which saved feed versions cleanup would remove, how many rows and estimated bytes, and the free space. This read-only check never deletes data.">Preview cleanup</button>
-                  <button id="admin-storage-maintenance-btn" data-ui="admin-storage-maintenance-btn" class="btn clear-filters-btn admin-storage-btn" type="button" data-tooltip-tone="warning" data-tooltip="Runs the pass the bridge would run on its own: removes older saved feed versions, then compacts. Compaction cannot be interrupted; feed cleanup stops after the current step.">Run maintenance</button>
+                  <button id="admin-storage-maintenance-preview-btn" data-ui="admin-storage-maintenance-preview-btn" class="btn clear-filters-btn admin-storage-btn" type="button" data-tooltip="Show which saved feed versions cleanup would remove, how many rows and estimated bytes, and the free space. This read-only check never deletes data.">See what cleanup would remove</button>
+                  <button id="admin-storage-maintenance-btn" data-ui="admin-storage-maintenance-btn" class="btn clear-filters-btn admin-storage-btn" type="button" data-tooltip-tone="warning" data-tooltip="Runs the pass the bridge would run on its own after startup.">Run maintenance</button>
                   <button id="admin-storage-maintenance-cancel-btn" data-ui="admin-storage-maintenance-cancel-btn" class="btn clear-filters-btn admin-storage-btn" type="button" hidden data-tooltip="Stop feed cleanup after the current bounded database step. Compaction cannot be safely interrupted; already removed data stays removed.">Stop maintenance</button>
+                  <span class="admin-storage-advanced-group-note">Run maintenance deletes older saved feed versions, then compacts; compaction cannot be interrupted.</span>
+                </div>
+                <div class="admin-storage-advanced-group" role="group" aria-label="Feed database shrink">
+                  <span class="admin-storage-advanced-group-label">Shrink</span>
+                  <div id="admin-storage-reclaim-panel" class="admin-storage-reclaim-panel">
+                    <div id="admin-storage-reclaim-dialog" data-ui="admin-storage-reclaim-dialog" class="admin-storage-reclaim-dialog" aria-live="polite">
+                      <p class="admin-storage-reclaim-note">Run <strong>Rehearse</strong> to measure what a shrink would cost before anything is installed.</p>
+                    </div>
+                    <div class="admin-storage-reclaim-actions" role="group" aria-label="Feed database shrink actions">
+                      <button id="admin-storage-reclaim-rehearse-btn" data-ui="admin-storage-reclaim-rehearse-btn" class="btn clear-filters-btn admin-storage-btn" type="button" data-tooltip="Copies the database once to measure what a reclaim would cost, validates the copy, then discards it. Installs and deletes nothing.">Rehearse</button>
+                      <button id="admin-storage-reclaim-run-btn" data-ui="admin-storage-reclaim-run-btn" class="btn clear-filters-btn admin-storage-btn" type="button" data-tooltip-tone="warning" data-tooltip="Rebuilds around the published feed and installs the shrunken database. Refused if a write commits mid-copy.">Run</button>
+                      <button id="admin-storage-reclaim-stop-btn" data-ui="admin-storage-reclaim-stop-btn" class="btn clear-filters-btn admin-storage-btn" type="button" hidden data-tooltip="Stops after the current database step. The live database is untouched until install.">Stop</button>
+                    </div>
+                  </div>
                 </div>
                 <div class="admin-storage-advanced-group" role="group" aria-label="Current-feed rebuild">
                   <span class="admin-storage-advanced-group-label">Rebuild</span>
                   <button id="admin-storage-rebuild-btn" data-ui="admin-storage-rebuild-btn" class="btn clear-filters-btn admin-storage-btn" type="button" data-tooltip-tone="warning" data-tooltip="Copies the whole database first: minutes on desktop, tens of minutes in a container. Fetch starts are refused while it holds.">Rebuild current feed</button>
                   <button id="admin-storage-rebuild-cancel-btn" data-ui="admin-storage-rebuild-cancel-btn" class="btn clear-filters-btn admin-storage-btn" type="button" hidden data-tooltip="Stop the current-feed rebuild before it installs the new database. The live database is untouched until installation.">Stop rebuild</button>
                   <button id="admin-storage-rebuild-rollback-btn" data-ui="admin-storage-rebuild-rollback-btn" class="btn clear-filters-btn admin-storage-btn" type="button" hidden data-tooltip-tone="warning" data-tooltip="Restores the retained copy and consumes it; the rebuilt database is replaced.">Roll back</button>
-                </div>
-                <div class="admin-storage-advanced-group" role="group" aria-label="Retained rollback copy">
-                  <span class="admin-storage-advanced-group-label">Rollback copy</span>
                   <button id="admin-storage-rebuild-backup-delete-btn" data-ui="admin-storage-rebuild-backup-delete-btn" class="btn clear-filters-btn admin-storage-btn" type="button" hidden data-tooltip-tone="warning" data-tooltip="Irreversible; after it the rebuilt database has no rollback copy. Only possible when the live feed still validates.">Delete old database</button>
                 </div>
                 <div class="admin-storage-advanced-group" role="group" aria-label="Full storage audit">
@@ -132,26 +146,21 @@
                   <button id="admin-storage-diagnostic-cancel-btn" data-ui="admin-storage-diagnostic-cancel-btn" class="btn clear-filters-btn admin-storage-btn" type="button" hidden data-tooltip="Cancel the running full storage audit.">Cancel</button>
                   <button id="admin-storage-diagnostic-export-btn" data-ui="admin-storage-diagnostic-export-btn" class="btn clear-filters-btn admin-storage-btn" type="button" hidden data-tooltip="Download the completed full audit as JSON.">Export JSON</button>
                 </div>
-                <span class="admin-storage-advanced-note">Measures exact table and index allocation for every saved feed version.</span>
+                <div id="admin-storage-diagnostic-body" data-ui="admin-storage-diagnostic-body" class="admin-storage-diagnostic-body">
+                  <div class="admin-storage-state"><strong>No full audit has run yet.</strong><p>Run Full storage audit for exact table and index allocation.</p></div>
+                </div>
               </div>
             </details>
           </div>
-          <div id="admin-storage-maintenance-status" data-ui="admin-storage-maintenance-status" class="admin-storage-maintenance-status" role="status" aria-live="polite"></div>
+          <div id="admin-storage-maintenance-status" data-ui="admin-storage-maintenance-status" class="admin-storage-maintenance-status admin-storage-run-status" role="status" aria-live="polite" hidden>
+            <span id="admin-storage-maintenance-status-text" data-ui="admin-storage-maintenance-status-text"></span>
+            <button id="admin-storage-maintenance-status-stop-btn" data-ui="admin-storage-maintenance-status-stop-btn" class="btn clear-filters-btn admin-storage-btn" type="button" hidden data-tooltip="Stop maintenance after the current bounded database step. Already removed data stays removed.">Stop maintenance</button>
+          </div>
+          <div id="admin-storage-reclaim-live" data-ui="admin-storage-reclaim-live" class="admin-storage-maintenance-status admin-storage-run-status" role="status" aria-live="polite" hidden>
+            <span id="admin-storage-reclaim-live-text" data-ui="admin-storage-reclaim-live-text"></span>
+            <button id="admin-storage-reclaim-live-stop-btn" data-ui="admin-storage-reclaim-live-stop-btn" class="btn clear-filters-btn admin-storage-btn" type="button" data-tooltip="Stops after the current database step. The live database is untouched until install.">Stop</button>
+          </div>
           <div id="admin-storage-reclaim-health" data-ui="admin-storage-reclaim-health" class="admin-storage-reclaim-health" role="status" aria-live="polite" hidden></div>
-          <section id="admin-storage-reclaim-panel" class="admin-storage-reclaim-panel" aria-label="Feed database shrink">
-            <div class="admin-storage-reclaim-panel-head">
-              <strong>Shrink the feed database</strong>
-              <span id="admin-storage-reclaim-status" data-ui="admin-storage-reclaim-status" class="admin-storage-reclaim-status" role="status" aria-live="polite">Not measured</span>
-            </div>
-            <div id="admin-storage-reclaim-dialog" data-ui="admin-storage-reclaim-dialog" class="admin-storage-reclaim-dialog" aria-live="polite">
-              <p class="admin-storage-reclaim-note">Run <strong>Rehearse</strong> to measure what a shrink would cost before anything is installed.</p>
-            </div>
-            <div class="admin-storage-reclaim-actions" role="group" aria-label="Feed database shrink actions">
-              <button id="admin-storage-reclaim-rehearse-btn" data-ui="admin-storage-reclaim-rehearse-btn" class="btn clear-filters-btn admin-storage-btn" type="button" data-tooltip="Copies the database once to measure what a reclaim would cost, validates the copy, then discards it. Installs and deletes nothing.">Rehearse</button>
-              <button id="admin-storage-reclaim-run-btn" data-ui="admin-storage-reclaim-run-btn" class="btn clear-filters-btn admin-storage-btn" type="button" data-tooltip-tone="warning" data-tooltip="Rebuilds around the published feed and installs the shrunken database. Refused if a write commits mid-copy.">Run</button>
-              <button id="admin-storage-reclaim-stop-btn" data-ui="admin-storage-reclaim-stop-btn" class="btn clear-filters-btn admin-storage-btn" type="button" hidden data-tooltip="Stops after the current database step. The live database is untouched until install.">Stop</button>
-            </div>
-          </section>
           <div id="admin-storage-reclaim-modal" data-ui="admin-storage-reclaim-modal" class="admin-storage-reclaim-modal" role="dialog" aria-modal="true" aria-labelledby="admin-storage-reclaim-modal-title" hidden>
             <div class="admin-storage-reclaim-modal-card">
               <h3 id="admin-storage-reclaim-modal-title" class="admin-storage-reclaim-modal-title">Shrinking the feed database</h3>
@@ -163,11 +172,12 @@
             </div>
           </div>
           <div id="admin-storage-maintenance-preview" data-ui="admin-storage-maintenance-preview" class="admin-storage-maintenance-preview" aria-live="polite" hidden></div>
-          <div id="admin-storage-maintenance-progress" data-ui="admin-storage-maintenance-progress" class="admin-storage-maintenance-progress" aria-live="polite" hidden></div>
+          <div id="admin-storage-maintenance-progress" data-ui="admin-storage-maintenance-progress" aria-live="polite" hidden></div>
           <section id="admin-storage-rebuild" data-ui="admin-storage-rebuild" class="admin-storage-maintenance-preview admin-storage-rebuild" aria-live="polite" aria-label="Current-feed rebuild">
             <div class="admin-storage-maintenance-preview-head">
               <strong>Current-feed rebuild</strong>
               <span id="admin-storage-rebuild-status" data-ui="admin-storage-rebuild-status" role="status">Not run</span>
+              <button id="admin-storage-rebuild-status-stop-btn" data-ui="admin-storage-rebuild-status-stop-btn" class="btn clear-filters-btn admin-storage-btn" type="button" hidden data-tooltip="Stop the current-feed rebuild before it installs the new database. The live database is untouched until installation.">Stop rebuild</button>
             </div>
             <div id="admin-storage-rebuild-body" data-ui="admin-storage-rebuild-body" class="admin-storage-rebuild-body">
               <p class="admin-storage-card-note">Rebuilds the database in one pass around the published feed: every other table is copied, old feed generations are dropped, and the old database is kept as the rollback copy. Install is refused if a write commits while the copy is being built.</p>
@@ -177,18 +187,6 @@
           <div id="admin-storage-tables-body" data-ui="admin-storage-tables-body">
             <div class="admin-storage-state"><p>Details load when this panel opens.</p></div>
           </div>
-          <section class="admin-storage-diagnostic" data-ui="admin-storage-diagnostic" aria-labelledby="admin-storage-check-title">
-            <div class="admin-storage-check-heading">
-              <div>
-                <h3 id="admin-storage-check-title" class="admin-storage-check-title">Checks and results</h3>
-                <p class="admin-storage-check-copy">Quick check takes seconds and reports a snapshot from when it ran. The full audit measures exact allocation and can take hours on a large database.</p>
-              </div>
-              <span id="admin-storage-diagnostic-status" data-ui="admin-storage-diagnostic-status" class="admin-storage-diagnostic-status" role="status" aria-live="polite">Not run</span>
-            </div>
-            <div id="admin-storage-diagnostic-body" data-ui="admin-storage-diagnostic-body" class="admin-storage-diagnostic-body">
-              <div class="admin-storage-state"><strong>No check has run yet.</strong><p>Run Quick check to fill this panel.</p></div>
-            </div>
-          </section>
         </div>
       </details>
 

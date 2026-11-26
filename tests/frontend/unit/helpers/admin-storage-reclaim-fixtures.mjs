@@ -40,9 +40,11 @@ export function payload(reclaim = {}, verdictOverrides = {}) {
 
 export function refs() {
   return {
-    adminStorageReclaimStatusEl: createElement(),
     adminStorageReclaimDialogEl: createElement(),
     adminStorageReclaimHealthEl: createElement({ hidden: true }),
+    adminStorageReclaimLiveEl: createElement({ hidden: true }),
+    adminStorageReclaimLiveTextEl: createElement(),
+    adminStorageReclaimLiveStopBtnEl: createElement(),
     adminStorageReclaimRehearseBtnEl: createElement(),
     adminStorageReclaimRunBtnEl: createElement(),
     adminStorageReclaimStopBtnEl: createElement({ hidden: true }),

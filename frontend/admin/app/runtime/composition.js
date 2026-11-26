@@ -257,6 +257,7 @@ export function composeAdminControllers({
         getBridge,
         postBridge,
         formatBytes,
+        notify: showToast,
         state
       })
     );
@@ -276,6 +277,13 @@ export function composeAdminControllers({
       return loadStorageBreakdownController().then(
         controller => controller.acceptStorageHealth(payload)
       );
+    },
+    // The Action Center is the only reader of the reclaim route while the panel is
+    // closed, so its payload is what lets a reloaded page record a run's finish.
+    acceptStorageReclaim(payload) {
+      return loadStorageBreakdownController().then(
+        controller => controller.acceptStorageReclaim(payload)
+      );
     }
   };
 
@@ -288,6 +296,7 @@ export function composeAdminControllers({
     shouldDeferCoreSignals,
     shouldDeferStorageHealth: shouldDeferCoreSignals,
     onStorageHealth: payload => storageBreakdownController.acceptStorageHealth(payload),
+    onStorageReclaim: payload => storageBreakdownController.acceptStorageReclaim(payload),
     onSyncStatus: payload => {
       state.latestSyncStatusCache = payload || null;
       syncController.renderSyncStatus(payload || {});

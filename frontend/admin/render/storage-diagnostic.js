@@ -175,7 +175,7 @@ function probeTotals(probe) {
   };
 }
 
-function renderQuickSpace(probe, formatBytes) {
+function renderQuickSpace(probe, formatBytes, embedded = false) {
   if (!probe || typeof probe !== "object") return "";
   const totals = probeTotals(probe);
   const partial = probe.status !== "ok" || !totals.totalComplete;
@@ -187,10 +187,12 @@ function renderQuickSpace(probe, formatBytes) {
     : "Not measured";
   const totalLabel = totals.totalComplete ? `~${formatBytes(totals.total)}` : "Not measured";
   const currentShare = showShare ? totals.current / measured : null;
-  return `<section class="admin-storage-card">
+  const heading = embedded ? "h4" : "h3";
+  const headingClass = embedded ? "admin-storage-subtitle" : "admin-storage-card-title";
+  const content = `
     <div class="admin-storage-card-head">
       <div>
-        <h3 class="admin-storage-card-title">Space used by saved rows</h3>
+        <${heading} class="${headingClass}">Space used by saved rows</${heading}>
         <p class="admin-storage-card-copy">Shows whether most stored job and source text belongs to the current feed or older saved versions.</p>
       </div>
       ${renderPill(partial ? "Partial estimate" : "Estimated", partial ? "is-warning" : "is-neutral")}
@@ -212,8 +214,10 @@ function renderQuickSpace(probe, formatBytes) {
       : hasMeasurement
         ? renderNotice("A current-versus-older share is not available because not every table completed on both sides.", "is-warning")
         : renderNotice("No usable stored-row size was returned by this check. Try Quick check again, or run a full audit for exact allocation.", "is-warning")}
-    <p class="admin-storage-card-note">Stored job and source text only. Indexes, schema, and free pages are reported by the full audit.</p>
-  </section>`;
+    <p class="admin-storage-card-note">Stored job and source text only. Indexes, schema, and free pages are reported by the full audit.</p>`;
+  return embedded
+    ? `<div class="admin-storage-quick-block" data-storage-quick-space>${content}</div>`
+    : `<section class="admin-storage-card">${content}</section>`;
 }
 
 function renderGenerationTable(title, section, rawTitle = "") {
@@ -286,7 +290,7 @@ function renderQuickTechnical(diagnostic, formatBytes) {
     renderFact("WAL", formatBytes(toNumber(diagnostic.walBytes))),
     renderFact("Page size", `${formatCount(diagnostic.pageSize)} B`),
     renderFact("Pages", formatCount(diagnostic.pageCount)),
-    renderFact("Free space", formatBytes(toNumber(diagnostic.freelistBytes))),
+    renderFact("Reusable space", formatBytes(toNumber(diagnostic.freelistBytes))),
     renderFact("Captured", formatTime(diagnostic.capturedAt)),
     renderFact("Duration", `${formatCount(diagnostic.durationMs)} ms`),
     renderFact("Run ID", diagnostic.runId || "Not recorded"),
@@ -300,7 +304,7 @@ function renderQuickTechnical(diagnostic, formatBytes) {
     renderGenerationTable("Jobs by feed version", diagnostic.jobsByGeneration, "jobs"),
     renderProbeTable(probe, formatBytes)
   ];
-  return renderTechnicalDetails("Technical details", facts, sections, warnings);
+  return renderTechnicalDetails("Quick check details", facts, sections, warnings);
 }
 
 function renderWarnings(warnings, title = "Some measurements did not finish") {
@@ -322,7 +326,7 @@ function renderTechnicalDetails(summary, facts = [], sections = [], warnings = [
   </details>`;
 }
 
-function renderQuickDiagnostic(diagnostic, formatBytes) {
+function renderQuickDiagnostic(diagnostic, formatBytes, { embedded = false } = {}) {
   const probe = diagnostic.rowBytesProbe || {};
   const totals = probeTotals(probe);
   const warnings = Array.isArray(diagnostic.warnings) ? diagnostic.warnings : [];
@@ -333,14 +337,17 @@ function renderQuickDiagnostic(diagnostic, formatBytes) {
   // No Current feed card here: the space estimate is the quick check's subject.
   // The feed card belongs to the audit, which reads it from the exact payload's
   // jobSources (see feedStateFromJobSources) and not from `feedState`.
-  return `
-    ${renderQuickSpace(probe, formatBytes)}
+  const report = `
+    ${renderQuickSpace(probe, formatBytes, embedded)}
     ${partial && warnings.length === 0
       ? renderNotice("This check finished with partial results. Some measurements did not complete before the time limit.", "is-warning")
       : ""}
     ${renderWarnings(warnings)}
     ${renderQuickTechnical(diagnostic, formatBytes)}
   `;
+  return embedded
+    ? `<div class="admin-storage-card-section" data-storage-quick-report-section>${report}</div>`
+    : report;
 }
 
 function renderShareBar(fraction) {
@@ -491,10 +498,14 @@ function renderProgress(diagnostic, formatBytes) {
   </section>`;
 }
 
-export function renderStorageDiagnosticHtml(diagnostic, formatBytes) {
+const QUICK_AUDIT_IDLE_HTML = `<div class="admin-storage-state"><strong>No quick check has run yet.</strong><p>Run Quick check above for exact row counts and saved-source details.</p></div>`;
+export const STORAGE_AUDIT_IDLE_HTML = `<div class="admin-storage-state"><strong>No full audit has run yet.</strong><p>Run Full storage audit for exact table and index allocation.</p></div>`;
+
+export function renderStorageDiagnosticHtml(diagnostic, formatBytes, options = {}) {
   const format = typeof formatBytes === "function" ? formatBytes : value => `${Number(value || 0)} B`;
+  const embedded = options?.embedded === true;
   if (!diagnostic || typeof diagnostic !== "object" || diagnostic.status === "idle") {
-    return `<div class="admin-storage-state"><strong>No check has run yet.</strong><p>Run Quick check to fill this panel.</p></div>`;
+    return embedded ? QUICK_AUDIT_IDLE_HTML : STORAGE_AUDIT_IDLE_HTML;
   }
   if (diagnostic.status === "failed") {
     return `<div class="admin-storage-state"><strong>The check could not finish.</strong><p>${escapeHtml(String(diagnostic.error || "Unknown error."))}</p></div>`;
@@ -506,7 +517,7 @@ export function renderStorageDiagnosticHtml(diagnostic, formatBytes) {
     return renderProgress(diagnostic, format);
   }
   if (diagnostic.mode === "quick") {
-    return renderQuickDiagnostic(diagnostic, format);
+    return renderQuickDiagnostic(diagnostic, format, { embedded });
   }
   return renderExactDiagnostic(diagnostic, format);
 }

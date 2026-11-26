@@ -10,7 +10,10 @@ import {
   storageMaintenancePhaseLabel,
   storageMaintenanceRetryScheduled
 } from "../render/storage-tables.js";
-import { renderStorageDiagnosticHtml } from "../render/storage-diagnostic.js";
+import {
+  renderStorageDiagnosticHtml,
+  STORAGE_AUDIT_IDLE_HTML
+} from "../render/storage-diagnostic.js";
 import { createStorageReclaimController } from "./storage-reclaim-panel.js";
 import {
   downloadStorageDiagnosticJson,
@@ -36,6 +39,55 @@ const MAINTENANCE_POLL_MAX_MS = 30 * 60 * 1000;
 // hours on a slow disk; keep the panel polling until the run reports terminal.
 const REBUILD_POLL_MAX_MS = 12 * 60 * 60 * 1000;
 
+// The summary's one result outlives the page: a reload must not bury a result the
+// operator has not dismissed. localStorage is optional (private mode, Node tests),
+// so every access is best-effort and the in-memory slot works without it.
+const OUTCOME_STORAGE_KEY = "baluffo_storage_outcome_v1";
+
+function readStoredOutcome() {
+  try {
+    const raw = globalThis.localStorage?.getItem?.(OUTCOME_STORAGE_KEY);
+    if (!raw) return null;
+    const value = JSON.parse(raw);
+    if (typeof value?.key !== "string" || !value.key) return null;
+    if (typeof value.text !== "string") return null;
+    // What this writes is one short label; anything longer is a hand-edited slot
+    // that would overflow the collapsed pill.
+    const text = value.text.trim().slice(0, 80);
+    if (!text) return null;
+    return {
+      key: value.key,
+      text,
+      tone: value.tone === "warning" ? "warning" : "",
+      // Empty only for a slot written before the page knew where the bridge read.
+      dataDir: typeof value.dataDir === "string" ? value.dataDir.trim() : ""
+    };
+  } catch {
+    // Unreadable or hand-edited storage is not a result; ignore it.
+    return null;
+  }
+}
+
+function writeStoredOutcome(outcome) {
+  try {
+    if (outcome) {
+      globalThis.localStorage?.setItem?.(
+        OUTCOME_STORAGE_KEY,
+        JSON.stringify({
+          key: outcome.key,
+          text: outcome.text,
+          tone: outcome.tone || "",
+          dataDir: outcome.dataDir || ""
+        })
+      );
+    } else {
+      globalThis.localStorage?.removeItem?.(OUTCOME_STORAGE_KEY);
+    }
+  } catch {
+    // A blocked or full localStorage must not fail the panel.
+  }
+}
+
 function stateShouldDefer(state, options = {}) {
   const busy = state?.adminBusyState || {};
   return Boolean(
@@ -49,12 +101,84 @@ function stateShouldDefer(state, options = {}) {
   );
 }
 
+// One row per terminal state, so the collapsed pill and the toast cannot describe
+// the same run differently. `pill` follows the verb in the summary; `toast` says
+// how the run ended.
+const MAINTENANCE_COMPLETE_OUTCOME = {
+  text: "Maintenance complete",
+  toast: "Maintenance complete",
+  tone: "",
+  toastTone: "success"
+};
+const MAINTENANCE_FOLLOW_UP_OUTCOME = {
+  text: "Maintenance batch complete",
+  toast: "Maintenance batch complete; follow-up scheduled",
+  tone: "",
+  toastTone: "success"
+};
+const MAINTENANCE_OUTCOMES = {
+  failed: {
+    text: "Maintenance failed",
+    toast: "Maintenance failed",
+    tone: "warning",
+    toastTone: "error"
+  },
+  cancelled: {
+    text: "Maintenance stopped",
+    toast: "Maintenance stopped",
+    tone: "warning",
+    toastTone: "info"
+  },
+  ok: MAINTENANCE_COMPLETE_OUTCOME,
+  complete: MAINTENANCE_COMPLETE_OUTCOME,
+  "nothing-to-prune": MAINTENANCE_COMPLETE_OUTCOME
+};
+const RECLAIM_OUTCOMES = {
+  complete: { pill: "complete", toast: "complete", tone: "", toastTone: "success" },
+  failed: { pill: "failed", toast: "failed", tone: "warning", toastTone: "error" },
+  cancelled: { pill: "stopped", toast: "stopped", tone: "warning", toastTone: "info" },
+  interrupted: {
+    pill: "interrupted",
+    toast: "interrupted by a restart",
+    tone: "warning",
+    toastTone: "error"
+  },
+  superseded: {
+    pill: "superseded",
+    toast: "superseded by a database write",
+    tone: "warning",
+    toastTone: "info"
+  }
+};
+
+function runErrorText(value) {
+  return String(value || "").trim().replace(/\s+/g, " ").slice(0, 160);
+}
+
+// A run's identity, never its phase or status: the same run keeps one key across
+// its first terminal observation and any later replay of that status.
+function runKey(run) {
+  return String(run?.runId || run?.startedAt || "").trim();
+}
+
+// The directory a health payload was read from: named directly on a stalled or
+// failed read, and through the database file on a live one. Both resolve to the
+// same identity, so a fallback payload cannot look like a different install.
+function storageDataDir(storage) {
+  const explicit = String(storage?.dataDir || "").trim();
+  if (explicit) return explicit;
+  const databasePath = String(storage?.databasePath || "").trim();
+  if (!databasePath) return "";
+  const cut = Math.max(databasePath.lastIndexOf("/"), databasePath.lastIndexOf("\\"));
+  return cut > 0 ? databasePath.slice(0, cut) : "";
+}
+
 /**
  * Owns the Runtime Database Storage panel beside Stored Profiles Overview.
  *
  * The panel is closed on every Admin load, so it reads on first open, refreshes
- * manually, and accepts the Action Center's storage payload. A failed or
- * deferred read leaves it unloaded, and reopening retries. While an explicit
+ * manually, and accepts the Action Center's storage and reclaim payloads. A
+ * failed or deferred read leaves it unloaded, and reopening retries. While an explicit
  * maintenance pass is running it adds one
  * bounded poll: fast for the first two minutes, slower after that, stopped when
  * the pass ends or after 30 minutes, and never scheduled while the active-work
@@ -71,6 +195,7 @@ export function createStorageBreakdownController({
   getBridge,
   postBridge,
   formatBytes,
+  notify = () => {},
   confirmDelete = message => globalThis.confirm?.(message) === true,
   state = {},
   shouldDefer = options => stateShouldDefer(state, options),
@@ -85,6 +210,21 @@ export function createStorageBreakdownController({
   // The summary keeps the snapshot wording until something is actually running,
   // then says what is running. `Open to load` matches the collapsed markup.
   let snapshotStatus = { text: "Open to load", tone: "" };
+  // One slot for the last finished reclaim or maintenance run. It survives the
+  // panel closing, the modal being hidden, Advanced being closed, and a reload;
+  // only the summary's Dismiss button (or the next finished run) clears or
+  // replaces it. A restored result was announced when it finished, so its key is
+  // pre-marked as notified and loading the page does not toast it again.
+  let terminalOutcome = readStoredOutcome();
+  // A health read can land out of order and regress a settled pass to "running",
+  // then settle again. That replay must neither toast twice nor bring back a
+  // result the operator dismissed, so both keys outlive the slot itself.
+  let dismissedOutcomeKey = "";
+  let notifiedOutcomeKey = terminalOutcome?.key || "";
+  // The directory the bridge is reading, learned from the health payload. A result
+  // is stored with it, so a page pointed elsewhere can tell the slot belongs to
+  // another install instead of presenting that install's run as its own.
+  let knownDataDir = "";
   let refreshBound = false;
   let diagnosticInFlight = false;
   let diagnosticPollTimer = null;
@@ -114,7 +254,13 @@ export function createStorageBreakdownController({
     refs,
     getBridge,
     postBridge,
-    formatBytes
+    formatBytes,
+    // The collapsed summary is the only storage signal when the whole panel is
+    // closed, so a reclaim's own render has to refresh it.
+    onChange: () => renderSummaryStatus(),
+    // The controller owns the running/terminal transition; the breakdown owns
+    // the one summary result and its toast.
+    onFinish: reclaim => recordOutcome(reclaimOutcome(reclaim))
   });
 
   function statusText(tableSizes) {
@@ -130,6 +276,8 @@ export function createStorageBreakdownController({
     if (rebuildDeleteRunning()) return { text: "Deleting old database", tone: "" };
     if (rebuild?.status === "cancelling") return { text: "Stopping rebuild", tone: "warning" };
     if (rebuildRunning()) return { text: "Rebuild running", tone: "" };
+    const reclaim = reclaimPanel.activity();
+    if (reclaim) return reclaim;
     if (maintenanceStatus?.status === "cancelling") {
       return { text: "Maintenance stopping", tone: "warning" };
     }
@@ -141,10 +289,86 @@ export function createStorageBreakdownController({
     return null;
   }
 
+  // Only a run this page observed while active can set the outcome: a terminal
+  // status from a previous session is history, not a result to announce.
+  function maintenanceOutcome(status) {
+    if (!status || maintenanceRunning(status)) return null;
+    const name = String(status.status || "").trim();
+    const spec = MAINTENANCE_OUTCOMES[name];
+    if (!spec) return null;
+    // A truncated pass reports itself complete and schedules the next batch, so
+    // say "batch" rather than claiming the whole cleanup is done.
+    const followUp = name !== "failed" && name !== "cancelled"
+      && storageMaintenanceFollowUpScheduled(status);
+    const outcome = followUp ? MAINTENANCE_FOLLOW_UP_OUTCOME : spec;
+    const error = name === "failed" ? runErrorText(status.error) : "";
+    return {
+      key: `maintenance:${runKey(status)}:${name}`,
+      text: outcome.text,
+      tone: outcome.tone,
+      toast: `${outcome.toast}${error ? `: ${error}` : ""}`,
+      toastTone: outcome.toastTone
+    };
+  }
+
+  function reclaimOutcome(reclaim) {
+    if (!reclaim) return null;
+    const status = String(reclaim.status || "").trim();
+    const spec = RECLAIM_OUTCOMES[status];
+    if (!spec) return null;
+    const mode = String(reclaim.mode || "").trim();
+    const verb = mode === "rehearsal" ? "Rehearsal" : "Reclaim";
+    const error = status === "failed" ? runErrorText(reclaim.error) : "";
+    return {
+      key: `reclaim:${runKey(reclaim)}:${mode}:${status}`,
+      text: `${verb} ${spec.pill}`,
+      tone: spec.tone,
+      toast: `${verb} ${spec.toast}${error ? `: ${error}` : ""}`,
+      toastTone: spec.toastTone
+    };
+  }
+
+  function recordOutcome(outcome) {
+    if (!outcome || outcome.key === dismissedOutcomeKey) return;
+    terminalOutcome = { ...outcome, dataDir: knownDataDir };
+    writeStoredOutcome(terminalOutcome);
+    if (outcome.toast && notifiedOutcomeKey !== outcome.key) {
+      notifiedOutcomeKey = outcome.key;
+      notify(outcome.toast, outcome.toastTone);
+    }
+    renderSummaryStatus();
+  }
+
+  function dismissOutcome() {
+    if (!terminalOutcome) return;
+    dismissedOutcomeKey = terminalOutcome.key;
+    terminalOutcome = null;
+    writeStoredOutcome(null);
+    renderSummaryStatus();
+  }
+
+  // One stored result belongs to one data directory. The origin is shared by every
+  // page this bridge serves, so a container pointed at another volume — or a desktop
+  // profile at another folder — would otherwise show that install's last run here.
+  // The first health reading names the directory; a mismatch drops the slot before
+  // the result outlives the read that disproved it.
+  function reconcileOutcomeDataDir(storage) {
+    const dataDir = storageDataDir(storage);
+    if (!dataDir) return;
+    knownDataDir = dataDir;
+    if (!terminalOutcome?.dataDir || terminalOutcome.dataDir === dataDir) return;
+    terminalOutcome = null;
+    writeStoredOutcome(null);
+    renderSummaryStatus();
+  }
+
   function renderSummaryStatus() {
     const statusEl = refs.adminStorageTablesStatusEl;
+    const activity = summaryActivity();
+    const dismissBtn = refs.adminStorageTablesOutcomeDismissBtnEl;
+    if (dismissBtn) dismissBtn.hidden = !terminalOutcome || Boolean(activity);
     if (!statusEl) return;
-    const next = summaryActivity() || snapshotStatus;
+    const next = activity || terminalOutcome || snapshotStatus;
     statusEl.textContent = next.text;
     statusEl.setAttribute?.("data-tone", next.tone || "");
   }
@@ -165,7 +389,8 @@ export function createStorageBreakdownController({
     refs.adminStorageTablesBodyEl.innerHTML = renderStorageTablesHtml(
       tableSizes,
       formatBytes,
-      integrityCheck
+      integrityCheck,
+      quickReportHtml()
     );
   }
 
@@ -222,7 +447,10 @@ export function createStorageBreakdownController({
   function setMaintenanceStatus(text, tone = "") {
     const statusEl = refs.adminStorageMaintenanceStatusEl;
     if (!statusEl) return;
-    statusEl.textContent = text;
+    const textEl = refs.adminStorageMaintenanceStatusTextEl;
+    if (textEl) textEl.textContent = text;
+    // The line now carries its own Stop, so it cannot rely on `:empty` to hide.
+    statusEl.hidden = !text;
     statusEl.setAttribute?.("data-tone", tone);
   }
 
@@ -318,22 +546,29 @@ export function createStorageBreakdownController({
     return { text: "", tone: "" };
   }
 
+  // Both Stop buttons come from one state, so the one behind Advanced and the one
+  // in the panel body cannot disagree about the run, its label, or whether it can
+  // still be stopped.
   function renderMaintenanceCancel() {
-    const button = refs.adminStorageMaintenanceCancelBtnEl;
-    if (!button) return;
     const active = maintenanceRunning(maintenanceStatus);
     const compaction = compactionRunning();
-    button.hidden = !active;
-    button.disabled = Boolean(
+    const label = compaction ? "Stop feed cleanup" : "Stop maintenance";
+    const tooltip = compaction
+      ? "Stop feed cleanup after the current batch. Compaction is running and cannot be safely interrupted."
+      : "Stop maintenance after the current bounded database step. Already removed data stays removed.";
+    const disabled = Boolean(
       maintenanceCancelInFlight || maintenanceStatus?.status === "cancelling"
     );
-    button.textContent = compaction ? "Stop feed cleanup" : "Stop maintenance";
-    button.setAttribute?.(
-      "data-tooltip",
-      compaction
-        ? "Stop feed cleanup after the current batch. Compaction is running and cannot be safely interrupted."
-        : "Stop maintenance after the current bounded database step. Already removed data stays removed."
-    );
+    for (const button of [
+      refs.adminStorageMaintenanceCancelBtnEl,
+      refs.adminStorageMaintenanceStatusStopBtnEl
+    ]) {
+      if (!button) continue;
+      button.hidden = !active;
+      button.disabled = disabled;
+      button.textContent = label;
+      button.setAttribute?.("data-tooltip", tooltip);
+    }
   }
 
   function renderMaintenanceProgress() {
@@ -455,10 +690,17 @@ export function createStorageBreakdownController({
   }
 
   function acceptMaintenanceStatus(storage) {
+    const previousStatus = maintenanceStatus;
     if (storage?.runtimeRetention) maintenanceStatus = storage.runtimeRetention;
     if (storage?.compaction) maintenanceCompaction = storage.compaction;
     if (storage?.writeLock !== undefined) writeLock = storage.writeLock;
     renderWriteLock();
+    // A pass that was running and is no longer has finished. Record it before the
+    // progress render so the collapsed summary switches to the result in one paint.
+    if (maintenanceRunning(previousStatus)) {
+      const outcome = maintenanceOutcome(maintenanceStatus);
+      if (outcome) recordOutcome(outcome);
+    }
     if (!maintenanceStatus) {
       if (compactionRunning()) {
         setMaintenanceStatus("Compaction is running and cannot be safely interrupted.", "warning");
@@ -504,6 +746,40 @@ export function createStorageBreakdownController({
     }
   }
 
+  // The quick report lives inside the storage card; the full audit keeps its own
+  // body in Advanced. Both share one backend diagnostic slot, so showing one mode
+  // resets the other instead of leaving a stale report on screen.
+  function quickReportSlot() {
+    return refs.adminStorageTablesBodyEl?.querySelector?.("[data-storage-quick-report]") || null;
+  }
+
+  // The exact payload predates `mode`; only a quick diagnostic is self-identifying.
+  function isExactDiagnostic(value) {
+    return Boolean(value) && value.mode !== "quick";
+  }
+
+  function quickReportHtml() {
+    const value = isExactDiagnostic(diagnostic) ? { status: "idle" } : diagnostic;
+    return renderStorageDiagnosticHtml(value, formatBytes, { embedded: true });
+  }
+
+  function renderQuickReport() {
+    const slot = quickReportSlot();
+    if (slot) slot.innerHTML = quickReportHtml();
+  }
+
+  function renderDiagnosticMessage(message, mode = diagnostic?.mode) {
+    const html = renderStorageTablesMessageHtml(message);
+    if (mode === "exact" || (mode === undefined && isExactDiagnostic(diagnostic))) {
+      if (refs.adminStorageDiagnosticBodyEl) {
+        refs.adminStorageDiagnosticBodyEl.innerHTML = html;
+      }
+      return;
+    }
+    const slot = quickReportSlot();
+    if (slot) slot.innerHTML = html;
+  }
+
   function renderDiagnostic() {
     const status = diagnosticStatusText(diagnostic);
     setDiagnosticStatus(status.text, status.tone);
@@ -514,11 +790,11 @@ export function createStorageBreakdownController({
       );
     }
     if (refs.adminStorageDiagnosticBodyEl) {
-      refs.adminStorageDiagnosticBodyEl.innerHTML = renderStorageDiagnosticHtml(
-        diagnostic,
-        formatBytes
-      );
+      refs.adminStorageDiagnosticBodyEl.innerHTML = isExactDiagnostic(diagnostic)
+        ? renderStorageDiagnosticHtml(diagnostic, formatBytes)
+        : STORAGE_AUDIT_IDLE_HTML;
     }
+    renderQuickReport();
   }
 
   function clearDiagnosticPoll() {
@@ -557,11 +833,9 @@ export function createStorageBreakdownController({
       clearDiagnosticPoll();
       setDiagnosticStatus("Unavailable", "warning");
       setExportAvailable(false);
-      if (refs.adminStorageDiagnosticBodyEl) {
-        refs.adminStorageDiagnosticBodyEl.innerHTML = renderStorageTablesMessageHtml(
-          `Could not load the storage diagnostic: ${err?.message || err || "unknown error"}`
-        );
-      }
+      renderDiagnosticMessage(
+        `Could not load the storage diagnostic: ${err?.message || err || "unknown error"}`
+      );
       return null;
     } finally {
       diagnosticInFlight = false;
@@ -574,13 +848,10 @@ export function createStorageBreakdownController({
     clearDiagnosticPoll();
     setExportAvailable(false);
     setDiagnosticStatus(quick ? "Starting check…" : "Starting full audit…");
-    if (refs.adminStorageDiagnosticBodyEl) {
-      refs.adminStorageDiagnosticBodyEl.innerHTML = renderStorageTablesMessageHtml(
-        quick
-          ? "Starting the quick check…"
-          : "Starting the full storage audit…"
-      );
-    }
+    renderDiagnosticMessage(
+      quick ? "Starting the quick check…" : "Starting the full storage audit…",
+      mode
+    );
     try {
       const payload = await postBridge(
         STORAGE_DIAGNOSTIC_ROUTE,
@@ -591,11 +862,10 @@ export function createStorageBreakdownController({
     } catch (err) {
       setExportAvailable(false);
       setDiagnosticStatus(quick ? "Check failed" : "Audit failed", "warning");
-      if (refs.adminStorageDiagnosticBodyEl) {
-        refs.adminStorageDiagnosticBodyEl.innerHTML = renderStorageTablesMessageHtml(
-          `Could not start the ${quick ? "quick check" : "full audit"}: ${err?.message || err || "unknown error"}`
-        );
-      }
+      renderDiagnosticMessage(
+        `Could not start the ${quick ? "quick check" : "full audit"}: ${err?.message || err || "unknown error"}`,
+        mode
+      );
       return null;
     }
   }
@@ -640,11 +910,10 @@ export function createStorageBreakdownController({
     } catch (err) {
       setExportAvailable(false);
       setDiagnosticStatus("Unavailable", "warning");
-      if (refs.adminStorageDiagnosticBodyEl) {
-        refs.adminStorageDiagnosticBodyEl.innerHTML = renderStorageTablesMessageHtml(
-          `Could not cancel the full audit: ${err?.message || err || "unknown error"}`
-        );
-      }
+      renderDiagnosticMessage(
+        `Could not cancel the full audit: ${err?.message || err || "unknown error"}`,
+        "exact"
+      );
       return null;
     }
   }
@@ -874,8 +1143,13 @@ export function createStorageBreakdownController({
       runButton.disabled = rebuildInFlight || active || deleteActive;
       runButton.hidden = active;
     }
-    const cancelButton = refs.adminStorageRebuildCancelBtnEl;
-    if (cancelButton) {
+    // The rebuild card in the panel body and the Rebuild group in Advanced
+    // share one Stop state, so the run is stoppable without opening Advanced.
+    for (const cancelButton of [
+      refs.adminStorageRebuildCancelBtnEl,
+      refs.adminStorageRebuildStatusStopBtnEl
+    ]) {
+      if (!cancelButton) continue;
       cancelButton.hidden = !active;
       cancelButton.disabled = rebuildCancelInFlight || rebuild?.status === "cancelling";
     }
@@ -1162,8 +1436,17 @@ export function createStorageBreakdownController({
     return { filename, content };
   }
 
+  // The Action Center polls the reclaim route even while this panel is closed, so
+  // a page reloaded during a live run only ever sees its finish through that
+  // payload. Without this the summary would record the result only if the
+  // operator happened to open the panel before the run settled.
+  function acceptStorageReclaim(payload) {
+    return reclaimPanel.observe(payload);
+  }
+
   function acceptStorageHealth(payload) {
     const storage = payload?.storage || {};
+    reconcileOutcomeDataDir(storage);
     acceptMaintenanceStatus(storage);
     const tableSizes = storage.tableSizes || null;
     if (!tableSizes) return null;
@@ -1220,6 +1503,15 @@ export function createStorageBreakdownController({
     refs.adminStorageTablesEl?.addEventListener?.("toggle", () => {
       if (refs.adminStorageTablesEl?.open === true && !healthRendered) void load();
     });
+    // The button lives inside the summary, so it must not toggle the disclosure.
+    refs.adminStorageTablesOutcomeDismissBtnEl?.addEventListener?.("click", event => {
+      event.preventDefault?.();
+      event.stopPropagation?.();
+      dismissOutcome();
+    });
+    // Paint a result restored from the last session before anything is read: the
+    // panel starts collapsed, so this span is the whole visible outcome.
+    renderSummaryStatus();
     reclaimPanel.init();
     refs.adminStorageTablesRefreshBtnEl?.addEventListener?.("click", () =>
       load({ refreshVerdict: true })
@@ -1232,8 +1524,12 @@ export function createStorageBreakdownController({
     refs.adminStorageMaintenanceCancelBtnEl?.addEventListener?.("click", () =>
       cancelMaintenance()
     );
+    refs.adminStorageMaintenanceStatusStopBtnEl?.addEventListener?.("click", () =>
+      cancelMaintenance()
+    );
     refs.adminStorageRebuildBtnEl?.addEventListener?.("click", () => startRebuild());
     refs.adminStorageRebuildCancelBtnEl?.addEventListener?.("click", () => cancelRebuild());
+    refs.adminStorageRebuildStatusStopBtnEl?.addEventListener?.("click", () => cancelRebuild());
     refs.adminStorageRebuildRollbackBtnEl?.addEventListener?.("click", () => rollbackRebuild());
     refs.adminStorageRebuildBackupDeleteBtnEl?.addEventListener?.("click", () =>
       deleteRebuildBackup()
@@ -1251,6 +1547,7 @@ export function createStorageBreakdownController({
     init,
     load,
     acceptStorageHealth,
+    acceptStorageReclaim,
     refreshMaintenanceStatus,
     stopMaintenancePoll,
     refreshDiagnostic,

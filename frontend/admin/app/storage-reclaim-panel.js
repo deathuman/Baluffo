@@ -19,6 +19,7 @@ import {
   reclaimButtonState,
   reclaimRunning,
   reclaimStatusText,
+  reclaimTerminal,
   renderStorageReclaimDialogHtml,
   renderStorageReclaimModalHtml,
   STORAGE_RECLAIM_ROUTE
@@ -40,7 +41,9 @@ const LIVE_READ_MAX_FAILURES = 5;
 
 const ELEMENT_IDS = {
   adminStorageReclaimHealthEl: "admin-storage-reclaim-health",
-  adminStorageReclaimStatusEl: "admin-storage-reclaim-status",
+  adminStorageReclaimLiveEl: "admin-storage-reclaim-live",
+  adminStorageReclaimLiveTextEl: "admin-storage-reclaim-live-text",
+  adminStorageReclaimLiveStopBtnEl: "admin-storage-reclaim-live-stop-btn",
   adminStorageReclaimDialogEl: "admin-storage-reclaim-dialog",
   adminStorageReclaimRehearseBtnEl: "admin-storage-reclaim-rehearse-btn",
   adminStorageReclaimRunBtnEl: "admin-storage-reclaim-run-btn",
@@ -73,6 +76,8 @@ export function createStorageReclaimController({
   getBridge,
   postBridge,
   formatBytes,
+  onChange = () => {},
+  onFinish = () => {},
   timeoutMs = DEFAULT_TIMEOUT_MS,
   setTimer = callback => maybeUnrefTimer(globalThis.setTimeout(callback, LIVE_READ_INTERVAL_MS)),
   clearTimer = timer => globalThis.clearTimeout(timer)
@@ -97,10 +102,13 @@ export function createStorageReclaimController({
     return id ? globalThis.document?.getElementById?.(id) || null : null;
   }
 
-  function setText(element, value, tone = "") {
-    if (!element) return;
-    element.textContent = value;
-    element.setAttribute?.("data-tone", tone || "");
+  /** One Stop state for the panel, the live line, and the modal. */
+  function applyStop(button, stop) {
+    if (!button) return;
+    button.hidden = stop.hidden;
+    button.disabled = stop.disabled;
+    button.textContent = stop.label;
+    button.setAttribute?.("data-tooltip", stop.tooltip);
   }
 
   function renderButtons() {
@@ -117,20 +125,10 @@ export function createStorageReclaimController({
       run.textContent = buttons.run.label;
       run.setAttribute?.("data-tooltip", buttons.run.tooltip);
     }
-    const stop = el("adminStorageReclaimStopBtnEl");
-    if (stop) {
-      stop.hidden = buttons.stop.hidden;
-      stop.disabled = buttons.stop.disabled;
-      stop.textContent = buttons.stop.label;
-      stop.setAttribute?.("data-tooltip", buttons.stop.tooltip);
-    }
+    applyStop(el("adminStorageReclaimStopBtnEl"), buttons.stop);
     // The container modal blocks the panel, so it carries its own Stop.
-    const modalStop = el("adminStorageReclaimModalStopBtnEl");
-    if (modalStop) {
-      modalStop.disabled = buttons.stop.disabled;
-      modalStop.textContent = buttons.stop.label;
-      modalStop.setAttribute?.("data-tooltip", buttons.stop.tooltip);
-    }
+    applyStop(el("adminStorageReclaimModalStopBtnEl"), buttons.stop);
+    return buttons;
   }
 
   function renderModal() {
@@ -146,9 +144,38 @@ export function createStorageReclaimController({
     modal.hidden = !html;
   }
 
-  function render() {
+  /**
+   * The panel-body copy of a live run. The shrink controls sit behind Advanced
+   * and a desktop run has no modal, so this line is what keeps progress and Stop
+   * on screen while that disclosure is closed.
+   */
+  function renderLive(stopButton) {
+    const live = el("adminStorageReclaimLiveEl");
+    if (!live) return;
+    const running = reclaimRunning(reclaim);
+    live.hidden = !running;
+    if (!running) return;
     const status = reclaimStatusText(reclaim);
-    setText(el("adminStorageReclaimStatusEl"), status.text, status.tone);
+    const text = el("adminStorageReclaimLiveTextEl");
+    if (text) text.textContent = status.text;
+    live.setAttribute?.("data-tone", status.tone || "");
+    applyStop(el("adminStorageReclaimLiveStopBtnEl"), stopButton);
+  }
+
+  /**
+   * One short phrase for the collapsed summary, which is the only storage signal
+   * left when the whole panel is closed. Null when no run is live.
+   */
+  function activity() {
+    if (!reclaimRunning(reclaim)) return null;
+    const rehearsal = String(reclaim?.mode || "") === "rehearsal";
+    const verb = rehearsal ? "Rehearsal" : "Reclaim";
+    return String(reclaim?.status || "") === "cancelling"
+      ? { text: `${verb} stopping`, tone: "warning" }
+      : { text: `${verb} running`, tone: "" };
+  }
+
+  function render() {
     const dialog = el("adminStorageReclaimDialogEl");
     if (dialog) {
       const body = renderStorageReclaimDialogHtml(reclaim, formatBytes);
@@ -162,8 +189,10 @@ export function createStorageReclaimController({
       health.innerHTML = html;
       health.hidden = !html;
     }
-    renderButtons();
+    const buttons = renderButtons();
+    renderLive(buttons.stop);
     renderModal();
+    onChange();
   }
 
   function stopLiveRead() {
@@ -192,8 +221,8 @@ export function createStorageReclaimController({
     });
   }
 
-  /** Accept any payload that carries a `storageReclaim` object. */
-  function accept(payload) {
+  /** Copy any `storageReclaim` object into the slot the panel renders from. */
+  function track(payload) {
     if (payload?.storageReclaim && typeof payload.storageReclaim === "object") {
       const incoming = payload.storageReclaim;
       // A start or cancel answers with the run's status only, so it carries no scope.
@@ -204,10 +233,39 @@ export function createStorageReclaimController({
       if (String(reclaim.runId || "") !== dismissedRunId) dismissedRunId = "";
     }
     if (payload?.verdict && typeof payload.verdict === "object") verdict = payload.verdict;
+  }
+
+  // Only a run this page saw live can settle into a result, so a page loading an
+  // old terminal status does not toast history.
+  function settle(previous) {
+    if (reclaimRunning(previous) && reclaimTerminal(reclaim)) onFinish(reclaim);
+  }
+
+  /** Accept any payload that carries a `storageReclaim` object. */
+  function accept(payload) {
+    const previous = reclaim;
+    track(payload);
     // The bridge answered, so the follow-up has its footing back.
     liveReadFailures = 0;
+    // Every settle path (click answer, follow-up read, live read) ends here.
+    settle(previous);
     render();
     scheduleLiveRead();
+    return reclaim;
+  }
+
+  /**
+   * Track a payload the panel did not read itself without taking over the view.
+   * The Action Center polls this route while the panel is closed, so a page
+   * reloaded during a live reclaim still sees it settle and can report the
+   * result. Nothing is open to paint, and the panel's 3 s follow-up would only
+   * duplicate that poll, so this updates the run and the summary and stops.
+   */
+  function observe(payload) {
+    const previous = reclaim;
+    track(payload);
+    settle(previous);
+    onChange();
     return reclaim;
   }
 
@@ -353,6 +411,7 @@ export function createStorageReclaimController({
     el("adminStorageReclaimStopBtnEl")?.addEventListener?.("click", () => stop());
     el("adminStorageReclaimModalStopBtnEl")?.addEventListener?.("click", () => stop());
     el("adminStorageReclaimModalHideBtnEl")?.addEventListener?.("click", () => dismissModal());
+    el("adminStorageReclaimLiveStopBtnEl")?.addEventListener?.("click", () => stop());
     globalThis.document?.addEventListener?.("keydown", blockEscapeWhileLive);
     const modal = el("adminStorageReclaimModalEl");
     modal?.addEventListener?.("click", blockBackdropWhileLive);
@@ -362,7 +421,9 @@ export function createStorageReclaimController({
   return {
     init,
     accept,
+    observe,
     refresh,
+    activity,
     rehearse: () => start("rehearse"),
     run: () => start("run"),
     stop,

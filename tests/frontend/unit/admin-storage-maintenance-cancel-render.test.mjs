@@ -136,5 +136,5 @@ test("Admin shell exposes a hidden maintenance stop control", () => {
   assert.match(adminHtml, /data-ui="admin-storage-maintenance-preview-btn"/);
   assert.match(adminHtml, /data-ui="admin-storage-maintenance-preview"/);
   assert.match(adminHtml, /Stop maintenance/);
-  assert.match(adminHtml, /Preview cleanup/);
+  assert.match(adminHtml, /See what cleanup would remove/);
 });

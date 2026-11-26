@@ -38,7 +38,7 @@ test("a live run's own follow-up read closes the modal when the run finishes", a
   assert.deepEqual(calls.get, ["/ops/storage-reclaim"]);
   assert.equal(target.adminStorageReclaimModalEl.hidden, true);
   assert.equal(target.adminStorageReclaimModalBodyEl.innerHTML, "");
-  assert.equal(target.adminStorageReclaimStatusEl.textContent, "Reclaim complete");
+  assert.match(target.adminStorageReclaimDialogEl.innerHTML, /Reclaim complete/);
   assert.equal(target.adminStorageReclaimStopBtnEl.hidden, true);
   // Self-cancelling: a settled run schedules nothing more.
   assert.equal(clock.pending.length, 0);
@@ -69,7 +69,7 @@ test("a still-running read keeps the follow-up going", async () => {
   await clock.fire();
 
   assert.equal(calls.get.length, 2);
-  assert.match(target.adminStorageReclaimStatusEl.textContent, /deleting the old database/);
+  assert.match(target.adminStorageReclaimDialogEl.innerHTML, /deleting the old database/);
   assert.equal(clock.pending.length, 1);
 });
 
@@ -154,7 +154,7 @@ test("a bridge that stops answering ends the follow-up and keeps the last status
   );
 
   instance.accept(running);
-  assert.match(target.adminStorageReclaimStatusEl.textContent, /copying the database/);
+  assert.match(target.adminStorageReclaimDialogEl.innerHTML, /copying the database/);
 
   // Four failures are a blip the panel keeps trying through.
   for (let attempt = 0; attempt < 4; attempt += 1) await clock.fire();
@@ -164,7 +164,7 @@ test("a bridge that stops answering ends the follow-up and keeps the last status
   await clock.fire();
   assert.equal(clock.pending.length, 0);
   assert.equal(calls.get.length, 5);
-  assert.match(target.adminStorageReclaimStatusEl.textContent, /copying the database/);
+  assert.match(target.adminStorageReclaimDialogEl.innerHTML, /copying the database/);
   assert.match(target.adminStorageReclaimDialogEl.innerHTML, /Reclaim status unavailable/);
   assert.equal(target.adminStorageReclaimModalEl.hidden, false);
 
@@ -173,7 +173,7 @@ test("a bridge that stops answering ends the follow-up and keeps the last status
   await instance.refresh();
   assert.equal(clock.pending.length, 1);
   assert.doesNotMatch(target.adminStorageReclaimDialogEl.innerHTML, /status unavailable/);
-  assert.match(target.adminStorageReclaimStatusEl.textContent, /verifying the copy/);
+  assert.match(target.adminStorageReclaimDialogEl.innerHTML, /verifying the copy/);
 });
 
 test("a run renders and settles normally while its reads succeed", async () => {
@@ -196,12 +196,12 @@ test("a run renders and settles normally while its reads succeed", async () => {
   assert.match(target.adminStorageReclaimModalBodyEl.innerHTML, /copying the database/);
 
   await clock.fire();
-  assert.match(target.adminStorageReclaimStatusEl.textContent, /verifying the copy/);
+  assert.match(target.adminStorageReclaimDialogEl.innerHTML, /verifying the copy/);
   assert.equal(clock.pending.length, 1);
 
   // The read that sees the end closes the modal, and nothing is left armed.
   await clock.fire();
-  assert.equal(target.adminStorageReclaimStatusEl.textContent, "Reclaim complete");
+  assert.match(target.adminStorageReclaimDialogEl.innerHTML, /Reclaim complete/);
   assert.equal(target.adminStorageReclaimModalEl.hidden, true);
   assert.equal(clock.pending.length, 0);
   assert.equal(calls.get.length, 2);

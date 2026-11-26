@@ -9,7 +9,7 @@ const STORAGE_GATE_CASES = JSON.parse(
   readFileSync(new URL("../../fixtures/storage-alert-gate-cases.json", import.meta.url), "utf8")
 );
 
-async function storageSignalHtml(storage) {
+async function storageSignalHtml(storage, reclaim = { ok: true, storageReclaim: { status: "complete" } }) {
   const { refs, controller } = createFixture({
     getBridge: async path => {
       if (path === "/ops/fetch-kpis?view=summary") {
@@ -17,12 +17,73 @@ async function storageSignalHtml(storage) {
       }
       if (path === "/sync/status?view=summary") return cleanSyncPayload();
       if (path === "/ops/storage-health") return { ok: storage.healthy !== false, storage };
+      if (path === "/ops/storage-reclaim") return reclaim;
       return null;
     }
   });
   await controller.pollActionCenter({ includeStorage: true });
   return refs.actionCenterItemsEl.innerHTML;
 }
+
+test("a failed maintenance or reclaim run surfaces a storage operation signal", async () => {
+  const maintenance = await storageSignalHtml({
+    healthy: true,
+    runtimeRetention: { status: "failed", error: "disk full", startedAt: "2026-11-26T10:00:00Z" }
+  });
+  assert.match(maintenance, /data-signal="storage_run"/);
+  assert.match(maintenance, /Storage operation needs attention/);
+  assert.match(maintenance, /Maintenance failed: disk full/);
+  assert.match(maintenance, /data-action="review"/);
+
+  const reclaim = await storageSignalHtml(
+    { healthy: true },
+    { ok: true, storageReclaim: { status: "failed", mode: "reclaim", error: "copy verification failed" } }
+  );
+  assert.match(reclaim, /data-signal="storage_run"/);
+  assert.match(reclaim, /Reclaim failed: copy verification failed/);
+
+  const rehearsal = await storageSignalHtml(
+    { healthy: true },
+    { ok: true, storageReclaim: { status: "failed", mode: "rehearsal", error: "measurement failed" } }
+  );
+  assert.match(rehearsal, /Rehearsal failed: measurement failed/);
+
+  const clean = await storageSignalHtml(
+    { healthy: true },
+    { ok: true, storageReclaim: { status: "complete" } }
+  );
+  assert.doesNotMatch(clean, /data-signal="storage_run"/);
+});
+
+test("an interrupted or superseded reclaim also surfaces a storage operation signal", async () => {
+  // Neither is a failure the storage-health verdict records, and a hidden reclaim
+  // modal used to be the only place they appeared.
+  const interrupted = await storageSignalHtml(
+    { healthy: true },
+    { ok: true, storageReclaim: { status: "interrupted", mode: "reclaim" } }
+  );
+  assert.match(interrupted, /data-signal="storage_run"/);
+  assert.match(interrupted, /Storage operation needs attention/);
+  assert.match(interrupted, /Reclaim interrupted by a restart/);
+  assert.match(interrupted, /action-center-signal-warning/);
+  assert.match(interrupted, /data-action="review"/);
+
+  const superseded = await storageSignalHtml(
+    { healthy: true },
+    { ok: true, storageReclaim: { status: "superseded", mode: "rehearsal" } }
+  );
+  assert.match(superseded, /data-signal="storage_run"/);
+  assert.match(superseded, /Rehearsal superseded by a database write/);
+
+  // A run the operator stopped is their own action, not a signal.
+  for (const status of ["cancelled", "complete"]) {
+    const html = await storageSignalHtml(
+      { healthy: true },
+      { ok: true, storageReclaim: { status, mode: "reclaim" } }
+    );
+    assert.doesNotMatch(html, /data-signal="storage_run"/, status);
+  }
+});
 
 test("storage copy says when the file was last verified instead of only that the check was deferred", async () => {
   const verified = await storageSignalHtml({

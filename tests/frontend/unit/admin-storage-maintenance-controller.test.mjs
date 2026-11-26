@@ -10,20 +10,30 @@ import {
 function fixture({
   payload = { storage: {} },
   maintenancePayload = { ok: true, started: true, alreadyRunning: false },
-  shouldDefer = () => false
+  shouldDefer = () => false,
+  notifyFn = null
 } = {}) {
   const calls = [];
   const postCalls = [];
   const listeners = {};
+  const toasts = [];
+  const notify = notifyFn || ((message, tone) => toasts.push([message, tone]));
   const refs = {
     adminStorageTablesStatusEl: createElement(),
+    adminStorageTablesOutcomeDismissBtnEl: createElement({
+      hidden: true,
+      addEventListener(type, handler) {
+        listeners.dismiss = handler;
+      }
+    }),
     adminStorageTablesBodyEl: createElement(),
     adminStorageMaintenanceBtnEl: createElement({
       addEventListener(type, handler) {
         listeners.maintenance = handler;
       }
     }),
-    adminStorageMaintenanceStatusEl: createElement(),
+    adminStorageMaintenanceStatusEl: createElement({ hidden: true }),
+    adminStorageMaintenanceStatusTextEl: createElement(),
     adminStorageMaintenanceProgressEl: createElement({ hidden: true }),
     adminStorageWriteLockEl: createElement({ hidden: true })
   };
@@ -38,9 +48,10 @@ function fixture({
       return maintenancePayload;
     },
     formatBytes: value => `${value} B`,
+    notify,
     shouldDefer
   });
-  return { controller, refs, calls, postCalls, listeners };
+  return { controller, refs, calls, postCalls, listeners, toasts };
 }
 
 const LIVE_STATUS = {
@@ -65,8 +76,8 @@ test("maintenance button starts retention and reports the background handoff", a
   assert.equal(f.postCalls[0].path, "/ops/storage-maintenance");
   assert.deepEqual(f.postCalls[0].body, {});
   assert.equal(f.postCalls[0].options.affectsReachability, false);
-  assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /Maintenance started/);
-  assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /database compacted/);
+  assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /Maintenance started/);
+  assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /database compacted/);
   f.controller.stopMaintenancePoll();
 });
 
@@ -79,7 +90,7 @@ test("storage health renders live maintenance phase and progress", () => {
     }
   });
 
-  assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /Maintenance running/);
+  assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /Maintenance running/);
   assert.match(f.refs.adminStorageMaintenanceProgressEl.innerHTML, /Removing old fetch history/);
   assert.match(f.refs.adminStorageMaintenanceProgressEl.innerHTML, /2 of 10 runs/);
   assert.match(f.refs.adminStorageMaintenanceProgressEl.innerHTML, /2 runs \/ 20 rows/);
@@ -129,6 +140,158 @@ test("the collapsed summary names a running or held pass, then returns to the sn
   f.controller.stopMaintenancePoll();
 });
 
+test("a finished maintenance pass stays in the collapsed summary and toasts once", () => {
+  const f = fixture();
+  f.controller.init();
+
+  f.controller.acceptStorageHealth({ storage: { runtimeRetention: LIVE_STATUS } });
+  assert.equal(f.refs.adminStorageTablesStatusEl.textContent, "Maintenance running");
+  assert.equal(f.refs.adminStorageTablesOutcomeDismissBtnEl.hidden, true);
+
+  const complete = {
+    ...LIVE_STATUS,
+    status: "ok",
+    running: false,
+    phase: "complete",
+    startedAt: "2026-11-26T10:00:00Z"
+  };
+  f.controller.acceptStorageHealth({ storage: { runtimeRetention: complete } });
+
+  assert.equal(f.refs.adminStorageTablesStatusEl.textContent, "Maintenance complete");
+  assert.equal(f.refs.adminStorageTablesOutcomeDismissBtnEl.hidden, false);
+  assert.deepEqual(f.toasts, [["Maintenance complete", "success"]]);
+
+  // A second poll of the same terminal status is not a second finish.
+  f.controller.acceptStorageHealth({ storage: { runtimeRetention: complete } });
+  assert.deepEqual(f.toasts, [["Maintenance complete", "success"]]);
+
+  f.listeners.dismiss({ preventDefault() {}, stopPropagation() {} });
+  assert.equal(f.refs.adminStorageTablesStatusEl.textContent, "Open to load");
+  assert.equal(f.refs.adminStorageTablesOutcomeDismissBtnEl.hidden, true);
+});
+
+test("a finished maintenance result survives a reload until Dismiss", t => {
+  const data = new Map();
+  globalThis.localStorage = {
+    getItem: key => (data.has(key) ? data.get(key) : null),
+    setItem: (key, value) => data.set(String(key), String(value)),
+    removeItem: key => data.delete(key)
+  };
+  t.after(() => {
+    delete globalThis.localStorage;
+  });
+
+  const first = fixture();
+  first.controller.init();
+  first.controller.acceptStorageHealth({ storage: { runtimeRetention: LIVE_STATUS } });
+  first.controller.acceptStorageHealth({
+    storage: {
+      runtimeRetention: {
+        ...LIVE_STATUS,
+        status: "ok",
+        running: false,
+        phase: "complete",
+        startedAt: "2026-11-26T11:00:00Z"
+      }
+    }
+  });
+  assert.equal(first.refs.adminStorageTablesStatusEl.textContent, "Maintenance complete");
+
+  // The next page load paints the stored result without announcing it again.
+  const reloaded = fixture();
+  reloaded.controller.init();
+  assert.equal(reloaded.refs.adminStorageTablesStatusEl.textContent, "Maintenance complete");
+  assert.equal(reloaded.refs.adminStorageTablesOutcomeDismissBtnEl.hidden, false);
+  assert.deepEqual(reloaded.toasts, []);
+
+  reloaded.listeners.dismiss({ preventDefault() {}, stopPropagation() {} });
+  assert.equal(reloaded.refs.adminStorageTablesStatusEl.textContent, "Open to load");
+
+  const cleared = fixture();
+  cleared.controller.init();
+  assert.equal(cleared.refs.adminStorageTablesStatusEl.textContent, "Open to load");
+  assert.equal(cleared.refs.adminStorageTablesOutcomeDismissBtnEl.hidden, true);
+});
+
+test("a failed maintenance pass names the error and toasts it", () => {
+  const f = fixture();
+  f.controller.init();
+
+  f.controller.acceptStorageHealth({ storage: { runtimeRetention: LIVE_STATUS } });
+  f.controller.acceptStorageHealth({
+    storage: {
+      runtimeRetention: {
+        ...LIVE_STATUS,
+        status: "failed",
+        running: false,
+        error: "disk full",
+        startedAt: "2026-11-26T10:05:00Z"
+      }
+    }
+  });
+
+  assert.equal(f.refs.adminStorageTablesStatusEl.textContent, "Maintenance failed");
+  assert.equal(f.refs.adminStorageTablesStatusEl.attributes["data-tone"], "warning");
+  assert.deepEqual(f.toasts, [["Maintenance failed: disk full", "error"]]);
+  assert.equal(f.refs.adminStorageTablesOutcomeDismissBtnEl.hidden, false);
+  f.controller.stopMaintenancePoll();
+});
+
+test("an out-of-order replay neither toasts twice nor resurrects a dismissed result", () => {
+  const f = fixture();
+  f.controller.init();
+
+  const running = { ...LIVE_STATUS };
+  const failed = {
+    ...LIVE_STATUS,
+    status: "failed",
+    running: false,
+    error: "disk full",
+    startedAt: "2026-11-26T12:00:00Z"
+  };
+  f.controller.acceptStorageHealth({ storage: { runtimeRetention: running } });
+  f.controller.acceptStorageHealth({ storage: { runtimeRetention: failed } });
+  assert.deepEqual(f.toasts, [["Maintenance failed: disk full", "error"]]);
+
+  // A health read can land after a newer one and regress the record to running;
+  // the same failure settling again is a replay, not a second finish.
+  f.controller.acceptStorageHealth({ storage: { runtimeRetention: running } });
+  assert.equal(f.refs.adminStorageTablesStatusEl.textContent, "Maintenance running");
+  f.controller.acceptStorageHealth({ storage: { runtimeRetention: failed } });
+  assert.deepEqual(f.toasts, [["Maintenance failed: disk full", "error"]]);
+  assert.equal(f.refs.adminStorageTablesOutcomeDismissBtnEl.hidden, false);
+
+  // The same replay after Dismiss must not bring the result back.
+  f.listeners.dismiss({ preventDefault() {}, stopPropagation() {} });
+  assert.equal(f.refs.adminStorageTablesOutcomeDismissBtnEl.hidden, true);
+  f.controller.acceptStorageHealth({ storage: { runtimeRetention: running } });
+  f.controller.acceptStorageHealth({ storage: { runtimeRetention: failed } });
+  assert.equal(f.refs.adminStorageTablesStatusEl.textContent, "Open to load");
+  assert.equal(f.refs.adminStorageTablesOutcomeDismissBtnEl.hidden, true);
+  assert.deepEqual(f.toasts, [["Maintenance failed: disk full", "error"]]);
+  f.controller.stopMaintenancePoll();
+});
+
+test("a terminal status first seen on load is not announced", () => {
+  const f = fixture();
+
+  f.controller.acceptStorageHealth({
+    storage: {
+      runtimeRetention: {
+        ...LIVE_STATUS,
+        status: "failed",
+        running: false,
+        error: "old failure",
+        startedAt: "2026-11-25T10:05:00Z"
+      }
+    }
+  });
+
+  assert.equal(f.refs.adminStorageTablesStatusEl.textContent, "Open to load");
+  assert.deepEqual(f.toasts, []);
+  assert.equal(f.refs.adminStorageTablesOutcomeDismissBtnEl.hidden, true);
+});
+
 test("storage health renders the current write-lock holder and duration", () => {
   const f = fixture();
   f.controller.acceptStorageHealth({
@@ -176,7 +339,7 @@ test("maintenance status reader renders completion from storage health", async (
   await f.controller.refreshMaintenanceStatus();
 
   assert.equal(f.calls.length, 1);
-  assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /Maintenance complete/);
+  assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /Maintenance complete/);
   assert.match(f.refs.adminStorageMaintenanceProgressEl.innerHTML, /Removed 1 runs \/ 2 rows/);
   assert.match(f.refs.adminStorageMaintenanceProgressEl.innerHTML, /500 B reclaimed/);
 });
@@ -208,8 +371,8 @@ test("a completed batch with a follow-up stays visible and keeps polling", () =>
       }
     });
 
-    assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /batch complete/i);
-    assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /follow-up scheduled/i);
+    assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /batch complete/i);
+    assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /follow-up scheduled/i);
     assert.match(f.refs.adminStorageMaintenanceProgressEl.innerHTML, /Maintenance batch complete/);
     assert.match(f.refs.adminStorageMaintenanceProgressEl.innerHTML, /Follow-up scheduled/);
     assert.match(f.refs.adminStorageMaintenanceProgressEl.innerHTML, /Saved versions 2 of 4/);
@@ -241,8 +404,8 @@ test("a drained batch with only its periodic timer is complete and does not poll
       }
     });
 
-    assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /Maintenance complete/);
-    assert.doesNotMatch(f.refs.adminStorageMaintenanceStatusEl.textContent, /follow-up/i);
+    assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /Maintenance complete/);
+    assert.doesNotMatch(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /follow-up/i);
     assert.equal(timers.scheduled.length, 0);
   } finally {
     f.controller.stopMaintenancePoll();
@@ -263,7 +426,7 @@ test("maintenance live polling defers while active work holds the gate", () => {
     }
   });
 
-  assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /Live updates pause/);
+  assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /Live updates pause/);
   f.controller.stopMaintenancePoll();
 });
 
@@ -279,7 +442,7 @@ test("maintenance reports an active-task hold instead of claiming it started", a
 
   await f.controller.startMaintenance();
 
-  assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /active task/i);
+  assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /active task/i);
   assert.equal(f.refs.adminStorageMaintenanceStatusEl.attributes["data-tone"], "warning");
 });
 
@@ -295,6 +458,6 @@ test("maintenance reports a live rebuild instead of claiming it started", async 
 
   await f.controller.startMaintenance();
 
-  assert.match(f.refs.adminStorageMaintenanceStatusEl.textContent, /rebuild is copying/i);
+  assert.match(f.refs.adminStorageMaintenanceStatusTextEl.textContent, /rebuild is copying/i);
   assert.equal(f.refs.adminStorageMaintenanceStatusEl.attributes["data-tone"], "warning");
 });

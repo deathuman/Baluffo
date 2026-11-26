@@ -18,9 +18,14 @@ export function cleanStoragePayload() {
   return { ok: true, storage: { healthy: true, diagnostics: [] } };
 }
 
+export function cleanReclaimPayload() {
+  return { ok: true, storageReclaim: { status: "complete" } };
+}
+
 export function createActionCenterFixture({
   getBridge,
   onSyncStatus,
+  onStorageReclaim,
   shouldDeferStorageHealth,
   shouldDeferCoreSignals,
   enqueueStartupTask,
@@ -57,12 +62,16 @@ export function createActionCenterFixture({
       if (path === "/ops/storage-health") {
         return cleanStoragePayload();
       }
+      if (path === "/ops/storage-reclaim") {
+        return cleanReclaimPayload();
+      }
       return null;
     }),
     postBridge: async () => ({}),
     showToast: showToast || ((message, tone) => toasts.push([message, tone])),
     logAdminError() {},
     onSyncStatus,
+    onStorageReclaim,
     shouldDeferCoreSignals,
     shouldDeferStorageHealth,
     enqueueStartupTask,
