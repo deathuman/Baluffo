@@ -175,6 +175,11 @@ async function expectTooltipText(page, target, expectedText) {
   await expect(tooltip).toHaveAttribute("aria-hidden", "false");
   await page.keyboard.press("Escape");
   await expect(tooltip).toHaveAttribute("aria-hidden", "true");
+  // An Escape dismissal stays latched until the pointer genuinely leaves the
+  // target (frontend/shared/ui/tooltip-controller.js), and a forced hover can
+  // land with no departure at all. Move the pointer off so the next check
+  // starts from an armed controller instead of waiting out this dismissal.
+  await page.mouse.move(0, 0);
 }
 
 function writePlaywrightBridgeJson(relativeName, payload) {

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -132,6 +134,44 @@ def _write_report(
     )
 
 
+# The fake clock advances one minute per watcher poll, so a stall is observed
+# on the first poll whose progress gap reaches the cap.
+_WATCH_TICK_SECONDS = 60.0
+
+
+def _patch_hung_watch_sleep(monkeypatch: Any, *, clock: _Clock, report_path: Path) -> None:
+    """Make only the watcher's own sleeps advance the fake clock.
+
+    `time.sleep` is patched on the shared module object, so a thread leaked by
+    another test would otherwise call this fake too: each of its sleeps would
+    jump the clock and rewrite the report, pushing the tick that observes the
+    stall past the cap. Foreign callers get the real sleep instead.
+    """
+    real_sleep = time.sleep
+    watcher_thread = threading.current_thread()
+
+    def hung_sleep(seconds: float) -> None:
+        if threading.current_thread() is not watcher_thread:
+            real_sleep(seconds)
+            return
+        clock.sleeps += 1
+        if clock.sleeps > 200:
+            raise AssertionError("discovery watcher did not converge")
+        clock.advance(_WATCH_TICK_SECONDS)
+        # The worker is alive and still rewriting its report: only the
+        # timestamps move, so this must not refresh the lifecycle heartbeat.
+        _write_report(report_path, probed=5, updated_at=clock.now_iso())
+
+    monkeypatch.setattr("src.bridge.discovery_service_watch.time.sleep", hung_sleep)
+
+
+def _seconds_since_start(stamp: str) -> float:
+    stamp_dt = parse_iso_utc(stamp)
+    started_dt = parse_iso_utc(_STARTED_AT)
+    assert stamp_dt is not None and started_dt is not None
+    return (stamp_dt - started_dt).total_seconds()
+
+
 def test_discovery_stall_cap_leaves_room_for_a_quiet_phase() -> None:
     # pipeline_stall.py calls discovery advisory-stalled after 300s of silence,
     # and a single scanning/probing phase can legitimately sit that long. The
@@ -172,16 +212,7 @@ def test_live_but_hung_discovery_report_stops_beating_and_fails_stalled(
         ),
     )
 
-    def hung_sleep(seconds: float) -> None:
-        clock.sleeps += 1
-        if clock.sleeps > 200:
-            raise AssertionError("discovery watcher did not converge")
-        clock.advance(60)
-        # The worker is alive and still rewriting its report: only the
-        # timestamps move, so this must not refresh the lifecycle heartbeat.
-        _write_report(report_path, probed=5, updated_at=clock.now_iso())
-
-    monkeypatch.setattr("src.bridge.discovery_service_watch.time.sleep", hung_sleep)
+    _patch_hung_watch_sleep(monkeypatch, clock=clock, report_path=report_path)
 
     service.watch_discovery_run_for_auto_sync(_RUN_ID, 321, _STARTED_AT)
 
@@ -189,16 +220,29 @@ def test_live_but_hung_discovery_report_stops_beating_and_fails_stalled(
     assert heartbeats[0]["heartbeat_at"] == _STARTED_AT
     assert len(failures) == 1
     assert failures[0]["terminal_reason"] == "stalled"
-    assert failures[0]["finished_at"] == "2026-03-20T12:30:00Z"
+    # The contract is the observation, not the deadline: the row is failed on
+    # the first tick whose progress gap reaches the cap, so the terminal stamp
+    # sits at or just past `_STARTED_AT + cap` and never before it.
+    observed_stall_s = _seconds_since_start(failures[0]["finished_at"])
+    assert (
+        DISCOVERY_STALL_CAP_SECONDS
+        <= observed_stall_s
+        < DISCOVERY_STALL_CAP_SECONDS + _WATCH_TICK_SECONDS
+    )
     assert finalized == []
     assert "discovery_task_stalled" in events
 
     saved = json.loads(report_path.read_text(encoding="utf-8"))
-    assert saved["finishedAt"] == "2026-03-20T12:30:00Z"
+    # The repaired report carries the same terminal stamp as the failed row.
+    assert saved["finishedAt"] == failures[0]["finished_at"]
     assert saved["status"] == "error"
     assert saved["terminalReason"] == "stalled"
     assert saved["summary"]["error"] == "discovery_progress_stalled"
-    assert saved["summary"]["stalledForSeconds"] == int(DISCOVERY_STALL_CAP_SECONDS)
+    assert (
+        int(DISCOVERY_STALL_CAP_SECONDS)
+        <= saved["summary"]["stalledForSeconds"]
+        < int(DISCOVERY_STALL_CAP_SECONDS + _WATCH_TICK_SECONDS)
+    )
     assert saved["summary"]["ownerAbort"] == {"exited": True, "warnings": []}
     assert saved["taskProgress"]["active"] is False
 
@@ -214,15 +258,8 @@ def test_live_but_hung_discovery_report_stops_beating_and_fails_stalled(
 def _drive_hung_watch(
     service: DiscoveryService, report_path: Path, clock: _Clock, monkeypatch: Any
 ) -> None:
-    def hung_sleep(seconds: float) -> None:
-        clock.sleeps += 1
-        if clock.sleeps > 200:
-            raise AssertionError("discovery watcher did not converge")
-        clock.advance(60)
-        # Timestamps move, counters do not: this must still trip the stall cap.
-        _write_report(report_path, probed=5, updated_at=clock.now_iso())
-
-    monkeypatch.setattr("src.bridge.discovery_service_watch.time.sleep", hung_sleep)
+    # Timestamps move, counters do not: this must still trip the stall cap.
+    _patch_hung_watch_sleep(monkeypatch, clock=clock, report_path=report_path)
     service.watch_discovery_run_for_auto_sync(_RUN_ID, 321, _STARTED_AT)
 
 
