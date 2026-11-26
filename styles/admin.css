@@ -3250,7 +3250,7 @@ body::-webkit-scrollbar-thumb:hover,
      at or above the floor set below nothing is ellipsized:
 
        col  need  track       widest value measured
-       1      58px  4.25rem   "Discovery"
+       1      77px  5.5rem    "Maintenance", the longest task-type label
        2     160px  10.5rem   "completed with warnings" (the status chip, not the label)
        3      62px  4.25rem   "1440.0m", the longest duration form
        4     335px  21.5rem   the longest pipeline progress label
@@ -3269,7 +3269,7 @@ body::-webkit-scrollbar-thumb:hover,
      `column-gap` is what separates the right-aligned FINISHED header from the
      left-aligned ACTIONS header; at `0` the two read as one word. */
   grid-template-columns:
-    4.25rem
+    5.5rem
     10.5rem
     4.25rem
     minmax(21.5rem, 1fr)
@@ -3286,16 +3286,17 @@ body::-webkit-scrollbar-thumb:hover,
    header and the body the full wrapper width moves the only horizontal scroller
    back to the wrapper and keeps the two grids on the same definite width.
 
-   `min-width` is the track sum plus the six `0.5rem` gutters: 896px + 48px =
-   944px = 59rem. Below it the wrapper scrolls; at and above it the `fr` track
+   `min-width` is the track sum plus the six `0.5rem` gutters: 916px + 48px =
+   964px = 60.25rem. Below it the wrapper scrolls; at and above it the `fr` track
    absorbs the card's slack rather than leaving it unallocated on the right, which
    is what left the dead space there before.
 
    The floor is wider than the old fixed 872px of tracks because the Status column
    was reserving 100px for a 160px chip and the Finished column 144px for a date it
    could not fit. Both were being ellipsized; sizing them honestly costs width and
-   buys legibility. The card is capped at 1060px, so this only scrolls below a
-   ~1150px viewport.
+   buys legibility. The Type column is now sized for "Maintenance" (77px) instead of
+   the 58px that fit "Discovery", which ellipsized the longest type label. The card
+   is capped at 1060px, so this only scrolls below a ~1150px viewport.
 
    Guarded to the range where the seven fixed tracks are in play. The `520px`
    block below replaces them with five fluid `fr` columns that already fit the
@@ -3307,7 +3308,7 @@ body::-webkit-scrollbar-thumb:hover,
   .admin-ops-current-runs > .jobs-table-body,
   .admin-ops-completed-runs > .jobs-table-body {
     width: 100%;
-    min-width: 59rem;
+    min-width: 60.25rem;
   }
 }
 
