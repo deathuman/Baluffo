@@ -48,6 +48,16 @@ Five rules the guardrail enforces so this cannot quietly regress:
 
 ## [Unreleased]
 
+## [0.3.070] - 2026-11-26
+
+### Fixed
+
+- A maintenance pass started from Admin no longer reports the previous pass's start time. The task row was seeded from the last retention result, so a pass requested hours after the previous one showed a duration of hours and sorted below newer rows instead of appearing as the few seconds it took.
+
+### Notes
+
+- A maintenance-status fix only: the same-origin Linux container, GHCR multi-arch image publishing, wildcard browser CORS allow headers, and desktop localhost bridge compatibility all stay as they are. No feed, saved job, note, or synced row changes format.
+
 ## [0.3.069] - 2026-11-25
 
 > This is a rollup release: it gathers everything that reached `main` after
@@ -134,13 +144,3 @@ Five rules the guardrail enforces so this cannot quietly regress:
 - Release preflight now runs `npm run test:frontend:packaged:update-repair-rehearsal` and `npm run test:frontend:packaged:update-reextract-rehearsal`, which prove both repair paths against a packaged install: the retained-snapshot restore, and a verified download-and-rebuild that keeps `ship/data`.
 - Release preflight now runs `npm run test:frontend:packaged:admin-reclaim-startup`, which starts a packaged install with an unarmed, bloated runtime and no browser, and fails unless the startup rehearsal arms automatic reclaim and a real automatic run begins without a Rehearse click.
 - The dependency security gate now accepts the dev-only `knip` → `picomatch` ReDoS advisory chain by package until 2026-12-17, because no patched `picomatch` release exists yet and the chain is reachable only through the deadcode tooling, not the app, desktop package, or container image. Named advisories still need their own accepted id, and the acceptance expires on that date.
-
-## [0.3.064] - 2026-11-17
-
-### Fixed
-
-- Release builds type-check against the Playwright version the shipped lockfile pins. The desktop and Linux packages are built again from a release whose gates pass; nothing else in this release changes behaviour from 0.3.063.
-
-### Notes
-
-- The same-origin Linux container, GHCR multi-arch image publishing, wildcard browser CORS allow headers, and desktop localhost bridge compatibility are unchanged. Existing feeds, saved jobs, notes, and compatibility exports are preserved.

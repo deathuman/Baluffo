@@ -167,6 +167,45 @@ def _now_iso() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
+def _retention_run_record(
+    *, status: str, phase: str, stage: str, reason: str, started_at: str = ""
+) -> dict[str, Any]:
+    """A retention pass record with every run-scoped field at its zero value.
+
+    The scheduler, the held path and the worker all publish into the same
+    `_last_retention` slot. Spreading the previous pass into a new one carried
+    its timestamps and counters along, so a pass requested hours after the last
+    one reported that pass's `startedAt` and duration as its own.
+    """
+    return {
+        "status": status,
+        "phase": phase,
+        "stage": stage,
+        "reason": str(reason or ""),
+        "startedAt": started_at,
+        "completedAt": "",
+        "updatedAt": _now_iso(),
+        "durationMs": 0,
+        "elapsedMs": 0,
+        "deletedRunCount": 0,
+        "deletedRowCount": 0,
+        "deletedEventCount": 0,
+        "deletedSyncRunCount": 0,
+        "deletedGenerationCount": 0,
+        "processedGenerationCount": 0,
+        "totalGenerationCount": 0,
+        "totalGenerationRowCount": 0,
+        "deletedGenerationRowCount": 0,
+        "generationRowCountKnown": False,
+        "candidateRunCount": 0,
+        "processedRunCount": 0,
+        "totalRunCount": 0,
+        "jobGenerations": {},
+        "truncated": False,
+        "error": "",
+    }
+
+
 def _iso_age_seconds(value: Any) -> int | None:
     """Seconds between a recorded timestamp and now; ``None`` when unreadable."""
     text = str(value or "").strip()
@@ -1479,31 +1518,12 @@ class BaluffoStore:
                     self._maintenance_thread = None
 
     def _set_retention_held(self, reason: str) -> None:
-        self._last_retention = {
-            "status": MAINTENANCE_STATUS_HELD_ACTIVE_TASK,
-            "phase": MAINTENANCE_STATUS_HELD_ACTIVE_TASK,
-            "stage": "held",
-            "reason": str(reason or ""),
-            "startedAt": "",
-            "completedAt": "",
-            "updatedAt": _now_iso(),
-            "durationMs": 0,
-            "elapsedMs": 0,
-            "deletedRunCount": 0,
-            "deletedRowCount": 0,
-            "deletedEventCount": 0,
-            "deletedSyncRunCount": 0,
-            "deletedGenerationCount": 0,
-            "processedGenerationCount": 0,
-            "totalGenerationCount": 0,
-            "totalGenerationRowCount": 0,
-            "deletedGenerationRowCount": 0,
-            "generationRowCountKnown": False,
-            "candidateRunCount": 0,
-            "processedRunCount": 0,
-            "totalRunCount": 0,
-            "error": "",
-        }
+        self._last_retention = _retention_run_record(
+            status=MAINTENANCE_STATUS_HELD_ACTIVE_TASK,
+            phase=MAINTENANCE_STATUS_HELD_ACTIVE_TASK,
+            stage="held",
+            reason=reason,
+        )
 
     def runtime_retention_status(self) -> dict[str, Any]:
         with self._maintenance_lock:
@@ -1758,6 +1778,17 @@ class BaluffoStore:
                 self._retention_thread = None
                 self._retention_run_id = ""
                 raise
+            # The Admin route reads this status before the worker publishes its
+            # first phase. Leaving the previous pass's record in place made that
+            # read describe the old pass: its `startedAt` became the new task
+            # row's start, so a pass that lasted seconds showed as hours of work.
+            self._last_retention = _retention_run_record(
+                status="running",
+                phase="starting",
+                stage="starting",
+                reason=reason,
+                started_at=_now_iso(),
+            )
             return True
 
     def _runtime_retention_hold_reason(self, reason: str) -> str:

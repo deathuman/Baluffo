@@ -269,7 +269,11 @@ WAL checkpoint and VACUUM scheduling is threshold-driven and asynchronous:
   without stats are counted once for the candidate set and cached; if that
   count fails, cleanup continues with `generationRowCountKnown=false` and the
   generation count remains available. A new pass starts with an empty
-  `jobGenerations` and `truncated=false`. `/ops/storage-health` returns that pass
+  `jobGenerations` and `truncated=false`. A pass the scheduler has accepted but whose
+  worker has not published a phase yet reports itself (`status: running`,
+  `phase: starting`, `startedAt` at the request time, counters zeroed), never the
+  previous pass's result, so a task row read from that moment cannot inherit the old
+  pass's duration. `/ops/storage-health` returns that pass
   result under `runtimeRetention`, plus scheduling fields, so it describes the last
   pass: `truncated` (surfaced as `completionState: "follow-up-scheduled"`) is a
   cap-bound pass, `processed > deleted` means candidates were examined and kept, and
