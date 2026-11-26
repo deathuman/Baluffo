@@ -97,14 +97,14 @@ test("each page's bundle carries the page's own boot module", async () => {
   }
 });
 
-test("the admin shell defers the ops, storage and inspector surfaces to lazy chunks the entry only imports on demand", async () => {
+test("the admin shell defers the ops, storage, inspector and poll-sharing surfaces to lazy chunks the entry only imports on demand", async () => {
   const versionDir = await buildVersionDir();
   const payload = await bundle();
 
   const admin = pagePayload(payload, "admin");
   assert.ok(
-    admin.chunks.length >= 4,
-    "admin should split into a shared chunk plus the ops, storage and inspector lazy chunks"
+    admin.chunks.length >= 5,
+    "admin should split into a shared chunk plus the ops, storage, inspector and poll-sharing lazy chunks"
   );
 
   const entry = await fs.readFile(path.join(versionDir, admin.asset), "utf8");
@@ -121,7 +121,7 @@ test("the admin shell defers the ops, storage and inspector surfaces to lazy chu
     const source = await fs.readFile(file, "utf8");
     if (!staticallyImported.has(path.basename(chunk.asset))) lazyChunks.push(source);
   }
-  assert.equal(lazyChunks.length, 4, "exactly four admin chunks should load lazily");
+  assert.equal(lazyChunks.length, 5, "exactly five admin chunks should load lazily");
   // The shell's statically imported chunk is a serialized round trip after the
   // entry parses unless the page preloads it alongside the entry.
   const html = await fs.readFile(path.join(versionDir, admin.html), "utf8");
@@ -144,10 +144,14 @@ test("the admin shell defers the ops, storage and inspector surfaces to lazy chu
   // The discovery pass is only needed once a registry load runs, so it must not sit
   // in the shell either.
   assert.ok(lazyChunks.some(source => source.includes("domain_cap")));
+  // The cross-tab poll broker is only needed once a live watcher starts, so it
+  // belongs to a deferred chunk too.
+  assert.ok(lazyChunks.some(source => source.includes("baluffo_admin_shared_poll_v1")));
   assert.ok(!entry.includes("/ops/task-failure-attempts"));
   assert.ok(!entry.includes("Storage breakdown is deferred"));
   assert.ok(!entry.includes("inspector-overlay-visible"));
   assert.ok(!entry.includes("domain_cap"));
+  assert.ok(!entry.includes("baluffo_admin_shared_poll_v1"));
 
   assert.deepEqual(pagePayload(payload, "saved").chunks, [], "saved should stay a single asset");
 });

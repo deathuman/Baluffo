@@ -51,7 +51,7 @@ const LIGHTWEIGHT_GET_DEDUPE_PATHS = new Set([
 ]);
 const lightweightGetRequests = new Map();
 
-export async function getBridge(adminBridgeBase, path, options = {}) {
+function requestBridge(adminBridgeBase, path, options) {
   if (LIGHTWEIGHT_GET_DEDUPE_PATHS.has(path)) {
     const key = `${adminBridgeBase || ""}|${path}|${Number(options.timeoutMs) || 0}`;
     if (lightweightGetRequests.has(key)) return lightweightGetRequests.get(key);
@@ -63,6 +63,33 @@ export async function getBridge(adminBridgeBase, path, options = {}) {
     return request;
   }
   return fetchJson(adminBridgeBase, path, options);
+}
+
+let sharedPollBrokerPromise = null;
+let sharedPollUnavailable = false;
+
+async function loadSharedPollBroker() {
+  if (sharedPollUnavailable) return null;
+  if (!sharedPollBrokerPromise) {
+    sharedPollBrokerPromise = import("./shared-poll.js")
+      .then(module => module.getSharedPollBroker())
+      .catch(error => {
+        // A missing chunk is a stale build, not a transient read: keep polling
+        // per tab for this page instead of retrying a 404 on every poll.
+        sharedPollBrokerPromise = null;
+        sharedPollUnavailable = true;
+        throw error;
+      });
+  }
+  return sharedPollBrokerPromise;
+}
+
+export async function getBridge(adminBridgeBase, path, options = {}) {
+  const request = () => requestBridge(adminBridgeBase, path, options);
+  if (options.sharedPoll !== true) return request();
+  const broker = await loadSharedPollBroker().catch(() => null);
+  if (!broker) return request();
+  return broker.get(`${adminBridgeBase || ""}|${path}`, request);
 }
 
 export async function postBridge(adminBridgeBase, path, payload, options = {}) {

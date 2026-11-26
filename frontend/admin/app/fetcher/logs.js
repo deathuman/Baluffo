@@ -150,7 +150,7 @@ export function createAdminFetcherLogController({
         () => loadFetcherLogChunk({
           view: "tail",
           limitChars: FETCHER_LOG_POLL_TAIL_LIMIT_CHARS,
-          requestOptions: { timeoutMs: FETCHER_LOG_POLL_TIMEOUT_MS }
+          requestOptions: { timeoutMs: FETCHER_LOG_POLL_TIMEOUT_MS, sharedPoll: true }
         })
       ).finally(() => {
         if (state.adminBusyState.fetcherWatch) {

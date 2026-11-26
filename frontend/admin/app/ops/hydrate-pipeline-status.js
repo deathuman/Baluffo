@@ -29,7 +29,10 @@ export function createPipelineStatusHydration({
         pipelineStatusLoad = measuredGetBridge(
           JOBS_PIPELINE_STATUS_PATH,
           "admin_jobs_pipeline_status_fallback_fetch",
-          { enabled: false }
+          {
+            enabled: false,
+            requestOptions: { sharedPoll: Boolean(options?.fromPoll) }
+          }
         ).finally(() => {
           pipelineStatusLoad = null;
         });

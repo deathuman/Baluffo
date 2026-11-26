@@ -244,13 +244,13 @@ export function createAdminDiscoveryWatchController({
       runGuardedLiveTaskPoll(
         liveState?.livePollGuard,
         () => loadDiscoveryLivePayload({
-          requestOptions: { timeoutMs: DISCOVERY_LIVE_POLL_TIMEOUT_MS }
+          requestOptions: { timeoutMs: DISCOVERY_LIVE_POLL_TIMEOUT_MS, sharedPoll: true }
         })
       ),
       loadDiscoveryLogChunk({
         view: "tail",
         limitChars: DISCOVERY_LIVE_LOG_TAIL_LIMIT_CHARS,
-        requestOptions: { timeoutMs: DISCOVERY_LIVE_POLL_TIMEOUT_MS }
+        requestOptions: { timeoutMs: DISCOVERY_LIVE_POLL_TIMEOUT_MS, sharedPoll: true }
       }).catch(() => null)
     ]);
     const livePayload = liveResult?.ok ? liveResult.value : null;

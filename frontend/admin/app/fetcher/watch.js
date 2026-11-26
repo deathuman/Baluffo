@@ -152,7 +152,7 @@ export function createAdminFetcherWatchController({
     const liveResult = await runGuardedLiveTaskPoll(
       liveState?.livePollGuard,
       () => loadFetcherLivePayload({
-        requestOptions: { timeoutMs: FETCHER_LIVE_POLL_TIMEOUT_MS }
+        requestOptions: { timeoutMs: FETCHER_LIVE_POLL_TIMEOUT_MS, sharedPoll: true }
       })
     );
     const livePayload = liveResult?.ok ? liveResult.value : null;

@@ -27,7 +27,10 @@ export function createTaskStateHydration({
         taskStateSummaryLoad = measuredGetBridge(
           OPS_TASK_STATE_SUMMARY_PATH,
           "admin_ops_task_summary_fetch",
-          { enabled: !options?.fromPoll }
+          {
+            enabled: !options?.fromPoll,
+            requestOptions: { sharedPoll: Boolean(options?.fromPoll) }
+          }
         ).finally(() => {
           taskStateSummaryLoad = null;
           taskStateSummaryLoadToken = 0;

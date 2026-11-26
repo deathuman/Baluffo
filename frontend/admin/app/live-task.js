@@ -119,9 +119,14 @@ export function loadLiveTaskLogChunk({
   onText,
   onNextOffset
 }) {
-  const offset = reset ? 0 : Math.max(0, Number(state[offsetKey]) || 0);
+  const cursor = Math.max(0, Number(state[offsetKey]) || 0);
+  const offset = reset ? 0 : cursor;
   const normalizedView = String(view || "").trim().toLowerCase();
-  const query = normalizedView === "tail"
+  const isTail = normalizedView === "tail";
+  // The tail view is a snapshot of the newest window, not a read from a cursor,
+  // so its request carries no offset: every tab asks for the same chunk and one
+  // fan-out serves them all. Reading from a cursor is the offset view's job.
+  const query = isTail
     ? `view=tail&limitChars=${encodeURIComponent(String(Math.max(1, Number(limitChars) || 65536)))}`
     : `offset=${offset}`;
   return getBridge(`${path}?${query}`, requestOptions).then(payload => {
@@ -129,7 +134,11 @@ export function loadLiveTaskLogChunk({
       state[offsetKey] = 0;
     }
     onText?.(String(payload?.text || ""));
-    state[offsetKey] = Math.max(0, Number(payload?.nextOffset) || 0);
+    const nextOffset = Math.max(0, Number(payload?.nextOffset) || 0);
+    // A shared tail snapshot can be older than this tab's own cursor. The cursor
+    // is this tab's high-water mark, so taking a chunk only ever advances it;
+    // an offset read follows its own request and may move it anywhere.
+    state[offsetKey] = isTail && !reset ? Math.max(cursor, nextOffset) : nextOffset;
     onNextOffset?.(payload || null);
     return payload || null;
   });
