@@ -287,6 +287,72 @@ test("the data-directory identity derives a POSIX parent, so a Linux install kee
   assert.equal(storage.getItem("baluffo_storage_outcome_v1"), null);
 });
 
+test("two installs mounted at the same data path are separated by their install ids", () => {
+  const storage = memoryStorage();
+  storage.setItem("baluffo_storage_outcome_v1", JSON.stringify({
+    key: "reclaim:run-60:reclaim:failed",
+    text: "Reclaim failed",
+    tone: "warning",
+    dataDir: "/data",
+    installId: "install_a"
+  }));
+
+  const reloaded = reclaimFixture(null, { storage });
+  reloaded.controller.init();
+  assert.equal(reloaded.refs.adminStorageTablesStatusEl.textContent, "Reclaim failed");
+
+  reloaded.controller.acceptStorageHealth({
+    storage: { dataDir: "/data", installId: "install_b" }
+  });
+
+  assert.equal(reloaded.refs.adminStorageTablesStatusEl.textContent, "Open to load");
+  assert.equal(storage.getItem("baluffo_storage_outcome_v1"), null);
+});
+
+test("the install id outranks a data directory the install moved", () => {
+  const storage = memoryStorage();
+  storage.setItem("baluffo_storage_outcome_v1", JSON.stringify({
+    key: "reclaim:run-61:reclaim:complete",
+    text: "Reclaim complete",
+    tone: "",
+    dataDir: "/data-old",
+    installId: "install_a"
+  }));
+
+  const reloaded = reclaimFixture(null, { storage });
+  reloaded.controller.init();
+  reloaded.controller.acceptStorageHealth({
+    storage: { dataDir: "/data-new", installId: "install_a" }
+  });
+
+  assert.equal(reloaded.refs.adminStorageTablesStatusEl.textContent, "Reclaim complete");
+  assert.equal(JSON.parse(storage.getItem("baluffo_storage_outcome_v1")).dataDir, "/data-new");
+});
+
+test("a path-only slot is bound to the first install that names itself", () => {
+  const storage = memoryStorage();
+  storage.setItem("baluffo_storage_outcome_v1", JSON.stringify({
+    key: "reclaim:run-62:reclaim:failed",
+    text: "Reclaim failed",
+    tone: "warning",
+    dataDir: "/data"
+  }));
+
+  const reloaded = reclaimFixture(null, { storage });
+  reloaded.controller.init();
+  reloaded.controller.acceptStorageHealth({
+    storage: { dataDir: "/data", installId: "install_a" }
+  });
+  assert.equal(JSON.parse(storage.getItem("baluffo_storage_outcome_v1")).installId, "install_a");
+
+  // The same path now belongs to another install; the adopted id catches it.
+  reloaded.controller.acceptStorageHealth({
+    storage: { dataDir: "/data", installId: "install_b" }
+  });
+  assert.equal(reloaded.refs.adminStorageTablesStatusEl.textContent, "Open to load");
+  assert.equal(storage.getItem("baluffo_storage_outcome_v1"), null);
+});
+
 test("the Action Center's reclaim payload records a finish the closed panel never read", () => {
   // After a reload during a live reclaim the panel is closed and never reads the
   // route, so the poll's running -> terminal transition is the only one the page

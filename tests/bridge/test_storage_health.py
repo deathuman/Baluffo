@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 import threading
 import time
 from pathlib import Path
 from unittest import mock
 
+from src.bridge import storage_health as storage_health_mod
 from src.bridge import storage_task_rows
 from src.bridge.routes.get_routes import handle_get
 from src.bridge.storage_health import (
@@ -78,6 +80,31 @@ def test_storage_health_payload_initializes_sqlite_store(tmp_path: Path) -> None
     assert table_sizes["method"] in {"dbstat", "rowid-sample"}
     assert isinstance(table_sizes["tables"], list)
     assert table_sizes["durationMs"] >= 0
+
+
+def test_storage_health_payload_exposes_a_stable_per_install_id(tmp_path: Path) -> None:
+    other_dir = tmp_path / "other"
+    other_dir.mkdir()
+    try:
+        payload = get_storage_health_payload(tmp_path)
+        other = get_storage_health_payload(other_dir)
+    finally:
+        close_storage_stores()
+
+    install_id = payload["storage"]["installId"]
+    assert install_id.startswith("install_")
+    assert other["storage"]["installId"] != install_id
+    # The id survives the process cache and is read back from the data directory.
+    storage_health_mod._INSTALL_IDS_BY_DATA_DIR.clear()
+    assert storage_health_mod.install_id(tmp_path) == install_id
+    record = json.loads((tmp_path / "baluffo-install-id.json").read_text(encoding="utf-8"))
+    assert record["installId"] == install_id
+
+
+def test_stalled_storage_payload_still_names_the_install(tmp_path: Path) -> None:
+    payload = storage_health_mod._stalled_storage_payload(tmp_path, reason="busy")
+
+    assert payload["storage"]["installId"] == storage_health_mod.install_id(tmp_path)
 
 
 def test_storage_health_failure_payload_includes_runtime_db_file_sizes(

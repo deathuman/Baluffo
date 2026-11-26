@@ -301,9 +301,12 @@ The collapsed summary keeps the last finished reclaim or maintenance result unti
 its **Dismiss** button is pressed. The result lives in one `localStorage` slot
 (`baluffo_storage_outcome_v1`), so a reload paints it again instead of burying it;
 a restored result is not toasted a second time, and Dismiss removes the slot. The
-slot also names the data directory that produced the result, resolved from the
-health payload's `dataDir` or its `databasePath` parent; the first health reading
-from a different directory drops it, because the browser origin is shared and the
+slot also names the install that produced the result: the health payload's stable
+`installId` (kept in `baluffo-install-id.json` under the data directory, so two
+deployments mounted at the same absolute path stay distinct) plus the data
+directory, resolved from `dataDir` or its `databasePath` parent. When both sides
+carry an id it decides; otherwise the path does, so a first health reading
+from another install drops the slot, because the browser origin is shared and the
 pill must never present another install's run as this one's. A run
 this page saw active and then terminal also emits a toast. The Action Center adds a
 `storage_run` row for a maintenance failure or a reclaim that failed, was

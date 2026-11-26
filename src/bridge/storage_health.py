@@ -9,11 +9,13 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused storage health t
 from __future__ import annotations
 
 import copy
+import json
 import os
 import shutil
 import sqlite3
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +56,13 @@ _HEALTH_LOCKS: dict[Path, threading.Lock] = {}
 # (expires_at, cached_at, payload, database file generation)
 _HealthCacheEntry = tuple[float, float, dict[str, Any], int]
 _HEALTH_CACHE: dict[Path, _HealthCacheEntry] = {}
+# Two deployments can mount different volumes at the same absolute path (both
+# `/data`), so the data path alone cannot identify the install. The id travels
+# with the data directory and scopes the Admin panel's stored run outcome; a path
+# remains the fallback for a payload that could not persist one.
+INSTALL_ID_FILENAME = "baluffo-install-id.json"
+_INSTALL_ID_LOCK = threading.Lock()
+_INSTALL_IDS_BY_DATA_DIR: dict[Path, str] = {}
 
 
 class _StoreOpenBusy(BaluffoStoreError):
@@ -71,6 +80,56 @@ def _keyed_lock(registry: dict[Path, threading.Lock], key: Path) -> threading.Lo
 
 def _resolve_data_dir(data_dir: Path | str) -> Path:
     return Path(data_dir).expanduser().resolve()
+
+
+def _valid_install_id(value: object) -> str:
+    text = str(value or "").strip()
+    if not text or len(text) > 128:
+        return ""
+    return text if all(ch.isalnum() or ch in "_-" for ch in text) else ""
+
+
+def _read_install_id(path: Path) -> str:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    return _valid_install_id(payload.get("installId")) if isinstance(payload, dict) else ""
+
+
+def _create_install_id(path: Path) -> str:
+    candidate = f"install_{uuid.uuid4().hex}"
+    try:
+        with path.open("x", encoding="utf-8") as handle:
+            json.dump({"installId": candidate}, handle)
+            handle.write("\n")
+        return candidate
+    except FileExistsError:
+        # Another process created it first; its id is the install's identity.
+        return _read_install_id(path)
+    except OSError:
+        # An unwritable directory gets no id at all. The browser then falls back
+        # to the stable path instead of to an id that changes on every restart.
+        return ""
+
+
+def install_id(data_dir: Path | str) -> str:
+    """Stable identity of the install that owns ``data_dir``.
+
+    The record lives in the data directory, so installs that share an absolute
+    mount path still keep separate identities. It is created on first use and
+    cached for the life of the process.
+    """
+    resolved = _resolve_data_dir(data_dir)
+    with _INSTALL_ID_LOCK:
+        cached = _INSTALL_IDS_BY_DATA_DIR.get(resolved)
+        if cached:
+            return cached
+        path = resolved / INSTALL_ID_FILENAME
+        value = _read_install_id(path) or _create_install_id(path)
+        if value:
+            _INSTALL_IDS_BY_DATA_DIR[resolved] = value
+        return value
 
 
 def _live_write_lock_status(resolved: Path) -> dict[str, Any] | None:
@@ -614,6 +673,7 @@ def _stalled_storage_payload(resolved: Path, *, reason: str) -> dict[str, Any]:
         "healthSource": "unavailable",
         "error": reason,
         "dataDir": str(resolved),
+        "installId": install_id(resolved),
         **_runtime_db_file_sizes(resolved),
         "diagnostics": list(_DIAGNOSTICS_BY_DATA_DIR.get(resolved, [])),
     }
@@ -635,6 +695,7 @@ def _cached_storage_payload(
     if isinstance(storage, dict):
         storage["healthSource"] = source
         storage["healthCacheAgeMs"] = max(0, int(round(age_ms)))
+        storage["installId"] = install_id(resolved)
         storage["diagnostics"] = list(_DIAGNOSTICS_BY_DATA_DIR.get(resolved, []))
         # The cached health reading may predate a maintenance lock. Holder
         # metadata is cheap and must describe the poll, not the cache entry.
@@ -645,6 +706,7 @@ def _cached_storage_payload(
 
 
 def _compute_storage_health(resolved: Path) -> tuple[dict[str, Any], int | None]:
+    identity = install_id(resolved)
     try:
         store = get_storage_store(resolved, build_timeout_s=HEALTH_STORE_OPEN_TIMEOUT_S)
         generation: int | None = store.database_file_generation
@@ -664,12 +726,14 @@ def _compute_storage_health(resolved: Path) -> tuple[dict[str, Any], int | None]
                     "healthy": False,
                     "error": str(exc),
                     "dataDir": str(resolved),
+                    "installId": identity,
                     **_runtime_db_file_sizes(resolved),
                     "diagnostics": list(_DIAGNOSTICS_BY_DATA_DIR.get(resolved, [])),
                 },
             },
             None,
         )
+    health["installId"] = identity
     health["diagnostics"] = list(_DIAGNOSTICS_BY_DATA_DIR.get(resolved, []))
     health["healthSource"] = "live"
     return {"ok": bool(health.get("healthy")), "storage": health}, generation

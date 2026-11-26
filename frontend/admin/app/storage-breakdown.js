@@ -60,7 +60,8 @@ function readStoredOutcome() {
       text,
       tone: value.tone === "warning" ? "warning" : "",
       // Empty only for a slot written before the page knew where the bridge read.
-      dataDir: typeof value.dataDir === "string" ? value.dataDir.trim() : ""
+      dataDir: typeof value.dataDir === "string" ? value.dataDir.trim() : "",
+      installId: typeof value.installId === "string" ? value.installId.trim() : ""
     };
   } catch {
     // Unreadable or hand-edited storage is not a result; ignore it.
@@ -77,7 +78,8 @@ function writeStoredOutcome(outcome) {
           key: outcome.key,
           text: outcome.text,
           tone: outcome.tone || "",
-          dataDir: outcome.dataDir || ""
+          dataDir: outcome.dataDir || "",
+          installId: outcome.installId || ""
         })
       );
     } else {
@@ -173,6 +175,12 @@ function storageDataDir(storage) {
   return cut > 0 ? databasePath.slice(0, cut) : "";
 }
 
+// The bridge's persisted install id. It outranks the path: two deployments can
+// mount different volumes at the same absolute path (both `/data`).
+function storageInstallId(storage) {
+  return String(storage?.installId || "").trim();
+}
+
 /**
  * Owns the Runtime Database Storage panel beside Stored Profiles Overview.
  *
@@ -221,9 +229,11 @@ export function createStorageBreakdownController({
   // result the operator dismissed, so both keys outlive the slot itself.
   let dismissedOutcomeKey = "";
   let notifiedOutcomeKey = terminalOutcome?.key || "";
-  // The directory the bridge is reading, learned from the health payload. A result
-  // is stored with it, so a page pointed elsewhere can tell the slot belongs to
-  // another install instead of presenting that install's run as its own.
+  // What the health payload says about this install. A result is stored with both,
+  // so a page pointed elsewhere can tell the slot belongs to another install
+  // instead of presenting that install's run as its own. The id is authoritative;
+  // the directory is the fallback for a payload that has no id.
+  let knownInstallId = "";
   let knownDataDir = "";
   let refreshBound = false;
   let diagnosticInFlight = false;
@@ -330,7 +340,7 @@ export function createStorageBreakdownController({
 
   function recordOutcome(outcome) {
     if (!outcome || outcome.key === dismissedOutcomeKey) return;
-    terminalOutcome = { ...outcome, dataDir: knownDataDir };
+    terminalOutcome = { ...outcome, installId: knownInstallId, dataDir: knownDataDir };
     writeStoredOutcome(terminalOutcome);
     if (outcome.toast && notifiedOutcomeKey !== outcome.key) {
       notifiedOutcomeKey = outcome.key;
@@ -347,19 +357,35 @@ export function createStorageBreakdownController({
     renderSummaryStatus();
   }
 
-  // One stored result belongs to one data directory. The origin is shared by every
-  // page this bridge serves, so a container pointed at another volume — or a desktop
-  // profile at another folder — would otherwise show that install's last run here.
-  // The first health reading names the directory; a mismatch drops the slot before
-  // the result outlives the read that disproved it.
-  function reconcileOutcomeDataDir(storage) {
+  // One stored result belongs to one install. The origin is shared by every page
+  // this bridge serves, so another install — a container on another volume or a
+  // desktop profile in another folder — would otherwise show its last run here.
+  // The install id decides whenever both sides carry one; the data path is the
+  // fallback for a payload that could not persist an id, and for a slot written
+  // before the payload named one.
+  function reconcileOutcomeIdentity(storage) {
+    const installId = storageInstallId(storage);
     const dataDir = storageDataDir(storage);
-    if (!dataDir) return;
-    knownDataDir = dataDir;
-    if (!terminalOutcome?.dataDir || terminalOutcome.dataDir === dataDir) return;
-    terminalOutcome = null;
-    writeStoredOutcome(null);
-    renderSummaryStatus();
+    if (installId) knownInstallId = installId;
+    if (dataDir) knownDataDir = dataDir;
+    if (!terminalOutcome) return;
+    const foreign = terminalOutcome.installId && installId
+      ? terminalOutcome.installId !== installId
+      : Boolean(terminalOutcome.dataDir && dataDir && terminalOutcome.dataDir !== dataDir);
+    if (foreign) {
+      terminalOutcome = null;
+      writeStoredOutcome(null);
+      renderSummaryStatus();
+      return;
+    }
+    // Bind a path-only slot to the install that now names it, and keep the path
+    // current, so a later same-path swap is caught instead of trusted.
+    const nextInstallId = terminalOutcome.installId || installId;
+    const nextDataDir = dataDir || terminalOutcome.dataDir;
+    if (nextInstallId !== terminalOutcome.installId || nextDataDir !== terminalOutcome.dataDir) {
+      terminalOutcome = { ...terminalOutcome, installId: nextInstallId, dataDir: nextDataDir };
+      writeStoredOutcome(terminalOutcome);
+    }
   }
 
   function renderSummaryStatus() {
@@ -1446,7 +1472,7 @@ export function createStorageBreakdownController({
 
   function acceptStorageHealth(payload) {
     const storage = payload?.storage || {};
-    reconcileOutcomeDataDir(storage);
+    reconcileOutcomeIdentity(storage);
     acceptMaintenanceStatus(storage);
     const tableSizes = storage.tableSizes || null;
     if (!tableSizes) return null;
