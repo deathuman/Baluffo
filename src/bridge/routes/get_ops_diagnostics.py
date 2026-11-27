@@ -16,6 +16,7 @@ from src.bridge.discovery_audit_artifacts import get_discovery_audit_artifacts_p
 from src.bridge.performance_profile import snapshot_performance_profile
 from src.bridge.routes.response_writer import BridgeResponseWriter
 from src.bridge.routes.route_storage_metrics import storage_metrics_data_dir
+from src.bridge.support_bundle import collect_support_bundle
 from src.bridge.task_failure_attempts import get_task_failure_attempts_payload
 from src.jobs.common.browser_fallback_queue_diagnostics import (
     LEGACY_BROWSER_FALLBACK_QUEUE_FILENAME,
@@ -29,6 +30,7 @@ from src.storage_metrics import snapshot_storage_metrics
 class _OpsDiagnosticsRouteApi(Protocol):
     DISCOVERY_LOG_PATH: Path
     DISCOVERY_REPORT_PATH: Path
+    FETCHER_LOG_PATH: Path
     JOBS_FETCH_REPORT_PATH: Path
     app_version: str
     runtime_config: Any
@@ -36,6 +38,8 @@ class _OpsDiagnosticsRouteApi(Protocol):
     def compute_fetcher_metrics(self, *, window_runs: int = 20) -> dict[str, Any]: ...
 
     def probe_browser_fallback_health(self, *, timeout_s: int = 10) -> dict[str, Any]: ...
+
+    def get_current_task_state_summary_payload(self) -> dict[str, Any]: ...
 
     def get_storage_health_payload(self) -> dict[str, Any]: ...
 
@@ -79,6 +83,14 @@ def _storage_reclaim_scope(api: _OpsDiagnosticsRouteApi) -> str:
 def _query_flag(query: dict[str, list[str]], name: str) -> bool:
     raw = str((query.get(name) or ["0"])[0]).strip().lower()
     return raw in {"1", "true", "yes", "on"}
+
+
+def _fetcher_metrics_window_runs(query: dict[str, list[str]]) -> int:
+    window_raw = (query.get("windowRuns") or ["20"])[0]
+    try:
+        return max(1, min(200, int(window_raw)))
+    except ValueError:
+        return 20
 
 
 def _handle_storage_get_routes(
@@ -136,16 +148,22 @@ def handle_ops_diagnostic_routes(
     query: dict[str, list[str]],
 ) -> bool:
     if path == "/ops/fetcher-metrics":
-        window_raw = (query.get("windowRuns") or ["20"])[0]
-        try:
-            window_runs = max(1, min(200, int(window_raw)))
-        except ValueError:
-            window_runs = 20
+        window_runs = _fetcher_metrics_window_runs(query)
         handler.send_json(api.compute_fetcher_metrics(window_runs=window_runs))
         return True
 
     if path == "/ops/perf-counters":
         handler.send_json({"ok": True, "counters": snapshot_counters()})
+        return True
+
+    if path == "/ops/support-bundle":
+        body, filename = collect_support_bundle(api)
+        handler.send_bytes(
+            body,
+            content_type="application/zip",
+            filename=filename,
+            disposition="attachment",
+        )
         return True
 
     if path == "/ops/performance-profile":

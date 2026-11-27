@@ -1,4 +1,4 @@
-import { fetchJson, postJson } from "../shared/api-client.js";
+import { fetchBridge, fetchJson, postJson } from "../shared/api-client.js";
 import { timeFrontendAsync } from "../shared/perf-counters.js";
 
 export async function fetchJobsFetchReportJson(jobsFetchReportUrl, options = {}) {
@@ -85,6 +85,10 @@ async function loadSharedPollBroker() {
 }
 
 export async function getBridge(adminBridgeBase, path, options = {}) {
+  if (options.responseType === "blob") {
+    const response = await fetchBridge(adminBridgeBase, path, options);
+    return response.blob();
+  }
   const request = () => requestBridge(adminBridgeBase, path, options);
   if (options.sharedPoll !== true) return request();
   const broker = await loadSharedPollBroker().catch(() => null);

@@ -29,6 +29,7 @@ import { createAdminRegistryController } from "../registry.js";
 import { createAdminSyncController } from "../sync.js";
 import { createAdminOverviewController } from "./overview.js";
 import { createActionCenterController } from "../action-center.js";
+import { createSupportBundleController } from "../support-bundle.js";
 import { createFetchKpisSummaryFeed } from "../fetch-kpis-summary-feed.js";
 import { activeSummaryIndicatesAdminWork } from "../active-work-policy.js";
 import {
@@ -286,6 +287,14 @@ export function composeAdminControllers({
       );
     }
   };
+
+  const supportBundleController = createSupportBundleController({
+    refs,
+    getBridge,
+    showToast,
+    logAdminError
+  });
+  supportBundleController.init();
 
   const actionCenterController = createActionCenterController({
     refs,
@@ -610,6 +619,7 @@ export function composeAdminControllers({
     // Seed the schedule model first, then decide whether an early schedule GET
     // is still needed — the panel reads the model, not the raw payload.
     opsController.applyBootstrapPayload(payload || {});
+    supportBundleController.setIdentity(payload?.app || {});
     const bootstrapScheduleNeedsRefresh = bootstrapScheduleNeedsRefreshFromDomain(
       payload || {},
       state
@@ -695,6 +705,7 @@ export function composeAdminControllers({
     registryController,
     overviewController,
     storageBreakdownController,
+    supportBundleController,
     actionCenterController,
     inspectorController,
     restoreActiveRunWatches

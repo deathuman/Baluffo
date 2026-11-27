@@ -433,6 +433,15 @@ BRIDGE_ROUTES: tuple[BridgeRoute, ...] = (
     ),
     _route(
         "GET",
+        "/ops/support-bundle",
+        EXACT,
+        GET_OPS_DIAGNOSTICS_HANDLER,
+        "support",
+        caller_files=("frontend/admin/app/support-bundle.js",),
+        rationale="One-click redacted support snapshot; read-only and never starts storage work.",
+    ),
+    _route(
+        "GET",
         "/ops/storage-health",
         EXACT,
         GET_OPS_DIAGNOSTICS_HANDLER,

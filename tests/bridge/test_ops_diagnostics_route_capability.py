@@ -27,12 +27,16 @@ class MinimalOpsDiagnosticsRouteApi:
         self.JOBS_FETCH_REPORT_PATH = root / "jobs-fetch-report.json"
         self.DISCOVERY_REPORT_PATH = root / "source-discovery-report.json"
         self.DISCOVERY_LOG_PATH = root / "source-discovery.log"
+        self.FETCHER_LOG_PATH = root / "jobs-fetcher.log"
 
     def compute_fetcher_metrics(self, *, window_runs: int = 20) -> dict[str, Any]:
         return {"ok": True, "windowRuns": window_runs}
 
     def probe_browser_fallback_health(self, *, timeout_s: int = 10) -> dict[str, Any]:
         return {"ok": True, "timeoutS": timeout_s}
+
+    def get_current_task_state_summary_payload(self) -> dict[str, Any]:
+        return {"ok": True, "state": "idle"}
 
     def get_storage_health_payload(self) -> dict[str, Any]:
         return {"ok": True, "health": "ok"}

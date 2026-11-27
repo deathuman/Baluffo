@@ -120,7 +120,12 @@ const ADMIN_REF_DEFINITIONS = Object.freeze({
   inspectorPanelEl: { token: "inspectorPanel" },
   inspectorTitleEl: { token: "inspectorTitle" },
   inspectorContentEl: { token: "inspectorContent" },
-  inspectorCloseBtnEl: { token: "inspectorCloseBtn" }
+  inspectorCloseBtnEl: { token: "inspectorCloseBtn" },
+  adminInstallIdentityEl: { token: "installIdentity" },
+  adminInstallIdEl: { token: "installId" },
+  adminInstallSeparatorEl: { token: "installSeparator" },
+  adminDataPathEl: { token: "dataPath" },
+  adminSupportBundleBtnEl: { token: "supportBundleBtn" }
 });
 
 function resolveAdminRef(doc, tokens, definition) {

@@ -8,8 +8,10 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused admin bootstrap 
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Protocol
 
+from src.bridge.storage_health import install_id
 from src.shared.coerce import as_dict as _as_dict
 from src.shared.coerce import as_list as _as_list
 from src.shared.coerce import as_text as _text
@@ -311,6 +313,25 @@ def _registry_summary(api: AdminBootstrapApi) -> dict[str, Any]:
     return summary or payload
 
 
+def _identity_data_dir(api: AdminBootstrapApi) -> Path | None:
+    runtime_config = getattr(api, "runtime_config", None)
+    configured = _text(getattr(runtime_config, "data_dir", "") or "")
+    if configured:
+        return Path(configured).resolve()
+    log_path = getattr(api, "FETCHER_LOG_PATH", None)
+    return Path(log_path).resolve().parent if log_path else None
+
+
+def _identity_fields(api: AdminBootstrapApi) -> dict[str, str]:
+    data_dir = _best_effort(None, lambda: _identity_data_dir(api))
+    if data_dir is None:
+        return {"installId": "", "dataDir": ""}
+    return {
+        "installId": _text(_best_effort("", lambda: install_id(data_dir))),
+        "dataDir": str(data_dir),
+    }
+
+
 def get_admin_bootstrap_payload(api: AdminBootstrapApi) -> dict[str, Any]:
     pipeline_status = _as_dict(_best_effort({}, api.get_jobs_pipeline_status_payload))
     pipeline_active = bool(pipeline_status.get("active"))
@@ -335,6 +356,7 @@ def get_admin_bootstrap_payload(api: AdminBootstrapApi) -> dict[str, Any]:
             "version": _text(getattr(api, "app_version", "") or ""),
             "desktopMode": desktop_mode,
             "startupReady": startup_ready,
+            **_identity_fields(api),
         },
         "session": session,
         "overview": _overview_summary(api, session=session),

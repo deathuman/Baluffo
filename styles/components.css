@@ -2118,6 +2118,51 @@ h1 {
   margin-top: 1.25rem;
 }
 
+.jobs-footer-identity[hidden] {
+  display: none;
+}
+
+.jobs-footer-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.4rem;
+  margin: 0.45rem 0 0;
+  color: var(--text-subtle);
+  font-size: 0.82rem;
+}
+
+.jobs-footer-install-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: nowrap;
+}
+
+.jobs-footer-data-path {
+  max-width: min(48rem, 90vw);
+  overflow-wrap: anywhere;
+}
+
+.jobs-footer-support {
+  margin-top: 0.55rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.jobs-footer-support:hover {
+  text-decoration: underline;
+}
+
+.jobs-footer-support:disabled {
+  color: var(--text-subtle);
+  cursor: wait;
+}
+
 .jobs-sources {
   margin: 1.5rem 0;
   padding: 0.9rem 1rem 1rem;

@@ -133,5 +133,10 @@ export const ADMIN_TOKENS = Object.freeze({
   inspectorPanel: "admin-inspector-panel",
   inspectorTitle: "admin-inspector-title",
   inspectorContent: "admin-inspector-content",
-  inspectorCloseBtn: "admin-inspector-close-btn"
+  inspectorCloseBtn: "admin-inspector-close-btn",
+  installIdentity: "admin-install-identity",
+  installId: "admin-install-id",
+  installSeparator: "admin-install-separator",
+  dataPath: "admin-data-path",
+  supportBundleBtn: "admin-support-bundle"
 });

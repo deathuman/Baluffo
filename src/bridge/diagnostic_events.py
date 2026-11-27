@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from threading import Lock
 from typing import Any
@@ -55,6 +56,39 @@ def _json_safe(value: Any) -> Any:
     except (TypeError, ValueError):
         return str(value)
     return value
+
+
+def redact_payload(value: Any) -> Any:
+    """Return a JSON-safe copy with sensitive key names replaced.
+
+    Support bundles reuse the retained-event redaction so a new diagnostic
+    surface cannot accidentally publish a token that the event log hides.
+    """
+    return _json_safe(value)
+
+
+# Match key-like tokens, not whole words: env keys (GITHUB_TOKEN), prefixed or
+# camelCase keys (clientSecret, X-API-Key), and header names all carry credentials.
+# Once a key matches, redact the rest of the line; a spaced secret cannot be
+# separated safely from following prose or another field. The boundary and
+# lookahead keep this linear on long log lines.
+_TEXT_SECRET_RE = re.compile(
+    r"(?<![A-Za-z0-9_.-])"
+    r"(?=[A-Za-z0-9_.-]*(?:authorization|token|password|passwd|secret|"
+    r"api[_-]?key|access[_-]?key|private[_-]?key|cookie|credential))"
+    r"([A-Za-z0-9_.-]+)([\"']?[ \t]*[:=][ \t]*)[^\r\n]+",
+    re.IGNORECASE,
+)
+_URL_CREDENTIAL_RE = re.compile(r"\b(https?://)[^/\s:@]+:[^/\s@]+@", re.IGNORECASE)
+
+
+def redact_text(text: str) -> str:
+    """Scrub credential assignments, auth headers, and URL userinfo from text."""
+    scrubbed = _TEXT_SECRET_RE.sub(
+        lambda match: f"{match.group(1)}{match.group(2)}{REDACTED_VALUE}",
+        str(text or ""),
+    )
+    return _URL_CREDENTIAL_RE.sub(lambda match: f"{match.group(1)}{REDACTED_VALUE}@", scrubbed)
 
 
 def _clean_fields(fields: dict[str, Any] | None) -> dict[str, Any]:
@@ -135,7 +169,7 @@ def append_bridge_event(path: Path, event: dict[str, Any]) -> None:
     try:
         event_path.parent.mkdir(parents=True, exist_ok=True)
         with event_path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(_json_safe(dict(event)), ensure_ascii=False) + "\n")
+            handle.write(json.dumps(redact_payload(dict(event)), ensure_ascii=False) + "\n")
     except OSError:
         return
 

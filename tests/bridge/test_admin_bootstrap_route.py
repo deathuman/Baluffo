@@ -101,12 +101,34 @@ def test_admin_bootstrap_route_accepts_minimal_capability_object() -> None:
         "version": "1.2.3",
         "desktopMode": True,
         "startupReady": True,
+        "installId": "",
+        "dataDir": "",
     }
     assert payload["session"]["user"]["uid"] == "user-1"
     assert payload["overview"]["totals"]["users"] == 1
     assert payload["schedule"]["pipeline"]["intervalHours"] == 6
     assert payload["registrySummary"]["activeCount"] == 7
     assert payload["sync"]["runtime"]["lastPullAt"] == "2026-06-19T08:30:00Z"
+
+
+def test_admin_bootstrap_includes_install_identity_from_data_dir(tmp_path: Path) -> None:
+    api = MinimalAdminBootstrapApi()
+    api.runtime_config = SimpleNamespace(desktop_mode=True, data_dir=tmp_path)
+
+    handler = FakeHandler()
+    assert (
+        handle_admin_bootstrap_routes(
+            handler,
+            api=api,
+            path="/admin/bootstrap",
+            query={},
+        )
+        is True
+    )
+
+    app = handler.sent[-1]["payload"]["app"]
+    assert app["installId"].startswith("install_")
+    assert app["dataDir"] == str(tmp_path.resolve())
 
 
 def test_admin_bootstrap_best_effort_suppresses_expected_fallback_failures() -> None:
