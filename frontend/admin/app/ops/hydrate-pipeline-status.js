@@ -53,9 +53,15 @@ export function createPipelineStatusHydration({
           });
         }
         stopPipelineStatusPolling();
-        if (options?.fromPoll && shouldScheduleNext) {
+        // A scheduled check that finds no active work must hand off to the
+        // idle health lane. Otherwise the page paints the bootstrap's empty
+        // health cache and never polls dashboard-health, so receipts published
+        // later never reach an already-open tab.
+        if (shouldScheduleNext) {
           if (hasPossibleActiveRunEvidence({ includeRecent: false })) {
-            markOpsDegradedActive("pipeline_status_idle_task_state_unknown");
+            if (options?.fromPoll) {
+              markOpsDegradedActive("pipeline_status_idle_task_state_unknown");
+            }
             schedulePipelineStatusPolling(getOpsPollIntervalMs(true));
           } else {
             queueIdleRecoveryHealthLoad({ summary: true });
@@ -89,13 +95,22 @@ export function createPipelineStatusHydration({
       }
       return payload || null;
     } catch {
-      if (hasPossibleActiveRunEvidence({ includeRecent: false })) {
-        markOpsDegradedActive("pipeline_status_unavailable");
+      const activeEvidence = hasPossibleActiveRunEvidence();
+      if (activeEvidence) {
+        if (hasPossibleActiveRunEvidence({ includeRecent: false })) {
+          markOpsDegradedActive("pipeline_status_unavailable");
+        }
+        if (shouldScheduleNext) {
+          schedulePipelineStatusPolling(getOpsPollIntervalMs(true));
+        }
+        return { active: true, degradedActive: true };
       }
-      if (shouldScheduleNext && hasPossibleActiveRunEvidence()) {
-        schedulePipelineStatusPolling(getOpsPollIntervalMs(true));
+      if (shouldScheduleNext) {
+        // A failed scheduled check must still leave a polling lane behind.
+        // Retry through dashboard-health rather than stopping silently.
+        queueIdleRecoveryHealthLoad({ summary: true });
       }
-      return hasPossibleActiveRunEvidence() ? { active: true, degradedActive: true } : null;
+      return null;
     }
   }
 
