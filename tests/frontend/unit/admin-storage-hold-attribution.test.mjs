@@ -62,8 +62,6 @@ test("renders the hold inside the maintenance card", () => {
   );
 
   assert.match(html, /Cleanup queued after fetch_abc123/);
-  assert.match(html, /data-maintenance-held="true"/);
-  assert.match(html, /data-maintenance-over-budget="false"/);
   assert.match(html, /WAL \+84 MB/);
 });
 

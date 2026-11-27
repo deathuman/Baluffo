@@ -6,6 +6,7 @@ from pathlib import Path
 from src.bridge import storage_health as storage_health_mod
 from src.bridge.storage_health import (
     close_storage_stores,
+    get_storage_health_payload,
     get_storage_store,
     set_storage_compaction_hold,
     storage_compaction_hold_status,
@@ -96,4 +97,52 @@ def test_storage_compaction_hold_status_is_empty_when_released(tmp_path: Path) -
         assert hold["exceeded"] == []
         assert hold["debt"]["growthBytes"] == 0
     finally:
+        close_storage_stores()
+
+
+def test_storage_health_payload_carries_the_hold_on_a_live_read(tmp_path: Path) -> None:
+    try:
+        get_storage_store(tmp_path)
+        started = (datetime.now(UTC) - timedelta(minutes=3)).isoformat()
+        set_storage_compaction_hold(
+            True,
+            runs=[{"runId": "fetch_live", "taskType": "fetch", "startedAt": started}],
+        )
+
+        payload = get_storage_health_payload(tmp_path)
+
+        assert payload["storage"]["healthSource"] == "live"
+        hold = payload["storage"]["compaction"]["hold"]
+        assert hold["held"] is True
+        assert hold["heldBy"]["runIds"] == ["fetch_live"]
+        assert hold["heldSince"] == started
+    finally:
+        set_storage_compaction_hold(False)
+        close_storage_stores()
+
+
+def test_cached_storage_health_payload_refreshes_a_hold_taken_after_the_read(
+    tmp_path: Path,
+) -> None:
+    """The cached reading is old, but the hold is a fact about this poll."""
+    try:
+        get_storage_store(tmp_path)
+        first = get_storage_health_payload(tmp_path)
+        assert first["storage"]["healthSource"] == "live"
+        assert first["storage"]["compaction"]["hold"]["held"] is False
+
+        set_storage_compaction_hold(
+            True,
+            runs=[{"runId": "fetch_cached", "taskType": "fetch"}],
+        )
+        cached = get_storage_health_payload(tmp_path)
+
+        assert cached["storage"]["healthSource"] == "cached"
+        hold = cached["storage"]["compaction"]["hold"]
+        assert hold["held"] is True
+        assert hold["heldBy"]["runIds"] == ["fetch_cached"]
+        assert hold["debt"]["growthBytes"] >= 0
+        assert hold["baseline"]["capturedAt"]
+    finally:
+        set_storage_compaction_hold(False)
         close_storage_stores()

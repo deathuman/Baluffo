@@ -332,3 +332,25 @@ test("the storage signal gate matches the shared payload matrix", async () => {
     }
   }
 });
+
+test("an over-budget maintenance hold surfaces a storage operation signal", async () => {
+  const hold = {
+    held: true,
+    heldForS: 20 * 60,
+    heldBy: { runIds: ["fetch_heavy"], taskTypes: ["fetch"] },
+    debt: { growthBytes: 92_000_000 },
+    exceeded: ["time", "growth"],
+    overBudget: true
+  };
+  const over = await storageSignalHtml({ healthy: true, compaction: { hold } });
+  assert.match(over, /data-signal="storage_run"/);
+  assert.match(over, /Cleanup queued behind fetch_heavy is over its time and growth budget/);
+  assert.match(over, /held 20m/);
+
+  // A hold inside its budget is the normal state while a task runs.
+  const within = await storageSignalHtml({
+    healthy: true,
+    compaction: { hold: { ...hold, exceeded: [], overBudget: false } }
+  });
+  assert.doesNotMatch(within, /data-signal="storage_run"/);
+});

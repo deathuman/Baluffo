@@ -169,9 +169,9 @@ WAL checkpoint and VACUUM scheduling is threshold-driven and asynchronous:
   `/ops/storage-health` reports `held`, `heldSince` (the earliest holding run's
   `startedAt`, so a bridge restart re-derives the age instead of resetting it),
   `heldForS`, `heldBy` (`runIds`, `taskTypes`, `stage`, `stageLabel`, and `etaS`
-  from the run's own progress ratio), the size `baseline` and live `current`
-  files, `debt` (growth since that baseline, split into database and WAL; a
-  large database that has not grown is not a debt), the `budget`
+  from the run's own progress ratio), the size `baseline`, `debt` (growth since
+  that baseline, split into database and WAL; a large database that has not
+  grown is not a debt), the `budget`
   (`BALUFFO_STORAGE_HOLD_BUDGET_S`, default 900 s;
   `BALUFFO_STORAGE_HOLD_BUDGET_BYTES`, default 256 MiB), and
   `exceeded`/`overBudget`. The baseline is captured when the hold is taken; a

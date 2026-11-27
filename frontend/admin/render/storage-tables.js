@@ -371,7 +371,7 @@ export function renderStorageMaintenanceHtml(
               : compactionRunning
                 ? "Compaction running"
                 : "Maintenance complete";
-  return `<div class="admin-storage-maintenance-progress${active ? " is-running" : ""}" data-maintenance-phase="${escapeHtml(phase)}" data-maintenance-running="${active ? "true" : "false"}" data-maintenance-follow-up="${followUpScheduled || retryScheduled ? "true" : "false"}" data-maintenance-held="${heldSummary ? "true" : "false"}" data-maintenance-over-budget="${heldSummary?.overBudget ? "true" : "false"}" data-maintenance-completion-state="${escapeHtml(String(status.completionState || ""))}">
+  return `<div class="admin-storage-maintenance-progress${active ? " is-running" : ""}" data-maintenance-phase="${escapeHtml(phase)}" data-maintenance-running="${active ? "true" : "false"}" data-maintenance-follow-up="${followUpScheduled || retryScheduled ? "true" : "false"}" data-maintenance-completion-state="${escapeHtml(String(status.completionState || ""))}">
     <div class="admin-storage-maintenance-progress-head">
       <strong>${escapeHtml(headline)}</strong>${phaseLabel ? `<span>${escapeHtml(phaseLabel)}</span>` : ""}
     </div>

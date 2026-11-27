@@ -255,8 +255,6 @@ def _hold_attribution(runs: Iterable[dict[str, Any]] | None) -> dict[str, Any]:
     first: dict[str, Any] = rows[0] if rows else {}
     raw_progress = first.get("taskProgress")
     progress: dict[str, Any] = raw_progress if isinstance(raw_progress, dict) else {}
-    raw_counts = progress.get("counts")
-    counts: dict[str, Any] = raw_counts if isinstance(raw_counts, dict) else {}
     try:
         ratio = max(0.0, min(1.0, float(progress.get("ratio") or 0.0)))
     except (TypeError, ValueError):
@@ -267,8 +265,6 @@ def _hold_attribution(runs: Iterable[dict[str, Any]] | None) -> dict[str, Any]:
         "stage": str(first.get("stage") or progress.get("phaseKey") or "").strip(),
         "stageLabel": str(progress.get("phaseLabel") or "").strip(),
         "ratio": ratio,
-        "processed": int(counts.get("processed") or 0),
-        "total": int(counts.get("total") or 0),
         "heldSince": min(started).isoformat() if started else "",
     }
 
@@ -381,10 +377,6 @@ def storage_compaction_hold_status(data_dir: Path | str) -> dict[str, Any]:
             "databaseBytes": int(baseline["databaseBytes"]),
             "walBytes": int(baseline["walBytes"]),
             "capturedAt": str(baseline["capturedAt"]),
-        },
-        "current": {
-            "databaseBytes": int(current["databaseBytes"]),
-            "walBytes": int(current["walBytes"]),
         },
         "debt": {
             "databaseGrowthBytes": database_growth,
