@@ -86,19 +86,28 @@ function formatDiscoveryAuditArtifacts(payload = {}) {
     // may carry no finish time; the artifact row's own modification time is the fallback.
     const probeLifecycle = formatProbeLifecycleReceipt(
       row?.probeLifecycle || {},
-      row?.modifiedAt || ""
+      row?.modifiedAt || "",
+      { compact: true }
     );
     // The page-fetch receipt prints in operator terms too, so an abandoned directory/web-search
     // fetch is readable here instead of inside the tens-of-MB artifact it was summarized from.
-    const pageFetchLifecycle = formatPageFetchLifecycleReceipt(row?.pageFetchLifecycle || {});
+    const pageFetchLifecycle = formatPageFetchLifecycleReceipt(
+      row?.pageFetchLifecycle || {},
+      { compact: true }
+    );
+    const artifactModifiedAt = row?.modifiedAt ? formatDateTime(row.modifiedAt) : "";
     return `
       <tr>
-        <td>${escapeHtml(row?.name || "artifact")}</td>
-        <td>${row?.exists ? "present" : "missing"}</td>
-        <td>${escapeHtml(row?.pathDisplay || row?.relativePath || "")}</td>
-        <td>${Number(row?.sizeBytes || 0).toLocaleString()} B</td>
-        <td>${escapeHtml(row?.modifiedAt || "")}</td>
-        <td>${escapeHtml(formatArtifactSummary(row?.summary || {}))}${warnings}</td>
+        <td class="admin-ops-audit-artifacts-artifact-cell">
+          <span class="admin-ops-audit-artifacts-name">${escapeHtml(row?.name || "artifact")}</span>
+          <span class="admin-ops-audit-artifacts-meta">
+            <span class="admin-ops-audit-artifacts-presence ${row?.exists ? "present" : "missing"}">${row?.exists ? "present" : "missing"}</span>
+            <span>${Number(row?.sizeBytes || 0).toLocaleString()} B</span>
+            ${artifactModifiedAt ? `<span title="Modified ${escapeHtml(row?.modifiedAt || "")}">Modified ${escapeHtml(artifactModifiedAt)}</span>` : ""}
+          </span>
+          ${(row?.pathDisplay || row?.relativePath) ? `<span class="admin-ops-audit-artifacts-path">${escapeHtml(row?.pathDisplay || row?.relativePath || "")}</span>` : ""}
+        </td>
+        <td class="admin-ops-audit-artifacts-summary-cell">${escapeHtml(formatArtifactSummary(row?.summary || {}))}${warnings}</td>
         <td class="admin-ops-audit-artifacts-probe-cell">${probeLifecycle || "-"}</td>
         <td class="admin-ops-audit-artifacts-page-fetch-cell">${pageFetchLifecycle || "-"}</td>
       </tr>
@@ -111,8 +120,14 @@ function formatDiscoveryAuditArtifacts(payload = {}) {
     </div>
     <div class="admin-table-shell admin-ops-full-row">
       <table class="admin-table admin-ops-audit-artifacts-table">
+        <colgroup>
+          <col class="admin-ops-audit-artifacts-col-artifact">
+          <col>
+          <col class="admin-ops-audit-artifacts-col-probe">
+          <col class="admin-ops-audit-artifacts-col-page-fetch">
+        </colgroup>
         <thead>
-          <tr><th>Name</th><th>Status</th><th>Path</th><th>Size</th><th>Modified</th><th>Summary</th><th>Probe lifecycle</th><th>Page fetch lifecycle</th></tr>
+          <tr><th>Name</th><th>Summary</th><th>Probe lifecycle</th><th>Page fetch lifecycle</th></tr>
         </thead>
         <tbody>${rowsHtml}</tbody>
       </table>

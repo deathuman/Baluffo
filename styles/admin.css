@@ -1983,6 +1983,212 @@ body::-webkit-scrollbar-thumb:hover,
   font-size: 0.85rem;
 }
 
+.admin-ops-lifecycle-block {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.admin-ops-lifecycle {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.admin-ops-lifecycle-head,
+.admin-ops-lifecycle-source-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.5rem;
+}
+
+.admin-ops-lifecycle-summary {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.admin-ops-lifecycle-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  gap: 0.4rem;
+}
+
+.admin-ops-lifecycle-fact {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.34rem 0.5rem;
+  border-radius: 8px;
+  border: 1px solid var(--surface-11);
+  background: color-mix(in srgb, var(--table-row-even) 65%, transparent);
+}
+
+.admin-ops-lifecycle-fact.warning {
+  border-color: color-mix(in srgb, var(--tint-warning) 55%, var(--surface-11));
+}
+
+.admin-ops-lifecycle-fact.critical {
+  border-color: color-mix(in srgb, var(--tint-critical) 60%, var(--surface-11));
+}
+
+.admin-ops-lifecycle-fact-value {
+  font-size: 1.05rem;
+  font-weight: 650;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-ops-lifecycle-fact-label,
+.admin-ops-lifecycle-fact-note {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.admin-ops-lifecycle-note {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.admin-ops-lifecycle-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.45rem;
+}
+
+.admin-ops-lifecycle-source {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.5rem 0.55rem;
+  border-radius: 10px;
+  border: 1px solid var(--surface-11);
+  background: color-mix(in srgb, var(--table-row-even) 45%, transparent);
+}
+
+/* The audit table renders the lifecycle formatters in compact mode. These rules are the only
+   lifecycle styling the table needs; the full tile layout stays in the KPI row. */
+.admin-ops-lifecycle-compact {
+  display: grid;
+  gap: 0.35rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-ops-lifecycle-compact-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.35rem;
+  min-width: 0;
+}
+
+.admin-ops-lifecycle-compact-summary,
+.admin-ops-lifecycle-compact-note {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+.admin-ops-lifecycle-compact-note {
+  margin: 0;
+  line-height: 1.35;
+}
+
+.admin-ops-lifecycle-compact-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.18rem 0.5rem;
+}
+
+.admin-ops-lifecycle-compact-fact {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.22rem;
+  max-width: 100%;
+  color: var(--text-muted);
+  font-size: 0.68rem;
+}
+
+.admin-ops-lifecycle-compact-fact strong {
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  line-height: 1.1;
+}
+
+.admin-ops-lifecycle-compact-source {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.admin-ops-lifecycle-compact-source + .admin-ops-lifecycle-compact-source {
+  border-top: 1px solid var(--surface-11);
+  padding-top: 0.35rem;
+}
+
+.admin-table-shell {
+  overflow-x: auto;
+}
+
+/* Eight auto-width columns pushed this table past its shell and the browser
+   scrolled the Name column away. The file metadata now lives inside the Name
+   cell; four fixed-layout columns keep both lifecycle cells readable at the
+   normal Admin width while the table still scrolls only on narrow screens. */
+.admin-ops-audit-artifacts-table {
+  width: 100%;
+  min-width: 860px;
+  table-layout: fixed;
+}
+
+.admin-ops-audit-artifacts-table th,
+.admin-ops-audit-artifacts-table td {
+  padding: 0.4rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.admin-ops-audit-artifacts-table th {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.admin-ops-audit-artifacts-col-artifact {
+  width: 32%;
+}
+
+.admin-ops-audit-artifacts-col-probe,
+.admin-ops-audit-artifacts-col-page-fetch {
+  width: 200px;
+}
+
+.admin-ops-audit-artifacts-artifact-cell,
+.admin-ops-audit-artifacts-summary-cell {
+  overflow-wrap: anywhere;
+}
+
+.admin-ops-audit-artifacts-name {
+  display: block;
+  font-weight: 600;
+}
+
+.admin-ops-audit-artifacts-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.55rem;
+  margin-top: 0.12rem;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+}
+
+.admin-ops-audit-artifacts-presence.missing {
+  color: var(--tint-warning);
+}
+
+.admin-ops-audit-artifacts-path {
+  display: block;
+  margin-top: 0.18rem;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
 .admin-ops-pipeline-schedule {
   display: grid;
   gap: 0.45rem;

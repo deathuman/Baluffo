@@ -32,7 +32,7 @@ test("a fresh receipt is still clean and prints when the wave ran", () => {
   const html = render(receipt({ finishedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString() }));
 
   assert.match(html, /admin-status-chip healthy">clean</);
-  assert.match(html, /last probe wave finished/);
+  assert.match(html, /last probe wave finished/i);
 });
 
 test("an old receipt stops claiming the lane is clean", () => {
@@ -42,8 +42,21 @@ test("an old receipt stops claiming the lane is clean", () => {
   assert.match(html, /admin-status-chip warning">stale receipt</);
   assert.doesNotMatch(html, />clean</);
   // The date is the point: an operator can see the measurement is a month old.
-  assert.match(html, /last probe wave finished \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC/);
+  assert.match(html, /last probe wave finished \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC/i);
   assert.match(html, /\(30d ago\)/);
+});
+
+test("an old probe wave is dated separately from a fresh source artifact", () => {
+  const finishedAt = new Date(Date.now() - 25 * DAY_MS).toISOString();
+  const sourceArtifactModifiedAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const html = render(receipt({
+    lastProbeFinishedAt: finishedAt,
+    sourceArtifactModifiedAt
+  }));
+
+  assert.match(html, /last probe wave finished .*\(25d ago\)/i);
+  assert.match(html, /source artifact updated .*\(1h ago\)/i);
+  assert.match(html, /stale receipt/);
 });
 
 test("a receipt with no date is undated, not clean", () => {
