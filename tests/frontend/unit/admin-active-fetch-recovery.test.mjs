@@ -162,7 +162,9 @@ test("admin active poll keeps refreshing compact state when richer rows are pres
     assert.equal(calls.filter(path => path === "/ops/task-state?view=summary").length, 0);
 
     timers.scheduled.shift()();
-    await flushMicrotasks();
+    // The poll schedules its next lane only after the task-state render
+    // settles; the lane clears the fired timer, so wait for that chain.
+    await flushMicrotasks(20);
 
     assert.equal(calls.filter(path => path === "/tasks/run-jobs-pipeline-status").length, 2);
     assert.equal(calls.filter(path => path === "/ops/task-state?view=summary").length, 1);

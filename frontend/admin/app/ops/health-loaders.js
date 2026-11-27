@@ -2,6 +2,7 @@ import {
   mergeOpsHealth,
   isDegradedControlFallbackPayload
 } from "../../domain/ops-merge-model.js";
+import { cancelPausedPoll, schedulePausedPoll } from "../poll-pause.js";
 import { hasActionablePipelineSchedule } from "../../domain/ops-schedule-model.js";
 import { hasFetchKpiValues } from "../../domain/ops-fetch-kpi-model.js";
 
@@ -23,7 +24,6 @@ export function createOpsLoaders({
   measureStep,
   measuredGetBridge,
   getErrorMessage,
-  maybeUnrefTimer,
   getOpsPollIntervalMs,
   opsRenderToken,
   nextRenderToken,
@@ -66,14 +66,11 @@ export function createOpsLoaders({
   }
 
   function stopPipelineStatusPolling() {
-    if (!state.pipelineStatusPollTimer) return;
-    clearTimeout(state.pipelineStatusPollTimer);
-    state.pipelineStatusPollTimer = null;
+    cancelPausedPoll(state, "pipelineStatusPollTimer");
   }
 
   function stopOpsHealthPolling() {
-    if (state.opsHealthPollTimer) clearTimeout(state.opsHealthPollTimer);
-    state.opsHealthPollTimer = null;
+    cancelPausedPoll(state, "opsHealthPollTimer");
     stopPipelineStatusPolling();
   }
 
@@ -82,9 +79,12 @@ export function createOpsLoaders({
     // pending idle poll or the two loops stack duplicate summary requests.
     stopOpsHealthPolling();
     const waitMs = Math.max(600, Number(delayMs) || 2000);
-    state.pipelineStatusPollTimer = maybeUnrefTimer(setTimeout(() => {
-      loadActiveOpsSummaryData(opsRenderToken(), { fromPoll: true }).catch(() => {});
-    }, waitMs));
+    schedulePausedPoll({
+      state,
+      timerKey: "pipelineStatusPollTimer",
+      delayMs: waitMs,
+      task: () => loadActiveOpsSummaryData(opsRenderToken(), { fromPoll: true }).catch(() => {})
+    });
   }
 
   function scheduleOpsHealthPolling(delayMs) {
@@ -93,14 +93,20 @@ export function createOpsLoaders({
     if (hasPossibleActiveRunEvidence({ includeRecent: false })) {
       // Route through the active lane while run evidence exists: it keeps
       // cadence adaptive and skips the heavy dashboard-health summary.
-      state.pipelineStatusPollTimer = maybeUnrefTimer(setTimeout(() => {
-        loadActiveOpsSummaryData(opsRenderToken(), { fromPoll: true }).catch(() => {});
-      }, waitMs));
+      schedulePausedPoll({
+        state,
+        timerKey: "pipelineStatusPollTimer",
+        delayMs: waitMs,
+        task: () => loadActiveOpsSummaryData(opsRenderToken(), { fromPoll: true }).catch(() => {})
+      });
       return;
     }
-    state.opsHealthPollTimer = maybeUnrefTimer(setTimeout(() => {
-      loadOpsHealthData({ fromPoll: true, summary: true }).catch(() => {});
-    }, waitMs));
+    schedulePausedPoll({
+      state,
+      timerKey: "opsHealthPollTimer",
+      delayMs: waitMs,
+      task: () => loadOpsHealthData({ fromPoll: true, summary: true }).catch(() => {})
+    });
   }
 
   async function runOpsHealthData(options = {}) {

@@ -1,5 +1,5 @@
 import { getLiveTaskWorkItems, splitServerLogChunk } from "../../shared/live-task.js";
-import { maybeUnrefTimer } from "../../shared/ui-helpers.js";
+import { cancelPausedPoll, schedulePausedPoll } from "./poll-pause.js";
 
 export { splitServerLogChunk };
 
@@ -331,16 +331,20 @@ export function scheduleAsyncWatchTimer({
   timerKey,
   delayMs,
   task,
-  onError
+  onError,
+  documentRef
 }) {
-  state[timerKey] = maybeUnrefTimer(setTimeout(
-    () => Promise.resolve()
+  schedulePausedPoll({
+    state,
+    timerKey,
+    delayMs,
+    documentRef,
+    task: () => Promise.resolve()
       .then(task)
       .catch(err => {
         onError?.(err);
-      }),
-    Math.max(0, Number(delayMs) || 0)
-  ));
+      })
+  });
 }
 
 export function startLiveTaskWatch({
@@ -382,14 +386,8 @@ export function stopLiveTaskWatch({
   liveStateKey,
   setProgress
 }) {
-  if (completionPollTimerKey && state[completionPollTimerKey]) {
-    clearTimeout(state[completionPollTimerKey]);
-    state[completionPollTimerKey] = null;
-  }
-  if (logPollTimerKey && state[logPollTimerKey]) {
-    clearTimeout(state[logPollTimerKey]);
-    state[logPollTimerKey] = null;
-  }
+  if (completionPollTimerKey) cancelPausedPoll(state, completionPollTimerKey);
+  if (logPollTimerKey) cancelPausedPoll(state, logPollTimerKey);
   state[liveStateKey] = null;
   setProgress?.({ active: false });
   setBusyFlag(watchKey, false);

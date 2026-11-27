@@ -1,3 +1,4 @@
+import { cancelPausedPoll } from "../poll-pause.js";
 import {
   createLiveTaskPollGuard,
   getLiveTaskPollBackoffDelay,
@@ -132,9 +133,7 @@ export function createAdminFetcherLogController({
   }
 
   function stopFetcherLogPolling() {
-    if (!state.fetcherLogPollTimer) return;
-    clearTimeout(state.fetcherLogPollTimer);
-    state.fetcherLogPollTimer = null;
+    cancelPausedPoll(state, "fetcherLogPollTimer");
   }
 
   function scheduleFetcherLogPoll(delayMs) {
