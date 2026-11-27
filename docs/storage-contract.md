@@ -165,6 +165,21 @@ WAL checkpoint and VACUUM scheduling is threshold-driven and asynchronous:
   would refuse the work the row reports. A fetch or sync row still holds it, so a
   storage worker that starts mid-task still refuses or aborts through its own
   check.
+- **The hold carries its own ledger.** `compaction.hold` in
+  `/ops/storage-health` reports `held`, `heldSince` (the earliest holding run's
+  `startedAt`, so a bridge restart re-derives the age instead of resetting it),
+  `heldForS`, `heldBy` (`runIds`, `taskTypes`, `stage`, `stageLabel`, and `etaS`
+  from the run's own progress ratio), the size `baseline` and live `current`
+  files, `debt` (growth since that baseline, split into database and WAL; a
+  large database that has not grown is not a debt), the `budget`
+  (`BALUFFO_STORAGE_HOLD_BUDGET_S`, default 900 s;
+  `BALUFFO_STORAGE_HOLD_BUDGET_BYTES`, default 256 MiB), and
+  `exceeded`/`overBudget`. The baseline is captured when the hold is taken; a
+  store opened during the hold is baselined on its first read and
+  `baseline.capturedAt` says so, which labels a post-restart debt instead of
+  presenting it as the run's whole cost. The ledger is read live on a cached
+  health payload too, like `writeLock`, because elapsed time and file growth
+  change on every poll.
 - **A VACUUM only starts once the write path is quiet.** This is the second gate,
   and it still applies after the last task finishes and the hold is released: the
   release schedules the rebuild, and the rebuild then waits out the window. The

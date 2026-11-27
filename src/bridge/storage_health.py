@@ -16,6 +16,8 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections.abc import Iterable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +39,17 @@ _DIAGNOSTICS_BY_DATA_DIR: dict[Path, list[dict[str, Any]]] = {}
 _MAX_DIAGNOSTICS = 40
 _MAINTENANCE_DEFERRED = False
 _COMPACTION_HOLD = False
+# The boolean is the gate; this record explains it. `heldSince` is taken from the
+# holding task row, so a bridge restart re-derives the age instead of resetting it.
+# Baselines are process-local: one captured after a restart is labelled with its
+# own `capturedAt` and never presented as the hold start.
+_COMPACTION_HOLD_LOCK = threading.Lock()
+_COMPACTION_HOLD_RECORD: dict[str, Any] | None = None
+# A fetch holds maintenance for its whole run, and a multi-hour run can write a
+# lot of WAL in the meantime. Past either budget the panel says so instead of
+# reporting an ordinary hold.
+HOLD_DEBT_TIME_BUDGET_S = 15 * 60.0
+HOLD_DEBT_GROWTH_BUDGET_BYTES = 256 * 1024 * 1024
 
 # A diagnostics read must answer while a VACUUM holds the store write lock, so
 # each data dir keeps a short-lived last-good payload and a bounded store-open
@@ -202,6 +215,200 @@ def runtime_db_file_sizes(data_dir: Path | str) -> dict[str, int]:
     return _runtime_db_file_sizes(_resolve_data_dir(data_dir))
 
 
+def _iso_now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _parse_iso(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+
+
+def _iso_seconds_since(value: Any) -> float | None:
+    parsed = _parse_iso(value)
+    if parsed is None:
+        return None
+    return max(0.0, (datetime.now(UTC) - parsed).total_seconds())
+
+
+def _hold_baseline(resolved: Path) -> dict[str, Any]:
+    sizes = _runtime_db_file_sizes(resolved)
+    return {
+        "databaseBytes": int(sizes["databaseBytes"]),
+        "walBytes": int(sizes["walBytes"]),
+        "capturedAt": _iso_now(),
+    }
+
+
+def _hold_attribution(runs: Iterable[dict[str, Any]] | None) -> dict[str, Any]:
+    """Name the run that holds maintenance, and what it is doing."""
+    rows = [row for row in (runs or ()) if isinstance(row, dict)]
+    run_ids = [str(row.get("runId") or row.get("id") or "").strip() for row in rows]
+    task_types = [str(row.get("taskType") or row.get("type") or "").strip() for row in rows]
+    started = [parsed for parsed in (_parse_iso(row.get("startedAt")) for row in rows) if parsed]
+    first: dict[str, Any] = rows[0] if rows else {}
+    raw_progress = first.get("taskProgress")
+    progress: dict[str, Any] = raw_progress if isinstance(raw_progress, dict) else {}
+    raw_counts = progress.get("counts")
+    counts: dict[str, Any] = raw_counts if isinstance(raw_counts, dict) else {}
+    try:
+        ratio = max(0.0, min(1.0, float(progress.get("ratio") or 0.0)))
+    except (TypeError, ValueError):
+        ratio = 0.0
+    return {
+        "runIds": [value for value in run_ids if value][:5],
+        "taskTypes": sorted({value for value in task_types if value}),
+        "stage": str(first.get("stage") or progress.get("phaseKey") or "").strip(),
+        "stageLabel": str(progress.get("phaseLabel") or "").strip(),
+        "ratio": ratio,
+        "processed": int(counts.get("processed") or 0),
+        "total": int(counts.get("total") or 0),
+        "heldSince": min(started).isoformat() if started else "",
+    }
+
+
+def _apply_hold_attribution(record: dict[str, Any], attribution: dict[str, Any]) -> None:
+    """Keep the earliest start: a later run must not move the age forward."""
+    if not attribution.get("runIds"):
+        return
+    ordered = [
+        parsed
+        for parsed in (
+            _parse_iso(record.get("heldSince")),
+            _parse_iso(attribution.get("heldSince")),
+        )
+        if parsed
+    ]
+    record["attribution"] = attribution
+    if ordered:
+        record["heldSince"] = min(ordered).isoformat()
+
+
+def record_storage_compaction_hold_runs(runs: Iterable[dict[str, Any]] | None) -> None:
+    """Attach the holding run to a hold that is already active.
+
+    The start path takes the gate before its ledger row exists; the lifecycle
+    calls this on the next sync so the panel can name the task without re-arming
+    the gate (or fanning out another `set_compaction_hold`).
+    """
+    attribution = _hold_attribution(runs)
+    with _COMPACTION_HOLD_LOCK:
+        record = _COMPACTION_HOLD_RECORD
+        if record is None or not _COMPACTION_HOLD:
+            return
+        _apply_hold_attribution(record, attribution)
+
+
+def _hold_budget() -> dict[str, float]:
+    return {
+        "timeS": _env_float("BALUFFO_STORAGE_HOLD_BUDGET_S", HOLD_DEBT_TIME_BUDGET_S),
+        "growthBytes": float(
+            _env_int("BALUFFO_STORAGE_HOLD_BUDGET_BYTES", HOLD_DEBT_GROWTH_BUDGET_BYTES)
+        ),
+    }
+
+
+def storage_compaction_hold_status(data_dir: Path | str) -> dict[str, Any]:
+    """Explain the hold: which run holds it, since when, and what it has cost.
+
+    `debt` is growth since the baseline, not absolute file size: a large database
+    that has not grown is not a debt. The baseline is captured when the hold is
+    taken, and for a store opened during the hold on its first read here;
+    `baseline.capturedAt` says which so a post-restart baseline is never read as
+    the hold start. `heldForS` still comes from the run row's `startedAt`.
+    """
+    resolved = _resolve_data_dir(data_dir)
+    with _COMPACTION_HOLD_LOCK:
+        record = _COMPACTION_HOLD_RECORD
+        held = bool(_COMPACTION_HOLD)
+        if not held or record is None:
+            return {
+                "held": False,
+                "heldSince": "",
+                "heldForS": 0.0,
+                "heldBy": {},
+                "debt": {"databaseGrowthBytes": 0, "walGrowthBytes": 0, "growthBytes": 0},
+                "budget": _hold_budget(),
+                "exceeded": [],
+                "overBudget": False,
+            }
+        baselines = record["baselineByDataDir"]
+        baseline = baselines.get(str(resolved))
+        if baseline is None:
+            # A store opened mid-hold is baselined here, on its first read; the
+            # eager default of `setdefault` would also stat every poll.
+            baseline = _hold_baseline(resolved)
+            baselines[str(resolved)] = baseline
+        baseline = dict(baseline)
+        held_since = str(record.get("heldSince") or "")
+        attribution = dict(record.get("attribution") or {})
+        observed_for_s = max(0.0, time.monotonic() - float(record["heldAtMonotonic"]))
+    held_for_s = _iso_seconds_since(held_since)
+    if held_for_s is None:
+        held_for_s = observed_for_s
+    current = _runtime_db_file_sizes(resolved)
+    database_growth = max(0, current["databaseBytes"] - int(baseline["databaseBytes"]))
+    wal_growth = max(0, current["walBytes"] - int(baseline["walBytes"]))
+    growth = database_growth + wal_growth
+    budget = _hold_budget()
+    exceeded: list[str] = []
+    if budget["timeS"] > 0 and held_for_s >= budget["timeS"]:
+        exceeded.append("time")
+    if budget["growthBytes"] > 0 and growth >= budget["growthBytes"]:
+        exceeded.append("growth")
+    ratio = float(attribution.get("ratio") or 0.0)
+    eta_s: float | None = None
+    if 0.05 <= ratio < 0.995:
+        eta_s = round(held_for_s * (1.0 - ratio) / ratio, 1)
+    return {
+        "held": True,
+        "heldSince": held_since,
+        "heldForS": round(held_for_s, 3),
+        "heldBy": {
+            "runIds": list(attribution.get("runIds") or []),
+            "taskTypes": list(attribution.get("taskTypes") or []),
+            "stage": str(attribution.get("stage") or ""),
+            "stageLabel": str(attribution.get("stageLabel") or ""),
+            "etaS": eta_s,
+        },
+        "baseline": {
+            "databaseBytes": int(baseline["databaseBytes"]),
+            "walBytes": int(baseline["walBytes"]),
+            "capturedAt": str(baseline["capturedAt"]),
+        },
+        "current": {
+            "databaseBytes": int(current["databaseBytes"]),
+            "walBytes": int(current["walBytes"]),
+        },
+        "debt": {
+            "databaseGrowthBytes": database_growth,
+            "walGrowthBytes": wal_growth,
+            "growthBytes": growth,
+        },
+        "budget": budget,
+        "exceeded": exceeded,
+        "overBudget": bool(exceeded),
+    }
+
+
+def _attach_compaction_hold(storage: dict[str, Any], resolved: Path) -> None:
+    """Put the live hold ledger on the compaction block, cached or not.
+
+    A cached health reading can be seconds old while the hold, its elapsed time
+    and its file growth change every poll, so this is read at payload time the
+    same way `writeLock` is.
+    """
+    compaction = storage.get("compaction")
+    if isinstance(compaction, dict):
+        compaction["hold"] = storage_compaction_hold_status(resolved)
+
+
 def get_storage_store(
     data_dir: Path | str,
     *,
@@ -266,7 +473,9 @@ def storage_compaction_hold_active() -> bool:
     return bool(_COMPACTION_HOLD)
 
 
-def set_storage_compaction_hold(held: bool) -> list[dict[str, Any]]:
+def set_storage_compaction_hold(
+    held: bool, *, runs: Iterable[dict[str, Any]] | None = None
+) -> list[dict[str, Any]]:
     """Hold background VACUUMs while bridge tasks run, and release them after.
 
     Write silence alone cannot tell a finished task from a slow source, so the
@@ -274,10 +483,31 @@ def set_storage_compaction_hold(held: bool) -> list[dict[str, Any]]:
     due rebuild on each store through its idle gate, so the work still happens as
     soon as the last task finishes and the write path goes quiet.
     """
-    global _COMPACTION_HOLD
+    global _COMPACTION_HOLD, _COMPACTION_HOLD_RECORD
     _COMPACTION_HOLD = bool(held)
     with _STORE_LOCK:
         stores = list(_STORES_BY_DATA_DIR.items())
+    if _COMPACTION_HOLD:
+        attribution = _hold_attribution(runs)
+        with _COMPACTION_HOLD_LOCK:
+            record = _COMPACTION_HOLD_RECORD
+            if record is None:
+                record = {
+                    "heldAtMonotonic": time.monotonic(),
+                    "heldSince": attribution["heldSince"] or _iso_now(),
+                    "attribution": attribution,
+                    "baselineByDataDir": {
+                        str(data_dir): _hold_baseline(data_dir) for data_dir, _ in stores
+                    },
+                }
+                _COMPACTION_HOLD_RECORD = record
+            else:
+                # The early hold (before the ledger row is read) has no attribution;
+                # the lifecycle re-derivation that follows supplies it.
+                _apply_hold_attribution(record, attribution)
+    else:
+        with _COMPACTION_HOLD_LOCK:
+            _COMPACTION_HOLD_RECORD = None
     results: list[dict[str, Any]] = []
     for data_dir, store in stores:
         scheduled = store.set_compaction_hold(_COMPACTION_HOLD)
@@ -702,6 +932,7 @@ def _cached_storage_payload(
         live_lock = _live_write_lock_status(resolved)
         if live_lock is not None:
             storage["writeLock"] = live_lock
+        _attach_compaction_hold(storage, resolved)
     return payload
 
 
@@ -736,6 +967,7 @@ def _compute_storage_health(resolved: Path) -> tuple[dict[str, Any], int | None]
     health["installId"] = identity
     health["diagnostics"] = list(_DIAGNOSTICS_BY_DATA_DIR.get(resolved, []))
     health["healthSource"] = "live"
+    _attach_compaction_hold(health, resolved)
     return {"ok": bool(health.get("healthy")), "storage": health}, generation
 
 
@@ -896,7 +1128,7 @@ def record_storage_diagnostic(
 
 
 def close_storage_stores() -> None:
-    global _COMPACTION_HOLD
+    global _COMPACTION_HOLD, _COMPACTION_HOLD_RECORD
     with _STORE_LOCK:
         stores = list(_STORES_BY_DATA_DIR.values())
         _STORES_BY_DATA_DIR.clear()
@@ -905,6 +1137,8 @@ def close_storage_stores() -> None:
         _STORE_BUILD_LOCKS.clear()
         _HEALTH_LOCKS.clear()
         _COMPACTION_HOLD = False
+    with _COMPACTION_HOLD_LOCK:
+        _COMPACTION_HOLD_RECORD = None
     for store in stores:
         store.close()
     # A shutdown must not leave task starts blocked by a hold nobody will release.

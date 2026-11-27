@@ -144,6 +144,51 @@ export function storageMaintenancePhaseLabel(phase) {
   return labels[String(phase || "")] || String(phase || "Not started");
 }
 
+export function storageHoldRunName(hold) {
+  const runIds = Array.isArray(hold?.heldBy?.runIds) ? hold.heldBy.runIds : [];
+  const runId = String(runIds[0] || "").trim();
+  if (runId) return runId;
+  const types = Array.isArray(hold?.heldBy?.taskTypes) ? hold.heldBy.taskTypes : [];
+  return String(types[0] || "").trim();
+}
+
+/**
+ * The hold explained in one line: which run holds maintenance, how long it has
+ * been held, how close its own progress says it is, and what the database and
+ * WAL grew meanwhile. A hold past the configured time or growth budget is
+ * labelled rather than left looking like ordinary waiting.
+ */
+export function storageHoldSummary(hold, formatBytesFormatter) {
+  if (!hold || hold.held !== true) return null;
+  const format = typeof formatBytesFormatter === "function" ? formatBytesFormatter : formatBytes;
+  const run = storageHoldRunName(hold);
+  const heldForS = toNumber(hold.heldForS);
+  const etaS = toNumber(hold.heldBy?.etaS);
+  const debt = hold.debt && typeof hold.debt === "object" ? hold.debt : {};
+  const growth = [];
+  const databaseGrowth = toNumber(debt.databaseGrowthBytes);
+  const walGrowth = toNumber(debt.walGrowthBytes);
+  if (databaseGrowth > 0) growth.push(`DB +${format(databaseGrowth)}`);
+  if (walGrowth > 0) growth.push(`WAL +${format(walGrowth)}`);
+  const budget = hold.budget && typeof hold.budget === "object" ? hold.budget : {};
+  const exceeded = Array.isArray(hold.exceeded) ? hold.exceeded : [];
+  const pieces = [];
+  if (heldForS > 0) pieces.push(`Held ${formatDuration(heldForS * 1000)}`);
+  if (etaS > 0) pieces.push(`ETA ${formatDuration(etaS * 1000)}`);
+  if (growth.length) pieces.push(growth.join(" · "));
+  if (hold.overBudget === true) {
+    const limits = exceeded.map(name => name === "growth"
+      ? `${format(toNumber(budget.growthBytes))} growth`
+      : `${formatDuration(toNumber(budget.timeS) * 1000)}`);
+    pieces.push(`over ${limits.join(" and ")} budget`);
+  }
+  return {
+    headline: run ? `Cleanup queued after ${run}` : "Cleanup queued after the active task",
+    detail: pieces.join(" · "),
+    overBudget: hold.overBudget === true
+  };
+}
+
 export function renderStorageMaintenanceHtml(
   runtimeRetention,
   compaction,
@@ -175,6 +220,9 @@ export function renderStorageMaintenanceHtml(
     return renderCompactionSuppressionHtml(suppressionText);
   }
   const statusName = String(status.status || "");
+  const heldSummary = statusName === "held-active-task"
+    ? storageHoldSummary(compaction?.hold, format)
+    : null;
   const cancelling = statusName === "cancelling";
   const cancelled = statusName === "cancelled";
   const running = status.running === true || statusName === "running" || cancelling;
@@ -289,6 +337,12 @@ export function renderStorageMaintenanceHtml(
   if (!running && !compactionRunning && suppressionText) {
     details.push(`<span class="admin-storage-maintenance-suppression" data-compaction-suppressed="true">${escapeHtml(suppressionText)}</span>`);
   }
+  if (heldSummary?.detail) {
+    const holdClass = heldSummary.overBudget
+      ? "admin-storage-maintenance-error"
+      : "admin-storage-maintenance-hold";
+    details.push(`<span class="${holdClass}">${escapeHtml(heldSummary.detail)}</span>`);
+  }
   if (status.error) {
     details.push(`<span class="admin-storage-maintenance-error">${escapeHtml(String(status.error))}</span>`);
   }
@@ -309,7 +363,7 @@ export function renderStorageMaintenanceHtml(
         : statusName === "failed"
           ? "Maintenance failed"
           : statusName === "held-active-task"
-            ? "Maintenance paused"
+            ? heldSummary?.headline || "Maintenance paused"
             : cancelled
               ? compactionRunning
                 ? "Feed cleanup stopped"
@@ -317,7 +371,7 @@ export function renderStorageMaintenanceHtml(
               : compactionRunning
                 ? "Compaction running"
                 : "Maintenance complete";
-  return `<div class="admin-storage-maintenance-progress${active ? " is-running" : ""}" data-maintenance-phase="${escapeHtml(phase)}" data-maintenance-running="${active ? "true" : "false"}" data-maintenance-follow-up="${followUpScheduled || retryScheduled ? "true" : "false"}" data-maintenance-completion-state="${escapeHtml(String(status.completionState || ""))}">
+  return `<div class="admin-storage-maintenance-progress${active ? " is-running" : ""}" data-maintenance-phase="${escapeHtml(phase)}" data-maintenance-running="${active ? "true" : "false"}" data-maintenance-follow-up="${followUpScheduled || retryScheduled ? "true" : "false"}" data-maintenance-held="${heldSummary ? "true" : "false"}" data-maintenance-over-budget="${heldSummary?.overBudget ? "true" : "false"}" data-maintenance-completion-state="${escapeHtml(String(status.completionState || ""))}">
     <div class="admin-storage-maintenance-progress-head">
       <strong>${escapeHtml(headline)}</strong>${phaseLabel ? `<span>${escapeHtml(phaseLabel)}</span>` : ""}
     </div>

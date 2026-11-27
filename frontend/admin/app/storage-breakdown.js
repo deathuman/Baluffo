@@ -6,6 +6,8 @@ import {
   renderStorageTablesHtml,
   renderStorageTablesMessageHtml,
   renderStorageWriteLockHtml,
+  storageHoldRunName,
+  storageHoldSummary,
   storageMaintenanceFollowUpScheduled,
   storageMaintenancePhaseLabel,
   storageMaintenanceRetryScheduled
@@ -294,7 +296,8 @@ export function createStorageBreakdownController({
     if (maintenanceRunning(maintenanceStatus)) return { text: "Maintenance running", tone: "" };
     if (compactionRunning()) return { text: "Compaction running", tone: "warning" };
     if (maintenanceStatus?.status === "held-active-task") {
-      return { text: "Held by a task", tone: "warning" };
+      const run = storageHoldRunName(maintenanceCompaction?.hold);
+      return { text: run ? `Held by ${run}` : "Held by a task", tone: "warning" };
     }
     return null;
   }
@@ -549,7 +552,10 @@ export function createStorageBreakdownController({
       };
     }
     if (status.status === "held-active-task") {
-      return { text: "Maintenance paused while an active task runs.", tone: "warning" };
+      const hold = storageHoldSummary(maintenanceCompaction?.hold, formatBytes);
+      return hold
+        ? { text: `${hold.headline}${hold.detail ? ` — ${hold.detail}` : ""}.`, tone: hold.overBudget ? "warning" : "" }
+        : { text: "Maintenance paused while an active task runs.", tone: "warning" };
     }
     if (storageMaintenanceFollowUpScheduled(status)) {
       const followUpInS = Math.max(0, Number(status.followUpInS ?? status.nextRunInS));

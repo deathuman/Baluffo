@@ -395,6 +395,22 @@ function evaluateStorageRunAttention(storageData, reclaimData) {
     const error = clip(maintenance.error);
     findings.push(`Maintenance failed${error ? `: ${error}` : ""}`);
   }
+  // A hold is normal while a task runs; a hold that has outlasted its time or
+  // growth budget is debt the operator should see, not waiting to discover.
+  const hold = storageData?.storage?.compaction?.hold;
+  if (hold && hold.held === true && hold.overBudget === true) {
+    const runIds = Array.isArray(hold.heldBy?.runIds) ? hold.heldBy.runIds : [];
+    const run = clip(runIds[0]);
+    const heldS = Number(hold.heldForS) || 0;
+    const growth = Number(hold.debt?.growthBytes) || 0;
+    const parts = [];
+    if (heldS > 0) parts.push(`held ${Math.max(1, Math.round(heldS / 60))}m`);
+    if (growth > 0) parts.push(`${formatBytes(growth)} grown`);
+    const exceeded = Array.isArray(hold.exceeded) ? hold.exceeded : [];
+    findings.push(
+      `Cleanup queued behind ${run || "an active task"} is over its ${exceeded.join(" and ")} budget${parts.length ? ` (${parts.join(", ")})` : ""}`
+    );
+  }
   const reclaim = reclaimData?.storageReclaim;
   const reclaimStatus = String(reclaim?.status || "").trim();
   const verb = String(reclaim?.mode || "").trim() === "rehearsal" ? "Rehearsal" : "Reclaim";

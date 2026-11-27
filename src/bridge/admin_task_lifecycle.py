@@ -235,8 +235,13 @@ class AdminTaskLifecycle:
             activeRunIds=_active_run_ids(held_rows),
         )
         if active != storage_health_mod.storage_compaction_hold_active():
-            storage_health_mod.set_storage_compaction_hold(active)
+            storage_health_mod.set_storage_compaction_hold(active, runs=held_rows)
             summary["changed"] = True
+        elif active:
+            # The hold was already taken before the row was read (the start-path
+            # hold is set before the ledger write); attach the run that holds it
+            # so the panel can name the task instead of reporting a bare boolean.
+            storage_health_mod.record_storage_compaction_hold_runs(held_rows)
         summary["held"] = bool(storage_health_mod.storage_compaction_hold_active())
         if summary["changed"] and not active:
             self._notify_tasks_idle(summary)
@@ -282,6 +287,11 @@ class AdminTaskLifecycle:
                 with contextlib.suppress(Exception):
                     self._sync_compaction_hold()
             raise
+        if hold_compaction:
+            # Attach the run that now holds the rebuild, so the panel names the
+            # task from its first poll instead of after the next reaper tick.
+            with contextlib.suppress(Exception):
+                self._sync_compaction_hold()
         return result
 
     def heartbeat_run(self, run_id: str, task_type: str, **kwargs: Any) -> dict[str, Any] | None:
