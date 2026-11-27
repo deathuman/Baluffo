@@ -21,6 +21,7 @@ from src.source_sync_snapshot_remote import read_remote_snapshot
 from src.source_sync_snapshot_shard_metadata import (
     _push_sharded_snapshot_result,
     _shard_push_metadata,
+    _sharded_snapshot_size_warning,
     _snapshot_content_fingerprint,
     _snapshot_size_bytes,
     _snapshot_too_large_error,
@@ -39,7 +40,6 @@ def _push_sources_snapshot_after_conflict(
     snapshot: dict[str, Any],
     snapshot_fingerprint: str,
     snapshot_size_bytes: int,
-    size_warning: bool,
     max_snapshot_size_bytes: int,
     shard_fields: Mapping[str, Any],
     remote: Mapping[str, Any],
@@ -59,6 +59,11 @@ def _push_sources_snapshot_after_conflict(
         refreshed_fingerprint = _snapshot_content_fingerprint(module, refreshed_snapshot)
     if refreshed_fingerprint == snapshot_fingerprint:
         counters = module.record_sync_counters(conflictsResolved=1)
+        noop_shard_fields = {
+            **base_shard_fields,
+            "changedShardCount": 0,
+            "shardsPushedBytes": 0,
+        }
         return _with_detail_timing(
             {
                 "pushed": True,
@@ -67,9 +72,9 @@ def _push_sources_snapshot_after_conflict(
                 "snapshot": snapshot,
                 "skipped": False,
                 "sizeBytes": snapshot_size_bytes,
-                "sizeWarning": size_warning,
+                "sizeWarning": False,
                 "maxSnapshotSizeBytes": max_snapshot_size_bytes,
-                **base_shard_fields,
+                **noop_shard_fields,
                 "counters": counters,
             },
             detail_timing,
@@ -105,6 +110,8 @@ def _push_sources_snapshot_after_conflict(
         ) from exc
     counters = module.record_sync_counters(conflictsResolved=1)
     warnings = list(write_result.get("warnings") or [])
+    shard_metadata = _shard_push_metadata(write_result)
+    retry_size_warning = _sharded_snapshot_size_warning(module, shard_metadata)
     return _with_detail_timing(
         {
             "pushed": True,
@@ -115,7 +122,7 @@ def _push_sources_snapshot_after_conflict(
             "sizeBytes": retry_snapshot_size_bytes,
             "sizeWarning": retry_size_warning,
             "maxSnapshotSizeBytes": retry_max_snapshot_size_bytes,
-            **_shard_push_metadata(write_result),
+            **shard_metadata,
             "warnings": warnings,
             "counters": counters,
         },
@@ -130,7 +137,6 @@ def _push_sources_snapshot_after_transient(
     snapshot: dict[str, Any],
     snapshot_fingerprint: str,
     snapshot_size_bytes: int,
-    size_warning: bool,
     max_snapshot_size_bytes: int,
     shard_fields: Mapping[str, Any],
     remote: Mapping[str, Any],
@@ -161,6 +167,8 @@ def _push_sources_snapshot_after_transient(
                 opener=opener,
             )
         warnings = list(write_result.get("warnings") or [])
+        shard_metadata = _shard_push_metadata(write_result)
+        size_warning = _sharded_snapshot_size_warning(module, shard_metadata)
         return _with_detail_timing(
             {
                 "pushed": True,
@@ -171,13 +179,18 @@ def _push_sources_snapshot_after_transient(
                 "sizeBytes": snapshot_size_bytes,
                 "sizeWarning": size_warning,
                 "maxSnapshotSizeBytes": max_snapshot_size_bytes,
-                **_shard_push_metadata(write_result),
+                **shard_metadata,
                 "warnings": warnings,
                 "counters": module.sync_counters_payload(),
             },
             detail_timing,
         )
     if refreshed_fingerprint == snapshot_fingerprint:
+        noop_shard_fields = {
+            **base_shard_fields,
+            "changedShardCount": 0,
+            "shardsPushedBytes": 0,
+        }
         return _with_detail_timing(
             {
                 "pushed": True,
@@ -186,9 +199,9 @@ def _push_sources_snapshot_after_transient(
                 "snapshot": snapshot,
                 "skipped": False,
                 "sizeBytes": snapshot_size_bytes,
-                "sizeWarning": size_warning,
+                "sizeWarning": False,
                 "maxSnapshotSizeBytes": max_snapshot_size_bytes,
-                **base_shard_fields,
+                **noop_shard_fields,
                 "counters": module.sync_counters_payload(),
             },
             detail_timing,
@@ -223,6 +236,8 @@ def _push_sources_snapshot_after_transient(
             size_warning=retry_size_warning,
         ) from exc
     warnings = list(write_result.get("warnings") or [])
+    shard_metadata = _shard_push_metadata(write_result)
+    retry_size_warning = _sharded_snapshot_size_warning(module, shard_metadata)
     return _with_detail_timing(
         {
             "pushed": True,
@@ -233,7 +248,7 @@ def _push_sources_snapshot_after_transient(
             "sizeBytes": retry_snapshot_size_bytes,
             "sizeWarning": retry_size_warning,
             "maxSnapshotSizeBytes": retry_max_snapshot_size_bytes,
-            **_shard_push_metadata(write_result),
+            **shard_metadata,
             "warnings": warnings,
             "counters": module.sync_counters_payload(),
         },

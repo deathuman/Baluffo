@@ -103,8 +103,12 @@ def test_pipeline_completes_with_warning_for_fetch_failures_and_snapshot_size() 
             "status": "ok",
             "summary": {
                 "sizeWarning": True,
-                "sizeBytes": 6_000_000,
+                "sizeBytes": 25_900_000,
                 "maxSnapshotSizeBytes": 100_000_000,
+                "shardsPushedBytes": 6_000_000,
+                "changedShardCount": 2,
+                "shardCount": 8,
+                "snapshotFormat": "sharded-v3",
             },
         },
         finish_lifecycle_run=lambda run_id, task_type, **kwargs: append_and_return(
@@ -130,11 +134,73 @@ def test_pipeline_completes_with_warning_for_fetch_failures_and_snapshot_size() 
     ]
     assert payload["warnings"][0]["failedSources"] == 3
     assert payload["warnings"][0]["threshold"] == 1
-    assert payload["warnings"][1]["sizeBytes"] == 6_000_000
+    assert payload["warnings"][1]["sizeBytes"] == 25_900_000
+    assert payload["warnings"][1]["maxSnapshotSizeBytes"] == 100_000_000
+    assert payload["warnings"][1]["shardsPushedBytes"] == 6_000_000
     assert payload["warnings"][1]["thresholdBytes"] == 5 * 1024 * 1024
     assert payload["syncWarning"]["kind"] == "snapshot_size_warning"
     assert payload["updatesFound"] is True
     assert finished_runs[-1]["terminal_reason"] == "completed_with_warnings"
+
+
+def test_sharded_push_with_small_changed_bytes_is_not_completed_with_warnings() -> None:
+    status: dict[str, Any] = {
+        "active": True,
+        "runId": "pipeline_1",
+        "stage": "starting",
+        "progress": {},
+        "startedAt": "2026-05-06T18:00:00Z",
+        "finishedAt": "",
+        "error": "",
+        "baselineOutputCount": 10,
+        "finalOutputCount": 0,
+        "jobsPageLoadedCount": 10,
+    }
+    finished_runs: list[dict[str, Any]] = []
+    service = make_pipeline_service(
+        pipeline_status=status,
+        current_fetch_output_count=lambda: 42,
+        start_fetcher_task=lambda _payload: {
+            "started": True,
+            "runId": "fetch_1",
+            "startedAt": "2026-05-06T18:00:00Z",
+        },
+        start_sync_task=lambda _action, **_kwargs: {
+            "started": True,
+            "runId": "sync_1",
+            "startedAt": "2026-05-06T18:40:00Z",
+        },
+        wait_for_sync_completion=lambda _run_id, _timeout_s: {
+            "status": "ok",
+            "summary": {
+                "sizeWarning": True,
+                "sizeBytes": 25_900_000,
+                "maxSnapshotSizeBytes": 100_000_000,
+                "shardsPushedBytes": 11_000,
+                "changedShardCount": 1,
+                "shardCount": 8,
+                "snapshotFormat": "sharded-v3",
+            },
+        },
+        finish_lifecycle_run=lambda run_id, task_type, **kwargs: append_and_return(
+            finished_runs, {"runId": run_id, "taskType": task_type, **kwargs}, {}
+        ),
+    )
+    service._run_discovery_stage = lambda run_id: None  # type: ignore[method-assign]
+    service._run_registry_conflict_adjudication_stage = lambda run_id: None  # type: ignore[method-assign]
+    service._wait_for_child_report = lambda **_kwargs: {  # type: ignore[method-assign]
+        "summary": {"failedSources": 0, "sourceCount": 80, "outputCount": 42}
+    }
+
+    service._run_worker("pipeline_1")
+    payload = service.get_status_payload()
+
+    assert payload["active"] is False
+    assert payload["stage"] == "completed"
+    assert payload["completedWithWarnings"] is False
+    assert payload["warnings"] == []
+    assert payload["syncWarning"] == {}
+    assert finished_runs[-1]["terminal_reason"] == "completed"
 
 
 def test_status_payload_recovers_inactive_pipeline_worker_after_snapshot_size_warning() -> None:

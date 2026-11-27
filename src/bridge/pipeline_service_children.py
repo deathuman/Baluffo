@@ -392,29 +392,62 @@ class _PipelineServiceChildCoordinationMixin(PipelineServiceState):
     def _sync_size_warning(row: dict[str, Any]) -> dict[str, Any] | None:
         summary_value = row.get("summary")
         summary = summary_value if isinstance(summary_value, dict) else row
-        if not bool(summary.get("sizeWarning") or row.get("sizeWarning")):
-            return None
-        try:
-            size_bytes = max(0, int(summary.get("sizeBytes") or row.get("sizeBytes") or 0))
-        except (TypeError, ValueError, OverflowError):
-            size_bytes = 0
+
+        def _count(*keys: str) -> int:
+            for key in keys:
+                if key not in summary and key not in row:
+                    continue
+                value = summary[key] if key in summary else row.get(key)
+                try:
+                    return max(0, int(value or 0))
+                except (TypeError, ValueError, OverflowError):
+                    return 0
+            return 0
+
+        size_warning_flag = bool(summary.get("sizeWarning") or row.get("sizeWarning"))
+        size_bytes = _count("sizeBytes")
+        max_snapshot_size_bytes = _count("maxSnapshotSizeBytes")
+        shards_pushed_present = "shardsPushedBytes" in summary or "shardsPushedBytes" in row
+        shards_pushed_bytes = _count("shardsPushedBytes")
+        snapshot_format = str(
+            summary.get("snapshotFormat") or row.get("snapshotFormat") or ""
+        ).strip()
         try:
             from src.source_sync import SNAPSHOT_SIZE_WARN_BYTES
 
             threshold_bytes = max(0, int(SNAPSHOT_SIZE_WARN_BYTES))
         except (ImportError, TypeError, ValueError, OverflowError):
             threshold_bytes = 0
-        message = (
-            f"Snapshot size ({size_bytes} bytes) exceeds the "
-            f"{threshold_bytes}-byte warning threshold."
-            if threshold_bytes > 0
-            else "Snapshot size exceeds the warning threshold."
-        )
+        sharded = snapshot_format == "sharded-v3" or shards_pushed_present
+        if sharded:
+            # A stale sizeWarning or a large total generation must not keep a
+            # mostly unchanged v3 snapshot in completed_with_warnings. The
+            # uploaded changed-shard bytes are the write cost. If the shard
+            # counter is absent, there is no trustworthy v3 pressure signal.
+            if not shards_pushed_present or shards_pushed_bytes <= threshold_bytes:
+                return None
+        elif not size_warning_flag:
+            return None
+        if sharded:
+            message = (
+                f"Sharded sync snapshot: {size_bytes} total bytes, "
+                f"{shards_pushed_bytes} pushed bytes, {max_snapshot_size_bytes}-byte hard cap; "
+                f"exceeds the {threshold_bytes}-byte warning threshold."
+            )
+        else:
+            message = (
+                f"Snapshot size ({size_bytes} bytes) exceeds the "
+                f"{threshold_bytes}-byte warning threshold."
+                if threshold_bytes > 0
+                else "Snapshot size exceeds the warning threshold."
+            )
         return {
             "kind": SNAPSHOT_SIZE_WARNING_KIND,
             "stage": "sync_push",
             "message": message,
             "sizeBytes": size_bytes,
+            "maxSnapshotSizeBytes": max_snapshot_size_bytes,
+            "shardsPushedBytes": shards_pushed_bytes,
             "thresholdBytes": threshold_bytes,
             "recommendedAction": "Review snapshot growth; sync completed, but the snapshot is larger than expected.",
             "blocking": False,

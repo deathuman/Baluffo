@@ -1,16 +1,74 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from datetime import UTC, datetime
+from email.message import Message
 from urllib.error import HTTPError
 
 import pytest
 
 from src import source_sync as sync
-from src.source_sync_shard import build_sharded_snapshot_bundle
+from src.source_sync_shard import build_sharded_snapshot_bundle, shard_key
 from tests.source_sync_helpers import source_sync_test_root  # noqa: F401
 from tests.source_sync_http_fakes import FakeResponse, Recorder
+
+# The shard model groups rows by the first hex character of their identity, so
+# leaving one group empty gives the changed row a shard of its own.
+_RESERVED_SHARD_PREFIX = "0"
+# Non-repeating hex text keeps gzip from collapsing the generation: 9,250 bytes
+# render ~18.5 KB of text per row, so the first push really uploads every shard.
+_PADDED_NAME_BYTES = 9_250
+# Tuned so the generation serializes to ~25.9 MB.
+_GENERATION_ROWS = 1_361
+
+
+def _sharded_source_row(index: int) -> dict:
+    return {
+        "adapter": "static",
+        "listing_url": f"https://studio-{index}.example/jobs",
+        "name": hashlib.shake_128(f"row-{index}".encode()).hexdigest(_PADDED_NAME_BYTES),
+        "registryState": "active",
+    }
+
+
+def _large_sharded_generation() -> tuple[list[dict], dict]:
+    """Build a ~25.9 MB generation plus one row that owns the reserved shard group."""
+    rows: list[dict] = []
+    changed: list[dict] = []
+    index = 0
+    while len(rows) < _GENERATION_ROWS or not changed:
+        candidate = _sharded_source_row(index)
+        if shard_key(candidate)[0] == _RESERVED_SHARD_PREFIX:
+            changed.append(candidate)
+        else:
+            rows.append(candidate)
+        index += 1
+    return rows, changed[0]
+
+
+def _empty_remote_recorder() -> Recorder:
+    """A fake remote with no committed manifest and no legacy snapshot."""
+    return Recorder(
+        [
+            FakeResponse(201, {"token": "inst_token", "expires_at": "2099-03-10T10:00:00Z"}),
+            HTTPError(
+                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync/manifest.json?ref=main",
+                code=404,
+                msg="Not Found",
+                hdrs=Message(),
+                fp=None,
+            ),
+            HTTPError(
+                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync.json?ref=main",
+                code=404,
+                msg="Not Found",
+                hdrs=Message(),
+                fp=None,
+            ),
+        ]
+    )
 
 
 def _unchanged_sharded_remote_opener(local: dict) -> Recorder:
@@ -38,25 +96,7 @@ def _unchanged_sharded_remote_opener(local: dict) -> Recorder:
 def test_dry_run_returns_diff_without_side_effects(source_sync_test_root):
     source_sync_test_root.write_packaged_config()
     cfg = sync.resolve_sync_config(settings={"enabled": True}, env=source_sync_test_root.env)
-    opener = Recorder(
-        [
-            FakeResponse(201, {"token": "inst_token", "expires_at": "2099-03-10T10:00:00Z"}),
-            HTTPError(
-                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync/manifest.json?ref=main",
-                code=404,
-                msg="Not Found",
-                hdrs={},
-                fp=None,
-            ),
-            HTTPError(
-                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync.json?ref=main",
-                code=404,
-                msg="Not Found",
-                hdrs={},
-                fp=None,
-            ),
-        ]
-    )
+    opener = _empty_remote_recorder()
     local = {
         "active": [{"adapter": "static", "listing_url": "https://dryrun.example/jobs"}],
         "pending": [],
@@ -182,26 +222,14 @@ def test_snapshot_size_warning_and_rejection(source_sync_test_root, monkeypatch)
             "utf-8"
         )
     )
-    assert snapshot_size_bytes > sync.SNAPSHOT_SIZE_WARN_BYTES
-    opener = Recorder(
-        [
-            FakeResponse(201, {"token": "inst_token", "expires_at": "2099-03-10T10:00:00Z"}),
-            HTTPError(
-                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync/manifest.json?ref=main",
-                code=404,
-                msg="Not Found",
-                hdrs={},
-                fp=None,
-            ),
-            HTTPError(
-                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync.json?ref=main",
-                code=404,
-                msg="Not Found",
-                hdrs={},
-                fp=None,
-            ),
-        ]
+    bundle = build_sharded_snapshot_bundle(
+        snapshot,
+        max_shard_size=sync.DEFAULT_SOURCE_SYNC_SHARD_SIZE_BYTES,
     )
+    pushed_bytes = int(bundle["metrics"]["shardsPushedBytes"])
+    assert 0 < pushed_bytes < snapshot_size_bytes
+    monkeypatch.setattr(sync, "SNAPSHOT_SIZE_WARN_BYTES", pushed_bytes - 1)
+    opener = _empty_remote_recorder()
     cfg = sync.resolve_sync_config(settings={"enabled": True}, env=source_sync_test_root.env)
     cfg.max_snapshot_size_bytes = snapshot_size_bytes + 1
     original_build_jwt = sync.build_app_jwt
@@ -219,25 +247,7 @@ def test_snapshot_size_warning_and_rejection(source_sync_test_root, monkeypatch)
     with sync._AUTH_MANAGER_LOCK:  # noqa: SLF001
         sync._AUTH_MANAGER.clear()  # noqa: SLF001
     monkeypatch.setattr(sync, "DEFAULT_SOURCE_SYNC_SHARD_SIZE_BYTES", 100)
-    rejection_opener = Recorder(
-        [
-            FakeResponse(201, {"token": "inst_token", "expires_at": "2099-03-10T10:00:00Z"}),
-            HTTPError(
-                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync/manifest.json?ref=main",
-                code=404,
-                msg="Not Found",
-                hdrs={},
-                fp=None,
-            ),
-            HTTPError(
-                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync.json?ref=main",
-                code=404,
-                msg="Not Found",
-                hdrs={},
-                fp=None,
-            ),
-        ]
-    )
+    rejection_opener = _empty_remote_recorder()
     cfg.max_snapshot_size_bytes = snapshot_size_bytes - 1
     original_build_jwt = sync.build_app_jwt
     try:
@@ -251,6 +261,53 @@ def test_snapshot_size_warning_and_rejection(source_sync_test_root, monkeypatch)
     assert ctx.value.fields["maxSnapshotSizeBytes"] == snapshot_size_bytes - 1
     assert ctx.value.fields["sizeWarning"] is True
     assert len(rejection_opener.calls) == 3
+
+
+def test_large_mostly_unchanged_generation_skips_snapshot_size_warning(
+    source_sync_test_root, monkeypatch
+):
+    """The producer warns on uploaded shard bytes, not on the total generation.
+
+    A 25.9 MB generation that uploads ~11 KB of changed shards is healthy. The
+    first push of that same generation uploads every shard and must still report
+    write pressure, so the producer keeps warning on real uploads.
+    """
+    source_sync_test_root.write_packaged_config()
+    monkeypatch.setattr(sync, "now_iso", lambda: "2026-06-01T10:00:00+00:00")
+    rows, changed_row = _large_sharded_generation()
+    opener = _empty_remote_recorder()
+    cfg = sync.resolve_sync_config(settings={"enabled": True}, env=source_sync_test_root.env)
+    original_build_jwt = sync.build_app_jwt
+    try:
+        sync.build_app_jwt = lambda *_a, **_k: "app.jwt.token"
+        initial = sync.push_sources_snapshot(
+            cfg, {"active": rows, "pending": [], "rejected": []}, opener=opener
+        )
+        # Register the branch name so the fake resolves the manifest the second
+        # push reads, including its pre-commit concurrent-update check.
+        opener.commit_tree["main"] = opener.commit_tree[opener.head_commit]
+        incremental = sync.push_sources_snapshot(
+            cfg,
+            {"active": [*rows, changed_row], "pending": [], "rejected": []},
+            opener=opener,
+        )
+    finally:
+        sync.build_app_jwt = original_build_jwt
+
+    # First generation: every shard is new, so real write pressure still warns.
+    assert initial["pushed"] is True
+    assert initial["changedShardCount"] == initial["shardCount"] == 15
+    assert initial["shardsPushedBytes"] > sync.SNAPSHOT_SIZE_WARN_BYTES
+    assert initial["sizeWarning"] is True
+
+    # Same ~25.9 MB generation, one ~11 KB shard changed: no pressure warning.
+    assert incremental["pushed"] is True
+    assert incremental["skipped"] is False
+    assert 25_900_000 <= incremental["sizeBytes"] <= 26_000_000
+    assert incremental["shardCount"] == 16
+    assert incremental["changedShardCount"] == 1
+    assert 10_000 <= incremental["shardsPushedBytes"] <= 12_000
+    assert incremental["sizeWarning"] is False
 
 
 def test_default_snapshot_limit_allows_large_runtime_snapshot(source_sync_test_root, monkeypatch):
@@ -278,25 +335,7 @@ def test_default_snapshot_limit_allows_large_runtime_snapshot(source_sync_test_r
         )
     )
     assert old_limit < snapshot_size_bytes < sync.DEFAULT_MAX_SNAPSHOT_SIZE_BYTES
-    opener = Recorder(
-        [
-            FakeResponse(201, {"token": "inst_token", "expires_at": "2099-03-10T10:00:00Z"}),
-            HTTPError(
-                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync/manifest.json?ref=main",
-                code=404,
-                msg="Not Found",
-                hdrs={},
-                fp=None,
-            ),
-            HTTPError(
-                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync.json?ref=main",
-                code=404,
-                msg="Not Found",
-                hdrs={},
-                fp=None,
-            ),
-        ]
-    )
+    opener = _empty_remote_recorder()
     cfg = sync.resolve_sync_config(settings={"enabled": True}, env=source_sync_test_root.env)
     original_build_jwt = sync.build_app_jwt
     try:

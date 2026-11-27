@@ -35,6 +35,7 @@ from src.source_sync_snapshot_shard_metadata import (
     _shard_bundle_metadata,
     _shard_push_metadata,
     _sharded_snapshot_bundle,
+    _sharded_snapshot_size_warning,
     _snapshot_content_fingerprint,
     _snapshot_size_bytes,
     _snapshot_too_large_error,
@@ -121,7 +122,9 @@ def _unchanged_fast_path_result(
         getattr(config, "max_snapshot_size_bytes", module.DEFAULT_MAX_SNAPSHOT_SIZE_BYTES)
         or module.DEFAULT_MAX_SNAPSHOT_SIZE_BYTES
     )
-    size_warning = snapshot_size_bytes > module.SNAPSHOT_SIZE_WARN_BYTES
+    # Nothing is uploaded on the unchanged fast path, so the total snapshot size
+    # is not write pressure and must not turn every push into a warning.
+    size_warning = False
     manifest = _as_dict(manifest_read.get("manifest"))
     shard_fields = _manifest_noop_shard_metadata(module, manifest)
     counts = _manifest_bucket_counts(
@@ -239,7 +242,6 @@ def _try_noop_sharded_push(
     snapshot: dict[str, Any],
     snapshot_size_bytes: int,
     max_snapshot_size_bytes: int,
-    size_warning: bool,
     remote: dict[str, Any],
     snapshot_fingerprint: str,
     remote_fingerprint: str,
@@ -257,6 +259,7 @@ def _try_noop_sharded_push(
         return None
     with detail_timing.record("deriveNoopShardMetadata"):
         shard_fields = _manifest_noop_shard_metadata(module, committed_manifest)
+    size_warning = _sharded_snapshot_size_warning(module, shard_fields)
     with detail_timing.record("recordStorageMetrics"):
         record_source_sync_snapshot(
             size_bytes=snapshot_size_bytes,
@@ -337,7 +340,6 @@ def _push_sharded_snapshot_with_recovery(
             snapshot,
             snapshot_fingerprint,
             snapshot_size_bytes,
-            size_warning,
             max_snapshot_size_bytes,
             shard_fields,
             remote,
@@ -356,7 +358,6 @@ def _push_sharded_snapshot_with_recovery(
             snapshot,
             snapshot_fingerprint,
             snapshot_size_bytes,
-            size_warning,
             max_snapshot_size_bytes,
             shard_fields,
             remote,
@@ -438,7 +439,6 @@ def _push_sources_snapshot_impl(
         snapshot=snapshot,
         snapshot_size_bytes=snapshot_size_bytes,
         max_snapshot_size_bytes=max_snapshot_size_bytes,
-        size_warning=size_warning,
         remote=remote,
         snapshot_fingerprint=snapshot_fingerprint,
         remote_fingerprint=remote_fingerprint,
@@ -459,6 +459,7 @@ def _push_sources_snapshot_impl(
             size_warning=size_warning,
         ) from exc
     shard_fields = _shard_bundle_metadata(shard_bundle)
+    size_warning = _sharded_snapshot_size_warning(module, shard_fields)
     with detail_timing.record("recordStorageMetrics"):
         record_source_sync_snapshot(
             size_bytes=snapshot_size_bytes,

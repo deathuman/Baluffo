@@ -52,6 +52,29 @@ def _shard_size_bytes(module: Any) -> int:
     return int(getattr(module, "DEFAULT_SOURCE_SYNC_SHARD_SIZE_BYTES", 10 * 1024 * 1024) or 0)
 
 
+def _sharded_snapshot_size_warning(
+    module: Any,
+    shard_fields: Mapping[str, Any],
+) -> bool:
+    """Warn on upload pressure, not on a large but mostly unchanged generation.
+
+    A v3 snapshot is uploaded shard by shard, so the total snapshot size is not
+    the write cost. Only the changed-shard bytes can exceed the legacy warning
+    threshold; an unchanged 25.9 MB generation uploads zero shard bytes.
+    """
+    try:
+        threshold_bytes = max(0, int(getattr(module, "SNAPSHOT_SIZE_WARN_BYTES", 0) or 0))
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if threshold_bytes <= 0:
+        return False
+    try:
+        pushed_bytes = max(0, int(shard_fields.get("shardsPushedBytes") or 0))
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return pushed_bytes > threshold_bytes
+
+
 def _remote_committed_manifest(remote: Mapping[str, Any]) -> dict[str, Any] | None:
     manifest = remote.get("committedManifest")
     return dict(manifest) if isinstance(manifest, dict) else None
