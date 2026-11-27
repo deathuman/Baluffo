@@ -3,7 +3,6 @@ export function createOverviewHydration({
   refs,
   getBridge,
   getErrorMessage,
-  showToast,
   escapeHtml,
   getObjectValue,
   isLoadedDiscoveryReport,
@@ -25,9 +24,6 @@ export function createOverviewHydration({
   OPS_HISTORY_DETAIL_PATH,
   OPS_FETCHER_METRICS_DETAIL_PATH,
   OPS_DISCOVERY_AUDIT_ARTIFACTS_PATH,
-  OPS_TASK_FAILURE_ATTEMPTS_PATH,
-  OPS_BROWSER_FALLBACK_QUEUE_PATH,
-  OPS_PERFORMANCE_PROFILE_PATH,
   SOURCE_POLICY_DETAIL_PATH,
   REGISTRY_CONFLICTS_DETAIL_PATH
 }) {
@@ -64,24 +60,17 @@ export function createOverviewHydration({
 
   function loadOpsOverviewDetailData(renderToken = currentRenderToken()) {
     if (opsOverviewDetailLoad && opsOverviewDetailLoadToken === renderToken) return opsOverviewDetailLoad;
-    state.opsDebugDiagnosticsLoading = true;
     opsOverviewDetailLoadToken = renderToken;
     renderDeferredOverviewDetails(renderToken);
     const detailLoad = (async () => {
       const [
         historyResult,
         fetcherMetricsResult,
-        auditArtifactsResult,
-        taskFailureAttemptsResult,
-        browserFallbackQueueResult,
-        performanceProfileResult
+        auditArtifactsResult
       ] = await Promise.allSettled([
         getBridge(OPS_HISTORY_DETAIL_PATH),
         loadFetcherMetricsDetail(),
-        getBridge(OPS_DISCOVERY_AUDIT_ARTIFACTS_PATH),
-        getBridge(OPS_TASK_FAILURE_ATTEMPTS_PATH),
-        getBridge(OPS_BROWSER_FALLBACK_QUEUE_PATH),
-        getBridge(OPS_PERFORMANCE_PROFILE_PATH)
+        getBridge(OPS_DISCOVERY_AUDIT_ARTIFACTS_PATH)
       ]);
       if (isStaleRenderToken(renderToken)) return;
       let changed = false;
@@ -115,42 +104,13 @@ export function createOverviewHydration({
         state.latestDiscoveryAuditArtifactsPayload = auditArtifactsResult.value;
         changed = true;
       }
-      if (
-        taskFailureAttemptsResult.status === "fulfilled"
-        && taskFailureAttemptsResult.value
-        && typeof taskFailureAttemptsResult.value === "object"
-        && !Array.isArray(taskFailureAttemptsResult.value)
-      ) {
-        state.latestTaskFailureAttemptsPayload = taskFailureAttemptsResult.value;
-        changed = true;
-      }
-      if (
-        browserFallbackQueueResult.status === "fulfilled"
-        && browserFallbackQueueResult.value
-        && typeof browserFallbackQueueResult.value === "object"
-        && !Array.isArray(browserFallbackQueueResult.value)
-      ) {
-        state.latestBrowserFallbackQueuePayload = browserFallbackQueueResult.value;
-        changed = true;
-      }
-      if (
-        performanceProfileResult.status === "fulfilled"
-        && performanceProfileResult.value
-        && typeof performanceProfileResult.value === "object"
-        && !Array.isArray(performanceProfileResult.value)
-      ) {
-        state.latestOpsPerformanceProfilePayload = performanceProfileResult.value;
-        changed = true;
-      }
       if (changed) {
-        state.opsDebugDiagnosticsLoaded = true;
         renderDeferredOverviewDetails(renderToken);
       }
     })().finally(() => {
       if (opsOverviewDetailLoad === detailLoad) {
         opsOverviewDetailLoad = null;
         opsOverviewDetailLoadToken = 0;
-        state.opsDebugDiagnosticsLoading = false;
         renderDeferredOverviewDetails(renderToken);
       }
     });
@@ -171,26 +131,15 @@ export function createOverviewHydration({
     }
     if (fetcherDiagnosticsLoad) return fetcherDiagnosticsLoad;
     const renderToken = currentRenderToken();
-    state.opsFetcherDiagnosticsLoading = true;
     setFetcherDiagnosticsStatus("Loading fetcher diagnostics...");
     fetcherDiagnosticsLoad = (async () => {
       try {
-        const [payload, browserFallbackQueue] = await Promise.all([
-          loadFetcherMetricsDetail(),
-          getBridge(OPS_BROWSER_FALLBACK_QUEUE_PATH).catch(() => null)
-        ]);
+        const payload = await loadFetcherMetricsDetail();
         if (isStaleRenderToken(renderToken)) return null;
         if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
           throw new Error("fetcher metrics payload was not an object");
         }
         state.latestOpsFetcherMetricsPayload = payload;
-        if (
-          browserFallbackQueue
-          && typeof browserFallbackQueue === "object"
-          && !Array.isArray(browserFallbackQueue)
-        ) {
-          state.latestBrowserFallbackQueuePayload = browserFallbackQueue;
-        }
         state.opsFetcherDiagnosticsLoaded = true;
         renderDeferredOverviewDetails(renderToken);
         return payload;
@@ -200,23 +149,10 @@ export function createOverviewHydration({
         }
         return null;
       } finally {
-        state.opsFetcherDiagnosticsLoading = false;
         fetcherDiagnosticsLoad = null;
       }
     })();
     return fetcherDiagnosticsLoad;
-  }
-
-  function handleLoadDebugDiagnostics() {
-    return loadOpsOverviewDetailData(currentRenderToken()).catch(err => {
-      showToast(`Could not load debug diagnostics: ${getErrorMessage(err)}`, "error");
-    });
-  }
-
-  function scheduleOpsOverviewDetailData(renderToken = currentRenderToken()) {
-    maybeUnrefTimer(setTimeout(() => {
-      loadOpsOverviewDetailData(renderToken).catch(() => {});
-    }, 0));
   }
 
   async function loadSourcePolicyDetail({ force = false } = {}) {
@@ -425,8 +361,6 @@ export function createOverviewHydration({
   return {
     loadOpsOverviewDetailData,
     loadFetcherDiagnosticsData,
-    handleLoadDebugDiagnostics,
-    scheduleOpsOverviewDetailData,
     loadSourcePolicyDetail,
     loadRegistryConflictsDetail,
     loadRegistryConflictsMore,

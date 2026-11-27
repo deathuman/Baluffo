@@ -68,30 +68,6 @@ export function createOpsRunState({
       : { ok: true, artifacts: [] };
   }
 
-  function getCachedTaskFailureAttemptsPayload() {
-    return state.latestTaskFailureAttemptsPayload
-      && typeof state.latestTaskFailureAttemptsPayload === "object"
-      && !Array.isArray(state.latestTaskFailureAttemptsPayload)
-      ? state.latestTaskFailureAttemptsPayload
-      : { ok: true, fetch: {}, discovery: {}, warnings: [] };
-  }
-
-  function getCachedBrowserFallbackQueuePayload() {
-    return state.latestBrowserFallbackQueuePayload
-      && typeof state.latestBrowserFallbackQueuePayload === "object"
-      && !Array.isArray(state.latestBrowserFallbackQueuePayload)
-      ? state.latestBrowserFallbackQueuePayload
-      : {};
-  }
-
-  function getCachedPerformanceProfilePayload() {
-    return state.latestOpsPerformanceProfilePayload
-      && typeof state.latestOpsPerformanceProfilePayload === "object"
-      && !Array.isArray(state.latestOpsPerformanceProfilePayload)
-      ? state.latestOpsPerformanceProfilePayload
-      : { ok: true, routeTimings: { routes: [] }, operationTimings: { operations: [] } };
-  }
-
   function hasActiveRows(taskStatePayload = getCachedTaskStatePayload()) {
     const rows = Array.isArray(taskStatePayload?.tasks) ? taskStatePayload.tasks : [];
     return rows.some(row => row && row.active !== false && !row.finishedAt);
@@ -325,9 +301,6 @@ export function createOpsRunState({
     getCachedSourcePolicyPayload,
     getCachedRegistryConflictsPayload,
     getCachedDiscoveryAuditArtifactsPayload,
-    getCachedTaskFailureAttemptsPayload,
-    getCachedBrowserFallbackQueuePayload,
-    getCachedPerformanceProfilePayload,
     hasActiveRows,
     hasPendingOpsAbort,
     setPendingOpsAbort,

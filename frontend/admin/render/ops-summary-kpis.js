@@ -94,13 +94,25 @@ function renderAdminOpsAlerts(alertsEl, alerts, handlers = {}) {
   });
 }
 
-function formatBuildInfo(options = {}) {
+function formatBuildDetail(options = {}) {
   const commit = String(options?.buildCommit || "").trim();
   const builtAt = String(options?.buildAt || "").trim();
-  const detail = [commit ? commit.slice(0, 8) : "", builtAt].filter(Boolean).join(", ");
-  if (!detail) return "";
+  return [commit ? commit.slice(0, 8) : "", builtAt].filter(Boolean).join(", ");
+}
+
+function renderAdminBuildInfo(el, options = {}) {
+  if (!el) return;
+  const detail = formatBuildDetail(options);
+  el.textContent = detail ? `Build ${detail}` : "";
+  el.hidden = !detail;
+}
+
+function formatLifecycleBlock(title, body, emptyText) {
   return `
-    <div class="muted admin-ops-build-info admin-ops-full-row">Build ${escapeHtml(detail)}</div>
+    <div class="admin-ops-schedule-item admin-ops-full-row admin-ops-lifecycle-block">
+      <strong>${title}</strong>
+      ${body || `<span class="muted">${emptyText}</span>`}
+    </div>
   `;
 }
 
@@ -127,9 +139,7 @@ function renderAdminOpsKpis(kpisEl, kpis, status, options = {}) {
     providerCoverage: kpis?.providerCoverage || {},
     dedupReviewState: kpis?.dedupReviewState || {},
     probeLifecycle: kpis?.probeLifecycle || {},
-    pageFetchLifecycle: kpis?.pageFetchLifecycle || {},
-    buildCommit: String(options?.buildCommit || ""),
-    buildAt: String(options?.buildAt || "")
+    pageFetchLifecycle: kpis?.pageFetchLifecycle || {}
   });
   if (canPatchInPlace && kpisEl.dataset.opsKpisSig === signature) return;
   if (canPatchInPlace) kpisEl.dataset.opsKpisSig = signature;
@@ -148,24 +158,22 @@ function renderAdminOpsKpis(kpisEl, kpis, status, options = {}) {
   const probeLifecycleReceipt = formatProbeLifecycleReceipt(probeLifecycle);
   // A receipt the operator can act on is the point of the row, so an absent one says so rather than
   // rendering an empty line: only a GameDevMap audit that ran a probe wave publishes one at all.
-  const probeLifecycleHtml = `
-    <div class="admin-ops-schedule-item admin-ops-full-row">
-      <strong>Probe lifecycle</strong>:
-      ${probeLifecycleReceipt || "no probe-wave receipt published by the latest GameDevMap audit yet"}
-    </div>
-  `;
+  const probeLifecycleHtml = formatLifecycleBlock(
+    "Probe lifecycle",
+    probeLifecycleReceipt,
+    "no probe-wave receipt published by the latest GameDevMap audit yet"
+  );
   const pageFetchLifecycle = kpis?.pageFetchLifecycle && typeof kpis.pageFetchLifecycle === "object"
     ? kpis.pageFetchLifecycle
     : {};
   const pageFetchLifecycleReceipt = formatPageFetchLifecycleReceipt(pageFetchLifecycle);
   // Same reasoning as the probe receipt above, and the two are rendered as separate rows: they
   // answer different questions, and a run that published one but not the other must say so.
-  const pageFetchLifecycleHtml = `
-    <div class="admin-ops-schedule-item admin-ops-full-row">
-      <strong>Page fetch lifecycle</strong>:
-      ${pageFetchLifecycleReceipt || "no page-fetch receipt published by a directory or web-search audit yet"}
-    </div>
-  `;
+  const pageFetchLifecycleHtml = formatLifecycleBlock(
+    "Page fetch lifecycle",
+    pageFetchLifecycleReceipt,
+    "no page-fetch receipt published by a directory or web-search audit yet"
+  );
   const statusClass = status === "critical" ? "critical" : status === "warning" ? "warning" : "healthy";
   const pendingSourcesKpis = hasOwnField(kpis, "pendingSourcesCount")
     ? kpis
@@ -269,8 +277,7 @@ function renderAdminOpsKpis(kpisEl, kpis, status, options = {}) {
     ${registryDiagnosticsHtml}
     ${probeLifecycleHtml}
     ${pageFetchLifecycleHtml}
-    ${formatBuildInfo(options)}
   `;
 }
 
-export { renderAdminOpsAlerts, renderAdminOpsKpis };
+export { renderAdminOpsAlerts, renderAdminBuildInfo, renderAdminOpsKpis };

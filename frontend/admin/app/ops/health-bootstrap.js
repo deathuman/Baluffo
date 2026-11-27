@@ -90,7 +90,6 @@ export function createOpsBootstrapSeeder({
       registryConflictsPayload: getCachedRegistryConflictsPayload(),
       syncTaskState: true,
       dispatchRefresh: true,
-      scheduleDetails: false,
       renderDeferredPanels: false,
       renderActivityPanel: true,
       schedulePolling: false

@@ -121,6 +121,7 @@ const ADMIN_REF_DEFINITIONS = Object.freeze({
   inspectorTitleEl: { token: "inspectorTitle" },
   inspectorContentEl: { token: "inspectorContent" },
   inspectorCloseBtnEl: { token: "inspectorCloseBtn" },
+  adminAppBuildEl: { token: "appBuild" },
   adminInstallIdentityEl: { token: "installIdentity" },
   adminInstallIdEl: { token: "installId" },
   adminInstallSeparatorEl: { token: "installSeparator" },

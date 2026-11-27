@@ -127,7 +127,7 @@ test("admin render: suppressing every alert still clears the container", () => {
   assert.equal(alertsEl.innerHTML, "", "a fully suppressed payload must clear the container");
 });
 
-test("admin render: fetcher metrics render failure buckets and examples", () => {
+test("admin render: fetcher metrics render the compact summary, failures and slowest tables", () => {
   const metricsEl = makeEl();
   renderAdminOpsFetcherMetrics(metricsEl, {
     latestRun: {
@@ -139,39 +139,37 @@ test("admin render: fetcher metrics render failure buckets and examples", () => 
       outputYieldRate: 0.71,
       medianSourceDurationMs: 1200,
       p95SourceDurationMs: 45000,
-      slowestSources: [{ name: "static_sources", durationMs: 31000 }],
-      stageTop: [{ stage: "detailFetch", durationMs: 82000 }],
-      highCostLowYieldSources: [{ name: "stormind", durationMs: 25000, keptCount: 0 }]
+      slowestSources: [{ name: "static_sources", durationMs: 31000 }]
     },
     history: {
       windowRuns: 7,
       medianDurationMs: 180000,
       averageDurationMs: 210000
+    },
+    failureSummary: {
+      topLevelFailedSources: 1,
+      detailFailureCount: 1,
+      buckets: [
+        { key: "extract_zero", count: 1, examples: ["ashby_sources"] },
+        { key: "provider_rate_limited", count: 1, examples: ["InnoGames (Personio)"] }
+      ]
     }
-  }, {
-    topLevelFailedSources: 1,
-    detailFailureCount: 1,
-    buckets: [
-      { key: "extract_zero", count: 1, examples: ["ashby_sources"] },
-      { key: "provider_rate_limited", count: 1, examples: ["InnoGames (Personio)"] }
-    ]
   });
 
-  assert.match(metricsEl.innerHTML, /Top-level failed sources/i);
-  assert.match(metricsEl.innerHTML, /admin-ops-fetcher-diagnostics/i);
-  assert.doesNotMatch(metricsEl.innerHTML, /<details[^>]*admin-ops-fetcher-diagnostics[^>]*open/i);
-  assert.match(metricsEl.innerHTML, /admin-ops-metrics-section-runtime/i);
-  assert.match(metricsEl.innerHTML, /admin-ops-metrics-section-failures/i);
-  assert.match(metricsEl.innerHTML, />Failures</i);
-  assert.match(metricsEl.innerHTML, /Fetcher failure counts, buckets, and source examples/i);
-  assert.match(metricsEl.innerHTML, /Grouped detail failures/i);
-  assert.match(metricsEl.innerHTML, /Failure buckets/i);
-  assert.match(metricsEl.innerHTML, /Extract Zero/i);
-  assert.match(metricsEl.innerHTML, /Provider Rate Limited/i);
-  assert.match(metricsEl.innerHTML, /InnoGames \(Personio\)/i);
-  assert.match(metricsEl.innerHTML, /Latest Runtime/i);
-  assert.match(metricsEl.innerHTML, /Slowest stages/i);
-  assert.match(metricsEl.innerHTML, /High-cost low-yield/i);
+  const html = metricsEl.innerHTML;
+  assert.match(html, /admin-ops-fetcher-summary/);
+  assert.match(html, /admin-ops-fetcher-failures-table/);
+  assert.match(html, /admin-ops-fetcher-slowest-table/);
+  assert.match(html, /admin-ops-fetcher-diagnostics/i);
+  assert.doesNotMatch(html, /<details[^>]*admin-ops-fetcher-diagnostics[^>]*open/i);
+  assert.match(html, /Top-level failed sources 1/);
+  assert.match(html, /grouped detail failures 1/i);
+  assert.match(html, /Extract Zero/i);
+  assert.match(html, /Provider Rate Limited/i);
+  assert.match(html, /InnoGames \(Personio\)/i);
+  assert.match(html, /static_sources/);
+  assert.match(html, /Raw evidence/i);
+  assert.doesNotMatch(html, /admin-ops-metrics-section|Latest Runtime|Slowest stages|High-cost low-yield/i);
 });
 
 test("admin render: empty fetcher metrics render the on-demand diagnostics disclosure", () => {
@@ -180,7 +178,7 @@ test("admin render: empty fetcher metrics render the on-demand diagnostics discl
 
   assert.match(metricsEl.innerHTML, /Fetcher Diagnostics/i);
   assert.match(metricsEl.innerHTML, /Fetcher diagnostics/i);
-  assert.match(metricsEl.innerHTML, /Open to load browser fallback health/i);
+  assert.match(metricsEl.innerHTML, /Open to load the latest fetch run/i);
   assert.doesNotMatch(metricsEl.innerHTML, /Browser fallback health:/i);
 });
 

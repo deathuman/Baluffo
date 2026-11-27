@@ -138,7 +138,7 @@ test("the admin shell defers the ops, storage, inspector and poll-sharing surfac
   assert.ok(!preloads.some(href => lazyBases.includes(path.posix.basename(href))));
   // The Ops hydration code owns this route and the storage panel owns its load
   // copy, so each marker proves which surface the deferred half is.
-  assert.ok(lazyChunks.some(source => source.includes("/ops/task-failure-attempts")));
+  assert.ok(lazyChunks.some(source => source.includes("/ops/discovery-audit-artifacts")));
   assert.ok(lazyChunks.some(source => source.includes("Could not load storage health")));
   assert.ok(lazyChunks.some(source => source.includes("inspector-overlay-visible")));
   // The discovery pass is only needed once a registry load runs, so it must not sit
@@ -147,7 +147,7 @@ test("the admin shell defers the ops, storage, inspector and poll-sharing surfac
   // The cross-tab poll broker is only needed once a live watcher starts, so it
   // belongs to a deferred chunk too.
   assert.ok(lazyChunks.some(source => source.includes("baluffo_admin_shared_poll_v1")));
-  assert.ok(!entry.includes("/ops/task-failure-attempts"));
+  assert.ok(!entry.includes("/ops/discovery-audit-artifacts"));
   assert.ok(!entry.includes("Could not load storage health"));
   assert.ok(!entry.includes("inspector-overlay-visible"));
   assert.ok(!entry.includes("domain_cap"));

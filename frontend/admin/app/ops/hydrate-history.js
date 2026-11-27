@@ -12,6 +12,14 @@ export function createHistoryHydration({
   let opsHistoryLoad = null;
   let opsHistoryLoadLimit = 0;
 
+  // A loaded startup summary with no error is what an "ensure" caller wants;
+  // only `force` asks for a refetch, the schedule loader's contract. Without
+  // this the deferred bootstrap fallback re-read the history the Ops health
+  // load had just fetched. A wider request is a different query.
+  function hasLoadedHistorySummary() {
+    return Boolean(state.opsHistoryLoaded && !state.opsHistoryLastError);
+  }
+
   function loadOpsHistoryData(options = {}) {
     const renderToken = Object.prototype.hasOwnProperty.call(options, "renderToken")
       ? Number(options?.renderToken)
@@ -20,6 +28,10 @@ export function createHistoryHydration({
     if (opsHistoryLoad) {
       if (requestedLimit <= opsHistoryLoadLimit) return opsHistoryLoad;
       return opsHistoryLoad.catch(() => null).then(() => loadOpsHistoryData(options));
+    }
+    if (!options?.force && requestedLimit <= 2 && hasLoadedHistorySummary()) {
+      renderDeferredHistoryDetails(renderToken);
+      return Promise.resolve(state.latestOpsHistoryPayload || { runs: [] });
     }
     const path = requestedLimit === 2
       ? OPS_HISTORY_STARTUP_PATH

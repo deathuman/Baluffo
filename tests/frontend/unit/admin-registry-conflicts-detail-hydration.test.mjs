@@ -39,8 +39,6 @@ function buildHydration(getBridge) {
     OPS_HISTORY_DETAIL_PATH: "/ops/history?limit=80",
     OPS_FETCHER_METRICS_DETAIL_PATH: "/ops/fetcher-metrics?windowRuns=80",
     OPS_DISCOVERY_AUDIT_ARTIFACTS_PATH: "/ops/discovery-audit-artifacts",
-    OPS_TASK_FAILURE_ATTEMPTS_PATH: "/ops/task-failure-attempts",
-    OPS_PERFORMANCE_PROFILE_PATH: "/ops/performance-profile",
     SOURCE_POLICY_DETAIL_PATH: "/source-policy/recommendations",
     REGISTRY_CONFLICTS_DETAIL_PATH: "/registry/conflicts"
   });

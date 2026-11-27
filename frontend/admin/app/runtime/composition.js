@@ -541,17 +541,20 @@ export function composeAdminControllers({
       });
     }
     if (bootstrapScheduleNeedsRefresh) {
+      // Fill a model the bootstrap could not seed; the Ops health load forces its
+      // own schedule read and has normally landed it by now. Forcing here issued
+      // a second identical GET, while an unknown model still reads.
       enqueueAdminStartupBridgeTask(() => opsController.loadPipelineScheduleData({
         silent: true,
-        force: true,
         deferIdleHydration: true
       })).catch(err => {
         logAdminError("Admin pipeline schedule fallback refresh delayed.", err);
       });
     }
+    // Same contract as the schedule task above: fill in when the startup
+    // health load did not, instead of repeating the read it already made.
     enqueueAdminStartupBridgeTask(() => opsController.loadOpsHistoryData({
-      silent: true,
-      force: true
+      silent: true
     })).catch(err => {
       logAdminError("Admin operations activity fallback refresh delayed.", err);
     });

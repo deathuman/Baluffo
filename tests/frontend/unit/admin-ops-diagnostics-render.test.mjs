@@ -4,173 +4,122 @@ import {
   renderAdminOpsDedupLists,
   renderAdminOpsFetcherMetrics
 } from "../../../frontend/admin/render.js";
-import {
-  createButtonMapEl as makeEl,
-  createAttrButton as makeAttrButton
-} from "./helpers/dom-test-helpers.mjs";
+import { createButtonMapEl as makeEl } from "./helpers/dom-test-helpers.mjs";
 
-function visibleText(html) {
-  return String(html).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+function failureSummary() {
+  return {
+    topLevelFailedSources: 2,
+    detailFailureCount: 3,
+    buckets: [
+      { key: "extract_zero", count: 1, examples: ["ashby_sources"] },
+      { key: "provider_rate_limited", count: 2, examples: ["InnoGames (Personio)"] }
+    ],
+    deadlineRows: [
+      { name: "Slow Board", kind: "request_cap", error: "time_budget_exceeded" }
+    ]
+  };
 }
 
-test("admin render: health diagnostics stay compact and dedup lists render separately", () => {
+test("admin render: the fetcher panel is one summary with failures and slowest tables", () => {
   const metricsEl = makeEl();
-  const dedupEl = makeEl();
-  const metrics = {
+  renderAdminOpsFetcherMetrics(metricsEl, {
     latestRun: {
-      dedupEvidence: {
-        mergeReasonCounts: { secondaryKey: 2 },
-        currentRunMergeExamples: [{ title: "Designer", company: "Studio", mergeReason: "secondaryKey" }]
-      },
-      sourceHealth: {
-        zeroKeptNeedsReview: [{ name: "Source A", status: "ok", keptCount: 0 }]
-      },
-      providerCoverage: {
-        needsReviewProviders: [{ name: "Provider A", providerCoverageStatus: "probing" }]
-      }
+      runId: "fetch-2026-11-27",
+      startedAt: "2026-11-27T09:00:00Z",
+      durationMs: 240000,
+      inputCount: 900,
+      outputCount: 640,
+      sourceCount: 90,
+      failedSources: 24,
+      sourceFailureRate: 24 / 90,
+      duplicateRate: 0.06,
+      medianSourceDurationMs: 1200,
+      p95SourceDurationMs: 45000,
+      slowestSources: [{ name: "static_sources", durationMs: 31000, keptCount: 80 }]
     },
-    history: {}
+    history: { windowRuns: 7, medianDurationMs: 180000, averageDurationMs: 210000 },
+    failureSummary: failureSummary()
+  });
+
+  const html = metricsEl.innerHTML;
+  assert.match(html, /Fetcher Diagnostics/);
+  assert.match(html, /admin-ops-fetcher-summary/);
+  assert.match(html, /Latest run/);
+  assert.match(html, /Runtime/);
+  assert.match(html, /Failed sources/);
+  assert.match(html, /Duplicate rate/);
+  assert.match(html, /admin-ops-fetcher-failures-table/);
+  assert.match(html, /admin-ops-fetcher-slowest-table/);
+  assert.match(html, /Top-level failed sources 2/);
+  assert.match(html, /grouped detail failures 3/i);
+  assert.match(html, /static deadline cuts 1/i);
+  assert.match(html, /Extract Zero/i);
+  assert.match(html, /Provider Rate Limited/i);
+  assert.match(html, /InnoGames \(Personio\)/i);
+  assert.match(html, /deadline: request cap/i);
+  assert.match(html, /Slow Board/);
+  assert.match(html, /static_sources/);
+  assert.match(html, /31.0s|31s/);
+  assert.match(html, /Raw evidence/);
+  assert.match(html, /Copy evidence/);
+  // Every surface that used to be a fetcher section is gone from this panel.
+  assert.doesNotMatch(html, /admin-ops-metrics-section/);
+  assert.doesNotMatch(html, /Task Status|Task Failure Attempts|Frontend Performance|Backend Performance/i);
+  assert.doesNotMatch(html, /Source Health|Source Policy Signals|Dedup Review/i);
+  assert.doesNotMatch(html, /Debug diagnostics|Load debug diagnostics/);
+  assert.doesNotMatch(html, /data-ops-diagnostics-copy/);
+});
+
+test("admin render: the single copy action carries bounded evidence", () => {
+  const copyButton = {
+    addEventListener(_event, handler) {
+      this.click = handler;
+    }
   };
-  renderAdminOpsFetcherMetrics(metricsEl, {
-    ...metrics
-  });
-  renderAdminOpsDedupLists(dedupEl, metrics);
-
-  assert.doesNotMatch(metricsEl.innerHTML, /Dedup supporting diagnostics/i);
-  assert.doesNotMatch(metricsEl.innerHTML, /Dedup Audit Gate/i);
-  assert.match(dedupEl.innerHTML, /<details class="admin-ops-metrics-details admin-ops-dedup-details">/i);
-  assert.match(dedupEl.innerHTML, /Dedup supporting diagnostics/i);
-  assert.match(dedupEl.innerHTML, /Dedup Audit Gate/i);
-  assert.match(metricsEl.innerHTML, /<details class="admin-ops-metrics-details admin-ops-source-health-details">/i);
-  assert.match(metricsEl.innerHTML, /<details class="admin-ops-metrics-details admin-ops-source-policy-details">/i);
-  assert.match(metricsEl.innerHTML, /Frontend fetch\/render counters/i);
-  assert.match(metricsEl.innerHTML, /No frontend fetch\/render counter samples yet/i);
-  assert.doesNotMatch(metricsEl.innerHTML, /merge-btn|unmerge-btn|cleanup-btn|lifecycle-btn/i);
-  assert.doesNotMatch(dedupEl.innerHTML, /merge-btn|unmerge-btn|cleanup-btn|lifecycle-btn/i);
-});
-
-test("admin render: frontend perf counters appear in ops diagnostics", () => {
-  const metricsEl = makeEl();
-  renderAdminOpsFetcherMetrics(metricsEl, {
-    latestRun: {},
-    history: {},
-    frontendPerfCounters: {
-      frontend_fetch_bridge_get_ops_health: {
-        count: 3,
-        p50Ms: 12,
-        p95Ms: 48
-      }
-    }
-  });
-
-  assert.match(metricsEl.innerHTML, /Frontend fetch\/render counters/i);
-  assert.match(metricsEl.innerHTML, /frontend_fetch_bridge_get_ops_health/i);
-  assert.match(metricsEl.innerHTML, /p95 48ms/i);
-  assert.match(metricsEl.innerHTML, /count 3/i);
-});
-
-test("admin render: debug diagnostics can be hidden behind explicit action", () => {
-  const debugButton = makeAttrButton({});
   const metricsEl = makeEl({
-    '[data-action="load-debug-diagnostics"]': [debugButton]
-  });
-  let loaded = 0;
-
-  renderAdminOpsFetcherMetrics(metricsEl, {
-    latestRun: {},
-    history: {},
-    frontendPerfCounters: {
-      frontend_fetch_bridge_get_ops_health: { count: 3, p50Ms: 12, p95Ms: 48 }
-    },
-    performanceProfile: {
-      routeTimings: { routes: [{ label: "GET /ops/dashboard-health", p95Ms: 3100 }] }
-    }
-  }, null, {
-    includeDebugDiagnostics: false,
-    onLoadDebugDiagnostics: () => {
-      loaded += 1;
-    }
-  });
-
-  assert.match(metricsEl.innerHTML, /Debug diagnostics/i);
-  assert.match(metricsEl.innerHTML, /Load debug diagnostics/i);
-  assert.doesNotMatch(metricsEl.innerHTML, /Frontend fetch\/render counters/i);
-  assert.doesNotMatch(metricsEl.innerHTML, /Backend performance/i);
-  debugButton.click();
-  assert.equal(loaded, 1);
-});
-
-test("admin render: backend performance diagnostics are bounded and refreshable", () => {
-  const copyButton = makeAttrButton({ "data-ops-diagnostics-copy": "performance" });
-  const refreshButton = makeAttrButton({});
-  const metricsEl = makeEl({
-    "[data-ops-diagnostics-copy]": [copyButton],
-    '[data-action="refresh-performance-profile"]': [refreshButton]
+    '[data-action="copy-fetcher-evidence"]': [copyButton]
   });
   const copied = [];
-  let refreshed = 0;
-
   renderAdminOpsFetcherMetrics(metricsEl, {
-    latestRun: {},
-    history: {},
-    performanceProfile: {
-      ok: true,
-      generatedAt: "2026-06-05T00:00:00+00:00",
-      runtime: { runtimeMode: "container", appVersion: "0.2.43" },
-      routeTimings: {
-        routes: [
-          {
-            label: "GET /ops/dashboard-health",
-            count: 3,
-            p50Ms: 850,
-            p95Ms: 3100,
-            maxMs: 3100,
-            errorCount: 0
-          }
-        ]
-      },
-      operationTimings: {
-        operations: [
-          {
-            label: "ops.dashboard.history",
-            count: 3,
-            p50Ms: 20,
-            p95Ms: 80,
-            maxMs: 80,
-            errorCount: 0
-          }
-        ]
-      }
-    }
-  }, null, {
-    onCopySectionDiagnostics: section => copied.push(section),
-    onRefreshPerformanceProfile: () => { refreshed += 1; }
+    latestRun: {
+      durationMs: 240000,
+      duplicateRate: 0.1,
+      dedupEvidence: { rawLargeThing: [{ hidden: true }] },
+      slowestSources: Array.from({ length: 8 }, (_row, index) => ({
+        name: `Source ${index}`,
+        status: "ok",
+        keptCount: index
+      }))
+    },
+    history: { windowRuns: 3, medianDurationMs: 120000, averageDurationMs: 180000 },
+    failureSummary: failureSummary()
+  }, {
+    onCopyFetcherEvidence: evidence => copied.push(evidence)
   });
 
-  assert.match(metricsEl.innerHTML, /Backend Performance/i);
-  assert.match(metricsEl.innerHTML, /GET \/ops\/dashboard-health/i);
-  assert.match(metricsEl.innerHTML, /ops\.dashboard\.history/i);
-  assert.match(metricsEl.innerHTML, /Refresh performance/i);
-  assert.doesNotMatch(metricsEl.innerHTML, /token=|secret|rawSamples/i);
-
+  assert.equal(metricsEl.innerHTML.match(/data-action="copy-fetcher-evidence"/g)?.length, 1);
   copyButton.click();
-  refreshButton.click();
 
   assert.equal(copied.length, 1);
-  assert.equal(copied[0].key, "performance");
-  assert.equal(copied[0].routes[0].label, "GET /ops/dashboard-health");
-  assert.equal(copied[0].operations[0].label, "ops.dashboard.history");
-  assert.equal(refreshed, 1);
+  const evidence = copied[0];
+  assert.equal(evidence.latestRun.durationMs, 240000);
+  assert.equal(evidence.history.windowRuns, 3);
+  assert.equal(evidence.failures.topLevelFailedSources, 2);
+  assert.equal(evidence.failures.buckets.length, 2);
+  assert.equal(evidence.slowestSources.length, 8);
+  const serialized = JSON.stringify(evidence);
+  assert.doesNotMatch(serialized, /dedupEvidence|rawLargeThing|recommendedApiPayload|token=/i);
 });
 
-test("admin render: discovery audit artifact diagnostics are bounded and actionable", () => {
-  const copyButton = makeAttrButton({ "data-ops-diagnostics-copy": "auditArtifacts" });
-  const refreshButton = makeAttrButton({});
+test("admin render: the audit artifact lifecycle table stays outside the fetcher disclosure", () => {
+  const refreshButton = {
+    addEventListener(_event, handler) {
+      this.click = handler;
+    }
+  };
   const metricsEl = makeEl({
-    "[data-ops-diagnostics-copy]": [copyButton],
     '[data-action="refresh-discovery-audit-artifacts"]': [refreshButton]
   });
-  const copied = [];
   let refreshed = 0;
 
   renderAdminOpsFetcherMetrics(metricsEl, {
@@ -180,194 +129,51 @@ test("admin render: discovery audit artifact diagnostics are bounded and actiona
       ok: true,
       artifacts: [
         {
-          name: "sheet-directory",
-          exists: true,
-          pathDisplay: "/data/sheet-directory-discovery-audit.json",
-          sizeBytes: 1234,
-          modifiedAt: "2026-06-02T20:00:00Z",
-          sha256: "abc123",
-          topLevelKeys: ["status", "summary"],
-          summary: { status: "ok", candidatesCount: 1 },
-          warnings: []
-        },
-        {
           name: "page-fetch-lifecycle",
           exists: true,
           pathDisplay: "/data/page-fetch-lifecycle.v1.json",
           sizeBytes: 262144,
           modifiedAt: "2026-10-13T09:00:00Z",
-          fingerprintKind: "sha256",
-          fingerprint: "def456",
-          sha256: "def456",
-          topLevelKeys: ["sources"],
-          summary: { status: "ok", candidateCount: 1 },
+          summary: { status: "ok" },
           pageFetchLifecycle: {
-            runId: "run-1",
-            coverage: "full",
-            truncated: false,
-            omittedCount: 0,
             sources: {
               gameprog: {
-                source: "gameprog",
                 state: "clean",
                 coverage: "full",
                 truncated: false,
                 omittedCount: 0,
-                receiptCount: 1,
-                failureStageCounts: { recovery_fetch: 1 },
-                rollup: {
-                  batchCount: 1, submitted: 3, finished: 3, failed: 1,
-                  outstandingNow: 0, pendingAsyncCleanup: 0, state: "clean"
-                }
+                rollup: { submitted: 3, finished: 3, failed: 1, outstandingNow: 0, pendingAsyncCleanup: 0 }
               }
             }
           },
           warnings: []
-        },
-        {
-          name: "web-search",
-          exists: false,
-          pathDisplay: "/data/web-search-discovery-audit.json",
-          sizeBytes: 0,
-          warnings: ["missing"]
         }
       ]
     }
-  }, null, {
-    onCopySectionDiagnostics: section => copied.push(section),
+  }, {
     onRefreshAuditArtifacts: () => { refreshed += 1; }
   });
 
-  assert.match(metricsEl.innerHTML, /Audit Artifacts/i);
-  assert.match(metricsEl.innerHTML, /Discovery audit artifacts/i);
-  assert.match(metricsEl.innerHTML, /2\/3 present/i);
-  assert.match(metricsEl.innerHTML, /sheet-directory-discovery-audit\.json/i);
-  // Four fixed-layout columns keep the Name cell visible while the two lifecycle
-  // cells retain their 200px budget; file metadata is folded into the Name cell.
-  assert.match(metricsEl.innerHTML, /admin-ops-audit-artifacts-col-probe/);
-  assert.match(metricsEl.innerHTML, /admin-ops-audit-artifacts-col-page-fetch/);
-  assert.match(metricsEl.innerHTML, /<th>Name<\/th><th>Summary<\/th><th>Probe lifecycle<\/th><th>Page fetch lifecycle<\/th>/);
-  assert.match(metricsEl.innerHTML, /admin-ops-audit-artifacts-meta/);
-  assert.match(metricsEl.innerHTML, /admin-ops-lifecycle-compact/);
-  assert.doesNotMatch(metricsEl.innerHTML, /class="admin-ops-lifecycle-facts"/);
-  assert.doesNotMatch(metricsEl.innerHTML, /<th>Path<\/th>/);
-  assert.match(metricsEl.innerHTML, /Refresh artifacts/i);
-  assert.doesNotMatch(metricsEl.innerHTML, /do-not-expose|rawSourceRows/i);
-  // The view model carries the new fields end to end: the row keeps its fingerprint and the
-  // per-source projection travels through the compact view model rather than being dropped.
-  assert.match(metricsEl.innerHTML, /page-fetch-lifecycle/i);
-  const text = visibleText(metricsEl.innerHTML);
-  assert.match(text, /Page fetch lifecycle/i);
-  assert.match(text, /gameprog/i);
-  assert.match(text, /3 page fetches/i);
-  assert.match(text, /1 failed/i);
-  assert.match(text, /Failure stages: 1 recovery guess/i);
+  const html = metricsEl.innerHTML;
+  const fetcherDetails = html.match(/<details id="admin-ops-fetcher-diagnostics"[\s\S]*?<\/details>/)?.[0] || "";
+  assert.ok(fetcherDetails, "expected the fetcher disclosure");
+  assert.doesNotMatch(fetcherDetails, /Discovery audit artifacts/);
+  assert.match(html, /Discovery audit artifacts/);
+  assert.match(html, /<th>Name<\/th><th>Summary<\/th><th>Probe lifecycle<\/th><th>Page fetch lifecycle<\/th>/);
+  assert.match(html, /admin-ops-lifecycle-compact/);
 
-  copyButton.click();
   refreshButton.click();
-
-  assert.equal(copied.length, 1);
-  assert.equal(copied[0].key, "auditArtifacts");
-  assert.equal(copied[0].artifacts.length, 3);
-  assert.equal(copied[0].artifacts[0].summary.candidatesCount, 1);
-  // The copy-diagnostics path must carry the new fields through compactAuditArtifact:
-  // fingerprint identity and the per-source page-fetch-lifecycle projection survive, so a
-  // future revert that drops them from the allowlist fails this assertion (discriminating).
-  const copiedPfl = copied[0].artifacts[1];
-  assert.equal(copiedPfl.name, "page-fetch-lifecycle");
-  assert.equal(copiedPfl.fingerprintKind, "sha256");
-  assert.equal(copiedPfl.fingerprint, "def456");
-  assert.equal(copiedPfl.pageFetchLifecycle.sources.gameprog.state, "clean");
-  assert.equal(copiedPfl.pageFetchLifecycle.sources.gameprog.rollup.outstandingNow, 0);
-  assert.deepEqual(copiedPfl.pageFetchLifecycle.sources.gameprog.failureStageCounts, {
-    recovery_fetch: 1
-  });
   assert.equal(refreshed, 1);
 });
 
-test("admin render: task failure-attempt diagnostics are bounded and copyable", () => {
-  const copyButton = makeAttrButton({ "data-ops-diagnostics-copy": "taskFailures" });
-  const refreshButton = makeAttrButton({});
-  const metricsEl = makeEl({
-    "[data-ops-diagnostics-copy]": [copyButton],
-    '[data-action="refresh-task-failure-attempts"]': [refreshButton]
-  });
-  const copied = [];
-  let refreshed = 0;
-
-  renderAdminOpsFetcherMetrics(metricsEl, {
-    latestRun: {},
-    history: {},
-    taskFailureAttempts: {
-      ok: true,
-      generatedAt: "2026-06-04T07:00:00Z",
-      fetch: {
-        runId: "fetch_latest",
-        hardFailureCount: 0,
-        partialWarningCount: 1,
-        expectedExclusionCount: 2127,
-        failedSources: 0,
-        excludedSources: 2127,
-        failureBuckets: [{ key: "partial_warning", count: 1 }],
-        partialWarnings: [
-          {
-            name: "scrapy_static_sources",
-            status: "ok",
-            error: "https://hidden.invalid/raw should not render"
-          }
-        ]
-      },
-      discovery: {
-        runId: "discovery_latest",
-        failureRecordCount: 729,
-        expectedSkipCount: 415,
-        expectedNegativeCount: 222,
-        actionableDiagnosticCount: 92,
-        highPriorityBuckets: [
-          { key: "dedupe_skipped", count: 405, classification: "expected_skip" },
-          { key: "gamedevmap_recovery_not_found", count: 158, classification: "expected_negative" }
-        ]
-      },
-      warnings: []
-    }
-  }, null, {
-    onCopySectionDiagnostics: section => copied.push(section),
-    onRefreshTaskFailureAttempts: () => { refreshed += 1; }
-  });
-
-  assert.match(metricsEl.innerHTML, /Task Failure Attempts/i);
-  assert.match(metricsEl.innerHTML, /fetch hard 0/i);
-  assert.match(metricsEl.innerHTML, /partial 1/i);
-  assert.match(metricsEl.innerHTML, /expected cache exclusions 2[,.]127/i);
-  assert.match(metricsEl.innerHTML, /expected negatives 222/i);
-  assert.match(metricsEl.innerHTML, /gamedevmap_recovery_not_found/i);
-  assert.match(metricsEl.innerHTML, /expected negative/i);
-  assert.doesNotMatch(metricsEl.innerHTML, /hidden\.invalid|raw should not render/i);
-
-  copyButton.click();
-  refreshButton.click();
-
-  assert.equal(copied.length, 1);
-  assert.equal(copied[0].key, "taskFailures");
-  assert.equal(copied[0].fetch.partialWarningCount, 1);
-  assert.equal(copied[0].discovery.expectedNegativeCount, 222);
-  assert.equal(copied[0].discovery.highPriorityBuckets.length, 2);
-  assert.equal(refreshed, 1);
-});
-
-test("admin render: dedup review action wiring survives disclosure", () => {
-  const reviewButton = makeAttrButton({
-    "data-dedup-review-action": "reviewed_safe",
-    "data-dedup-review-table": "providerStatic",
-    "data-dedup-review-row": "0"
-  });
-  const metricsEl = makeEl({
-    "[data-dedup-review-action]": [reviewButton]
-  });
-  const calls = [];
-  renderAdminOpsDedupLists(metricsEl, {
+test("admin render: dedup diagnostics live in the Dedup Lists panel, not the fetcher panel", () => {
+  const metricsEl = makeEl();
+  const dedupEl = makeEl();
+  const metrics = {
     latestRun: {
       dedupEvidence: {
+        mergeReasonCounts: { secondaryKey: 2 },
+        currentRunMergeExamples: [{ title: "Designer", company: "Studio", mergeReason: "secondaryKey" }],
         providerStaticDisagreementExamples: [
           {
             title: "Designer",
@@ -379,16 +185,63 @@ test("admin render: dedup review action wiring survives disclosure", () => {
             staticSources: ["static"]
           }
         ]
+      },
+      sourceHealth: {
+        zeroKeptNeedsReview: [{ name: "Source A", status: "ok", keptCount: 0 }]
       }
     },
     history: {}
-  }, {
-    onDedupReviewAction: (row, action) => calls.push({ row, action })
-  });
+  };
 
-  reviewButton.click();
+  renderAdminOpsFetcherMetrics(metricsEl, metrics);
+  renderAdminOpsDedupLists(dedupEl, metrics);
 
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].action, "reviewed_safe");
-  assert.equal(calls[0].row.title, "Designer");
+  assert.doesNotMatch(metricsEl.innerHTML, /Dedup supporting diagnostics|Dedup Audit Gate/i);
+  assert.doesNotMatch(metricsEl.innerHTML, /data-dedup-review-action/);
+  assert.match(dedupEl.innerHTML, /<details class="admin-ops-metrics-details admin-ops-dedup-details">/i);
+  assert.match(dedupEl.innerHTML, /Dedup supporting diagnostics/i);
+  assert.match(dedupEl.innerHTML, /Dedup Audit Gate/i);
+  assert.doesNotMatch(metricsEl.innerHTML, /merge-btn|unmerge-btn|cleanup-btn|lifecycle-btn/i);
+  assert.doesNotMatch(dedupEl.innerHTML, /merge-btn|unmerge-btn|cleanup-btn|lifecycle-btn/i);
+});
+
+test("admin render: an empty payload renders the on-demand disclosure", () => {
+  const metricsEl = makeEl();
+  renderAdminOpsFetcherMetrics(metricsEl, null);
+
+  assert.match(metricsEl.innerHTML, /Fetcher Diagnostics/);
+  assert.match(metricsEl.innerHTML, /Open to load the latest fetch run/);
+  assert.doesNotMatch(metricsEl.innerHTML, /admin-ops-fetcher-summary/);
+});
+
+test("admin render: the deadline count is the true total while the table stays bounded", () => {
+  const metricsEl = makeEl();
+  const deadlineRows = Array.from({ length: 12 }, (_row, index) => ({
+    name: `Board ${index}`,
+    kind: "batch_deadline",
+    error: "page batch deadline exceeded"
+  }));
+  const metrics = {
+    latestRun: {},
+    history: {},
+    failureSummary: {
+      topLevelFailedSources: 0,
+      detailFailureCount: 0,
+      buckets: [],
+      deadlineRows
+    }
+  };
+
+  renderAdminOpsFetcherMetrics(metricsEl, metrics);
+
+  assert.match(metricsEl.innerHTML, /static deadline cuts 12/i);
+  const table = metricsEl.innerHTML.match(
+    /<table class="admin-table admin-ops-fetcher-failures-table">[\s\S]*?<\/table>/
+  )?.[0] || "";
+  assert.equal((table.match(/deadline: page-batch deadline/g) || []).length, 8);
+
+  metrics.failureSummary = { ...metrics.failureSummary, deadlineRows: deadlineRows.slice(0, 2) };
+  renderAdminOpsFetcherMetrics(metricsEl, metrics);
+
+  assert.match(metricsEl.innerHTML, /static deadline cuts 2/i);
 });

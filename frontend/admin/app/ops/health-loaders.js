@@ -230,7 +230,6 @@ export function createOpsLoaders({
         registryConflictsPayload: getCachedRegistryConflictsPayload(),
         syncTaskState: Boolean(state.latestOpsTaskStatePayload),
         dispatchRefresh: true,
-        scheduleDetails: false,
         renderDeferredPanels: false
       });
       if (measureFirstRender) {

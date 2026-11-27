@@ -1,26 +1,27 @@
 /**
  * Admin Ops summary rendering — thin coordinator.
  *
- * Owns the five public render entrypoints and nothing else.  Every payload
+ * Owns the public render entrypoints and nothing else. Every payload
  * formatter, section builder, and derivation lives in a sibling leaf:
  * - ops-summary-fields.js            pending-aware scalar field formatters
  * - ops-summary-schedule.js          pipeline schedule status/controls/entry
  * - ops-summary-kpis.js              alert banners, KPI cards, sync diagnostics
- * - ops-summary-sections.js          generic section builders
- * - ops-summary-fetcher-metrics.js   fetcher-metrics payload derivation
- * - ops-summary-fetcher-sections.js  fetcher-metrics section HTML assembly
- * - ops-summary-fetcher-wiring.js    fetcher-metrics DOM event wiring
+ * - ops-summary-sections.js          audit-artifact lifecycle table
+ * - ops-summary-fetcher-metrics.js   compact fetcher-diagnostics model
+ * - ops-summary-fetcher-wiring.js    fetcher-diagnostics DOM event wiring
  * - ops-summary-dedup.js             dedup gate/audit/review/dedup-lists
  * - ops-summary-provider-static.js   provider/static disagreement rows
- * - ops-summary-source-policy.js     source-health/coverage/cleanup
  *
  * No leaf module imports from here.
  */
 
-import { buildOpsFetcherMetricsViewModel } from "./ops-summary-fetcher-metrics.js";
-import { buildOpsFetcherSections } from "./ops-summary-fetcher-sections.js";
+import {
+  buildOpsFetcherDiagnosticsModel
+} from "./ops-summary-fetcher-metrics.js";
 import { wireOpsFetcherMetricsInteractions } from "./ops-summary-fetcher-wiring.js";
+import { formatDiscoveryAuditArtifacts } from "./ops-summary-sections.js";
 import { stableOpsSignature } from "./ops-shared.js";
+import { escapeHtml } from "../../shared/ui/index.js";
 import {
   buildDedupListsContent,
   wireDedupReviewActions
@@ -28,23 +29,30 @@ import {
 
 export {
   renderAdminOpsAlerts,
+  renderAdminBuildInfo,
   renderAdminOpsKpis
 } from "./ops-summary-kpis.js";
 export { renderAdminOpsSchedule } from "./ops-summary-schedule.js";
 
 /** @typedef {import("../../shared/types.js").FetcherMetricsPayload} FetcherMetricsPayload */
 
-function buildFetcherDiagnosticsPlaceholderHtml({ open = false } = {}) {
+/**
+ * One shell for the placeholder and the loaded panel, so the id, classes and
+ * open state cannot drift between them.
+ */
+function renderFetcherDiagnosticsShell(bodyHtml, { open = false } = {}) {
   return `
     <h4 class="admin-section-title">Fetcher Diagnostics</h4>
     <details id="admin-ops-fetcher-diagnostics" class="admin-ops-metrics-details admin-ops-fetcher-diagnostics admin-ops-full-row"${open ? " open" : ""}>
       <summary>Fetcher diagnostics</summary>
       <div class="admin-ops-metrics-details-body admin-ops-fetcher-diagnostics-body">
-        <div class="muted">Open to load browser fallback health and fetcher diagnostics.</div>
+        ${bodyHtml}
       </div>
     </details>
   `;
 }
+
+const FETCHER_PLACEHOLDER_BODY = `<div class="muted">Open to load the latest fetch run, its failures, and raw evidence.</div>`;
 
 /**
  * @param {HTMLElement|null|undefined} dedupEl
@@ -67,93 +75,115 @@ export function renderAdminOpsDedupLists(dedupEl, metrics, options = {}) {
   wireDedupReviewActions(dedupEl, content.rowGroups, options?.onDedupReviewAction);
 }
 
+function renderFetcherSummary(items = []) {
+  return `
+    <div class="admin-ops-fetcher-summary">
+      ${items.map(item => `
+        <div class="admin-ops-fetcher-stat">
+          <span class="admin-ops-fetcher-stat-label">${escapeHtml(item.label)}</span>
+          <span class="admin-ops-fetcher-stat-value">${escapeHtml(item.value)}</span>
+          ${item.note ? `<span class="admin-ops-fetcher-stat-note">${escapeHtml(item.note)}</span>` : ""}
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+function renderFetcherTable({ title, className, headers, rows, emptyText }) {
+  const body = rows.length
+    ? rows.map(cells => `
+      <tr>
+        ${cells.map(cell => `<td>${escapeHtml(cell)}</td>`).join("")}
+      </tr>
+    `).join("")
+    : `<tr><td colspan="${headers.length}">${escapeHtml(emptyText)}</td></tr>`;
+  return `
+    <h5 class="admin-ops-fetcher-subtitle">${escapeHtml(title)}</h5>
+    <div class="admin-table-shell">
+      <table class="admin-table ${className}">
+        <thead><tr>${headers.map(header => `<th>${escapeHtml(header)}</th>`).join("")}</tr></thead>
+        <tbody>${body}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderFetcherRawEvidence(evidence) {
+  return `
+    <details class="admin-ops-metrics-details admin-ops-fetcher-raw-evidence">
+      <summary>Raw evidence</summary>
+      <div class="admin-ops-metrics-details-body">
+        <button type="button" class="btn clear-filters-btn" data-action="copy-fetcher-evidence">Copy evidence</button>
+        <pre class="admin-ops-fetcher-raw-json">${escapeHtml(JSON.stringify(evidence, null, 2))}</pre>
+      </div>
+    </details>
+  `;
+}
+
 /**
  * @param {HTMLElement|null|undefined} metricsEl
- * @param {FetcherMetricsPayload|null|undefined} metrics
- * @param {Object|null} [failureSummary]
+ * @param {FetcherMetricsPayload|null|undefined} metrics `/ops/fetcher-metrics`, whose
+ *   `failureSummary` carries the failure rows the panel renders.
  * @param {Object} [options]
  */
-export function renderAdminOpsFetcherMetrics(metricsEl, metrics, failureSummary = null, options = {}) {
+export function renderAdminOpsFetcherMetrics(metricsEl, metrics, options = {}) {
   if (!metricsEl) return;
   const hasMetricsPayload = metrics && typeof metrics === "object" && !Array.isArray(metrics);
   if (!hasMetricsPayload) {
-    metricsEl.innerHTML = buildFetcherDiagnosticsPlaceholderHtml({
+    metricsEl.innerHTML = renderFetcherDiagnosticsShell(FETCHER_PLACEHOLDER_BODY, {
       open: Boolean(options?.fetcherDiagnosticsOpen)
     });
     if (metricsEl.dataset) delete metricsEl.dataset.opsFetcherMetricsSig;
     return;
   }
-  const latest = metrics?.latestRun || {};
-  const history = metrics?.history || {};
-  const summary = failureSummary && typeof failureSummary === "object"
-    ? failureSummary
-    : { topLevelFailedSources: 0, detailFailureCount: 0, buckets: [] };
-  const canPatchInPlace = Boolean(metricsEl && metricsEl.dataset);
+  const model = buildOpsFetcherDiagnosticsModel({
+    latest: metrics?.latestRun,
+    history: metrics?.history,
+    summary: metrics?.failureSummary
+  });
+  const canPatchInPlace = Boolean(metricsEl.dataset);
+  // Hash what is painted, not the payload: the payload carries heavy fields
+  // (dedup evidence, coverage) that the panel never renders.
   const signature = stableOpsSignature({
-    latestRun: {
-      inputCount: Number(latest?.inputCount || 0),
-      outputCount: Number(latest?.outputCount || 0),
-      duplicateRate: Number(latest?.duplicateRate || 0),
-      sourceFailureRate: Number(latest?.sourceFailureRate || 0),
-      failedSources: Number(latest?.failedSources || 0),
-      sourceCount: Number(latest?.sourceCount || 0),
-      durationMs: Number(latest?.durationMs || 0),
-      medianSourceDurationMs: Number(latest?.medianSourceDurationMs || 0),
-      p95SourceDurationMs: Number(latest?.p95SourceDurationMs || 0)
-    },
-    history: {
-      windowRuns: Number(history?.windowRuns || 0),
-      medianDurationMs: Number(history?.medianDurationMs || 0),
-      averageDurationMs: Number(history?.averageDurationMs || 0)
-    },
-    slowestSources: Array.isArray(latest?.slowestSources) ? latest.slowestSources : [],
-    browserFallbackHealth: latest?.browserFallbackHealth || {},
-    stageTop: Array.isArray(latest?.stageTop) ? latest.stageTop : [],
-    sourceHealth: latest?.sourceHealth || {},
-    dedupEvidence: latest?.dedupEvidence || {},
-    dedupReviewStateSummary: latest?.dedupReviewStateSummary || {},
-    dedupReviewStateReadWarning: String(latest?.dedupReviewStateReadWarning || ""),
-    providerCoverage: latest?.providerCoverage || {},
-    providerStaticOverlap: latest?.providerStaticOverlap || {},
-    staticSuppressionPolicy: latest?.staticSuppressionPolicy || {},
-    redundantStaticProposals: latest?.redundantStaticProposals || {},
-    conservativeStaticCleanupProposals: latest?.conservativeStaticCleanupProposals || {},
-    sourcePolicyRecommendationExport: latest?.sourcePolicyRecommendationExport || {},
-    frontendPerfCounters: metrics?.frontendPerfCounters || {},
+    summaryItems: model.summaryItems,
+    browserFallbackHealth: model.browserFallbackHealth,
+    failuresMeta: model.failuresMeta,
+    failureRows: model.failureRows,
+    slowestRows: model.slowestRows,
     discoveryAuditArtifacts: metrics?.discoveryAuditArtifacts || {},
-    taskFailureAttempts: metrics?.taskFailureAttempts || {},
-    browserFallbackQueue: metrics?.browserFallbackQueue || {},
-    performanceProfile: metrics?.performanceProfile || {},
-    runModel: options?.runModel || {},
-    includeDebugDiagnostics: options?.includeDebugDiagnostics !== false,
-    debugDiagnosticsLoading: Boolean(options?.debugDiagnosticsLoading),
-    fetcherDiagnosticsOpen: Boolean(options?.fetcherDiagnosticsOpen),
-    failureSummary: summary
+    fetcherDiagnosticsOpen: Boolean(options?.fetcherDiagnosticsOpen)
   });
   if (canPatchInPlace && metricsEl.dataset.opsFetcherMetricsSig === signature) return;
   if (canPatchInPlace) metricsEl.dataset.opsFetcherMetricsSig = signature;
 
-  const input = { latest, history, metrics, options, summary };
-  const viewModel = buildOpsFetcherMetricsViewModel(input);
-  const { sectionHtml, diagnosticsByKey } = buildOpsFetcherSections(input, viewModel);
-  if (!sectionHtml.trim()) {
-    metricsEl.innerHTML = "";
-    return;
-  }
-  metricsEl.innerHTML = `
-    <h4 class="admin-section-title">Fetcher Diagnostics</h4>
-    <details id="admin-ops-fetcher-diagnostics" class="admin-ops-metrics-details admin-ops-fetcher-diagnostics admin-ops-full-row"${options?.fetcherDiagnosticsOpen ? " open" : ""}>
-      <summary>Fetcher diagnostics</summary>
-      <div class="admin-ops-metrics-details-body admin-ops-fetcher-diagnostics-body">
-        ${sectionHtml}
-      </div>
-    </details>
+  const { topLevel, detail, deadlines } = model.failuresMeta;
+  const body = `
+    ${renderFetcherSummary(model.summaryItems)}
+    ${model.browserFallbackHealth
+      ? `<div class="admin-ops-schedule-item admin-ops-full-row"><strong>Browser fallback health</strong>: ${escapeHtml(model.browserFallbackHealth)}</div>`
+      : ""}
+    <p class="admin-ops-fetcher-failures-meta muted">Top-level failed sources ${topLevel.toLocaleString()} · grouped detail failures ${detail.toLocaleString()} · static deadline cuts ${deadlines.toLocaleString()}</p>
+    ${renderFetcherTable({
+      title: "Failures",
+      className: "admin-ops-fetcher-failures-table",
+      headers: ["Source", "Failure", "Detail"],
+      rows: model.failureRows.map(row => [row.source, row.failure, row.detail || "-"]),
+      emptyText: "No classified failures in the latest fetch report."
+    })}
+    ${renderFetcherTable({
+      title: "Slowest sources",
+      className: "admin-ops-fetcher-slowest-table",
+      headers: ["Source", "Duration", "Kept"],
+      rows: model.slowestRows.map(row => [row.name, row.duration, row.kept]),
+      emptyText: "No source timing data yet."
+    })}
+    ${renderFetcherRawEvidence(model.evidence)}
+  `;
+  metricsEl.innerHTML = `${renderFetcherDiagnosticsShell(body, {
+    open: Boolean(options?.fetcherDiagnosticsOpen)
+  })}
+    ${formatDiscoveryAuditArtifacts(metrics?.discoveryAuditArtifacts || {})}
   `;
 
-  if (typeof metricsEl.querySelectorAll !== "function") return;
-  wireOpsFetcherMetricsInteractions(metricsEl, options, {
-    diagnosticsByKey,
-    providerStaticDisagreementRows: viewModel.providerStaticDisagreementRows,
-    providerStaticTitleCompanyCollisionRows: viewModel.providerStaticTitleCompanyCollisionRows
-  });
+  wireOpsFetcherMetricsInteractions(metricsEl, options, model.evidence);
 }

@@ -2213,83 +2213,103 @@ body::-webkit-scrollbar-thumb:hover,
   min-height: 2rem;
 }
 
-.admin-ops-task-lane {
+/* Compact Fetcher Diagnostics: one summary grid, two tables, one raw-evidence
+   disclosure. The panel is a grid body, so each block spans it. */
+.admin-ops-fetcher-summary {
   grid-column: 1 / -1;
   display: grid;
-  gap: 0.55rem;
-  padding: 0.68rem;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.45rem;
+}
+
+.admin-ops-fetcher-stat {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  padding: 0.5rem 0.55rem;
   border: 1px solid var(--surface-11);
   border-radius: 8px;
   background: color-mix(in srgb, var(--surface-5) 58%, transparent);
 }
 
-.admin-ops-task-lane-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.75rem;
-  min-width: 0;
+.admin-ops-fetcher-stat-label {
+  color: var(--admin-total-label);
+  font-size: 0.72rem;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
 }
 
-.admin-ops-task-lane-head h4 {
-  margin: 0;
+.admin-ops-fetcher-stat-value {
   color: var(--text-primary);
   font-size: 0.9rem;
-}
-
-.admin-ops-task-lane-head p {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 0.8rem;
-  line-height: 1.35;
-}
-
-.admin-ops-task-lane-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.45rem;
-}
-
-.admin-ops-diagnostics-copy-btn {
-  flex: 0 0 auto;
-  padding: 0.28rem 0.5rem;
-  font-size: 0.74rem;
-}
-
-.admin-ops-task-lane-card {
-  display: grid;
-  gap: 0.38rem;
-  min-width: 0;
-  padding: 0.58rem 0.62rem;
-  border: 1px solid var(--surface-11);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--table-row-even) 62%, transparent);
-}
-
-.admin-ops-task-lane-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.45rem;
-  min-width: 0;
-}
-
-.admin-ops-task-lane-meta {
-  color: var(--text-secondary);
-  font-size: 0.78rem;
-}
-
-.admin-ops-task-lane-summary {
-  color: var(--text-primary);
-  font-size: 0.84rem;
-  line-height: 1.35;
+  font-weight: 700;
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 760px) {
-  .admin-ops-task-lane-grid {
-    grid-template-columns: 1fr;
-  }
+.admin-ops-fetcher-stat-note {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-ops-fetcher-failures-meta,
+.admin-ops-fetcher-subtitle {
+  grid-column: 1 / -1;
+  margin: 0;
+  min-width: 0;
+}
+
+.admin-ops-fetcher-failures-meta {
+  font-size: 0.78rem;
+}
+
+.admin-ops-fetcher-subtitle {
+  color: var(--text-primary);
+  font-size: 0.85rem;
+}
+
+.admin-ops-fetcher-diagnostics-body .admin-table-shell {
+  grid-column: 1 / -1;
+}
+
+.admin-ops-fetcher-diagnostics-body .admin-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.admin-ops-fetcher-diagnostics-body .admin-table th,
+.admin-ops-fetcher-diagnostics-body .admin-table td {
+  padding: 0.4rem 0.55rem;
+  border-bottom: 1px solid var(--surface-11);
+  text-align: left;
+  vertical-align: top;
+}
+
+.admin-ops-fetcher-diagnostics-body .admin-table th {
+  color: var(--admin-total-label);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.admin-ops-fetcher-diagnostics-body .admin-table td {
+  overflow-wrap: anywhere;
+}
+
+.admin-ops-fetcher-raw-json {
+  grid-column: 1 / -1;
+  max-height: 22rem;
+  margin: 0;
+  padding: 0.55rem;
+  border: 1px solid var(--surface-11);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface-4) 70%, transparent);
+  font-size: 0.74rem;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
 }
 
 .admin-ops-metrics-section {

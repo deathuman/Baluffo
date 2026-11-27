@@ -163,20 +163,19 @@ export function createOpsActions({
     }
   }
 
-  async function handleCopySectionDiagnostics(section) {
-    if (!section || typeof section !== "object" || Array.isArray(section)) return;
-    const title = String(section?.title || section?.key || "section");
-    const payload = JSON.stringify(section, null, 2);
+  async function handleCopyFetcherEvidence(evidence) {
+    if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) return;
+    const payload = JSON.stringify(evidence, null, 2);
     if (globalThis.navigator?.clipboard?.writeText) {
       try {
         await globalThis.navigator.clipboard.writeText(payload);
-        showToast(`${title} diagnostics copied.`, "success");
+        showToast("Fetcher evidence copied.", "success");
         return;
       } catch {
         // Fall through to toast-only failure below.
       }
     }
-    showToast(`Could not copy ${title} diagnostics.`, "warn");
+    showToast("Could not copy fetcher evidence.", "warn");
   }
 
   async function handleCopyRunDiagnostics(payload) {
@@ -202,36 +201,6 @@ export function createOpsActions({
       showToast("Discovery audit artifacts refreshed.", "success");
     } catch (err) {
       showToast(`Could not refresh discovery audit artifacts: ${getErrorMessage(err)}`, "warn");
-    }
-  }
-
-  async function handleRefreshTaskFailureAttempts() {
-    state.latestTaskFailureAttemptsPayload = { ok: true, fetch: {}, discovery: {}, warnings: [] };
-    try {
-      await loadOpsOverviewDetailData(currentRenderToken());
-      showToast("Task failure-attempt diagnostics refreshed.", "success");
-    } catch (err) {
-      showToast(`Could not refresh task failure-attempt diagnostics: ${getErrorMessage(err)}`, "warn");
-    }
-  }
-
-  async function handleRefreshBrowserFallbackQueue() {
-    state.latestBrowserFallbackQueuePayload = {};
-    try {
-      await loadOpsOverviewDetailData(currentRenderToken());
-      showToast("Browser fallback queue diagnostics refreshed.", "success");
-    } catch (err) {
-      showToast(`Could not refresh browser fallback queue diagnostics: ${getErrorMessage(err)}`, "warn");
-    }
-  }
-
-  async function handleRefreshPerformanceProfile() {
-    state.latestOpsPerformanceProfilePayload = { ok: true, routeTimings: { routes: [] }, operationTimings: { operations: [] } };
-    try {
-      await loadOpsOverviewDetailData(currentRenderToken());
-      showToast("Performance diagnostics refreshed.", "success");
-    } catch (err) {
-      showToast(`Could not refresh performance diagnostics: ${getErrorMessage(err)}`, "warn");
     }
   }
 
@@ -479,12 +448,9 @@ export function createOpsActions({
   return {
     handleSourcePolicyAction,
     handleDedupReviewAction,
-    handleCopySectionDiagnostics,
+    handleCopyFetcherEvidence,
     handleCopyRunDiagnostics,
     handleRefreshAuditArtifacts,
-    handleRefreshTaskFailureAttempts,
-    handleRefreshBrowserFallbackQueue,
-    handleRefreshPerformanceProfile,
     handleAbortRun,
     handleMigrationLinkAction,
     handleRegistryConflictCheck,

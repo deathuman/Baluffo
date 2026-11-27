@@ -65,7 +65,7 @@ test("admin render: audit artifact lifecycles use compact markup instead of KPI 
         }
       ]
     }
-  }, null, {});
+  }, {});
 
   const html = metricsEl.innerHTML;
   assert.match(html, /<th>Name<\/th><th>Summary<\/th><th>Probe lifecycle<\/th><th>Page fetch lifecycle<\/th>/);

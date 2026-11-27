@@ -2,14 +2,13 @@
  * Dedup gate, audit, review, merge-example, role-bucket, and dedup-lists
  * helpers extracted from ``ops-summary.js``.
  *
- * No coordinator import.  Imports source-policy and provider-static
- * helpers from sibling leaf modules.
+ * No coordinator import.  Imports provider-static helpers from a sibling
+ * leaf module.
  *
  * @module ops-summary-dedup
  */
 
 import { escapeHtml } from "../../shared/ui/index.js";
-import { formatDedupSourceClasses } from "./ops-summary-source-policy.js";
 import {
   formatProviderStaticDisagreementRows,
   formatProviderStaticTitleCompanyCollisionRows,
@@ -22,6 +21,16 @@ import {
 } from "./ops-summary-provider-static.js";
 
 // ── dedup count helpers ────────────────────────────────────────────
+
+function formatDedupSourceClasses(sourceClasses) {
+  const classes = sourceClasses && typeof sourceClasses === "object" ? sourceClasses : {};
+  return [
+    `provider ${Number(classes?.provider || 0).toLocaleString()}`,
+    `static ${Number(classes?.static || 0).toLocaleString()}`,
+    `social ${Number(classes?.social || 0).toLocaleString()}`,
+    `other ${Number(classes?.other || 0).toLocaleString()}`
+  ].join(", ");
+}
 
 function countsObject(value) {
   return value && typeof value === "object" ? value : {};
@@ -879,28 +888,7 @@ function wireDedupReviewActions(container, rowGroups, onDedupReviewAction) {
 }
 
 export {
-  formatNonZeroCounts,
-  formatDedupRiskReasonCounts,
-  formatDedupOutlierReasonCounts,
-  formatDedupIdentityShapeCounts,
-  formatDedupReviewQueueCounts,
-  formatDedupReviewQueueCauseCounts,
-  formatDedupIdentityQualityCounts,
-  formatDedupNonProviderIdentityProvenanceCounts,
-  formatDedupGoogleSheetsBundleShapeCounts,
-  formatDedupGoogleSheetsRoleBucketAuditCounts,
-  formatDedupGoogleSheetsRoleBucketAuditSummary,
-  formatDedupGoogleSheetsBucketIntentCounts,
-  formatDedupGoogleSheetsWeakGroupingAuditCounts,
-  formatDedupMergedRows,
-  formatDedupOutlierRows,
-  formatDedupRiskRows,
-  formatDedupReviewQueueRows,
-  formatDedupAuditGateCard,
-  formatDedupAuditGateExamples,
   formatDedupReviewStateSummary,
-  formatCurrentRunMergeExamples,
-  formatOpsMetricsDetails,
   buildDedupListsContent,
   wireDedupReviewActions
 };

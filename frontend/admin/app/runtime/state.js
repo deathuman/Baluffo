@@ -29,7 +29,6 @@ export function createAdminRuntimeState() {
     opsHistoryLoaded: false,
     opsHistoryFullLoaded: false,
     opsFetcherDiagnosticsLoaded: false,
-    opsFetcherDiagnosticsLoading: false,
     opsFetcherDiagnosticsOpen: false,
     latestSourcePolicyRecommendationsPayload: null,
     latestRegistryConflictsPayload: null,

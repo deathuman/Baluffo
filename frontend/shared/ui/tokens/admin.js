@@ -134,6 +134,7 @@ export const ADMIN_TOKENS = Object.freeze({
   inspectorTitle: "admin-inspector-title",
   inspectorContent: "admin-inspector-content",
   inspectorCloseBtn: "admin-inspector-close-btn",
+  appBuild: "app-build",
   installIdentity: "admin-install-identity",
   installId: "admin-install-id",
   installSeparator: "admin-install-separator",

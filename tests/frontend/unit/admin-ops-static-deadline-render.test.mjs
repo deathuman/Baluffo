@@ -60,7 +60,7 @@ test("admin domain extracts per-source static deadline clocks", () => {
   ]);
 });
 
-test("admin render: static deadline cuts name the clock and source", () => {
+test("admin render: static deadline cuts name the clock and source in the failures table", () => {
   const summary = deriveFetcherFailureSummary({
     sources: [
       {
@@ -77,7 +77,6 @@ test("admin render: static deadline cuts name the clock and source", () => {
           },
           {
             name: "Batch Board",
-            adapter: "static",
             status: "error",
             error: "time_budget_exceeded",
             deadlineKind: "batch_deadline"
@@ -102,19 +101,23 @@ test("admin render: static deadline cuts name the clock and source", () => {
   });
   const metricsEl = makeEl();
 
-  renderAdminOpsFetcherMetrics(metricsEl, { latestRun: {}, history: {} }, summary);
+  renderAdminOpsFetcherMetrics(metricsEl, {
+    latestRun: {},
+    history: {},
+    failureSummary: summary
+  });
 
   const html = metricsEl.innerHTML;
-  assert.match(html, /Static deadline cuts/);
-  assert.match(html, /3 static sources cut by/i);
-  assert.match(html, /request cap 1/i);
-  assert.match(html, /page-batch deadline 1/i);
-  assert.match(html, /source budget 1/i);
+  assert.match(html, /static deadline cuts 3/i);
+  assert.match(html, /admin-ops-fetcher-failures-table/);
+  assert.match(html, /deadline: request cap/i);
+  assert.match(html, /deadline: page-batch deadline/i);
+  assert.match(html, /deadline: source budget/i);
   assert.match(html, /Slow Board/);
   assert.match(html, /Batch Board/);
   assert.match(html, /Budget Board/);
-  assert.match(html, /admin-ops-static-deadline-table/);
-  const deadlineTable = html.match(/<table class="admin-table admin-ops-static-deadline-table">([\s\S]*?)<\/table>/)?.[1] || "";
-  assert.ok(deadlineTable, "expected the static deadline table to render");
-  assert.doesNotMatch(deadlineTable, /ashby_sources/);
+  assert.match(html, /time_budget_exceeded/);
+  // `ashby_sources` is a non-static failure, so it may appear as a bucket example but never as a
+  // deadline-cut row: those rows carry the source name in the first cell.
+  assert.doesNotMatch(html, /<td>ashby_sources<\/td><td>deadline:/);
 });

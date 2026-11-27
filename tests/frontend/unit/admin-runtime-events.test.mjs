@@ -147,7 +147,6 @@ test("opening fetcher diagnostics reuses the dedup tab's in-flight metrics reque
       latestOpsHealthCache: null,
       latestOpsFetcherMetricsPayload: null,
       opsFetcherDiagnosticsLoaded: false,
-      opsFetcherDiagnosticsLoading: false,
       opsFetcherDiagnosticsOpen: false,
       adminSectionLoadState: {},
       adminBusyState: {
@@ -191,9 +190,6 @@ test("opening fetcher diagnostics reuses the dedup tab's in-flight metrics reque
       },
       getBridge: async path => {
         calls.push(path);
-        if (path === "/ops/browser-fallback-queue") {
-          return { ok: true, exists: false, duplicatePages: [], parseErrorRows: [], warnings: ["missing"] };
-        }
         return deferred.promise;
       },
       postBridge: async () => ({}),
@@ -226,8 +222,8 @@ test("opening fetcher diagnostics reuses the dedup tab's in-flight metrics reque
       renderScheduler: renderScheduler.schedule
     });
 
-    renderAdminOpsFetcherMetrics(metricsEl, null, null, { fetcherDiagnosticsOpen: false });
-    assert.match(metricsEl.innerHTML, /Open to load browser fallback health/i);
+    renderAdminOpsFetcherMetrics(metricsEl, null, { fetcherDiagnosticsOpen: false });
+    assert.match(metricsEl.innerHTML, /Open to load the latest fetch run/i);
 
     const dedupLoad = controller.selectOpsTab("dedup");
     assert.deepEqual(calls, ["/ops/fetcher-metrics?windowRuns=80"]);
@@ -253,20 +249,18 @@ test("opening fetcher diagnostics reuses the dedup tab's in-flight metrics reque
     await flushMicrotasks();
 
     assert.equal(state.opsFetcherDiagnosticsOpen, true);
-    assert.equal(state.opsFetcherDiagnosticsLoading, true);
-    assert.deepEqual(calls, ["/ops/fetcher-metrics?windowRuns=80", "/ops/browser-fallback-queue"]);
+    assert.deepEqual(calls, ["/ops/fetcher-metrics?windowRuns=80"]);
 
     deferred.resolve(payload);
     await dedupLoad;
     await flushMicrotasks(20);
     renderScheduler.flush();
 
-    assert.deepEqual(calls, ["/ops/fetcher-metrics?windowRuns=80", "/ops/browser-fallback-queue"]);
-    assert.equal(state.opsFetcherDiagnosticsLoading, false);
+    assert.deepEqual(calls, ["/ops/fetcher-metrics?windowRuns=80"]);
     assert.match(metricsEl.innerHTML, /<details[^>]*admin-ops-fetcher-diagnostics[^>]* open/i);
     assert.match(metricsEl.innerHTML, /Browser fallback health/);
     assert.match(metricsEl.innerHTML, /Executable doesn/);
-    assert.doesNotMatch(metricsEl.innerHTML, /Open to load browser fallback health/i);
+    assert.doesNotMatch(metricsEl.innerHTML, /Open to load the latest fetch run/i);
   } finally {
     global.window = previousWindow;
   }

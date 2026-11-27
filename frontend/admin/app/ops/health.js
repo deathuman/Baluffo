@@ -62,9 +62,6 @@ const OPS_AUTHORITY_RETRY_BASE_MS = 3000;
 const OPS_AUTHORITY_RETRY_MAX_MS = 30000;
 const OPS_FETCHER_METRICS_DETAIL_PATH = "/ops/fetcher-metrics?windowRuns=80";
 const OPS_DISCOVERY_AUDIT_ARTIFACTS_PATH = "/ops/discovery-audit-artifacts";
-const OPS_TASK_FAILURE_ATTEMPTS_PATH = "/ops/task-failure-attempts";
-const OPS_BROWSER_FALLBACK_QUEUE_PATH = "/ops/browser-fallback-queue";
-const OPS_PERFORMANCE_PROFILE_PATH = "/ops/performance-profile";
 const SOURCE_POLICY_DETAIL_PATH = "/source-policy/recommendations";
 const REGISTRY_CONFLICTS_SUMMARY_PATH = "/registry/conflicts?view=summary";
 const REGISTRY_CONFLICTS_DETAIL_PATH = "/registry/conflicts";
@@ -146,13 +143,6 @@ export function createOpsHealthController({
   markAdminStep,
   measureAdminStep,
   activeHydrationPolicy = "protected",
-  getFrontendPerfCounters = () => {
-    try {
-      return globalThis.__baluffoSnapshotFrontendPerfCounters?.() || {};
-    } catch {
-      return {};
-    }
-  },
   renderScheduler,
   fetchKpisSummaryFeed = null
 }) {
@@ -247,7 +237,6 @@ export function createOpsHealthController({
   const setOpsPlaceholders = (...args) => renderHub.setOpsPlaceholders(...args);
   const setOpsReadinessShell = (...args) => renderHub.setOpsReadinessShell(...args);
   const scheduleOpsHealthPolling = (...args) => loaders.scheduleOpsHealthPolling(...args);
-  const scheduleOpsOverviewDetailData = (...args) => overviewHydration.scheduleOpsOverviewDetailData(...args);
   const loadOpsHealthData = (...args) => loaders.runOpsHealthData(...args);
   const renderPipelineScheduleModel = () => pipelineSchedule.renderPipelineScheduleModel();
   const rememberPipelineSchedule = schedule => pipelineSchedule.rememberPipelineSchedule(schedule);
@@ -333,9 +322,6 @@ export function createOpsHealthController({
     getCachedSourcePolicyPayload,
     getCachedRegistryConflictsPayload,
     getCachedDiscoveryAuditArtifactsPayload,
-    getCachedTaskFailureAttemptsPayload,
-    getCachedBrowserFallbackQueuePayload,
-    getCachedPerformanceProfilePayload,
     hasActiveRows,
     hasPendingOpsAbort,
     setPendingOpsAbort,
@@ -549,12 +535,9 @@ export function createOpsHealthController({
 
   const {
     handleDedupReviewAction,
-    handleCopySectionDiagnostics,
+    handleCopyFetcherEvidence,
     handleCopyRunDiagnostics,
     handleRefreshAuditArtifacts,
-    handleRefreshTaskFailureAttempts,
-    handleRefreshBrowserFallbackQueue,
-    handleRefreshPerformanceProfile,
     handleAbortRun,
     renderRegistryConflictsQueue,
     renderDiscoveryReviewPanel,
@@ -629,7 +612,6 @@ export function createOpsHealthController({
     adminActions,
     getOpsPollIntervalMs,
     renderScheduler,
-    getFrontendPerfCounters,
     currentRenderToken,
     deriveAdminRunsModel,
     renderAdminOpsAlertsImpl,
@@ -643,9 +625,6 @@ export function createOpsHealthController({
     getCachedSourcePolicyPayload,
     getCachedRegistryConflictsPayload,
     getCachedDiscoveryAuditArtifactsPayload,
-    getCachedTaskFailureAttemptsPayload,
-    getCachedBrowserFallbackQueuePayload,
-    getCachedPerformanceProfilePayload,
     hasActiveRows,
     hasActivePipelineOrFetchRows,
     deriveLiveRunContext,
@@ -654,18 +633,13 @@ export function createOpsHealthController({
     renderSourcePolicyReviewQueue,
     renderRegistryConflictsQueue,
     scheduleOpsHealthPolling,
-    scheduleOpsOverviewDetailData,
     loadOpsHealthData,
     taskStateController,
     handleDedupReviewAction,
-    handleCopySectionDiagnostics,
+    handleCopyFetcherEvidence,
     handleCopyRunDiagnostics,
     handleRefreshAuditArtifacts,
-    handleRefreshTaskFailureAttempts,
-    handleRefreshBrowserFallbackQueue,
-    handleRefreshPerformanceProfile,
-    handleAbortRun,
-    handleLoadDebugDiagnostics: (...args) => overviewHydration.handleLoadDebugDiagnostics(...args)
+    handleAbortRun
   });
 
   const overviewHydration = createOverviewHydration({
@@ -695,9 +669,6 @@ export function createOpsHealthController({
     OPS_HISTORY_DETAIL_PATH,
     OPS_FETCHER_METRICS_DETAIL_PATH,
     OPS_DISCOVERY_AUDIT_ARTIFACTS_PATH,
-    OPS_TASK_FAILURE_ATTEMPTS_PATH,
-    OPS_BROWSER_FALLBACK_QUEUE_PATH,
-    OPS_PERFORMANCE_PROFILE_PATH,
     SOURCE_POLICY_DETAIL_PATH,
     REGISTRY_CONFLICTS_DETAIL_PATH
   });

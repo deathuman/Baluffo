@@ -39,7 +39,7 @@ test("admin render: browser fallback health is omitted when no probe ran", () =>
   assert.doesNotMatch(metricsEl.innerHTML, /Browser fallback health/i);
 });
 
-test("admin render: browser fallback health renders before debug diagnostics load", () => {
+test("admin render: browser fallback health renders without any debug diagnostics block", () => {
   const metricsEl = makeEl();
   renderAdminOpsFetcherMetrics(metricsEl, {
     latestRun: {
@@ -51,11 +51,11 @@ test("admin render: browser fallback health renders before debug diagnostics loa
       }
     },
     history: {}
-  }, null, { includeDebugDiagnostics: false });
+  });
 
   assert.match(metricsEl.innerHTML, /Browser fallback health/);
   assert.match(metricsEl.innerHTML, /Executable doesn/);
-  assert.doesNotMatch(metricsEl.innerHTML, /Runtime diagnostics/);
+  assert.doesNotMatch(metricsEl.innerHTML, /Runtime diagnostics|Debug diagnostics/);
 });
 
 test("admin ops controller opens fetcher diagnostics after dedup loaded fetcher metrics", async () => {
@@ -63,7 +63,6 @@ test("admin ops controller opens fetcher diagnostics after dedup loaded fetcher 
     latestOpsHealthCache: null,
     latestOpsFetcherMetricsPayload: null,
     opsFetcherDiagnosticsLoaded: false,
-    opsFetcherDiagnosticsLoading: false,
     opsFetcherDiagnosticsOpen: false,
     adminBusyState: {
       opsLoad: false,
@@ -144,8 +143,8 @@ test("admin ops controller opens fetcher diagnostics after dedup loaded fetcher 
     renderScheduler: renderScheduler.schedule
   });
 
-  renderAdminOpsFetcherMetrics(metricsEl, null, null, { fetcherDiagnosticsOpen: false });
-  assert.match(metricsEl.innerHTML, /Open to load browser fallback health/i);
+  renderAdminOpsFetcherMetrics(metricsEl, null, { fetcherDiagnosticsOpen: false });
+  assert.match(metricsEl.innerHTML, /Open to load the latest fetch run/i);
 
   await controller.selectOpsTab("dedup");
   assert.deepEqual(calls, ["/ops/fetcher-metrics?windowRuns=80"]);
@@ -159,11 +158,10 @@ test("admin ops controller opens fetcher diagnostics after dedup loaded fetcher 
 
   assert.deepEqual(calls, ["/ops/fetcher-metrics?windowRuns=80"]);
   assert.equal(loaded, payload);
-  assert.equal(state.opsFetcherDiagnosticsLoading, false);
   assert.match(metricsEl.innerHTML, /<details[^>]*admin-ops-fetcher-diagnostics[^>]* open/i);
   assert.match(metricsEl.innerHTML, /Browser fallback health/);
   assert.match(metricsEl.innerHTML, /Executable doesn/);
-  assert.doesNotMatch(metricsEl.innerHTML, /Open to load browser fallback health/i);
+  assert.doesNotMatch(metricsEl.innerHTML, /Open to load the latest fetch run/i);
 });
 
 test("admin ops controller loads fetcher diagnostics on demand", async () => {
@@ -246,10 +244,9 @@ test("admin ops controller loads fetcher diagnostics on demand", async () => {
   const loaded = await controller.loadFetcherDiagnosticsData();
   renderScheduler.flush();
 
-  assert.deepEqual(calls, ["/ops/fetcher-metrics?windowRuns=80", "/ops/browser-fallback-queue"]);
+  assert.deepEqual(calls, ["/ops/fetcher-metrics?windowRuns=80"]);
   assert.equal(loaded, payload);
   assert.equal(state.opsFetcherDiagnosticsLoaded, true);
-  assert.equal(state.opsFetcherDiagnosticsLoading, false);
   assert.equal(renderedMetrics.at(-1)?.latestRun?.browserFallbackHealth?.ok, false);
   assert.match(
     renderedMetrics.at(-1)?.latestRun?.browserFallbackHealth?.error || "",

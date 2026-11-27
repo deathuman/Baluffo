@@ -1,10 +1,10 @@
-import { deriveFetcherFailureSummary } from "../../domain.js";
 import {
   FETCH_KPI_LOADING_LABEL,
   buildFetchKpiPendingLabels,
   maskDeferredFetchKpisForRender,
   maskUnmeasuredFetchSuccessRate
 } from "../../domain/ops-fetch-kpi-model.js";
+import { renderAdminBuildInfo } from "../../render.js";
 import { renderOpsTabBadges } from "./health-badges.js";
 
 /**
@@ -23,7 +23,6 @@ export function createOpsRenderHub({
   adminActions,
   getOpsPollIntervalMs,
   renderScheduler,
-  getFrontendPerfCounters,
   currentRenderToken,
   deriveAdminRunsModel,
   renderAdminOpsAlertsImpl,
@@ -37,9 +36,6 @@ export function createOpsRenderHub({
   getCachedSourcePolicyPayload,
   getCachedRegistryConflictsPayload,
   getCachedDiscoveryAuditArtifactsPayload,
-  getCachedTaskFailureAttemptsPayload,
-  getCachedBrowserFallbackQueuePayload,
-  getCachedPerformanceProfilePayload,
   hasActiveRows,
   hasActivePipelineOrFetchRows,
   deriveLiveRunContext,
@@ -48,18 +44,13 @@ export function createOpsRenderHub({
   renderSourcePolicyReviewQueue,
   renderRegistryConflictsQueue,
   scheduleOpsHealthPolling,
-  scheduleOpsOverviewDetailData,
   loadOpsHealthData,
   taskStateController,
   handleDedupReviewAction,
-  handleCopySectionDiagnostics,
+  handleCopyFetcherEvidence,
   handleCopyRunDiagnostics,
   handleRefreshAuditArtifacts,
-  handleRefreshTaskFailureAttempts,
-  handleRefreshBrowserFallbackQueue,
-  handleRefreshPerformanceProfile,
-  handleAbortRun,
-  handleLoadDebugDiagnostics
+  handleAbortRun
 }) {
   function getRenderScheduler() {
     return typeof renderScheduler === "function"
@@ -70,46 +61,10 @@ export function createOpsRenderHub({
       };
   }
 
-  function getFetcherFailureReport() {
-    const liveSummary = state.latestFetcherSummaryCache;
-    if (liveSummary?.live && !String(liveSummary.finishedAt || "").trim()) {
-      return liveSummary;
-    }
-    return state.latestFetcherReportCache || liveSummary || {};
-  }
-
-  function buildFetcherMetricsPayload(fetcherMetrics = state.latestOpsFetcherMetricsPayload || {}, health = state.latestOpsHealthCache || {}) {
-    const frontendPerfCounters = getFrontendPerfCounters();
+  function buildFetcherMetricsPayload(fetcherMetrics = state.latestOpsFetcherMetricsPayload || {}) {
     return {
       ...(fetcherMetrics && typeof fetcherMetrics === "object" ? fetcherMetrics : {}),
-      discoveryAuditArtifacts: getCachedDiscoveryAuditArtifactsPayload(),
-      taskFailureAttempts: getCachedTaskFailureAttemptsPayload(),
-      browserFallbackQueue: getCachedBrowserFallbackQueuePayload(),
-      performanceProfile: getCachedPerformanceProfilePayload(),
-      frontendPerfCounters: (
-        frontendPerfCounters
-        && typeof frontendPerfCounters === "object"
-        && !Array.isArray(frontendPerfCounters)
-      )
-        ? frontendPerfCounters
-        : {},
-      latestRun: {
-        ...(
-          fetcherMetrics?.latestRun && typeof fetcherMetrics.latestRun === "object"
-            ? fetcherMetrics.latestRun
-            : {}
-        ),
-        conservativeStaticCleanupProposals:
-          health?.kpis?.conservativeStaticCleanupProposals
-          && typeof health.kpis.conservativeStaticCleanupProposals === "object"
-            ? health.kpis.conservativeStaticCleanupProposals
-            : (
-              fetcherMetrics?.latestRun?.conservativeStaticCleanupProposals
-              && typeof fetcherMetrics.latestRun.conservativeStaticCleanupProposals === "object"
-                ? fetcherMetrics.latestRun.conservativeStaticCleanupProposals
-                : {}
-            )
-      }
+      discoveryAuditArtifacts: getCachedDiscoveryAuditArtifactsPayload()
     };
   }
 
@@ -198,19 +153,11 @@ export function createOpsRenderHub({
     };
   }
 
-  function fetcherMetricsRenderOptions(runModel) {
+  function fetcherMetricsRenderOptions() {
     return {
-      onDedupReviewAction: handleDedupReviewAction,
-      onCopySectionDiagnostics: handleCopySectionDiagnostics,
+      onCopyFetcherEvidence: handleCopyFetcherEvidence,
       onRefreshAuditArtifacts: handleRefreshAuditArtifacts,
-      onRefreshTaskFailureAttempts: handleRefreshTaskFailureAttempts,
-      onRefreshBrowserFallbackQueue: handleRefreshBrowserFallbackQueue,
-      onRefreshPerformanceProfile: handleRefreshPerformanceProfile,
-      onLoadDebugDiagnostics: handleLoadDebugDiagnostics,
-      includeDebugDiagnostics: Boolean(state.opsDebugDiagnosticsLoaded),
-      debugDiagnosticsLoading: Boolean(state.opsDebugDiagnosticsLoading),
-      fetcherDiagnosticsOpen: Boolean(state.opsFetcherDiagnosticsOpen),
-      runModel
+      fetcherDiagnosticsOpen: Boolean(state.opsFetcherDiagnosticsOpen)
     };
   }
 
@@ -233,8 +180,7 @@ export function createOpsRenderHub({
       renderAdminOpsFetcherMetricsImpl(
         refs.adminOpsFetcherMetricsEl,
         fetcherMetricsPayload,
-        deriveFetcherFailureSummary(getFetcherFailureReport()),
-        fetcherMetricsRenderOptions(runModel)
+        fetcherMetricsRenderOptions()
       );
       renderAdminOpsDedupListsImpl(refs.adminOpsDedupListsEl, fetcherMetricsPayload, {
         onDedupReviewAction: handleDedupReviewAction
@@ -272,7 +218,6 @@ export function createOpsRenderHub({
     registryConflictsPayload = getCachedRegistryConflictsPayload(),
     syncTaskState = false,
     dispatchRefresh = false,
-    scheduleDetails = false,
     renderDeferredPanels = true,
     renderActivityPanel = false,
     schedulePolling = true
@@ -290,10 +235,7 @@ export function createOpsRenderHub({
       taskStateController.syncLiveBusyFlags(liveTypes);
       taskStateController.maybeAttachLiveTaskRows(liveTaskRows);
     }
-    const fetcherMetricsPayload = buildFetcherMetricsPayload(
-      state.latestOpsFetcherMetricsPayload || {},
-      health || {}
-    );
+    const fetcherMetricsPayload = buildFetcherMetricsPayload(state.latestOpsFetcherMetricsPayload || {});
     const controlPlanePipelineActive = Boolean(
       taskStatePayload?.source === "pipeline-status" && hasActiveRows(taskStatePayload)
     );
@@ -326,11 +268,16 @@ export function createOpsRenderHub({
       String(health?.status || "healthy"),
       {
         fetchKpiPendingLabel,
-        fetchKpiPendingLabels,
-        buildCommit: health?.build?.commit,
-        buildAt: health?.build?.builtAt
+        fetchKpiPendingLabels
       }
     );
+    // This hub is the footer build line's only painter, so it owns the renderer instead of
+    // taking it through the controller's parameter list, where a missing pass-through used to
+    // throw mid-replay and blank the whole snapshot.
+    renderAdminBuildInfo(refs.adminAppBuildEl, {
+      buildCommit: health?.build?.commit,
+      buildAt: health?.build?.builtAt
+    });
     renderPipelineScheduleModel();
     renderOpsTabBadges(refs, {
       health,
@@ -359,8 +306,7 @@ export function createOpsRenderHub({
         renderAdminOpsFetcherMetricsImpl(
           refs.adminOpsFetcherMetricsEl,
           fetcherMetricsPayload,
-          deriveFetcherFailureSummary(getFetcherFailureReport()),
-          fetcherMetricsRenderOptions(deferredContext.runModel)
+          fetcherMetricsRenderOptions()
         );
         renderAdminOpsDedupListsImpl(refs.adminOpsDedupListsEl, fetcherMetricsPayload, {
           onDedupReviewAction: handleDedupReviewAction
@@ -375,9 +321,6 @@ export function createOpsRenderHub({
     }
     if (schedulePolling) {
       scheduleOpsHealthPolling(getOpsPollIntervalMs(liveTypes.size > 0 || registryConflictRunning));
-    }
-    if (scheduleDetails) {
-      scheduleOpsOverviewDetailData(renderToken);
     }
   }
 

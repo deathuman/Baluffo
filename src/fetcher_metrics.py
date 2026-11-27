@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from statistics import median
@@ -52,17 +53,26 @@ def sanitize_source_label(value: Any, *, max_len: int = 64) -> str:
     return clean
 
 
+def _as_int(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def summarize_source_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
     total = max(1, len(rows))
     failed = [row for row in rows if str(row.get("status") or "").strip().lower() == "error"]
     excluded = [row for row in rows if str(row.get("status") or "").strip().lower() == "excluded"]
-    durations: list[tuple[str, int]] = []
+    durations: list[tuple[str, int, int]] = []
     for row in rows:
-        try:
-            ms = int(row.get("durationMs") or 0)
-        except (TypeError, ValueError):
-            ms = 0
-        durations.append((sanitize_source_label(row.get("name")), max(0, ms)))
+        durations.append(
+            (
+                sanitize_source_label(row.get("name")),
+                max(0, _as_int(row.get("durationMs"))),
+                max(0, _as_int(row.get("keptCount"))),
+            )
+        )
     durations.sort(key=lambda item: item[1], reverse=True)
     return {
         "sourceCount": len(rows),
@@ -70,7 +80,244 @@ def summarize_source_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "failedSources": len(failed),
         "excludedSources": len(excluded),
         "sourceFailureRate": round(len(failed) / total, 4),
-        "slowestSources": [{"name": name, "durationMs": ms} for name, ms in durations[:5] if name],
+        # keptCount travels with the duration: a slow source that still kept jobs
+        # reads differently from one that was cut before it produced anything.
+        "slowestSources": [
+            {"name": name, "durationMs": ms, "keptCount": kept}
+            for name, ms, kept in durations[:5]
+            if name
+        ],
+    }
+
+
+# Mirrors the Admin panel's classifyFetcherFailureBucket: the bucket order is the
+# order the panel renders, and the classifier reads "adapter error" as one string.
+_FAILURE_BUCKET_ORDER = (
+    "extract_zero",
+    "blocked_or_challenge",
+    "timeout",
+    "provider_rate_limited",
+    "provider_not_found_or_bad_config",
+    "uncategorized",
+)
+_PROVIDER_ADAPTERS = frozenset(
+    {
+        "ashby",
+        "personio",
+        "greenhouse",
+        "lever",
+        "smartrecruiters",
+        "workable",
+        "recruitee",
+        "pinpoint",
+        "breezy",
+        "jazzhr",
+        "teamtailor",
+    }
+)
+
+
+def _normalize_status_token(value: Any) -> str:
+    token = str(value or "").strip().lower()
+    if not token:
+        return ""
+    if token in {"n/a", "na", "unknown", "not_run", "not run yet"}:
+        return "not_run"
+    if token in {"success", "healthy"}:
+        return "ok"
+    if token in {"failed", "failure"}:
+        return "error"
+    return token
+
+
+def _coerce_detail_row(detail: Any) -> dict[str, Any] | None:
+    if isinstance(detail, dict):
+        return detail
+    if not isinstance(detail, str):
+        return None
+    raw = detail.strip()
+    if not raw.startswith("{") or not raw.endswith("}"):
+        return None
+    candidates = [raw]
+    py_like = re.sub(r"\bNone\b", "null", raw)
+    py_like = re.sub(r"\bTrue\b", "true", py_like)
+    py_like = re.sub(r"\bFalse\b", "false", py_like)
+    if py_like != raw:
+        candidates.append(py_like)
+    if '"' not in raw:
+        candidates.append(py_like.replace("'", '"'))
+    for attempt in candidates:
+        try:
+            parsed = json.loads(attempt)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    return None
+
+
+def _has_failure_signal(row: dict[str, Any] | None) -> bool:
+    if not isinstance(row, dict):
+        return False
+    if _normalize_status_token(row.get("status")) == "error":
+        return True
+    return bool(str(row.get("error") or "").strip())
+
+
+def _classify_failure_bucket(row: dict[str, Any]) -> str:
+    adapter = str(row.get("adapter") or row.get("_groupAdapter") or "").strip().lower()
+    error = str(row.get("error") or "").strip().lower()
+    low = f"{adapter} {error}".strip()
+    if re.search(
+        r"fetch_ok_extract_zero|extract[_ -]?zero|no jobs extracted|no jobs parsed"
+        r"|empty extract|parsed 0 jobs|keptcount.?0",
+        low,
+    ):
+        return "extract_zero"
+    if re.search(
+        r"blocked|challenge|captcha|cloudflare|access denied|forbidden|http 403"
+        r"|status 403|linkedin 999|http 999",
+        low,
+    ):
+        return "blocked_or_challenge"
+    if re.search(r"timed out|timeout|time out|read timed out", low):
+        return "timeout"
+    if adapter in _PROVIDER_ADAPTERS and re.search(r"http 429|rate limit|too many requests", low):
+        return "provider_rate_limited"
+    if adapter in _PROVIDER_ADAPTERS and re.search(
+        r"http 404|not found|bad config|missing board|missing feed|missing slug"
+        r"|missing board_url|missing feed_url|invalid .*host",
+        low,
+    ):
+        return "provider_not_found_or_bad_config"
+    return "uncategorized"
+
+
+def _failure_groups(report: dict[str, Any]) -> list[dict[str, Any]]:
+    """Source rows, or the work-item projection when the report has no sources."""
+    source_groups = json_object_rows(report.get("sources"))
+    if source_groups:
+        return source_groups
+    groups: list[dict[str, Any]] = []
+    for item in json_object_rows(report.get("workItems")):
+        groups.append(
+            {
+                **item,
+                "name": item.get("name") or item.get("id") or "unknown",
+                "adapter": item.get("adapter")
+                or as_json_object(item.get("progress")).get("targetLabel")
+                or "",
+            }
+        )
+    return groups
+
+
+def _push_deadline_row(
+    deadline_rows: list[dict[str, Any]],
+    seen: set[str],
+    row: Any,
+    fallback_adapter: str = "",
+) -> None:
+    """Keep one row per static source and deadline kind."""
+    if not isinstance(row, dict):
+        return
+    adapter = str(row.get("adapter") or fallback_adapter or "").strip().lower()
+    if adapter != "static":
+        return
+    kind = str(row.get("deadlineKind") or "").strip()
+    if not kind:
+        return
+    name = str(row.get("name") or row.get("studio") or "unknown").strip() or "unknown"
+    key = f"{name.lower()}|{kind}"
+    if key in seen:
+        return
+    seen.add(key)
+    deadline_rows.append({"name": name, "kind": kind, "error": str(row.get("error") or "").strip()})
+
+
+def _push_bucket_row(
+    buckets: dict[str, dict[str, Any]], bucket_key: str, row: dict[str, Any]
+) -> None:
+    bucket = buckets.setdefault(bucket_key, {"key": bucket_key, "count": 0, "examples": []})
+    bucket["count"] += 1
+    name = str(row.get("name") or row.get("studio") or row.get("_groupName") or "unknown").strip()
+    examples = bucket["examples"]
+    if name and name not in examples and len(examples) < 4:
+        examples.append(name)
+
+
+def _group_detail_rows(group: dict[str, Any]) -> list[dict[str, Any]]:
+    rows = (_coerce_detail_row(raw) for raw in as_json_list(group.get("details")))
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def _record_group_failures(
+    group: dict[str, Any],
+    buckets: dict[str, dict[str, Any]],
+    deadline_rows: list[dict[str, Any]],
+    seen_deadlines: set[str],
+) -> int:
+    """Record one group's deadline cuts and failure buckets; return its failing detail count."""
+    details = _group_detail_rows(group)
+    deadline_details = [
+        detail for detail in details if str(detail.get("deadlineKind") or "").strip()
+    ]
+    if deadline_details:
+        for detail in deadline_details:
+            _push_deadline_row(
+                deadline_rows, seen_deadlines, detail, str(group.get("adapter") or "")
+            )
+    else:
+        _push_deadline_row(deadline_rows, seen_deadlines, group)
+    failing_details = [detail for detail in details if _has_failure_signal(detail)]
+    if failing_details:
+        for detail in failing_details:
+            _push_bucket_row(
+                buckets,
+                _classify_failure_bucket(
+                    {
+                        **detail,
+                        "_groupName": str(group.get("name") or ""),
+                        "_groupAdapter": str(group.get("adapter") or ""),
+                    }
+                ),
+                detail,
+            )
+        return len(failing_details)
+    if _has_failure_signal(group):
+        _push_bucket_row(buckets, _classify_failure_bucket(group), group)
+    return 0
+
+
+def summarize_failure_report(report: dict[str, Any]) -> dict[str, Any]:
+    """Port of the Admin panel's deriveFetcherFailureSummary.
+
+    Carried by /ops/fetcher-metrics so the Ops panel can show what failed without
+    loading the full jobs-fetch-report.json: the Ops surface only ever reads the
+    metrics payload, and /ops/fetch-report?view=summary strips `sources`, which is
+    where the deadline cuts and failure buckets come from.
+    """
+    summary = as_json_object(report.get("summary"))
+    task_counts = as_json_object(as_json_object(report.get("taskProgress")).get("counts"))
+    summary_failed = max(
+        0, _as_int(summary.get("failedSources")), _as_int(task_counts.get("failedSources"))
+    )
+    buckets: dict[str, dict[str, Any]] = {}
+    deadline_rows: list[dict[str, Any]] = []
+    seen_deadlines: set[str] = set()
+    top_level_failed = 0
+    detail_failure_count = 0
+    for group in _failure_groups(report):
+        if _normalize_status_token(group.get("status")) == "error":
+            top_level_failed += 1
+        detail_failure_count += _record_group_failures(
+            group, buckets, deadline_rows, seen_deadlines
+        )
+    return {
+        "topLevelFailedSources": max(top_level_failed, summary_failed),
+        "detailFailureCount": detail_failure_count,
+        "buckets": [buckets[key] for key in _FAILURE_BUCKET_ORDER if key in buckets],
+        "deadlineRows": deadline_rows,
     }
 
 
@@ -164,6 +411,8 @@ def build_metrics(
     return {
         "generatedAt": datetime.now(UTC).isoformat(),
         "latestRun": {
+            # The report's own run id, so the panel can name the run it is showing.
+            "runId": str(report.get("runId") or ""),
             "startedAt": str(report.get("startedAt") or ""),
             "finishedAt": str(report.get("finishedAt") or ""),
             # Elapsed, not the clamped per-source sum; the sum stays available as
@@ -206,6 +455,7 @@ def build_metrics(
             **summarize_source_rows(sources),
         },
         "history": summarize_run_history(history, window=window),
+        "failureSummary": summarize_failure_report(report),
     }
 
 

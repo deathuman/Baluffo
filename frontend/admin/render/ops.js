@@ -1,5 +1,6 @@
 export {
   renderAdminOpsAlerts,
+  renderAdminBuildInfo,
   renderAdminOpsDedupLists,
   renderAdminOpsFetcherMetrics,
   renderAdminOpsKpis,

@@ -7,6 +7,7 @@ export { renderDiscoveryCandidateReviewHtml, renderSourcesTableHtml } from "./re
 export { appendAdminLogRow } from "./render/logs.js";
 export {
   renderAdminOpsAlerts,
+  renderAdminBuildInfo,
   renderAdminOpsDedupLists,
   renderAdminOpsFetcherMetrics,
   renderAdminOpsHistory,

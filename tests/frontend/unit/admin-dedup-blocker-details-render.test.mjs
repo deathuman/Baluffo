@@ -1,9 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  renderAdminOpsDedupLists,
-  renderAdminOpsFetcherMetrics
-} from "../../../frontend/admin/render.js";
+import { renderAdminOpsDedupLists } from "../../../frontend/admin/render.js";
 import { createRenderEl as makeEl } from "./helpers/dom-test-helpers.mjs";
 
 function metricsPayload() {
@@ -76,14 +73,4 @@ test("admin render: Dedup Lists show actionable blocker details", () => {
   assert.match(el.innerHTML, /Review-state file missing\/malformed/i);
   assert.match(el.innerHTML, /restoring old review state alone will not clear current-run blockers/i);
   assert.match(el.innerHTML, /restore or re-review carried rows/i);
-});
-
-test("admin render: fetcher metrics use the same Dedup gate summary", () => {
-  const el = makeEl();
-  renderAdminOpsFetcherMetrics(el, metricsPayload(), null, { includeDedupSection: true });
-
-  assert.match(el.innerHTML, /Blocking Issues/i);
-  assert.match(el.innerHTML, /Provider\/static disagreements/i);
-  assert.match(el.innerHTML, /Review provider\/static cards before lifecycle UX/i);
-  assert.match(el.innerHTML, /Gate metrics/i);
 });
