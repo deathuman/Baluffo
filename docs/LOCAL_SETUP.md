@@ -5,7 +5,7 @@
 > - **Canonical for:** browser-local vs desktop-local behavior, local-data routing, and local runtime setup
 > - **Not canonical for:** release sequencing or the full verification matrix
 > - **Then inspect:** [`DATA_CONTRACT.md`](DATA_CONTRACT.md), [`admin-bridge-api.md`](admin-bridge-api.md), [`testing.md`](testing.md), and [`RELEASE.md`](RELEASE.md) as needed
-> - **Last updated:** 2026-05-25
+> - **Last updated:** 2026-11-27
 
 ## Local-first modes
 
@@ -48,6 +48,7 @@
 - Backups are profile-scoped.
 - `Include files` off exports notes + attachment metadata only.
 - `Include files` on includes attachment file contents.
+- The runtime database has no export or download; recovery is `Admin → Database storage → Rebuild current feed` and its retained `baluffo-runtime.db.pre-rebuild` copy, which `Roll back` restores. A store lost outside a rebuild is repopulated by a fresh jobs fetch.
 
 ## Local admin behavior
 

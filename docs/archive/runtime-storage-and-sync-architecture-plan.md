@@ -86,7 +86,7 @@ This plan supersedes older versions of the runtime storage roadmap.
 - Keep one bridge/runtime write-owner abstraction. Narrow helpers must not open ad hoc SQLite write connections.
 - All SQLite writes use `BEGIN IMMEDIATE`.
 - All SQLite bulk writes use bounded transactions, default 500 rows per transaction.
-- Use SQLite backup APIs for consistent backups rather than raw file copying while the database is live.
+- Use SQLite backup APIs for consistent backups rather than raw file copying while the database is live. **Superseded (2026-11-27):** there is no operator-facing backup or download of the runtime database; recovery is the current-feed rebuild and its retained `<db>.pre-rebuild` rollback copy, per [`../storage-contract.md`](../storage-contract.md).
 - WAL checkpointing is REQUIRED only at controlled points: after large terminal writes, explicit maintenance, backup preparation, and clean shutdown. Do not checkpoint on hot heartbeats.
 - Failed SQLite migration, failed quick/integrity check, repeated busy timeout, or projection mismatch leaves reads on the JSON path and marks the store unhealthy. Do not auto-delete the SQLite file.
 - Compatibility exports remain generated until the owning frontend/API surface is separately retired.

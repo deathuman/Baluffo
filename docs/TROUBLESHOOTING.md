@@ -5,7 +5,7 @@
 > - **Canonical for:** common issue triage steps, quick diagnostics, and known recovery paths
 > - **Not canonical for:** subsystem ownership, API contracts, or release policy
 > - **Then inspect:** [`architecture-ai-map.md`](architecture-ai-map.md), [`DATA_CONTRACT.md`](DATA_CONTRACT.md), [`testing.md`](testing.md), and the owning runtime docs for the affected subsystem
-> - **Last updated:** 2026-11-17
+> - **Last updated:** 2026-11-27
 
 ---
 
@@ -674,7 +674,7 @@ npm run test:smoke
 
 | Solution | Notes |
 |----------|-------|
-| Restore from backup | Check `data/backups/` for previous versions |
+| Restore from backup | Desktop packaged installs keep `data/backups/data-backup-*.zip` from before an update; it is an update-time snapshot of the whole data dir, not a runtime-database export |
 | Regenerate | Delete file and re-run relevant command |
 | Validate | Use JSON validator to check file syntax |
 

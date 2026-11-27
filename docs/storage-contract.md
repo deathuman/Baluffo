@@ -5,7 +5,7 @@
 > - **Canonical for:** target storage authority boundaries, SQLite connection and transaction discipline, migration safety, export and rollback behavior, and hot-path size budgets
 > - **Not canonical for:** current endpoint payload fields, current JSON artifact schemas, source-sync v2 schema details, or Jobs frontend row fields
 > - **Then inspect:** [`sync-contract.md`](sync-contract.md), [`DATA_CONTRACT.md`](DATA_CONTRACT.md), [`admin-bridge-api.md`](admin-bridge-api.md), [`fetcher-runtime-contracts.md`](fetcher-runtime-contracts.md), [`LOCAL_SETUP.md`](LOCAL_SETUP.md), and archived rollout history in [`archive/runtime-storage-and-sync-architecture-plan.md`](archive/runtime-storage-and-sync-architecture-plan.md) only when historical provenance is needed
-> - **Last updated:** 2026-11-22
+> - **Last updated:** 2026-11-27
 
 This document defines the current runtime storage contract. The archived rollout plan records sequencing and closeout evidence; this active contract owns the invariants future code must preserve.
 
@@ -112,8 +112,8 @@ Store rules:
 - Bulk writes default to 500 rows per transaction.
 - Migrations are idempotent and tracked in a migration table.
 - Startup verifies schema version, WAL mode, foreign keys, and `quick_check`.
-- Backups use SQLite backup APIs, then validate the restored database with `quick_check`.
-- WAL checkpointing is required only at controlled points: after large terminal writes, explicit maintenance, backup preparation, and clean shutdown. Do not checkpoint on hot heartbeats.
+- There is no operator-facing backup or download of the runtime database. Recovery is the current-feed rebuild below: it validates its staged copy before installing it, retains the pre-swap file as `<db>.pre-rebuild`, and `Roll back` restores that file. A store lost outside a rebuild is repopulated by a fresh jobs fetch, and profile/saved-job data is exported separately.
+- WAL checkpointing is required only at controlled points: after large terminal writes, explicit maintenance, rebuild preparation, and clean shutdown. Do not checkpoint on hot heartbeats.
 - Background maintenance (`baluffo-sqlite-wal-maintenance`,
   `baluffo-sqlite-compaction-maintenance`) takes the store write lock for its whole
   run, so it must never land on a startup write path.

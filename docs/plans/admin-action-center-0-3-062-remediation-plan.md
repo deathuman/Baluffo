@@ -91,8 +91,9 @@ expect (`docs/TROUBLESHOOTING.md`, *Long gap between `desktop_bridge_configured`
 copy: the bulk-delete final checkpoint logs a failure as a warning instead of raising
 (`baluffo_store.py:630`), and `install_rebuilt_database` runs its own
 `PRAGMA wal_checkpoint(TRUNCATE)` and returns `reason: "checkpoint-busy"` rather than latching
-health. `backup_to` (`:2448`) is the outlier: it calls `checkpoint_required("TRUNCATE")`
-unguarded, so one busy backup also marks the store unhealthy for good.
+health. `backup_to` (`:2448`) was the outlier: it called `checkpoint_required("TRUNCATE")`
+unguarded, so one busy backup also marked the store unhealthy for good. The method
+was removed on 2026-11-27, retiring the outlier.
 
 **S1.3 — attribute the copy.** `evaluateStorageHealth` chooses its summary by reason: claim
 "integrity check failed" only when `quickCheck` is a real non-`ok` value; for

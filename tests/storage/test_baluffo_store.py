@@ -1,4 +1,4 @@
-"""Store lifecycle, health, backup and space-reclamation behavior of ``BaluffoStore``.
+"""Store lifecycle, health and space-reclamation behavior of ``BaluffoStore``.
 
 The single-call write/read path (busy retries, checkpointing, slow-write
 journaling) lives in ``test_baluffo_store_write_path.py`` so each module stays
@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from src.storage import BaluffoStore, BaluffoStoreError
+from src.storage import BaluffoStore
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -314,50 +314,6 @@ def test_bulk_execute_partitions_rows_into_bounded_transactions() -> None:
 
             assert inserted == 1500
             assert store.execute_scalar("SELECT COUNT(*) FROM batch_probe") == 1500
-
-
-def test_backup_restore_round_trip_uses_sqlite_backup_api() -> None:
-    with workspace_tmpdir("baluffo-store-backup") as data_dir:
-        backup_path = data_dir / "backup.db"
-        restore_dir = data_dir / "restored"
-        with BaluffoStore(data_dir / "source") as store:
-            store.write(
-                lambda conn: conn.execute(
-                    "CREATE TABLE backup_probe (id INTEGER PRIMARY KEY, label TEXT NOT NULL)"
-                )
-            )
-            store.write(
-                lambda conn: conn.execute(
-                    "INSERT INTO backup_probe(id, label) VALUES (?, ?)", (1, "preserved")
-                )
-            )
-            store.backup_to(backup_path)
-
-        with BaluffoStore.restore_backup(backup_path, restore_dir) as restored:
-            rows = restored.execute_read("SELECT id, label FROM backup_probe")
-
-        assert rows == [{"id": 1, "label": "preserved"}]
-
-
-def test_backup_and_restore_validation_errors() -> None:
-    with workspace_tmpdir("baluffo-store-backup-errors") as data_dir:
-        with BaluffoStore(data_dir / "source") as store:
-
-            def _fake_quick_check(*, limit: int | None = None) -> str:
-                return "corrupt"
-
-            store.quick_check = _fake_quick_check  # type: ignore[method-assign]
-
-            with pytest.raises(BaluffoStoreError, match="quick_check failed before backup"):
-                store.backup_to(data_dir / "backup.db")
-
-        with pytest.raises(BaluffoStoreError, match="backup file not found"):
-            BaluffoStore.restore_backup(data_dir / "missing.db", data_dir / "restore")
-
-        invalid = data_dir / "invalid.db"
-        invalid.write_text("not sqlite", encoding="utf-8")
-        with pytest.raises(sqlite3.DatabaseError):
-            BaluffoStore.restore_backup(invalid, data_dir / "restore-invalid")
 
 
 def test_store_freelist_info_and_vacuum_reclaims_pages() -> None:

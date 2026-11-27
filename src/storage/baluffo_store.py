@@ -2906,50 +2906,6 @@ class BaluffoStore:
             reason,
         )
 
-    def backup_to(self, target_path: Path | str) -> Path:
-        quick_check = self.quick_check()
-        if quick_check != "ok":
-            self._mark_unhealthy(
-                "integrity_check", f"SQLite quick_check failed before backup: {quick_check}"
-            )
-            raise BaluffoStoreError(f"SQLite quick_check failed before backup: {quick_check}")
-        self.checkpoint_required(mode="TRUNCATE")
-        target = Path(target_path).expanduser().resolve()
-        target.parent.mkdir(parents=True, exist_ok=True)
-        destination = sqlite3.connect(str(target), isolation_level=None)
-        try:
-            with self._write_lock_guard("backup"):
-                self._writer.backup(destination)
-        finally:
-            destination.close()
-        self._validate_database_file(target)
-        return target
-
-    @classmethod
-    def restore_backup(
-        cls,
-        backup_path: Path | str,
-        data_dir: Path | str,
-        *,
-        db_name: str = DEFAULT_DB_NAME,
-        **kwargs: Any,
-    ) -> BaluffoStore:
-        source_path = Path(backup_path).expanduser().resolve()
-        if not source_path.is_file():
-            raise BaluffoStoreError(f"SQLite backup file not found: {source_path}")
-        target_dir = Path(data_dir).expanduser().resolve()
-        target_dir.mkdir(parents=True, exist_ok=True)
-        target_path = target_dir / db_name
-        source = sqlite3.connect(str(source_path), isolation_level=None)
-        destination = sqlite3.connect(str(target_path), isolation_level=None)
-        try:
-            source.backup(destination)
-        finally:
-            destination.close()
-            source.close()
-        cls._validate_database_file(target_path)
-        return cls(target_dir, db_name=db_name, **kwargs)
-
     @staticmethod
     def _validate_database_file(path: Path) -> None:
         conn = sqlite3.connect(str(path), isolation_level=None)

@@ -54,7 +54,7 @@ reports a condition that has since ended, or that never started where its label 
    `walBytes < wal_checkpoint_threshold_bytes`, so a WAL emptied by another path produces no new
    attempt and no new record. The other checkpoint paths never write it: the bulk-delete final
    checkpoint (`src/storage/baluffo_store.py:666`, `checkpoint_required("TRUNCATE")`),
-   `install_rebuilt_database`, `backup_to`, and `vacuum`.
+   `install_rebuilt_database` and `vacuum`.
 
 ### Cost
 
@@ -73,7 +73,7 @@ on both surfaces (`src/bridge/ops_health.py`, `frontend/admin/app/action-center.
 **W2 — make the record current.** Record a completed checkpoint in `_last_checkpoint` from every
 path that completes one — a small `_record_checkpoint_result` called by `checkpoint_required`, with
 `_run_wal_maintenance` still adding its duration and before-sizes. A TRUNCATE from bulk delete,
-`install_rebuilt_database`, `backup_to`, or the post-serve pass then replaces `busy` with `ok` and a
+`install_rebuilt_database`, or the post-serve pass then replaces `busy` with `ok` and a
 fresh `attemptedAt`, so the record can never outlive the WAL it describes.
 
 **W3 — say what is live and what is history.** Prefer the live sizes in both copy helpers, append
