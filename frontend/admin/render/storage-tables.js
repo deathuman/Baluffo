@@ -185,8 +185,24 @@ export function storageHoldSummary(hold, formatBytesFormatter) {
   return {
     headline: run ? `Cleanup queued after ${run}` : "Cleanup queued after the active task",
     detail: pieces.join(" · "),
+    stageLabel: String(hold.heldBy?.stageLabel || ""),
     overBudget: hold.overBudget === true
   };
+}
+
+function renderStorageHoldCardHtml(heldSummary) {
+  const detail = heldSummary.detail
+    ? `<span class="${heldSummary.overBudget ? "admin-storage-maintenance-error" : "admin-storage-maintenance-hold"}">${escapeHtml(heldSummary.detail)}</span>`
+    : "";
+  const stage = heldSummary.stageLabel
+    ? `<span>${escapeHtml(heldSummary.stageLabel)}</span>`
+    : "";
+  return `<div class="admin-storage-maintenance-progress" data-maintenance-phase="held-active-task" data-maintenance-running="false">
+    <div class="admin-storage-maintenance-progress-head">
+      <strong>${escapeHtml(heldSummary.headline)}</strong>${stage}
+    </div>
+    <div class="admin-storage-maintenance-progress-meta">${detail}</div>
+  </div>`;
 }
 
 export function renderStorageMaintenanceHtml(
@@ -207,6 +223,7 @@ export function renderStorageMaintenanceHtml(
       )
   );
   const suppressionText = compactionSuppressionText(compaction, format);
+  const heldSummary = storageHoldSummary(compaction?.hold, format);
   if (!status) {
     if (compactionRunning) {
       return `<div class="admin-storage-maintenance-progress is-running" data-maintenance-phase="compaction" data-maintenance-running="true">
@@ -217,31 +234,33 @@ export function renderStorageMaintenanceHtml(
         <div class="admin-storage-maintenance-progress-meta"><span>Wait for compaction to finish. The stop control only applies to feed cleanup.</span></div>
       </div>`;
     }
+    if (heldSummary) return renderStorageHoldCardHtml(heldSummary);
     return renderCompactionSuppressionHtml(suppressionText);
   }
   const statusName = String(status.status || "");
-  const heldSummary = statusName === "held-active-task"
-    ? storageHoldSummary(compaction?.hold, format)
-    : null;
   const cancelling = statusName === "cancelling";
   const cancelled = statusName === "cancelled";
   const running = status.running === true || statusName === "running" || cancelling;
-  if (!running && !compactionRunning && statusName === "not-run") {
+  if (!running && !compactionRunning && statusName === "not-run" && !heldSummary) {
     return renderCompactionSuppressionHtml(suppressionText);
   }
-  const phase = String(
-    (compactionRunning && !running ? "compaction" : status.phase)
-      || (compactionRunning ? "compaction" : status.status)
-      || ""
-  );
+  const phase = heldSummary && !running && !compactionRunning
+    ? "held-active-task"
+    : String(
+      (compactionRunning && !running ? "compaction" : status.phase)
+        || (compactionRunning ? "compaction" : status.status)
+        || ""
+    );
   const followUpScheduled = storageMaintenanceFollowUpScheduled(status);
   const retryScheduled = storageMaintenanceRetryScheduled(status);
   const active = running || compactionRunning;
   // A finished card's headline is the status. The phase is a detail of a live
   // pass, so a terminal card must not render a second status label beside it.
-  const phaseLabel = !active
-    ? ""
-    : followUpScheduled
+  const phaseLabel = heldSummary && !active
+    ? heldSummary.stageLabel || storageMaintenancePhaseLabel("held-active-task")
+    : !active
+      ? ""
+      : followUpScheduled
       ? "Follow-up scheduled"
       : retryScheduled
         ? "Retry scheduled"
@@ -362,7 +381,7 @@ export function renderStorageMaintenanceHtml(
         ? "Maintenance batch complete"
         : statusName === "failed"
           ? "Maintenance failed"
-          : statusName === "held-active-task"
+          : statusName === "held-active-task" || heldSummary
             ? heldSummary?.headline || "Maintenance paused"
             : cancelled
               ? compactionRunning

@@ -924,13 +924,15 @@ export function createActionCenterController({
     pollHealthPayload = null;
     try {
       const deferCore = Boolean(shouldDeferCoreSignals());
+      // Storage is the one read that survives active-work deferral: a fetch that
+      // holds maintenance is exactly when the hold's debt must surface. The route
+      // is cached and bounded, and this request never affects reachability.
       const includeStorage = options?.includeStorage !== false
-        && !deferCore
         && !shouldDeferStorageHealth();
-      const [health, sync, storage, reclaim] = deferCore
-        ? [pollCache.health || null, pollCache.sync || null, pollCache.storage || null, pollCache.reclaim || null]
-        : await Promise.all([
-          healthFeed.load(
+      const [health, sync, storage, reclaim] = await Promise.all([
+        deferCore
+          ? Promise.resolve(pollCache.health || null)
+          : healthFeed.load(
             // The summary is a passive data read. A slow summary computation must
             // not claim the bridge is offline; `/app/ready` owns that state.
             () => getBridge(HEALTH_ROUTE, {
@@ -939,20 +941,22 @@ export function createActionCenterController({
             }).catch(() => null),
             { maxAgeMs: 5000 }
           ),
-          getBridge("/sync/status?view=summary", { timeoutMs: 5000 }).catch(() => null),
-          includeStorage
-            // Diagnostic-only: a slow storage read must not report the bridge as
-            // offline, because every data route in the same batch answered.
-            ? getBridge("/ops/storage-health", { timeoutMs: 5000, affectsReachability: false })
-              .catch(() => null)
-            : Promise.resolve(pollCache.storage || null),
-          includeStorage
-            // The reclaim route is the only place a failed shrink or rehearsal
-            // is visible; a hidden modal must not be the only record of it.
-            ? getBridge("/ops/storage-reclaim", { timeoutMs: 5000, affectsReachability: false })
-              .catch(() => null)
-            : Promise.resolve(pollCache.reclaim || null)
-        ]);
+        deferCore
+          ? Promise.resolve(pollCache.sync || null)
+          : getBridge("/sync/status?view=summary", { timeoutMs: 5000 }).catch(() => null),
+        includeStorage
+          // Diagnostic-only: a slow storage read must not report the bridge as
+          // offline, because every data route in the same batch answered.
+          ? getBridge("/ops/storage-health", { timeoutMs: 5000, affectsReachability: false })
+            .catch(() => null)
+          : Promise.resolve(pollCache.storage || null),
+        includeStorage
+          // The reclaim route is the only place a failed shrink or rehearsal
+          // is visible; a hidden modal must not be the only record of it.
+          ? getBridge("/ops/storage-reclaim", { timeoutMs: 5000, affectsReachability: false })
+            .catch(() => null)
+          : Promise.resolve(pollCache.reclaim || null)
+      ]);
       const storagePayload = includeStorage ? storage : pollCache.storage || null;
       const reclaimPayload = includeStorage ? reclaim : pollCache.reclaim || null;
       if (pollHealthPayload) pollCache.health = pollHealthPayload;

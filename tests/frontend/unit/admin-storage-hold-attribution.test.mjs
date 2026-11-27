@@ -65,6 +65,20 @@ test("renders the hold inside the maintenance card", () => {
   assert.match(html, /WAL \+84 MB/);
 });
 
+test("shows a held ledger even when no maintenance pass is due", () => {
+  const html = renderStorageMaintenanceHtml(
+    { status: "not-run", running: false },
+    { status: "not-run", heldByActiveTask: true, hold: heldHold() },
+    formatBytes
+  );
+
+  assert.match(html, /Cleanup queued after fetch_abc123/);
+  assert.match(html, /Fetching sources/);
+  assert.match(html, /WAL \+84 MB/);
+  assert.doesNotMatch(html, /Maintenance complete/);
+  assert.match(html, /data-maintenance-phase="held-active-task"/);
+});
+
 test("falls back to the task type when the run id is missing", () => {
   assert.equal(storageHoldRunName({ heldBy: { runIds: [], taskTypes: ["sync"] } }), "sync");
   assert.equal(storageHoldRunName(null), "");

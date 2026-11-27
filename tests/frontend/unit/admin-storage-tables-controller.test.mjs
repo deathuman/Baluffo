@@ -199,13 +199,21 @@ function fixture({
 }
 
 
-test("storage breakdown defers without calling storage health", async () => {
-  const f = fixture({ shouldDefer: () => true });
-  await f.controller.load();
+test("storage breakdown reads when opened even while active work is known", async () => {
+  const seen = [];
+  const f = fixture({
+    shouldDefer: options => {
+      seen.push(options);
+      return true;
+    }
+  });
+  await f.controller.load({ allowStartupBridgeLane: true });
 
-  assert.equal(f.calls.length, 0);
-  assert.match(f.refs.adminStorageTablesBodyEl.innerHTML, /deferred while an active run/i);
-  assert.equal(f.refs.adminStorageTablesStatusEl.textContent, "Deferred");
+  // An operator opening the panel must still see the hold ledger; only the
+  // automatic maintenance and rebuild polls may defer.
+  assert.deepEqual(seen, []);
+  assert.deepEqual(f.calls.map(call => call.path), ["/ops/storage-health", "/ops/storage-reclaim"]);
+  assert.notEqual(f.refs.adminStorageTablesStatusEl.textContent, "Deferred");
 });
 
 test("storage breakdown reads on first open, not at init", async () => {
@@ -273,21 +281,6 @@ test("storage breakdown loads once with a bounded non-reachability read", async 
     assert.equal(options.timeoutMs, 5000);
   }
   assert.match(f.refs.adminStorageTablesBodyEl.innerHTML, /source_runs/);
-  assert.equal(f.refs.adminStorageTablesStatusEl.textContent, "Estimated snapshot");
-});
-
-test("storage breakdown forwards the startup-lane allowance to the defer predicate", async () => {
-  const seen = [];
-  const f = fixture({
-    shouldDefer: options => {
-      seen.push(options);
-      return !options?.allowStartupBridgeLane;
-    }
-  });
-  await f.controller.load({ allowStartupBridgeLane: true });
-
-  assert.deepEqual(seen, [{ allowStartupBridgeLane: true }]);
-  assert.equal(f.calls.filter(call => call.path === "/ops/storage-health").length, 1);
   assert.equal(f.refs.adminStorageTablesStatusEl.textContent, "Estimated snapshot");
 });
 

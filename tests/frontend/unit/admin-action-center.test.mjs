@@ -62,6 +62,43 @@ test("action center skips core signal polls while active work is known", async (
   assert.match(refs.actionCenterItemsEl.innerHTML, /Operational checks delayed while job update is running\./);
 });
 
+test("action center still reads storage while core signals are deferred", async () => {
+  const calls = [];
+  const { refs, controller } = createFixture({
+    shouldDeferCoreSignals: () => true,
+    shouldDeferStorageHealth: () => false,
+    getBridge: async path => {
+      calls.push(path);
+      if (path === "/ops/storage-health") {
+        return {
+          ok: true,
+          storage: {
+            healthy: true,
+            compaction: {
+              hold: {
+                held: true,
+                heldForS: 1200,
+                heldBy: { runIds: ["fetch_held"] },
+                debt: { growthBytes: 2_000 },
+                exceeded: ["time", "growth"],
+                overBudget: true
+              }
+            }
+          }
+        };
+      }
+      if (path === "/ops/storage-reclaim") return cleanReclaimPayload();
+      return null;
+    }
+  });
+
+  await controller.pollActionCenter({ includeStorage: true });
+
+  assert.deepEqual(calls.sort(), ["/ops/storage-health", "/ops/storage-reclaim"]);
+  assert.match(refs.actionCenterItemsEl.innerHTML, /data-signal="storage_run"/);
+  assert.match(refs.actionCenterItemsEl.innerHTML, /Cleanup queued behind fetch_held/);
+});
+
 test("action center renders unavailable state when signal routes fail", async () => {
   const refs = {
     actionCenterItemsEl: createElement(),

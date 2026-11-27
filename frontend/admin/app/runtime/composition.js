@@ -294,7 +294,10 @@ export function composeAdminControllers({
     showToast,
     logAdminError,
     shouldDeferCoreSignals,
-    shouldDeferStorageHealth: shouldDeferCoreSignals,
+    // The hold ledger is the one storage reading that matters while a task runs:
+    // a fetch that holds maintenance is exactly when its debt must surface. Core
+    // signals still defer; this bounded, cached read does not affect reachability.
+    shouldDeferStorageHealth: () => false,
     onStorageHealth: payload => storageBreakdownController.acceptStorageHealth(payload),
     onStorageReclaim: payload => storageBreakdownController.acceptStorageReclaim(payload),
     onSyncStatus: payload => {

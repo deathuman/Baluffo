@@ -187,17 +187,11 @@ function storageInstallId(storage) {
  * Owns the Runtime Database Storage panel beside Stored Profiles Overview.
  *
  * The panel is closed on every Admin load, so it reads on first open, refreshes
- * manually, and accepts the Action Center's storage and reclaim payloads. A
- * failed or deferred read leaves it unloaded, and reopening retries. While an explicit
- * maintenance pass is running it adds one
- * bounded poll: fast for the first two minutes, slower after that, stopped when
- * the pass ends or after 30 minutes, and never scheduled while the active-work
- * gate is held. This keeps maintenance visible without adding a general
- * storage-health poll during fetches or discovery.
- *
- * `load(options)` forwards its options to `shouldDefer`, so a caller that already
- * knows the bridge is idle can skip the deferral (`allowStartupBridgeLane`).
- * Active work still defers unconditionally.
+ * manually, and accepts the Action Center's storage and reclaim payloads. An
+ * explicit open or Refresh always reads, even while a task is running: the hold
+ * ledger is the one storage state that matters during a fetch. Automatic
+ * maintenance and rebuild polls still defer while the active-work gate is held,
+ * so the panel adds no general storage-health poll during fetches or discovery.
  */
 
 export function createStorageBreakdownController({
@@ -295,7 +289,7 @@ export function createStorageBreakdownController({
     }
     if (maintenanceRunning(maintenanceStatus)) return { text: "Maintenance running", tone: "" };
     if (compactionRunning()) return { text: "Compaction running", tone: "warning" };
-    if (maintenanceStatus?.status === "held-active-task") {
+    if (maintenanceCompaction?.hold?.held === true || maintenanceStatus?.status === "held-active-task") {
       const run = storageHoldRunName(maintenanceCompaction?.hold);
       return { text: run ? `Held by ${run}` : "Held by a task", tone: "warning" };
     }
@@ -551,11 +545,15 @@ export function createStorageBreakdownController({
         tone: "warning"
       };
     }
+    const hold = storageHoldSummary(maintenanceCompaction?.hold, formatBytes);
+    if (hold) {
+      return {
+        text: `${hold.headline}${hold.detail ? ` — ${hold.detail}` : ""}.`,
+        tone: hold.overBudget ? "warning" : ""
+      };
+    }
     if (status.status === "held-active-task") {
-      const hold = storageHoldSummary(maintenanceCompaction?.hold, formatBytes);
-      return hold
-        ? { text: `${hold.headline}${hold.detail ? ` — ${hold.detail}` : ""}.`, tone: hold.overBudget ? "warning" : "" }
-        : { text: "Maintenance paused while an active task runs.", tone: "warning" };
+      return { text: "Maintenance paused while an active task runs.", tone: "warning" };
     }
     if (storageMaintenanceFollowUpScheduled(status)) {
       const followUpInS = Math.max(0, Number(status.followUpInS ?? status.nextRunInS));
@@ -1493,13 +1491,6 @@ export function createStorageBreakdownController({
 
   async function load(options = {}) {
     if (inFlight) return null;
-    if (shouldDefer(options)) {
-      setStatus("Deferred", "warning");
-      renderMessage(
-        "Storage breakdown is deferred while an active run is using the bridge. Use Refresh when it finishes."
-      );
-      return null;
-    }
     inFlight = true;
     maintenancePollStartedAt = 0;
     setStatus("Loading…");
