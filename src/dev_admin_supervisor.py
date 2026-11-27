@@ -83,10 +83,14 @@ def _python_command() -> list[str]:
 
 
 def build_site_command(config: DevAdminConfig) -> list[str]:
+    # A live check must read the working tree, so the site is served by the
+    # dev-only no-store static server in tools/ rather than `python -m
+    # http.server`, whose Last-Modified-only responses let a browser reuse a
+    # module from before the edit (see tools/dev_site_server.py).
     return [
         *_python_command(),
-        "-m",
-        "http.server",
+        str(config.root / "tools" / "dev_site_server.py"),
+        "--port",
         str(int(config.site_port)),
         "--directory",
         str(config.root),

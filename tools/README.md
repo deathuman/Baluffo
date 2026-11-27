@@ -449,6 +449,7 @@ is typically gitignored - do not commit generated files here.
 | Test whether a wider audit lane count changes which boards are validated | `python tools/measurements/discovery/lane_parity.py study --study <dir>` |
 | Profile generation-cleanup transactions on a fixed disposable fixture | `python tools/measurements/pipeline/generation_cleanup_profile.py` |
 | Reconcile carried source-bundle provenance | `python tools/source_bundle_reconcile.py --feed <feed> [--apply]` |
+| Serve the checkout for a dev live check without browser caching | `python tools/dev_site_server.py --port 8080 --directory .` |
 | Verify a published release (assets, signed manifests, GHCR) | `python tools/verify_release.py [--tag v<version>]` |
 | Re-prove the backup-delete restart settlement against a real bridge | `python tools/storage/proof_backup_delete_restart.py --json _out/restart-proof.json` |
 | Live-check provider ETag capture + 304 revalidation | `python tools/provider_revalidation_smoke.py --adapter <adapter> --source <board>` |

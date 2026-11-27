@@ -31,6 +31,25 @@ def test_build_bridge_command_includes_owner_metadata() -> None:
     assert "dev_admin_supervisor" in command
 
 
+def test_build_site_command_serves_the_checkout_through_the_no_store_dev_server() -> None:
+    config = supervisor.DevAdminConfig(
+        root=Path("C:/repo"),
+        data_dir=Path("C:/repo/data"),
+        site_port=8080,
+        bridge_port=ADMIN_BRIDGE_TEST_PORT,
+        bridge_host="127.0.0.1",
+        open_path="jobs.html",
+        owner_idle_timeout_s=30.0,
+        open_browser=True,
+    )
+
+    command = supervisor.build_site_command(config)
+
+    assert command[1] == str(Path("C:/repo") / "tools" / "dev_site_server.py")
+    assert command[command.index("--port") + 1] == "8080"
+    assert command[command.index("--directory") + 1] == str(Path("C:/repo"))
+
+
 def test_startup_reclaims_task_state_even_without_session_file() -> None:
     with workspace_tmpdir("dev-admin-supervisor-ensure-cleanup") as tmp:
         data_dir = Path(tmp) / "data"
