@@ -33,6 +33,10 @@ from src.shared.utils import parse_iso
 SOURCE_LEDGER_FILE_NAME = "fetch-source-timings.json"
 SOURCE_LEDGER_KEEP = HISTORY_KEEP
 SOURCE_LEDGER_TOP_SOURCES = 10
+# The newest runs whose cost is compared against the rest of the window. Three
+# is enough to ride out one odd run and small enough that the baseline keeps
+# most of the window; one baseline run is always kept out of the recent slice.
+SOURCE_LEDGER_RECENT_RUNS = 3
 
 
 def _wall_clock_ms(report: dict[str, Any]) -> int:
@@ -146,17 +150,26 @@ def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int)
     cost per kept job, its detail-fetch share of its own duration, and how many
     runs it was hot in: one of the run's three slowest sources and at least twice
     an equal share of its source time.
+
+    The newest ``SOURCE_LEDGER_RECENT_RUNS`` runs are also compared against the
+    rest of the window as a per-run average (``deltaPct``), so a source that just
+    regressed is distinguishable from one that was always expensive. A source
+    missing from either segment gets no delta: absence from the recent runs can
+    mean it left the top ten, which is not a saving.
     """
     clean = [record for record in records if isinstance(record, dict)]
     clean.sort(key=lambda record: _clean_text(record.get("finishedAt")))
     window = clean[-max(1, int(window_runs)) :]
+    recent_count = min(SOURCE_LEDGER_RECENT_RUNS, max(0, len(window) - 1))
+    recent_start = len(window) - recent_count
     total_wall_ms = sum(
         max(0, _safe_int(record.get("wallClockDurationMs"), 0)) for record in window
     )
     total_source_ms = sum(max(0, _safe_int(record.get("sourceDurationMs"), 0)) for record in window)
 
     totals: dict[str, dict[str, int | float]] = {}
-    for record in window:
+    for index, record in enumerate(window):
+        is_recent = index >= recent_start
         rows = [row for row in _as_list(record.get("sources")) if isinstance(row, dict)]
         run_source_ms = max(0, _safe_int(record.get("sourceDurationMs"), 0))
         run_source_count = max(0, _safe_int(record.get("sourceCount"), 0))
@@ -176,9 +189,19 @@ def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int)
                     "detailFetchMs": 0,
                     "hotRuns": 0,
                     "worstRunSourceShare": 0.0,
+                    "recentRuns": 0,
+                    "recentDurationMs": 0,
+                    "baselineRuns": 0,
+                    "baselineDurationMs": 0,
                 },
             )
             entry["runs"] = int(entry["runs"]) + 1
+            if is_recent:
+                entry["recentRuns"] = int(entry["recentRuns"]) + 1
+                entry["recentDurationMs"] = int(entry["recentDurationMs"]) + duration_ms
+            else:
+                entry["baselineRuns"] = int(entry["baselineRuns"]) + 1
+                entry["baselineDurationMs"] = int(entry["baselineDurationMs"]) + duration_ms
             entry["durationMs"] = int(entry["durationMs"]) + duration_ms
             entry["keptCount"] = int(entry["keptCount"]) + max(
                 0, _safe_int(row.get("keptCount"), 0)
@@ -197,6 +220,17 @@ def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int)
         duration_ms = int(entry["durationMs"])
         kept_count = int(entry["keptCount"])
         detail_ms = int(entry["detailFetchMs"])
+        recent_runs = int(entry["recentRuns"])
+        recent_ms = int(entry["recentDurationMs"])
+        baseline_runs = int(entry["baselineRuns"])
+        baseline_ms = int(entry["baselineDurationMs"])
+        baseline_avg_ms = baseline_ms / baseline_runs if baseline_runs else 0.0
+        recent_avg_ms = recent_ms / recent_runs if recent_runs else 0.0
+        delta_pct = (
+            round((recent_avg_ms / baseline_avg_ms - 1) * 100, 1)
+            if recent_runs and baseline_avg_ms > 0
+            else None
+        )
         sources.append(
             {
                 "name": name,
@@ -215,6 +249,11 @@ def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int)
                 "detailFetchShare": round(min(1.0, detail_ms / duration_ms), 4)
                 if duration_ms
                 else 0.0,
+                "recentMs": recent_ms,
+                "baselineMs": baseline_ms,
+                "recentRuns": recent_runs,
+                "baselineRuns": baseline_runs,
+                "deltaPct": delta_pct,
             }
         )
     return {
@@ -225,6 +264,8 @@ def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int)
             "oldestRunId": _clean_text(window[0].get("runId")) if window else "",
             "totalWallClockMs": total_wall_ms,
             "totalSourceDurationMs": total_source_ms,
+            "recentRuns": recent_count,
+            "baselineRuns": recent_start,
         },
         "sources": sources,
     }

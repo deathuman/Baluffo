@@ -22,7 +22,7 @@ from src.fetch_source_ledger import (
     upsert_source_record,
 )
 from src.fetcher_metrics import build_metrics
-from src.pipeline_io import write_text_if_changed
+from src.pipeline_io import write_hot_text_if_changed, write_text_if_changed
 from src.report_history_slots import FETCH_REPORT_HISTORY_DIR_NAME, upsert_history_slot
 from tests.helpers.bridge_api import FakeHandler
 from tests.helpers.ops_api import make_ops_api
@@ -151,6 +151,10 @@ def test_source_cost_ledger_ranks_by_total_duration_against_run_wall_clock() -> 
         "oldestRunId": "fetch_one",
         "totalWallClockMs": 20_000,
         "totalSourceDurationMs": 14_600,
+        # Two runs: one recent run against one baseline run, never an empty
+        # baseline, so every delta compares equal-length windows.
+        "recentRuns": 1,
+        "baselineRuns": 1,
     }
     assert [row["name"] for row in ledger["sources"]] == ["Studio A", "Studio B", "Studio C"]
     studio_a, studio_b, studio_c = ledger["sources"]
@@ -168,6 +172,11 @@ def test_source_cost_ledger_ranks_by_total_duration_against_run_wall_clock() -> 
         "worstRunSourceShare": 0.989,
         "detailFetchMs": 7000,
         "detailFetchShare": 0.5,
+        "recentMs": 9000,
+        "baselineMs": 5000,
+        "recentRuns": 1,
+        "baselineRuns": 1,
+        "deltaPct": 80.0,
     }
     assert studio_b["msPerKeptJob"] == 80.0
     assert studio_b["hotRuns"] == 0
@@ -290,6 +299,73 @@ def test_terminal_fetch_report_write_records_the_compact_source_row(tmp_path: Pa
 
     assert len(load_source_records(tmp_path)) == 1
     assert load_source_records(tmp_path)[0]["sources"][0]["durationMs"] == 700
+
+
+def test_source_cost_ledger_compares_recent_cost_against_the_window_baseline() -> None:
+    records: list[dict] = []
+    for index in range(10):
+        recent = index >= 7
+        sources = [
+            _source("Regressed", 4000 if recent else 1000, 1),
+            _source("Steady", 500, 1),
+            _source("Newcomer" if recent else "Dropped", 800 if recent else 2000, 1),
+        ]
+        record = build_source_record(
+            _report(
+                f"fetch_{index}",
+                finished=f"2026-11-{index + 1:02d}T00:00:00+00:00",
+                sources=sources,
+            )
+        )
+        assert record is not None
+        records.append(record)
+
+    ledger = build_source_cost_ledger(records, window_runs=10)
+
+    assert ledger["window"]["recentRuns"] == 3
+    assert ledger["window"]["baselineRuns"] == 7
+    rows = {row["name"]: row for row in ledger["sources"]}
+    # Per-run averages, not raw totals: the recent segment is three runs.
+    assert rows["Regressed"]["deltaPct"] == 300.0
+    assert rows["Regressed"]["baselineMs"] == 7000
+    assert rows["Steady"]["deltaPct"] == 0.0
+    # Absent from the baseline is a new source, not an infinite regression.
+    assert rows["Newcomer"]["baselineRuns"] == 0
+    assert rows["Newcomer"]["deltaPct"] is None
+    # Absent from recent runs is not a 100% saving: it may have left the top ten.
+    assert rows["Dropped"]["recentRuns"] == 0
+    assert rows["Dropped"]["deltaPct"] is None
+
+
+def test_source_cost_ledger_needs_a_baseline_before_reporting_a_delta() -> None:
+    record = build_source_record(_report("fetch_one", sources=[_source("Studio A", 500, 1)]))
+    assert record is not None
+
+    ledger = build_source_cost_ledger([record], window_runs=10)
+
+    assert ledger["window"]["recentRuns"] == 0
+    assert ledger["window"]["baselineRuns"] == 1
+    assert ledger["sources"][0]["deltaPct"] is None
+
+
+def test_hot_terminal_fetch_report_write_records_the_compact_source_row(tmp_path: Path) -> None:
+    report_path = tmp_path / "jobs-fetch-report.json"
+
+    assert write_hot_text_if_changed(
+        report_path,
+        json.dumps(_report("fetch_hot", sources=[_source("Studio A", 900, 3)])),
+    )
+    records = load_source_records(tmp_path)
+    assert [row["runId"] for row in records] == ["fetch_hot"]
+    assert records[0]["sources"][0]["keptCount"] == 3
+
+    progress = _report("fetch_hot")
+    progress["finishedAt"] = ""
+    progress["sources"] = [_source("Studio A", 10)]
+    write_hot_text_if_changed(report_path, json.dumps(progress))
+
+    assert len(load_source_records(tmp_path)) == 1
+    assert load_source_records(tmp_path)[0]["sources"][0]["durationMs"] == 900
 
 
 def test_fetcher_metrics_route_returns_the_ledger_from_a_temp_data_dir(tmp_path: Path) -> None:
