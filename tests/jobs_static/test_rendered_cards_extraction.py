@@ -322,6 +322,49 @@ def test_extract_rendered_card_jobs_rejects_generic_site_pages_with_allow_any_an
     )
 
 
+def test_extract_rendered_card_jobs_rejects_skip_link_and_archive_blog_cards() -> None:
+    """Lanterns 2026-11-28: a visually-hidden skip link and a 2020 internship
+    archive post both reached the extractor as titles. The shared parser-noise
+    gate rejects them here, while real cards (including an internship) emit.
+    """
+    html = """
+        <html>
+          <body>
+            <div class="second-row"><div id="menus"><nav id="main-menu">
+              <a href="#main" title="Skip to content" class="visuallyhidden">Skip to content</a>
+              <ul class="menu"><li><a href="/careers">Careers</a></li></ul>
+            </nav></div></div>
+            <div class="standard-post-format clearfix as-image">
+              <div class="post-media"><div class="thumbnail">
+                <a href="https://lanterns-studios.com/2020-internships-at-lanterns/" title="2020 Internships at Lanterns"><img src="/thumb.jpg"></a>
+              </div></div>
+              <div class="post-content"><h3><a href="https://lanterns-studios.com/2020-internships-at-lanterns/">2020 Internships at Lanterns</a></h3></div>
+            </div>
+            <article class="job-card">
+              <h3>Level Designer</h3>
+              <div>Montreal, Canada</div>
+              <a href="/careers/level-designer">Apply Now</a>
+            </article>
+            <article class="job-card">
+              <h3>Marketing Intern</h3>
+              <div>Montreal, Canada</div>
+              <a href="/careers/marketing-intern">Apply Now</a>
+            </article>
+          </body>
+        </html>
+        """
+
+    rows = extract_rendered_card_jobs(
+        html,
+        page_url="https://lanterns-studios.com/",
+        company="Lanterns Studios",
+        source_id="lanterns_root",
+        allow_any_anchor=True,
+    )
+
+    assert [row["title"] for row in rows] == ["Level Designer", "Marketing Intern"]
+
+
 def test_extract_rendered_card_jobs_skips_non_location_cells_before_city_extraction() -> None:
     html = """
         <a href="https://example.com/jobs/1" target="_blank" class="join_row">

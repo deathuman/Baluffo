@@ -267,8 +267,13 @@ def looks_like_static_parser_noise_title(text: str) -> bool:
             "have an account? log in",
             "join the community",
             "skip to main content",
+            "skip to content",
+            "javascript is required",
             "welcome to talentnetwork",
             ".css-",
+            # Leaked HTML attributes (e.g. 'class="fl-row ...') are markup, not titles.
+            '="',
+            "='",
         )
     ):
         return True

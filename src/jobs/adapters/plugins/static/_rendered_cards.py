@@ -36,7 +36,7 @@ from src.jobs.adapters.static_runtime_support import (
     safe_page_urljoin,
 )
 from src.jobs.models import RawJob
-from src.jobs.page_gating import classify_job_page
+from src.jobs.page_gating import classify_job_page, looks_like_static_parser_noise_title
 from src.jobs.text_utils import clean_text, normalize_url
 
 _EXPECTED_RENDERED_CARD_FETCH_EXCEPTIONS = (OSError, RuntimeError, ValueError)
@@ -148,6 +148,7 @@ _OPEN_POSITION_HINTS = frozenset(
 )
 
 _TITLE_CAMPAIGN_NOISE_PHRASES = (
+    "internships at",
     "student and recent graduates",
     "students and recent graduates",
     "explore internship and apprenticeship roles",
@@ -768,6 +769,10 @@ def _append_rendered_anchor_candidate(
     structured_cells = _extract_structured_cell_texts(anchor_body)
     title = _pick_title(block_html, anchor_body)
     if not title:
+        return
+    # The plugin lane returns these rows directly, so the shared listing-boundary
+    # gate has to run at the extractor's own row boundary too.
+    if looks_like_static_parser_noise_title(title):
         return
     location_hint = _rendered_location_hint(block_html, title)
     city, country, work_type, contract_type, locations, location = _rendered_card_location_fields(
