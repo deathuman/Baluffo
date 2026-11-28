@@ -21,6 +21,10 @@ from src.source_registry_io import load_runtime_evidence, save_json_atomic
 
 FETCH_REPORT_SUMMARY_FILE_NAME = "jobs-fetch-report-summary.json"
 DEFAULT_LIVE_SOURCE_LIMIT = 25
+# A history slot is a full report (tens of MiB), so its timings view is capped by
+# the source registry's order of magnitude, not the 25-row live-poll budget.
+HISTORY_TIMINGS_SOURCE_LIMIT = 500
+_HISTORY_TIMINGS_STAGE_LIMIT = 32
 
 _SUMMARY_KEYS = (
     "status",
@@ -121,6 +125,46 @@ def fetch_report_summary_path(report_path: Path | str) -> Path:
 
 def _source_row(row: dict[str, Any]) -> dict[str, Any]:
     return {key: row.get(key) for key in _SOURCE_ROW_KEYS if key in row}
+
+
+def _timings_source_row(row: dict[str, Any]) -> dict[str, Any]:
+    """The five per-source fields a slow-run investigation reads, nothing else."""
+    timings = _as_dict(row.get("stageTimingsMs"))
+    stages: dict[str, int] = {}
+    for key in list(timings)[:_HISTORY_TIMINGS_STAGE_LIMIT]:
+        value = timings.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        stages[str(key)[:64]] = max(0, _safe_int(value, 0))
+    return {
+        "name": _clean_text(row.get("name"))[:200],
+        "status": _clean_text(row.get("status"))[:64],
+        "durationMs": max(0, _safe_int(row.get("durationMs"), 0)),
+        "stageTimingsMs": stages,
+        "keptCount": max(0, _safe_int(row.get("keptCount"), 0)),
+    }
+
+
+def compact_fetch_report_timings_payload(
+    payload: dict[str, Any],
+    *,
+    source_limit: int = HISTORY_TIMINGS_SOURCE_LIMIT,
+) -> dict[str, Any]:
+    """Per-source timings only, for one run's history slot.
+
+    The full slot can be tens of megabytes; this keeps the per-source name, status,
+    duration, stage timings and kept count, drops every other row field, and cuts
+    the list at ``source_limit`` with ``sourcesTruncated`` set. Non-numeric stage
+    values are dropped rather than passed through.
+    """
+    report = _as_dict(payload)
+    sources = [row for row in _as_list(report.get("sources")) if isinstance(row, dict)]
+    limit = max(0, int(source_limit))
+    return {
+        "sourceCount": len(sources),
+        "sourcesTruncated": len(sources) > limit,
+        "sources": [_timings_source_row(row) for row in sources[:limit]],
+    }
 
 
 def compact_source_health_summary(source_health: Any) -> dict[str, int]:

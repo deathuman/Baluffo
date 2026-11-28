@@ -20,6 +20,7 @@ from src.bridge.fetch_report_history import (
 from src.bridge.fetch_report_review_state import load_fetch_report_with_dedup_review_state
 from src.bridge.fetch_report_summary import (
     compact_fetch_report_summary_payload,
+    compact_fetch_report_timings_payload,
     load_fetch_report_summary_artifact,
     load_fetch_task_summary_artifact,
 )
@@ -431,6 +432,23 @@ def _handle_fetch_report_history_route(
         )
         return True
     slot_name, payload = slot
+    view = str((query.get("view") or [""])[0] or "").strip().lower()
+    if view == "timings":
+        handler.send_json(
+            {
+                "ok": True,
+                "runId": run_id,
+                "slot": slot_name,
+                "view": "timings",
+                **compact_fetch_report_timings_payload(payload),
+            }
+        )
+        return True
+    if view:
+        handler.send_json(
+            {"ok": False, "runId": run_id, "error": f"unsupported view: {view}"}, status=400
+        )
+        return True
     handler.send_json({"ok": True, "runId": run_id, "slot": slot_name, "report": payload})
     return True
 

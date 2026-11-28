@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from src.bridge.fetch_report_history import MAX_HISTORY_RUN_ID_CHARS
+from src.bridge.fetch_report_summary import HISTORY_TIMINGS_SOURCE_LIMIT
 from src.bridge.routes.get_fetch_report import handle_fetch_report_routes
 from src.report_history_slots import FETCH_REPORT_HISTORY_DIR_NAME, upsert_history_slot
 from tests.helpers.bridge_api import FakeHandler
@@ -109,4 +110,80 @@ def test_fetch_report_history_route_refuses_a_slot_over_the_read_cap(
     response = _request_slot(tmp_path, {"runId": [report["runId"]]})
 
     assert response["status"] == 413
+    assert response["payload"]["ok"] is False
+
+
+def test_fetch_report_history_timings_view_returns_only_the_source_timing_fields(
+    tmp_path: Path,
+) -> None:
+    report = {
+        "runId": "fetch_slow",
+        "sources": [
+            {
+                "name": "Lanterns",
+                "status": "error",
+                "durationMs": 15_592_278,
+                "keptCount": 3,
+                "stageTimingsMs": {
+                    "listingFetch": 1200,
+                    "detailParse": 15_590_000,
+                    "note": "not a duration",
+                },
+                "error": "detail parse never finished",
+                "jobLink": "https://example.com/jobs/1",
+            },
+            {"name": "Bamboo", "status": "ok", "keptCount": 7},
+        ],
+    }
+    _write_slot(tmp_path, report)
+
+    response = _request_slot(tmp_path, {"runId": ["fetch_slow"], "view": ["timings"]})
+
+    assert response["status"] == 200
+    body = response["payload"]
+    assert body["view"] == "timings"
+    assert body["sourceCount"] == 2
+    assert body["sourcesTruncated"] is False
+    assert "report" not in body
+    assert body["sources"] == [
+        {
+            "name": "Lanterns",
+            "status": "error",
+            "durationMs": 15_592_278,
+            "stageTimingsMs": {"listingFetch": 1200, "detailParse": 15_590_000},
+            "keptCount": 3,
+        },
+        {
+            "name": "Bamboo",
+            "status": "ok",
+            "durationMs": 0,
+            "stageTimingsMs": {},
+            "keptCount": 7,
+        },
+    ]
+
+
+def test_fetch_report_history_timings_view_caps_the_source_list(tmp_path: Path) -> None:
+    limit = HISTORY_TIMINGS_SOURCE_LIMIT
+    report = {
+        "runId": "fetch_wide",
+        "sources": [{"name": f"source-{index}", "status": "ok"} for index in range(limit + 1)],
+    }
+    _write_slot(tmp_path, report)
+
+    response = _request_slot(tmp_path, {"runId": ["fetch_wide"], "view": ["timings"]})
+
+    assert response["status"] == 200
+    body = response["payload"]
+    assert body["sourceCount"] == limit + 1
+    assert len(body["sources"]) == limit
+    assert body["sourcesTruncated"] is True
+
+
+def test_fetch_report_history_route_rejects_an_unknown_view(tmp_path: Path) -> None:
+    _write_slot(tmp_path, {"runId": "fetch_known", "finishedAt": "2026-11-16T00:10:00+00:00"})
+
+    response = _request_slot(tmp_path, {"runId": ["fetch_known"], "view": ["everything"]})
+
+    assert response["status"] == 400
     assert response["payload"]["ok"] is False
