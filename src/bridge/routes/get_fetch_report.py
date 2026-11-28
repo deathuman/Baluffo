@@ -12,6 +12,11 @@ import time
 from pathlib import Path
 from typing import Any, Protocol, cast
 
+from src.bridge.fetch_report_cost_ledger import (
+    DEFAULT_LEDGER_RUNS,
+    MAX_LEDGER_RUNS,
+    build_fetch_report_cost_ledger,
+)
 from src.bridge.fetch_report_history import (
     MAX_HISTORY_RUN_ID_CHARS,
     FetchReportHistorySlotError,
@@ -453,6 +458,40 @@ def _handle_fetch_report_history_route(
     return True
 
 
+def _handle_fetch_report_cost_ledger_route(
+    handler: BridgeResponseWriter,
+    *,
+    api: _FetchReportRouteApi,
+    query: dict[str, list[str]],
+) -> bool:
+    """Serve the cross-run per-source cost ledger over the history slots.
+
+    Read-only and bounded: the window is the newest ``maxRuns`` slots, and every
+    slot read keeps the history reader's size caps.
+    """
+    raw_max_runs = str((query.get("maxRuns") or [""])[0] or "").strip()
+    max_runs = DEFAULT_LEDGER_RUNS
+    if raw_max_runs:
+        try:
+            max_runs = int(raw_max_runs)
+        except ValueError:
+            handler.send_json({"ok": False, "error": "maxRuns must be an integer"}, status=400)
+            return True
+        if max_runs < 1 or max_runs > MAX_LEDGER_RUNS:
+            handler.send_json(
+                {"ok": False, "error": f"maxRuns must be between 1 and {MAX_LEDGER_RUNS}"},
+                status=400,
+            )
+            return True
+    handler.send_json(
+        build_fetch_report_cost_ledger(
+            data_dir=api.JOBS_FETCH_REPORT_PATH.parent,
+            max_runs=max_runs,
+        )
+    )
+    return True
+
+
 def handle_fetch_report_routes(
     handler: BridgeResponseWriter,
     *,
@@ -470,5 +509,8 @@ def handle_fetch_report_routes(
 
     if path == "/ops/fetch-report-history":
         return _handle_fetch_report_history_route(handler, api=api, query=query)
+
+    if path == "/ops/fetch-report-cost-ledger":
+        return _handle_fetch_report_cost_ledger_route(handler, api=api, query=query)
 
     return False

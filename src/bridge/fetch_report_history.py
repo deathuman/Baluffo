@@ -79,6 +79,41 @@ def _load_history_slot_payload(slot: Path) -> dict[str, Any]:
     return payload
 
 
+def read_fetch_report_history_slots(
+    *,
+    data_dir: Path,
+    max_slots: int,
+) -> list[tuple[str, dict[str, Any]]]:
+    """The newest history slots, bounded, each read within the same size caps.
+
+    This is a corpus scan rather than a runId lookup: one unreadable or malformed
+    slot is skipped instead of raising, because a single bad file must not hide
+    the rest of the window. Results are newest-first.
+    """
+    limit = max(0, int(max_slots))
+    if limit <= 0:
+        return []
+    history_dir = Path(data_dir) / FETCH_REPORT_HISTORY_DIR_NAME
+    try:
+        candidates = list(history_dir.glob(f"{FETCH_REPORT_HISTORY_SLOT_STEM}-*.json.gz"))
+    except OSError:
+        return []
+    entries: list[tuple[float, str, Path]] = []
+    for candidate in candidates:
+        try:
+            if candidate.is_file():
+                entries.append((candidate.stat().st_mtime, candidate.name, candidate))
+        except OSError:
+            continue
+    slots: list[tuple[str, dict[str, Any]]] = []
+    for _mtime, name, path in sorted(entries, reverse=True)[:limit]:
+        try:
+            slots.append((name, _load_history_slot_payload(path)))
+        except FetchReportHistorySlotError:
+            continue
+    return slots
+
+
 def read_fetch_report_history_slot(
     *,
     data_dir: Path,
