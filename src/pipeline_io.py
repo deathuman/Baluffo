@@ -405,6 +405,7 @@ def _backup_fetch_report_before_overwrite(
         history_dir_name=report_slots.FETCH_REPORT_HISTORY_DIR_NAME,
         file_stem="jobs-fetch-report",
     )
+    _record_fetch_source_timings(path, incoming)
 
 
 def _record_fetch_source_timings(path: Path, text: str) -> None:
@@ -429,14 +430,14 @@ def write_text_if_changed(path: Path, text: str) -> bool:
     target = _storage_target_path(path)
     try:
         existing = _read_text_path(target)
-        if existing == text:
-            return False
+    except OSError:
+        existing = ""
+    if existing == text:
+        return False
+    try:
         _backup_fetch_report_before_overwrite(path, target, existing, text)
     except OSError:
         pass
-    # Outside the backup branch: a first terminal write has no existing file to
-    # compare against, and still belongs in the source-cost ledger.
-    _record_fetch_source_timings(Path(path), text)
     write_started_at = time.perf_counter()
     _write_atomic_text(target, text, attempts=18, sleep_base_s=0.012)
     record_json_text_write(
@@ -529,12 +530,14 @@ def write_hot_text_if_changed(path: Path, text: str) -> bool:
     try:
         # codeql[py/path-injection] Hot writes only compare trusted local runtime artifacts.
         existing = path.read_text(encoding="utf-8")
-        if existing == text:
-            return False
+    except OSError:
+        existing = ""
+    if existing == text:
+        return False
+    try:
         _backup_fetch_report_before_overwrite(path, path, existing, text)
     except OSError:
         pass
-    _record_fetch_source_timings(path, text)
     write_started_at = time.perf_counter()
     _write_atomic_text(path, text, attempts=18, sleep_base_s=0.012, fallback_to_in_place=True)
     record_json_text_write(

@@ -48,11 +48,9 @@ def _report(
     }
 
 
-def _source(name: str, duration_ms: int, kept: int = 0, *, status: str = "ok") -> dict:
+def _source(name: str, duration_ms: int, kept: int = 0) -> dict:
     return {
         "name": name,
-        "adapter": "static",
-        "status": status,
         "durationMs": duration_ms,
         "keptCount": kept,
         "stageTimingsMs": {"detailFetch": duration_ms // 2},
@@ -78,8 +76,6 @@ def test_source_record_keeps_the_slowest_ten_and_the_runs_real_wall_clock() -> N
     ]
     assert record["sources"][0] == {
         "name": "studio-0",
-        "adapter": "static",
-        "status": "ok",
         "durationMs": 12_000,
         "keptCount": 0,
         "detailFetchMs": 6000,
@@ -97,8 +93,8 @@ def test_upsert_source_record_dedupes_by_run_and_keeps_the_newest_window(tmp_pat
     newer = _report("fetch_same", sources=[_source("a", 500)])
     newer["finishedAt"] = "2026-11-27T13:00:00+00:00"
 
-    assert upsert_source_record(tmp_path, _report("fetch_same", sources=[_source("a", 100)]))
-    assert upsert_source_record(tmp_path, newer)
+    upsert_source_record(tmp_path, _report("fetch_same", sources=[_source("a", 100)]))
+    upsert_source_record(tmp_path, newer)
 
     records = load_source_records(tmp_path)
     assert len(records) == 1
@@ -119,7 +115,7 @@ def test_upsert_source_record_dedupes_by_run_and_keeps_the_newest_window(tmp_pat
 def test_upsert_source_record_recovers_from_a_malformed_store(tmp_path: Path) -> None:
     (tmp_path / SOURCE_LEDGER_FILE_NAME).write_text("{not json", encoding="utf-8")
 
-    assert upsert_source_record(tmp_path, _report("fetch_ok", sources=[_source("a", 10)]))
+    upsert_source_record(tmp_path, _report("fetch_ok", sources=[_source("a", 10)]))
 
     assert [row["runId"] for row in load_source_records(tmp_path)] == ["fetch_ok"]
 
@@ -169,7 +165,9 @@ def test_source_cost_ledger_ranks_by_total_duration_against_run_wall_clock() -> 
         "shareOfSourceTime": 0.9589,
         "keptCount": 2,
         "msPerKeptJob": 7000.0,
-        "hotRuns": 2,
+        # Hot in run one (top-three and >2/3 of its source time); the two-source
+        # run needs a full equal-share multiple, which 98.9% does not reach.
+        "hotRuns": 1,
         "worstRunSourceShare": 0.989,
         "detailFetchMs": 7000,
     }

@@ -33,13 +33,6 @@ from src.shared.utils import parse_iso
 SOURCE_LEDGER_FILE_NAME = "fetch-source-timings.json"
 SOURCE_LEDGER_KEEP = HISTORY_KEEP
 SOURCE_LEDGER_TOP_SOURCES = 10
-# A run is "dominated" by a source when it is one of the run's three slowest and
-# takes at least this share of the run's source time. The 2/sourceCount term keeps
-# the flag meaningful on small runs (2 sources => 90%, not 50%), and the ceiling
-# keeps a two-source run flaggable without demanding a perfect 100%.
-_HOT_SHARE_FLOOR = 0.25
-_HOT_SHARE_CEILING = 0.9
-_HOT_TOP_N = 3
 
 
 def _wall_clock_ms(report: dict[str, Any]) -> int:
@@ -51,14 +44,13 @@ def _wall_clock_ms(report: dict[str, Any]) -> int:
     started = parse_iso(report.get("startedAt"))
     finished = parse_iso(report.get("finishedAt"))
     if started is None or finished is None:
-        timing = _as_dict(_as_dict(report.get("runtime")).get("timingSummary"))
-        return max(0, _safe_int(timing.get("wallClockDurationMs"), 0))
+        return 0
     return max(0, int((finished - started).total_seconds() * 1000))
 
 
 def build_source_record(report: dict[str, Any]) -> dict[str, Any] | None:
     """The compact per-run record, or None when the report is not terminal."""
-    if not isinstance(report, dict) or not _clean_text(report.get("finishedAt")):
+    if not _clean_text(report.get("finishedAt")):
         return None
     rows: list[dict[str, Any]] = []
     for row in _as_list(report.get("sources")):
@@ -70,8 +62,6 @@ def build_source_record(report: dict[str, Any]) -> dict[str, Any] | None:
         rows.append(
             {
                 "name": name,
-                "adapter": _clean_text(row.get("adapter"))[:64],
-                "status": _clean_text(row.get("status"))[:32],
                 "durationMs": max(0, _safe_int(row.get("durationMs"), 0)),
                 "keptCount": max(0, _safe_int(row.get("keptCount"), 0)),
                 "detailFetchMs": max(
@@ -90,14 +80,9 @@ def build_source_record(report: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def _record_key(record: dict[str, Any]) -> str:
-    return _clean_text(record.get("runId")) or _clean_text(record.get("finishedAt"))
-
-
 def load_source_records(data_dir: Path) -> list[dict[str, Any]]:
-    path = Path(data_dir) / SOURCE_LEDGER_FILE_NAME
-    raw = read_json(path, [])
-    return [row for row in raw if isinstance(row, dict)] if isinstance(raw, list) else []
+    raw = read_json(Path(data_dir) / SOURCE_LEDGER_FILE_NAME, [])
+    return [row for row in _as_list(raw) if isinstance(row, dict)]
 
 
 def _write_source_records(data_dir: Path, records: list[dict[str, Any]]) -> None:
@@ -112,28 +97,28 @@ def _merge_records(
 ) -> list[dict[str, Any]]:
     by_key: dict[str, dict[str, Any]] = {}
     for record in [*existing, *incoming]:
-        key = _record_key(record)
+        key = _clean_text(record.get("runId")) or _clean_text(record.get("finishedAt"))
         if key:
             by_key[key] = record
     ordered = sorted(by_key.values(), key=lambda row: _clean_text(row.get("finishedAt")))
     return ordered[-SOURCE_LEDGER_KEEP:]
 
 
-def upsert_source_record(data_dir: Path, report: dict[str, Any]) -> bool:
-    """Record one terminal run's source timings; best-effort, never raises on IO."""
+def upsert_source_record(data_dir: Path, report: dict[str, Any]) -> None:
+    """Record one terminal run's source timings; best-effort, silent on IO failure."""
     record = build_source_record(report)
     if record is None:
-        return False
+        return
     try:
-        records = _merge_records(load_source_records(data_dir), [record])
-        _write_source_records(data_dir, records)
+        _write_source_records(
+            Path(data_dir), _merge_records(load_source_records(data_dir), [record])
+        )
     except OSError:
-        return False
-    return True
+        pass
 
 
 def backfill_source_records(data_dir: Path) -> int:
-    """Rebuild records from the existing history slots; returns the slot count read.
+    """Rebuild records from the existing history slots; returns how many it recorded.
 
     The one-time path for data written before the record existed: it reuses the
     history corpus reader so slot naming, caps and corrupt-slot skipping stay in
@@ -141,23 +126,16 @@ def backfill_source_records(data_dir: Path) -> int:
     """
     from src.bridge.fetch_report_history import read_fetch_report_history_slots
 
-    slots = read_fetch_report_history_slots(data_dir=Path(data_dir), max_slots=SOURCE_LEDGER_KEEP)
+    root = Path(data_dir)
+    slots = read_fetch_report_history_slots(data_dir=root, max_slots=SOURCE_LEDGER_KEEP)
     records = [record for _, report in slots if (record := build_source_record(report)) is not None]
     if not records:
         return 0
     try:
-        _write_source_records(
-            Path(data_dir), _merge_records(load_source_records(data_dir), records)
-        )
+        _write_source_records(root, _merge_records(load_source_records(root), records))
     except OSError:
         return 0
     return len(records)
-
-
-def _hot_share_threshold(source_count: int) -> float:
-    if source_count <= 1:
-        return 1.0
-    return max(_HOT_SHARE_FLOOR, min(2.0 / source_count, _HOT_SHARE_CEILING))
 
 
 def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int) -> dict[str, Any]:
@@ -165,13 +143,12 @@ def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int)
 
     Each row carries its share of the window's source time, its share of the
     window's run wall clock (which can exceed 1 when sources run concurrently),
-    cost per kept job, and how many runs it dominated under
-    ``_hot_share_threshold``.
+    cost per kept job, and how many runs it was hot in: one of the run's three
+    slowest sources and at least twice an equal share of its source time.
     """
     clean = [record for record in records if isinstance(record, dict)]
     clean.sort(key=lambda record: _clean_text(record.get("finishedAt")))
-    limit = max(1, int(window_runs or 1))
-    window = clean[-limit:]
+    window = clean[-max(1, int(window_runs)) :]
     total_wall_ms = sum(
         max(0, _safe_int(record.get("wallClockDurationMs"), 0)) for record in window
     )
@@ -181,8 +158,9 @@ def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int)
     for record in window:
         rows = [row for row in _as_list(record.get("sources")) if isinstance(row, dict)]
         run_source_ms = max(0, _safe_int(record.get("sourceDurationMs"), 0))
-        run_source_count = max(0, _safe_int(record.get("sourceCount"), len(rows)))
-        hot_threshold = _hot_share_threshold(run_source_count)
+        run_source_count = max(0, _safe_int(record.get("sourceCount"), 0))
+        # Never below 25%: on thousands of sources a 2/n share is meaningless.
+        hot_share = max(0.25, 2.0 / run_source_count) if run_source_count > 1 else 1.0
         for index, row in enumerate(rows[:SOURCE_LEDGER_TOP_SOURCES]):
             name = _clean_text(row.get("name"))[:200]
             if not name:
@@ -209,7 +187,7 @@ def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int)
             )
             run_share = duration_ms / run_source_ms if run_source_ms else 0.0
             entry["worstRunSourceShare"] = max(float(entry["worstRunSourceShare"]), run_share)
-            if run_source_count > 1 and index < _HOT_TOP_N and run_share >= hot_threshold:
+            if run_source_count > 1 and index < 3 and run_share >= hot_share:
                 entry["hotRuns"] = int(entry["hotRuns"]) + 1
 
     ranked = sorted(totals.items(), key=lambda item: (-int(item[1]["durationMs"]), item[0].lower()))
@@ -242,9 +220,5 @@ def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int)
             "totalWallClockMs": total_wall_ms,
             "totalSourceDurationMs": total_source_ms,
         },
-        "hotRule": (
-            "hot when a source is one of the run's three slowest and takes at least "
-            f"max({int(_HOT_SHARE_FLOOR * 100)}%, 2/sourceCount) of the run's source time"
-        ),
         "sources": sources,
     }

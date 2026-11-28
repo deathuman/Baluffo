@@ -462,9 +462,7 @@ def build_metrics(
         "history": summarize_run_history(history, window=window),
         # Cross-run per-source cost, read from the compact per-run records the
         # terminal report write leaves behind (never the full history slots).
-        "sourceCostLedger": build_source_cost_ledger(
-            list(source_records or []), window_runs=window
-        ),
+        "sourceCostLedger": build_source_cost_ledger(source_records or [], window_runs=window),
         "failureSummary": summarize_failure_report(report),
     }
 
