@@ -11,6 +11,7 @@ counters, request set and failure accounting are the serial lane's.
 
 from __future__ import annotations
 
+import time
 import urllib.request
 from typing import Any
 
@@ -353,8 +354,8 @@ def test_prefetched_html_is_used_without_a_second_fetch() -> None:
     result = process_detail_link(
         detail=LINKS[0],
         detail_title="Engine Programmer 1",
-        source_started=0.0,
         static_source_time_budget_s=30,
+        deadline_monotonic=time.perf_counter() + 30,
         fetch_html_cached=fetch_html_cached,
         timeout_s=5,
         detail_retries=0,

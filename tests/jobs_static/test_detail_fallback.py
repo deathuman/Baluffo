@@ -1,4 +1,5 @@
 # ruff: noqa: F401
+import time
 from unittest import mock
 
 import pytest
@@ -387,8 +388,8 @@ def test_static_detail_fallback_does_not_synthesize_rows_from_remote_full_time_n
     result = process_detail_link(
         detail="https://example.com/about/senior-environment-artist",
         detail_title="Senior Environment Artist",
-        source_started=0.0,
         static_source_time_budget_s=10,
+        deadline_monotonic=time.perf_counter() + 10,
         fetch_html_cached=fake_fetch,
         timeout_s=5,
         detail_retries=0,
@@ -442,8 +443,8 @@ def test_static_detail_fallback_enriches_unknown_rows_from_tokyo_detail_block() 
         result = process_detail_link(
             detail="https://www.kojimaproductions.jp/en/environment-artist",
             detail_title="背景アーティスト / Environment Artist",
-            source_started=0.0,
             static_source_time_budget_s=10,
+            deadline_monotonic=time.perf_counter() + 10,
             fetch_html_cached=fake_fetch,
             timeout_s=5,
             detail_retries=0,
@@ -482,8 +483,8 @@ def test_static_detail_fallback_ignores_grid_noise_before_office_location() -> N
     result = process_detail_link(
         detail="https://area35east.com/jobs/lead-environment-artist",
         detail_title="Lead Environment Artist",
-        source_started=0.0,
         static_source_time_budget_s=10,
+        deadline_monotonic=time.perf_counter() + 10,
         fetch_html_cached=fake_fetch,
         timeout_s=5,
         detail_retries=0,
@@ -513,8 +514,8 @@ def test_static_detail_fallback_ignores_gutenify_css_noise_on_one_man_studio_pag
     result = process_detail_link(
         detail="https://theonemanstudio.com/jobs/environment-artist",
         detail_title="Senior | Mid-level Environment Artist",
-        source_started=0.0,
         static_source_time_budget_s=10,
+        deadline_monotonic=time.perf_counter() + 10,
         fetch_html_cached=fake_fetch,
         timeout_s=5,
         detail_retries=0,
@@ -553,8 +554,8 @@ def test_static_detail_fallback_ignores_scroll_noise_when_no_location_exists() -
     result = process_detail_link(
         detail="https://www.4a-games.com.mt/principal-3d-environment-artist-new-ip",
         detail_title="PRINCIPAL 3D ENVIRONMENT ARTIST NEW IP",
-        source_started=0.0,
         static_source_time_budget_s=10,
+        deadline_monotonic=time.perf_counter() + 10,
         fetch_html_cached=fake_fetch,
         timeout_s=5,
         detail_retries=0,
@@ -580,8 +581,8 @@ def test_static_detail_fallback_rejects_generic_synthesized_titles() -> None:
     result = process_detail_link(
         detail="https://www.tetherstudios.com/job/tech",
         detail_title="Tech",
-        source_started=0.0,
         static_source_time_budget_s=10,
+        deadline_monotonic=time.perf_counter() + 10,
         fetch_html_cached=fake_fetch,
         timeout_s=5,
         detail_retries=0,
@@ -613,8 +614,8 @@ def test_static_detail_fallback_rejects_regular_pages_without_synthesizing_rows(
     result = process_detail_link(
         detail="https://example.com/jobs/about",
         detail_title="About",
-        source_started=0.0,
         static_source_time_budget_s=10,
+        deadline_monotonic=time.perf_counter() + 10,
         fetch_html_cached=fake_fetch,
         timeout_s=5,
         detail_retries=0,
@@ -712,8 +713,8 @@ def test_static_detail_fallback_sanitizes_source_specific_noise_city_values(
         result = process_detail_link(
             detail=detail_url,
             detail_title=title,
-            source_started=0.0,
             static_source_time_budget_s=10,
+            deadline_monotonic=time.perf_counter() + 10,
             fetch_html_cached=fake_fetch,
             timeout_s=5,
             detail_retries=0,
@@ -752,8 +753,8 @@ def test_static_detail_fallback_treats_remote_only_text_as_work_type_not_locatio
     result = process_detail_link(
         detail="https://www.onemanstudio.com/jobs/principal-environment-artist",
         detail_title="Principal Environment Artist",
-        source_started=0.0,
         static_source_time_budget_s=10,
+        deadline_monotonic=time.perf_counter() + 10,
         fetch_html_cached=fake_fetch,
         timeout_s=5,
         detail_retries=0,
@@ -793,8 +794,8 @@ def test_static_detail_fallback_understands_team_asobi_japanese_location_block()
     result = process_detail_link(
         detail="https://job-boards.greenhouse.io/siei/jobs/5524462004",
         detail_title="3D Environment Artist",
-        source_started=0.0,
         static_source_time_budget_s=10,
+        deadline_monotonic=time.perf_counter() + 10,
         fetch_html_cached=fake_fetch,
         timeout_s=5,
         detail_retries=0,

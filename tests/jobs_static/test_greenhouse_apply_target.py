@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 from src.jobs.adapters.static_detail_heuristics import process_detail_link
 
 
@@ -25,8 +27,8 @@ def test_static_detail_fallback_uses_single_greenhouse_apply_target_as_job_link(
     result = process_detail_link(
         detail=detail,
         detail_title="Render Engineer (Unannounced project)",
-        source_started=0,
         static_source_time_budget_s=10,
+        deadline_monotonic=time.perf_counter() + 10,
         fetch_html_cached=lambda *_args, **_kwargs: (html, False),
         timeout_s=5,
         detail_retries=0,
@@ -65,8 +67,8 @@ def test_static_detail_fallback_keeps_detail_url_when_greenhouse_apply_targets_a
     result = process_detail_link(
         detail=detail,
         detail_title="Senior Artist",
-        source_started=0,
         static_source_time_budget_s=10,
+        deadline_monotonic=time.perf_counter() + 10,
         fetch_html_cached=lambda *_args, **_kwargs: (html, False),
         timeout_s=5,
         detail_retries=0,

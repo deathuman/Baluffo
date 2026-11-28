@@ -57,7 +57,7 @@
     "tests/frontend/unit/task-run-view-model.test.mjs": 574,
     "tests/helpers/bridge_api.py": 401,
     "tests/jobs/adapters/parsers/test_location.py": 471,
-    "tests/jobs_static/test_detail_fallback.py": 927,
+    "tests/jobs_static/test_detail_fallback.py": 928,
     "tests/jobs_static/test_scrapy_static_runtime.py": 521,
     "tests/source_discovery/test_candidate_generation.py": 807,
     "tests/source_discovery/test_config_and_helpers.py": 563,

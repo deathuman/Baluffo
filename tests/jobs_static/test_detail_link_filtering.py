@@ -1,3 +1,4 @@
+import time
 from typing import Any, cast
 
 import pytest
@@ -80,8 +81,8 @@ def test_process_detail_link_rejects_template_url_without_fetching() -> None:
     result = process_detail_link(
         detail="https://www.comeet.com/jobs/ludeo/{{company.website}}",
         detail_title="Senior Artist",
-        source_started=0.0,
         static_source_time_budget_s=10,
+        deadline_monotonic=time.perf_counter() + 10,
         fetch_html_cached=fail_fetch,
         timeout_s=5,
         detail_retries=0,

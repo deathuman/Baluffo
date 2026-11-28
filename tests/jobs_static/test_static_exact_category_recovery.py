@@ -1,4 +1,5 @@
 # ruff: noqa: F401
+import time
 from unittest import mock
 
 from ._helpers import hashlib, jf, process_detail_link
@@ -23,8 +24,8 @@ def test_static_detail_returns_nested_candidates_for_exact_category_container_pa
     result = process_detail_link(
         detail="https://example.com/department/vfx",
         detail_title="VFX",
-        source_started=0.0,
         static_source_time_budget_s=10,
+        deadline_monotonic=time.perf_counter() + 10,
         fetch_html_cached=fake_fetch,
         timeout_s=5,
         detail_retries=0,

@@ -238,7 +238,11 @@ def process_detail_link(
     *,
     detail: str,
     detail_title: str,
-    source_started: float,
+    # The source's absolute ``time.perf_counter`` deadline (``ctx.source_deadline``).
+    # There is deliberately no second clock: one derived from a start time and budget
+    # would drift from the deadline pagination extends.
+    deadline_monotonic: float,
+    # Named in the abort message only; the deadline above is what decides.
     static_source_time_budget_s: int,
     fetch_html_cached: Callable[..., tuple[str, bool]],
     timeout_s: int,
@@ -255,10 +259,6 @@ def process_detail_link(
     prefetched_html: str | None = None,
     prefetched_cache_hit: bool = False,
     prefetched_fetch_ms: int | None = None,
-    # The caller's authoritative source clock, when it has one. Pagination can extend
-    # the source past ``source_started + static_source_time_budget_s``, so a caller
-    # holding the live deadline must win over the derived one.
-    deadline_monotonic: float | None = None,
 ) -> dict[str, Any]:
     fetch_started = time.perf_counter()
     if is_malformed_or_self_detail_url(detail):
@@ -271,15 +271,7 @@ def process_detail_link(
             "rejectedClassification": "dead_listing_page",
             "rejectedExample": f"{detail} | {detail_title}" if detail_title else detail,
         }
-    source_started_mono = float(source_started or 0.0)
-    if source_started_mono <= 0.0:
-        source_started_mono = fetch_started
-    source_deadline_monotonic = (
-        float(deadline_monotonic)
-        if deadline_monotonic is not None
-        else source_started_mono + float(static_source_time_budget_s)
-    )
-    remaining_budget_s = source_deadline_monotonic - float(time.perf_counter())
+    remaining_budget_s = float(deadline_monotonic) - float(time.perf_counter())
     if remaining_budget_s < 1.0:
         raise TimeoutError(f"time budget exceeded ({static_source_time_budget_s}s)")
     if prefetched_html is not None:
@@ -305,5 +297,5 @@ def process_detail_link(
         ignored_link_titles=ignored_link_titles,
         default_path_tokens=default_path_tokens,
         default_query_keys=default_query_keys,
-        deadline_monotonic=source_deadline_monotonic,
+        deadline_monotonic=float(deadline_monotonic),
     )

@@ -185,11 +185,12 @@ def _detail_rows(
     source_id,
     source_row,
 ):
+    detail_budget_s = max(5, int(timeout_s) * 2)
     result = process_detail_link(
         detail=detail_link,
         detail_title=title,
-        source_started=time.perf_counter(),
-        static_source_time_budget_s=max(5, int(timeout_s) * 2),
+        static_source_time_budget_s=detail_budget_s,
+        deadline_monotonic=time.perf_counter() + detail_budget_s,
         fetch_html_cached=lambda url, **kwargs: _fetch_static_html(
             fetch_text,
             timeout_s,
@@ -216,8 +217,8 @@ def _detail_rows(
         nested_result = process_detail_link(
             detail=nested_link,
             detail_title=clean_text((nested or {}).get("title")),
-            source_started=time.perf_counter(),
-            static_source_time_budget_s=max(5, int(timeout_s) * 2),
+            static_source_time_budget_s=detail_budget_s,
+            deadline_monotonic=time.perf_counter() + detail_budget_s,
             fetch_html_cached=lambda url, **kwargs: _fetch_static_html(
                 fetch_text,
                 timeout_s,

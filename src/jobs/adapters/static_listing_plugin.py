@@ -316,7 +316,6 @@ def _plugin_static_artifact_detail_result(
         result = _sl.process_detail_link(
             detail=detail,
             detail_title=title,
-            source_started=ctx.source_started,
             static_source_time_budget_s=source_budget_s,
             deadline_monotonic=float(ctx.source_deadline),
             fetch_html_cached=ctx.html_fetcher.fetch_html_cached,

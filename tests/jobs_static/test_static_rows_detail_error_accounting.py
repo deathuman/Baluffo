@@ -654,18 +654,16 @@ def test_detail_traversal_rendered_parse_receives_the_source_deadline(
     assert seen["deadline_monotonic"] == ctx.source_deadline
 
 
-def test_process_detail_link_prefers_the_callers_live_source_deadline() -> None:
-    """Pagination can extend the source past the page's captured budget.
+def test_process_detail_link_stops_at_the_supplied_deadline_not_the_budget() -> None:
+    """The deadline is the only clock; the budget only labels the abort message.
 
-    The rows flow passes the live ``ctx.source_deadline``; a parse anchored at the
-    older ``source_started + budget`` would abort a detail the source still has time
-    for, so the caller's clock must win.
+    An hour of budget would leave plenty of room, but the source's deadline has
+    already passed, so the detail must abort instead of fetching.
     """
     with pytest.raises(TimeoutError, match="time budget exceeded"):
         process_detail_link(
             detail="https://example.com/jobs/level-designer",
             detail_title="Level Designer",
-            source_started=time.perf_counter() - 5.0,
             static_source_time_budget_s=3600,
             deadline_monotonic=time.perf_counter() - 1.0,
             fetch_html_cached=lambda *_args, **_kwargs: ("<html></html>", False),
@@ -676,3 +674,31 @@ def test_process_detail_link_prefers_the_callers_live_source_deadline() -> None:
             source={},
             ignored_link_titles=set(),
         )
+
+
+def test_rows_detail_flow_passes_the_live_source_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rows flow hands its detail parse ``ctx.source_deadline``, not a derived clock.
+
+    Pagination can extend the deadline past ``source_started + source_budget_s``, so a
+    clock recomputed from those two would abort a detail the source still has time for.
+    """
+    ctx = _make_static_context()
+    ctx.source_started = time.perf_counter() - 5.0
+    ctx.source_deadline = ctx.source_started + 600.0
+    seen: dict[str, Any] = {}
+
+    def _spy(**kwargs: Any) -> dict[str, Any]:
+        seen.update(kwargs)
+        return {"rows": [], "fetchMs": 0, "cacheHit": False}
+
+    monkeypatch.setattr(static_listing, "process_detail_link", _spy)
+
+    rows = static_listing_rows._fetch_rendered_detail_rows(
+        ctx, "https://mundfish.com/careers/level-designer", "Level Designer", 30
+    )
+
+    assert rows == []
+    assert seen["deadline_monotonic"] == ctx.source_deadline
+    assert seen["deadline_monotonic"] > ctx.source_started + 30
