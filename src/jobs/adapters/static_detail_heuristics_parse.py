@@ -305,6 +305,7 @@ def _rendered_detail_rows(
     company: str,
     source_name: str,
     source: dict[str, Any],
+    deadline_monotonic: float | None = None,
 ) -> list[RawJob]:
     rendered_rows = extract_rendered_card_jobs(
         detail_html,
@@ -312,6 +313,7 @@ def _rendered_detail_rows(
         company=company,
         source_id=source_name,
         allow_any_anchor=True,
+        deadline_monotonic=deadline_monotonic,
     )
     rows: list[RawJob] = []
     for raw_row in rendered_rows:

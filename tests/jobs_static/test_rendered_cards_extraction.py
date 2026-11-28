@@ -1,5 +1,11 @@
 """Tests for rendered cards and static plugins extraction behavior."""
 
+import time
+
+import pytest
+
+from src.jobs.adapters.plugins.static import _rendered_cards as rendered_cards_module
+
 # ruff: noqa: F401
 from ._helpers import (
     FIXTURES_DIR,
@@ -402,3 +408,226 @@ def test_rendered_card_family_and_ats_wrapper_do_not_overlap_on_zenimax() -> Non
     )
     assert ats_wrappers.can_handle(ctx)
     assert not rendered_cards.can_handle(ctx)
+
+
+def test_rendered_card_block_lines_are_derived_once_per_block(monkeypatch) -> None:
+    """A block's text is derived once, not once per anchor it holds.
+
+    The Lanterns detail page is one 6.58 MB block holding 6,065 anchors. Deriving
+    that block's fragment lines (four tag-stripping regex passes) for every anchor
+    is what held a live fetch run for 3,999,782 ms against a 90 s source budget.
+    """
+    anchors = "".join(
+        f'<a href="/jobs/role-{index}">Gameplay Engineer {index}</a><span>Berlin, DE</span>'
+        for index in range(25)
+    )
+    html = f"<html><body><div class='board'>{anchors}</div></body></html>"
+    calls: list[int] = []
+    real_lines = rendered_cards_module.html_fragment_lines
+
+    def _counting_lines(fragment: str) -> list[str]:
+        calls.append(len(fragment))
+        return real_lines(fragment)
+
+    monkeypatch.setattr(rendered_cards_module, "html_fragment_lines", _counting_lines)
+    rows = extract_rendered_card_jobs(
+        html,
+        page_url="https://example.com/careers",
+        company="Example Studio",
+        source_id="example_block_lines",
+        allow_any_anchor=True,
+    )
+
+    assert len(rows) == 25
+    # One derivation per block, never one per anchor.
+    assert len(calls) <= 2
+
+
+class _ReadCounterClock:
+    """Deterministic ``time`` stand-in for deadline tests.
+
+    ``perf_counter`` returns one fixed instant until the configured read, then a
+    reading past any deadline derived from that instant, so no wall clock leaks
+    into the assertion.
+    """
+
+    def __init__(self, *, expire_on_read: int, now: float = 0.0) -> None:
+        self._now = now
+        self._expire_on_read = expire_on_read
+        self._reads = 0
+
+    def perf_counter(self) -> float:
+        self._reads += 1
+        return self._now if self._reads < self._expire_on_read else self._now + 10_000.0
+
+
+def test_rendered_card_parse_stops_at_the_source_deadline() -> None:
+    """A pure parse has no network to interrupt it, so the clock must stop it."""
+    html = (
+        "<html><body><div class='board'>"
+        "<a href='/jobs/gameplay-engineer'>Gameplay Engineer</a>"
+        "</div></body></html>"
+    )
+    with pytest.raises(TimeoutError, match="time_budget_exceeded"):
+        extract_rendered_card_jobs(
+            html,
+            page_url="https://example.com/careers",
+            company="Example Studio",
+            source_id="example_deadline",
+            allow_any_anchor=True,
+            deadline_monotonic=time.perf_counter() - 1.0,
+        )
+
+
+def test_rendered_card_deadline_check_runs_inside_a_block(monkeypatch) -> None:
+    """The clock is read inside a block, not only between blocks.
+
+    A page-sized block is a single iteration of the outer loop, so a check that only
+    ran between blocks would leave the whole block -- the 15.6 M ms case -- unwatched.
+    The clock passes the block check and expires while the block is still being
+    scanned, so a parse that only checked between blocks would return instead of
+    raising. Nothing here counts checks or rows; both are fixture arithmetic.
+    """
+    anchors = "".join(
+        f"<a href='/jobs/role-{index}'>Gameplay Engineer {index}</a>" for index in range(5)
+    )
+    html = f"<html><body><article class='card'>{anchors}</article></body></html>"
+    clock = _ReadCounterClock(expire_on_read=3)  # block check, first anchor, then expired
+    monkeypatch.setattr(rendered_cards_module, "time", clock)
+
+    with pytest.raises(TimeoutError, match="time_budget_exceeded"):
+        extract_rendered_card_jobs(
+            html,
+            page_url="https://example.com/careers",
+            company="Example Studio",
+            source_id="example_per_anchor_checks",
+            allow_any_anchor=True,
+            block_tags=("article",),
+            deadline_monotonic=1.0,
+        )
+
+
+def test_rendered_card_parse_aborts_partway_through_one_oversized_block(monkeypatch) -> None:
+    """An expired clock must stop the parse *inside* a page-sized block.
+
+    The 15.6 M ms row is one source that burned 94% of a 4.5-hour run, and its page
+    is a single multi-megabyte block, so a check that only ran between blocks never
+    fired. Here the clock passes the block check and expires on the second anchor.
+    """
+
+    anchor_count = 6
+    anchors = "".join(
+        f"<a href='/jobs/role-{index}'>Gameplay Engineer {index}</a><span>Berlin, DE</span>"
+        for index in range(anchor_count)
+    )
+    filler = "<p>" + ("filler text " * 20_000) + "</p>"
+    html = f"<html><body><div class='page'>{filler}{anchors}</div></body></html>"
+    assert len(html) > rendered_cards_module._RENDERED_CARD_BLOCK_MAX_CHARS
+
+    clock = _ReadCounterClock(expire_on_read=3)  # block check, first anchor, then expired
+    monkeypatch.setattr(rendered_cards_module, "time", clock)
+    windows: list[str] = []
+    real_window = rendered_cards_module._window_around_anchor
+
+    def _counting_window(block_html: str, start: int, end: int) -> str:
+        windows.append(block_html[start:end])
+        return real_window(block_html, start, end)
+
+    monkeypatch.setattr(rendered_cards_module, "_window_around_anchor", _counting_window)
+
+    with pytest.raises(TimeoutError, match="time_budget_exceeded"):
+        extract_rendered_card_jobs(
+            html,
+            page_url="https://example.com/careers",
+            company="Example Studio",
+            source_id="example_oversized_deadline",
+            allow_any_anchor=True,
+            block_tags=("div",),
+            deadline_monotonic=1.0,
+        )
+
+    # The block check passed, and the abort landed inside that one block.
+    assert 0 < len(windows) < anchor_count
+
+
+def test_process_detail_html_stops_a_pure_parse_at_the_source_deadline() -> None:
+    """The detail entry point carries the source clock into the rendered parse."""
+    from src.jobs.adapters.static_detail_heuristics import process_detail_html
+
+    with pytest.raises(TimeoutError, match="time_budget_exceeded"):
+        process_detail_html(
+            detail="https://example.com/jobs/gameplay-engineer",
+            detail_title="Gameplay Engineer",
+            detail_html=(
+                "<html><body><div>"
+                "<a href='/jobs/gameplay-engineer'>Gameplay Engineer</a>"
+                "</div></body></html>"
+            ),
+            fetch_ms=1,
+            cache_hit=False,
+            company="Example Studio",
+            source_name="Example Studio",
+            source={},
+            ignored_link_titles=set(),
+            deadline_monotonic=time.perf_counter() - 1.0,
+        )
+
+
+def test_oversized_block_window_keeps_nearby_title_and_location(monkeypatch) -> None:
+    """The cap must not drop a card whose title/location live just outside the link.
+
+    A card is usually ``<a>Apply</a><h3>Title</h3><span>Berlin</span>``, so reading
+    the anchor body alone would lose both. The bounded window around the anchor has
+    to recover them while still never reading the page-sized block.
+    """
+    filler = "<p>" + ("filler text " * 20_000) + "</p>"
+    card = (
+        "<div class='row'><a href='/jobs/gameplay-engineer'>Apply</a>"
+        "<h3>Gameplay Engineer</h3><span>Berlin, Germany</span></div>"
+    )
+    html = f"<html><body><div class='page'>{filler}{card}</div></body></html>"
+    assert len(html) > rendered_cards_module._RENDERED_CARD_BLOCK_MAX_CHARS
+    sizes: list[int] = []
+    real_lines = rendered_cards_module.html_fragment_lines
+
+    def _counting_lines(fragment: str) -> list[str]:
+        sizes.append(len(fragment))
+        return real_lines(fragment)
+
+    monkeypatch.setattr(rendered_cards_module, "html_fragment_lines", _counting_lines)
+    rows = extract_rendered_card_jobs(
+        html,
+        page_url="https://example.com/careers",
+        company="Example Studio",
+        source_id="example_window",
+        allow_any_anchor=True,
+    )
+
+    assert len(rows) == 1
+    assert rows[0]["title"] == "Gameplay Engineer"
+    assert rows[0]["city"] == "Berlin"
+    assert rows[0]["country"] == "DE"
+    # Only the bounded window is ever read, never the page-sized block.
+    assert max(sizes) <= 2 * rendered_cards_module._RENDERED_CARD_WINDOW_CHARS + len(card) + 64
+
+
+def test_oversized_block_window_does_not_adopt_a_distant_location() -> None:
+    """The window is a card's own neighbourhood, not the whole page."""
+    filler = "<p>" + ("filler text " * 20_000) + "</p>"
+    distant = "<span>Reykjavik, Iceland</span>"
+    card = (
+        "<div class='row'><a href='/jobs/technical-artist'>Apply</a>"
+        "<h3>Technical Artist</h3><span>Berlin, Germany</span></div>"
+    )
+    html = f"<html><body><div class='page'>{distant}{filler}{card}</div></body></html>"
+    assert len(html) > rendered_cards_module._RENDERED_CARD_BLOCK_MAX_CHARS
+    rows = extract_rendered_card_jobs(
+        html,
+        page_url="https://example.com/careers",
+        company="Example Studio",
+        source_id="example_window_decoy",
+        allow_any_anchor=True,
+    )
+
+    assert len(rows) == 1
+    assert rows[0]["city"] == "Berlin"

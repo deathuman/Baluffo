@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Callable
 from typing import Any
 
 from src.jobs.adapters.html_parsers import (
     extract_tag_texts,
     html_fragment_lines,
-    iter_anchor_fragments,
+    iter_anchor_fragments_with_spans,
     iter_block_fragments,
     strip_html_text,
 )
@@ -32,6 +33,7 @@ from src.jobs.adapters.plugins.static._runner import static_listing_job_row
 from src.jobs.adapters.plugins.types import AdapterPluginContext
 from src.jobs.adapters.provider_parsers import parse_generic_location_fields
 from src.jobs.adapters.static_runtime_support import (
+    TIME_BUDGET_EXCEEDED_ERROR,
     is_static_fetch_fallback_exception,
     safe_page_urljoin,
 )
@@ -279,6 +281,48 @@ _LEADING_POSTED_DATE_RE = re.compile(
 )
 
 
+# A card block is a card, not a page.
+#
+# The per-anchor text heuristics (title, location, terms) read the whole block for
+# every anchor it holds. A page whose one <div> swallows the document therefore made
+# the parse quadratic: the Lanterns detail page is 7.78 MB with a 6.58 MB block and
+# 6,065 anchors, which is hundreds of gigabytes of tag-stripping regex per parse. It
+# held a live fetch run for 3,999,782 ms -- and a later one for 15.6 M ms -- against a
+# 90 s source budget, because the budget was only checked between rows and a pure
+# parse never reached a guard. A block above this size is a page wrapper, not a card,
+# so each anchor is read from a bounded window around it instead; smaller blocks
+# compute their text lines once and share them across their anchors.
+_RENDERED_CARD_BLOCK_MAX_CHARS = 200_000
+
+# How much surrounding markup a page-wrapper block contributes to one anchor.
+#
+# The window, not the anchor body alone: a card's location or contract term usually
+# sits in a sibling element (``<tr><td><a>Title</a></td><td>Berlin</td></tr>``), so
+# reading the body alone would silently drop fields that exist a few dozen bytes
+# away. 2 KB each side is wider than any card and small enough that a page with
+# thousands of anchors still parses in seconds.
+_RENDERED_CARD_WINDOW_CHARS = 2_000
+
+
+def _raise_if_rendered_deadline_exhausted(deadline_monotonic: float | None) -> None:
+    """Stop a pure rendered-card parse at the source clock, not only between rows."""
+    if deadline_monotonic is None:
+        return
+    if float(time.perf_counter()) >= float(deadline_monotonic):
+        raise TimeoutError(TIME_BUDGET_EXCEEDED_ERROR)
+
+
+def _window_around_anchor(block_html: str, start: int, end: int) -> str:
+    """A bounded slice of a page-wrapper block around one anchor.
+
+    Wide enough to keep the sibling markup that usually carries a card's title or
+    location, far too narrow to re-scan the page once per anchor.
+    """
+    return block_html[
+        max(0, start - _RENDERED_CARD_WINDOW_CHARS) : end + _RENDERED_CARD_WINDOW_CHARS
+    ]
+
+
 def can_handle_rendered_cards(ctx: AdapterPluginContext) -> bool:
     identity = (ctx.source_identity or "").strip().lower()
     return identity in _RENDERED_CARD_HOSTS
@@ -435,12 +479,12 @@ def _extract_structured_cell_texts(fragment: str) -> list[str]:
     ]
 
 
-def _pick_title(block_html: str, anchor_body: str) -> str:
+def _pick_title(block_html: str, anchor_body: str, lines: list[str]) -> str:
     return (
         _pick_structured_cell_title(anchor_body)
         or _normalize_title_candidate(strip_html_text(anchor_body))
         or _pick_heading_title(block_html)
-        or _pick_line_title(block_html)
+        or _pick_line_title(lines)
     )
 
 
@@ -472,8 +516,8 @@ def _pick_heading_title(block_html: str) -> str:
     return ""
 
 
-def _pick_line_title(block_html: str) -> str:
-    for line in html_fragment_lines(block_html):
+def _pick_line_title(lines: list[str]) -> str:
+    for line in lines:
         candidate = _normalize_title_candidate(line)
         lower = candidate.lower()
         if candidate and lower not in _IGNORED_TOKENS and not _looks_like_title_metadata(lower):
@@ -481,11 +525,11 @@ def _pick_line_title(block_html: str) -> str:
     return ""
 
 
-def _pick_location_and_terms(block_html: str, title: str) -> tuple[str, str, str]:
+def _pick_location_and_terms(lines: list[str], title: str) -> tuple[str, str, str]:
     location = ""
     work_type = ""
     contract_type = ""
-    for line in html_fragment_lines(block_html):
+    for line in lines:
         candidate = clean_text(strip_html_text(line))
         if not candidate or candidate == title or candidate.lower() in _IGNORED_TOKENS:
             continue
@@ -674,9 +718,9 @@ def _has_job_entry_evidence(
 
 def _rendered_card_location_fields(
     *,
-    block_html: str,
     title: str,
     structured_cells: list[str],
+    lines: list[str],
 ) -> tuple[str, str, str, str, list[dict[str, str]], str]:
     locations: list[dict[str, str]] = []
     structured_work_type = ""
@@ -685,7 +729,7 @@ def _rendered_card_location_fields(
         locations, structured_work_type, structured_contract_type = _parse_structured_locations(
             structured_cells, title
         )
-    location, work_type, contract_type = _pick_location_and_terms(block_html, title)
+    location, work_type, contract_type = _pick_location_and_terms(lines, title)
     if locations:
         location = " | ".join(
             ", ".join(
@@ -736,8 +780,8 @@ def _rendered_card_location_fields(
     return city, country, work_type, contract_type, locations, location
 
 
-def _rendered_location_hint(block_html: str, title: str) -> str:
-    for line in html_fragment_lines(block_html):
+def _rendered_location_hint(lines: list[str], title: str) -> str:
+    for line in lines:
         candidate = clean_text(strip_html_text(line))
         if not candidate or candidate == title or candidate.lower() in _IGNORED_TOKENS:
             continue
@@ -753,6 +797,7 @@ def _append_rendered_anchor_candidate(
     anchor: dict[str, str],
     block_html: str,
     block_text: str,
+    lines: list[str],
     mode: str,
     page_url: str,
     company: str,
@@ -767,18 +812,18 @@ def _append_rendered_anchor_candidate(
         return
     anchor_body = anchor.get("body") or anchor.get("text") or ""
     structured_cells = _extract_structured_cell_texts(anchor_body)
-    title = _pick_title(block_html, anchor_body)
+    title = _pick_title(block_html, anchor_body, lines)
     if not title:
         return
     # The plugin lane returns these rows directly, so the shared listing-boundary
     # gate has to run at the extractor's own row boundary too.
     if looks_like_static_parser_noise_title(title):
         return
-    location_hint = _rendered_location_hint(block_html, title)
+    location_hint = _rendered_location_hint(lines, title)
     city, country, work_type, contract_type, locations, location = _rendered_card_location_fields(
-        block_html=block_html,
         title=title,
         structured_cells=structured_cells,
+        lines=lines,
     )
     if not _has_job_entry_evidence(
         href=href,
@@ -841,25 +886,45 @@ def _scan_rendered_card_blocks(
     href_tokens: tuple[str, ...],
     allow_any_anchor: bool,
     block_tags: tuple[str, ...],
+    deadline_monotonic: float | None = None,
 ) -> None:
     for tag in block_tags:
         for block_html in iter_block_fragments(html or "", tag):
-            block_text = clean_text(strip_html_text(block_html))
+            _raise_if_rendered_deadline_exhausted(deadline_monotonic)
+            oversized_block = len(block_html) > _RENDERED_CARD_BLOCK_MAX_CHARS
+            # The slice is the whole block unless it is a page wrapper, whose head is
+            # as good as its tail for the page-level evidence these checks want.
+            block_text = clean_text(strip_html_text(block_html[:_RENDERED_CARD_BLOCK_MAX_CHARS]))
             if not _rendered_card_block_has_candidates(
                 block_text, allow_any_anchor=allow_any_anchor
             ):
                 continue
+            entries = list(iter_anchor_fragments_with_spans(block_html))
+            spans = {id(anchor): (start, end) for anchor, start, end in entries}
+            # Derived once per block: re-deriving it for every anchor is what made a
+            # large block quadratic. A wrapper derives its windows in the loop, so
+            # this stays empty for it and is never read.
+            block_lines = [] if oversized_block else html_fragment_lines(block_html)
             for anchor in _rendered_card_anchor_candidates(
-                list(iter_anchor_fragments(block_html)),
+                [anchor for anchor, _start, _end in entries],
                 href_tokens=href_tokens,
                 allow_any_anchor=allow_any_anchor,
             ):
+                _raise_if_rendered_deadline_exhausted(deadline_monotonic)
+                if oversized_block:
+                    start, end = spans[id(anchor)]
+                    anchor_block = _window_around_anchor(block_html, start, end)
+                    anchor_lines = html_fragment_lines(anchor_block)
+                else:
+                    anchor_block = block_html
+                    anchor_lines = block_lines
                 _append_rendered_anchor_candidate(
                     jobs=jobs,
                     seen_links=seen_links,
                     anchor=anchor,
-                    block_html=block_html,
+                    block_html=anchor_block,
                     block_text=block_text,
+                    lines=anchor_lines,
                     mode="block",
                     page_url=page_url,
                     company=company,
@@ -877,15 +942,29 @@ def _scan_rendered_card_fallback_anchors(
     company: str,
     source_id: str,
     href_tokens: tuple[str, ...],
+    deadline_monotonic: float | None = None,
 ) -> None:
-    page_text = clean_text(strip_html_text(html or ""))
-    for anchor in iter_anchor_fragments(html or ""):
+    page_html = html or ""
+    oversized_page = len(page_html) > _RENDERED_CARD_BLOCK_MAX_CHARS
+    page_text = clean_text(strip_html_text(page_html[:_RENDERED_CARD_BLOCK_MAX_CHARS]))
+    # One pass over the page, shared by every anchor; a page too large to be a card
+    # set derives a bounded window per anchor instead.
+    page_lines = [] if oversized_page else html_fragment_lines(page_html)
+    for anchor, anchor_start, anchor_end in iter_anchor_fragments_with_spans(page_html):
+        _raise_if_rendered_deadline_exhausted(deadline_monotonic)
+        if oversized_page:
+            anchor_block = _window_around_anchor(page_html, anchor_start, anchor_end)
+            anchor_lines = html_fragment_lines(anchor_block)
+        else:
+            anchor_block = page_html
+            anchor_lines = page_lines
         _append_rendered_anchor_candidate(
             jobs=jobs,
             seen_links=seen_links,
             anchor=anchor,
-            block_html=html or "",
+            block_html=anchor_block,
             block_text=page_text,
+            lines=anchor_lines,
             mode="fallback",
             page_url=page_url,
             company=company,
@@ -903,7 +982,15 @@ def extract_rendered_card_jobs(
     href_tokens: tuple[str, ...] = (),
     allow_any_anchor: bool = False,
     block_tags: tuple[str, ...] = ("tr", "td", "li", "article", "section", "div"),
+    deadline_monotonic: float | None = None,
 ) -> list[RawJob]:
+    """Extract rendered-card rows, bounded by the caller's source clock.
+
+    ``deadline_monotonic`` is a ``time.perf_counter`` value. A pure parse has no
+    network to interrupt it, so without this a single oversized document could hold
+    a source far past its budget; when the clock is reached the parse raises
+    ``TimeoutError("time_budget_exceeded")`` exactly like a deadline-capped fetch.
+    """
     jobs: list[RawJob] = []
     seen_links: set[str] = set()
 
@@ -917,6 +1004,7 @@ def extract_rendered_card_jobs(
         href_tokens=href_tokens,
         allow_any_anchor=allow_any_anchor,
         block_tags=block_tags,
+        deadline_monotonic=deadline_monotonic,
     )
     if allow_any_anchor and not jobs:
         _scan_rendered_card_fallback_anchors(
@@ -927,6 +1015,7 @@ def extract_rendered_card_jobs(
             company=company,
             source_id=source_id,
             href_tokens=href_tokens,
+            deadline_monotonic=deadline_monotonic,
         )
     return jobs
 

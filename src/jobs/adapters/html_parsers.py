@@ -76,27 +76,42 @@ def extract_tag_texts(fragment: str, tags: Iterable[str]) -> list[str]:
     return values
 
 
-def iter_anchor_fragments(html_text: str) -> Iterable[dict[str, str]]:
+_ANCHOR_FRAGMENT_PATTERN = re.compile(
+    r"(?is)<a\b(?P<before>[^>]*)href\s*=\s*(?P<quote>['\"])(?P<href>.*?)(?P=quote)(?P<after>[^>]*)>(?P<body>.*?)</a>"
+)
+
+
+def iter_anchor_fragments_with_spans(
+    html_text: str,
+) -> Iterable[tuple[dict[str, str], int, int]]:
+    """Anchor fragments paired with the span of each whole ``<a>...</a>`` match.
+
+    The span lets a caller that cannot afford to read a page-sized block read a
+    bounded window around one anchor instead; the anchor dict itself is identical
+    to what ``iter_anchor_fragments`` yields.
+    """
     if not html_text:
         return []
-    pattern = re.compile(
-        r"(?is)<a\b(?P<before>[^>]*)href\s*=\s*(?P<quote>['\"])(?P<href>.*?)(?P=quote)(?P<after>[^>]*)>(?P<body>.*?)</a>"
-    )
-    rows: list[dict[str, str]] = []
-    for match in pattern.finditer(html_text):
+    rows: list[tuple[dict[str, str], int, int]] = []
+    for match in _ANCHOR_FRAGMENT_PATTERN.finditer(html_text):
         attrs = f"{match.group('before')}{match.group('after')}"
         href = clean_text(unescape(match.group("href")))
         body = match.group("body") or ""
-        rows.append(
-            {
-                "href": href,
-                "body": body,
-                "text": strip_html_text(body),
-                "attrs": attrs,
-                "class": _extract_html_attr(attrs, "class"),
-            }
-        )
+        row = {
+            "href": href,
+            "body": body,
+            "text": strip_html_text(body),
+            "attrs": attrs,
+            "class": _extract_html_attr(attrs, "class"),
+        }
+        rows.append((row, match.start(), match.end()))
     return rows
+
+
+def iter_anchor_fragments(html_text: str) -> Iterable[dict[str, str]]:
+    if not html_text:
+        return []
+    return [anchor for anchor, _start, _end in iter_anchor_fragments_with_spans(html_text)]
 
 
 def iter_block_fragments(html_text: str, tag: str) -> Iterable[str]:

@@ -722,12 +722,15 @@ def _append_rendered_card_rows(
 ) -> tuple[int, bool, int]:
     from src.jobs.adapters import static_listing as _sl
 
+    # The source clock is handed to the parse itself: a rendered-card parse is pure
+    # CPU, so the per-row guard below cannot stop one oversized document.
     rendered_rows = _sl.extract_rendered_card_jobs(
         listing_html,
         page_url=page_url,
         company=ctx.company,
         source_id=clean_text(ctx.source.get("id")) or ctx.source_name,
         allow_any_anchor=True,
+        deadline_monotonic=float(ctx.source_deadline),
     )
     if rendered_rows:
         # Stamp the board's visible card count before per-row verification:

@@ -427,6 +427,7 @@ def _process_detail_result_row(
         ignored_link_titles=ctx.ignored_link_titles,
         default_path_tokens=ctx.runtime_config.default_path_tokens,
         default_query_keys=ctx.runtime_config.default_query_keys,
+        deadline_monotonic=float(ctx.source_deadline),
     )
     ctx.stats["fetch_cache_hits"] += 1 if detail_result.get("cacheHit") else 0
     ctx.stats["detail_fetch_ms"] += int(detail_result.get("fetchMs") or 0)

@@ -57,6 +57,10 @@ def process_detail_html(
     ignored_link_titles: set[str],
     default_path_tokens: list[str] | None = None,
     default_query_keys: list[str] | None = None,
+    # Absolute ``time.perf_counter`` deadline for the source. A rendered-card
+    # detail parse is pure CPU with no network to interrupt it, so this is the
+    # only clock that can stop an oversized document from holding the source.
+    deadline_monotonic: float | None = None,
 ) -> dict[str, Any]:
     parse_started = time.perf_counter()
     detail_jobs = parse_jobpostings_from_html(
@@ -118,6 +122,7 @@ def process_detail_html(
             company=company,
             source_name=source_name,
             source=source,
+            deadline_monotonic=deadline_monotonic,
         )
         if rows:
             parse_empty = False
@@ -293,4 +298,5 @@ def process_detail_link(
         ignored_link_titles=ignored_link_titles,
         default_path_tokens=default_path_tokens,
         default_query_keys=default_query_keys,
+        deadline_monotonic=source_started_mono + float(static_source_time_budget_s),
     )

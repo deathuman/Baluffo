@@ -13,7 +13,12 @@ from typing import Any
 
 import pytest
 
-from src.jobs.adapters import static_listing, static_listing_rows, static_listing_traversal
+from src.jobs.adapters import (
+    static_detail_heuristics_parse,
+    static_listing,
+    static_listing_rows,
+    static_listing_traversal,
+)
 from src.jobs.adapters.static_listing_flow import _finish_generic_source
 from src.jobs.adapters.static_listing_state import StaticListingStageState
 from src.jobs.adapters.static_listing_traversal import (
@@ -567,3 +572,81 @@ def test_healthy_source_report_has_no_deadline_kind() -> None:
         {"name": "Healthy", "adapter": "static", "status": "ok", "keptCount": 7}
     )
     assert "deadlineKind" not in report
+
+
+def test_listing_rows_rendered_parse_receives_the_source_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rows flow hands the source clock to the rendered-card parse.
+
+    That parse is pure CPU, so the rows loop's per-row budget guard cannot stop
+    one oversized document; only the deadline passed here can. A dropped argument
+    (the parse defaults to ``None``) would leave the in-parse checks unreachable.
+    """
+    ctx = _make_static_context()
+    ctx.source_deadline = 8333.25
+    seen: dict[str, Any] = {}
+
+    def _spy(_html: str, **kwargs: Any) -> list[dict[str, Any]]:
+        seen.update(kwargs)
+        return []
+
+    monkeypatch.setattr(static_listing, "extract_rendered_card_jobs", _spy)
+
+    emitted = static_listing_rows._append_rendered_card_rows(
+        ctx,
+        "<html><body></body></html>",
+        "https://mundfish.com/en/careers",
+        30,
+        [],
+        set(),
+    )
+
+    assert emitted == (0, False, 0)
+    assert seen["deadline_monotonic"] == ctx.source_deadline
+
+
+def test_detail_traversal_rendered_parse_receives_the_source_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The traversal row handler threads its source clock down to the parse.
+
+    This is the other door into the pure parse: a traversal page that yields no
+    concrete rows falls through to rendered-card extraction, and a missing
+    deadline here would disable the in-parse checks for every traversed page.
+    """
+    ctx = _make_static_context()
+    ctx.source_deadline = 8333.25
+    seen: dict[str, Any] = {}
+
+    def _spy(_html: str, **kwargs: Any) -> list[dict[str, Any]]:
+        seen.update(kwargs)
+        return [
+            {
+                "title": "Level Designer",
+                "jobLink": "https://mundfish.com/careers/level-designer",
+            }
+        ]
+
+    monkeypatch.setattr(static_detail_heuristics_parse, "extract_rendered_card_jobs", _spy)
+
+    static_listing_traversal._process_detail_result_row(
+        ctx,
+        StaticDetailTraversalPlan(
+            page_url="https://mundfish.com/en/careers",
+            detail_links=[],
+            detail_concurrency=1,
+            detail_retries=0,
+            source_budget_s=30,
+        ),
+        _StaticDetailTraversalState(),
+        {},
+        {
+            "url": "https://mundfish.com/careers/level-designer",
+            "ok": True,
+            "text": "<html><body><h1>Level Designer</h1></body></html>",
+            "payload": {"detailTitle": "Level Designer", "detailDepth": 0},
+        },
+    )
+
+    assert seen["deadline_monotonic"] == ctx.source_deadline
