@@ -12,6 +12,11 @@ import time
 from pathlib import Path
 from typing import Any, Protocol, cast
 
+from src.bridge.fetch_report_history import (
+    MAX_HISTORY_RUN_ID_CHARS,
+    FetchReportHistorySlotError,
+    read_fetch_report_history_slot,
+)
 from src.bridge.fetch_report_review_state import load_fetch_report_with_dedup_review_state
 from src.bridge.fetch_report_summary import (
     compact_fetch_report_summary_payload,
@@ -389,6 +394,47 @@ def _handle_fetch_report_route(
     return True
 
 
+def _handle_fetch_report_history_route(
+    handler: BridgeResponseWriter,
+    *,
+    api: _FetchReportRouteApi,
+    query: dict[str, list[str]],
+) -> bool:
+    """Serve one digest-matched history slot for a past run, read-only.
+
+    Manual recovery of a run's per-source timings used to need host shell access
+    to the data directory. This route exposes the same single slot the writer
+    already deduped, bounded and without accepting any path from the caller.
+    """
+    run_id = str((query.get("runId") or [""])[0] or "").strip()
+    if not run_id:
+        handler.send_json({"ok": False, "error": "runId is required"}, status=400)
+        return True
+    if len(run_id) > MAX_HISTORY_RUN_ID_CHARS:
+        handler.send_json(
+            {"ok": False, "error": f"runId exceeds {MAX_HISTORY_RUN_ID_CHARS} characters"},
+            status=400,
+        )
+        return True
+    try:
+        slot = read_fetch_report_history_slot(
+            data_dir=api.JOBS_FETCH_REPORT_PATH.parent,
+            run_id=run_id,
+        )
+    except FetchReportHistorySlotError as exc:
+        handler.send_json({"ok": False, "runId": run_id, "error": str(exc)}, status=exc.status)
+        return True
+    if slot is None:
+        handler.send_json(
+            {"ok": False, "runId": run_id, "error": "no fetch-report history slot for runId"},
+            status=404,
+        )
+        return True
+    slot_name, payload = slot
+    handler.send_json({"ok": True, "runId": run_id, "slot": slot_name, "report": payload})
+    return True
+
+
 def handle_fetch_report_routes(
     handler: BridgeResponseWriter,
     *,
@@ -403,5 +449,8 @@ def handle_fetch_report_routes(
 
     if path == "/ops/fetch-report":
         return _handle_fetch_report_route(handler, api=api, query=query)
+
+    if path == "/ops/fetch-report-history":
+        return _handle_fetch_report_history_route(handler, api=api, query=query)
 
     return False

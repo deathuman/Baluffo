@@ -54,6 +54,20 @@ def _run_slug(payload: dict[str, Any]) -> str:
     return slug
 
 
+def run_id_slot_component(run_id: str) -> str:
+    """Digest-derived slot filename component for a run ID string.
+
+    Shared by the writer and read-only lookup callers so the slot address can
+    never drift: only this hex digest reaches the filename, never the runId text.
+    Returns an empty string for a blank runId; callers using it as a filename
+    component must reject that case.
+    """
+    cleaned = str(run_id or "").strip()
+    if not cleaned:
+        return ""
+    return hashlib.sha256(cleaned.encode("utf-8")).hexdigest()[:16]
+
+
 def _slot_run_component(payload: dict[str, Any], stamp: str) -> str:
     """Slot filename component derived from the report's runId.
 
@@ -64,10 +78,8 @@ def _slot_run_component(payload: dict[str, Any], stamp: str) -> str:
     the stored payload, and per-run dedup keys on the payload content, so the
     mapping stays deterministic and one-to-one.
     """
-    run_id = str(payload.get("runId") or "").strip()
-    if run_id:
-        return hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:16]
-    return f"run-{stamp}"
+    component = run_id_slot_component(str(payload.get("runId") or ""))
+    return component or f"run-{stamp}"
 
 
 def _upsert_history_slot(

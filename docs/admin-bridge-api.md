@@ -107,6 +107,7 @@ When `sourceRegistry=sqlite`, the registry GET routes and POST mutations read an
 |--------|------|---------|
 | GET | `/fetcher/log` | Fetcher log (supports `?offset=`, or `?view=tail&limitChars=`) |
 | GET | `/ops/fetch-report` | Last fetch report |
+| GET | `/ops/fetch-report-history?runId=` | One digest-matched fetch-report history slot for a past run (read-only). Returns 400 without `runId`, 404 when the run has no slot, 413 when the slot exceeds the read size cap |
 | GET | `/ops/fetcher-metrics?windowRuns=` | Fetcher performance metrics |
 | POST | `/tasks/run-jobs-bootstrap` | First-run/retry sheet-limited bootstrap fetch. Returns `{started, runId, task: "jobs_bootstrap", taskType: "fetch", preset: "bootstrap_sheets", coverageScope: "bootstrap_sheets"}`. It does not replace a runtime feed the app can serve, including after a successful full pipeline, but rebuilds a missing or unreadable feed. |
 | POST | `/tasks/run-fetcher` | Run fetcher with presets (`{preset: "default"|"incremental"|"retry_failed"|"force_full"|"uncapped", ...}`) |

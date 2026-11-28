@@ -513,6 +513,13 @@ BRIDGE_ROUTES: tuple[BridgeRoute, ...] = (
     ),
     _route(
         "GET",
+        "/ops/fetch-report-history",
+        EXACT,
+        GET_FETCH_REPORT_HANDLER,
+        "support",
+    ),
+    _route(
+        "GET",
         "/source-policy/recommendations",
         EXACT,
         GET_SOURCE_POLICY_HANDLER,
