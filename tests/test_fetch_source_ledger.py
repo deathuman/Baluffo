@@ -8,12 +8,9 @@ of re-parsing full history slots on every metrics poll.
 from __future__ import annotations
 
 import json
-import threading
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
-from src.bridge.ops_api import OpsApi, OpsDeps, OpsPaths
 from src.bridge.routes.get_ops_diagnostics import handle_ops_diagnostic_routes
 from src.fetch_source_ledger import (
     SOURCE_LEDGER_FILE_NAME,
@@ -27,8 +24,8 @@ from src.fetch_source_ledger import (
 from src.fetcher_metrics import build_metrics
 from src.pipeline_io import write_text_if_changed
 from src.report_history_slots import FETCH_REPORT_HISTORY_DIR_NAME, upsert_history_slot
-from src.shared.utils import parse_iso
 from tests.helpers.bridge_api import FakeHandler
+from tests.helpers.ops_api import make_ops_api
 
 
 def _report(
@@ -295,55 +292,6 @@ def test_terminal_fetch_report_write_records_the_compact_source_row(tmp_path: Pa
     assert load_source_records(tmp_path)[0]["sources"][0]["durationMs"] == 700
 
 
-def _ops_api(root: Path) -> OpsApi:
-    """A real OpsApi over the temp data dir; only the lifecycle row sources are empty."""
-    paths = OpsPaths(
-        ops_alert_state=root / "ops-alert-state.json",
-        jobs_fetch_report=root / "jobs-fetch-report.json",
-        active_task_snapshot=root / "admin-active-task-snapshot.json",
-        dedup_review_state=root / "dedup-review-state.json",
-        jobs_fetch_tasks=root / "jobs-fetch-tasks.json",
-        discovery_report=root / "source-discovery-report.json",
-        sync_live_task=root / "sync-live-task.json",
-        task_state=root / "task-state.json",
-    )
-    deps = OpsDeps(
-        load_json_object=lambda _path, default: default,
-        save_json_atomic=lambda _path, _payload: None,
-        load_state=lambda: {"active": [], "pending": [], "rejected": []},
-        get_registry_summary_payload=lambda: {},
-        load_tombstones=lambda: {},
-        now_iso=lambda: "2026-11-27T12:00:00+00:00",
-        now_utc=lambda: datetime(2026, 11, 27, 12, 0, tzinfo=UTC),
-        parse_iso=parse_iso,
-        read_tasks_config=lambda: {},
-        ops_state_lock=threading.RLock(),
-        load_run_history=lambda: [],
-        save_run_history=lambda _rows: None,
-        prune_started_rows_for_type=lambda *_args, **_kwargs: None,
-        clear_task_state=lambda _task_type: None,
-        clear_task_state_locked=lambda _task_type: None,
-        upsert_run_history=lambda *_args, **_kwargs: {},
-        report_is_stale_in_progress=lambda *_args, **_kwargs: False,
-        get_active_sync_runs=lambda: set(),
-        get_sync_status_payload=lambda: {},
-        get_jobs_pipeline_status_payload=lambda: {},
-        normalize_fetch_report_contract=lambda payload: payload,
-        normalize_discovery_report_contract=lambda payload: payload,
-        desktop_mode=False,
-        get_desktop_last_activity_at=lambda: "",
-        get_owner_state=lambda: {},
-        ops_schema_version=1,
-        get_updater_status_payload=lambda: {},
-        app_version="0.0.0-test",
-        get_lifecycle_current_runs=lambda: [],
-        get_lifecycle_recent_runs=lambda: [],
-        orphan_lifecycle_run=lambda *_args, **_kwargs: None,
-        get_jobs_pipeline_schedule_ops_entry=lambda: {"enabled": False, "note": "disabled"},
-    )
-    return OpsApi(paths=paths, deps=deps)
-
-
 def test_fetcher_metrics_route_returns_the_ledger_from_a_temp_data_dir(tmp_path: Path) -> None:
     report = _report(
         "fetch_live",
@@ -357,7 +305,7 @@ def test_fetcher_metrics_route_returns_the_ledger_from_a_temp_data_dir(tmp_path:
         handler,
         # OpsApi implements this route's surface; the protocol declares the whole
         # diagnostics family, which this path never calls.
-        api=cast(Any, _ops_api(tmp_path)),
+        api=cast(Any, make_ops_api(tmp_path)),
         path="/ops/fetcher-metrics",
         query={"windowRuns": ["20"]},
     )

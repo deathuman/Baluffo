@@ -1,6 +1,5 @@
-import threading
 import time
-from datetime import UTC, datetime
+from datetime import datetime
 from unittest import mock
 
 import pytest
@@ -9,6 +8,7 @@ from src.bridge import ops_api as ops_api_module
 from src.bridge import ops_api_core as ops_api_core_module
 from src.bridge import ops_task_live as ops_task_live_module
 from src.bridge.active_task_snapshot import write_snapshot
+from tests.helpers.ops_api import make_ops_api
 
 
 def _make_ops_api(
@@ -33,51 +33,15 @@ def _make_ops_api(
         calls["schedule"] += 1
         return {"enabled": False, "note": "disabled"}
 
-    paths = ops_api_module.OpsPaths(
-        ops_alert_state=tmp_path / "ops-alert-state.json",
-        jobs_fetch_report=tmp_path / "jobs-fetch-report.json",
-        active_task_snapshot=tmp_path / "admin-active-task-snapshot.json",
-        dedup_review_state=tmp_path / "dedup-review-state.json",
-        jobs_fetch_tasks=tmp_path / "jobs-fetch-tasks.json",
-        discovery_report=tmp_path / "source-discovery-report.json",
-        sync_live_task=tmp_path / "sync-live-task.json",
-        task_state=tmp_path / "task-state.json",
+    api = make_ops_api(
+        tmp_path,
+        current_runs=current,
+        recent_runs=recent,
+        schedule_entry=pipeline_schedule,
+        parse_iso_fn=parse_iso or (lambda _value: None),
+        orphan_lifecycle_run=orphan_lifecycle_run,
     )
-    deps = ops_api_module.OpsDeps(
-        load_json_object=lambda _path, default: default,
-        save_json_atomic=lambda _path, _payload: None,
-        load_state=lambda: {"active": [], "pending": [], "rejected": []},
-        get_registry_summary_payload=lambda: {},
-        load_tombstones=lambda: {},
-        now_iso=lambda: "2026-06-05T10:00:00+00:00",
-        now_utc=lambda: datetime(2026, 6, 5, 10, 0, tzinfo=UTC),
-        parse_iso=parse_iso or (lambda _value: None),
-        read_tasks_config=lambda: {},
-        ops_state_lock=threading.RLock(),
-        load_run_history=lambda: [],
-        save_run_history=lambda _rows: None,
-        prune_started_rows_for_type=lambda *_args, **_kwargs: None,
-        clear_task_state=lambda _task_type: None,
-        clear_task_state_locked=lambda _task_type: None,
-        upsert_run_history=lambda *_args, **_kwargs: {},
-        report_is_stale_in_progress=lambda *_args, **_kwargs: False,
-        get_active_sync_runs=lambda: set(),
-        get_sync_status_payload=lambda: {},
-        get_jobs_pipeline_status_payload=lambda: {},
-        normalize_fetch_report_contract=lambda payload: payload,
-        normalize_discovery_report_contract=lambda payload: payload,
-        desktop_mode=False,
-        get_desktop_last_activity_at=lambda: "",
-        get_owner_state=lambda: {},
-        ops_schema_version=1,
-        get_updater_status_payload=lambda: {},
-        app_version="0.0.0-test",
-        get_lifecycle_current_runs=current,
-        get_lifecycle_recent_runs=recent,
-        orphan_lifecycle_run=orphan_lifecycle_run or (lambda *_args, **_kwargs: None),
-        get_jobs_pipeline_schedule_ops_entry=pipeline_schedule,
-    )
-    return ops_api_module.OpsApi(paths=paths, deps=deps), calls
+    return api, calls
 
 
 def test_task_state_summary_uses_fresh_hot_snapshot_without_lifecycle_rows(tmp_path) -> None:

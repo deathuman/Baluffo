@@ -7,11 +7,11 @@ row read is already screened for stale terminal progress.
 
 from __future__ import annotations
 
-import threading
 from datetime import UTC, datetime
 from typing import Any
 
 from src.bridge import ops_api as ops_api_module
+from tests.helpers.ops_api import make_ops_api
 
 NOW = "2026-06-05T10:00:00+00:00"
 
@@ -40,52 +40,18 @@ def _build_api(
         calls["status"] += 1
         return {"active": False}
 
-    paths = ops_api_module.OpsPaths(
-        ops_alert_state=tmp_path / "ops-alert-state.json",
-        jobs_fetch_report=tmp_path / "jobs-fetch-report.json",
-        active_task_snapshot=tmp_path / "admin-active-task-snapshot.json",
-        dedup_review_state=tmp_path / "dedup-review-state.json",
-        jobs_fetch_tasks=tmp_path / "jobs-fetch-tasks.json",
-        discovery_report=tmp_path / "source-discovery-report.json",
-        sync_live_task=tmp_path / "sync-live-task.json",
-        task_state=tmp_path / "task-state.json",
+    overrides: dict[str, Any] = {"get_jobs_pipeline_status_payload": pipeline_status}
+    if schedule_entry_for_rows is not None:
+        overrides["get_jobs_pipeline_schedule_ops_entry_for_rows"] = schedule_entry_for_rows
+    api = make_ops_api(
+        tmp_path,
+        current_runs=lambda: [dict(row) for row in current],
+        recent_runs=lambda: [dict(row) for row in recent],
+        schedule_entry=schedule_entry,
+        parse_iso_fn=_parse_iso,
+        deps_overrides=overrides,
     )
-    deps = ops_api_module.OpsDeps(
-        load_json_object=lambda _path, default: default,
-        save_json_atomic=lambda _path, _payload: None,
-        load_state=lambda: {"active": [], "pending": [], "rejected": []},
-        get_registry_summary_payload=lambda: {},
-        load_tombstones=lambda: {},
-        now_iso=lambda: NOW,
-        now_utc=lambda: datetime(2026, 6, 5, 10, 0, tzinfo=UTC),
-        parse_iso=_parse_iso,
-        read_tasks_config=lambda: {},
-        ops_state_lock=threading.RLock(),
-        load_run_history=lambda: [],
-        save_run_history=lambda _rows: None,
-        prune_started_rows_for_type=lambda *_args, **_kwargs: None,
-        clear_task_state=lambda _task_type: None,
-        clear_task_state_locked=lambda _task_type: None,
-        upsert_run_history=lambda *_args, **_kwargs: {},
-        report_is_stale_in_progress=lambda *_args, **_kwargs: False,
-        get_active_sync_runs=lambda: set(),
-        get_sync_status_payload=lambda: {},
-        get_jobs_pipeline_status_payload=pipeline_status,
-        normalize_fetch_report_contract=lambda payload: payload,
-        normalize_discovery_report_contract=lambda payload: payload,
-        desktop_mode=False,
-        get_desktop_last_activity_at=lambda: "",
-        get_owner_state=lambda: {},
-        ops_schema_version=1,
-        get_updater_status_payload=lambda: {},
-        app_version="0.0.0-test",
-        get_lifecycle_current_runs=lambda: [dict(row) for row in current],
-        get_lifecycle_recent_runs=lambda: [dict(row) for row in recent],
-        orphan_lifecycle_run=lambda *_args, **_kwargs: None,
-        get_jobs_pipeline_schedule_ops_entry=schedule_entry,
-        get_jobs_pipeline_schedule_ops_entry_for_rows=schedule_entry_for_rows,
-    )
-    return ops_api_module.OpsApi(paths=paths, deps=deps), calls
+    return api, calls
 
 
 def test_health_passes_projected_recent_rows_to_pipeline_schedule(tmp_path) -> None:
