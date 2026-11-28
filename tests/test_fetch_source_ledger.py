@@ -170,10 +170,46 @@ def test_source_cost_ledger_ranks_by_total_duration_against_run_wall_clock() -> 
         "hotRuns": 1,
         "worstRunSourceShare": 0.989,
         "detailFetchMs": 7000,
+        "detailFetchShare": 0.5,
     }
     assert studio_b["msPerKeptJob"] == 80.0
     assert studio_b["hotRuns"] == 0
     assert studio_c["hotRuns"] == 0
+
+
+def test_source_cost_ledger_splits_detail_fetch_from_the_rest() -> None:
+    record = build_source_record(
+        _report(
+            "fetch_detail",
+            sources=[
+                {
+                    "name": "Detail Heavy",
+                    "durationMs": 4000,
+                    "keptCount": 2,
+                    "stageTimingsMs": {"detailFetch": 3000},
+                },
+                {"name": "Listing Only", "durationMs": 1000, "keptCount": 1},
+                {
+                    "name": "Overstated",
+                    "durationMs": 1000,
+                    "keptCount": 0,
+                    "stageTimingsMs": {"detailFetch": 5000},
+                },
+            ],
+        )
+    )
+    assert record is not None
+
+    rows = {
+        row["name"]: row for row in build_source_cost_ledger([record], window_runs=1)["sources"]
+    }
+
+    assert rows["Detail Heavy"]["detailFetchMs"] == 3000
+    assert rows["Detail Heavy"]["detailFetchShare"] == 0.75
+    assert rows["Listing Only"]["detailFetchMs"] == 0
+    assert rows["Listing Only"]["detailFetchShare"] == 0.0
+    # A stage timer larger than the row duration is bounded, never > 1.
+    assert rows["Overstated"]["detailFetchShare"] == 1.0
 
 
 def test_source_cost_ledger_reads_only_the_newest_runs_in_the_window() -> None:

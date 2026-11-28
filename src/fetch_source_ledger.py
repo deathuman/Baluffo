@@ -143,8 +143,9 @@ def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int)
 
     Each row carries its share of the window's source time, its share of the
     window's run wall clock (which can exceed 1 when sources run concurrently),
-    cost per kept job, and how many runs it was hot in: one of the run's three
-    slowest sources and at least twice an equal share of its source time.
+    cost per kept job, its detail-fetch share of its own duration, and how many
+    runs it was hot in: one of the run's three slowest sources and at least twice
+    an equal share of its source time.
     """
     clean = [record for record in records if isinstance(record, dict)]
     clean.sort(key=lambda record: _clean_text(record.get("finishedAt")))
@@ -195,6 +196,7 @@ def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int)
     for name, entry in ranked:
         duration_ms = int(entry["durationMs"])
         kept_count = int(entry["keptCount"])
+        detail_ms = int(entry["detailFetchMs"])
         sources.append(
             {
                 "name": name,
@@ -208,7 +210,11 @@ def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int)
                 "msPerKeptJob": round(duration_ms / kept_count, 1) if kept_count else None,
                 "hotRuns": int(entry["hotRuns"]),
                 "worstRunSourceShare": round(float(entry["worstRunSourceShare"]), 4),
-                "detailFetchMs": int(entry["detailFetchMs"]),
+                "detailFetchMs": detail_ms,
+                # Clamped: a stage timer can over-report against the row duration.
+                "detailFetchShare": round(min(1.0, detail_ms / duration_ms), 4)
+                if duration_ms
+                else 0.0,
             }
         )
     return {
