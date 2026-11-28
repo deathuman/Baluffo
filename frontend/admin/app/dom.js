@@ -104,6 +104,7 @@ const ADMIN_REF_DEFINITIONS = Object.freeze({
   adminRegistryConflictsReviewEl: { token: "registryConflictsReview" },
   adminOpsFetcherMetricsEl: { token: "opsFetcherMetrics" },
   adminOpsAuditArtifactsEl: { token: "opsAuditArtifacts" },
+  adminRegistrySyncDiagnosticsEl: { token: "registrySyncDiagnostics" },
   adminOpsDedupListsEl: { token: "opsDedupLists" },
   adminOpsTrendsEl: { token: "opsTrends" },
   adminOpsHistoryEl: { token: "opsHistory" },

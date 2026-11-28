@@ -1903,7 +1903,6 @@ body::-webkit-scrollbar-thumb:hover,
 }
 
 .admin-ops-alerts:empty,
-#admin-ops-audit-artifacts:empty,
 #admin-ops-fetcher-metrics:empty {
   min-height: 0;
   margin-bottom: 0;
@@ -2056,6 +2055,32 @@ body::-webkit-scrollbar-thumb:hover,
    table's own shell. */
 #admin-ops-audit-artifacts {
   min-width: 0;
+}
+
+/* No payload yet: leave no gap between the discovery log and the bulk actions. */
+#admin-ops-audit-artifacts:empty {
+  display: none;
+}
+
+.admin-ops-audit-artifacts-details summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+}
+
+.admin-ops-audit-artifacts-label {
+  font-weight: 700;
+}
+
+.admin-ops-audit-artifacts-counts {
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.admin-ops-audit-artifacts-body {
+  padding: 0 0.55rem 0.55rem;
 }
 
 .admin-ops-audit-artifacts-table {
@@ -4003,6 +4028,15 @@ body::-webkit-scrollbar-thumb:hover,
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--surface-6) 88%, transparent), color-mix(in srgb, var(--surface-2) 92%, transparent));
   min-width: 0;
+}
+
+/* Registry and sync detail lives with the sync controls; it is a disclosure, not a card. */
+.admin-registry-sync-diagnostics {
+  margin-top: 0.8rem;
+}
+
+.admin-registry-sync-diagnostics:empty {
+  display: none;
 }
 
 .admin-sync-card-head {

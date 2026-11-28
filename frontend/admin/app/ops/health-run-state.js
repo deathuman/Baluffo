@@ -60,12 +60,14 @@ export function createOpsRunState({
       : { summary: {}, summaryStatus: "pending", conflicts: [] };
   }
 
+  // Null, not a fabricated empty payload: the surface has to be able to say "not loaded
+  // yet" instead of claiming there are no artifacts.
   function getCachedDiscoveryAuditArtifactsPayload() {
     return state.latestDiscoveryAuditArtifactsPayload
       && typeof state.latestDiscoveryAuditArtifactsPayload === "object"
       && !Array.isArray(state.latestDiscoveryAuditArtifactsPayload)
       ? state.latestDiscoveryAuditArtifactsPayload
-      : { ok: true, artifacts: [] };
+      : null;
   }
 
   function hasActiveRows(taskStatePayload = getCachedTaskStatePayload()) {

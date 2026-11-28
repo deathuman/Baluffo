@@ -125,84 +125,14 @@ function renderAdminOpsKpis(kpisEl, kpis, status, options = {}) {
     medianFetchDurationMs7d: hasOwnField(kpis, "medianFetchDurationMs7d") ? kpis?.medianFetchDurationMs7d : "__pending__",
     p90FetchDurationMs7d: hasOwnField(kpis, "p90FetchDurationMs7d") ? kpis?.p90FetchDurationMs7d : "__pending__",
     fetchDurationSampleCount7d: hasOwnField(kpis, "fetchDurationSampleCount7d") ? kpis?.fetchDurationSampleCount7d : "__pending__",
-    lastSuccessfulFetchAge: hasOwnField(kpis, "lastSuccessfulFetchAge") ? String(kpis?.lastSuccessfulFetchAge || "") : "__pending__",
-    registrySync: kpis?.registrySync || {},
-    providerCoverage: kpis?.providerCoverage || {},
-    dedupReviewState: kpis?.dedupReviewState || {}
+    lastSuccessfulFetchAge: hasOwnField(kpis, "lastSuccessfulFetchAge") ? String(kpis?.lastSuccessfulFetchAge || "") : "__pending__"
   });
   if (canPatchInPlace && kpisEl.dataset.opsKpisSig === signature) return;
   if (canPatchInPlace) kpisEl.dataset.opsKpisSig = signature;
-  const registrySync = kpis?.registrySync && typeof kpis.registrySync === "object"
-    ? kpis.registrySync
-    : {};
-  const providerCoverage = kpis?.providerCoverage && typeof kpis.providerCoverage === "object"
-    ? kpis.providerCoverage
-    : {};
-  const dedupReviewState = kpis?.dedupReviewState && typeof kpis.dedupReviewState === "object"
-    ? kpis.dedupReviewState
-    : {};
   const statusClass = status === "critical" ? "critical" : status === "warning" ? "warning" : "healthy";
   const pendingSourcesKpis = hasOwnField(kpis, "pendingSourcesCount")
     ? kpis
     : { ...(kpis || {}), pendingSourcesCount: kpis?.pendingApprovalsCount };
-  const lastSyncAt = String(registrySync?.lastSyncAt || "");
-  const lastSyncLabel = lastSyncAt ? formatDateTime(lastSyncAt) : (hasOwnField(registrySync, "lastSyncAt") ? "Never" : "Not loaded yet");
-  const providerCoverageLoaded = hasOwnField(kpis, "providerCoverage");
-  const dedupReviewStateLoaded = hasOwnField(kpis, "dedupReviewState");
-  const providerCoverageSummary = providerCoverageLoaded
-    ? `validated ${Number(providerCoverage?.statusCounts?.validated_provider || 0).toLocaleString()},
-          probing ${Number((providerCoverage?.statusCounts?.probing || 0) + (providerCoverage?.statusCounts?.untested || 0)).toLocaleString()},
-          failed/unstable ${Number((providerCoverage?.statusCounts?.failed_provider || 0) + (providerCoverage?.statusCounts?.unstable_provider || 0)).toLocaleString()},
-          ready later ${Number((providerCoverage?.readyLaterProviders || []).length || 0).toLocaleString()}.
-          Static sources are retained.`
-    : "";
-  const dedupReviewStateSummary = dedupReviewStateLoaded
-    ? escapeHtml(formatDedupReviewStateSummary(dedupReviewState))
-    : "";
-  const providerCoverageHtml = providerCoverageLoaded
-    ? `<div class="admin-ops-schedule-item admin-ops-full-row">
-          <strong>Provider coverage</strong>:
-          ${providerCoverageSummary}
-        </div>`
-    : "";
-  const dedupReviewStateHtml = dedupReviewStateLoaded
-    ? `<div class="admin-ops-schedule-item admin-ops-full-row">
-          <strong>Dedup review-state</strong>: ${dedupReviewStateSummary}
-        </div>`
-    : "";
-  const registryDiagnosticsHtml = `
-    <details class="admin-ops-metrics-details admin-ops-registry-sync-details admin-ops-full-row">
-      <summary>Registry and sync diagnostics</summary>
-      <div class="admin-ops-metrics-details-body">
-        <div class="admin-total-card">
-          <div class="admin-total-label">Active Sources</div>
-          <div class="admin-total-value">${formatOptionalNumber(registrySync, "activeCount")}</div>
-        </div>
-        <div class="admin-total-card">
-          <div class="admin-total-label">Pending Review</div>
-          <div class="admin-total-value">${formatOptionalNumber(registrySync, "pendingCount")}</div>
-        </div>
-        <div class="admin-ops-schedule-item admin-ops-full-row">
-          <strong>Registry &amp; Sync</strong>:
-          ${escapeHtml(formatRegistryCountBasis(registrySync))},
-          hidden ${formatOptionalNumber(registrySync, "hiddenPendingCount")},
-          deferred ${formatOptionalNumber(registrySync, "deferredPendingCount")},
-          rejected local-only ${formatOptionalNumber(registrySync, "ignoredRejectedCount")},
-          tombstones local-only ${formatOptionalNumber(registrySync, "ignoredTombstonedCount")}.
-        </div>
-        <div class="admin-ops-schedule-item admin-ops-full-row">
-          <strong>Last sync</strong>:
-          ${hasOwnField(registrySync, "lastSyncStatus") ? escapeHtml(String(registrySync?.lastSyncStatus || "never")) : formatPendingField()} @ ${escapeHtml(lastSyncLabel)};
-          pull ${formatOptionalNumber(registrySync, "pulledCount")},
-          push ${formatOptionalNumber(registrySync, "pushedCount")},
-          conflicts ${formatOptionalNumber(registrySync, "conflictCount")},
-          invalid rows ${formatOptionalNumber(registrySync, "invalidRowsCount")}.
-        </div>
-        ${providerCoverageHtml}
-        ${dedupReviewStateHtml}
-      </div>
-    </details>
-  `;
   // The median answers "how long will a run take"; the mean it replaced answered
   // "what does one 2.5 h run and nine fast aborts average to", which read ~50 min on the
   // live container. p90 and the sample count travel with it so the operator can see the
@@ -241,8 +171,95 @@ function renderAdminOpsKpis(kpisEl, kpis, status, options = {}) {
       <div class="admin-total-label">Pending Sources</div>
       <div class="admin-total-value">${formatOptionalNumber(pendingSourcesKpis, "pendingSourcesCount")}</div>
     </div>
-    ${registryDiagnosticsHtml}
   `;
 }
 
-export { renderAdminOpsAlerts, renderAdminBuildInfo, renderAdminOpsKpis };
+/**
+ * The registry and sync diagnostics disclosure. It renders into the Sync section, not the
+ * Ops overview: the overview is alerts, KPI cards and the schedule, and this is detail an
+ * operator opens on purpose.
+ */
+function formatRegistrySyncDetails(kpis) {
+  const registrySync = kpis?.registrySync && typeof kpis.registrySync === "object"
+    ? kpis.registrySync
+    : {};
+  const providerCoverage = kpis?.providerCoverage && typeof kpis.providerCoverage === "object"
+    ? kpis.providerCoverage
+    : {};
+  const dedupReviewState = kpis?.dedupReviewState && typeof kpis.dedupReviewState === "object"
+    ? kpis.dedupReviewState
+    : {};
+  const lastSyncAt = String(registrySync?.lastSyncAt || "");
+  const lastSyncLabel = lastSyncAt ? formatDateTime(lastSyncAt) : (hasOwnField(registrySync, "lastSyncAt") ? "Never" : "Not loaded yet");
+  const providerCoverageLoaded = hasOwnField(kpis, "providerCoverage");
+  const dedupReviewStateLoaded = hasOwnField(kpis, "dedupReviewState");
+  const providerCoverageSummary = providerCoverageLoaded
+    ? `validated ${Number(providerCoverage?.statusCounts?.validated_provider || 0).toLocaleString()},
+          probing ${Number((providerCoverage?.statusCounts?.probing || 0) + (providerCoverage?.statusCounts?.untested || 0)).toLocaleString()},
+          failed/unstable ${Number((providerCoverage?.statusCounts?.failed_provider || 0) + (providerCoverage?.statusCounts?.unstable_provider || 0)).toLocaleString()},
+          ready later ${Number((providerCoverage?.readyLaterProviders || []).length || 0).toLocaleString()}.
+          Static sources are retained.`
+    : "";
+  const dedupReviewStateSummary = dedupReviewStateLoaded
+    ? escapeHtml(formatDedupReviewStateSummary(dedupReviewState))
+    : "";
+  const providerCoverageHtml = providerCoverageLoaded
+    ? `<div class="admin-ops-schedule-item admin-ops-full-row">
+          <strong>Provider coverage</strong>:
+          ${providerCoverageSummary}
+        </div>`
+    : "";
+  const dedupReviewStateHtml = dedupReviewStateLoaded
+    ? `<div class="admin-ops-schedule-item admin-ops-full-row">
+          <strong>Dedup review-state</strong>: ${dedupReviewStateSummary}
+        </div>`
+    : "";
+  return `
+    <details class="admin-ops-metrics-details admin-ops-registry-sync-details">
+      <summary>Registry and sync diagnostics</summary>
+      <div class="admin-ops-metrics-details-body">
+        <div class="admin-total-card">
+          <div class="admin-total-label">Active Sources</div>
+          <div class="admin-total-value">${formatOptionalNumber(registrySync, "activeCount")}</div>
+        </div>
+        <div class="admin-total-card">
+          <div class="admin-total-label">Pending Review</div>
+          <div class="admin-total-value">${formatOptionalNumber(registrySync, "pendingCount")}</div>
+        </div>
+        <div class="admin-ops-schedule-item admin-ops-full-row">
+          <strong>Registry &amp; Sync</strong>:
+          ${escapeHtml(formatRegistryCountBasis(registrySync))},
+          hidden ${formatOptionalNumber(registrySync, "hiddenPendingCount")},
+          deferred ${formatOptionalNumber(registrySync, "deferredPendingCount")},
+          rejected local-only ${formatOptionalNumber(registrySync, "ignoredRejectedCount")},
+          tombstones local-only ${formatOptionalNumber(registrySync, "ignoredTombstonedCount")}.
+        </div>
+        <div class="admin-ops-schedule-item admin-ops-full-row">
+          <strong>Last sync</strong>:
+          ${hasOwnField(registrySync, "lastSyncStatus") ? escapeHtml(String(registrySync?.lastSyncStatus || "never")) : formatPendingField()} @ ${escapeHtml(lastSyncLabel)};
+          pull ${formatOptionalNumber(registrySync, "pulledCount")},
+          push ${formatOptionalNumber(registrySync, "pushedCount")},
+          conflicts ${formatOptionalNumber(registrySync, "conflictCount")},
+          invalid rows ${formatOptionalNumber(registrySync, "invalidRowsCount")}.
+        </div>
+        ${providerCoverageHtml}
+        ${dedupReviewStateHtml}
+      </div>
+    </details>
+  `;
+}
+
+function renderAdminRegistrySyncDetails(el, kpis) {
+  if (!el) return;
+  const canPatchInPlace = Boolean(el.dataset);
+  const signature = stableOpsSignature({
+    registrySync: kpis?.registrySync || {},
+    providerCoverage: kpis?.providerCoverage || {},
+    dedupReviewState: kpis?.dedupReviewState || {}
+  });
+  if (canPatchInPlace && el.dataset.opsRegistrySyncSig === signature) return;
+  if (canPatchInPlace) el.dataset.opsRegistrySyncSig = signature;
+  el.innerHTML = formatRegistrySyncDetails(kpis);
+}
+
+export { renderAdminOpsAlerts, renderAdminBuildInfo, renderAdminOpsKpis, renderAdminRegistrySyncDetails };

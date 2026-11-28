@@ -27,7 +27,9 @@ export function createOpsRenderHub({
   deriveAdminRunsModel,
   renderAdminOpsAlertsImpl,
   renderAdminOpsKpisImpl,
+  renderAdminRegistrySyncDetailsImpl,
   renderAdminOpsDedupListsImpl,
+  loadDiscoveryAuditArtifactsImpl,
   renderAdminOpsFetcherMetricsImpl,
   renderAdminOpsAuditArtifactsImpl,
   renderAdminOpsTrendsImpl,
@@ -277,6 +279,9 @@ export function createOpsRenderHub({
         fetchKpiPendingLabels
       }
     );
+    // Registry and sync detail belongs to the Sync section; the overview stays alerts, KPI
+    // cards and the schedule.
+    renderAdminRegistrySyncDetailsImpl(refs.adminRegistrySyncDiagnosticsEl, renderKpis);
     // This hub is the footer build line's only painter, so it owns the renderer instead of
     // taking it through the controller's parameter list, where a missing pass-through used to
     // throw mid-replay and blank the whole snapshot.
@@ -296,9 +301,14 @@ export function createOpsRenderHub({
       tabCountsUnavailable: Boolean(state.opsTabCountsUnavailable && !activePipelineOrFetch)
     });
     renderAdminOpsTrendsImpl(refs.adminOpsTrendsEl, historyRuns);
-    // Its own surface, so it paints from the first snapshot: the header carries the
-    // refresh action that loads the artifacts in the first place.
+    // Its own surface: it paints from the first snapshot and reads once on its own, so
+    // "not loaded yet" is a moment at boot rather than a state it waits in until someone
+    // presses Refresh. The button stays for a re-read.
     renderOpsAuditArtifacts(getCachedDiscoveryAuditArtifactsPayload());
+    if (!state.opsDiscoveryAuditArtifactsRequested) {
+      state.opsDiscoveryAuditArtifactsRequested = true;
+      loadDiscoveryAuditArtifactsImpl?.()?.catch?.(() => {});
+    }
     const renderOptions = historyRenderOptions();
     if (renderActivityPanel) {
       renderAdminOpsHistoryImpl(getHistoryElement(), runModel, renderOptions);
@@ -341,6 +351,7 @@ export function createOpsRenderHub({
     setOpsReadinessShell,
     renderDeferredOverviewDetails,
     renderDeferredHistoryDetails,
-    renderOpsHealthSnapshot
+    renderOpsHealthSnapshot,
+    renderOpsAuditArtifacts
   };
 }

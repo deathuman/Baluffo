@@ -342,6 +342,15 @@ test("admin html files detailed stats with their own sections and leaves the ove
   assert.match(overviewHtml, /id="admin-ops-schedule"/);
   assert.doesNotMatch(overviewHtml, /admin-ops-fetcher-metrics/);
   assert.doesNotMatch(overviewHtml, /admin-ops-audit-artifacts/);
+  assert.doesNotMatch(overviewHtml, /admin-registry-sync-diagnostics/);
+
+  // Registry and sync detail belongs to the Sync section, below its two cards.
+  const syncHtml = adminHtml.slice(
+    adminHtml.indexOf('id="admin-sync-section"'),
+    adminHtml.indexOf('<div class="jobs-footer admin-page-footer">')
+  );
+  assert.match(syncHtml, /id="admin-registry-sync-diagnostics"/);
+  assert.ok(syncHtml.indexOf('class="admin-sync-layout"') < syncHtml.indexOf('id="admin-registry-sync-diagnostics"'));
 
   // Fetcher diagnostics live under the Fetcher section, below the output log.
   assert.match(adminHtml, /<h3 class="admin-fetcher-title">Fetcher<\/h3>/);

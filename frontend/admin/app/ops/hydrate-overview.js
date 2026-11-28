@@ -12,6 +12,7 @@ export function createOverviewHydration({
   getCachedSourcePolicyPayload,
   getCachedRegistryConflictsPayload,
   renderDeferredOverviewDetails,
+  renderOpsAuditArtifacts,
   renderSourcePolicyReviewQueue,
   renderRegistryConflictsQueue,
   renderDiscoveryReviewPanel,
@@ -29,6 +30,7 @@ export function createOverviewHydration({
 }) {
   let opsOverviewDetailLoad = null;
   let opsOverviewDetailLoadToken = 0;
+  let discoveryAuditArtifactsLoad = null;
   let fetcherMetricsDetailLoad = null;
   let fetcherDiagnosticsLoad = null;
   let sourcePolicyDetailLoad = null;
@@ -116,6 +118,36 @@ export function createOverviewHydration({
     });
     opsOverviewDetailLoad = detailLoad;
     return opsOverviewDetailLoad;
+  }
+
+  /**
+   * The audit table is its own surface, so it gets its own read: one request on the first
+   * snapshot, and the Refresh button for a re-read. It does not drag the history or the
+   * fetcher-metrics detail along with it, and a failure stays on the surface instead of
+   * leaving "not loaded yet" up as if nothing had been asked.
+   */
+  function loadDiscoveryAuditArtifacts() {
+    if (discoveryAuditArtifactsLoad) return discoveryAuditArtifactsLoad;
+    discoveryAuditArtifactsLoad = (async () => {
+      try {
+        const payload = await getBridge(OPS_DISCOVERY_AUDIT_ARTIFACTS_PATH);
+        if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+          state.latestDiscoveryAuditArtifactsPayload = payload;
+          // Repaint the one surface this read feeds. No render-token gate: the surface
+          // paints from state, so a render that landed while the request was in flight is
+          // not a reason to throw the answer away and keep saying "not loaded yet".
+          renderOpsAuditArtifacts(payload);
+        }
+        return payload;
+      } catch (err) {
+        state.latestDiscoveryAuditArtifactsPayload = { ok: false, error: getErrorMessage(err) };
+        renderOpsAuditArtifacts(state.latestDiscoveryAuditArtifactsPayload);
+        throw err;
+      } finally {
+        discoveryAuditArtifactsLoad = null;
+      }
+    })();
+    return discoveryAuditArtifactsLoad;
   }
 
   function setFetcherDiagnosticsStatus(message) {
@@ -360,6 +392,7 @@ export function createOverviewHydration({
 
   return {
     loadOpsOverviewDetailData,
+    loadDiscoveryAuditArtifacts,
     loadFetcherDiagnosticsData,
     loadSourcePolicyDetail,
     loadRegistryConflictsDetail,

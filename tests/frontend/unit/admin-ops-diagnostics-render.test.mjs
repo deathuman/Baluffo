@@ -42,7 +42,9 @@ test("admin render: the fetcher panel is one summary with failures and slowest t
   });
 
   const html = metricsEl.innerHTML;
-  assert.match(html, /Fetcher Diagnostics/);
+  assert.match(html, /Fetcher diagnostics/);
+  // The summary is the only heading: the panel used to print the same label twice.
+  assert.doesNotMatch(html, /<h4[^>]*>Fetcher Diagnostics<\/h4>/);
   assert.match(html, /admin-ops-fetcher-summary/);
   assert.match(html, /Latest run/);
   assert.match(html, /Runtime/);
@@ -175,7 +177,7 @@ test("admin render: an empty payload renders the on-demand disclosure", () => {
   const metricsEl = makeEl();
   renderAdminOpsFetcherMetrics(metricsEl, null);
 
-  assert.match(metricsEl.innerHTML, /Fetcher Diagnostics/);
+  assert.match(metricsEl.innerHTML, /Fetcher diagnostics/);
   assert.match(metricsEl.innerHTML, /Open to load the latest fetch run/);
   assert.doesNotMatch(metricsEl.innerHTML, /admin-ops-fetcher-summary/);
 });

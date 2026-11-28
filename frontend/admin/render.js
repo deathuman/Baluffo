@@ -14,5 +14,6 @@ export {
   renderAdminOpsHistory,
   renderAdminOpsKpis,
   renderAdminOpsSchedule,
+  renderAdminRegistrySyncDetails,
   renderAdminOpsTrends
 } from "./render/ops.js";

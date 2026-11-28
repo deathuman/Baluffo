@@ -5,7 +5,8 @@ export {
   renderAdminOpsDedupLists,
   renderAdminOpsFetcherMetrics,
   renderAdminOpsKpis,
-  renderAdminOpsSchedule
+  renderAdminOpsSchedule,
+  renderAdminRegistrySyncDetails
 } from "./ops-summary.js";
 export {
   renderAdminOpsHistory,

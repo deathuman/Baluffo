@@ -64,10 +64,11 @@ test("admin render: missing summary kpis remain pending instead of false zeros",
   }, "healthy");
 
   assert.match(kpisEl.innerHTML, /Loading latest fetch KPI/);
-  assert.match(kpisEl.innerHTML, /2[,.]309/);
   assert.match(kpisEl.innerHTML, /812/);
   assert.doesNotMatch(kpisEl.innerHTML, /Last Successful Fetch[\s\S]*unknown/);
   assert.doesNotMatch(kpisEl.innerHTML, /Fetch Success \(7d\)[\s\S]*0\.0%/);
+  // Registry counts are the Sync section's detail now, not a KPI card.
+  assert.doesNotMatch(kpisEl.innerHTML, /2[,.]309/);
 });
 
 test("admin render: null KPI text fields use terminal fallback copy", () => {
@@ -176,8 +177,8 @@ test("admin render: empty fetcher metrics render the on-demand diagnostics discl
   const metricsEl = makeEl();
   renderAdminOpsFetcherMetrics(metricsEl, null);
 
-  assert.match(metricsEl.innerHTML, /Fetcher Diagnostics/i);
   assert.match(metricsEl.innerHTML, /Fetcher diagnostics/i);
+  assert.doesNotMatch(metricsEl.innerHTML, /<h4[^>]*>Fetcher Diagnostics<\/h4>/);
   assert.match(metricsEl.innerHTML, /Open to load the latest fetch run/i);
   assert.doesNotMatch(metricsEl.innerHTML, /Browser fallback health:/i);
 });

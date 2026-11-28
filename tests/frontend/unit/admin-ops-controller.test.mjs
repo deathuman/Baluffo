@@ -246,6 +246,7 @@ test("admin ops controller startup hydrates schedule and history before deferred
     getBridge: async path => {
       calls.push(path);
       if (path === "/ops/dashboard-health?view=summary") return { alerts: [], kpis: {}, schedule: {}, status: "healthy", summaryView: true };
+      if (path === "/ops/discovery-audit-artifacts") return { ok: true, artifacts: [] };
       if (path === "/ops/fetch-kpis?view=summary") return { ok: true, kpis: { lastSuccessfulFetchAge: "4m" }, summaryView: true };
       if (path === "/ops/task-state?view=summary") return { tasks: [], count: 0, summary: true };
       if (path === "/registry/conflicts?view=summary") return { summary: { conflictCount: 0 }, conflicts: [], summaryView: true };
@@ -292,8 +293,7 @@ test("admin ops controller startup hydrates schedule and history before deferred
   controller.stopOpsHealthPolling();
 
   assert.deepEqual(calls, [
-    "/tasks/run-jobs-pipeline-status", "/ops/dashboard-health?view=summary", "/ops/task-state?view=summary", "/tasks/jobs-pipeline-schedule",
-    "/ops/history?limit=2", "/registry/conflicts?view=summary", "/ops/fetch-kpis?view=summary", "/admin/ops-tab-counts?view=summary"
+    "/tasks/run-jobs-pipeline-status", "/ops/dashboard-health?view=summary", "/ops/discovery-audit-artifacts", "/ops/task-state?view=summary", "/tasks/jobs-pipeline-schedule", "/ops/history?limit=2", "/registry/conflicts?view=summary", "/ops/fetch-kpis?view=summary", "/admin/ops-tab-counts?view=summary"
   ]);
   assert.ok(historyRenderCount >= 1);
 });
@@ -327,6 +327,7 @@ test("admin ops controller renders health before summary requests settle", async
     getBridge: async path => {
       calls.push(path);
       if (path === "/ops/dashboard-health") return { alerts: [], kpis: {}, schedule: {}, status: "healthy" };
+      if (path === "/ops/discovery-audit-artifacts") return { ok: true, artifacts: [] };
       if (path === "/ops/task-state?view=summary") return taskState.promise;
       if (path === "/registry/conflicts?view=summary") return registrySummary.promise;
       if (path === "/ops/history?limit=80") return new Promise(() => {});
@@ -372,9 +373,8 @@ test("admin ops controller renders health before summary requests settle", async
 
   assert.equal(refs.adminOpsTrendsEl.textContent, "Health rendered");
   assert.equal(state.adminBusyState.opsLoad, false);
-  assert.deepEqual(calls.slice(0, 4), [
-    "/tasks/run-jobs-pipeline-status", "/ops/dashboard-health",
-    "/ops/task-state?view=summary", "/tasks/jobs-pipeline-schedule"
+  assert.deepEqual(calls.slice(0, 5), [
+    "/tasks/run-jobs-pipeline-status", "/ops/dashboard-health", "/ops/discovery-audit-artifacts", "/ops/task-state?view=summary", "/tasks/jobs-pipeline-schedule"
   ]);
 
   taskState.resolve({ tasks: [], count: 0, summary: true });

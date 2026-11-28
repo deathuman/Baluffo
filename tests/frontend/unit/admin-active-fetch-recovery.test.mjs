@@ -191,6 +191,7 @@ test("admin active poll notifies source tables when pipeline transitions idle", 
         if (path === "/tasks/run-jobs-pipeline-status") return { active: false, stage: "idle" };
         if (path === "/ops/task-state?view=summary") return { tasks: [], count: 0, summary: true };
         if (path === "/ops/dashboard-health?view=summary") return { alerts: [], kpis: {}, schedule: {}, status: "healthy", summaryView: true };
+        if (path === "/ops/discovery-audit-artifacts") return { ok: true, artifacts: [] };
         if (path === "/registry/conflicts?view=summary") return { summary: { conflictCount: 0 }, conflicts: [], summaryView: true };
         throw new Error(`unexpected path ${path}`);
       }

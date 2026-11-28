@@ -86,7 +86,21 @@ test("admin ops controller lazy-loads discovery audit artifacts into their own s
     renderScheduler: renderScheduler.schedule
   });
 
+  const auditReads = () => calls.filter(path => path === "/ops/discovery-audit-artifacts").length;
+
   await controller.loadOpsHealthData();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await flushAdminOpsBackground();
+  renderScheduler.flush();
+  assert.equal(auditReads(), 1, "the first snapshot reads the audit artifacts on its own");
+
+  // A later poll must not re-read them: the surface is loaded once, the button re-reads.
+  await controller.loadOpsHealthData();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await flushAdminOpsBackground();
+  renderScheduler.flush();
+  assert.equal(auditReads(), 1, "polling does not re-read the audit artifacts");
+
   await controller.loadOpsOverviewDetailData();
   await new Promise(resolve => setTimeout(resolve, 0));
   await flushAdminOpsBackground();

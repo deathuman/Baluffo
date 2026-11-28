@@ -7,6 +7,7 @@ import {
   renderAdminOpsKpis,
   renderAdminOpsSchedule,
   renderAdminOpsTrends,
+  renderAdminRegistrySyncDetails,
   renderDiscoveryCandidateReviewHtml
 } from "../../render.js";
 import { renderAdminSourcePolicyReview } from "../../render/source-policy-review.js";
@@ -122,6 +123,7 @@ export function createOpsHealthController({
   getOpsPollIntervalMs,
   renderAdminOpsAlerts: renderAdminOpsAlertsImpl = renderAdminOpsAlerts,
   renderAdminOpsKpis: renderAdminOpsKpisImpl = renderAdminOpsKpis,
+  renderAdminRegistrySyncDetails: renderAdminRegistrySyncDetailsImpl = renderAdminRegistrySyncDetails,
   renderAdminOpsSchedule: renderAdminOpsScheduleImpl = renderAdminOpsSchedule,
   renderAdminOpsDedupLists: renderAdminOpsDedupListsImpl = renderAdminOpsDedupLists,
   renderAdminOpsFetcherMetrics: renderAdminOpsFetcherMetricsImpl = renderAdminOpsFetcherMetrics,
@@ -238,6 +240,7 @@ export function createOpsHealthController({
   const rerenderOpsTabBadges = (...args) => renderHub.rerenderOpsTabBadges(...args);
   const setOpsPlaceholders = (...args) => renderHub.setOpsPlaceholders(...args);
   const setOpsReadinessShell = (...args) => renderHub.setOpsReadinessShell(...args);
+  const renderOpsAuditArtifacts = (...args) => renderHub.renderOpsAuditArtifacts(...args);
   const scheduleOpsHealthPolling = (...args) => loaders.scheduleOpsHealthPolling(...args);
   const loadOpsHealthData = (...args) => loaders.runOpsHealthData(...args);
   const renderPipelineScheduleModel = () => pipelineSchedule.renderPipelineScheduleModel();
@@ -555,7 +558,7 @@ export function createOpsHealthController({
     loadOpsHealthData,
     loadSourcePolicyDetail: options => loadSourcePolicyDetail(options),
     loadRegistryConflictsMore: () => loadRegistryConflictsMore(),
-    loadOpsOverviewDetailData: renderToken => loadOpsOverviewDetailData(renderToken),
+    loadDiscoveryAuditArtifacts: () => loadDiscoveryAuditArtifacts(),
     loadActiveOpsSummaryData,
     applyOptimisticAbortRow,
     setPendingOpsAbort,
@@ -618,8 +621,10 @@ export function createOpsHealthController({
     deriveAdminRunsModel,
     renderAdminOpsAlertsImpl,
     renderAdminOpsKpisImpl,
+    renderAdminRegistrySyncDetailsImpl,
     renderAdminOpsDedupListsImpl,
     renderAdminOpsFetcherMetricsImpl,
+    loadDiscoveryAuditArtifactsImpl: () => loadDiscoveryAuditArtifacts(),
     renderAdminOpsAuditArtifactsImpl,
     renderAdminOpsTrendsImpl,
     renderAdminOpsHistoryImpl,
@@ -660,6 +665,7 @@ export function createOpsHealthController({
     getCachedSourcePolicyPayload,
     getCachedRegistryConflictsPayload,
     renderDeferredOverviewDetails,
+    renderOpsAuditArtifacts,
     renderSourcePolicyReviewQueue,
     renderRegistryConflictsQueue,
     renderDiscoveryReviewPanel,
@@ -678,6 +684,7 @@ export function createOpsHealthController({
 
   const {
     loadOpsOverviewDetailData,
+    loadDiscoveryAuditArtifacts,
     loadFetcherDiagnosticsData,
     loadSourcePolicyDetail,
     loadRegistryConflictsMore,

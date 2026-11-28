@@ -27,7 +27,8 @@ import {
 export {
   renderAdminOpsAlerts,
   renderAdminBuildInfo,
-  renderAdminOpsKpis
+  renderAdminOpsKpis,
+  renderAdminRegistrySyncDetails
 } from "./ops-summary-kpis.js";
 export { renderAdminOpsSchedule } from "./ops-summary-schedule.js";
 export { renderAdminOpsAuditArtifacts } from "./ops-summary-sections.js";
@@ -39,8 +40,8 @@ export { renderAdminOpsAuditArtifacts } from "./ops-summary-sections.js";
  * open state cannot drift between them.
  */
 function renderFetcherDiagnosticsShell(bodyHtml, { open = false } = {}) {
+  // The summary is the heading: an h4 above it printed the same label twice.
   return `
-    <h4 class="admin-section-title">Fetcher Diagnostics</h4>
     <details id="admin-ops-fetcher-diagnostics" class="admin-ops-metrics-details admin-ops-fetcher-diagnostics admin-ops-full-row"${open ? " open" : ""}>
       <summary>Fetcher diagnostics</summary>
       <div class="admin-ops-metrics-details-body admin-ops-fetcher-diagnostics-body">

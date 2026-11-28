@@ -9,7 +9,7 @@ export function createOpsActions({
   loadOpsHealthData,
   loadSourcePolicyDetail,
   loadRegistryConflictsMore,
-  loadOpsOverviewDetailData,
+  loadDiscoveryAuditArtifacts,
   loadActiveOpsSummaryData,
   applyOptimisticAbortRow,
   setPendingOpsAbort,
@@ -195,9 +195,10 @@ export function createOpsActions({
   }
 
   async function handleRefreshAuditArtifacts() {
-    state.latestDiscoveryAuditArtifactsPayload = { ok: true, artifacts: [] };
+    // No empty placeholder: the surface keeps its previous reading until the new one lands,
+    // and a failed read records its own error state.
     try {
-      await loadOpsOverviewDetailData(currentRenderToken());
+      await loadDiscoveryAuditArtifacts();
       showToast("Discovery audit artifacts refreshed.", "success");
     } catch (err) {
       showToast(`Could not refresh discovery audit artifacts: ${getErrorMessage(err)}`, "warn");

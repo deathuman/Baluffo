@@ -108,6 +108,7 @@ export const ADMIN_TOKENS = Object.freeze({
   registryConflictsReview: "admin-registry-conflicts-review",
   opsFetcherMetrics: "admin-ops-fetcher-metrics",
   opsAuditArtifacts: "admin-ops-audit-artifacts",
+  registrySyncDiagnostics: "admin-registry-sync-diagnostics",
   opsDedupLists: "admin-ops-dedup-lists",
   opsTrends: "admin-ops-trends",
   opsHistory: "admin-ops-history",

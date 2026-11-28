@@ -1,15 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { renderAdminOpsKpis } from "../../../frontend/admin/render/ops-summary.js";
+import { renderAdminRegistrySyncDetails } from "../../../frontend/admin/render/ops-summary.js";
 
 function makeEl() {
   return { innerHTML: "", dataset: {} };
 }
 
-test("admin render: ops KPI panel renders registry sync confidence", () => {
+test("admin render: the registry sync details render the registry confidence", () => {
   const el = makeEl();
-  renderAdminOpsKpis(el, {
+  renderAdminRegistrySyncDetails(el, {
     lastSuccessfulFetchAge: "1h",
     registrySync: {
       activeCount: 12,
@@ -40,9 +40,9 @@ test("admin render: ops KPI panel renders registry sync confidence", () => {
   assert.match(el.innerHTML, /pull 1/i);
 });
 
-test("admin render: ops KPI panel renders provider coverage confidence", () => {
+test("admin render: the registry sync details render provider coverage confidence", () => {
   const el = makeEl();
-  renderAdminOpsKpis(el, {
+  renderAdminRegistrySyncDetails(el, {
     lastSuccessfulFetchAge: "1h",
     providerCoverage: {
       statusCounts: {
@@ -64,9 +64,24 @@ test("admin render: ops KPI panel renders provider coverage confidence", () => {
   assert.match(el.innerHTML, /Static sources are retained/i);
 });
 
+test("admin render: registry counts live in the Sync details, not the KPI cards", () => {
+  const el = makeEl();
+  renderAdminRegistrySyncDetails(el, {
+    registrySync: {
+      activeCount: 2309,
+      pendingCount: 812,
+      countBasis: "storage",
+      summaryExact: false
+    }
+  });
+
+  assert.match(el.innerHTML, /2[,.]309/);
+  assert.match(el.innerHTML, /812/);
+});
+
 test("admin render: registry sync details omit unrelated pending diagnostics", () => {
   const el = makeEl();
-  renderAdminOpsKpis(el, {
+  renderAdminRegistrySyncDetails(el, {
     lastSuccessfulFetchAge: "1h",
     registrySync: {
       activeCount: 12,
