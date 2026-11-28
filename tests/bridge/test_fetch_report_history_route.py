@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -12,20 +11,7 @@ from src.bridge.fetch_report_history import MAX_HISTORY_RUN_ID_CHARS
 from src.bridge.routes.get_fetch_report import handle_fetch_report_routes
 from src.report_history_slots import FETCH_REPORT_HISTORY_DIR_NAME, upsert_history_slot
 from tests.helpers.bridge_api import FakeHandler
-
-
-class _MinimalFetchReportRouteApi:
-    def __init__(self, root: Path) -> None:
-        self.runtime_config = SimpleNamespace(data_dir=root)
-        self.FETCHER_LOG_PATH = root / "fetcher.log"
-        self.JOBS_FETCH_REPORT_PATH = root / "jobs-fetch-report.json"
-        self.DEDUP_REVIEW_STATE_PATH = root / "dedup-review-state.json"
-
-    def normalize_fetch_report_contract(self, payload: Any) -> dict[str, Any]:
-        return dict(payload) if isinstance(payload, dict) else {}
-
-    def get_task_live_payload(self, task_type: str, *, summary: bool = False) -> dict[str, Any]:
-        return {}
+from tests.helpers.fetch_report_api import MinimalFetchReportRouteApi
 
 
 def _write_slot(root: Path, report: dict[str, Any]) -> Path:
@@ -44,7 +30,7 @@ def _request_slot(root: Path, query: dict[str, list[str]]) -> dict[str, Any]:
     assert (
         handle_fetch_report_routes(
             handler,
-            api=_MinimalFetchReportRouteApi(root),
+            api=MinimalFetchReportRouteApi(root),
             path="/ops/fetch-report-history",
             query=query,
         )
@@ -78,7 +64,6 @@ def test_fetch_report_history_route_returns_the_slot_written_for_the_run(
     assert body["slot"] == slot_path.name
     assert body["slot"].startswith(f"jobs-fetch-report-{digest}-")
     assert body["report"] == report
-    assert body["report"]["sources"][0]["stageTimingsMs"]["listingFetch"] == 1335
 
 
 def test_fetch_report_history_route_returns_404_for_a_run_without_a_slot(

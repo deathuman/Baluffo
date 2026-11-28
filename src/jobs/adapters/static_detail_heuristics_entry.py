@@ -255,6 +255,10 @@ def process_detail_link(
     prefetched_html: str | None = None,
     prefetched_cache_hit: bool = False,
     prefetched_fetch_ms: int | None = None,
+    # The caller's authoritative source clock, when it has one. Pagination can extend
+    # the source past ``source_started + static_source_time_budget_s``, so a caller
+    # holding the live deadline must win over the derived one.
+    deadline_monotonic: float | None = None,
 ) -> dict[str, Any]:
     fetch_started = time.perf_counter()
     if is_malformed_or_self_detail_url(detail):
@@ -270,9 +274,12 @@ def process_detail_link(
     source_started_mono = float(source_started or 0.0)
     if source_started_mono <= 0.0:
         source_started_mono = fetch_started
-    remaining_budget_s = float(static_source_time_budget_s) - float(
-        time.perf_counter() - source_started_mono
+    source_deadline_monotonic = (
+        float(deadline_monotonic)
+        if deadline_monotonic is not None
+        else source_started_mono + float(static_source_time_budget_s)
     )
+    remaining_budget_s = source_deadline_monotonic - float(time.perf_counter())
     if remaining_budget_s < 1.0:
         raise TimeoutError(f"time budget exceeded ({static_source_time_budget_s}s)")
     if prefetched_html is not None:
@@ -298,5 +305,5 @@ def process_detail_link(
         ignored_link_titles=ignored_link_titles,
         default_path_tokens=default_path_tokens,
         default_query_keys=default_query_keys,
-        deadline_monotonic=source_started_mono + float(static_source_time_budget_s),
+        deadline_monotonic=source_deadline_monotonic,
     )

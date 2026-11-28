@@ -1,29 +1,13 @@
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any
 
 from src.bridge.routes.get_fetch_report import handle_fetch_report_routes
 from tests.helpers.bridge_api import FakeHandler
+from tests.helpers.fetch_report_api import MinimalFetchReportRouteApi
 from tests.helpers.json_files import write_json
 
 _write_json = write_json
-
-
-class MinimalFetchReportRouteApi:
-    def __init__(self, root: Path) -> None:
-        self.runtime_config = SimpleNamespace(data_dir=root)
-        self.FETCHER_LOG_PATH = root / "fetcher.log"
-        self.JOBS_FETCH_REPORT_PATH = root / "jobs-fetch-report.json"
-        self.DEDUP_REVIEW_STATE_PATH = root / "dedup-review-state.json"
-        self.live_task_payload: dict[str, Any] = {}
-
-    def get_task_live_payload(self, task_type: str, *, summary: bool = False) -> dict[str, Any]:
-        return self.live_task_payload if task_type == "fetch" else {}
-
-    def normalize_fetch_report_contract(self, payload: Any) -> dict[str, Any]:
-        return dict(payload) if isinstance(payload, dict) else {}
 
 
 def test_fetch_report_routes_accept_minimal_capability_object(tmp_path: Path) -> None:

@@ -306,9 +306,7 @@ _RENDERED_CARD_WINDOW_CHARS = 2_000
 
 def _raise_if_rendered_deadline_exhausted(deadline_monotonic: float | None) -> None:
     """Stop a pure rendered-card parse at the source clock, not only between rows."""
-    if deadline_monotonic is None:
-        return
-    if float(time.perf_counter()) >= float(deadline_monotonic):
+    if deadline_monotonic is not None and time.perf_counter() >= deadline_monotonic:
         raise TimeoutError(TIME_BUDGET_EXCEEDED_ERROR)
 
 
@@ -863,16 +861,24 @@ def _rendered_card_block_has_candidates(block_text: str, *, allow_any_anchor: bo
     return any(token in block_text.lower() for token in _JOB_HINT_TOKENS | _CTA_TOKENS)
 
 
+_RenderedAnchorEntry = tuple[dict[str, str], int, int]
+
+
 def _rendered_card_anchor_candidates(
-    anchors: list[dict[str, str]],
+    entries: list[_RenderedAnchorEntry],
     *,
     href_tokens: tuple[str, ...],
     allow_any_anchor: bool,
-) -> list[dict[str, str]]:
+) -> list[_RenderedAnchorEntry]:
+    """The anchors to read, each still paired with its span in the block."""
     if allow_any_anchor:
-        return anchors
-    anchor = _pick_job_anchor(anchors, href_tokens=href_tokens, allow_any_anchor=allow_any_anchor)
-    return [anchor] if anchor else []
+        return entries
+    anchor = _pick_job_anchor(
+        [entry[0] for entry in entries],
+        href_tokens=href_tokens,
+        allow_any_anchor=allow_any_anchor,
+    )
+    return [entry for entry in entries if entry[0] is anchor] if anchor else []
 
 
 def _scan_rendered_card_blocks(
@@ -900,19 +906,17 @@ def _scan_rendered_card_blocks(
             ):
                 continue
             entries = list(iter_anchor_fragments_with_spans(block_html))
-            spans = {id(anchor): (start, end) for anchor, start, end in entries}
             # Derived once per block: re-deriving it for every anchor is what made a
             # large block quadratic. A wrapper derives its windows in the loop, so
             # this stays empty for it and is never read.
             block_lines = [] if oversized_block else html_fragment_lines(block_html)
-            for anchor in _rendered_card_anchor_candidates(
-                [anchor for anchor, _start, _end in entries],
+            for anchor, start, end in _rendered_card_anchor_candidates(
+                entries,
                 href_tokens=href_tokens,
                 allow_any_anchor=allow_any_anchor,
             ):
                 _raise_if_rendered_deadline_exhausted(deadline_monotonic)
                 if oversized_block:
-                    start, end = spans[id(anchor)]
                     anchor_block = _window_around_anchor(block_html, start, end)
                     anchor_lines = html_fragment_lines(anchor_block)
                 else:

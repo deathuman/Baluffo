@@ -9,6 +9,7 @@ verification finding 2026-09-10).
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import pytest
@@ -19,6 +20,7 @@ from src.jobs.adapters import (
     static_listing_rows,
     static_listing_traversal,
 )
+from src.jobs.adapters.static_detail_heuristics import process_detail_link
 from src.jobs.adapters.static_listing_flow import _finish_generic_source
 from src.jobs.adapters.static_listing_state import StaticListingStageState
 from src.jobs.adapters.static_listing_traversal import (
@@ -650,3 +652,27 @@ def test_detail_traversal_rendered_parse_receives_the_source_deadline(
     )
 
     assert seen["deadline_monotonic"] == ctx.source_deadline
+
+
+def test_process_detail_link_prefers_the_callers_live_source_deadline() -> None:
+    """Pagination can extend the source past the page's captured budget.
+
+    The rows flow passes the live ``ctx.source_deadline``; a parse anchored at the
+    older ``source_started + budget`` would abort a detail the source still has time
+    for, so the caller's clock must win.
+    """
+    with pytest.raises(TimeoutError, match="time budget exceeded"):
+        process_detail_link(
+            detail="https://example.com/jobs/level-designer",
+            detail_title="Level Designer",
+            source_started=time.perf_counter() - 5.0,
+            static_source_time_budget_s=3600,
+            deadline_monotonic=time.perf_counter() - 1.0,
+            fetch_html_cached=lambda *_args, **_kwargs: ("<html></html>", False),
+            timeout_s=10,
+            detail_retries=0,
+            company="Example Studio",
+            source_name="Example Studio",
+            source={},
+            ignored_link_titles=set(),
+        )

@@ -97,7 +97,7 @@ def read_fetch_report_history_slot(
     """
     cleaned = str(run_id or "").strip()
     component = run_id_slot_component(cleaned)
-    if not cleaned or not component:
+    if not component:  # blank runId: no digest, so nothing to match
         return None
     slot = _newest_history_slot(Path(data_dir) / FETCH_REPORT_HISTORY_DIR_NAME, component)
     if slot is None:
