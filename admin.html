@@ -211,15 +211,6 @@
           <div id="admin-ops-alerts" data-ui="admin-ops-alerts" class="admin-ops-alerts"></div>
           <div id="admin-ops-kpis" data-ui="admin-ops-kpis" class="admin-ops-kpis"></div>
           <div id="admin-ops-schedule" data-ui="admin-ops-schedule" class="admin-ops-schedule"></div>
-          <div id="admin-ops-fetcher-metrics" data-ui="admin-ops-fetcher-metrics" class="admin-ops-kpis">
-            <h4 class="admin-section-title">Fetcher Diagnostics</h4>
-            <details id="admin-ops-fetcher-diagnostics" class="admin-ops-metrics-details admin-ops-fetcher-diagnostics admin-ops-full-row">
-              <summary>Fetcher diagnostics</summary>
-              <div class="admin-ops-metrics-details-body admin-ops-fetcher-diagnostics-body">
-                <div class="muted">Open to load the latest fetch run, its failures, and raw evidence.</div>
-              </div>
-            </details>
-          </div>
         </div>
         <div id="admin-ops-tab-discovery" data-ui="admin-ops-tab-discovery" class="admin-ops-tab-panel hidden" role="tabpanel" aria-labelledby="admin-ops-tab-discovery-btn" hidden>
           <h4 class="admin-section-title">Discovery Review</h4>
@@ -241,7 +232,10 @@
 
       <section id="admin-fetcher-section" class="admin-fetcher-panel">
         <div class="admin-fetcher-header">
-          <h3 class="admin-fetcher-title">Fetcher Output</h3>
+          <h3 class="admin-fetcher-title">Fetcher</h3>
+        </div>
+        <div class="admin-fetcher-header">
+          <h4 class="admin-section-title">Fetcher Output</h4>
           <div class="admin-fetcher-actions">
             <button
               id="admin-clear-log-btn"
@@ -273,6 +267,7 @@
           <div id="admin-fetcher-progress-label" data-ui="admin-fetcher-progress-label" class="admin-task-progress-label"></div>
         </div>
         <div id="admin-fetcher-log" data-ui="admin-fetcher-log" class="admin-fetcher-log" role="log" aria-live="polite"></div>
+        <div id="admin-ops-fetcher-metrics" data-ui="admin-ops-fetcher-metrics" class="admin-ops-kpis"></div>
       </section>
 
       <section id="admin-discovery-section" class="admin-fetcher-panel admin-discovery-panel admin-deferred">
@@ -336,6 +331,8 @@
             </summary>
             <div id="admin-discovery-log" data-ui="admin-discovery-log" class="admin-fetcher-log" role="log" aria-live="polite"></div>
           </details>
+
+          <div id="admin-ops-audit-artifacts" data-ui="admin-ops-audit-artifacts" class="admin-ops-kpis"></div>
 
           <div class="admin-discovery-content">
             <div class="admin-discovery-card admin-discovery-bulk-card">

@@ -1,10 +1,10 @@
-// A probe-wave receipt measures one wave, not the lane. The Ops row used to print a `clean`
-// chip from whatever receipt was on disk — the 0.3.064 container read "clean" from a wave
+// A probe-wave receipt measures one wave, not the lane. The probe lifecycle cell used to print a
+// `clean` chip from whatever receipt was on disk — the 0.3.064 container read "clean" from a wave
 // that had run 16 days earlier — so a lane nobody had exercised since looked verified.
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { renderAdminOpsKpis } from "../../../frontend/admin/render.js";
+import { renderAdminOpsAuditArtifacts } from "../../../frontend/admin/render.js";
 import { createRenderEl as makeEl } from "./helpers/dom-test-helpers.mjs";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -24,7 +24,10 @@ function receipt(overrides = {}) {
 
 function render(probeLifecycle) {
   const el = makeEl();
-  renderAdminOpsKpis(el, { probeLifecycle }, "healthy", {});
+  renderAdminOpsAuditArtifacts(el, {
+    ok: true,
+    artifacts: [{ name: "gamedevmap-receipt", exists: true, modifiedAt: "", summary: {}, probeLifecycle, warnings: [] }]
+  });
   return el.innerHTML;
 }
 

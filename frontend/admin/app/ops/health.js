@@ -1,5 +1,6 @@
 import {
   renderAdminOpsAlerts,
+  renderAdminOpsAuditArtifacts,
   renderAdminOpsDedupLists,
   renderAdminOpsFetcherMetrics,
   renderAdminOpsHistory,
@@ -124,6 +125,7 @@ export function createOpsHealthController({
   renderAdminOpsSchedule: renderAdminOpsScheduleImpl = renderAdminOpsSchedule,
   renderAdminOpsDedupLists: renderAdminOpsDedupListsImpl = renderAdminOpsDedupLists,
   renderAdminOpsFetcherMetrics: renderAdminOpsFetcherMetricsImpl = renderAdminOpsFetcherMetrics,
+  renderAdminOpsAuditArtifacts: renderAdminOpsAuditArtifactsImpl = renderAdminOpsAuditArtifacts,
   renderAdminSourcePolicyReview: renderAdminSourcePolicyReviewImpl = renderAdminSourcePolicyReview,
   renderAdminRegistryConflicts: renderAdminRegistryConflictsImpl = renderAdminRegistryConflicts,
   renderAdminOpsTrends: renderAdminOpsTrendsImpl = renderAdminOpsTrends,
@@ -618,6 +620,7 @@ export function createOpsHealthController({
     renderAdminOpsKpisImpl,
     renderAdminOpsDedupListsImpl,
     renderAdminOpsFetcherMetricsImpl,
+    renderAdminOpsAuditArtifactsImpl,
     renderAdminOpsTrendsImpl,
     renderAdminOpsHistoryImpl,
     getCachedTaskStatePayload,

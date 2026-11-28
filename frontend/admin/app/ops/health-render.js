@@ -29,6 +29,7 @@ export function createOpsRenderHub({
   renderAdminOpsKpisImpl,
   renderAdminOpsDedupListsImpl,
   renderAdminOpsFetcherMetricsImpl,
+  renderAdminOpsAuditArtifactsImpl,
   renderAdminOpsTrendsImpl,
   renderAdminOpsHistoryImpl,
   getCachedTaskStatePayload,
@@ -62,10 +63,13 @@ export function createOpsRenderHub({
   }
 
   function buildFetcherMetricsPayload(fetcherMetrics = state.latestOpsFetcherMetricsPayload || {}) {
-    return {
-      ...(fetcherMetrics && typeof fetcherMetrics === "object" ? fetcherMetrics : {}),
-      discoveryAuditArtifacts: getCachedDiscoveryAuditArtifactsPayload()
-    };
+    return fetcherMetrics && typeof fetcherMetrics === "object" ? fetcherMetrics : {};
+  }
+
+  function renderOpsAuditArtifacts(payload) {
+    renderAdminOpsAuditArtifactsImpl(refs.adminOpsAuditArtifactsEl, payload, {
+      onRefreshAuditArtifacts: handleRefreshAuditArtifacts
+    });
   }
 
   function rerenderOpsTabBadges() {
@@ -103,6 +107,7 @@ export function createOpsRenderHub({
       refs.adminSourcePolicyReviewEl.innerHTML = `<div class="muted">${escapeHtml(message)}</div>`;
     }
     renderAdminOpsFetcherMetricsImpl(refs.adminOpsFetcherMetricsEl, null);
+    renderOpsAuditArtifacts(null);
     if (refs.adminOpsDedupListsEl) refs.adminOpsDedupListsEl.innerHTML = "";
     if (refs.adminOpsTrendsEl) refs.adminOpsTrendsEl.textContent = message;
     renderOpsTabBadges(refs, {
@@ -120,6 +125,7 @@ export function createOpsRenderHub({
     renderPipelineScheduleModel();
     if (refs.adminSourcePolicyReviewEl) refs.adminSourcePolicyReviewEl.innerHTML = "";
     renderAdminOpsFetcherMetricsImpl(refs.adminOpsFetcherMetricsEl, null);
+    renderOpsAuditArtifacts(null);
     if (refs.adminOpsDedupListsEl) refs.adminOpsDedupListsEl.innerHTML = "";
     if (refs.adminOpsTrendsEl) {
       refs.adminOpsTrendsEl.textContent = "No run trend data yet.";
@@ -156,7 +162,6 @@ export function createOpsRenderHub({
   function fetcherMetricsRenderOptions() {
     return {
       onCopyFetcherEvidence: handleCopyFetcherEvidence,
-      onRefreshAuditArtifacts: handleRefreshAuditArtifacts,
       fetcherDiagnosticsOpen: Boolean(state.opsFetcherDiagnosticsOpen)
     };
   }
@@ -182,6 +187,7 @@ export function createOpsRenderHub({
         fetcherMetricsPayload,
         fetcherMetricsRenderOptions()
       );
+      renderOpsAuditArtifacts(getCachedDiscoveryAuditArtifactsPayload());
       renderAdminOpsDedupListsImpl(refs.adminOpsDedupListsEl, fetcherMetricsPayload, {
         onDedupReviewAction: handleDedupReviewAction
       });
@@ -290,6 +296,9 @@ export function createOpsRenderHub({
       tabCountsUnavailable: Boolean(state.opsTabCountsUnavailable && !activePipelineOrFetch)
     });
     renderAdminOpsTrendsImpl(refs.adminOpsTrendsEl, historyRuns);
+    // Its own surface, so it paints from the first snapshot: the header carries the
+    // refresh action that loads the artifacts in the first place.
+    renderOpsAuditArtifacts(getCachedDiscoveryAuditArtifactsPayload());
     const renderOptions = historyRenderOptions();
     if (renderActivityPanel) {
       renderAdminOpsHistoryImpl(getHistoryElement(), runModel, renderOptions);

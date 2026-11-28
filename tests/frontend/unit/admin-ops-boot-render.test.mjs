@@ -138,7 +138,7 @@ function createGetBridge(healthPayload) {
   };
 }
 
-test("an Admin boot paints build info and both lifecycle receipts without console errors", async () => {
+test("an Admin boot paints build info without console errors", async () => {
   const refs = createRefs();
   const controller = createBootController({ refs, getBridge: createGetBridge(bootHealthPayload()) });
 
@@ -158,14 +158,12 @@ test("an Admin boot paints build info and both lifecycle receipts without consol
   assert.equal(refs.adminAppBuildEl.textContent, `Build d0b055f0, ${BUILD_AT}`);
   assert.equal(refs.adminAppBuildEl.hidden, false);
 
+  // The overview is KPI cards only: receipts a boot payload carries are rendered by the discovery
+  // audit table, which owns them now, so the overview must not claim them.
   const kpisHtml = refs.adminOpsKpisEl.innerHTML;
-  assert.match(kpisHtml, /Probe lifecycle/);
-  assert.match(kpisHtml, /3 batches · 17 probe fetches/);
-  assert.match(kpisHtml, /Page fetch lifecycle/);
-  assert.match(kpisHtml, /gameprog/);
-  assert.match(kpisHtml, /page fetches/);
-  assert.doesNotMatch(kpisHtml, /no probe-wave receipt published/);
-  assert.doesNotMatch(kpisHtml, /no page-fetch receipt published/);
+  assert.match(kpisHtml, /Ops Status/);
+  assert.doesNotMatch(kpisHtml, /Probe lifecycle/);
+  assert.doesNotMatch(kpisHtml, /Page fetch lifecycle/);
 });
 
 test("the footer build line resolves from the Admin page ref cache", async () => {

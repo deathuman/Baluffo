@@ -328,3 +328,30 @@ test("admin html groups operations health into overview discovery source-policy 
   assert.ok(adminHtml.indexOf('id="admin-ops-history"') < adminHtml.indexOf('role="tablist" aria-label="Operations health sections"'));
   assert.match(adminHtml, /<details class="admin-ops-trends-details">\s*<summary>Run trends<\/summary>\s*<div id="admin-ops-trends"/);
 });
+
+test("admin html files detailed stats with their own sections and leaves the overview a summary", () => {
+  const adminHtml = fs.readFileSync(path.join(repoRoot, "admin.html"), "utf8");
+  const overviewHtml = adminHtml.slice(
+    adminHtml.indexOf('id="admin-ops-tab-overview"'),
+    adminHtml.indexOf('id="admin-ops-tab-discovery"')
+  );
+
+  // The overview is the summary surface: alerts, KPI cards and the schedule only.
+  assert.match(overviewHtml, /id="admin-ops-alerts"/);
+  assert.match(overviewHtml, /id="admin-ops-kpis"/);
+  assert.match(overviewHtml, /id="admin-ops-schedule"/);
+  assert.doesNotMatch(overviewHtml, /admin-ops-fetcher-metrics/);
+  assert.doesNotMatch(overviewHtml, /admin-ops-audit-artifacts/);
+
+  // Fetcher diagnostics live under the Fetcher section, below the output log.
+  assert.match(adminHtml, /<h3 class="admin-fetcher-title">Fetcher<\/h3>/);
+  assert.match(adminHtml, /<h4 class="admin-section-title">Fetcher Output<\/h4>/);
+  assert.ok(adminHtml.indexOf('id="admin-fetcher-section"') < adminHtml.indexOf('id="admin-ops-fetcher-metrics"'));
+  assert.ok(adminHtml.indexOf('id="admin-fetcher-log"') < adminHtml.indexOf('id="admin-ops-fetcher-metrics"'));
+  assert.ok(adminHtml.indexOf('id="admin-ops-fetcher-metrics"') < adminHtml.indexOf('id="admin-discovery-section"'));
+
+  // The audit table sits between the discovery log and the bulk actions.
+  assert.ok(adminHtml.indexOf('id="admin-discovery-log-details"') < adminHtml.indexOf('id="admin-ops-audit-artifacts"'));
+  assert.ok(adminHtml.indexOf('id="admin-ops-audit-artifacts"') < adminHtml.indexOf('<div class="admin-discovery-content">'));
+  assert.ok(adminHtml.indexOf('id="admin-ops-audit-artifacts"') < adminHtml.indexOf(">Bulk Actions<"));
+});

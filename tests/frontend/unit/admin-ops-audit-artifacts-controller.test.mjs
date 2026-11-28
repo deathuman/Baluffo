@@ -7,7 +7,7 @@ import {
 } from "./helpers/admin-controller-test-helpers.mjs";
 import { flushMicrotaskPair as flushAdminOpsBackground } from "./helpers/async-test-helpers.mjs";
 
-test("admin ops controller lazy-loads discovery audit artifacts into the fetcher panel payload", async () => {
+test("admin ops controller lazy-loads discovery audit artifacts into their own surface", async () => {
   const state = {
     latestOpsHealthCache: null,
     adminBusyState: {
@@ -25,12 +25,14 @@ test("admin ops controller lazy-loads discovery audit artifacts into the fetcher
     adminOpsKpisEl: createElement(),
     adminOpsScheduleEl: createElement(),
     adminOpsFetcherMetricsEl: createElement(),
+    adminOpsAuditArtifactsEl: createElement(),
     adminOpsHistoryEl: createElement(),
     adminOpsTrendsEl: createElement(),
     adminRegistryConflictsReviewEl: createElement()
   };
   const calls = [];
   const renderedMetrics = [];
+  const renderedAudit = [];
   const auditPayload = {
     ok: true,
     artifacts: [{ name: "sheet-directory", exists: true, relativePath: "sheet-directory-discovery-audit.json" }]
@@ -64,6 +66,9 @@ test("admin ops controller lazy-loads discovery audit artifacts into the fetcher
     renderAdminOpsFetcherMetrics(_el, metrics) {
       renderedMetrics.push(metrics);
     },
+    renderAdminOpsAuditArtifacts(_el, payload) {
+      renderedAudit.push(payload);
+    },
     renderAdminOpsTrends() {},
     renderAdminOpsHistory() {},
     renderAdminRegistryConflicts() {},
@@ -95,10 +100,9 @@ test("admin ops controller lazy-loads discovery audit artifacts into the fetcher
   assert.equal(calls.includes("/ops/task-failure-attempts"), false);
   assert.equal(calls.includes("/ops/performance-profile"), false);
   assert.equal(calls.includes("/ops/browser-fallback-queue"), false);
-  assert.equal(renderedMetrics.at(-1)?.discoveryAuditArtifacts, auditPayload);
+  // The audit table renders from its own entrypoint with the audit payload; the
+  // fetcher panel only ever sees the metrics payload.
+  assert.equal(renderedAudit.at(-1), auditPayload);
   assert.equal(renderedMetrics.at(-1)?.latestRun?.sourceCount, undefined);
-  assert.deepEqual(Object.keys(renderedMetrics.at(-1) || {}).sort(), [
-    "discoveryAuditArtifacts",
-    "latestRun"
-  ]);
+  assert.deepEqual(Object.keys(renderedMetrics.at(-1) || {}).sort(), ["latestRun"]);
 });

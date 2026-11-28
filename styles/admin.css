@@ -1903,6 +1903,7 @@ body::-webkit-scrollbar-thumb:hover,
 }
 
 .admin-ops-alerts:empty,
+#admin-ops-audit-artifacts:empty,
 #admin-ops-fetcher-metrics:empty {
   min-height: 0;
   margin-bottom: 0;
@@ -1983,88 +1984,8 @@ body::-webkit-scrollbar-thumb:hover,
   font-size: 0.85rem;
 }
 
-.admin-ops-lifecycle-block {
-  display: grid;
-  gap: 0.45rem;
-}
-
-.admin-ops-lifecycle {
-  display: grid;
-  gap: 0.45rem;
-}
-
-.admin-ops-lifecycle-head,
-.admin-ops-lifecycle-source-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem 0.5rem;
-}
-
-.admin-ops-lifecycle-summary {
-  font-size: 0.8rem;
-  color: var(--text-muted);
-}
-
-.admin-ops-lifecycle-facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
-  gap: 0.4rem;
-}
-
-.admin-ops-lifecycle-fact {
-  display: grid;
-  gap: 0.1rem;
-  padding: 0.34rem 0.5rem;
-  border-radius: 8px;
-  border: 1px solid var(--surface-11);
-  background: color-mix(in srgb, var(--table-row-even) 65%, transparent);
-}
-
-.admin-ops-lifecycle-fact.warning {
-  border-color: color-mix(in srgb, var(--tint-warning) 55%, var(--surface-11));
-}
-
-.admin-ops-lifecycle-fact.critical {
-  border-color: color-mix(in srgb, var(--tint-critical) 60%, var(--surface-11));
-}
-
-.admin-ops-lifecycle-fact-value {
-  font-size: 1.05rem;
-  font-weight: 650;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-
-.admin-ops-lifecycle-fact-label,
-.admin-ops-lifecycle-fact-note {
-  font-size: 0.72rem;
-  color: var(--text-muted);
-}
-
-.admin-ops-lifecycle-note {
-  margin: 0;
-  font-size: 0.78rem;
-  color: var(--text-muted);
-}
-
-.admin-ops-lifecycle-sources {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 0.45rem;
-}
-
-.admin-ops-lifecycle-source {
-  display: grid;
-  gap: 0.45rem;
-  padding: 0.5rem 0.55rem;
-  border-radius: 10px;
-  border: 1px solid var(--surface-11);
-  background: color-mix(in srgb, var(--table-row-even) 45%, transparent);
-}
-
-/* The audit table renders the lifecycle formatters in compact mode. These rules are the only
-   lifecycle styling the table needs; the full tile layout stays in the KPI row. */
+/* The audit table is the only surface that renders the lifecycle receipts, and it prints them
+   compact: a chip, a one-line summary and the counters inline in the cell. */
 .admin-ops-lifecycle-compact {
   display: grid;
   gap: 0.35rem;
@@ -2130,6 +2051,13 @@ body::-webkit-scrollbar-thumb:hover,
    scrolled the Name column away. The file metadata now lives inside the Name
    cell; four fixed-layout columns keep both lifecycle cells readable at the
    normal Admin width while the table still scrolls only on narrow screens. */
+/* The table is wider than the discovery layout's grid track; without this the
+   track grows to 860px and the whole section scrolls sideways instead of the
+   table's own shell. */
+#admin-ops-audit-artifacts {
+  min-width: 0;
+}
+
 .admin-ops-audit-artifacts-table {
   width: 100%;
   min-width: 860px;

@@ -7,19 +7,13 @@
  * whose receipt read came back empty must not erase the reading a full poll already supplied, while a
  * summary poll carrying fresh counters -- including a clean `clientsUnclosed: 0` -- still lands.
  *
- * The rendering contract for those counters lives next door: the operator-facing sentences are pinned
- * in `admin-ops-diagnostics-render.test.mjs`.
+ * The counters render in the discovery audit table (`admin-ops-lifecycle-render.test.mjs`); these
+ * tests pin the merge itself, which is what keeps a summary poll from erasing a reading.
  */
 
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mergeOpsHealth } from "../../../frontend/admin/domain/ops-merge-model.js";
-import { renderAdminOpsKpis } from "../../../frontend/admin/render.js";
-import { createButtonMapEl as makeEl } from "./helpers/dom-test-helpers.mjs";
-
-function visibleText(html) {
-  return String(html).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-}
 
 const FLAGGED_RECEIPT = {
   batches: 1,
@@ -31,23 +25,14 @@ const FLAGGED_RECEIPT = {
   deadlineExits: 0
 };
 
-function renderProbeLifecycle(kpis) {
-  const el = makeEl();
-  renderAdminOpsKpis(el, kpis, "warning", {});
-  return String(el.innerHTML);
-}
-
 test("admin merge: a summary poll's empty receipt read keeps the detailed probe lifecycle", () => {
   const detail = { kpis: { registrySync: { activeCount: 3 }, probeLifecycle: FLAGGED_RECEIPT } };
   const summary = { summaryView: true, kpis: { registrySync: { pendingCount: 5 }, probeLifecycle: {} } };
 
   const merged = mergeOpsHealth(detail, summary, { summary: true });
-  const html = renderProbeLifecycle(merged.kpis);
 
   assert.equal(merged.kpis.probeLifecycle.clientsUnclosed, 1);
   assert.equal(merged.kpis.registrySync.activeCount, 3, "the sibling nested KPI behaves the same way");
-  assert.match(visibleText(html), /2 per-call timeouts/i);
-  assert.doesNotMatch(html, /no probe-wave receipt published/i);
 });
 
 test("admin merge: a summary poll's fresh counters replace the previous run's reading", () => {
@@ -111,27 +96,17 @@ const PAGE_FETCH_DETAIL = {
   }
 };
 
-function renderPageFetchLifecycle(kpis) {
-  const el = makeEl();
-  renderAdminOpsKpis(el, kpis, "warning", {});
-  return String(el.innerHTML);
-}
-
 test("admin merge: a summary poll without a source keeps the detailed page-fetch reading", () => {
   const detail = { kpis: { pageFetchLifecycle: PAGE_FETCH_DETAIL } };
   const summary = { summaryView: true, kpis: { pageFetchLifecycle: {} } };
 
   const merged = mergeOpsHealth(detail, summary, { summary: true });
-  const html = renderPageFetchLifecycle(merged.kpis);
 
   assert.equal(merged.kpis.pageFetchLifecycle.sources.gameprog.rollup.outstandingNow, 2);
   assert.deepEqual(merged.kpis.pageFetchLifecycle.sources.gameprog.failureStageCounts, {
     recovery_fetch: 1
   });
   assert.equal(merged.kpis.pageFetchLifecycle.sources.gamesmap.state, "clean");
-  assert.match(visibleText(html), /gameprog/i);
-  assert.match(visibleText(html), /gamesmap/i);
-  assert.doesNotMatch(html, /no page-fetch receipt published/i);
 });
 
 test("admin merge: a summary poll carrying one source keeps the other source's reading", () => {

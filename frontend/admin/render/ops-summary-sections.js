@@ -1,15 +1,18 @@
 /**
  * Admin Ops summary rendering — the audit-artifact lifecycle table.
  *
- * This table is its own surface: it stays outside the Fetcher Diagnostics
- * disclosure so a receipt read is not buried under run diagnostics. The four
- * fixed columns are the compact variant of the lifecycle cards in the KPI grid.
+ * This table is its own surface with its own container and refresh action: it
+ * sits in Source Discovery, between the log and the bulk actions, rather than
+ * inside the Fetcher Diagnostics panel, so a receipt read is not buried under
+ * run diagnostics. Its four fixed columns print the lifecycle receipts
+ * compactly, which is now their only rendering: the Ops overview is a summary
+ * of KPI cards, alerts and the schedule.
  *
  * @module ops-summary-sections
  */
 
 import { escapeHtml } from "../../shared/ui/index.js";
-import { formatDateTime } from "./ops-shared.js";
+import { formatDateTime, stableOpsSignature } from "./ops-shared.js";
 import { formatPageFetchLifecycleReceipt, formatProbeLifecycleReceipt } from "./ops-summary-fields.js";
 
 function formatArtifactSummary(summary) {
@@ -55,15 +58,11 @@ function formatDiscoveryAuditArtifacts(payload = {}) {
     // may carry no finish time; the artifact row's own modification time is the fallback.
     const probeLifecycle = formatProbeLifecycleReceipt(
       row?.probeLifecycle || {},
-      row?.modifiedAt || "",
-      { compact: true }
+      row?.modifiedAt || ""
     );
     // The page-fetch receipt prints in operator terms too, so an abandoned directory/web-search
     // fetch is readable here instead of inside the tens-of-MB artifact it was summarized from.
-    const pageFetchLifecycle = formatPageFetchLifecycleReceipt(
-      row?.pageFetchLifecycle || {},
-      { compact: true }
-    );
+    const pageFetchLifecycle = formatPageFetchLifecycleReceipt(row?.pageFetchLifecycle || {});
     const artifactModifiedAt = row?.modifiedAt ? formatDateTime(row.modifiedAt) : "";
     return `
       <tr>
@@ -104,4 +103,34 @@ function formatDiscoveryAuditArtifacts(payload = {}) {
   `;
 }
 
-export { formatDiscoveryAuditArtifacts };
+/**
+ * Render the audit-artifact lifecycle table into its own container.
+ *
+ * A missing payload clears the surface instead of claiming no artifacts exist:
+ * the audit-artifacts load has not answered yet.
+ *
+ * @param {HTMLElement|null|undefined} el
+ * @param {Object|null|undefined} payload `/ops/discovery-audit-artifacts`
+ * @param {Object} [options]
+ */
+export function renderAdminOpsAuditArtifacts(el, payload, options = {}) {
+  if (!el) return;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    el.innerHTML = "";
+    if (el.dataset) delete el.dataset.opsAuditArtifactsSig;
+    return;
+  }
+  const canPatchInPlace = Boolean(el.dataset);
+  const signature = stableOpsSignature(payload);
+  if (canPatchInPlace && el.dataset.opsAuditArtifactsSig === signature) return;
+  if (canPatchInPlace) el.dataset.opsAuditArtifactsSig = signature;
+  el.innerHTML = formatDiscoveryAuditArtifacts(payload);
+  const onRefresh = options?.onRefreshAuditArtifacts;
+  if (typeof onRefresh === "function") {
+    el.querySelectorAll('[data-action="refresh-discovery-audit-artifacts"]').forEach(button => {
+      button.addEventListener("click", () => {
+        onRefresh();
+      });
+    });
+  }
+}

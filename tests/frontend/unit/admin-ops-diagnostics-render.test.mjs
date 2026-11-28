@@ -111,59 +111,25 @@ test("admin render: the single copy action carries bounded evidence", () => {
   assert.doesNotMatch(serialized, /dedupEvidence|rawLargeThing|recommendedApiPayload|token=/i);
 });
 
-test("admin render: the audit artifact lifecycle table stays outside the fetcher disclosure", () => {
-  const refreshButton = {
-    addEventListener(_event, handler) {
-      this.click = handler;
-    }
-  };
-  const metricsEl = makeEl({
-    '[data-action="refresh-discovery-audit-artifacts"]': [refreshButton]
-  });
-  let refreshed = 0;
+test("admin render: the fetcher panel leaves the audit artifact table to its own surface", () => {
+  const metricsEl = makeEl();
 
+  // A payload that still carries the audit artifacts must not pull the table back
+  // into the panel: the table has its own container and entrypoint.
   renderAdminOpsFetcherMetrics(metricsEl, {
     latestRun: {},
     history: {},
     discoveryAuditArtifacts: {
       ok: true,
-      artifacts: [
-        {
-          name: "page-fetch-lifecycle",
-          exists: true,
-          pathDisplay: "/data/page-fetch-lifecycle.v1.json",
-          sizeBytes: 262144,
-          modifiedAt: "2026-10-13T09:00:00Z",
-          summary: { status: "ok" },
-          pageFetchLifecycle: {
-            sources: {
-              gameprog: {
-                state: "clean",
-                coverage: "full",
-                truncated: false,
-                omittedCount: 0,
-                rollup: { submitted: 3, finished: 3, failed: 1, outstandingNow: 0, pendingAsyncCleanup: 0 }
-              }
-            }
-          },
-          warnings: []
-        }
-      ]
+      artifacts: [{ name: "page-fetch-lifecycle", exists: true, summary: {}, warnings: [] }]
     }
-  }, {
-    onRefreshAuditArtifacts: () => { refreshed += 1; }
   });
 
   const html = metricsEl.innerHTML;
-  const fetcherDetails = html.match(/<details id="admin-ops-fetcher-diagnostics"[\s\S]*?<\/details>/)?.[0] || "";
-  assert.ok(fetcherDetails, "expected the fetcher disclosure");
-  assert.doesNotMatch(fetcherDetails, /Discovery audit artifacts/);
-  assert.match(html, /Discovery audit artifacts/);
-  assert.match(html, /<th>Name<\/th><th>Summary<\/th><th>Probe lifecycle<\/th><th>Page fetch lifecycle<\/th>/);
-  assert.match(html, /admin-ops-lifecycle-compact/);
-
-  refreshButton.click();
-  assert.equal(refreshed, 1);
+  assert.match(html, /admin-ops-fetcher-diagnostics/);
+  assert.doesNotMatch(html, /Discovery audit artifacts/);
+  assert.doesNotMatch(html, /admin-ops-audit-artifacts-table/);
+  assert.doesNotMatch(html, /data-action="refresh-discovery-audit-artifacts"/);
 });
 
 test("admin render: dedup diagnostics live in the Dedup Lists panel, not the fetcher panel", () => {

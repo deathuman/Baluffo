@@ -6,9 +6,8 @@
  * - ops-summary-fields.js            pending-aware scalar field formatters
  * - ops-summary-schedule.js          pipeline schedule status/controls/entry
  * - ops-summary-kpis.js              alert banners, KPI cards, sync diagnostics
- * - ops-summary-sections.js          audit-artifact lifecycle table
+ * - ops-summary-sections.js          audit-artifact lifecycle table and its entrypoint
  * - ops-summary-fetcher-metrics.js   compact fetcher-diagnostics model
- * - ops-summary-fetcher-wiring.js    fetcher-diagnostics DOM event wiring
  * - ops-summary-dedup.js             dedup gate/audit/review/dedup-lists
  * - ops-summary-provider-static.js   provider/static disagreement rows
  *
@@ -18,8 +17,6 @@
 import {
   buildOpsFetcherDiagnosticsModel
 } from "./ops-summary-fetcher-metrics.js";
-import { wireOpsFetcherMetricsInteractions } from "./ops-summary-fetcher-wiring.js";
-import { formatDiscoveryAuditArtifacts } from "./ops-summary-sections.js";
 import { stableOpsSignature } from "./ops-shared.js";
 import { escapeHtml } from "../../shared/ui/index.js";
 import {
@@ -33,6 +30,7 @@ export {
   renderAdminOpsKpis
 } from "./ops-summary-kpis.js";
 export { renderAdminOpsSchedule } from "./ops-summary-schedule.js";
+export { renderAdminOpsAuditArtifacts } from "./ops-summary-sections.js";
 
 /** @typedef {import("../../shared/types.js").FetcherMetricsPayload} FetcherMetricsPayload */
 
@@ -150,7 +148,6 @@ export function renderAdminOpsFetcherMetrics(metricsEl, metrics, options = {}) {
     failuresMeta: model.failuresMeta,
     failureRows: model.failureRows,
     slowestRows: model.slowestRows,
-    discoveryAuditArtifacts: metrics?.discoveryAuditArtifacts || {},
     fetcherDiagnosticsOpen: Boolean(options?.fetcherDiagnosticsOpen)
   });
   if (canPatchInPlace && metricsEl.dataset.opsFetcherMetricsSig === signature) return;
@@ -179,11 +176,15 @@ export function renderAdminOpsFetcherMetrics(metricsEl, metrics, options = {}) {
     })}
     ${renderFetcherRawEvidence(model.evidence)}
   `;
-  metricsEl.innerHTML = `${renderFetcherDiagnosticsShell(body, {
+  metricsEl.innerHTML = renderFetcherDiagnosticsShell(body, {
     open: Boolean(options?.fetcherDiagnosticsOpen)
-  })}
-    ${formatDiscoveryAuditArtifacts(metrics?.discoveryAuditArtifacts || {})}
-  `;
+  });
 
-  wireOpsFetcherMetricsInteractions(metricsEl, options, model.evidence);
+  if (typeof metricsEl.querySelectorAll === "function" && typeof options?.onCopyFetcherEvidence === "function") {
+    metricsEl.querySelectorAll('[data-action="copy-fetcher-evidence"]').forEach(button => {
+      button.addEventListener("click", () => {
+        options.onCopyFetcherEvidence(model.evidence);
+      });
+    });
+  }
 }

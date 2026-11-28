@@ -101,19 +101,10 @@ function probeReceiptWhen(ms, nowMs) {
   return `${date} UTC (${age})`;
 }
 
-// One stat tile: the number reads first, the label underneath, and a muted note carries the
-// qualifier (a settled timeout, the shared-client share, a percentage).
-function lifecycleFact({ label, value, note = "", tone = "", compact = false }) {
-  if (compact) {
-    return `<span class="admin-ops-lifecycle-compact-fact"><strong>${value.toLocaleString()}</strong><span>${escapeHtml(label)}${note ? ` · ${escapeHtml(note)}` : ""}</span></span>`;
-  }
-  return `
-    <div class="admin-ops-lifecycle-fact${tone ? ` ${tone}` : ""}">
-      <span class="admin-ops-lifecycle-fact-value">${value.toLocaleString()}</span>
-      <span class="admin-ops-lifecycle-fact-label">${escapeHtml(label)}</span>
-      ${note ? `<span class="admin-ops-lifecycle-fact-note">${escapeHtml(note)}</span>` : ""}
-    </div>
-  `;
+// One stat on a compact line: the number reads first, the label after it, and a muted note
+// carries the qualifier (a settled timeout, the shared-client share, a percentage).
+function lifecycleFact({ label, value, note = "" }) {
+  return `<span class="admin-ops-lifecycle-compact-fact"><strong>${value.toLocaleString()}</strong><span>${escapeHtml(label)}${note ? ` · ${escapeHtml(note)}` : ""}</span></span>`;
 }
 
 /**
@@ -121,10 +112,9 @@ function lifecycleFact({ label, value, note = "", tone = "", compact = false }) 
  * leave work running, was any shared client left unclosed, and when did that wave actually run.
  * Returns "" when the receipt itself is absent.
  */
-function formatProbeLifecycleReceipt(receipt, fallbackModifiedAt = "", options = {}) {
+function formatProbeLifecycleReceipt(receipt, fallbackModifiedAt = "", { nowMs = Date.now() } = {}) {
   if (!hasOwnField(receipt, "fetchesStarted")) return "";
-  const { compact = false, nowMs = Date.now() } = options;
-  const lifecycleClass = name => `admin-ops-lifecycle${compact ? "-compact" : ""}${name ? `-${name}` : ""}`;
+  const lifecycleClass = name => `admin-ops-lifecycle-compact${name ? `-${name}` : ""}`;
   const count = key => probeLifecycleCount(receipt, key) ?? 0;
   const bounded = count("fetchesBoundedOut");
   const outstanding = count("fetchesOutstandingAtExit");
@@ -175,27 +165,20 @@ function formatProbeLifecycleReceipt(receipt, fallbackModifiedAt = "", options =
         ${lifecycleFact({
           label: "per-call timeouts",
           value: bounded,
-          note: settledAfterBound > 0 ? `${settledAfterBound.toLocaleString()} settled before the batch left` : "",
-          compact
+          note: settledAfterBound > 0 ? `${settledAfterBound.toLocaleString()} settled before the batch left` : ""
         })}
         ${lifecycleFact({
           label: "still running at exit",
           value: outstanding,
-          note: `${insideClient.toLocaleString()} inside the shared client`,
-          tone: outstanding > 0 ? "warning" : "",
-          compact
+          note: `${insideClient.toLocaleString()} inside the shared client`
         })}
         ${lifecycleFact({
           label: "clients unclosed",
-          value: unclosed,
-          tone: unclosed > 0 ? "critical" : "",
-          compact
+          value: unclosed
         })}
         ${lifecycleFact({
           label: "deadline exits",
-          value: deadlineExits,
-          tone: deadlineExits > 0 ? "warning" : "",
-          compact
+          value: deadlineExits
         })}
       </div>
       <p class="${lifecycleClass("note")}">${escapeHtml(timingParts.join(" · "))}.</p>
@@ -224,11 +207,10 @@ function pageFailureStageLabel(stage, count = 0) {
  * separately instead of turning the whole row into "page attention". A truncated reading is never
  * rendered as clean: `coverage`/`truncated`/`omittedCount` travel with each source entry.
  */
-function formatPageFetchLifecycleReceipt(receipt, options = {}) {
+function formatPageFetchLifecycleReceipt(receipt) {
   const sources = receipt && typeof receipt === "object" ? receipt.sources : null;
   if (!sources || typeof sources !== "object") return "";
-  const { compact = false } = options;
-  const lifecycleClass = name => `admin-ops-lifecycle${compact ? "-compact" : ""}${name ? `-${name}` : ""}`;
+  const lifecycleClass = name => `admin-ops-lifecycle-compact${name ? `-${name}` : ""}`;
   const names = Object.keys(sources).sort();
   if (!names.length) return "";
   const cells = names.map(source => {
@@ -276,26 +258,25 @@ function formatPageFetchLifecycleReceipt(receipt, options = {}) {
       : "";
     return `
       <div class="${lifecycleClass("source")}">
-        <div class="${compact ? lifecycleClass("head") : lifecycleClass("source-head")}">
+        <div class="${lifecycleClass("head")}">
           <strong>${escapeHtml(String(source))}</strong>
           <span class="admin-status-chip ${chipClass}">${escapeHtml(chipLabel)}</span>
           ${failureChip}
           ${omittedText ? `<span class="muted">${escapeHtml(omittedText)}</span>` : ""}
         </div>
         <div class="${lifecycleClass("facts")}">
-          ${lifecycleFact({ label: "page fetches", value: submitted, compact })}
-          ${lifecycleFact({ label: "finished", value: finished, compact })}
-          ${lifecycleFact({ label: "succeeded", value: succeeded, compact })}
-          ${lifecycleFact({ label: "failed", value: failed, note: failurePercentText.trim(), tone: failed > 0 ? "warning" : "", compact })}
-          ${lifecycleFact({ label: "still out", value: outstanding, tone: outstanding > 0 ? "warning" : "", compact })}
-          ${lifecycleFact({ label: "awaiting cleanup", value: pendingAsync, tone: pendingAsync > 0 ? "warning" : "", compact })}
+          ${lifecycleFact({ label: "page fetches", value: submitted })}
+          ${lifecycleFact({ label: "finished", value: finished })}
+          ${lifecycleFact({ label: "succeeded", value: succeeded })}
+          ${lifecycleFact({ label: "failed", value: failed, note: failurePercentText.trim() })}
+          ${lifecycleFact({ label: "still out", value: outstanding })}
+          ${lifecycleFact({ label: "awaiting cleanup", value: pendingAsync })}
         </div>
         ${stageText ? `<p class="${lifecycleClass("note")}">${escapeHtml(stageText)}</p>` : ""}
       </div>
     `;
   });
-  const rootClass = compact ? lifecycleClass() : lifecycleClass("sources");
-  return `<div class="${rootClass}">${cells.join("")}</div>`;
+  return `<div class="${lifecycleClass()}">${cells.join("")}</div>`;
 }
 
 export {
