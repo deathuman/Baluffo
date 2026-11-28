@@ -21,6 +21,20 @@ def _breaker(**kwargs: Any) -> BrowserFallbackCircuitBreaker:
     return BrowserFallbackCircuitBreaker(**kwargs)
 
 
+def test_static_listing_fallback_attempts_reads_the_legacy_key() -> None:
+    # The listing lane counts attempts before the call, so a blocked environment
+    # records attempts with nothing served; the runtime key says attempts.
+    current = normalize_runtime_payload(
+        {"staticListingBrowserFallbackAttempts": 16}, selected_source_count=1
+    )
+    legacy = normalize_runtime_payload(
+        {"staticListingBrowserFallbacks": 16}, selected_source_count=1
+    )
+
+    assert current["staticListingBrowserFallbackAttempts"] == 16
+    assert legacy["staticListingBrowserFallbackAttempts"] == 16
+
+
 def test_no_demand_reports_zeroes() -> None:
     breaker = _breaker()
     assert breaker.demand_attempts == 0

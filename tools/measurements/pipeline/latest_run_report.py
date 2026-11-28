@@ -168,8 +168,12 @@ def build_latest_run_summary(*, repo_root: Path | None = None, limit: int = 5) -
             "staticDetailBatchCount": int(fetch_runtime.get("staticDetailBatchCount") or 0),
             "staticAdaptiveStops": int(fetch_runtime.get("staticAdaptiveStops") or 0),
             "staticListingTimeoutStops": int(fetch_runtime.get("staticListingTimeoutStops") or 0),
-            "staticListingBrowserFallbacks": int(
-                fetch_runtime.get("staticListingBrowserFallbacks") or 0
+            "staticListingBrowserFallbackAttempts": int(
+                fetch_runtime.get(
+                    "staticListingBrowserFallbackAttempts",
+                    fetch_runtime.get("staticListingBrowserFallbacks"),
+                )
+                or 0
             ),
         },
         "parserRegressionQueuePreview": _preview_rows(parser_regression_rows, limit),
@@ -226,7 +230,7 @@ def render_text_summary(summary: dict[str, Any]) -> str:
         f"- Static detail batches: {int(fetch_runtime_static.get('staticDetailBatchCount') or 0)}",
         f"- Static adaptive stops: {int(fetch_runtime_static.get('staticAdaptiveStops') or 0)}",
         f"- Static listing timeout stops: {int(fetch_runtime_static.get('staticListingTimeoutStops') or 0)}",
-        f"- Static listing browser fallbacks: {int(fetch_runtime_static.get('staticListingBrowserFallbacks') or 0)}",
+        f"- Static listing browser fallback attempts: {int(fetch_runtime_static.get('staticListingBrowserFallbackAttempts') or 0)}",
         "",
         "## Triage",
         f"- site_changed diagnosed: {int(fetch.get('siteChangedDiagnosedCount') or 0)}",

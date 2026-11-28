@@ -412,7 +412,7 @@ def test_run_pipeline_writes_normalized_report_task_and_source_state_contracts()
         assert int(runtime.get("selectedSourceCount") or 0) == 1
         assert isinstance(runtime.get("slowestSources"), list)
         assert "staticListingTimeoutStops" in runtime
-        assert "staticListingBrowserFallbacks" in runtime
+        assert "staticListingBrowserFallbackAttempts" in runtime
         timing = runtime.get("timingSummary") or {}
         assert "medianSourceDurationMs" in timing
         assert "p95SourceDurationMs" in timing

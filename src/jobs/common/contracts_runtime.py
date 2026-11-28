@@ -432,8 +432,15 @@ def normalize_runtime_payload(
         "staticDetailBatchCount": _clamped_int(src.get("staticDetailBatchCount"), 0, 0),
         "staticAdaptiveStops": _clamped_int(src.get("staticAdaptiveStops"), 0, 0),
         "staticListingTimeoutStops": _clamped_int(src.get("staticListingTimeoutStops"), 0, 0),
-        "staticListingBrowserFallbacks": _clamped_int(
-            src.get("staticListingBrowserFallbacks"), 0, 0
+        # Attempts, not served renders. Reports written before the rename carry
+        # the old key, so read it as the fallback rather than dropping the number.
+        "staticListingBrowserFallbackAttempts": _clamped_int(
+            src.get(
+                "staticListingBrowserFallbackAttempts",
+                src.get("staticListingBrowserFallbacks"),
+            ),
+            0,
+            0,
         ),
         "ignoreCircuitBreaker": bool(src.get("ignoreCircuitBreaker")),
         "socialEnabled": bool(src.get("socialEnabled")),

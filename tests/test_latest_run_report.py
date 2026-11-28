@@ -91,7 +91,7 @@ def _write_report_bundle(
                 "staticDetailBatchCount": 7,
                 "staticAdaptiveStops": 2,
                 "staticListingTimeoutStops": 3,
-                "staticListingBrowserFallbacks": 4,
+                "staticListingBrowserFallbackAttempts": 4,
                 "browserFallbackQueueCount": 1,
                 "browserFallbackDemand": {
                     "attempts": 5,
@@ -239,7 +239,7 @@ def test_latest_run_report_summary_includes_key_metrics_and_queue_preview(tmp_pa
     assert "Static detail batches: 7" in text
     assert "Static adaptive stops: 2" in text
     assert "Static listing timeout stops: 3" in text
-    assert "Static listing browser fallbacks: 4" in text
+    assert "Static listing browser fallback attempts: 4" in text
     assert "Browser fallback calls: 5 (3 refused)" in text
     assert "Browser fallback page attempts: 2" in text
     assert "Browser fallback source rows: 3" in text

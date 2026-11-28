@@ -253,7 +253,9 @@ def build_runtime_timing_summary(
             "listing_timeout_after_browser_fallback",
         }
     )
-    static_listing_browser_fallbacks = sum(
+    # Attempts, not served renders: the listing lane increments before the call,
+    # so a blocked environment records attempts with no HTML behind them.
+    static_listing_browser_fallback_attempts = sum(
         _detail_stat_int(detail, "listing_browser_fallbacks") for detail in static_detail_rows
     )
     return {
@@ -272,5 +274,5 @@ def build_runtime_timing_summary(
         "staticDetailBatchCount": int(static_detail_batch_count),
         "staticAdaptiveStops": int(static_adaptive_stops),
         "staticListingTimeoutStops": int(static_listing_timeout_stops),
-        "staticListingBrowserFallbacks": int(static_listing_browser_fallbacks),
+        "staticListingBrowserFallbackAttempts": int(static_listing_browser_fallback_attempts),
     }

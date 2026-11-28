@@ -54,8 +54,8 @@ def _update_runtime_timing_payload(
     runtime_payload["staticListingTimeoutStops"] = int(
         timing_summary.get("staticListingTimeoutStops") or 0
     )
-    runtime_payload["staticListingBrowserFallbacks"] = int(
-        timing_summary.get("staticListingBrowserFallbacks") or 0
+    runtime_payload["staticListingBrowserFallbackAttempts"] = int(
+        timing_summary.get("staticListingBrowserFallbackAttempts") or 0
     )
     runtime_payload["timingSummary"] = {
         "totalDurationMs": int(timing_summary.get("totalDurationMs") or 0),
