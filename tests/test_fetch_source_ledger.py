@@ -19,12 +19,15 @@ from src.fetch_source_ledger import (
     SOURCE_LEDGER_FILE_NAME,
     SOURCE_LEDGER_KEEP,
     SOURCE_LEDGER_TOP_SOURCES,
+    backfill_source_records,
     build_source_cost_ledger,
     build_source_record,
     load_source_records,
     upsert_source_record,
 )
 from src.fetcher_metrics import build_metrics
+from src.jobs.finalize_output import _final_source_rows
+from src.jobs.state_source_records import apply_stage_timings
 from src.pipeline_io import write_hot_text_if_changed, write_text_if_changed
 from src.report_history_slots import FETCH_REPORT_HISTORY_DIR_NAME, upsert_history_slot
 from tests.helpers.bridge_api import FakeHandler
@@ -80,6 +83,16 @@ def test_source_record_keeps_the_slowest_ten_and_the_runs_real_wall_clock() -> N
         "keptCount": 0,
         "detailFetchMs": 6000,
     }
+
+
+def test_source_record_reads_detail_timing_from_the_state_enriched_final_row() -> None:
+    # _final_source_rows passes the run row through, and the state merge stores the
+    # same stage timings under its own key on that row.
+    entry: dict = {"name": "Studio A", "status": "ok", "durationMs": 9000, "keptCount": 3}
+    apply_stage_timings(entry, {"stageTimingsMs": {"detailFetch": 6000}})
+    record = build_source_record(_report("fetch_state", sources=_final_source_rows([entry], [])))
+    assert record is not None
+    assert record["sources"][0]["detailFetchMs"] == 6000
 
 
 def test_source_record_is_not_built_for_a_progress_shell() -> None:
@@ -154,8 +167,7 @@ def test_source_cost_ledger_ranks_by_total_duration_against_run_wall_clock() -> 
         "oldestRunId": "fetch_one",
         "totalWallClockMs": 20_000,
         "totalSourceDurationMs": 14_600,
-        # Two runs: one recent run against one baseline run, never an empty
-        # baseline, so every delta compares equal-length windows.
+        # Two runs: one recent against one baseline, never an empty baseline.
         "recentRuns": 1,
         "baselineRuns": 1,
     }
@@ -169,8 +181,7 @@ def test_source_cost_ledger_ranks_by_total_duration_against_run_wall_clock() -> 
         "shareOfSourceTime": 0.9589,
         "keptCount": 2,
         "msPerKeptJob": 7000.0,
-        # Hot in run one (top-three and >2/3 of its source time); the two-source
-        # run needs a full equal-share multiple, which 98.9% does not reach.
+        # Hot in run one; the two-source run needs an equal-share multiple.
         "hotRuns": 1,
         "worstRunSourceShare": 0.989,
         "detailFetchMs": 7000,
@@ -259,17 +270,11 @@ def test_build_metrics_carries_the_source_cost_ledger() -> None:
     assert metrics["sourceCostLedger"]["window"]["runs"] == 1
     assert metrics["sourceCostLedger"]["sources"][0]["name"] == "Studio A"
 
-
-def test_build_metrics_reports_an_empty_ledger_without_records() -> None:
-    metrics = build_metrics(_report("fetch_one"), [], window=20)
-
-    assert metrics["sourceCostLedger"]["window"]["runs"] == 0
-    assert metrics["sourceCostLedger"]["sources"] == []
+    empty = build_metrics(_report("fetch_one"), [], window=20)["sourceCostLedger"]
+    assert (empty["window"]["runs"], empty["sources"]) == (0, [])
 
 
 def test_backfill_records_existing_history_slots_once(tmp_path: Path) -> None:
-    from src.fetch_source_ledger import backfill_source_records
-
     for run in ("fetch_old", "fetch_new"):
         upsert_history_slot(
             json.dumps(_report(run, sources=[_source("Studio A", 400, 1)])),
@@ -284,11 +289,7 @@ def test_backfill_records_existing_history_slots_once(tmp_path: Path) -> None:
     assert len(load_source_records(tmp_path)) == 2
 
 
-@pytest.mark.parametrize(
-    "write",
-    [write_text_if_changed, write_hot_text_if_changed],
-    ids=["generic", "hot"],
-)
+@pytest.mark.parametrize("write", [write_text_if_changed, write_hot_text_if_changed])
 def test_terminal_fetch_report_writers_record_the_compact_source_row(
     tmp_path: Path, write: Callable[[Path, str], bool]
 ) -> None:

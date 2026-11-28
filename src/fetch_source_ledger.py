@@ -63,14 +63,17 @@ def build_source_record(report: dict[str, Any]) -> dict[str, Any] | None:
         name = _clean_text(row.get("name"))[:200]
         if not name:
             continue
+        # The final report row is the run row; the state-enriched variant of the
+        # same row carries the stage timings under `lastStageTimingsMs`.
+        stage_timings = _as_dict(row.get("stageTimingsMs")) or _as_dict(
+            row.get("lastStageTimingsMs")
+        )
         rows.append(
             {
                 "name": name,
                 "durationMs": max(0, _safe_int(row.get("durationMs"), 0)),
                 "keptCount": max(0, _safe_int(row.get("keptCount"), 0)),
-                "detailFetchMs": max(
-                    0, _safe_int(_as_dict(row.get("stageTimingsMs")).get("detailFetch"), 0)
-                ),
+                "detailFetchMs": max(0, _safe_int(stage_timings.get("detailFetch"), 0)),
             }
         )
     rows.sort(key=lambda row: (-row["durationMs"], row["name"].lower()))
