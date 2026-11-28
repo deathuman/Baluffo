@@ -31,6 +31,7 @@ APP_RUNTIME_SCRIPTS: tuple[str, ...] = (
     "contracts.py",
     "dover_board_urls.py",
     "exceptions.py",
+    "fetch_source_ledger.py",
     "fetcher_metrics.py",
     "jobs_fetcher.py",
     "jobs_fetcher_registry.py",

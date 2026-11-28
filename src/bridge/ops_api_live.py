@@ -8,6 +8,7 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused ops API tests.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, cast
 
 from src import fetcher_metrics as fetcher_metrics_module
@@ -19,6 +20,7 @@ from src.bridge.fetch_report_summary import (
     load_fetch_task_summary_artifact,
 )
 from src.bridge.ops_api_core import OpsApiState, OpsPaths
+from src.fetch_source_ledger import load_source_records
 from src.shared.json_shapes import as_json_object
 from src.shared.live_task import (
     LiveTaskPayload,
@@ -152,4 +154,5 @@ class OpsApiLiveMixin(OpsApiState):
             latest_fetch_report,
             history,
             window=max(1, int(window_runs or 1)),
+            source_records=load_source_records(Path(self._paths.jobs_fetch_report).parent),
         )

@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
+from src import fetch_source_ledger as source_ledger
 from src import report_history_slots as report_slots
 from src.shared.json_io import gzip_backed_json_storage_path
 from src.storage_json_metrics import record_json_text_write
@@ -406,6 +407,24 @@ def _backup_fetch_report_before_overwrite(
     )
 
 
+def _record_fetch_source_timings(path: Path, text: str) -> None:
+    """Best-effort compact per-run source record for the metrics ledger.
+
+    Gated on the fetch-report name and a terminal payload: this seam backs up any
+    report artifact, and a progress shell must never enter the ledger. IO and
+    parse failures are swallowed — the record is evidence, not a write gate.
+    """
+    if Path(path).name not in _FETCH_REPORT_NAMES:
+        return
+    try:
+        payload = json.loads(text)
+    except (json.JSONDecodeError, ValueError):
+        return
+    if not isinstance(payload, dict) or not payload.get("finishedAt"):
+        return
+    source_ledger.upsert_source_record(Path(path).parent, payload)
+
+
 def write_text_if_changed(path: Path, text: str) -> bool:
     target = _storage_target_path(path)
     try:
@@ -415,6 +434,9 @@ def write_text_if_changed(path: Path, text: str) -> bool:
         _backup_fetch_report_before_overwrite(path, target, existing, text)
     except OSError:
         pass
+    # Outside the backup branch: a first terminal write has no existing file to
+    # compare against, and still belongs in the source-cost ledger.
+    _record_fetch_source_timings(Path(path), text)
     write_started_at = time.perf_counter()
     _write_atomic_text(target, text, attempts=18, sleep_base_s=0.012)
     record_json_text_write(
@@ -512,6 +534,7 @@ def write_hot_text_if_changed(path: Path, text: str) -> bool:
         _backup_fetch_report_before_overwrite(path, path, existing, text)
     except OSError:
         pass
+    _record_fetch_source_timings(path, text)
     write_started_at = time.perf_counter()
     _write_atomic_text(path, text, attempts=18, sleep_base_s=0.012, fallback_to_in_place=True)
     record_json_text_write(

@@ -12,6 +12,7 @@ from statistics import median
 from typing import Any
 from urllib.parse import urlparse
 
+from src.fetch_source_ledger import build_source_cost_ledger
 from src.jobs.common.contracts_provider_coverage import normalize_provider_coverage_payload
 from src.jobs.common.contracts_provider_static_overlap import (
     normalize_provider_static_overlap_payload,
@@ -378,7 +379,11 @@ def wall_clock_duration_ms(report: dict[str, Any]) -> int:
 
 
 def build_metrics(
-    report: dict[str, Any], history: list[dict[str, Any]], window: int
+    report: dict[str, Any],
+    history: list[dict[str, Any]],
+    window: int,
+    *,
+    source_records: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     summary = as_json_object(report.get("summary"))
     sources = json_object_rows(report.get("sources"))
@@ -455,6 +460,11 @@ def build_metrics(
             **summarize_source_rows(sources),
         },
         "history": summarize_run_history(history, window=window),
+        # Cross-run per-source cost, read from the compact per-run records the
+        # terminal report write leaves behind (never the full history slots).
+        "sourceCostLedger": build_source_cost_ledger(
+            list(source_records or []), window_runs=window
+        ),
         "failureSummary": summarize_failure_report(report),
     }
 

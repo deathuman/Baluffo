@@ -495,6 +495,7 @@ get_full_url  # unused method (src\jobs\adapters\static_cookie_retry.py) — Coo
 get_host  # unused method (src\jobs\adapters\static_cookie_retry.py) — CookieJar request-protocol override, invoked via http.cookiejar dispatch
 get_type  # unused method (src\jobs\adapters\static_cookie_retry.py) — CookieJar request-protocol override, invoked via http.cookiejar dispatch
 _write_fetch_report_history_backup  # unused function (src\pipeline_io.py) — consumed by tests/test_fetch_report_history_backup.py, outside vulture's src-only scope
+backfill_source_records  # unused function (src\fetch_source_ledger.py) — one-time backfill from history slots, driven by tests and an operator script, not the live request path
 normalize_manual_promotion_rows  # unused function (src\jobs\registry.py) — consumed by tmp wave-promotion scripts (bamboo-wave promote_nine, dayforce-wave promote_reflector), outside vulture's src-only scope
 DAYFORCE_PAGE_SIZE  # unused variable (src\jobs\adapters\plugins\provider_api\dayforce.py) — documents the provider's fixed 50/page search contract; Dayforce's API has no client page-size param
 newurl  # unused variable (src\jobs\adapters\provider_structured_listing.py) — urllib HTTPRedirectHandler.redirect_request protocol signature parameter
