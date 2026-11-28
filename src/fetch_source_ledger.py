@@ -152,30 +152,31 @@ def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int)
     an equal share of its source time.
 
     The newest ``SOURCE_LEDGER_RECENT_RUNS`` runs are also compared against the
-    rest of the window as a per-run average (``deltaPct``), so a source that just
-    regressed is distinguishable from one that was always expensive. A source
-    missing from either segment gets no delta: absence from the recent runs can
-    mean it left the top ten, which is not a saving.
+    rest of the window as a per-appearance average (``deltaPct``): each side
+    averages only the runs where the source made the top ten, because absence
+    from the record is not zero cost. A source missing from either segment gets
+    no delta — absence from the recent runs can mean it left the top ten, which
+    is not a saving.
     """
     clean = [record for record in records if isinstance(record, dict)]
     clean.sort(key=lambda record: _clean_text(record.get("finishedAt")))
     window = clean[-max(1, int(window_runs)) :]
     recent_count = min(SOURCE_LEDGER_RECENT_RUNS, max(0, len(window) - 1))
-    recent_start = len(window) - recent_count
+    baseline_count = len(window) - recent_count
     total_wall_ms = sum(
         max(0, _safe_int(record.get("wallClockDurationMs"), 0)) for record in window
     )
     total_source_ms = sum(max(0, _safe_int(record.get("sourceDurationMs"), 0)) for record in window)
 
     totals: dict[str, dict[str, int | float]] = {}
-    for index, record in enumerate(window):
-        is_recent = index >= recent_start
+    for run_index, record in enumerate(window):
+        is_recent = run_index >= baseline_count
         rows = [row for row in _as_list(record.get("sources")) if isinstance(row, dict)]
         run_source_ms = max(0, _safe_int(record.get("sourceDurationMs"), 0))
         run_source_count = max(0, _safe_int(record.get("sourceCount"), 0))
         # Never below 25%: on thousands of sources a 2/n share is meaningless.
         hot_share = max(0.25, 2.0 / run_source_count) if run_source_count > 1 else 1.0
-        for index, row in enumerate(rows[:SOURCE_LEDGER_TOP_SOURCES]):
+        for rank, row in enumerate(rows[:SOURCE_LEDGER_TOP_SOURCES]):
             name = _clean_text(row.get("name"))[:200]
             if not name:
                 continue
@@ -189,18 +190,18 @@ def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int)
                     "detailFetchMs": 0,
                     "hotRuns": 0,
                     "worstRunSourceShare": 0.0,
-                    "recentRuns": 0,
+                    "recentAppearances": 0,
                     "recentDurationMs": 0,
-                    "baselineRuns": 0,
+                    "baselineAppearances": 0,
                     "baselineDurationMs": 0,
                 },
             )
             entry["runs"] = int(entry["runs"]) + 1
             if is_recent:
-                entry["recentRuns"] = int(entry["recentRuns"]) + 1
+                entry["recentAppearances"] = int(entry["recentAppearances"]) + 1
                 entry["recentDurationMs"] = int(entry["recentDurationMs"]) + duration_ms
             else:
-                entry["baselineRuns"] = int(entry["baselineRuns"]) + 1
+                entry["baselineAppearances"] = int(entry["baselineAppearances"]) + 1
                 entry["baselineDurationMs"] = int(entry["baselineDurationMs"]) + duration_ms
             entry["durationMs"] = int(entry["durationMs"]) + duration_ms
             entry["keptCount"] = int(entry["keptCount"]) + max(
@@ -211,7 +212,7 @@ def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int)
             )
             run_share = duration_ms / run_source_ms if run_source_ms else 0.0
             entry["worstRunSourceShare"] = max(float(entry["worstRunSourceShare"]), run_share)
-            if run_source_count > 1 and index < 3 and run_share >= hot_share:
+            if run_source_count > 1 and rank < 3 and run_share >= hot_share:
                 entry["hotRuns"] = int(entry["hotRuns"]) + 1
 
     ranked = sorted(totals.items(), key=lambda item: (-int(item[1]["durationMs"]), item[0].lower()))
@@ -220,15 +221,15 @@ def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int)
         duration_ms = int(entry["durationMs"])
         kept_count = int(entry["keptCount"])
         detail_ms = int(entry["detailFetchMs"])
-        recent_runs = int(entry["recentRuns"])
+        recent_appearances = int(entry["recentAppearances"])
         recent_ms = int(entry["recentDurationMs"])
-        baseline_runs = int(entry["baselineRuns"])
+        baseline_appearances = int(entry["baselineAppearances"])
         baseline_ms = int(entry["baselineDurationMs"])
-        baseline_avg_ms = baseline_ms / baseline_runs if baseline_runs else 0.0
-        recent_avg_ms = recent_ms / recent_runs if recent_runs else 0.0
+        baseline_avg_ms = baseline_ms / baseline_appearances if baseline_appearances else 0.0
+        recent_avg_ms = recent_ms / recent_appearances if recent_appearances else 0.0
         delta_pct = (
             round((recent_avg_ms / baseline_avg_ms - 1) * 100, 1)
-            if recent_runs and baseline_avg_ms > 0
+            if recent_appearances and baseline_avg_ms > 0
             else None
         )
         sources.append(
@@ -251,8 +252,8 @@ def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int)
                 else 0.0,
                 "recentMs": recent_ms,
                 "baselineMs": baseline_ms,
-                "recentRuns": recent_runs,
-                "baselineRuns": baseline_runs,
+                "recentAppearances": recent_appearances,
+                "baselineAppearances": baseline_appearances,
                 "deltaPct": delta_pct,
             }
         )
@@ -265,7 +266,7 @@ def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int)
             "totalWallClockMs": total_wall_ms,
             "totalSourceDurationMs": total_source_ms,
             "recentRuns": recent_count,
-            "baselineRuns": recent_start,
+            "baselineRuns": baseline_count,
         },
         "sources": sources,
     }
