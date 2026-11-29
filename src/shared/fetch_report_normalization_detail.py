@@ -1,7 +1,7 @@
 """Fetch-report detail rows: detail stats, detail items, and bridge source rows.
 
 AI boundary owns: fetch-report detail-stat and detail-item normalization plus the bridge-facing source row entry point.
-AI boundary implement in: this leaf for detail-row normalization; the literal-parsing row coercer stays in the fetch_report_normalization coordinator because a ratchet test patches `ast` there.
+AI boundary implement in: this leaf for detail-row normalization; `coerce_fetch_report_detail_row` and the literal parser it calls, `_detail_row_from_literal`, live in `fetch_report_normalization_primitives` and are only imported here. The exception ratchet still reaches them because it patches `fetch_report_normalization.ast`, the shared stdlib `ast` module object, so replacing `literal_eval` on it also hits the primitive's call site.
 AI boundary search before contracts: bridge report normalizer, jobs detail contracts, and static-rows detail accounting tests.
 AI boundary verify: `python -m pytest tests/bridge/test_report_normalizer_exception_ratchet.py tests/jobs_static/test_static_rows_detail_error_accounting.py -q`.
 """
