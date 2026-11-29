@@ -5,6 +5,7 @@ import {
   createClassList,
   createDeferredRenderScheduler,
   createElement,
+  stopAdminOpsPolling
 } from "./helpers/admin-controller-test-helpers.mjs";
 import { createDeferredWithReject as createDeferred } from "./helpers/async-test-helpers.mjs";
 
@@ -206,7 +207,7 @@ test("admin ops controller preserves optimistic rows while history lags", async 
     await controller.loadOpsHealthData();
     await flushAdminOpsBackground();
     renderScheduler.flush();
-    controller.stopOpsHealthPolling();
+    stopAdminOpsPolling(state);
 
     assert.ok(optimisticApplied >= 1, label);
     assert.equal(state.adminBusyState[busyKey], false, label);
@@ -290,7 +291,7 @@ test("admin ops controller startup hydrates schedule and history before deferred
   await controller.loadOpsHealthData({ summary: true });
   await flushAdminOpsBackground();
   renderScheduler.flush();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.deepEqual(calls, [
     "/tasks/run-jobs-pipeline-status", "/ops/dashboard-health?view=summary", "/ops/discovery-audit-artifacts", "/ops/task-state?view=summary", "/tasks/jobs-pipeline-schedule", "/ops/history?limit=2", "/registry/conflicts?view=summary", "/ops/fetch-kpis?view=summary", "/admin/ops-tab-counts?view=summary"
@@ -380,7 +381,7 @@ test("admin ops controller renders health before summary requests settle", async
   taskState.resolve({ tasks: [], count: 0, summary: true });
   registrySummary.resolve({ summary: { conflictCount: 0 }, summaryView: true });
   await flushAdminOpsBackground();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 });
 
 test("admin ops controller renders bridge task-state without reattaching from history-only rows", async () => {
@@ -498,7 +499,7 @@ test("admin ops controller renders bridge task-state without reattaching from hi
       assert.equal(runModels.some(model => model.currentRows.length === 1), true, label);
       assert.deepEqual(calls, [], label);
     } finally {
-      controller?.stopOpsHealthPolling?.();
+      stopAdminOpsPolling(state);
     }
   }
 });
@@ -608,7 +609,7 @@ test("admin ops controller quietly auto-attaches active fetch and discovery task
   await controller.loadOpsHealthData();
   await flushAdminOpsBackground();
   renderScheduler.flush();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.ok(calls.includes("fetch:fetch_live_attach_1:false:fetch_live_attach_1"));
   assert.ok(calls.includes("fetchSummary:true"));
@@ -709,7 +710,7 @@ test("admin ops controller trusts empty lifecycle task-state samples immediately
   await controller.loadOpsHealthData();
   await flushAdminOpsBackground();
   renderScheduler.flush();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.equal(renderedCurrentCounts[0], 1);
   assert.equal(renderedCurrentCounts.at(-1), 0);
@@ -808,93 +809,11 @@ test("admin ops controller clears live rows on task-state polling failure", asyn
   await controller.loadOpsHealthData();
   await flushAdminOpsBackground();
   renderScheduler.flush();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.equal(renderedCurrentCounts[0], 1);
   assert.equal(renderedCurrentCounts.at(-1), 1);
   assert.equal(state.adminBusyState.liveFetchRunning, true);
-});
-
-test("admin ops controller skips stale deferred detail renders after a newer refresh", async () => {
-  const state = {
-    latestOpsHealthCache: null,
-    latestOpsHistoryPayload: null,
-    latestTaskStatePayload: null,
-    adminBusyState: {
-      opsLoad: false,
-      liveFetchRunning: false,
-      liveDiscoveryRunning: false,
-      liveSyncRunning: false,
-      livePipelineRunning: false
-    }
-  };
-  const refs = {
-    adminSyncStatusEl: createElement(),
-    adminSyncConfigHintEl: createElement(),
-    adminOpsAlertsEl: createElement(),
-    adminOpsKpisEl: createElement(),
-    adminOpsScheduleEl: createElement(),
-    adminOpsFetcherMetricsEl: createElement(),
-    adminOpsHistoryEl: createElement(),
-    adminOpsTrendsEl: createElement()
-  };
-  const histories = [
-    { runs: [{ id: "old_run", taskType: "fetch" }] },
-    { runs: [{ id: "new_run", taskType: "fetch" }] }
-  ];
-  const renderedRunIds = [];
-  const renderScheduler = createDeferredRenderScheduler();
-  const controller = createAdminOpsController({
-    state,
-    refs,
-    getBridge: async path => {
-      if (path === "/ops/dashboard-health") return { alerts: [], kpis: {}, schedule: {}, status: "healthy" };
-      if (path === "/ops/history?limit=80") return histories.shift() || { runs: [] };
-      if (path === "/ops/task-state?view=summary") return { tasks: [] };
-      if (path === "/ops/fetcher-metrics?windowRuns=80") return {};
-      throw new Error(`unexpected path ${path}`);
-    },
-    postBridge: async () => ({}),
-    deriveAdminRunsModel: ({ historyRuns }) => ({
-      currentRows: [],
-      visibleCompletedRows: historyRuns.map(row => ({ runId: row.id })),
-      olderCompletedRows: [],
-      hasLiveRuns: false,
-      liveTypes: []
-    }),
-    getOpsPollIntervalMs: () => 5000,
-    renderAdminOpsAlerts() {},
-    renderAdminOpsKpis() {},
-    renderAdminOpsSchedule() {},
-    renderAdminOpsFetcherMetrics() {},
-    renderAdminOpsTrends() {},
-    renderAdminOpsHistory(_el, runModel) {
-      renderedRunIds.push(runModel.visibleCompletedRows[0]?.runId || "");
-    },
-    setBusyFlag(key, value) {
-      state.adminBusyState[key] = value;
-    },
-    showToast() {},
-    getErrorMessage: err => String(err?.message || err || "unknown"),
-    adminDispatch: { dispatch() {} },
-    adminActions: { OPS_REFRESHED: "ops/refreshed" },
-    escapeHtml: value => String(value || ""),
-    onBridgeStatusChange() {},
-    loadDiscoveryData: async () => {},
-    bridgeStatusPollIntervalMs: 1000,
-    idlePollIntervalMs: 1000,
-    renderScheduler: renderScheduler.schedule
-  });
-
-  await controller.loadOpsHealthData();
-  await controller.loadOpsOverviewDetailData();
-  await controller.loadOpsHealthData();
-  await controller.loadOpsOverviewDetailData();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  renderScheduler.flush();
-  controller.stopOpsHealthPolling();
-
-  assert.equal(renderedRunIds.at(-1), "new_run");
 });
 
 test("admin ops controller ignores stale task-state summary responses", async () => {
@@ -972,7 +891,7 @@ test("admin ops controller ignores stale task-state summary responses", async ()
   firstTaskState.resolve({ tasks: [{ taskType: "fetch", runId: "old_run", active: true }] });
   await flushAdminOpsBackground();
   renderScheduler.flush();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.equal(renderedRunIds.filter(Boolean).at(-1), "new_run");
   assert.equal(renderedRunIds.includes("old_run"), false);

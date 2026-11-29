@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from src.bridge.lifecycle_cleanup import DISCOVERY_STALL_CAP_SECONDS
 from src.bridge.pipeline_service import PipelineRuntime
 from src.bridge.run_history_api import ChildTaskSnapshot, LifecycleProjection
 from tests.helpers.mutation import append_and_return
@@ -596,3 +597,81 @@ def test_pipeline_completion_notifier_skips_short_terminal_run() -> None:
     service._set_completed(status="ok", final_output_count=5)
 
     assert calls == []
+
+
+def test_attach_lifecycle_child_row_records_child_owner_pid() -> None:
+    attached: list[dict[str, Any]] = []
+    service = make_pipeline_service(
+        attach_lifecycle_child=lambda **kwargs: append_and_return(attached, kwargs, {}),
+    )
+
+    service._attach_lifecycle_child_row(
+        run_id="pipeline_1",
+        task_type="fetch",
+        child_run_id="fetch_1",
+        child_started_at="2026-05-06T18:00:00Z",
+        child_owner_pid=4321,
+    )
+
+    assert attached[-1]["owner_kind"] == "pipeline"
+    assert attached[-1]["owner_pid"] == 4321
+
+
+def test_run_discovery_stage_uses_discovery_stall_cap_for_progress_window() -> None:
+    attached: list[dict[str, Any]] = []
+    waits: list[dict[str, Any]] = []
+    service = make_pipeline_service(
+        pipeline_status={"runId": "pipeline_1", "stage": "discovery"},
+        trigger_discovery_task=lambda **_kwargs: (
+            200,
+            {
+                "started": True,
+                "runId": "discovery_1",
+                "startedAt": "2026-05-06T18:00:00Z",
+                "pid": 4321,
+            },
+        ),
+    )
+
+    def attach_child_row(**kwargs: Any) -> None:
+        attached.append(kwargs)
+
+    service._attach_lifecycle_child_row = attach_child_row  # type: ignore[method-assign]
+
+    def record_wait(**kwargs: Any) -> dict[str, str]:
+        waits.append(kwargs)
+        return {"status": "ok"}
+
+    service.wait_for_report_completion = record_wait  # type: ignore[method-assign]
+    service._wait_for_discovery_auto_approval = lambda report: None  # type: ignore[method-assign]
+
+    service._run_discovery_stage("pipeline_1")
+
+    assert attached[-1]["child_owner_pid"] == 4321
+    assert waits[-1]["progress_timeout_s"] == DISCOVERY_STALL_CAP_SECONDS
+
+
+def test_run_fetch_stage_records_child_owner_pid(tmp_path: Path) -> None:
+    attached: list[dict[str, Any]] = []
+    service = make_pipeline_service(
+        pipeline_status={"runId": "pipeline_1", "stage": "fetch"},
+        control_data_dir=tmp_path,
+        start_fetcher_task=lambda _payload: {
+            "started": True,
+            "runId": "fetch_1",
+            "startedAt": "2026-05-06T18:00:00Z",
+            "pid": 4321,
+        },
+    )
+    service._attach_lifecycle_child_row = lambda **kwargs: append_and_return(  # type: ignore[method-assign]
+        attached, kwargs, None
+    )
+    service.wait_for_report_completion = lambda **_kwargs: {  # type: ignore[method-assign]
+        "status": "ok",
+        "summary": {},
+    }
+    service._run_feed_projection_stage = lambda **_kwargs: {}  # type: ignore[method-assign]
+
+    service._run_fetch_stage("pipeline_1")
+
+    assert attached[-1]["child_owner_pid"] == 4321

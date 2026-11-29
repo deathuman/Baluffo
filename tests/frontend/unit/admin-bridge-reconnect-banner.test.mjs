@@ -183,12 +183,11 @@ describe("admin bridge reconnect banner", () => {
     assert.equal(refs.bridgeReconnectBannerEl.classList.contains("hidden"), true);
   });
 
-  it("reads bridge status from the ops controller the runtime passes", async () => {
+  it("keeps the bridge retry path pollable on the ops controller", async () => {
     // Regression: the banner originally read reachability from
-    // opsController.getBridgeStatus. If the ops controller does not expose it,
-    // the read silently falls back to a non-offline value. The banner now keys
-    // off the rendered badge, but the controller is still the retry path, so
-    // both must be exported and pollable.
+    // opsController.getBridgeStatus and silently fell back to a non-offline
+    // value when that accessor was absent. The banner now keys off the rendered
+    // badge; the controller is still the retry path, so polling stays exposed.
     const ops = await import("../../../frontend/admin/app/ops.js");
     const refs = { adminBridgeStatusBadgeEl: createElement({ classList: createClassList([]) }) };
     const controller = ops.createAdminOpsController({
@@ -223,15 +222,16 @@ describe("admin bridge reconnect banner", () => {
       markAdminStep() {},
       measureAdminStep() {}
     });
-    assert.equal(typeof controller.getBridgeStatus, "function", "ops controller must expose getBridgeStatus");
     assert.equal(typeof controller.pollBridgeStatus, "function");
 
     // Two failed polls are required before the status reads offline, so one
     // bad tick does not make a healthy bridge look dead.
     await controller.pollBridgeStatus();
-    assert.equal(controller.getBridgeStatus(), "checking");
+    assert.equal(refs.adminBridgeStatusBadgeEl.classList.contains("checking"), true);
+    assert.equal(refs.adminBridgeStatusBadgeEl.textContent, "Bridge Checking");
     await controller.pollBridgeStatus();
-    assert.equal(controller.getBridgeStatus(), "offline");
+    assert.equal(refs.adminBridgeStatusBadgeEl.classList.contains("offline"), true);
+    assert.equal(refs.adminBridgeStatusBadgeEl.textContent, "Bridge Offline");
   });
 
   it("invokes the retry handler and disables the button while it runs", () => {

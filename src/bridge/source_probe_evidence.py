@@ -20,6 +20,7 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
 
 from src.bridge.source_row_urls import urls_from_row as _urls_from_row
+from src.jobs.common.greenhouse_identity import greenhouse_row_api_url
 from src.shared.coerce import as_text as _clean
 from src.source_discovery.config import FETCH_MAX_RETRIES, RETRYABLE_HTTP_CODES
 from src.source_discovery.io_runtime import endpoint_url
@@ -89,9 +90,7 @@ def reconstruct_probe_candidate(row: dict[str, Any]) -> dict[str, Any]:
     if adapter == "static" and not candidate.get("listing_url"):
         candidate["listing_url"] = first_url or _first_page(candidate)
     if adapter == "greenhouse" and not candidate.get("api_url") and candidate.get("slug"):
-        candidate["api_url"] = (
-            f"https://boards-api.greenhouse.io/v1/boards/{candidate['slug']}/jobs?content=true"
-        )
+        candidate["api_url"] = greenhouse_row_api_url(candidate["slug"], candidate)
     elif adapter == "lever" and not candidate.get("api_url") and candidate.get("account"):
         candidate["api_url"] = f"https://api.lever.co/v0/postings/{candidate['account']}?mode=json"
     elif adapter == "workable" and not candidate.get("api_url") and candidate.get("account"):

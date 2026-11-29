@@ -87,7 +87,6 @@ export function createOpsTabs({
   }
 
   return {
-    selectOpsTab,
     setupOpsTabs
   };
 }

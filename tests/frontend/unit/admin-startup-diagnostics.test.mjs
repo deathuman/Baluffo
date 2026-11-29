@@ -33,7 +33,6 @@ test("admin startup has no automatic deferred diagnostics fan-out", () => {
   const body = match[1];
   assert.match(body, /return null;/);
   assert.doesNotMatch(body, /getBridge\(/);
-  assert.doesNotMatch(body, /loadOpsOverviewDetailData/);
   assert.doesNotMatch(body, /loadLatestFetcherReport/);
   assert.doesNotMatch(body, /loadOpsHistoryData/);
   assert.doesNotMatch(body, /loadFetcherLogChunk/);

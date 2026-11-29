@@ -4,6 +4,7 @@ import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
 import {
   createDeferredRenderScheduler,
   createElement,
+  stopAdminOpsPolling
 } from "./helpers/admin-controller-test-helpers.mjs";
 import { createOpsState } from "./helpers/admin-controller-test-helpers.mjs";
 import {
@@ -82,7 +83,7 @@ test("admin ops summary auto-loads bounded fetch KPI cards", async () => {
 
   await controller.loadOpsHealthData({ summary: true });
   await flushAdminOpsBackground();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   const fetchKpisCall = calls.find(call => call.path === "/ops/fetch-kpis?view=summary");
   assert.ok(fetchKpisCall);
@@ -116,7 +117,7 @@ test("admin ops summary polls preserve previously loaded fetch KPI values", asyn
 
   await controller.loadOpsHealthData({ summary: true, fromPoll: true });
   await flushAdminOpsBackground();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.equal(state.latestOpsHealthCache.kpis.sevenDayFetchSuccessRate, 0.91);
   assert.equal(state.latestOpsHealthCache.kpis.avgFetchDurationMs7d, 12000);
@@ -157,7 +158,7 @@ test("admin ops lightweight polls cannot downgrade authoritative warning state",
 
   await controller.loadOpsHealthData({ summary: true, fromPoll: true });
   await flushAdminOpsBackground();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.equal(state.latestOpsHealthCache.status, "warning");
   assert.equal(state.latestOpsHealthCache.alerts[0].id, "stale_fetch");
@@ -196,7 +197,7 @@ test("admin ops evaluated summary can clear a previous warning state", async () 
 
   await controller.loadOpsHealthData({ summary: true, fromPoll: true });
   await flushAdminOpsBackground();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.equal(state.latestOpsHealthCache.status, "healthy");
   assert.deepEqual(state.latestOpsHealthCache.alerts, []);
@@ -228,7 +229,7 @@ test("admin ops fetch KPI coalescing applies to the latest render token", async 
   await controller.loadOpsHealthData({ summary: true });
   fetchKpis.resolve({ ok: true, kpis: { lastSuccessfulFetchAge: "3m" }, summaryView: true });
   await flushAdminOpsBackground();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.equal(fetchKpisCalls, 1);
   assert.equal(renderedKpis.at(-1).lastSuccessfulFetchAge, "3m");
@@ -280,7 +281,7 @@ test("admin registry and sync disclosure backfills missing summary data", async 
   }));
 
   await controller.loadRegistrySyncDiagnosticsData({ silent: false });
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.ok(calls.includes("/ops/dashboard-health?view=summary"));
   assert.equal(calls.includes("/ops/fetch-kpis?view=summary"), false);
@@ -349,5 +350,5 @@ test("admin bootstrap active rows start task-state polling without manual ops re
   assert.ok(calls.includes("/ops/task-state?view=summary"));
   assert.equal(calls.includes("/ops/fetch-kpis?view=summary"), false);
   assert.equal(state.adminBusyState.livePipelineRunning, true);
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 });

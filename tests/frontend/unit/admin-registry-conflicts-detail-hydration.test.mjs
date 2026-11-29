@@ -36,7 +36,6 @@ function buildHydration(getBridge) {
     rerenderOpsTabBadges: () => {},
     currentRenderToken: () => 1,
     isStaleRenderToken: () => false,
-    OPS_HISTORY_DETAIL_PATH: "/ops/history?limit=80",
     OPS_FETCHER_METRICS_DETAIL_PATH: "/ops/fetcher-metrics?windowRuns=80",
     OPS_DISCOVERY_AUDIT_ARTIFACTS_PATH: "/ops/discovery-audit-artifacts",
     SOURCE_POLICY_DETAIL_PATH: "/source-policy/recommendations",

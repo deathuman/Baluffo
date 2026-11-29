@@ -31,7 +31,7 @@ test("admin ops tabs switch overview discovery source-policy and dedup panels lo
   };
   const renderScheduler = createDeferredRenderScheduler();
 
-  const controller = createAdminOpsController({
+  createAdminOpsController({
     state,
     refs,
     getBridge: async () => ({}),
@@ -94,7 +94,7 @@ test("admin ops tabs switch overview discovery source-policy and dedup panels lo
   assert.equal(refs.adminOpsTabSourcePolicyEl.hidden, false);
   assert.equal(refs.adminOpsTabDedupEl.hidden, true);
 
-  controller.selectOpsTab("dedup");
+  dedupBtn.click();
 
   assert.equal(dedupBtn.attributes["aria-selected"], "true");
   assert.equal(refs.adminOpsTabDedupEl.hidden, false);
@@ -125,7 +125,7 @@ test("admin ops discovery tab loads and renders candidate review details", async
     adminOpsTabBadgeEls: []
   };
   const calls = [];
-  const controller = createAdminOpsController({
+  createAdminOpsController({
     state,
     refs,
     getBridge: async () => ({}),
@@ -176,7 +176,8 @@ test("admin ops discovery tab loads and renders candidate review details", async
     idlePollIntervalMs: 1000
   });
 
-  await controller.selectOpsTab("discovery");
+  discoveryBtn.click();
+  await new Promise(resolve => setTimeout(resolve, 0));
 
   assert.deepEqual(calls, ["loadLatestDiscoveryReport"]);
   assert.match(refs.adminDiscoveryReviewEl.innerHTML, /Discovery Review Quality/);
@@ -203,7 +204,7 @@ test("admin ops dedup tab loads dedup list details on view", async () => {
     adminOpsTabBadgeEls: []
   };
   const calls = [];
-  const controller = createAdminOpsController({
+  createAdminOpsController({
     state,
     refs,
     getBridge: async path => {
@@ -252,7 +253,8 @@ test("admin ops dedup tab loads dedup list details on view", async () => {
     idlePollIntervalMs: 1000
   });
 
-  await controller.selectOpsTab("dedup");
+  refs.adminOpsTabBtnEls[1].click();
+  await new Promise(resolve => setTimeout(resolve, 0));
 
   assert.ok(calls.includes("/ops/fetcher-metrics?windowRuns=80"));
   assert.ok(calls.includes("renderAdminOpsDedupLists"));

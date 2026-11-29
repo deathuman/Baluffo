@@ -4,7 +4,7 @@
 > - **Trigger:** a runtime database whose file is mostly feed history the retention
 >   policy would already delete — the case where the bounded prune needs weeks
 >   (measured ~7.3k rows/min) and only a rebuild returns the space
-> - **Status:** In progress. The four preview fields (§1) are implemented in
+> - **Status:** Shipped. The four preview fields (§1) are implemented in
   `cleanup_preview` (pinned by `tests/storage/test_job_runtime_preview.py`), the
   verdict leaf is `src/storage/reclaim_policy.py` (pinned by
   `tests/storage/test_reclaim_policy.py`), and `GET /ops/storage-reclaim` serves

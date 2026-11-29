@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
 import {
   createDeferredRenderScheduler,
-  createElement
+  createElement,
+  stopAdminOpsPolling
 } from "./helpers/admin-controller-test-helpers.mjs";
 import { createOpsTabButton as createTabButton } from "./helpers/admin-controller-test-helpers.mjs";
 
@@ -176,11 +177,11 @@ test("admin ops controller updates tab badges from loaded review payloads", asyn
   });
 
   await controller.loadOpsHealthData();
-  await controller.loadOpsOverviewDetailData();
-  await controller.selectOpsTab("source-policy");
+  await controller.loadFetcherDiagnosticsData();
+  sourcePolicyBtn.click();
   await new Promise(resolve => setTimeout(resolve, 0));
   renderScheduler.flush();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.equal(overviewBadge.textContent, "1");
   assert.equal(overviewBadge.attributes["data-badge-tone"], "critical");
@@ -306,7 +307,7 @@ test("admin ops tab badges use pending state until bounded counts load", async (
 
   await controller.loadOpsHealthData({ summary: true });
   await new Promise(resolve => setTimeout(resolve, 0));
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.equal(overviewBadge.textContent, "2");
   assert.equal(discoveryBadge.textContent, "0");

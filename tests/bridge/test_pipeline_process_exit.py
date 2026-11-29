@@ -16,6 +16,8 @@ def _wait_service(
     failures: list[dict[str, Any]],
     clock: dict[str, Any],
     projection_active: bool = True,
+    task_type: str = "discovery",
+    run_id: str = "discovery_1",
 ) -> PipelineService:
     def process_state(_task_type: str, _run_id: str) -> dict[str, Any]:
         return process_observations.pop(0) if process_observations else {"state": "unknown"}
@@ -37,8 +39,8 @@ def _wait_service(
         load_json_object=load_report,
         get_child_process_state=process_state,
         get_projected_run_history=lambda: _projection_snapshot(
-            task_type="discovery",
-            run_id="discovery_1",
+            task_type=task_type,
+            run_id=run_id,
             active=projection_active,
         ),
         fail_lifecycle_run=record_failure,
@@ -86,7 +88,56 @@ def test_wait_fails_fast_for_confirmed_process_exit(monkeypatch, tmp_path) -> No
         "error": (
             "owner_inactive_without_terminal_report: "
             "discovery report child process exited before terminal report"
+        ),
+        "processReturnCode": -9,
+        "processSignal": 9,
+    }
+
+
+def test_fetch_exit_zero_persists_return_code_without_signal(monkeypatch, tmp_path) -> None:
+    clock, waits = _install_fake_wait_clock(monkeypatch, start_at="2026-09-24T12:00:00Z")
+    failures: list[dict[str, Any]] = []
+    service = _wait_service(
+        process_observations=[
+            {
+                "state": "exited",
+                "pid": 39,
+                "returnCode": 0,
+                "identitySource": "registered_popen",
+            }
+        ],
+        reports=[
+            {
+                "runId": "fetch_1",
+                "startedAt": "2026-09-24T12:00:01Z",
+                "finishedAt": "",
+            }
+        ],
+        failures=failures,
+        clock=clock,
+        task_type="fetch",
+        run_id="fetch_1",
+    )
+
+    with pytest.raises(TimeoutError, match="fetch report child process exited"):
+        service.wait_for_report_completion(
+            report_path=tmp_path / "fetch-report.json",
+            started_at="2026-09-24T12:00:01Z",
+            timeout_s=900.0,
+            report_name="fetch report",
+            load_json_object=service._load_json_object,
+            task_type="fetch",
+            task_run_id="fetch_1",
         )
+
+    assert waits == []
+    assert failures[-1]["terminal_reason"] == "owner_inactive_without_terminal_report"
+    assert failures[-1]["summary"] == {
+        "error": (
+            "owner_inactive_without_terminal_report: "
+            "fetch report child process exited before terminal report"
+        ),
+        "processReturnCode": 0,
     }
 
 

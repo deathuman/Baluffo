@@ -12,6 +12,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from src.bridge.source_row_urls import urls_from_row as _urls_from_row
+from src.jobs.common.greenhouse_identity import greenhouse_row_api_url
 from src.shared.coerce import as_dict as _as_dict
 from src.shared.coerce import as_list as _coerce_as_list
 from src.shared.coerce import as_text as _clean
@@ -79,9 +80,7 @@ def _endpoint_url(row: dict[str, Any]) -> str:
     adapter = _row_adapter(row)
     if adapter == "greenhouse":
         slug = _adapter_token(row, "slug", "account", "company_id")
-        return (
-            f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true" if slug else ""
-        )
+        return greenhouse_row_api_url(slug, row) if slug else ""
     if adapter == "lever":
         account = _adapter_token(row, "account", "slug", "company_id")
         return f"https://api.lever.co/v0/postings/{account}?mode=json" if account else ""

@@ -93,7 +93,7 @@ def _read_zip(body: bytes) -> dict[str, bytes]:
         return {name: archive.read(name) for name in archive.namelist()}
 
 
-def test_support_bundle_has_six_redacted_sections(tmp_path: Path) -> None:
+def test_support_bundle_has_redacted_sections(tmp_path: Path) -> None:
     api = _SupportBundleApi(tmp_path)
     (tmp_path / "admin-bridge-events.jsonl").write_text(
         json.dumps({"event": "task_started", "fields": {"owner_token": "event-secret"}}) + "\n",
@@ -115,6 +115,7 @@ def test_support_bundle_has_six_redacted_sections(tmp_path: Path) -> None:
         "storage-health.json",
         "maintenance.json",
         "task-state.json",
+        "diagnostics/runtime-evidence.json",
         "diagnostics/bridge-events.jsonl",
         "logs/fetcher.log.tail.txt",
     ]
@@ -141,6 +142,11 @@ def test_support_bundle_has_six_redacted_sections(tmp_path: Path) -> None:
     task_state = json.loads(entries["task-state.json"])
     assert "workItems" not in task_state
     assert "workItems" not in task_state["active"]
+
+    runtime_evidence = json.loads(entries["diagnostics/runtime-evidence.json"])
+    assert runtime_evidence["schemaVersion"] == 1
+    assert "cgroup" in runtime_evidence
+    assert "process" in runtime_evidence
 
     events = entries["diagnostics/bridge-events.jsonl"].decode("utf-8")
     assert "event-secret" not in events

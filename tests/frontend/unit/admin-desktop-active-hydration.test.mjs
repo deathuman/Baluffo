@@ -5,7 +5,8 @@ import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
 import { renderAdminOpsKpis, renderAdminOpsSchedule } from "../../../frontend/admin/render.js";
 import {
   createOpsRefs as createRefs,
-  createBaseOpsState as createState
+  createBaseOpsState as createState,
+  stopAdminOpsPolling
 } from "./helpers/admin-controller-test-helpers.mjs";
 import {
   flushBackgroundTasks as flushBackground,
@@ -115,7 +116,7 @@ test("desktop active pipeline renders compact KPI and schedule summaries", async
 
   await controller.loadOpsHealthData({ summary: true });
   await flushBackground();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.ok(calls.includes("/ops/fetch-kpis?view=summary"));
   assert.ok(calls.includes("/tasks/jobs-pipeline-schedule"));

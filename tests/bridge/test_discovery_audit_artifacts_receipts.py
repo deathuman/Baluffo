@@ -130,6 +130,19 @@ def test_sidecar_projection_keeps_a_truncated_reading_distinguishable(tmp_path: 
     assert entry["truncated"] is True
 
 
+def test_page_fetch_envelope_without_sources_still_warns(tmp_path: Path) -> None:
+    path = tmp_path / PAGE_FETCH_LIFECYCLE_SIDECAR_FILENAME
+    path.write_text(
+        json.dumps({"receiptType": "pageFetchLifecycleSidecar", "runId": "run-bad"}),
+        encoding="utf-8",
+    )
+
+    row = _row(_call_route(tmp_path), "page-fetch-lifecycle")
+
+    assert row["pageFetchLifecycle"] == {}
+    assert "page_fetch_lifecycle_unreadable" in row["warnings"]
+
+
 def test_sidecar_loader_treats_absent_oversized_and_malformed_as_absent(tmp_path: Path) -> None:
     assert load_page_fetch_lifecycle_receipt(tmp_path) == {}
 

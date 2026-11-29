@@ -283,3 +283,38 @@ def test_provider_compact_id_reconstructs_api_and_skips_browser_fallback() -> No
     assert seen_urls == ["https://api.smartrecruiters.com/v1/companies/cdprojektred/postings"]
     assert evidence.ok is True
     assert evidence.jobs_found == 1
+
+
+def test_greenhouse_probe_uses_the_eu_api_for_an_eu_board_row() -> None:
+    seen_urls: list[str] = []
+    payload = json.dumps(
+        {
+            "jobs": [
+                {
+                    "id": 1,
+                    "title": "Gameplay Designer",
+                    "absolute_url": "https://job-boards.eu.greenhouse.io/kambi/jobs/1",
+                }
+            ]
+        }
+    )
+
+    def fake_fetch(url: str, _timeout_s: int, **_kwargs) -> ProbeFetchResponse:
+        seen_urls.append(url)
+        return ProbeFetchResponse(200, url, payload)
+
+    evidence = probe_source_evidence(
+        {
+            "id": "greenhouse:slug:kambi",
+            "adapter": "greenhouse",
+            "slug": "kambi",
+            "host": "job-boards.eu.greenhouse.io",
+            "name": "Kambi (greenhouse)",
+        },
+        5,
+        fetcher=fake_fetch,
+    )
+
+    assert seen_urls == ["https://boards-api.eu.greenhouse.io/v1/boards/kambi/jobs?content=true"]
+    assert evidence.ok is True
+    assert evidence.jobs_found == 1

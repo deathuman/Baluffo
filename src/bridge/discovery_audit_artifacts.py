@@ -182,6 +182,37 @@ def _probe_lifecycle_counters(rollup: Any) -> dict[str, Any]:
     return counters
 
 
+def _probe_lifecycle_receipt_provenance(payload: dict[str, Any], data_dir: Path) -> dict[str, str]:
+    """Identify the probe wave and the artifact it belongs to, without reading the artifact.
+
+    A probe receipt can legitimately outlive the artifact it describes: a fresh GameDevMap run
+    may not have run a new probe wave, or a re-summarize can copy the prior counters forward while
+    leaving the small receipt untouched. The receipt's own `finishedAt` dates the wave, and the
+    source artifact's mtime dates the artifact. Keeping both lets Ops say "old probe wave" without
+    calling the fresh artifact stale.
+    """
+    provenance: dict[str, str] = {}
+    run_id = str(payload.get("runId") or "").strip()
+    if run_id:
+        provenance["runId"] = run_id
+    finished_at = str(payload.get("finishedAt") or "").strip()
+    if finished_at:
+        provenance["lastProbeFinishedAt"] = finished_at
+    source_artifact = str(payload.get("sourceArtifact") or "").strip()
+    if not source_artifact:
+        return provenance
+    provenance["sourceArtifact"] = source_artifact
+    try:
+        source_path = _artifact_path(data_dir, source_artifact)
+        if source_path.is_file():
+            provenance["sourceArtifactModifiedAt"] = _iso_from_timestamp(
+                source_path.stat().st_mtime
+            )
+    except (OSError, ValueError):
+        pass
+    return provenance
+
+
 def _bounded_json_summary(value: Any) -> dict[str, Any]:
     if isinstance(value, dict):
         summary: dict[str, Any] = {
@@ -230,6 +261,19 @@ def _summarize_json_artifact(
     else:
         top_level_keys = []
     probe_lifecycle = _probe_lifecycle_payload(payload, warnings)
+    summary = payload.get("summary")
+    inline_probe_lifecycle = isinstance(summary, dict) and isinstance(
+        summary.get("probeLifecycle"), dict
+    )
+    # Only the standalone receipt file carries its own run identity and finish time. An artifact's
+    # inline rollup has the artifact's identity, not the wave's, and may be carried forward from a
+    # prior run; attaching that identity would make an old wave look current.
+    if (
+        probe_lifecycle
+        and not inline_probe_lifecycle
+        and isinstance(payload.get("probeLifecycle"), dict)
+    ):
+        probe_lifecycle.update(_probe_lifecycle_receipt_provenance(payload, path.parent))
     # A large artifact is not parsed at all above, so its page-fetch receipts are only ever read
     # from the published sidecar; this projection covers the case where a small artifact carries an
     # inline `pageFetchLifecycle` list and no sidecar has been written for it yet.
@@ -273,10 +317,12 @@ def load_probe_lifecycle_receipt(data_dir: Path) -> dict[str, Any]:
     counters = _probe_lifecycle_payload(payload, [])
     if not counters:
         return {}
+    provenance = _probe_lifecycle_receipt_provenance(payload, data_dir)
     return {
         "runId": str(payload.get("runId") or "") if isinstance(payload, dict) else "",
         "finishedAt": str(payload.get("finishedAt") or "") if isinstance(payload, dict) else "",
         "modifiedAt": _iso_from_timestamp(stat.st_mtime),
+        **provenance,
         **counters,
     }
 
@@ -348,7 +394,16 @@ def _page_fetch_lifecycle_payload(payload: Any, warnings: list[str]) -> dict[str
         return {}
     sources = payload.get("sources")
     if not isinstance(sources, dict):
-        if "receiptType" in payload or "runId" in payload:
+        # A probe-only receipt also carries a top-level `runId`; that alone does not make it a
+        # page-fetch envelope. Warn only for an explicit page-fetch marker (or a malformed
+        # `sources` field), so the probe receipt's absence of `sources` stays silent.
+        receipt_type = str(payload.get("receiptType") or "").strip()
+        if (
+            receipt_type == "pageFetchLifecycleSidecar"
+            or "sources" in payload
+            or str(payload.get("artifactName") or "").strip()
+            == PAGE_FETCH_LIFECYCLE_SIDECAR_FILENAME
+        ):
             warnings.append("page_fetch_lifecycle_unreadable")
         return {}
     projected: dict[str, Any] = {}

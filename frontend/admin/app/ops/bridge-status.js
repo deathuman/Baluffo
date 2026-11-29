@@ -1,22 +1,13 @@
 import { setTooltip } from "../../../shared/ui/index.js";
-import { createVisibilityPausedInterval } from "../../../shared/visibility-poll.js";
-import { maybeUnrefTimer } from "../../../shared/ui-helpers.js";
 
 export function createOpsBridgeStatusController({
-  state,
   refs,
   getBridge,
-  onBridgeStatusChange,
-  bridgeStatusPollIntervalMs
+  onBridgeStatusChange
 }) {
   let lastBridgeStatus = "checking";
   let bridgeStatusFailureCount = 0;
-  let bridgeStatusInitialPollTimer = null;
   let bridgeStatusPollInFlight = null;
-
-  function getBridgeStatus() {
-    return lastBridgeStatus;
-  }
 
   function setBridgeStatusBadge(stateValue, label) {
     if (!refs.adminBridgeStatusBadgeEl) return;
@@ -40,39 +31,6 @@ export function createOpsBridgeStatusController({
     refs.adminBridgeStatusBadgeEl.textContent = label || "Bridge Checking";
     setTooltip(refs.adminBridgeStatusBadgeEl, label || "Local admin bridge status");
     refs.adminBridgeStatusBadgeEl.classList.remove("refresh-pulse");
-  }
-
-  function startBridgeStatusWatch(options = {}) {
-    stopBridgeStatusWatch();
-    const deferInitial = Boolean(options?.deferInitial);
-    const startInterval = () => {
-      if (state.bridgeStatusPollTimer) return;
-      state.bridgeStatusPollTimer = createVisibilityPausedInterval(() => {
-        pollBridgeStatus().catch(() => {});
-      }, bridgeStatusPollIntervalMs);
-    };
-    if (deferInitial) {
-      lastBridgeStatus = "checking";
-      onBridgeStatusChange?.("checking");
-      setBridgeStatusBadge("checking", "Bridge Checking");
-      const initialDelayMs = Math.max(600, Number(options?.initialDelayMs) || bridgeStatusPollIntervalMs);
-      bridgeStatusInitialPollTimer = maybeUnrefTimer(setTimeout(() => {
-        bridgeStatusInitialPollTimer = null;
-        pollBridgeStatus().catch(() => {}).finally(startInterval);
-      }, initialDelayMs));
-    } else {
-      pollBridgeStatus({ forceChecking: true }).catch(() => {}).finally(startInterval);
-    }
-  }
-
-  function stopBridgeStatusWatch() {
-    if (bridgeStatusInitialPollTimer) {
-      clearTimeout(bridgeStatusInitialPollTimer);
-      bridgeStatusInitialPollTimer = null;
-    }
-    if (!state.bridgeStatusPollTimer) return;
-    state.bridgeStatusPollTimer.stop();
-    state.bridgeStatusPollTimer = null;
   }
 
   async function pollBridgeStatus(options = {}) {
@@ -146,10 +104,7 @@ export function createOpsBridgeStatusController({
   }
 
   return {
-    getBridgeStatus,
     setBridgeStatusBadge,
-    startBridgeStatusWatch,
-    stopBridgeStatusWatch,
     pollBridgeStatus
   };
 }

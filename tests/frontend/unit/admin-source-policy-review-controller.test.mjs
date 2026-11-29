@@ -5,7 +5,9 @@ import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
 import {
   createDeferredRenderScheduler,
   createElement,
-  stubDateNow
+  createOpsTabButton as createTabButton,
+  stubDateNow,
+  stopAdminOpsPolling
 } from "./helpers/admin-controller-test-helpers.mjs";
 import { createDeferred } from "./helpers/async-test-helpers.mjs";
 
@@ -27,6 +29,7 @@ function createOpsReviewQueueFixture({
       livePipelineRunning: false
     }
   };
+  const sourcePolicyBtn = createTabButton("source-policy");
   const refs = {
     adminSyncStatusEl: createElement(),
     adminSyncConfigHintEl: createElement(),
@@ -36,7 +39,8 @@ function createOpsReviewQueueFixture({
     adminSourcePolicyReviewEl: createElement(),
     adminOpsFetcherMetricsEl: createElement(),
     adminOpsHistoryEl: createElement(),
-    adminOpsTrendsEl: createElement()
+    adminOpsTrendsEl: createElement(),
+    adminOpsTabBtnEls: [createTabButton("overview"), sourcePolicyBtn]
   };
   const calls = [];
   const bridgeCalls = [];
@@ -145,6 +149,7 @@ function createOpsReviewQueueFixture({
   });
   return {
     controller,
+    sourcePolicyBtn,
     calls,
     bridgeCalls,
     posts,
@@ -155,7 +160,7 @@ function createOpsReviewQueueFixture({
     toasts,
     flushRenders: () => renderScheduler.flush(),
     restore() {
-      controller.stopOpsHealthPolling();
+      stopAdminOpsPolling(state);
       dateStub.restore();
     }
   };
@@ -163,7 +168,8 @@ function createOpsReviewQueueFixture({
 
 async function loadSourcePolicyPanel(fixture) {
   await fixture.controller.loadOpsHealthData();
-  await fixture.controller.selectOpsTab("source-policy");
+  fixture.sourcePolicyBtn.click();
+  await new Promise(resolve => setTimeout(resolve, 0));
   fixture.flushRenders();
   return fixture.rendered.at(-1);
 }

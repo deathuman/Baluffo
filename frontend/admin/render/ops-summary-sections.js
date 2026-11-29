@@ -37,8 +37,6 @@ function formatArtifactSummary(summary) {
     .join(", ");
 }
 
-const REFRESH_AUDIT_ARTIFACTS_BUTTON = `<button type="button" class="btn clear-filters-btn" data-action="refresh-discovery-audit-artifacts">Refresh artifacts</button>`;
-
 /**
  * One collapsed disclosure whose summary carries the label, the state and the refresh
  * action; the table itself is what an operator opens on purpose.
@@ -49,7 +47,7 @@ function formatAuditArtifactsDisclosure(countsText, bodyHtml) {
       <summary>
         <span class="admin-ops-audit-artifacts-label">Discovery audit artifacts</span>
         <span class="admin-ops-audit-artifacts-counts">${countsText}</span>
-        ${REFRESH_AUDIT_ARTIFACTS_BUTTON}
+        <button type="button" class="btn clear-filters-btn" data-action="refresh-discovery-audit-artifacts">Refresh artifacts</button>
       </summary>
       <div class="admin-ops-audit-artifacts-body">${bodyHtml}</div>
     </details>
@@ -62,20 +60,20 @@ function formatDiscoveryAuditArtifacts(payload) {
   if (!payload) {
     return formatAuditArtifactsDisclosure(
       "not loaded yet",
-      `<div class="muted">The audit artifacts have not loaded yet. Refresh artifacts to read them.</div>`
+      `<div class="muted">The audit artifacts have not loaded yet.</div>`
     );
   }
   if (payload.ok === false) {
     return formatAuditArtifactsDisclosure(
       "could not load",
-      `<div class="muted">${escapeHtml(String(payload.error || "The bridge did not answer."))} Refresh artifacts to retry.</div>`
+      `<div class="muted">${escapeHtml(String(payload.error || "The bridge did not answer."))}</div>`
     );
   }
   const artifacts = Array.isArray(payload?.artifacts) ? payload.artifacts : [];
   if (!artifacts.length) {
     return formatAuditArtifactsDisclosure(
       "no artifact diagnostics found",
-      `<div class="muted">No artifact rows for this install. Refresh artifacts to re-read them.</div>`
+      `<div class="muted">No artifact rows for this install.</div>`
     );
   }
   const found = artifacts.filter(row => row?.exists).length;
@@ -148,7 +146,7 @@ export function renderAdminOpsAuditArtifacts(el, payload, options = {}) {
   if (!el) return;
   const safePayload = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : null;
   const canPatchInPlace = Boolean(el.dataset);
-  const signature = stableOpsSignature({ payload: safePayload });
+  const signature = stableOpsSignature(safePayload);
   if (canPatchInPlace && el.dataset.opsAuditArtifactsSig === signature) return;
   if (canPatchInPlace) el.dataset.opsAuditArtifactsSig = signature;
   // The disclosure is the operator's own state: a refresh repaints the rows without

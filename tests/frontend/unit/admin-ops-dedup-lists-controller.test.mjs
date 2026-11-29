@@ -4,6 +4,7 @@ import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
 import {
   createDeferredRenderScheduler,
   createElement,
+  stopAdminOpsPolling
 } from "./helpers/admin-controller-test-helpers.mjs";
 
 test("admin ops controller renders health metrics and dedup lists separately", async () => {
@@ -87,13 +88,13 @@ test("admin ops controller renders health metrics and dedup lists separately", a
   });
 
   await controller.loadOpsHealthData();
-  await controller.loadOpsOverviewDetailData();
+  await controller.loadFetcherDiagnosticsData();
   await new Promise(resolve => setTimeout(resolve, 0));
   renderScheduler.flush();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.ok(calls.filter(call => call.kind === "health").length >= 2);
-  assert.ok(calls.filter(call => call.kind === "dedup").length >= 2);
+  assert.ok(calls.filter(call => call.kind === "dedup").length >= 1);
   assert.equal(calls.find(call => call.kind === "health").el, refs.adminOpsFetcherMetricsEl);
   assert.equal(calls.find(call => call.kind === "dedup").el, refs.adminOpsDedupListsEl);
   assert.deepEqual(

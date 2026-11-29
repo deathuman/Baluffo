@@ -31,18 +31,12 @@ test("admin bootstrap timeout keeps pipeline-status fallback and avoids global o
     clearOptimisticFetchRun() {},
     clearOptimisticDiscoveryRun() {},
     setManualSourceFeedback() {},
-    setOpsPlaceholders(message = "") {
-      calls.push(`placeholder:${message}`);
-    },
     setOpsReadinessShell() {},
     setBridgeStatusBadge(stateValue, label) {
       calls.push(`bridge:${stateValue}:${label}`);
     },
     renderUsersEmpty() {},
-    startBridgeStatusWatch() {},
-    stopBridgeStatusWatch() {},
     scheduleOpsHealthPolling() {},
-    stopOpsHealthPolling() {},
     refreshOverview: async () => {},
     loadOpsHealthData: async () => {},
     loadPipelineStatusFallbackData: async () => {
@@ -71,5 +65,4 @@ test("admin bootstrap timeout keeps pipeline-status fallback and avoids global o
   assert.ok(calls.includes("criticalFallback:Bridge request timed out"));
   assert.ok(calls.includes("bridge:degraded:Bridge Degraded"));
   assert.equal(calls.some(item => item.startsWith("bridge:offline:")), false);
-  assert.equal(calls.some(item => item.startsWith("placeholder:Admin bootstrap unavailable")), false);
 });

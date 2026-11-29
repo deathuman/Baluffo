@@ -96,7 +96,6 @@ test("admin ops pipeline schedule controls post normalized settings", async () =
       },
       resetLifecycleTaskState() {}
     },
-    getBridgeStatus: () => "online",
     awaitBridgeReady: async () => true,
     renderScheduler: createDeferredRenderScheduler()
   });
@@ -422,7 +421,6 @@ test("admin ops hydrates pipeline schedule fallback and preserves it across empt
       },
       resetLifecycleTaskState() {}
     },
-    getBridgeStatus: () => "online",
     awaitBridgeReady: async () => true,
     renderScheduler: createDeferredRenderScheduler()
   });
@@ -534,7 +532,6 @@ test("admin ops hydrates degraded active schedule fallback without next unknown"
       },
       resetLifecycleTaskState() {}
     },
-    getBridgeStatus: () => "online",
     awaitBridgeReady: async () => true,
     renderScheduler: createDeferredRenderScheduler()
   });

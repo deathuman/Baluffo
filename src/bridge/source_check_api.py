@@ -8,6 +8,7 @@ from collections.abc import Callable
 from typing import Any
 
 from src.bridge.registry_tombstones import is_tombstoned, load_tombstones
+from src.jobs.common.greenhouse_identity import greenhouse_row_api_url
 from src.source_discovery.provider_migration_advisory import (
     stage_provider_candidates_from_advisories,
 )
@@ -285,9 +286,7 @@ def _reconstruct_probe_candidate(row: dict[str, Any]) -> dict[str, Any]:
         reconstructed.setdefault(key, value)
     adapter = str(reconstructed.get("adapter") or "").strip().lower()
     if adapter == "greenhouse" and not reconstructed.get("api_url") and reconstructed.get("slug"):
-        reconstructed["api_url"] = (
-            f"https://boards-api.greenhouse.io/v1/boards/{reconstructed.get('slug')}/jobs"
-        )
+        reconstructed["api_url"] = greenhouse_row_api_url(reconstructed.get("slug"), reconstructed)
     elif adapter == "lever" and not reconstructed.get("api_url") and reconstructed.get("account"):
         reconstructed["api_url"] = (
             f"https://api.lever.co/v0/postings/{reconstructed.get('account')}?mode=json"

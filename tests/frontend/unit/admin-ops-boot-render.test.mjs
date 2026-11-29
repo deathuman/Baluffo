@@ -8,7 +8,8 @@ import { ADMIN_TOKENS } from "../../../frontend/shared/ui/tokens/admin.js";
 import {
   createElement,
   createOpsRefs,
-  createOpsState
+  createOpsState,
+  stopAdminOpsPolling
 } from "./helpers/admin-controller-test-helpers.mjs";
 import { flushBackgroundTasks } from "./helpers/async-test-helpers.mjs";
 
@@ -43,8 +44,7 @@ function createRefs() {
   };
 }
 
-function createBootController({ refs, getBridge }) {
-  const state = createOpsState();
+function createBootController({ refs, state, getBridge }) {
   const controller = createAdminOpsController({
     state,
     refs,
@@ -140,7 +140,8 @@ function createGetBridge(healthPayload) {
 
 test("an Admin boot paints build info without console errors", async () => {
   const refs = createRefs();
-  const controller = createBootController({ refs, getBridge: createGetBridge(bootHealthPayload()) });
+  const state = createOpsState();
+  const controller = createBootController({ refs, state, getBridge: createGetBridge(bootHealthPayload()) });
 
   const consoleMessages = await captureConsole(async () => {
     controller.applyBootstrapPayload({
@@ -150,7 +151,7 @@ test("an Admin boot paints build info without console errors", async () => {
     });
     await controller.loadPipelineStatusFallbackData();
     await flushBackgroundTasks();
-    controller.stopOpsHealthPolling();
+    stopAdminOpsPolling(state);
   });
 
   assert.deepEqual(consoleMessages, [], "the boot replay must not log an error the panel swallows");

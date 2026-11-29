@@ -22,11 +22,9 @@ function createRecordingController(calls) {
   return {
     setBridgeStatusBadge: record("setBridgeStatusBadge"),
     setOpsReadinessShell: record("setOpsReadinessShell"),
-    setOpsPlaceholders: record("setOpsPlaceholders"),
     applyBootstrapPayload: record("applyBootstrapPayload"),
     loadOpsHealthData: record("loadOpsHealthData"),
-    loadPipelineStatusFallbackData: record("loadPipelineStatusFallbackData"),
-    stopOpsHealthPolling: record("stopOpsHealthPolling")
+    loadPipelineStatusFallbackData: record("loadPipelineStatusFallbackData")
   };
 }
 
@@ -156,7 +154,7 @@ test("a chunk that fails to load leaves a promise-shaped inert controller", asyn
     }
   });
 
-  const result = facade.stopOpsHealthPolling();
+  const result = facade.loadOpsHealthData();
   facade.ready();
 
   assert.equal(await result, undefined);
@@ -174,18 +172,13 @@ test("the facade exposes every method the shell wires into other controllers", (
     "loadIdleOpsHeavyHydration",
     "loadOpsHealthData",
     "loadOpsHistoryData",
-    "loadOpsOverviewDetailData",
     "loadPipelineScheduleData",
     "loadPipelineStatusFallbackData",
     "loadRegistrySyncDiagnosticsData",
     "pollBridgeStatus",
     "scheduleOpsHealthPolling",
     "setBridgeStatusBadge",
-    "setOpsPlaceholders",
-    "setOpsReadinessShell",
-    "startBridgeStatusWatch",
-    "stopBridgeStatusWatch",
-    "stopOpsHealthPolling"
+    "setOpsReadinessShell"
   ];
   for (const name of wired) {
     assert.equal(typeof facade[name], "function", `missing ops facade method ${name}`);

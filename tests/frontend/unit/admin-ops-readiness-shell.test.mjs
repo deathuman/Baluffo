@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
-import { createElement } from "./helpers/admin-controller-test-helpers.mjs";
+import { createElement,
+  stopAdminOpsPolling
+} from "./helpers/admin-controller-test-helpers.mjs";
 import {
   flushMicrotaskPair as flush,
   createDeferredWithReject as createDeferred
@@ -90,7 +92,7 @@ function createFixture({ getBridge, state: stateOverrides = {} } = {}) {
 
 test("admin ops first dashboard health wait shows neutral shell then real data", async () => {
   const dashboardHealth = createDeferred();
-  const { controller, refs, calls } = createFixture({
+  const { controller, refs, calls, state } = createFixture({
     getBridge: path => {
       if (path === "/tasks/run-jobs-pipeline-status") return { active: false, stage: "idle" };
       if (path === "/ops/dashboard-health") return dashboardHealth.promise;
@@ -112,14 +114,14 @@ test("admin ops first dashboard health wait shows neutral shell then real data",
   dashboardHealth.resolve({ alerts: [], kpis: {}, schedule: {}, status: "healthy" });
   await loadPromise;
   await flush();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.equal(refs.adminOpsKpisEl.innerHTML, "kpis:healthy");
   assert.equal(refs.adminOpsTrendsEl.textContent, "trends:0");
 });
 
 test("admin ops first dashboard health failure renders degraded shell", async () => {
-  const { controller, refs } = createFixture({
+  const { controller, refs, state } = createFixture({
     getBridge: path => {
       if (path === "/tasks/run-jobs-pipeline-status") return { active: false, stage: "idle" };
       if (path === "/ops/dashboard-health") throw new Error("Bridge request timed out");
@@ -130,7 +132,7 @@ test("admin ops first dashboard health failure renders degraded shell", async ()
   });
 
   await controller.loadOpsHealthData();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.equal(refs.adminOpsTrendsEl.textContent, "trends:0");
   assert.equal(refs.adminOpsKpisEl.innerHTML, "kpis:degraded");
@@ -139,7 +141,7 @@ test("admin ops first dashboard health failure renders degraded shell", async ()
 
 test("admin ops poll refresh with cache does not regress to loading placeholder", async () => {
   const dashboardHealth = createDeferred();
-  const { controller, refs } = createFixture({
+  const { controller, refs, state } = createFixture({
     state: {
       latestOpsHealthCache: { alerts: [], kpis: {}, schedule: {}, status: "healthy" }
     },
@@ -158,5 +160,5 @@ test("admin ops poll refresh with cache does not regress to loading placeholder"
   assert.equal(refs.adminOpsTrendsEl.textContent, "cached trend");
   dashboardHealth.resolve({ alerts: [], kpis: {}, schedule: {}, status: "healthy" });
   await loadPromise;
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 });

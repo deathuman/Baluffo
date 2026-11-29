@@ -416,7 +416,9 @@ class TaskLifecycleRunsMixin(TaskLifecycleState):
         parent_run_id: str,
         parent_task_type: str = "pipeline",
         owner_kind: str = "pipeline",
+        owner_pid: int = 0,
     ) -> dict[str, Any] | None:
+        owner_pid_value = max(0, int(owner_pid or 0))
         with self._lock:
             rows = self._load_rows_locked()
             for row in rows:
@@ -430,6 +432,8 @@ class TaskLifecycleRunsMixin(TaskLifecycleState):
                 row["parentTaskType"] = _clean_text(parent_task_type).lower()
                 if not _clean_text(row.get("ownerKind")):
                     row["ownerKind"] = _clean_text(owner_kind)
+                if owner_pid_value > 0 and not int(row.get("ownerPid") or 0):
+                    row["ownerPid"] = owner_pid_value
                 row["heartbeatAt"] = self._now_iso()
                 self._save_rows_locked(rows)
                 return self._normalize_row(row)
@@ -447,6 +451,7 @@ class TaskLifecycleRunsMixin(TaskLifecycleState):
                     "finishedAt": "",
                     "terminalReason": "",
                     "ownerKind": _clean_text(owner_kind),
+                    "ownerPid": owner_pid_value,
                 }
             )
             rows.append(row)

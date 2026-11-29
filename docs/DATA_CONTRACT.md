@@ -1046,6 +1046,7 @@ Fetch `taskProgress.counts.runningSourceNames` is the only count value that may 
 - `data/admin-run-history.json` is a legacy history surface keyed by `runId`. It is not read or written by normal lifecycle projection.
 - `data/jobs-fetch-tasks.json` now carries top-level `runId`, `startedAt`, `finishedAt`, and `heartbeatAt`.
 - Fetch report runtime may include `runtime.lifecycle.owner`, `runtime.lifecycle.ownerPid`, and `runtime.lifecycle.heartbeatAt`.
+- When a pipeline child wait observes a registered process exit before a terminal report, the lifecycle summary persists the observation as `summary.processReturnCode` and, for a signal termination, `summary.processSignal`. Absent fields mean no process exit was observed; they are not synthesized from a heartbeat-lease closeout.
 - Any new task-lifecycle artifact must preserve `runId` end to end instead of relying on timestamps.
 - User abort intent for `fetch`, `discovery`, and `pipeline` is stored in the lifecycle row before termination. While abort is in progress the row remains active with `status: "running"`, `stage: "aborting"` or `stage: "abort_pending_sync"`, `summary.abortRequestedAt`, `summary.abortReason`, and `taskProgress.phaseKey: "aborting"`.
 - Terminal user-aborted rows use `status: "canceled"` / route `status: "canceled"`, `terminalReason: "user_abort_requested"`, inactive task progress, and canceled report evidence. Once a lifecycle row is terminal, normal success/failure/cancel/orphan writers must not change its status, timestamps, summary, or progress; `repair_terminal_run` is the explicit operator override, requires an existing terminal row and a `repairReason`, and records that reason on the row. `start_run` is idempotent for an existing active run (it returns that row unchanged) and rejects terminal reuse with `ValueError` unless `restart=True` is passed; an explicit restart replaces the terminal row with a fresh active attempt, clearing `finishedAt` and `terminalReason`.
@@ -1075,6 +1076,8 @@ Scheduled pipeline launches reuse the normal pipeline lifecycle with `taskType: 
 ---
 
 ## 9. Fetch report diagnostic breakdowns
+
+`appVersion` is the build identity of the app that wrote the report (`src/app_version.py`, honoring `BALUFFO_APP_VERSION_OVERRIDE`). It is a bounded string (64 chars) written by every fetch-report writer, so an artifact — and a ledger entry derived from it — can be tied to a build. Re-normalizing an existing report preserves its recorded value instead of restamping it; artifacts written before this field read as an empty string.
 
 `summary.needsReviewBreakdown` is the shaped zero-kept static diagnostic view. It does not promise to equal every raw `needs_review` marker in `sources`. Rows excluded before evaluation (`status: "excluded"`, including `only_sources_filter` and `disabled_by_default:*`) are never counted as zero-kept findings: an excluded row was not fetched.
 

@@ -4,7 +4,11 @@ import { bindAdminRuntimeEvents } from "../../../frontend/admin/app/runtime/even
 import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
 import { renderAdminOpsFetcherMetrics } from "../../../frontend/admin/render.js";
 import { createDeferred, flushMicrotasks as flushMicrotasksCore } from "./helpers/async-test-helpers.mjs";
-import { createDeferredRenderScheduler, createElement } from "./helpers/admin-controller-test-helpers.mjs";
+import {
+  createDeferredRenderScheduler,
+  createElement,
+  createOpsTabButton as createTabButton
+} from "./helpers/admin-controller-test-helpers.mjs";
 const flushMicrotasks = (count = 5) => flushMicrotasksCore(count);
 
 function createClickableElement() {
@@ -168,6 +172,7 @@ test("opening fetcher diagnostics reuses the dedup tab's in-flight metrics reque
     const calls = [];
     const deferred = createDeferred();
     const renderScheduler = createDeferredRenderScheduler();
+    const dedupBtn = createTabButton("dedup");
     const payload = {
       latestRun: {
         browserFallbackHealth: {
@@ -186,7 +191,8 @@ test("opening fetcher diagnostics reuses the dedup tab's in-flight metrics reque
         adminOpsFetcherMetricsEl: metricsEl,
         adminOpsDedupListsEl: createElement(),
         adminOpsHistoryEl: createElement(),
-        adminOpsTrendsEl: createElement()
+        adminOpsTrendsEl: createElement(),
+        adminOpsTabBtnEls: [createTabButton("overview"), dedupBtn]
       },
       getBridge: async path => {
         calls.push(path);
@@ -225,7 +231,7 @@ test("opening fetcher diagnostics reuses the dedup tab's in-flight metrics reque
     renderAdminOpsFetcherMetrics(metricsEl, null, { fetcherDiagnosticsOpen: false });
     assert.match(metricsEl.innerHTML, /Open to load the latest fetch run/i);
 
-    const dedupLoad = controller.selectOpsTab("dedup");
+    dedupBtn.click();
     assert.deepEqual(calls, ["/ops/fetcher-metrics?windowRuns=80"]);
 
     bindAdminRuntimeEvents({
@@ -252,7 +258,6 @@ test("opening fetcher diagnostics reuses the dedup tab's in-flight metrics reque
     assert.deepEqual(calls, ["/ops/fetcher-metrics?windowRuns=80"]);
 
     deferred.resolve(payload);
-    await dedupLoad;
     await flushMicrotasks(20);
     renderScheduler.flush();
 

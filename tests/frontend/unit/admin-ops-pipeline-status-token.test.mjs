@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
-import { createElement } from "./helpers/admin-controller-test-helpers.mjs";
+import { createElement,
+  stopAdminOpsPolling
+} from "./helpers/admin-controller-test-helpers.mjs";
 import { createDeferredWithReject as createDeferred } from "./helpers/async-test-helpers.mjs";
 
 test("admin ops applies active pipeline status after bootstrap advances render token", async () => {
@@ -81,5 +83,5 @@ test("admin ops applies active pipeline status after bootstrap advances render t
 
   assert.equal(renderedCurrentRows.at(-1)?.[0]?.runId, "pipeline_live_2");
   assert.equal(state.adminBusyState.livePipelineRunning, true);
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 });

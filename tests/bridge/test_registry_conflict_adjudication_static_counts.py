@@ -1,6 +1,7 @@
 # _parse_jobs/_probe_row (and the probe_source_evidence/try_fetch_with_playwright
 # monkeypatch targets below) moved to the probe leaf in the adjudication split.
 from src.bridge import registry_conflict_adjudication_probe as adjudication_probe
+from src.bridge.registry_conflict_adjudication_core import _endpoint_url
 from src.bridge.registry_conflict_adjudication_probe import _parse_jobs, _probe_row
 from src.bridge.source_probe_evidence import ProbeFetchResponse, probe_source_evidence
 from src.url_hosts import url_host_matches_domain
@@ -354,3 +355,16 @@ def test_conflict_adjudication_static_probe_counts_ubisoft_algolia_search(
     assert probe["countReason"] == "provider_embed:ubisoft_algolia"
     assert probe["sampleJobs"][0]["title"] == "Gameplay Programmer"
     assert probe["_jobIds"] == ["ubisoft_algolia:job-1"]
+
+
+def test_conflict_adjudication_reconstructs_the_eu_endpoint_for_an_eu_board() -> None:
+    endpoint = _endpoint_url(
+        {
+            "id": "greenhouse:slug:kambi",
+            "adapter": "greenhouse",
+            "slug": "kambi",
+            "host": "job-boards.eu.greenhouse.io",
+        }
+    )
+
+    assert endpoint == ("https://boards-api.eu.greenhouse.io/v1/boards/kambi/jobs?content=true")

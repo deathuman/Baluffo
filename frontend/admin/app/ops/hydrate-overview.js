@@ -22,14 +22,11 @@ export function createOverviewHydration({
   rerenderOpsTabBadges,
   currentRenderToken,
   isStaleRenderToken,
-  OPS_HISTORY_DETAIL_PATH,
   OPS_FETCHER_METRICS_DETAIL_PATH,
   OPS_DISCOVERY_AUDIT_ARTIFACTS_PATH,
   SOURCE_POLICY_DETAIL_PATH,
   REGISTRY_CONFLICTS_DETAIL_PATH
 }) {
-  let opsOverviewDetailLoad = null;
-  let opsOverviewDetailLoadToken = 0;
   let discoveryAuditArtifactsLoad = null;
   let fetcherMetricsDetailLoad = null;
   let fetcherDiagnosticsLoad = null;
@@ -60,66 +57,6 @@ export function createOverviewHydration({
     return fetcherMetricsDetailLoad;
   }
 
-  function loadOpsOverviewDetailData(renderToken = currentRenderToken()) {
-    if (opsOverviewDetailLoad && opsOverviewDetailLoadToken === renderToken) return opsOverviewDetailLoad;
-    opsOverviewDetailLoadToken = renderToken;
-    renderDeferredOverviewDetails(renderToken);
-    const detailLoad = (async () => {
-      const [
-        historyResult,
-        fetcherMetricsResult,
-        auditArtifactsResult
-      ] = await Promise.allSettled([
-        getBridge(OPS_HISTORY_DETAIL_PATH),
-        loadFetcherMetricsDetail(),
-        getBridge(OPS_DISCOVERY_AUDIT_ARTIFACTS_PATH)
-      ]);
-      if (isStaleRenderToken(renderToken)) return;
-      let changed = false;
-      if (
-        historyResult.status === "fulfilled"
-        && historyResult.value
-        && typeof historyResult.value === "object"
-        && !Array.isArray(historyResult.value)
-      ) {
-        state.latestOpsHistoryPayload = historyResult.value;
-        state.opsHistoryLoaded = true;
-        state.opsHistoryFullLoaded = true;
-        changed = true;
-      }
-      if (
-        fetcherMetricsResult.status === "fulfilled"
-        && fetcherMetricsResult.value
-        && typeof fetcherMetricsResult.value === "object"
-        && !Array.isArray(fetcherMetricsResult.value)
-      ) {
-        state.latestOpsFetcherMetricsPayload = fetcherMetricsResult.value;
-        state.opsFetcherDiagnosticsLoaded = true;
-        changed = true;
-      }
-      if (
-        auditArtifactsResult.status === "fulfilled"
-        && auditArtifactsResult.value
-        && typeof auditArtifactsResult.value === "object"
-        && !Array.isArray(auditArtifactsResult.value)
-      ) {
-        state.latestDiscoveryAuditArtifactsPayload = auditArtifactsResult.value;
-        changed = true;
-      }
-      if (changed) {
-        renderDeferredOverviewDetails(renderToken);
-      }
-    })().finally(() => {
-      if (opsOverviewDetailLoad === detailLoad) {
-        opsOverviewDetailLoad = null;
-        opsOverviewDetailLoadToken = 0;
-        renderDeferredOverviewDetails(renderToken);
-      }
-    });
-    opsOverviewDetailLoad = detailLoad;
-    return opsOverviewDetailLoad;
-  }
-
   /**
    * The audit table is its own surface, so it gets its own read: one request on the first
    * snapshot, and the Refresh button for a re-read. It does not drag the history or the
@@ -131,13 +68,14 @@ export function createOverviewHydration({
     discoveryAuditArtifactsLoad = (async () => {
       try {
         const payload = await getBridge(OPS_DISCOVERY_AUDIT_ARTIFACTS_PATH);
-        if (payload && typeof payload === "object" && !Array.isArray(payload)) {
-          state.latestDiscoveryAuditArtifactsPayload = payload;
-          // Repaint the one surface this read feeds. No render-token gate: the surface
-          // paints from state, so a render that landed while the request was in flight is
-          // not a reason to throw the answer away and keep saying "not loaded yet".
-          renderOpsAuditArtifacts(payload);
+        if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+          throw new Error("discovery audit artifacts payload was not an object");
         }
+        state.latestDiscoveryAuditArtifactsPayload = payload;
+        // Repaint the one surface this read feeds. No render-token gate: the surface
+        // paints from state, so a render that landed while the request was in flight is
+        // not a reason to throw the answer away and keep saying "not loaded yet".
+        renderOpsAuditArtifacts(payload);
         return payload;
       } catch (err) {
         state.latestDiscoveryAuditArtifactsPayload = { ok: false, error: getErrorMessage(err) };
@@ -391,7 +329,6 @@ export function createOverviewHydration({
   }
 
   return {
-    loadOpsOverviewDetailData,
     loadDiscoveryAuditArtifacts,
     loadFetcherDiagnosticsData,
     loadSourcePolicyDetail,

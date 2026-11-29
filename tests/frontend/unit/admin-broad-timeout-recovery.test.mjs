@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 
 import { createAdminFetcherLogController } from "../../../frontend/admin/app/fetcher/logs.js";
 import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
-import { createElement } from "./helpers/admin-controller-test-helpers.mjs";
+import { createElement,
+  stopAdminOpsPolling
+} from "./helpers/admin-controller-test-helpers.mjs";
 import { createOpsRefs, createOpsState } from "./helpers/admin-controller-test-helpers.mjs";
 import { flushBackgroundTasks as flushBackground } from "./helpers/async-test-helpers.mjs";
 
@@ -83,7 +85,7 @@ test("admin degraded active skips heavy summaries while allowing KPI hydration",
   assert.equal(calls.includes("/registry/conflicts?view=summary"), false);
   assert.equal(calls.includes("/admin/ops-tab-counts?view=summary"), false);
   assert.ok(state.pipelineStatusPollTimer);
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 });
 
 test("admin summary route timeouts are backoff skipped on the next poll", async () => {
@@ -113,7 +115,7 @@ test("admin summary route timeouts are backoff skipped on the next poll", async 
   assert.equal(calls.filter(path => path === "/ops/dashboard-health?view=summary").length, 1);
   assert.equal(calls.filter(path => path === "/registry/conflicts?view=summary").length, 1);
   assert.equal(calls.filter(path => path === "/admin/ops-tab-counts?view=summary").length, 1);
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 });
 
 test("fetcher log offset polling backs off after timeouts and preserves visible text", async () => {

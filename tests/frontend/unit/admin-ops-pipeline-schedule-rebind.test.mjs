@@ -81,7 +81,6 @@ test("admin ops pipeline schedule hydrates the visible rebound schedule node", a
         resolveTaskStatePayload() { return { tasks: [] }; },
         resetLifecycleTaskState() {}
       },
-      getBridgeStatus: () => "online",
       awaitBridgeReady: async () => true,
       renderScheduler: createDeferredRenderScheduler()
     });

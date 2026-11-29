@@ -2322,7 +2322,6 @@ class BaluffoStore:
                 staging, expected_transactions=transactions_before
             )
         except sqlite3.OperationalError as exc:
-            staging.unlink(missing_ok=True)
             interrupted = "interrupt" in str(exc).lower()
             return self._record_rewrite(
                 self._rewrite_status(
@@ -2336,7 +2335,6 @@ class BaluffoStore:
                 )
             )
         except (BaluffoStoreError, OSError, ValueError) as exc:
-            staging.unlink(missing_ok=True)
             return self._record_rewrite(
                 self._rewrite_status(
                     "failed",
@@ -2348,8 +2346,12 @@ class BaluffoStore:
                     error=str(exc),
                 )
             )
-        if not installed:
+        finally:
+            # Also covers a raw sqlite3.DatabaseError raised while building the
+            # copy; that error is not swallowed by the narrow handlers above.
             staging.unlink(missing_ok=True)
+
+        if not installed:
             return self._record_rewrite(
                 self._rewrite_status(
                     "superseded",
@@ -2421,7 +2423,6 @@ class BaluffoStore:
         timer interrupts it when the budget expires: an interrupted `VACUUM INTO`
         leaves a partial staging file that the caller removes.
         """
-        staging.unlink(missing_ok=True)
         conn = sqlite3.connect(
             f"{self.db_path.as_uri()}?mode=ro",
             uri=True,
@@ -2908,11 +2909,14 @@ class BaluffoStore:
 
     @staticmethod
     def _validate_database_file(path: Path) -> None:
-        conn = sqlite3.connect(str(path), isolation_level=None)
         try:
-            result = str(conn.execute("PRAGMA quick_check").fetchone()[0] or "")
-        finally:
-            conn.close()
+            conn = sqlite3.connect(str(path), isolation_level=None)
+            try:
+                result = str(conn.execute("PRAGMA quick_check").fetchone()[0] or "")
+            finally:
+                conn.close()
+        except sqlite3.DatabaseError as exc:
+            raise BaluffoStoreError(f"SQLite database is unreadable for {path}: {exc}") from exc
         if result != "ok":
             raise BaluffoStoreError(f"SQLite quick_check failed for {path}: {result}")
 

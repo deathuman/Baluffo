@@ -9,12 +9,14 @@ child coordination, and status reconciliation stay in sibling mixin leaves consu
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 import uuid
 from collections.abc import Callable
 from typing import Any
 
+from src.bridge.lifecycle_cleanup import DISCOVERY_STALL_CAP_SECONDS
 from src.bridge.performance_profile import record_operation_duration
 
 from .pipeline_service_types import (
@@ -27,6 +29,19 @@ _PIPELINE_OPERATIONAL_ERRORS = (RuntimeError, OSError, TypeError, ValueError)
 # user-visible problem even when it eventually succeeds. The normal path is a
 # status write and a worker start (tens of milliseconds).
 JOBS_PIPELINE_LAUNCH_SLOW_MS = 5000
+CHILD_NO_PROGRESS_TERMINAL_REASON = "child_no_progress"
+# These counts are derived from elapsed time, not completed work, so they move on
+# every fetch task-state rewrite even while the worker is wedged.
+_CHILD_PROGRESS_NON_WORK_COUNT_KEYS = frozenset(
+    {
+        "executionElapsedMs",
+        "completedSourcesPerMinute",
+        "estimatedRemainingMs",
+        "activeAggregateRatePerMinute",
+        "activeAggregateEstimatedRemainingMs",
+        "durationMs",
+    }
+)
 FEED_PROJECTION_HEARTBEAT_INTERVAL_S = 10.0
 FEED_PROJECTION_MAX_PHASES = 32
 _FEED_PROJECTION_PHASE_LABELS = {
@@ -156,6 +171,7 @@ class _PipelineServiceStageMixin(PipelineServiceState):
             task_type="discovery",
             child_run_id=discovery_run_id,
             child_started_at=discovery_started_at,
+            child_owner_pid=int(discovery_result.get("pid") or 0),
         )
         if discovery_attached:
             self._log_attached_child(
@@ -166,6 +182,7 @@ class _PipelineServiceStageMixin(PipelineServiceState):
             report_path=self._discovery_report_path,
             started_at=discovery_started_at,
             timeout_s=900.0,
+            progress_timeout_s=DISCOVERY_STALL_CAP_SECONDS,
             report_name="discovery report",
             load_json_object=self._load_runtime_evidence,
             report_is_stale_in_progress=lambda *_args, **_kwargs: False,
@@ -262,6 +279,7 @@ class _PipelineServiceStageMixin(PipelineServiceState):
             task_type="fetch",
             child_run_id=fetch_run_id,
             child_started_at=fetch_started_at,
+            child_owner_pid=int(fetch_result.get("pid") or 0),
         )
         if fetch_attached:
             self._log_attached_child(run_id=run_id, task_type="fetch", child_run_id=fetch_run_id)
@@ -803,6 +821,103 @@ class _PipelineServiceStageMixin(PipelineServiceState):
             return size_warning
         return None
 
+    def _child_progress_signature(
+        self,
+        task_type: str,
+        report: dict[str, Any],
+        *,
+        task_run_id: str = "",
+    ) -> str:
+        """Return a digest of the child's work counters and phase, or "" when absent.
+
+        Heartbeats, ``updatedAt`` and time-derived counts advance on the write
+        cadence even when no work completes, so they cannot prove progress. Fetch
+        also keeps its live counters in the task-state sibling during source
+        execution; reuse the existing loader for that file instead of reading it
+        separately.
+        """
+        clean_task_type = str(task_type or "").strip().lower()
+        expected_run_id = str(task_run_id or "").strip()
+        report_run_id = str(report.get("runId") or "").strip()
+        if expected_run_id and report_run_id and expected_run_id != report_run_id:
+            return ""
+        progress = report.get("taskProgress")
+        progress = progress if isinstance(progress, dict) else {}
+        if clean_task_type == "fetch":
+            live_progress = self._load_live_fetch_task_progress(
+                report_run_id=expected_run_id or report_run_id
+            )
+            if live_progress is not None:
+                progress = live_progress
+        counts = progress.get("counts")
+        if not isinstance(counts, dict):
+            return ""
+        work_counts = {
+            key: value
+            for key, value in counts.items()
+            if isinstance(value, (int, float)) and key not in _CHILD_PROGRESS_NON_WORK_COUNT_KEYS
+        }
+        if not work_counts:
+            return ""
+        return json.dumps(
+            {
+                "phaseKey": str(progress.get("phaseKey") or "").strip(),
+                "counts": work_counts,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+            default=str,
+        )
+
+    def _note_child_progress(
+        self,
+        *,
+        task_type: str,
+        task_run_id: str,
+        report: dict[str, Any],
+        now: Any,
+        progress_timeout_s: float,
+        last_progress_signature: str,
+        deadline: Any,
+    ) -> tuple[str, Any]:
+        """Extend the no-progress deadline only when counters or phase advanced."""
+        from datetime import timedelta
+
+        if not str(task_run_id or "").strip():
+            return last_progress_signature, deadline
+        signature = self._child_progress_signature(task_type, report, task_run_id=task_run_id)
+        if signature and signature != last_progress_signature:
+            return signature, now + timedelta(seconds=progress_timeout_s)
+        return last_progress_signature, deadline
+
+    def _raise_for_child_no_progress(
+        self,
+        *,
+        task_type: str,
+        task_run_id: str,
+        report_name: str,
+        progress_timeout_s: float,
+    ) -> None:
+        """Fail the stage when a pipeline child stopped advancing its counters."""
+        if not str(task_run_id or "").strip():
+            return
+        error = f"{report_name} child made no progress for {int(progress_timeout_s)}s"
+        self._bridge_log(
+            "warn",
+            "jobs_pipeline_child_no_progress",
+            taskType=str(task_type or "").strip(),
+            childRunId=str(task_run_id or "").strip(),
+            reportName=report_name,
+            progressTimeoutSeconds=float(progress_timeout_s),
+        )
+        self._fail_child_lifecycle(
+            task_type,
+            task_run_id,
+            terminal_reason=CHILD_NO_PROGRESS_TERMINAL_REASON,
+            error=error,
+        )
+        raise TimeoutError(error)
+
     def wait_for_report_completion(
         self,
         *,
@@ -815,15 +930,22 @@ class _PipelineServiceStageMixin(PipelineServiceState):
         fail_on_stale: bool = False,
         task_type: str = "",
         task_run_id: str = "",
+        progress_timeout_s: float | None = None,
     ) -> dict[str, Any]:
         from datetime import timedelta
 
         stale_guard = report_is_stale_in_progress or (lambda *_args, **_kwargs: False)
         quiet_window_s = max(10.0, float(timeout_s))
+        progress_window_s = max(
+            10.0,
+            float(progress_timeout_s if progress_timeout_s is not None else quiet_window_s),
+        )
         absolute_window_s = max(quiet_window_s * 4.0, quiet_window_s + 3600.0)
         now = self._report_wait_now()
         quiet_deadline = now + timedelta(seconds=quiet_window_s)
         absolute_deadline = now + timedelta(seconds=absolute_window_s)
+        no_progress_deadline = now + timedelta(seconds=progress_window_s)
+        last_progress_signature = ""
         started_dt = self._parse_iso(started_at)
         while True:
             now = self._report_wait_now()
@@ -876,6 +998,15 @@ class _PipelineServiceStageMixin(PipelineServiceState):
                 absolute_deadline = now + timedelta(seconds=absolute_window_s)
                 self._heartbeat_pipeline_wait()
             self._check_abort(pipeline_run_id)
+            last_progress_signature, no_progress_deadline = self._note_child_progress(
+                task_type=task_type,
+                task_run_id=task_run_id,
+                report=normalized_report,
+                now=now,
+                progress_timeout_s=progress_window_s,
+                last_progress_signature=last_progress_signature,
+                deadline=no_progress_deadline,
+            )
             if fail_on_stale and stale_guard(
                 "fetch" if "fetch" in report_name else "discovery",
                 report_path,
@@ -900,6 +1031,13 @@ class _PipelineServiceStageMixin(PipelineServiceState):
                     error=error,
                 )
                 raise TimeoutError(error)
+            if now >= no_progress_deadline:
+                self._raise_for_child_no_progress(
+                    task_type=task_type,
+                    task_run_id=task_run_id,
+                    report_name=report_name,
+                    progress_timeout_s=progress_window_s,
+                )
             # ponytail: piggyback child phase observations onto the existing
             # wait loop so the ledger sees sub-stages (e.g. fetch/loading_state,
             # fetch/scraping_adapter) without an extra thread or extra I/O —

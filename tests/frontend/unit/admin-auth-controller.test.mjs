@@ -70,9 +70,6 @@ test("admin auth controller initializes the composed admin view immediately", as
     setManualSourceFeedback(message) {
       calls.push(`manualFeedback:${message}`);
     },
-    setOpsPlaceholders(message = "") {
-      calls.push(`opsPlaceholder:${message}`);
-    },
     setOpsReadinessShell() {
       calls.push("opsReadinessShell");
     },
@@ -82,17 +79,8 @@ test("admin auth controller initializes the composed admin view immediately", as
     renderUsersEmpty(message) {
       calls.push(`renderEmpty:${message}`);
     },
-    startBridgeStatusWatch(options = {}) {
-      calls.push(`startBridgeStatusWatch:${String(Boolean(options?.deferInitial))}:${String(Number(options?.initialDelayMs || 0))}`);
-    },
-    stopBridgeStatusWatch() {
-      calls.push("stopBridgeStatusWatch");
-    },
     scheduleOpsHealthPolling(delay) {
       calls.push(`scheduleOpsHealthPolling:${delay}`);
-    },
-    stopOpsHealthPolling() {
-      calls.push("stopOpsHealthPolling");
     },
     refreshOverview: async options => {
       calls.push(`refreshOverview:${String(options?.detail || "")}:${String(Boolean(options?.scheduleFullRefresh))}`);
@@ -145,7 +133,6 @@ test("admin auth controller initializes the composed admin view immediately", as
   assert.equal(refs.adminBridgeStatusBadgeEl.classList.contains("hidden"), false);
   assert.deepEqual(dispatched.map(item => item.type), []);
   assert.ok(calls.includes("resetBusyFlags"));
-  assert.equal(calls.some(item => item.startsWith("startBridgeStatusWatch:")), false);
   assert.equal(calls.includes("awaitLocalDataReady"), false);
   assert.equal(calls.includes("refreshOverview:summary:true"), false);
   assert.equal(calls.some(item => item.startsWith("loadDiscoveryData:")), false);
@@ -216,10 +203,8 @@ test("admin bootstrap does not wait on the old local data readiness path", async
     clearOptimisticFetchRun() {},
     clearOptimisticDiscoveryRun() {},
     setManualSourceFeedback() {},
-    setOpsPlaceholders() {},
     setOpsReadinessShell() {},
     setBridgeStatusBadge() {},
-    startBridgeStatusWatch() {},
     refreshOverview: async () => {
       calls.push("refreshOverview");
     },
@@ -306,10 +291,8 @@ test("admin auth does not schedule deferred diagnostics during startup", async (
       clearOptimisticFetchRun() {},
       clearOptimisticDiscoveryRun() {},
       setManualSourceFeedback() {},
-      setOpsPlaceholders() {},
       setOpsReadinessShell() {},
       setBridgeStatusBadge() {},
-      startBridgeStatusWatch() {},
       refreshOverview: async () => {},
       loadOpsHealthData: async options => {
         calls.push(`ops:${String(Boolean(options?.summary))}`);
@@ -358,13 +341,10 @@ test("admin auth controller session view model tracks bridge badge state", async
     clearOptimisticFetchRun() {},
     clearOptimisticDiscoveryRun() {},
     setManualSourceFeedback() {},
-    setOpsPlaceholders() {},
+    setOpsReadinessShell() {},
     setBridgeStatusBadge() {},
     renderUsersEmpty() {},
-    startBridgeStatusWatch() {},
-    stopBridgeStatusWatch() {},
     scheduleOpsHealthPolling() {},
-    stopOpsHealthPolling() {},
     refreshOverview: async () => {},
     loadLatestFetcherReport: async () => {},
     loadDiscoveryData: async () => {},

@@ -61,9 +61,15 @@ def test_run_worker_completes_after_long_active_fetch_wait(monkeypatch, tmp_path
                 "finishedAt": "2026-03-22T12:00:01Z",
             }
         if path == fetch_report_path:
-            if len(fetch_reports) > 1:
-                return fetch_reports.pop(0)
-            return fetch_reports[0]
+            report = fetch_reports.pop(0) if len(fetch_reports) > 1 else fetch_reports[0]
+            return {
+                **report,
+                "taskProgress": {
+                    "active": True,
+                    "phaseKey": "executing_sources",
+                    "counts": {"completedTasks": len(fetch_reports)},
+                },
+            }
         return default
 
     def get_projected_run_history():
@@ -323,9 +329,15 @@ def test_run_worker_keeps_waiting_for_attached_fetch_child_while_live_evidence_r
                 "finishedAt": "2026-03-22T12:00:01Z",
             }
         if path == fetch_report_path:
-            if len(fetch_reports) > 1:
-                return fetch_reports.pop(0)
-            return fetch_reports[0]
+            report = fetch_reports.pop(0) if len(fetch_reports) > 1 else fetch_reports[0]
+            return {
+                **report,
+                "taskProgress": {
+                    "active": True,
+                    "phaseKey": "executing_sources",
+                    "counts": {"completedTasks": len(fetch_reports)},
+                },
+            }
         return default
 
     def bridge_log(level: str, message: str, **fields: Any) -> None:

@@ -57,7 +57,6 @@ const JOBS_PIPELINE_SCHEDULE_PATH = "/tasks/jobs-pipeline-schedule";
 const OPS_FETCH_KPIS_SUMMARY_PATH = "/ops/fetch-kpis?view=summary";
 const OPS_TAB_COUNTS_SUMMARY_PATH = "/admin/ops-tab-counts?view=summary";
 const OPS_HISTORY_STARTUP_PATH = "/ops/history?limit=2";
-const OPS_HISTORY_DETAIL_PATH = "/ops/history?limit=80";
 const OPS_AUTHORITY_FETCH_TIMEOUT_MS = 5000;
 const OPS_IDLE_HEAVY_HYDRATION_DELAY_MS = 0;
 const OPS_AUTHORITY_RETRY_BASE_MS = 3000;
@@ -140,7 +139,6 @@ export function createOpsHealthController({
   escapeHtml,
   idlePollIntervalMs,
   taskStateController,
-  getBridgeStatus: _getBridgeStatus,
   awaitBridgeReady = async () => true,
   loadLatestDiscoveryReport,
   onActivePipelineIdle,
@@ -624,7 +622,7 @@ export function createOpsHealthController({
     renderAdminRegistrySyncDetailsImpl,
     renderAdminOpsDedupListsImpl,
     renderAdminOpsFetcherMetricsImpl,
-    loadDiscoveryAuditArtifactsImpl: () => loadDiscoveryAuditArtifacts(),
+    loadDiscoveryAuditArtifacts: () => loadDiscoveryAuditArtifacts(),
     renderAdminOpsAuditArtifactsImpl,
     renderAdminOpsTrendsImpl,
     renderAdminOpsHistoryImpl,
@@ -675,7 +673,6 @@ export function createOpsHealthController({
     rerenderOpsTabBadges,
     currentRenderToken,
     isStaleRenderToken,
-    OPS_HISTORY_DETAIL_PATH,
     OPS_FETCHER_METRICS_DETAIL_PATH,
     OPS_DISCOVERY_AUDIT_ARTIFACTS_PATH,
     SOURCE_POLICY_DETAIL_PATH,
@@ -683,7 +680,6 @@ export function createOpsHealthController({
   });
 
   const {
-    loadOpsOverviewDetailData,
     loadDiscoveryAuditArtifacts,
     loadFetcherDiagnosticsData,
     loadSourcePolicyDetail,
@@ -761,9 +757,7 @@ export function createOpsHealthController({
   pipelineSchedule.setupPipelineScheduleControls();
 
   return {
-    setOpsPlaceholders,
     setOpsReadinessShell,
-    stopOpsHealthPolling: (...args) => loaders.stopOpsHealthPolling(...args),
     scheduleOpsHealthPolling,
     applyBootstrapPayload,
     loadPipelineScheduleData,
@@ -773,8 +767,6 @@ export function createOpsHealthController({
     loadIdleOpsHeavyHydration: options => loadIdleOpsHeavyHydration(currentRenderToken(), options || {}),
     loadOpsHistoryData,
     loadFetcherDiagnosticsData,
-    loadOpsOverviewDetailData,
-    loadRegistrySyncDiagnosticsData,
-    selectOpsTab: tabs.selectOpsTab
+    loadRegistrySyncDiagnosticsData
   };
 }

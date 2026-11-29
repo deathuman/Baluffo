@@ -162,12 +162,14 @@ def test_lifecycle_parent_child_attachment_creates_pipeline_owned_row(tmp_path: 
         run_id="fetch_smoke",
         task_type="fetch",
         parent_run_id="pipeline_1",
+        owner_pid=4321,
     )
 
     current_by_id = {row["runId"]: row for row in service.get_current_runs()}
     assert current_by_id["fetch_smoke"]["parentRunId"] == "pipeline_1"
     assert current_by_id["fetch_smoke"]["parentTaskType"] == "pipeline"
     assert current_by_id["fetch_smoke"]["ownerKind"] == "pipeline"
+    assert current_by_id["fetch_smoke"]["ownerPid"] == 4321
     assert current_by_id["fetch_smoke"]["status"] == "running"
     assert current_by_id["fetch_smoke"]["finishedAt"] == ""
 

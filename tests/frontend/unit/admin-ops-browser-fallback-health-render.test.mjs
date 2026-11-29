@@ -5,7 +5,8 @@ import { createButtonMapEl as makeEl } from "./helpers/dom-test-helpers.mjs";
 import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
 import {
   createDeferredRenderScheduler,
-  createElement
+  createElement,
+  createOpsTabButton as createTabButton
 } from "./helpers/admin-controller-test-helpers.mjs";
 
 test("admin render: browser fallback health exposes the raw launch error", () => {
@@ -76,6 +77,7 @@ test("admin ops controller opens fetcher diagnostics after dedup loaded fetcher 
     dataset: {},
     querySelector: () => null
   });
+  const dedupBtn = createTabButton("dedup");
   const refs = {
     adminOpsAlertsEl: createElement(),
     adminOpsKpisEl: createElement(),
@@ -83,7 +85,8 @@ test("admin ops controller opens fetcher diagnostics after dedup loaded fetcher 
     adminOpsFetcherMetricsEl: metricsEl,
     adminOpsDedupListsEl: createElement(),
     adminOpsHistoryEl: createElement(),
-    adminOpsTrendsEl: createElement()
+    adminOpsTrendsEl: createElement(),
+    adminOpsTabBtnEls: [createTabButton("overview"), dedupBtn]
   };
   const calls = [];
   const renderScheduler = createDeferredRenderScheduler();
@@ -146,7 +149,8 @@ test("admin ops controller opens fetcher diagnostics after dedup loaded fetcher 
   renderAdminOpsFetcherMetrics(metricsEl, null, { fetcherDiagnosticsOpen: false });
   assert.match(metricsEl.innerHTML, /Open to load the latest fetch run/i);
 
-  await controller.selectOpsTab("dedup");
+  dedupBtn.click();
+  await new Promise(resolve => setTimeout(resolve, 0));
   assert.deepEqual(calls, ["/ops/fetcher-metrics?windowRuns=80"]);
 
   // Opening the disclosure is the runtime event's job; it sets this flag before

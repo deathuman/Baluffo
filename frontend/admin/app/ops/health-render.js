@@ -29,7 +29,7 @@ export function createOpsRenderHub({
   renderAdminOpsKpisImpl,
   renderAdminRegistrySyncDetailsImpl,
   renderAdminOpsDedupListsImpl,
-  loadDiscoveryAuditArtifactsImpl,
+  loadDiscoveryAuditArtifacts,
   renderAdminOpsFetcherMetricsImpl,
   renderAdminOpsAuditArtifactsImpl,
   renderAdminOpsTrendsImpl,
@@ -304,11 +304,9 @@ export function createOpsRenderHub({
     // Its own surface: it paints from the first snapshot and reads once on its own, so
     // "not loaded yet" is a moment at boot rather than a state it waits in until someone
     // presses Refresh. The button stays for a re-read.
-    renderOpsAuditArtifacts(getCachedDiscoveryAuditArtifactsPayload());
-    if (!state.opsDiscoveryAuditArtifactsRequested) {
-      state.opsDiscoveryAuditArtifactsRequested = true;
-      loadDiscoveryAuditArtifactsImpl?.()?.catch?.(() => {});
-    }
+    const cachedAuditArtifacts = getCachedDiscoveryAuditArtifactsPayload();
+    renderOpsAuditArtifacts(cachedAuditArtifacts);
+    if (!cachedAuditArtifacts) loadDiscoveryAuditArtifacts().catch(() => {});
     const renderOptions = historyRenderOptions();
     if (renderActivityPanel) {
       renderAdminOpsHistoryImpl(getHistoryElement(), runModel, renderOptions);

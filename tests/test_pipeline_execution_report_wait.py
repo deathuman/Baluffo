@@ -122,10 +122,19 @@ def test_wait_for_report_completion_survives_timeout_while_projected_child_stays
         active = projection_states.pop(0) if projection_states else False
         return _projection_snapshot(task_type="fetch", run_id="fetch_1", active=active)
 
-    def load_fetch_report(_path: Path, _default: Any) -> dict[str, Any]:
-        if len(fetch_reports) > 1:
-            return fetch_reports.pop(0)
-        return fetch_reports[0]
+    def load_fetch_report(path: Path, default: dict[str, Any]) -> dict[str, Any]:
+        if Path(path).name != "fetch-report.json":
+            return default
+        report = fetch_reports.pop(0) if len(fetch_reports) > 1 else fetch_reports[0]
+        payload: dict[str, Any] = {**report}
+        # A live child must still move its counters; liveness alone cannot keep
+        # the wait alive under the no-progress guard.
+        payload["taskProgress"] = {
+            "active": True,
+            "phaseKey": "executing_sources",
+            "counts": {"completedTasks": len(fetch_reports)},
+        }
+        return payload
 
     service = PipelineService(
         pipeline_state_lock=FakeLock(),
@@ -192,10 +201,19 @@ def test_wait_for_report_completion_survives_timeout_while_child_liveness_callba
         }
     ]
 
-    def load_fetch_report(_path: Path, _default: Any) -> dict[str, Any]:
-        if len(fetch_reports) > 1:
-            return fetch_reports.pop(0)
-        return fetch_reports[0]
+    def load_fetch_report(path: Path, default: dict[str, Any]) -> dict[str, Any]:
+        if Path(path).name != "fetch-report.json":
+            return default
+        report = fetch_reports.pop(0) if len(fetch_reports) > 1 else fetch_reports[0]
+        payload: dict[str, Any] = {**report}
+        # A live child must still move its counters; liveness alone cannot keep
+        # the wait alive under the no-progress guard.
+        payload["taskProgress"] = {
+            "active": True,
+            "phaseKey": "executing_sources",
+            "counts": {"completedTasks": len(fetch_reports)},
+        }
+        return payload
 
     service = PipelineService(
         pipeline_state_lock=FakeLock(),

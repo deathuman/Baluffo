@@ -34,29 +34,22 @@ const LOAD_FALLBACK_TIMEOUT_MS = 1500;
 const QUEUE_WHILE_LOADING = [
   "applyBootstrapPayload",
   "setBridgeStatusBadge",
-  "setOpsPlaceholders",
   "setOpsReadinessShell"
 ];
 
 // Promise-shaped in the real controller, so the facade can simply await the
-// chunk first. `getBridgeStatus` is intentionally absent: it returns a value,
-// not a promise, and only the Ops controller itself reads it.
+// chunk first.
 const DELEGATED = [
   "loadActiveOpsSummaryData",
   "loadIdleOpsHeavyHydration",
   "loadFetcherDiagnosticsData",
   "loadOpsHealthData",
   "loadOpsHistoryData",
-  "loadOpsOverviewDetailData",
   "loadPipelineScheduleData",
   "loadPipelineStatusFallbackData",
   "loadRegistrySyncDiagnosticsData",
   "pollBridgeStatus",
-  "scheduleOpsHealthPolling",
-  "selectOpsTab",
-  "startBridgeStatusWatch",
-  "stopBridgeStatusWatch",
-  "stopOpsHealthPolling"
+  "scheduleOpsHealthPolling"
 ];
 
 function scheduleFallbackLoad(callback, delayMs) {

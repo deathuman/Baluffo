@@ -128,6 +128,26 @@ def test_build_sidecar_counts_failure_rows_by_stage() -> None:
     assert entry["failureStageCounts"] == {"recovery_fetch": 29, "page_fetch": 1}
 
 
+def test_build_sidecar_prefers_exact_failure_counts_over_the_capped_sample() -> None:
+    """The sample can stop at its cap; the sidecar must still report every failure stage."""
+    artifact = _artifact(
+        _clean_snapshot(batch_id="1", source="gameprog", submitted=205, finished=205, failed=205)
+    )
+    artifact["failureCounts"] = {"website_fetch": 13, "recovery_fetch": 192}
+    # The audit ledger keeps only the first 100 failure rows as samples. Counting those rows would
+    # report 100 recovery guesses and silently lose the other 105 failures.
+    artifact["failures"] = [{"stage": "recovery_fetch"} for _ in range(100)]
+
+    envelope = sidecar.build_page_fetch_lifecycle_sidecar(
+        artifact, Path("data/gameprog-discovery-audit.json")
+    )
+
+    assert envelope is not None
+    entry = envelope["sources"]["gameprog"]
+    assert entry["rollup"]["failed"] == 205
+    assert entry["failureStageCounts"] == {"recovery_fetch": 192, "website_fetch": 13}
+
+
 def test_build_sidecar_dedupes_batches_first_wins() -> None:
     first = _clean_snapshot(batch_id="1", finished=1)
     duplicate = _clean_snapshot(batch_id="1", finished=99)

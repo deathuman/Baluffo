@@ -52,6 +52,21 @@ def test_provider_source_check_reconstructs_endpoint_from_compact_source_id() ->
     )
 
 
+def test_provider_source_check_reconstructs_eu_endpoint_for_an_eu_board() -> None:
+    row = {
+        "id": "greenhouse:slug:kambi",
+        "adapter": "greenhouse",
+        "slug": "kambi",
+        "host": "job-boards.eu.greenhouse.io",
+    }
+
+    reconstructed = _reconstruct_probe_candidate(row)
+
+    assert reconstructed["api_url"] == (
+        "https://boards-api.eu.greenhouse.io/v1/boards/kambi/jobs?content=true"
+    )
+
+
 def test_static_source_check_embedded_fetch_records_expected_network_errors() -> None:
     html = """
     <html><body>

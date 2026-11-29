@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
 import {
   createDeferredRenderScheduler,
-  createElement
+  createElement,
+  stopAdminOpsPolling
 } from "./helpers/admin-controller-test-helpers.mjs";
 import { createOpsTabButton as createTabButton } from "./helpers/admin-controller-test-helpers.mjs";
 
@@ -102,7 +103,7 @@ test("admin ops tab badges distinguish a failed count from one still loading", a
 
   await controller.loadOpsHealthData({ summary: true });
   await new Promise(resolve => setTimeout(resolve, 0));
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   const text = key => refs.adminOpsTabBadgeEls.find(el => el.dataset.opsTab === key).textContent;
   assert.equal(

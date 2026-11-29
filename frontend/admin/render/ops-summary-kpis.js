@@ -179,7 +179,8 @@ function renderAdminOpsKpis(kpisEl, kpis, status, options = {}) {
  * Ops overview: the overview is alerts, KPI cards and the schedule, and this is detail an
  * operator opens on purpose.
  */
-function formatRegistrySyncDetails(kpis) {
+function renderAdminRegistrySyncDetails(el, kpis) {
+  if (!el) return;
   const registrySync = kpis?.registrySync && typeof kpis.registrySync === "object"
     ? kpis.registrySync
     : {};
@@ -189,6 +190,10 @@ function formatRegistrySyncDetails(kpis) {
   const dedupReviewState = kpis?.dedupReviewState && typeof kpis.dedupReviewState === "object"
     ? kpis.dedupReviewState
     : {};
+  const canPatchInPlace = Boolean(el.dataset);
+  const signature = stableOpsSignature({ registrySync, providerCoverage, dedupReviewState });
+  if (canPatchInPlace && el.dataset.opsRegistrySyncSig === signature) return;
+  if (canPatchInPlace) el.dataset.opsRegistrySyncSig = signature;
   const lastSyncAt = String(registrySync?.lastSyncAt || "");
   const lastSyncLabel = lastSyncAt ? formatDateTime(lastSyncAt) : (hasOwnField(registrySync, "lastSyncAt") ? "Never" : "Not loaded yet");
   const providerCoverageLoaded = hasOwnField(kpis, "providerCoverage");
@@ -214,7 +219,7 @@ function formatRegistrySyncDetails(kpis) {
           <strong>Dedup review-state</strong>: ${dedupReviewStateSummary}
         </div>`
     : "";
-  return `
+  el.innerHTML = `
     <details class="admin-ops-metrics-details admin-ops-registry-sync-details">
       <summary>Registry and sync diagnostics</summary>
       <div class="admin-ops-metrics-details-body">
@@ -247,19 +252,6 @@ function formatRegistrySyncDetails(kpis) {
       </div>
     </details>
   `;
-}
-
-function renderAdminRegistrySyncDetails(el, kpis) {
-  if (!el) return;
-  const canPatchInPlace = Boolean(el.dataset);
-  const signature = stableOpsSignature({
-    registrySync: kpis?.registrySync || {},
-    providerCoverage: kpis?.providerCoverage || {},
-    dedupReviewState: kpis?.dedupReviewState || {}
-  });
-  if (canPatchInPlace && el.dataset.opsRegistrySyncSig === signature) return;
-  if (canPatchInPlace) el.dataset.opsRegistrySyncSig = signature;
-  el.innerHTML = formatRegistrySyncDetails(kpis);
 }
 
 export { renderAdminOpsAlerts, renderAdminBuildInfo, renderAdminOpsKpis, renderAdminRegistrySyncDetails };

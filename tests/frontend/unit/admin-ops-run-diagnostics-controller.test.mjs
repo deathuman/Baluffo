@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
 import {
   createDeferredRenderScheduler,
-  createElement
+  createElement,
+  stopAdminOpsPolling
 } from "./helpers/admin-controller-test-helpers.mjs";
 
 test("admin ops controller copies run diagnostics through renderer callback", async () => {
@@ -100,7 +101,7 @@ test("admin ops controller copies run diagnostics through renderer callback", as
       runId: "fetch_live_1"
     });
     await copyPromise;
-    controller.stopOpsHealthPolling();
+    stopAdminOpsPolling(state);
   } finally {
     Object.defineProperty(globalThis, "navigator", { configurable: true, value: originalNavigator });
   }

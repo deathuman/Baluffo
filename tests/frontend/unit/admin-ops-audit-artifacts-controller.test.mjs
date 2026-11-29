@@ -4,6 +4,7 @@ import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
 import {
   createDeferredRenderScheduler,
   createElement,
+  stopAdminOpsPolling
 } from "./helpers/admin-controller-test-helpers.mjs";
 import { flushMicrotaskPair as flushAdminOpsBackground } from "./helpers/async-test-helpers.mjs";
 
@@ -101,11 +102,12 @@ test("admin ops controller lazy-loads discovery audit artifacts into their own s
   renderScheduler.flush();
   assert.equal(auditReads(), 1, "polling does not re-read the audit artifacts");
 
-  await controller.loadOpsOverviewDetailData();
+  await controller.loadFetcherDiagnosticsData();
   await new Promise(resolve => setTimeout(resolve, 0));
   await flushAdminOpsBackground();
   renderScheduler.flush();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
+  assert.equal(auditReads(), 1, "the fetcher diagnostics loader does not read the audit artifacts");
 
   assert.equal(refs.adminOpsAlertsEl.classList.contains("missing"), false);
   assert.equal(calls.includes("/ops/discovery-audit-artifacts"), true);

@@ -165,7 +165,7 @@ def test_trigger_source_check_reconstructs_greenhouse_api_url_when_missing(
             return False, 0, "missing adapter or URL"
         assert (
             str(candidate.get("api_url") or "")
-            == "https://boards-api.greenhouse.io/v1/boards/larian-studios/jobs"
+            == "https://boards-api.greenhouse.io/v1/boards/larian-studios/jobs?content=true"
         )
         return True, 9, ""
 

@@ -358,7 +358,9 @@ replacement for them.
   staging file.
 - The store checkpoints the WAL with `TRUNCATE`, hardlinks the live file to
   `<db>.pre-rebuild`, then atomically replaces the live path. The rollback copy
-  costs no extra disk and is never deleted automatically. A store write that
+  costs no extra disk and is unlinked only after a delete guard re-validates the
+  live database: an explicit `Delete old database`, or the `deleting-backup`
+  phase of a reclaim run that has passed `verifying`. A store write that
   commits between the copy snapshot and the swap makes the install return
   `superseded`; the staging file is discarded rather than dropping that write.
 - `Admin -> Database storage -> Rebuild current feed` shows the live phase,
@@ -386,9 +388,10 @@ replacement for them.
 - For the approval-gated preflight, independent validation, and rollback
   sequence, see [`plans/current-feed-full-rebuild-plan.md`](plans/current-feed-full-rebuild-plan.md).
 - The automatic form of this window — bloat verdict, rebuild, and verified delete of
-  the retained copy in one operation behind a blocking modal — is specified in
-  [`plans/automatic-storage-reclaim-plan.md`](plans/automatic-storage-reclaim-plan.md).
-  It is planned, not implemented; the manual controls above remain the shipped path.
+  the retained copy in one operation — is shipped as `/ops/storage-reclaim`
+  (status, start, cancel), which drives the same rebuild phases through
+  `deleting-backup`; its routes are listed in
+  [`admin-bridge-api.md`](admin-bridge-api.md).
 
 ### Measured generation-cleanup levers (2026-11-12)
 

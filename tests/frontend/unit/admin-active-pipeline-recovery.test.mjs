@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
 import { createAdminRegistryController } from "../../../frontend/admin/app/registry.js";
 import { renderAdminOpsKpis } from "../../../frontend/admin/render.js";
-import { createRegistryControllerFixture } from "./helpers/admin-controller-test-helpers.mjs";
+import { createRegistryControllerFixture,
+  stopAdminOpsPolling
+} from "./helpers/admin-controller-test-helpers.mjs";
 import {
   createOpsRefs,
   createBaseOpsState as createOpsState
@@ -113,7 +115,7 @@ test("admin ops controller replaces stale pipeline child rows from fresher pipel
 
   assert.deepEqual(renderedCurrentRows.at(-1)?.map(row => row.runId), ["fetch_live_1", "pipeline_live_1"]);
   assert.deepEqual(state.latestOpsTaskStatePayload.tasks.map(row => row.taskType), ["fetch", "pipeline"]);
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 });
 
 test("admin ops active pipeline lazily requests fetch KPI summary", async () => {
@@ -146,7 +148,7 @@ test("admin ops active pipeline lazily requests fetch KPI summary", async () => 
 
   await controller.loadOpsHealthData({ summary: true });
   await flushAdminOpsBackground();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.equal(calls.includes("/ops/fetch-kpis?view=summary"), true);
   assert.doesNotMatch(refs.adminOpsKpisEl.innerHTML, /Loading latest fetch KPI/);

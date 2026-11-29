@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 
 import { createAdminFetcherController } from "../../../frontend/admin/app/fetcher.js";
 import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
-import { createFetcherControllerFixture } from "./helpers/admin-controller-test-helpers.mjs";
+import { createFetcherControllerFixture,
+  stopAdminOpsPolling
+} from "./helpers/admin-controller-test-helpers.mjs";
 import {
   createOpsRefs,
   createBaseOpsState as createOpsState
@@ -150,7 +152,7 @@ test("admin ops abort acceptance renders aborting row and keeps polling compact"
     assert.match(JSON.stringify(renderedCurrentRows.at(-1) || []), /aborting|Aborting/);
   } finally {
     await flushBackground();
-    controller.stopOpsHealthPolling();
+    stopAdminOpsPolling(state);
     globalThis.confirm = previousConfirm;
   }
 });
@@ -225,7 +227,7 @@ test("admin ops abort clears pending abort when compact status proves idle", asy
       true
     );
   } finally {
-    controller.stopOpsHealthPolling();
+    stopAdminOpsPolling(state);
     globalThis.confirm = previousConfirm;
     globalThis.setTimeout = previousSetTimeout;
     globalThis.clearTimeout = previousClearTimeout;

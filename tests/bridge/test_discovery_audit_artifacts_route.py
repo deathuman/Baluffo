@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import time
 from pathlib import Path
 from typing import Any, cast
 
@@ -231,6 +233,50 @@ def test_load_probe_lifecycle_receipt_returns_counters_with_provenance(tmp_path:
     assert receipt["fetchesBoundedOut"] == 2
     assert receipt["runId"] == "run-7"
     assert receipt["finishedAt"] == "2026-10-12T14:54:04+00:00"
+    assert receipt["lastProbeFinishedAt"] == "2026-10-12T14:54:04+00:00"
+    assert receipt["sourceArtifact"] == "gamedevmap-active-source-dry-run.json"
+    assert "sourceArtifactModifiedAt" not in receipt, "no artifact file, no artifact clock"
     assert str(receipt["modifiedAt"]).endswith("Z")
     assert "schemaVersion" not in receipt, "the KPI carries counters and provenance, not the file"
-    assert "sourceArtifact" not in receipt
+
+
+def test_probe_only_receipt_is_not_a_page_fetch_envelope(tmp_path: Path) -> None:
+    (tmp_path / "gamedevmap-active-source-dry-run.json").write_text(
+        json.dumps({"runId": "run-7", "summary": {}}), encoding="utf-8"
+    )
+    (tmp_path / PROBE_LIFECYCLE_RECEIPT_FILENAME).write_text(
+        json.dumps(_RECEIPT_PAYLOAD), encoding="utf-8"
+    )
+
+    row = next(
+        row for row in _call_route(tmp_path)["artifacts"] if row["name"] == "gamedevmap-receipt"
+    )
+
+    assert row["probeLifecycle"]["fetchesStarted"] == 17
+    assert row["probeLifecycle"]["lastProbeFinishedAt"] == "2026-10-12T14:54:04+00:00"
+    assert row["probeLifecycle"]["sourceArtifact"] == "gamedevmap-active-source-dry-run.json"
+    assert str(row["probeLifecycle"]["sourceArtifactModifiedAt"]).endswith("Z")
+    assert row["pageFetchLifecycle"] == {}
+    assert "page_fetch_lifecycle_unreadable" not in row["warnings"]
+
+
+def test_fresh_artifact_and_old_probe_receipt_keep_their_own_clocks(tmp_path: Path) -> None:
+    artifact_path = tmp_path / "gamedevmap-active-source-dry-run.json"
+    artifact_path.write_text(json.dumps({"runId": "run-fresh", "summary": {}}), encoding="utf-8")
+    receipt_path = tmp_path / PROBE_LIFECYCLE_RECEIPT_FILENAME
+    receipt_path.write_text(json.dumps(_RECEIPT_PAYLOAD), encoding="utf-8")
+    fresh_mtime = time.time()
+    old_mtime = fresh_mtime - 25 * 24 * 60 * 60
+    os.utime(artifact_path, (fresh_mtime, fresh_mtime))
+    os.utime(receipt_path, (old_mtime, old_mtime))
+
+    payload = _call_route(tmp_path)
+    artifact_row = next(row for row in payload["artifacts"] if row["name"] == "gamedevmap")
+    receipt_row = next(row for row in payload["artifacts"] if row["name"] == "gamedevmap-receipt")
+
+    assert artifact_row["modifiedAt"] != receipt_row["modifiedAt"]
+    assert receipt_row["probeLifecycle"]["runId"] == "run-7"
+    assert receipt_row["probeLifecycle"]["lastProbeFinishedAt"] == "2026-10-12T14:54:04+00:00"
+    assert receipt_row["probeLifecycle"]["sourceArtifactModifiedAt"] == artifact_row["modifiedAt"]
+    assert artifact_row["probeLifecycle"] == {}
+    assert "page_fetch_lifecycle_unreadable" not in receipt_row["warnings"]

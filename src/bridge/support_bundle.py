@@ -22,6 +22,7 @@ from src.bridge.container_mode import is_container_runtime
 from src.bridge.diagnostic_events import read_bridge_events, redact_payload, redact_text
 from src.bridge.routes.route_payload_helpers import log_chunk_payload_from_path
 from src.bridge.storage_health import install_id
+from src.bridge.support_bundle_runtime_evidence import capture_runtime_evidence
 from src.build_info import read_build_info
 from src.shared.coerce import as_dict as _as_dict
 from src.shared.coerce import as_text as _text
@@ -235,6 +236,7 @@ def collect_support_bundle(api: SupportBundleApi) -> tuple[bytes, str]:
     task_state_payload = _as_dict(
         _capture(errors, "taskState", api.get_current_task_state_summary_payload, {})
     )
+    runtime_evidence = _as_dict(_capture(errors, "runtimeEvidence", capture_runtime_evidence, {}))
 
     data_dir = _bundle_data_dir(api, storage_payload)
     storage = _as_dict(storage_payload.get("storage"))
@@ -275,6 +277,7 @@ def collect_support_bundle(api: SupportBundleApi) -> tuple[bytes, str]:
         "storage-health.json": _json_bytes(storage_payload),
         "maintenance.json": _json_bytes(maintenance_payload),
         "task-state.json": _json_bytes(task_state_payload),
+        "diagnostics/runtime-evidence.json": _json_bytes(runtime_evidence),
         "diagnostics/bridge-events.jsonl": events_text.encode("utf-8"),
         "logs/fetcher.log.tail.txt": log_text.encode("utf-8"),
     }

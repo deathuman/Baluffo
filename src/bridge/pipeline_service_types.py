@@ -280,6 +280,7 @@ class PipelineServiceState:
         *,
         terminal_reason: str,
         error: str,
+        process_exit: dict[str, Any] | None = None,
     ) -> None:
         raise NotImplementedError
 
@@ -293,6 +294,13 @@ class PipelineServiceState:
     ) -> None:
         raise NotImplementedError
 
+    def _load_live_fetch_task_progress(
+        self,
+        *,
+        report_run_id: str = "",
+    ) -> dict[str, Any] | None:
+        raise NotImplementedError
+
     def _attach_lifecycle_child_row(
         self,
         *,
@@ -300,6 +308,7 @@ class PipelineServiceState:
         task_type: str,
         child_run_id: str,
         child_started_at: str = "",
+        child_owner_pid: int = 0,
     ) -> None:
         raise NotImplementedError
 
@@ -341,7 +350,40 @@ class PipelineServiceState:
         fail_on_stale: bool = False,
         task_type: str = "",
         task_run_id: str = "",
+        progress_timeout_s: float | None = None,
     ) -> dict[str, Any]:
+        raise NotImplementedError
+
+    def _child_progress_signature(
+        self,
+        task_type: str,
+        report: dict[str, Any],
+        *,
+        task_run_id: str = "",
+    ) -> str:
+        raise NotImplementedError
+
+    def _note_child_progress(
+        self,
+        *,
+        task_type: str,
+        task_run_id: str,
+        report: dict[str, Any],
+        now: Any,
+        progress_timeout_s: float,
+        last_progress_signature: str,
+        deadline: Any,
+    ) -> tuple[str, Any]:
+        raise NotImplementedError
+
+    def _raise_for_child_no_progress(
+        self,
+        *,
+        task_type: str,
+        task_run_id: str,
+        report_name: str,
+        progress_timeout_s: float,
+    ) -> None:
         raise NotImplementedError
 
     def _record_child_phase_observation(

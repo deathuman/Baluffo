@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
-import { stubScheduledTimers } from "./helpers/admin-controller-test-helpers.mjs";
+import { stubScheduledTimers,
+  stopAdminOpsPolling
+} from "./helpers/admin-controller-test-helpers.mjs";
 import {
   createOpsRefs as createRefs,
   createOpsState as createState
@@ -96,7 +98,7 @@ test("admin active recovery collapses concurrent status and task-state requests"
     controller.loadActiveOpsSummaryData({ fromPoll: true }),
     controller.loadPipelineStatusFallbackData(undefined, { fromPoll: true })
   ]);
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.equal(calls.filter(path => path === "/tasks/run-jobs-pipeline-status").length, 1);
   assert.equal(calls.filter(path => path === "/ops/task-state?view=summary").length, 1);
@@ -144,7 +146,7 @@ test("admin abort idle recovery does not restart an active polling storm from st
       controller.loadActiveOpsSummaryData({ fromPoll: true })
     ]);
     await flushMicrotasks();
-    controller.stopOpsHealthPolling();
+    stopAdminOpsPolling(state);
 
     assert.ok(calls.filter(path => path === "/tasks/run-jobs-pipeline-status").length <= 2);
     assert.ok(calls.filter(path => path === "/ops/task-state?view=summary").length <= 2);

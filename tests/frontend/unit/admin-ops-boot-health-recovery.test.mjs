@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
-import { createOpsRefs, createOpsState } from "./helpers/admin-controller-test-helpers.mjs";
+import { createOpsRefs, createOpsState,
+  stopAdminOpsPolling
+} from "./helpers/admin-controller-test-helpers.mjs";
 import { flushBackgroundTasks as flushAdminOpsBackground } from "./helpers/async-test-helpers.mjs";
 
 function createBootController({ state = createOpsState(), getBridge, renderAdminOpsKpis }) {
@@ -102,7 +104,7 @@ test("an idle Admin boot starts dashboard health polling and repaints newly publ
   };
   await controller.loadOpsHealthData({ summary: true, fromPoll: true });
   await flushAdminOpsBackground();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.equal(state.latestOpsHealthCache.kpis.probeLifecycle.receiptId, "probe-wave-42");
   assert.equal(state.latestOpsHealthCache.kpis.pageFetchLifecycle.receiptId, "page-fetch-42");
@@ -170,5 +172,5 @@ test("an idle Admin boot falls back to dashboard health when the first pipeline-
   assert.ok(state.opsHealthPollTimer, "the recovered health lane remains polling");
   assert.equal(state.latestOpsHealthCache.kpis.probeLifecycle.receiptId, "probe-after-retry");
   assert.equal(renderedKpis.at(-1).pageFetchLifecycle.receiptId, "page-fetch-after-retry");
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 });

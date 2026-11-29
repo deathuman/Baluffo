@@ -6,7 +6,8 @@ import {
   createDeferredRenderScheduler,
   createElement,
   stubDateNow,
-  stubScheduledTimers
+  stubScheduledTimers,
+  stopAdminOpsPolling
 } from "./helpers/admin-controller-test-helpers.mjs";
 import { flushMicrotaskPair as flushBackground } from "./helpers/async-test-helpers.mjs";
 
@@ -112,7 +113,7 @@ test("admin active polling keeps sync rows updating until task-state clears", as
     await controller.loadActiveOpsSummaryData({ fromPoll: true });
     await flushBackground();
     renderScheduler.flush();
-    controller.stopOpsHealthPolling();
+    stopAdminOpsPolling(state);
 
     const nonEmptyRows = renderedCurrentRows.filter(rows => rows.length > 0);
     assert.ok(nonEmptyRows.length >= 2);

@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
 import {
   createDeferredRenderScheduler,
-  createElement
+  createElement,
+  stopAdminOpsPolling
 } from "./helpers/admin-controller-test-helpers.mjs";
 
 function createTabButton(key) {
@@ -115,7 +116,7 @@ test("admin ops tab badges render delayed markers while active pipeline suppress
   await controller.loadOpsHealthData({ summary: true });
   await new Promise(resolve => setTimeout(resolve, 0));
   renderScheduler.flush();
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 
   assert.equal(calls.includes("/admin/ops-tab-counts?view=summary"), false);
   for (const key of keys) {

@@ -315,13 +315,27 @@ class _PipelineServiceStatusMixin(PipelineServiceState):
         *,
         terminal_reason: str,
         error: str,
+        process_exit: dict[str, Any] | None = None,
     ) -> None:
+        summary: dict[str, Any] = {"error": error}
+        if isinstance(process_exit, dict):
+            for source_key, target_key in (
+                ("returnCode", "processReturnCode"),
+                ("signal", "processSignal"),
+            ):
+                value = process_exit.get(source_key)
+                if value is None:
+                    continue
+                try:
+                    summary[target_key] = int(value)
+                except (TypeError, ValueError, OverflowError):
+                    continue
         if callable(self._fail_lifecycle_run) and task_type and task_run_id:
             self._fail_lifecycle_run(
                 str(task_run_id).strip(),
                 str(task_type).strip(),
                 terminal_reason=terminal_reason,
-                summary={"error": error},
+                summary=summary,
             )
 
     def _heartbeat_pipeline_wait(self) -> None:
@@ -346,6 +360,7 @@ class _PipelineServiceStatusMixin(PipelineServiceState):
         task_type: str,
         child_run_id: str,
         child_started_at: str = "",
+        child_owner_pid: int = 0,
     ) -> None:
         self._set_control_child_task(
             run_id=run_id,
@@ -360,6 +375,7 @@ class _PipelineServiceStatusMixin(PipelineServiceState):
                 parent_run_id=run_id,
                 parent_task_type="pipeline",
                 owner_kind="pipeline",
+                owner_pid=int(child_owner_pid or 0),
             )
 
     def _log_attached_child(self, *, run_id: str, task_type: str, child_run_id: str) -> None:

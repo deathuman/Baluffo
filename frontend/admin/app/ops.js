@@ -94,7 +94,6 @@ export function createAdminOpsController({
     escapeHtml,
     idlePollIntervalMs,
     taskStateController,
-    getBridgeStatus: bridgeStatusController.getBridgeStatus,
     awaitBridgeReady,
     loadLatestDiscoveryReport,
     onActivePipelineIdle,
@@ -106,10 +105,7 @@ export function createAdminOpsController({
   });
 
   return {
-    setOpsPlaceholders: healthController.setOpsPlaceholders,
     setOpsReadinessShell: healthController.setOpsReadinessShell,
-    selectOpsTab: healthController.selectOpsTab,
-    stopOpsHealthPolling: healthController.stopOpsHealthPolling,
     scheduleOpsHealthPolling: healthController.scheduleOpsHealthPolling,
     applyBootstrapPayload: healthController.applyBootstrapPayload,
     loadPipelineScheduleData: healthController.loadPipelineScheduleData,
@@ -119,12 +115,8 @@ export function createAdminOpsController({
     loadIdleOpsHeavyHydration: healthController.loadIdleOpsHeavyHydration,
     loadOpsHistoryData: healthController.loadOpsHistoryData,
     loadFetcherDiagnosticsData: healthController.loadFetcherDiagnosticsData,
-    loadOpsOverviewDetailData: healthController.loadOpsOverviewDetailData,
     loadRegistrySyncDiagnosticsData: healthController.loadRegistrySyncDiagnosticsData,
     setBridgeStatusBadge: bridgeStatusController.setBridgeStatusBadge,
-    getBridgeStatus: bridgeStatusController.getBridgeStatus,
-    startBridgeStatusWatch: bridgeStatusController.startBridgeStatusWatch,
-    stopBridgeStatusWatch: bridgeStatusController.stopBridgeStatusWatch,
     pollBridgeStatus: bridgeStatusController.pollBridgeStatus
   };
 }

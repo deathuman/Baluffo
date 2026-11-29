@@ -6,7 +6,8 @@ import { createAdminRegistryController } from "../../../frontend/admin/app/regis
 import { renderAdminOpsKpis } from "../../../frontend/admin/render.js";
 import {
   createRegistryControllerFixture,
-  stubScheduledTimers
+  stubScheduledTimers,
+  stopAdminOpsPolling
 } from "./helpers/admin-controller-test-helpers.mjs";
 import {
   createOpsRefs,
@@ -105,7 +106,7 @@ test("admin active fetch renders updating KPI state while compact task state is 
   assert.match(refs.adminOpsKpisEl.innerHTML, /50\.0%/);
   assert.match(refs.adminOpsKpisEl.innerHTML, /813/);
   assert.doesNotMatch(refs.adminOpsKpisEl.innerHTML, /Loading latest fetch KPI/);
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 });
 
 test("admin active poll keeps refreshing compact state when richer rows are preserved", async () => {
@@ -171,7 +172,7 @@ test("admin active poll keeps refreshing compact state when richer rows are pres
     assert.equal(calls.filter(path => path === "/ops/fetch-kpis?view=summary").length, 0);
     assert.equal(state.latestOpsTaskStatePayload.tasks[0].taskProgress.ratio, 0.2);
     assert.ok(state.pipelineStatusPollTimer);
-    controller.stopOpsHealthPolling();
+    stopAdminOpsPolling(state);
   } finally {
     timers.restore();
   }
@@ -218,7 +219,7 @@ test("admin active poll notifies source tables when pipeline transitions idle", 
     assert.ok(calls.includes("/tasks/run-jobs-pipeline-status"));
     assert.ok(calls.includes("/ops/task-state?view=summary"));
     assert.ok(calls.filter(path => path === "/ops/fetch-kpis?view=summary").length <= 1);
-    controller.stopOpsHealthPolling();
+    stopAdminOpsPolling(state);
   } finally {
     timers.restore();
   }

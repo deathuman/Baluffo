@@ -161,6 +161,7 @@ class _PipelineServiceChildCoordinationMixin(PipelineServiceState):
             task_run_id,
             terminal_reason="owner_inactive_without_terminal_report",
             error=error,
+            process_exit=observation,
         )
         raise TimeoutError(error)
 

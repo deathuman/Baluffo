@@ -5,7 +5,8 @@ import { createAdminOpsController } from "../../../frontend/admin/app/ops.js";
 import {
   createClassList,
   createDeferredRenderScheduler,
-  createElement
+  createElement,
+  stopAdminOpsPolling
 } from "./helpers/admin-controller-test-helpers.mjs";
 import { flushBackgroundTasks as flushAdminOpsBackground } from "./helpers/async-test-helpers.mjs";
 
@@ -176,7 +177,7 @@ test("admin ops controller renders active pipeline from status when dashboard he
   assert.deepEqual(watcherCalls, ["attach-fetch", "load-fetch-summary"]);
 
   await loadPromise;
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 });
 
 test("admin ops controller does not let delayed pipeline status replace richer task-state rows", async () => {
@@ -296,7 +297,7 @@ test("admin ops controller does not let delayed pipeline status replace richer t
 
   assert.equal(renderedCurrentRows.at(-1)?.[0]?.taskType, "fetch");
   assert.equal(state.latestOpsTaskStatePayload.tasks[0].taskType, "fetch");
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 });
 
 test("admin ops controller keeps pipeline fallback when bootstrap has no current rows", async () => {
@@ -379,5 +380,5 @@ test("admin ops controller keeps pipeline fallback when bootstrap has no current
 
   assert.equal(renderedCurrentRows.at(-1)?.[0]?.runId, "pipeline_live_1");
   assert.equal(state.latestOpsTaskStatePayload.source, "pipeline-status");
-  controller.stopOpsHealthPolling();
+  stopAdminOpsPolling(state);
 });

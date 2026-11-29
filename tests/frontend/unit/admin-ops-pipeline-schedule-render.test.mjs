@@ -96,7 +96,6 @@ test("admin ops schedule route failure keeps disabled retrying controls", async 
         },
         resetLifecycleTaskState() {}
       },
-      getBridgeStatus: () => "online",
       awaitBridgeReady: async () => true,
       renderScheduler: createDeferredRenderScheduler()
     });

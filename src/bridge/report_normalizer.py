@@ -307,6 +307,9 @@ def normalize_fetch_report_contract(payload: dict[str, Any]) -> dict[str, Any]:
         "runId": str(src.get("runId") or "").strip(),
         "startedAt": str(src.get("startedAt") or "").strip(),
         "finishedAt": str(src.get("finishedAt") or "").strip(),
+        # Read parity with the jobs writer: the artifact's recorded build is
+        # preserved as-is (never restamped from the serving process).
+        "appVersion": str(src.get("appVersion") or "").strip()[:64],
         "socialSummary": normalize_fetch_report_social_summary(social_summary_raw),
         "runtime": normalized_runtime,
         "summary": normalized_summary,

@@ -103,7 +103,6 @@ test("admin ops health cache preserves actionable degraded active schedule fallb
       },
       resetLifecycleTaskState() {}
     },
-    getBridgeStatus: () => "online",
     awaitBridgeReady: async () => true,
     renderScheduler: createDeferredRenderScheduler()
   });

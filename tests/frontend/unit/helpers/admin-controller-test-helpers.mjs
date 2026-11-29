@@ -424,7 +424,7 @@ export function createFetcherControllerFixture({
     options
   };
 }
-
+export { stopAdminOpsPolling } from "./admin-ops-polling-test-helpers.mjs";
 export { FakeInputElement };
 
 export function createOpsRefs() {

@@ -134,15 +134,45 @@ def _rollup_payload(receipts: list[dict[str, Any]]) -> dict[str, Any]:
     return dict(rollup_page_fetch_lifecycles(proxies))
 
 
+def _bounded_failure_stage_counts(counts: dict[str, int]) -> dict[str, int]:
+    """Bound a stage-count map for the small sidecar, keeping the largest stages."""
+    ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    bounded = dict(ordered[:MAX_FAILURE_STAGE_KEYS])
+    if len(ordered) > MAX_FAILURE_STAGE_KEYS:
+        bounded["other"] = sum(count for _, count in ordered[MAX_FAILURE_STAGE_KEYS:])
+    return bounded
+
+
 def _failure_stage_counts(artifact: dict[str, Any]) -> dict[str, int]:
-    """Count the artifact's failure rows by stage, bounded for the small sidecar.
+    """Count the artifact's failures by stage, bounded for the small sidecar.
 
     The page lifecycle rollup only knows that a worker failed; it cannot say whether the
     failure was a primary page fetch or a generated recovery guess. The audit artifact's
     failure rows carry that distinction in their `stage`, so the sidecar carries a small
     aggregate beside the lifecycle counters. This is deliberately a count map, not raw
     failure rows: the sidecar stays small and the audit artifact remains the detail source.
+
+    `failureCounts` is the exact map maintained by `audit_ledger.record_failures` for every
+    failure. `failures` is only the capped sample (and is aliased to `failureSamples`), so
+    preferring the exact map is what prevents a 100-row sample from hiding the other 105
+    failures in a 205-failure run. Fall back to the sample for older artifacts that predate
+    `failureCounts` or carry no positive counts.
     """
+    exact = artifact.get("failureCounts")
+    if isinstance(exact, dict):
+        exact_counts: dict[str, int] = {}
+        for raw_stage, raw_count in exact.items():
+            try:
+                count = int(raw_count)
+            except (TypeError, ValueError):
+                continue
+            if count <= 0:
+                continue
+            stage = str(raw_stage or "unknown").strip()[:80] or "unknown"
+            exact_counts[stage] = exact_counts.get(stage, 0) + count
+        if exact_counts:
+            return _bounded_failure_stage_counts(exact_counts)
+
     failures = artifact.get("failures")
     if not isinstance(failures, list):
         return {}
@@ -153,11 +183,7 @@ def _failure_stage_counts(artifact: dict[str, Any]) -> dict[str, int]:
         stage = str(row.get("stage") or row.get("failureStage") or "unknown").strip()[:80]
         stage = stage or "unknown"
         counts[stage] = counts.get(stage, 0) + 1
-    ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
-    bounded = dict(ordered[:MAX_FAILURE_STAGE_KEYS])
-    if len(ordered) > MAX_FAILURE_STAGE_KEYS:
-        bounded["other"] = sum(count for _, count in ordered[MAX_FAILURE_STAGE_KEYS:])
-    return bounded
+    return _bounded_failure_stage_counts(counts) if counts else {}
 
 
 def _source_entry(
