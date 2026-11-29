@@ -35,6 +35,19 @@ def test_add_manual_source_uses_static_fallback_for_unsupported_provider(
     assert "generic website scraping fallback" in str(added.get("message") or "").lower()
 
 
+def test_add_manual_source_recognises_the_modern_greenhouse_host(
+    admin_bridge_entrypoint_root,
+):
+    api = build_admin_bridge_api()
+    added = api.add_manual_source("https://job-boards.greenhouse.io/example-studio/jobs/123")
+
+    assert added["status"] == "added"
+    source = added.get("source") or {}
+    assert source.get("adapter") == "greenhouse"
+    assert source.get("slug") == "examplestudio"
+    assert source.get("manualFallback") is None
+
+
 def test_add_manual_source_static_fallback_deduplicates_by_normalized_url(
     admin_bridge_entrypoint_root,
 ):

@@ -6,6 +6,7 @@ from urllib.parse import ParseResult, urlparse
 
 from src.ashby_board_urls import ashby_posting_api_url
 from src.dover_board_urls import DOVER_HOST, dover_board_slug, dover_slug_api_url
+from src.jobs.common.greenhouse_identity import GREENHOUSE_EU_HOSTS, GREENHOUSE_JOB_HOSTS
 from src.url_hosts import (
     host_matches_domain,
     host_matches_normalized_domain,
@@ -35,8 +36,17 @@ PROVIDER_DISPLAY_NAMES = {
     "workday": "Workday",
 }
 
+# Every board host Greenhouse publishes, from the one place that already lists them:
+# `job-boards.<region>greenhouse.io` does not match a `boards.greenhouse.io` pattern.
+_GREENHOUSE_BOARD_HOSTS = (*sorted(GREENHOUSE_JOB_HOSTS), *sorted(GREENHOUSE_EU_HOSTS))
+
 _HOST_DOMAIN_PATTERNS = (
-    ("greenhouse", ("boards.greenhouse.io", "jobs.greenhouse.io", "boards-api.greenhouse.io")),
+    (
+        "greenhouse",
+        # The legacy job-detail host and the API host are not board pages, but a
+        # pasted one still names the board in its path.
+        (*_GREENHOUSE_BOARD_HOSTS, "jobs.greenhouse.io", "boards-api.greenhouse.io"),
+    ),
     ("ashby", ("jobs.ashbyhq.com",)),
     ("bamboohr", ("bamboohr.com", ".bamboohr.com")),
     ("breezy", (".breezy.hr",)),

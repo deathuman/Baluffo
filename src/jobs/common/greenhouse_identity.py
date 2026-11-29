@@ -10,9 +10,9 @@ GREENHOUSE_JOB_HOSTS = {
     "boards.greenhouse.io",
     "job-boards.greenhouse.io",
 }
-_GREENHOUSE_JOB_HOSTS_WITH_EU = frozenset(
-    GREENHOUSE_JOB_HOSTS | {"boards.eu.greenhouse.io", "job-boards.eu.greenhouse.io"}
-)
+# Greenhouse runs EU boards on their own hosts, one generation behind the US pair.
+GREENHOUSE_EU_HOSTS = frozenset({"boards.eu.greenhouse.io", "job-boards.eu.greenhouse.io"})
+_GREENHOUSE_JOB_HOSTS_WITH_EU = frozenset(GREENHOUSE_JOB_HOSTS | GREENHOUSE_EU_HOSTS)
 
 
 def greenhouse_job_identity_from_url(url: Any, *, include_eu_hosts: bool = False) -> str:

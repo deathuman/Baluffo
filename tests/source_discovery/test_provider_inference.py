@@ -16,6 +16,18 @@ from src.url_hosts import host_matches_domain_pattern, normalized_host
             "https://boards-api.greenhouse.io/v1/boards/examplestudio/jobs?content=true",
         ),
         (
+            "https://job-boards.greenhouse.io/example-studio/jobs/123",
+            "greenhouse",
+            "api_url",
+            "https://boards-api.greenhouse.io/v1/boards/examplestudio/jobs?content=true",
+        ),
+        (
+            "https://job-boards.eu.greenhouse.io/example-studio",
+            "greenhouse",
+            "api_url",
+            "https://boards-api.greenhouse.io/v1/boards/examplestudio/jobs?content=true",
+        ),
+        (
             "https://api.lever.co/v0/postings/example-studio?mode=json",
             "lever",
             "api_url",
@@ -155,7 +167,11 @@ def test_adapter_walk_reads_a_normalized_copy_of_the_pattern_table() -> None:
     ("host", "adapter"),
     [
         ("boards.greenhouse.io", "greenhouse"),
+        ("job-boards.greenhouse.io", "greenhouse"),
+        ("job-boards.eu.greenhouse.io", "greenhouse"),
+        ("boards.eu.greenhouse.io", "greenhouse"),
         ("boards-api.greenhouse.io", "greenhouse"),
+        ("my.greenhouse.io", None),
         ("jobs.ashbyhq.com", "ashby"),
         ("beamdog.bamboohr.com", "bamboohr"),
         ("bamboohr.com", "bamboohr"),
