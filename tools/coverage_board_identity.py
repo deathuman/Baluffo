@@ -40,9 +40,17 @@ up to 218 distinct openings onto one URL.
 from __future__ import annotations
 
 import re
+import sys
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from src.jobs.common.greenhouse_identity import greenhouse_board_api_url  # noqa: E402
 
 # --- URL normalisation -----------------------------------------------------
 
@@ -366,7 +374,7 @@ def describe_board(*, adapter: str, host: str, tenant: str, company: str = "") -
         row.update(
             {
                 "slug": tenant,
-                "api_url": f"https://boards-api.greenhouse.io/v1/boards/{tenant.lower()}/jobs?content=true",
+                "api_url": greenhouse_board_api_url(tenant.lower(), host),
                 "id": f"greenhouse:slug:{tenant.lower()}",
             }
         )

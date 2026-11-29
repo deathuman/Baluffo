@@ -47,6 +47,8 @@ from typing import Any
 from urllib.parse import urlparse
 
 _ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
 _spec = importlib.util.spec_from_file_location(
     "coverage_audit", _ROOT / "tools" / "coverage_audit.py"
 )
@@ -61,6 +63,10 @@ from coverage_board_identity import (  # noqa: E402, F401, I001
     board_key,
     board_root,
     host_of,
+)
+from src.jobs.common.greenhouse_identity import (  # noqa: E402
+    GREENHOUSE_BOARD_HOSTS,
+    greenhouse_board_api_url,
 )
 
 try:  # certifi-anchored TLS: bare urllib fails hosts the pipeline fetches fine.
@@ -120,8 +126,8 @@ def list_api_candidates(url: str) -> list[str]:
 
     if host.endswith(".recruitee.com"):
         out.append(f"{parsed.scheme}://{host}/api/offers/")
-    elif host == "job-boards.greenhouse.io" and segments:
-        out.append(f"https://boards-api.greenhouse.io/v1/boards/{segments[0]}/jobs?content=true")
+    elif host in GREENHOUSE_BOARD_HOSTS and segments:
+        out.append(greenhouse_board_api_url(segments[0], host))
     elif host == "jobs.lever.co" and segments:
         out.append(f"https://api.lever.co/v0/postings/{segments[0]}?mode=json")
     elif host == "jobs.ashbyhq.com" and segments:

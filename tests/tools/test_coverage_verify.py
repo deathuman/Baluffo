@@ -41,6 +41,26 @@ def _candidate(**overrides: object) -> dict[str, object]:
     return row
 
 
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        (
+            {},
+            "https://boards-api.greenhouse.io/v1/boards/example/jobs?content=true",
+        ),
+        (
+            {"host": "job-boards.eu.greenhouse.io"},
+            "https://boards-api.eu.greenhouse.io/v1/boards/example/jobs?content=true",
+        ),
+    ],
+)
+def test_greenhouse_list_url_follows_the_board_region(
+    overrides: dict[str, object], expected: str
+) -> None:
+    """Verifying an EU board against the US API would file a live board as unreadable."""
+    assert verify_mod.list_url_for(_candidate(**overrides)) == expected
+
+
 # --- Row counting ---------------------------------------------------------
 #
 # count_rows returns (rows, anchor_count). anchor_count is 0 for JSON and is what

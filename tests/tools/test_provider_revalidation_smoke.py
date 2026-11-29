@@ -56,6 +56,7 @@ def _detail(**overrides: Any) -> dict[str, Any]:
         "error": "",
         "httpStatus": 200,
         "httpEtag": '"v1"',
+        "providerUrl": URL,
         "cacheDecision": "run_now",
         "cacheDecisionReason": "force_refresh_all",
     }
@@ -260,7 +261,7 @@ def test_the_probe_recorder_keeps_the_answer_a_report_would_overwrite() -> None:
             url=URL,
             timeout_s=1,
             source_name=NAME,
-            source_state_rows={NAME: {"lastHttpEtag": '"v1"'}},
+            source_state_rows={NAME: {"lastHttpEtag": '"v1"', "lastFetchUrl": URL}},
             revalidate_url=lambda *_args, **_kwargs: {
                 "statusCode": 405,
                 "notModified": False,

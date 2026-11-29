@@ -53,6 +53,7 @@ from src.jobs.common import config as common_config_mod
 from src.jobs.common import datetime_utils as common_datetime_utils_mod
 from src.jobs.common import diagnostics as common_diagnostics_mod
 from src.jobs.common import fetch as common_fetch_mod
+from src.jobs.common import greenhouse_identity as common_greenhouse_identity_mod
 from src.jobs.common import url as common_url_mod
 from src.jobs.common.parsing import parse_remote_ok_payload as _parse_remote_ok_payload
 from src.jobs.common.parsing import parse_remotive_payload as _parse_remotive_payload
@@ -277,7 +278,6 @@ _COMPAT_MODULE_EXPORTS.update(
             "DEFAULT_TIMEOUT_S",
             "EPIC_CAREERS_API_URL",
             "GAMES_INDUSTRY_URLS",
-            "GREENHOUSE_JOBS_URL_TEMPLATE",
             "REMOTE_OK_URLS",
         ),
     )
@@ -288,6 +288,9 @@ _COMPAT_MODULE_EXPORTS.update(
 )
 _COMPAT_MODULE_EXPORTS.update(_module_attr_exports(common_fetch_mod, ("fetch_with_retries",)))
 _COMPAT_MODULE_EXPORTS.update(_module_attr_exports(common_url_mod, ("fingerprint_url",)))
+_COMPAT_MODULE_EXPORTS.update(
+    _module_attr_exports(common_greenhouse_identity_mod, ("GREENHOUSE_JOBS_URL_TEMPLATE",))
+)
 _COMPAT_MODULE_EXPORTS.update(
     _module_attr_exports(
         registry_mod,

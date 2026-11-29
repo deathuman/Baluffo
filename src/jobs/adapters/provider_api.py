@@ -33,6 +33,11 @@ _should_skip_rate_limited_personio_source = (
 _personio_classification_from_error = _provider_personio._personio_classification_from_error
 _parse_state_timestamp = _provider_personio._parse_state_timestamp
 
+# Adapters whose family runner can be scoped to one registered board by
+# ``--only-sources <adapter>:<host>/<tenant>``. A runner opts in by accepting the
+# ``board_keys`` keyword and filtering its registry rows by host + tenant.
+BOARD_SCOPED_ADAPTERS = frozenset({"greenhouse"})
+
 
 def _dispatch_provider_api(
     adapter_key: str,
@@ -45,6 +50,7 @@ def _dispatch_provider_api(
     force_refresh_all: bool = False,
     registry_entries_fn: Callable[[str], list[dict[str, Any]]] | None = None,
     try_playwright: Callable[[str, int], tuple[str, str]] | None = None,
+    board_keys: frozenset[str] | None = None,
 ) -> list[RawJob]:
     ensure_provider_plugins()
     plugin, _selection = default_registry.select(
@@ -62,6 +68,8 @@ def _dispatch_provider_api(
         run_kwargs["registry_entries_fn"] = registry_entries_fn
     if try_playwright is not None:
         run_kwargs["try_playwright"] = try_playwright
+    if board_keys is not None:
+        run_kwargs["board_keys"] = board_keys
     rows = plugin.run(**run_kwargs)
     return list(rows)
 
@@ -87,6 +95,7 @@ def _make_sources_runner(
         source_state_rows: dict[str, dict[str, Any]] | None = None,
         force_refresh_all: bool = False,
         try_playwright: Callable[[str, int], tuple[str, str]] | None = None,
+        board_keys: frozenset[str] | None = None,
     ) -> list[RawJob]:
         return _dispatch_provider_api(
             adapter_key,
@@ -97,6 +106,7 @@ def _make_sources_runner(
             source_state_rows=source_state_rows,
             force_refresh_all=force_refresh_all,
             try_playwright=try_playwright if accepts_try_playwright else None,
+            board_keys=board_keys,
         )
 
     return runner

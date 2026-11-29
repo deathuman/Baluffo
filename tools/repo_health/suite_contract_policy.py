@@ -412,6 +412,7 @@ def test_jobs_common_broad_barrel_imports_stay_retired(repo_root: Path) -> None:
         "datetime_utils",
         "diagnostics",
         "fetch",
+        "greenhouse_identity",
         "health",
         "heuristics",
         "numbers",

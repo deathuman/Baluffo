@@ -59,6 +59,32 @@ def test_plain_career_pages_group_by_host_root() -> None:
     assert probe_mod.board_key(a) == probe_mod.board_key(b) == "https://www.4a-games.com.mt/"
 
 
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        (
+            "https://job-boards.greenhouse.io/acme/jobs/1",
+            "https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true",
+        ),
+        (
+            "https://boards.greenhouse.io/acme/jobs/1",
+            "https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true",
+        ),
+        (
+            "https://job-boards.eu.greenhouse.io/acme/jobs/1",
+            "https://boards-api.eu.greenhouse.io/v1/boards/acme/jobs?content=true",
+        ),
+        (
+            "https://boards.eu.greenhouse.io/acme/jobs/1",
+            "https://boards-api.eu.greenhouse.io/v1/boards/acme/jobs?content=true",
+        ),
+    ],
+)
+def test_greenhouse_list_endpoint_follows_the_board_region(url: str, expected: str) -> None:
+    """A healthy EU board was probed against the US API, which answers 404."""
+    assert probe_mod.list_api_candidates(url) == [expected]
+
+
 def test_group_jobs_keeps_different_boards_apart() -> None:
     grouped = probe_mod.group_jobs(
         [

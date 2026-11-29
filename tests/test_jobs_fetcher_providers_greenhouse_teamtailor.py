@@ -2,7 +2,10 @@
 
 from unittest import mock
 
+import pytest
+
 from src import jobs_fetcher as jf
+from src.exceptions import AdapterValidationError
 from src.jobs import registry as jobs_registry
 from tests.helpers.job_fixtures import _fixture
 
@@ -105,6 +108,83 @@ def test_run_greenhouse_boards_source_with_fixture() -> None:
             )
             assert len(rows) == 2
             assert any("guerrilla-games/jobs/" in row["jobLink"] for row in rows)
+    finally:
+        jf.STUDIO_SOURCE_REGISTRY = previous
+
+
+def test_run_greenhouse_boards_source_targets_one_board_by_host_and_tenant() -> None:
+    payload = _fixture("greenhouse_guerrilla_jobs.json")
+    previous = list(jf.STUDIO_SOURCE_REGISTRY)
+    jf.STUDIO_SOURCE_REGISTRY = [
+        {
+            "name": "Guerrilla Games",
+            "studio": "Guerrilla Games",
+            "adapter": "greenhouse",
+            "slug": "guerrilla-games",
+            "host": "job-boards.greenhouse.io",
+            "enabledByDefault": True,
+        },
+        {
+            "name": "Kambi",
+            "studio": "Kambi",
+            "adapter": "greenhouse",
+            "slug": "kambi",
+            "host": "job-boards.eu.greenhouse.io",
+            "enabledByDefault": True,
+        },
+    ]
+    fetched: list[str] = []
+
+    try:
+        with mock.patch.object(
+            jobs_registry, "STUDIO_SOURCE_REGISTRY", list(jf.STUDIO_SOURCE_REGISTRY)
+        ):
+
+            def fake_fetch(url: str, _: int) -> str:
+                fetched.append(url)
+                return payload
+
+            rows = jf.run_greenhouse_boards_source(
+                fetch_text=fake_fetch,
+                timeout_s=5,
+                retries=0,
+                backoff_s=0,
+                board_keys=frozenset({"job-boards.eu.greenhouse.io/kambi"}),
+            )
+
+            assert len(fetched) == 1
+            assert fetched[0].split("/", 3)[2] == "boards-api.eu.greenhouse.io"
+            assert "/kambi/jobs" in fetched[0]
+            assert len(rows) == 2
+    finally:
+        jf.STUDIO_SOURCE_REGISTRY = previous
+
+
+def test_run_greenhouse_boards_source_rejects_an_unregistered_board_selection() -> None:
+    previous = list(jf.STUDIO_SOURCE_REGISTRY)
+    jf.STUDIO_SOURCE_REGISTRY = [
+        {
+            "name": "Guerrilla Games",
+            "studio": "Guerrilla Games",
+            "adapter": "greenhouse",
+            "slug": "guerrilla-games",
+            "host": "job-boards.greenhouse.io",
+            "enabledByDefault": True,
+        }
+    ]
+
+    try:
+        with mock.patch.object(
+            jobs_registry, "STUDIO_SOURCE_REGISTRY", list(jf.STUDIO_SOURCE_REGISTRY)
+        ):
+            with pytest.raises(AdapterValidationError, match="no registered board matched"):
+                jf.run_greenhouse_boards_source(
+                    fetch_text=lambda _url, _timeout: "{}",
+                    timeout_s=5,
+                    retries=0,
+                    backoff_s=0,
+                    board_keys=frozenset({"job-boards.greenhouse.io/renamed-board"}),
+                )
     finally:
         jf.STUDIO_SOURCE_REGISTRY = previous
 

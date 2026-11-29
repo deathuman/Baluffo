@@ -1,9 +1,14 @@
 import json
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from src import source_registry as sr
 from src.bridge.registry_conflicts import derive_registry_conflict_queue
+from src.jobs.common.greenhouse_identity import (
+    GREENHOUSE_BOARD_HOSTS,
+    greenhouse_board_api_url,
+)
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -12,6 +17,23 @@ def _seed_rows_by_id() -> dict[str, dict[str, Any]]:
         Path("data/defaults/source-registry-active.seed.json").read_text(encoding="utf-8")
     )
     return {str(row.get("id") or ""): row for row in rows}
+
+
+def test_seed_greenhouse_rows_fetch_the_api_region_their_host_names() -> None:
+    """A row's `host` is the board fact; a US `api_url` on an EU board 404s at fetch time."""
+    rows = json.loads(
+        Path("data/defaults/source-registry-active.seed.json").read_text(encoding="utf-8")
+    )
+    mismatched = [
+        (row.get("tenant"), row.get("host"), row.get("api_url"))
+        for row in rows
+        if row.get("adapter") == "greenhouse"
+        and row.get("host") in GREENHOUSE_BOARD_HOSTS
+        and urlparse(str(row.get("api_url") or "")).netloc
+        != urlparse(greenhouse_board_api_url(row.get("slug"), row.get("host"))).netloc
+    ]
+
+    assert mismatched == []
 
 
 def _superseded_static_row(

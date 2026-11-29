@@ -516,3 +516,4 @@ carriedSourceBundleProvenanceMismatchAmbiguousCount  # unused variable (src\jobs
 carriedSourceBundleProvenanceMismatchExamples  # unused variable (src\jobs\common\contracts_dedup_evidence.py) — TypedDict key consumed by bridge/report normalizers and frontend, outside vulture's static analysis
 carriedBundleReconciliationRecommendation  # unused variable (src\jobs\common\contracts_dedup_evidence.py) — TypedDict key consumed by bridge/report normalizers, outside vulture's static analysis
 stop_idle_probe  # unused function (src\bridge\storage_reclaim_triggers.py) — the idle probe is a daemon for the bridge's lifetime; this is the test-facing stop that proves the loop releases.
+GREENHOUSE_JOBS_URL_TEMPLATE  # unused variable (src\jobs\common\greenhouse_identity.py:21) — re-exported through the jobs_fetcher lazy compatibility table, which vulture cannot follow

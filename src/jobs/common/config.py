@@ -67,8 +67,6 @@ WELLFOUND_URLS = [
     "https://wellfound.com/jobs?query=unity",
     "https://wellfound.com/jobs?query=unreal",
 ]
-GREENHOUSE_JOBS_URL_TEMPLATE = "https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true"
-
 DEFAULT_STATIC_DETAIL_HEURISTICS_PROFILE = "balanced"
 DEFAULT_STATIC_DETAIL_CONCURRENCY = 10
 DEFAULT_SCRAPY_VALIDATION_STRICT = True

@@ -14,8 +14,10 @@ change) re-probes every one of them: ~2,322 s of lane time, about a third of the
 artifact's rejection rows cannot help, because a reset replaces the artifact.
 
 Identity is **provider host + tenant** — never a studio label, a row URL or a registry id. The host is
-the one that answered authoritatively for the board, and the tenant is the candidate's own account/slug,
-which `probe` already requires to appear in the probed URL before it settles anything.
+the authoritative endpoint that answered for the board, region included: an EU Greenhouse board keys
+under `boards-api.eu.greenhouse.io/<slug>`, distinct from the US board of the same slug. The tenant is
+the candidate's own account/slug, which `probe` already requires to appear in the probed URL before it
+settles anything.
 
 The memo only ever **skips**: a cold file, a disabled TTL or an unknown key leaves the candidate list
 exactly as the shipped code probes it.
@@ -30,6 +32,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from src.jobs.common.greenhouse_identity import GREENHOUSE_API_HOSTS
 from src.shared.json_io import read_json, write_json_text
 from src.shared.utils import now_iso, parse_iso
 
@@ -47,8 +50,8 @@ MAX_ENTRIES = 50_000
 # provider whose endpoint can 404 while the board is served elsewhere must not be here: Workable's
 # widget API answers 404 for a slug `apply.workable.com` serves, measured in the board-absence study.
 AUTHORITATIVE_BOARD_HOSTS = {
-    "greenhouse": "boards-api.greenhouse.io",
-    "lever": "api.lever.co",
+    "greenhouse": GREENHOUSE_API_HOSTS,
+    "lever": ("api.lever.co",),
 }
 _BOARD_TOKEN_FIELDS = {"greenhouse": "slug", "lever": "account"}
 _DEFINITIVE_NOT_FOUND_CODES = frozenset({404, 410})
@@ -75,13 +78,15 @@ def board_key(candidate: dict[str, Any]) -> str:
     if not isinstance(candidate, dict):
         return ""
     adapter = str(candidate.get("adapter") or "").strip().lower()
-    host = AUTHORITATIVE_BOARD_HOSTS.get(adapter)
-    if not host:
+    hosts = AUTHORITATIVE_BOARD_HOSTS.get(adapter)
+    if not hosts:
         return ""
     token = str(candidate.get(_BOARD_TOKEN_FIELDS[adapter]) or "").strip().lower()
     if not token or not _is_usable_token(token):
         return ""
-    if host not in str(candidate.get("api_url") or "").strip().lower():
+    api_url = str(candidate.get("api_url") or "").strip().lower()
+    host = next((provider_host for provider_host in hosts if provider_host in api_url), "")
+    if not host:
         return ""
     return f"{host}/{token}"
 

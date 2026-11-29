@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.jobs.text_utils import clean_text
+from src.jobs.text_utils import clean_text, normalize_url
 
 from .state_source_records import (
     append_excluded_default_sources,
@@ -116,6 +116,7 @@ _ENTRY_VIEW_KEYS = (
     "cacheDecision",
     "cacheDecisionReason",
     "exclusionReason",
+    "providerUrl",
     "httpStatus",
     "httpEtag",
     "httpLastModified",
@@ -166,6 +167,23 @@ def _state_report_view(report: dict[str, Any]) -> dict[str, Any]:
             if value not in (None, "", 0, [], {}):
                 view[key] = value
     return view
+
+
+def _store_fetch_provenance(entry: dict[str, Any], report: dict[str, Any]) -> None:
+    """Record which endpoint answered, so validators cannot outlive their URL.
+
+    A board's state is keyed by its name, so without this the tags above are
+    indistinguishable from tags earned at a different URL -- and a host move (a
+    Greenhouse board corrected from the US to the EU API) would ask the new endpoint
+    with the old one's tag.
+    """
+    fetch_url = (
+        clean_text(report.get("providerUrl"))
+        or clean_text(report.get("sourceUrl"))
+        or clean_text(report.get("listingUrl"))
+    )
+    if fetch_url:
+        entry["lastFetchUrl"] = normalize_url(fetch_url)
 
 
 def _copy_report_fields(
@@ -246,6 +264,7 @@ def _copy_report_fields(
         entry.pop("lastHttpProbeUnstableAt", None)
     if int(report.get("httpStatus") or 0) > 0:
         entry["lastHttpStatus"] = int(report.get("httpStatus") or 0)
+    _store_fetch_provenance(entry, report)
 
 
 def _apply_browser_state(

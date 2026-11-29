@@ -12,6 +12,7 @@ import json
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlparse
 
 from src.exceptions import AdapterValidationError
 from src.jobs.adapters import provider_parsers as _provider_parsers
@@ -45,12 +46,16 @@ def _run_greenhouse_boards(
     backoff_s: float,
     source_state_rows: dict[str, dict[str, object]] | None = None,
     force_refresh_all: bool = False,
+    board_keys: frozenset[str] | None = None,
 ) -> list[RawJob]:
     jobs: list[RawJob] = []
     errors: list[str] = []
     details: list[dict[str, object]] = []
     provider_url = ""
-    boards = [board for board in registry_entries("greenhouse") if clean_text(board.get("slug"))]
+    boards = _boards_in_scope(
+        [board for board in registry_entries("greenhouse") if clean_text(board.get("slug"))],
+        board_keys,
+    )
 
     def _process_board(
         board: dict[str, object],
@@ -75,6 +80,7 @@ def _run_greenhouse_boards(
             adapter_name="greenhouse",
             source_state_rows=source_state_rows,
             force_refresh_all=force_refresh_all,
+            url=url,
         )
         if skip_provider_for_cache(entry_report):
             entry_report["durationMs"] = _elapsed_ms(board_started)
@@ -145,6 +151,34 @@ def _run_greenhouse_boards(
     if errors:
         raise AdapterValidationError.from_errors(errors)
     return []
+
+
+def _boards_in_scope(
+    boards: list[dict[str, object]], board_keys: frozenset[str] | None
+) -> list[dict[str, object]]:
+    """Restrict the family to the selected boards; an unmatched selection fails the run."""
+    if board_keys is None:
+        return boards
+    wanted = {clean_text(key).lower() for key in board_keys if clean_text(key)}
+    keyed = [(board, _board_scope_key(board)) for board in boards]
+    missing = sorted(key for key in wanted if key not in {row_key for _board, row_key in keyed})
+    if missing:
+        # A typo must fail the run, not quietly fetch the whole family or nothing.
+        raise AdapterValidationError(
+            f"greenhouse: no registered board matched {', '.join(missing)}"
+        )
+    return [board for board, row_key in keyed if row_key in wanted]
+
+
+def _board_scope_key(board: dict[str, object]) -> str:
+    """The registry identity a ``--only-sources`` board selection names: host/tenant."""
+    slug = clean_text(board.get("slug")).lower()
+    host = clean_text(board.get("host")).lower()
+    if not host:
+        host = urlparse(str(board.get("api_url") or "")).netloc.lower()
+    if not slug or not host:
+        return ""
+    return f"{host}/{slug}"
 
 
 def _elapsed_ms(started: float) -> int:

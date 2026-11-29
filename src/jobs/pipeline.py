@@ -345,7 +345,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--only-sources",
         default="",
-        help="Comma-separated source loader names to run (for targeted/incremental fetches).",
+        help=(
+            "Comma-separated source loader names to run (for targeted/incremental fetches). "
+            "One provider board can be targeted as <adapter>:<host>/<tenant> instead, e.g. "
+            "greenhouse:job-boards.eu.greenhouse.io/kambi."
+        ),
     )
     parser.add_argument(
         "--only-sources-file",

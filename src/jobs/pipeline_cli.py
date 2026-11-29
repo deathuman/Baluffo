@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from src.jobs import registry as jobs_registry
+from src.jobs.adapters.provider_api import BOARD_SCOPED_ADAPTERS
 from src.jobs.common import config as common_config
 from src.jobs.common import social as common_social
 from src.jobs.interfaces import SourceLoader
+from src.jobs.models import RawJob
 from src.jobs.pipeline_loader_selection import build_excluded_source_report
 from src.jobs.state_incremental import should_skip_source_by_ttl
 from src.jobs.state_source_state import (
@@ -29,6 +32,67 @@ class OnlySourcesSelectionError(ValueError):
     pass
 
 
+# A board selection names one registered provider board the way the registry
+# identifies it: ``<adapter>:<host>/<tenant>``. The host is part of the identity
+# because the same tenant on the US and EU Greenhouse hosts is two different
+# boards, so the family loader must be scoped to the exact host requested.
+_BOARD_SELECTION_RE = re.compile(
+    r"^(?P<adapter>[a-z0-9_]+):(?P<host>[a-z0-9][a-z0-9.-]*\.[a-z]{2,})/(?P<tenant>[a-z0-9][a-z0-9_-]*)$"
+)
+
+
+def _parse_board_selection(entry: str) -> tuple[str, str] | None:
+    match = _BOARD_SELECTION_RE.match(entry.strip().lower())
+    if match is None:
+        return None
+    return match.group("adapter"), f"{match.group('host')}/{match.group('tenant')}"
+
+
+def _loader_names_by_adapter(loader_names: set[str]) -> dict[str, str]:
+    by_adapter: dict[str, str] = {}
+    for name in sorted(loader_names):
+        adapter = clean_text(SOURCE_REPORT_META.get(name, {}).get("adapter")).lower()
+        if adapter and adapter not in by_adapter:
+            by_adapter[adapter] = name
+    return by_adapter
+
+
+def _board_scoped_loader(loader: Any, board_keys: frozenset[str]) -> SourceLoader:
+    """Wrap a family loader so it only fetches the named boards.
+
+    The wrapper deliberately mirrors the provider runner's keyword-only surface
+    rather than accepting ``**kwargs``: the pipeline inspects the loader signature
+    to decide what to pass, and a catch-all would forward heartbeat and progress
+    hooks a provider runner does not take.
+    """
+
+    def scoped(
+        *,
+        fetch_text: Callable[[str, int], str],
+        timeout_s: int,
+        retries: int,
+        backoff_s: float,
+        source_state_rows: dict[str, dict[str, Any]] | None = None,
+        force_refresh_all: bool = False,
+        try_playwright: Any = None,
+    ) -> list[RawJob]:
+        return cast(
+            list[RawJob],
+            loader(
+                fetch_text=fetch_text,
+                timeout_s=timeout_s,
+                retries=retries,
+                backoff_s=backoff_s,
+                source_state_rows=source_state_rows,
+                force_refresh_all=force_refresh_all,
+                try_playwright=try_playwright,
+                board_keys=board_keys,
+            ),
+        )
+
+    return scoped
+
+
 def _default_loaders_for_args(
     args: argparse.Namespace,
     social_config: dict[str, Any],
@@ -41,6 +105,39 @@ def _default_loaders_for_args(
         )
     except TypeError:
         return default_source_loaders()
+
+
+def _resolve_only_sources_entries(
+    only_sources: list[str],
+    loader_names: set[str],
+    adapter_loaders: dict[str, str],
+) -> tuple[set[str], dict[str, set[str]], list[str]]:
+    """Split ``--only-sources`` entries into loader names and board scopes."""
+    wanted: set[str] = set()
+    board_scopes: dict[str, set[str]] = {}
+    unknown: list[str] = []
+    for entry in only_sources:
+        if entry in loader_names:
+            wanted.add(entry)
+            continue
+        board = _parse_board_selection(entry)
+        if board is None:
+            unknown.append(entry)
+            continue
+        adapter, board_key = board
+        if adapter not in BOARD_SCOPED_ADAPTERS:
+            raise OnlySourcesSelectionError(
+                f"--only-sources entry {entry} targets a board, but adapter '{adapter}' "
+                "does not support board selection yet "
+                f"(supported: {', '.join(sorted(BOARD_SCOPED_ADAPTERS))})"
+            )
+        loader_name = adapter_loaders.get(adapter)
+        if loader_name is None:
+            unknown.append(entry)
+            continue
+        wanted.add(loader_name)
+        board_scopes.setdefault(loader_name, set()).add(board_key)
+    return wanted, board_scopes, unknown
 
 
 def _only_sources_selection(
@@ -73,8 +170,20 @@ def _only_sources_selection(
         only_sources.extend(file_names)
     if not only_sources:
         return None, False, selection_exclusions, False
-    wanted = set(only_sources)
-    source_loaders = [(name, loader) for name, loader in default_loaders if name in wanted]
+    loader_names = {name for name, _loader in default_loaders}
+    wanted, board_scopes, unknown = _resolve_only_sources_entries(
+        only_sources, loader_names, _loader_names_by_adapter(loader_names)
+    )
+    source_loaders = [
+        (
+            name,
+            _board_scoped_loader(loader, frozenset(board_scopes[name]))
+            if name in board_scopes
+            else loader,
+        )
+        for name, loader in default_loaders
+        if name in wanted
+    ]
     for name, _loader in default_loaders:
         if name in wanted:
             continue
@@ -83,14 +192,13 @@ def _only_sources_selection(
                 name, "only_sources_filter", source_report_meta=SOURCE_REPORT_META
             )
         )
-    missing = [name for name in only_sources if name not in {item[0] for item in source_loaders}]
     if not source_loaders:
         raise OnlySourcesSelectionError(
             f"No requested --only-sources entries matched available loaders: {', '.join(only_sources)}"
         )
-    if missing:
+    if unknown:
         print(
-            f"[jobs_fetcher] WARN unknown --only-sources entries: {', '.join(missing)}",
+            f"[jobs_fetcher] WARN unknown --only-sources entries: {', '.join(unknown)}",
             flush=True,
         )
     seed_from_existing_output = not bool(getattr(args, "no_seed_existing_output", False))

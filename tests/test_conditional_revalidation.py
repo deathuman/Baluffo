@@ -215,7 +215,12 @@ def test_a_provider_feed_that_echoes_its_tag_stops_being_probed() -> None:
         url="https://example.com/feed.json",
         timeout_s=5,
         source_name="Deaf Feed",
-        source_state_rows={"Deaf Feed": {"lastHttpEtag": '"feed-v1"'}},
+        source_state_rows={
+            "Deaf Feed": {
+                "lastHttpEtag": '"feed-v1"',
+                "lastFetchUrl": "https://example.com/feed.json",
+            }
+        },
         revalidate_url=fake_revalidate,
     )
 
@@ -240,6 +245,7 @@ def test_a_provider_feed_that_echoes_its_tag_stops_being_probed() -> None:
             "Deaf Feed": {
                 "lastHttpEtag": '"feed-v1"',
                 "lastHttpProbeIgnoredAt": report["httpProbeEchoAt"],
+                "lastFetchUrl": "https://example.com/feed.json",
             }
         },
         revalidate_url=recording_revalidate,

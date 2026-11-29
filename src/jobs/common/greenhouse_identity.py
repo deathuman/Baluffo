@@ -5,39 +5,43 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlparse
 
-from src.jobs.common.config import GREENHOUSE_JOBS_URL_TEMPLATE
 from src.jobs.text_utils import normalize_url
 
-# Board host -> the API region that serves it. Every set, pattern row and endpoint
-# below derives from this table, so a new host is one line here and nothing else.
+# The API host each region fetches from: the region's endpoint template is built on
+# it, and a pasted API URL names the board in its path, so it is an endpoint host too.
+_GREENHOUSE_API_HOST_REGIONS = {
+    "boards-api.greenhouse.io": "us",
+    "boards-api.eu.greenhouse.io": "eu",
+}
+_GREENHOUSE_JOBS_URL_TEMPLATES = {
+    region: f"https://{host}/v1/boards/{{slug}}/jobs?content=true"
+    for host, region in _GREENHOUSE_API_HOST_REGIONS.items()
+}
+# Public name: the jobs_fetcher compatibility surface exports it.
+GREENHOUSE_JOBS_URL_TEMPLATE = _GREENHOUSE_JOBS_URL_TEMPLATES["us"]
+# The API host of every region: an authoritative board endpoint, so a board's dead
+# memo and its region both key on it.
+GREENHOUSE_API_HOSTS = tuple(_GREENHOUSE_API_HOST_REGIONS)
+# Not board pages, but a pasted URL on one still names the board in its path.
+GREENHOUSE_ENDPOINT_HOSTS = ("jobs.greenhouse.io", *GREENHOUSE_API_HOSTS)
+
+# Board page host -> the region that serves it. Every set, pattern row and endpoint
+# below derives from these tables, so a new host is one line here and nothing else.
 GREENHOUSE_BOARD_HOST_REGIONS = {
     "boards.greenhouse.io": "us",
     "job-boards.greenhouse.io": "us",
     "boards.eu.greenhouse.io": "eu",
     "job-boards.eu.greenhouse.io": "eu",
 }
-# Not board pages, but a pasted URL on one still names the board in its path.
-GREENHOUSE_ENDPOINT_HOSTS = ("jobs.greenhouse.io", "boards-api.greenhouse.io")
-
 GREENHOUSE_BOARD_HOSTS = frozenset(GREENHOUSE_BOARD_HOST_REGIONS)
 _GREENHOUSE_US_HOSTS = frozenset(
     host for host, region in GREENHOUSE_BOARD_HOST_REGIONS.items() if region == "us"
 )
-GREENHOUSE_JOBS_URL_TEMPLATE_EU = (
-    "https://boards-api.eu.greenhouse.io/v1/boards/{slug}/jobs?content=true"
-)
-_GREENHOUSE_JOBS_URL_TEMPLATES = {
-    "us": GREENHOUSE_JOBS_URL_TEMPLATE,
-    "eu": GREENHOUSE_JOBS_URL_TEMPLATE_EU,
-}
-
-
-def _host_text(host: Any) -> str:
-    return str(host or "").strip().lower().rstrip(".")
+_GREENHOUSE_HOST_REGIONS = {**GREENHOUSE_BOARD_HOST_REGIONS, **_GREENHOUSE_API_HOST_REGIONS}
 
 
 def _region_for(host: Any) -> str:
-    return GREENHOUSE_BOARD_HOST_REGIONS.get(_host_text(host), "us")
+    return _GREENHOUSE_HOST_REGIONS.get(str(host or "").strip().lower().rstrip("."), "us")
 
 
 def _api_url(slug: Any, region: str) -> str:
@@ -54,15 +58,17 @@ def greenhouse_board_api_url(slug: Any, host: Any = "") -> str:
 
 
 def greenhouse_row_api_url(slug: Any, row: Mapping[str, Any]) -> str:
-    """The endpoint for a registry row, from the board URL it carries.
+    """The endpoint for a registry row, from the host or URL evidence it carries.
 
-    Any non-US board URL wins over a US ``api_url``: a row written before the EU
-    fix carries the US endpoint but the EU board URL it was added from.
+    ``host`` is the board fact; ``api_url`` is derived and can still be the US
+    endpoint on a row written before the EU fix, so any non-US host or URL wins
+    over it.
     """
-    regions = [
+    regions = [_region_for(row.get("host"))]
+    regions.extend(
         _region_for(urlparse(str(row.get(key) or "")).netloc)
-        for key in ("api_url", "careersUrl", "listing_url")
-    ]
+        for key in ("api_url", "careersUrl", "board_url", "listing_url", "url")
+    )
     return _api_url(slug, next((region for region in regions if region != "us"), "us"))
 
 

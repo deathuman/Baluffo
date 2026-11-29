@@ -145,6 +145,7 @@ def test_provider_family_revalidate_only_board_skips_fetch_on_not_modified() -> 
             "lastChangedAt": (now - jf.timedelta(days=2)).isoformat(),
             "lastKeptCount": 1,
             "lastHttpEtag": "etag-1",
+            "lastFetchUrl": "https://example.com/revalidate.json",
         }
     }
 

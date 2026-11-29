@@ -49,6 +49,7 @@ from src.jobs.adapters.static_detail_heuristics_filter import (  # noqa: E402, I
     _DEFAULT_DETAIL_QUERY_KEYS,
     is_probable_job_detail_url,
 )
+from src.jobs.common.greenhouse_identity import greenhouse_row_api_url  # noqa: E402
 from src.jobs.game_detection import looks_like_game_job  # noqa: E402
 
 
@@ -140,9 +141,7 @@ def list_url_for(candidate: Mapping[str, Any]) -> str:
         return ""
     if adapter == "greenhouse":
         slug = candidate.get("slug") or ""
-        return (
-            f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true" if slug else ""
-        )
+        return greenhouse_row_api_url(slug, candidate) if slug else ""
     if adapter == "lever":
         account = candidate.get("account") or ""
         return f"https://api.lever.co/v0/postings/{account}?mode=json" if account else ""

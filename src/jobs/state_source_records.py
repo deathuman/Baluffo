@@ -433,6 +433,10 @@ def normalize_source_state_payload(
             "lastListingCheckedAt": clean_text(entry_src.get("lastListingCheckedAt")),
             "lastHttpEtag": clean_text(entry_src.get("lastHttpEtag")),
             "lastHttpLastModified": clean_text(entry_src.get("lastHttpLastModified")),
+            # The endpoint those validators belong to. Kept beside them so a board
+            # whose api_url moves (US -> EU Greenhouse host) cannot be asked with
+            # the previous endpoint's tag.
+            "lastFetchUrl": normalize_url(entry_src.get("lastFetchUrl")),
             "lastHttpPageValidators": normalized_http_page_validators(
                 entry_src.get("lastHttpPageValidators")
             ),

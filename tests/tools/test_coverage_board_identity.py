@@ -240,6 +240,14 @@ def test_hrmos_is_a_static_platform_not_an_unsupported_vendor() -> None:
     assert candidate["tenant"] == "capcom", candidate
 
 
+def test_eu_board_candidate_gets_the_eu_endpoint() -> None:
+    """The registered row must fetch the API host that serves the link it came from."""
+    candidate = ident.build_candidate("https://job-boards.eu.greenhouse.io/kambi/jobs/1")
+    assert candidate["api_url"] == (
+        "https://boards-api.eu.greenhouse.io/v1/boards/kambi/jobs?content=true"
+    )
+
+
 def test_one_board_on_three_greenhouse_hosts_is_one_identity() -> None:
     """Greenhouse serves the same board on three hosts, one of them the EU domain."""
     identities = {

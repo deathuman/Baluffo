@@ -13,7 +13,7 @@ from typing import Any
 
 from src.exceptions import AdapterValidationError
 from src.jobs.state_incremental import get_incremental_cache_decision
-from src.jobs.text_utils import clean_text
+from src.jobs.text_utils import clean_text, normalize_url
 from src.jobs.transport import (
     apply_conditional_revalidate_result,
     conditional_revalidate_url,
@@ -49,6 +49,7 @@ def apply_provider_cache_decision(
     adapter_name: str,
     source_state_rows: dict[str, dict[str, object]] | None,
     force_refresh_all: bool,
+    url: str = "",
 ) -> None:
     cache_decision = get_incremental_cache_decision(
         source_name,
@@ -56,6 +57,14 @@ def apply_provider_cache_decision(
         adapter=adapter_name,
         force_refresh_all=force_refresh_all,
     )
+    state_entry = (
+        (source_state_rows or {}).get(source_name) if isinstance(source_state_rows, dict) else {}
+    )
+    stored_url = clean_text((state_entry or {}).get("lastFetchUrl"))
+    if stored_url and clean_text(url) and normalize_url(stored_url) != normalize_url(url):
+        # The stored observation came from another endpoint, so no window it earned can
+        # skip the first read of this one.
+        cache_decision = {"cacheDecision": "run_now", "cacheDecisionReason": "provider_url_changed"}
     entry_report["cacheDecision"] = clean_text(cache_decision.get("cacheDecision")) or "run_now"
     entry_report["cacheDecisionReason"] = (
         clean_text(cache_decision.get("cacheDecisionReason")) or "run_now"
@@ -127,6 +136,13 @@ def skip_provider_for_cache(entry_report: dict[str, object]) -> bool:
     return True
 
 
+def _validators_were_earned_here(state_entry: dict[str, Any] | None, url: str) -> bool:
+    stored_url = clean_text((state_entry or {}).get("lastFetchUrl"))
+    if not stored_url or not clean_text(url):
+        return False
+    return normalize_url(stored_url) == normalize_url(url)
+
+
 def provider_revalidate_not_modified(
     *,
     entry_report: dict[str, object],
@@ -147,6 +163,11 @@ def provider_revalidate_not_modified(
         return False
     sent_etag = clean_text((state_entry or {}).get("lastHttpEtag"))
     sent_last_modified = clean_text((state_entry or {}).get("lastHttpLastModified"))
+    if (sent_etag or sent_last_modified) and not _validators_were_earned_here(state_entry, url):
+        # These tags belong to another URL -- or predate the state recording which one --
+        # so a 304 here would skip the read this board actually needs. Read it instead;
+        # that response replaces the tags and records their endpoint.
+        return False
     revalidate = revalidate_url(
         url,
         timeout_s,

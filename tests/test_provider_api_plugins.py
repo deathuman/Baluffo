@@ -14,8 +14,7 @@ from src.jobs.adapters.plugins.provider_api import html_board as html_board_runn
 from src.jobs.adapters.plugins.provider_api import json_feed as json_feed_runner
 from src.jobs.adapters.plugins.provider_api import oracle_hcm as oracle_hcm_runner
 from src.jobs.adapters.plugins.provider_api.lifecycle import provider_revalidate_not_modified
-from src.jobs.common.config import GREENHOUSE_JOBS_URL_TEMPLATE
-from src.jobs.common.greenhouse_identity import GREENHOUSE_JOBS_URL_TEMPLATE_EU
+from src.jobs.common.greenhouse_identity import GREENHOUSE_JOBS_URL_TEMPLATE
 from src.jobs.state_incremental import get_incremental_cache_decision
 from src.jobs.state_source_state import update_source_state_rows
 from tests.helpers.concurrency import BlockingActiveCounter
@@ -208,7 +207,7 @@ DISPATCH_CASES = [
         _greenhouse_case(
             "greenhouse-eu",
             {**_STUDIO_A_ROW, "careersUrl": "https://job-boards.eu.greenhouse.io/studio-a"},
-            GREENHOUSE_JOBS_URL_TEMPLATE_EU,
+            "https://boards-api.eu.greenhouse.io/v1/boards/{slug}/jobs?content=true",
         ),
         id="greenhouse-eu",
     ),
@@ -585,7 +584,12 @@ def _provider_probe(result: dict[str, Any]) -> tuple[dict[str, object], bool, di
         url="https://example.com/jobs",
         timeout_s=5,
         source_name="Probe Board",
-        source_state_rows={"Probe Board": {"lastHttpEtag": "etag-1"}},
+        source_state_rows={
+            "Probe Board": {
+                "lastHttpEtag": "etag-1",
+                "lastFetchUrl": "https://example.com/jobs",
+            }
+        },
         revalidate_url=fake_revalidate,
     )
     return report, handled, sent
@@ -731,9 +735,33 @@ def test_provider_full_read_stores_the_validator_its_get_published(
     # stored GET validator is what turns the next run into a cheap HEAD.
     rows = _apply_provider_report(detail, finished_minutes_ago=30)
     assert rows["Studio A"]["lastHttpEtag"] == '"v1"'
+    assert "greenhouse.io" in str(rows["Studio A"]["lastFetchUrl"]), (
+        "the row records which endpoint earned the tag"
+    )
     decision = get_incremental_cache_decision("Studio A", rows, adapter="greenhouse")
     assert decision["cacheDecision"] == "revalidate_only"
     assert decision["cacheDecisionReason"] == "provider_stable_revalidate"
+
+
+def test_a_provider_state_row_keeps_the_endpoint_that_earned_its_validator(
+    fake_deps: _FakeDeps,
+) -> None:
+    detail = _greenhouse_detail(fake_deps, etag='"v1"')
+    rows = _apply_provider_report(detail)
+    us_url = str(rows["Studio A"]["lastFetchUrl"])
+
+    moved = {
+        **detail,
+        "providerUrl": "https://boards-api.eu.greenhouse.io/v1/boards/studio-a/jobs?content=true",
+        "httpEtag": '"eu-v1"',
+    }
+    rows = _apply_provider_report(moved, rows)
+
+    assert us_url != rows["Studio A"]["lastFetchUrl"]
+    assert str(rows["Studio A"]["lastFetchUrl"]).endswith(
+        "eu.greenhouse.io/v1/boards/studio-a/jobs?content=true"
+    )
+    assert rows["Studio A"]["lastHttpEtag"] == '"eu-v1"', "the new endpoint's tag replaces the old"
 
 
 def test_provider_full_read_retires_a_validator_the_get_stopped_publishing(
