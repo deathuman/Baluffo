@@ -46,10 +46,10 @@ PAGE_FETCH_LIFECYCLE_SIDECAR_RECEIPT_TYPE = "pageFetchLifecycleSidecar"
 
 MAX_SIDECAR_RECEIPT_RECORDS = 512  # total receipts across all sources, per the P0 contract.
 MAX_SIDECAR_BYTES = 262_144  # 256 KiB on disk, matches the P0 contract limit.
-# The atomic writer writes with `write_text(..., encoding="utf-8")`, whose default newline
-# translation turns the trailing "\n" into "\r\n" on Windows, so the file is one byte larger there
-# than an LF model predicts. Enforce a one-byte guard margin so the reader's stat check can never
-# reject a sidecar this module wrote on any platform.
+# The atomic writer now pins LF, so this module writes exactly the byte model below. The margin
+# stays for sidecars an older build already wrote: it used `write_text(..., encoding="utf-8")`, whose
+# default newline translation turned the trailing "\n" into "\r\n" on Windows, leaving the file one
+# byte larger there. Keeping it means the reader's stat check rejects neither form on any platform.
 _WRITE_MARGIN_BYTES = 1
 MAX_FAILURE_STAGE_KEYS = 8
 

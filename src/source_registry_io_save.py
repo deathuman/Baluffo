@@ -102,7 +102,13 @@ def _write_json_payload_atomic(
             with gzip.open(tmp, mode="wt", encoding="utf-8") as handle:
                 handle.write(serialized)
         else:
-            tmp.write_text(serialized, encoding="utf-8")
+            # newline="\n" is load-bearing: the default newline=None applies
+            # os.linesep translation, so on Windows every plain JSON write here
+            # produced CRLF -- including the committed data/defaults seed
+            # registries. The tree is LF-only (.gitattributes `* text=auto
+            # eol=lf`) and git normalizes CRLF away when diffing, so the drift
+            # left `git status` clean while the worktree EOL guardrail failed.
+            tmp.write_text(serialized, encoding="utf-8", newline="\n")
         try:
             compressed_size_bytes = tmp.stat().st_size
         except OSError:

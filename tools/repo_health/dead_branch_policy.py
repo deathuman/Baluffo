@@ -360,8 +360,13 @@ def write_baseline(repo_root: Path) -> int:
         "findings": [finding.key() for finding in findings],
         "detail": {finding.key(): f"{finding.kind}: {finding.detail}" for finding in findings},
     }
+    # newline="\n" keeps the tracked baseline LF on Windows: the default
+    # newline=None applies os.linesep translation, which rewrote this file as
+    # CRLF and tripped the worktree EOL guardrail while `git status` stayed clean.
     baseline_path().write_text(
-        json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        json.dumps(payload, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+        newline="\n",
     )
     return len(findings)
 
