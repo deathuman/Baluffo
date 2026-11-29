@@ -2,9 +2,13 @@ from __future__ import annotations
 
 """Apply/update orchestration for ship bundles."""
 
+import json
 import shutil
+import sqlite3
+import tempfile
+from contextlib import closing, suppress
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -27,27 +31,155 @@ from .update_manager_validation import (
     verify_artifact,
 )
 
+_SQLITE_DATABASE_SUFFIXES = (".db", ".sqlite", ".sqlite3")
+_SQLITE_SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
+_BACKUP_QUICK_CHECK_NAME = "data-backup-quick-check.json"
+
+
+def _has_sqlite_header(path: Path) -> bool:
+    try:
+        with path.open("rb") as handle:
+            return handle.read(16) == b"SQLite format 3\x00"
+    except OSError:
+        return False
+
+
+def _sidecar_database_name(rel: str) -> str | None:
+    for suffix in _SQLITE_SIDECAR_SUFFIXES:
+        if rel.endswith(suffix):
+            return rel.removesuffix(suffix)
+    return None
+
+
+def _copy_database_with_sqlite_backup(source: Path, target: Path) -> None:
+    with closing(sqlite3.connect(str(source))) as source_conn:
+        with closing(sqlite3.connect(str(target))) as target_conn:
+            source_conn.backup(target_conn)
+
+
+def _quick_check_database(path: Path) -> str:
+    with closing(sqlite3.connect(str(path), isolation_level=None)) as conn:
+        return str(conn.execute("PRAGMA quick_check").fetchone()[0] or "")
+
 
 def create_data_backup(paths: ShipPaths) -> Path:
+    """Archive the data dir with a consistent copy of every SQLite database.
+
+    A live database is copied through SQLite's backup API, never by reading its
+    files: the archive therefore carries one standalone database and no
+    ``-wal``/``-shm``/``-journal`` pair that could describe a different instant.
+    The copy is checked with ``PRAGMA quick_check`` and the result is written to
+    ``data-backup-quick-check.json`` inside the archive.
+    """
     timestamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     backup_path = paths.backups / f"data-backup-{timestamp}.zip"
     paths.backups.mkdir(parents=True, exist_ok=True)
-    with ZipFile(backup_path, "w", compression=ZIP_DEFLATED) as archive:
-        for path in sorted(paths.data.rglob("*")):
-            if not path.is_file():
-                continue
-            if paths.backups in path.parents:
-                continue
-            rel = path.relative_to(paths.data)
-            archive.write(path, rel.as_posix())
+    files = [
+        path
+        for path in sorted(paths.data.rglob("*"))
+        if path.is_file() and paths.backups not in path.parents
+    ]
+    database_paths = {
+        path.relative_to(paths.data).as_posix(): path
+        for path in files
+        if path.suffix.lower() in _SQLITE_DATABASE_SUFFIXES and _has_sqlite_header(path)
+    }
+    quick_checks: dict[str, str] = {}
+    try:
+        with tempfile.TemporaryDirectory(prefix="baluffo-data-backup-") as scratch:
+            with ZipFile(backup_path, "w", compression=ZIP_DEFLATED) as archive:
+                for index, (rel, source) in enumerate(sorted(database_paths.items())):
+                    copy = Path(scratch) / f"database-{index}.sqlite"
+                    _copy_database_with_sqlite_backup(source, copy)
+                    result = _quick_check_database(copy)
+                    if result != "ok":
+                        raise RuntimeError(f"data backup quick_check failed for {rel}: {result}")
+                    quick_checks[rel] = result
+                    archive.write(copy, rel)
+                for path in files:
+                    rel = path.relative_to(paths.data).as_posix()
+                    if rel in database_paths or _sidecar_database_name(rel) in database_paths:
+                        continue
+                    archive.write(path, rel)
+                archive.writestr(
+                    _BACKUP_QUICK_CHECK_NAME,
+                    json.dumps({"quickCheck": quick_checks}, indent=2, sort_keys=True),
+                )
+    except BaseException:
+        backup_path.unlink(missing_ok=True)
+        raise
     return backup_path
 
 
+def prune_data_backups(paths: ShipPaths) -> None:
+    """Keep only the newest ``data-backup-*.zip`` archive.
+
+    Callers run retention only when the completed update attempt created a data
+    backup, so the backup from that attempt is the newest one and the previous
+    copies are no longer needed for rollback. A failed discovery or delete is
+    skipped rather than turning a successful update into a rollback.
+    """
+    try:
+        backups = sorted(
+            (path for path in paths.backups.glob("data-backup-*.zip") if path.is_file()),
+            key=lambda path: path.name,
+        )
+    except OSError:
+        return
+    for path in backups[:-1]:
+        with suppress(OSError):
+            path.unlink()
+
+
+def _restored_database_names(archive_names: set[str]) -> list[str]:
+    return sorted(
+        name for name in archive_names if name.lower().endswith(_SQLITE_DATABASE_SUFFIXES)
+    )
+
+
+def _remove_unarchived_sidecars(
+    data_dir: Path, archive_names: set[str], database_names: list[str]
+) -> None:
+    """Drop sidecars for restored databases that the backup did not contain.
+
+    The failed build can leave a ``-wal``/``-shm`` pair behind that describes the
+    database it was writing, not the one the backup restores. SQLite would replay
+    that WAL on the next open, undoing part of the rollback. Sidecars that came
+    from the backup stay: an older archive may need its own WAL or journal.
+    """
+    sidecar_names = {
+        f"{name}{suffix}" for name in database_names for suffix in _SQLITE_SIDECAR_SUFFIXES
+    }
+    for name in sorted(sidecar_names - archive_names):
+        data_dir.joinpath(*PurePosixPath(name).parts).unlink(missing_ok=True)
+
+
+def _validate_restored_databases(data_dir: Path, database_names: list[str]) -> None:
+    for name in database_names:
+        path = data_dir.joinpath(*PurePosixPath(name).parts)
+        try:
+            result = _quick_check_database(path)
+        except sqlite3.DatabaseError as exc:
+            raise RuntimeError(f"Restored database is unreadable: {path}: {exc}") from exc
+        if result != "ok":
+            raise RuntimeError(f"Restored database failed quick_check: {path}: {result}")
+
+
 def restore_data_backup(paths: ShipPaths, backup_path: Path) -> None:
+    """Restore a data snapshot without replaying sidecars from the failed build.
+
+    The backup is an overlay, so a database it contains still has to be checked
+    after extraction: archived sidecars are kept, sidecars the archive does not
+    contain are removed, and every restored database must pass ``quick_check``.
+    """
     if not backup_path.exists():
         raise FileNotFoundError(f"Backup file not found: {backup_path}")
     with ZipFile(backup_path, "r") as archive:
+        archive_names = {name for name in archive.namelist() if not name.endswith("/")}
         archive.extractall(paths.data)
+    database_names = _restored_database_names(archive_names)
+    _remove_unarchived_sidecars(paths.data, archive_names, database_names)
+    _validate_restored_databases(paths.data, database_names)
 
 
 def run_migrations(paths: ShipPaths, migration_names: Any, backup_ref: Path) -> dict[str, Any]:
@@ -143,6 +275,7 @@ def apply_update(
         write_state(paths, state, status="ready", error="")
         refresh_runtime_bootstrap(paths, target_dir, version_name=next_version)
         log_event(paths, "update_succeeded", {"from": current_version, "to": next_version})
+        prune_data_backups(paths)
     except BaseException as exc:
         # Treat apply as a transactional cleanup boundary, then re-raise every failure.
         rollback_report = rollback_migrations(

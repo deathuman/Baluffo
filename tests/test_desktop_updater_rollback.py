@@ -48,6 +48,7 @@ def _rollback_fixture(tmp: str, monkeypatch: pytest.MonkeyPatch):
                 },
                 "signature": "ignored-for-test",
                 "key_id": "desktop-ed25519-test",
+                "migration_plan": [],
             }
         },
     )
@@ -72,6 +73,34 @@ def _rollback_fixture(tmp: str, monkeypatch: pytest.MonkeyPatch):
         ),
     )
     return paths, install_root, rollback_root
+
+
+def test_run_install_backs_up_and_restores_data_without_a_migration_plan(monkeypatch) -> None:
+    with workspace_tmpdir("desktop-updater") as tmp:
+        paths, _install_root, _rollback_root = _rollback_fixture(tmp, monkeypatch)
+        backup_ref = Path(tmp) / "data-backup.zip"
+        backup = mock.Mock(return_value=backup_ref)
+        restore = mock.Mock()
+        monkeypatch.setattr(updater_install, "_create_data_backup", backup)
+        monkeypatch.setattr(updater_install, "_restore_data_backup", restore)
+        monkeypatch.setattr(
+            updater_install,
+            "_stop_relaunched_app",
+            lambda plan, **kwargs: {"pid": 4242, "terminated": True, "aliveAfter": False},
+        )
+        monkeypatch.setattr(
+            updater_install,
+            "_restore_install_snapshot",
+            lambda *args, **kwargs: {"files": 1, "currentVersion": "0.1.0"},
+        )
+        monkeypatch.setattr(updater_install, "_launch_executable", lambda *args, **kwargs: None)
+
+        with pytest.raises(RuntimeError, match="startup readiness"):
+            updater_install.run_install(paths.install_plan_path)
+
+        backup.assert_called_once()
+        restore.assert_called_once()
+        assert restore.call_args.args[1] == backup_ref
 
 
 def test_run_install_stops_the_relaunched_app_before_restoring_the_snapshot(monkeypatch) -> None:

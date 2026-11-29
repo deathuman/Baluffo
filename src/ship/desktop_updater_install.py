@@ -88,6 +88,9 @@ from src.ship.update_manager_apply import (
     create_data_backup as _create_data_backup,
 )
 from src.ship.update_manager_apply import (
+    prune_data_backups as _prune_data_backups,
+)
+from src.ship.update_manager_apply import (
     restore_data_backup as _restore_data_backup,
 )
 from src.ship.update_manager_apply import (
@@ -412,11 +415,21 @@ def remove_rollback_path(rollback_path: Path) -> None:
 
 
 def _finalize_success(
-    paths: DesktopUpdatePaths, plan: dict[str, Any], rollback_root: Path
+    paths: DesktopUpdatePaths,
+    plan: dict[str, Any],
+    rollback_root: Path,
+    *,
+    prune_backups: bool = False,
 ) -> dict[str, Any]:
+    """Mark an update installed and clear its rollback state.
+
+    Backup pruning is opt-in: only a caller whose attempt created a data backup
+    enables it. Recovery enables it only when the interrupted attempt recorded a
+    backup reference; an AppImage swap leaves existing backups untouched.
+    """
     remove_rollback_path(rollback_root)
     clear_success_marker(paths)
-    return _as_dict(
+    status = _as_dict(
         _save_install_stage_status(
             paths,
             install_state="installed",
@@ -432,6 +445,9 @@ def _finalize_success(
             targetVersion=str(plan.get("targetVersion") or ""),
         )
     )
+    if prune_backups:
+        _prune_data_backups(_ShipPaths.from_root(paths.ship_root, data_dir=paths.data_dir))
+    return status
 
 
 def _recover_interrupted_install(
@@ -457,7 +473,13 @@ def _recover_interrupted_install(
         except (OSError, RuntimeError, ValueError):
             pass
         else:
-            _finalize_success(paths, plan, rollback_root)
+            backup_ref = str(status.get("migrationBackupPath") or "").strip()
+            _finalize_success(
+                paths,
+                plan,
+                rollback_root,
+                prune_backups=bool(backup_ref),
+            )
             return True
     if stage not in MUTATING_INSTALL_STAGES:
         return False
@@ -1232,21 +1254,22 @@ def run_install(plan_path: Path, progress: Any | None = None) -> dict[str, Any]:
         )
         _copy_install_snapshot(install_root, rollback_root)
         migration_plan = list(manifest.get("migration_plan") or [])
-        if migration_plan:
-            _save_install_stage_status(
-                paths,
-                install_state="installing",
-                install_stage="backup",
-                rollbackPath=str(rollback_root),
-            )
-            backup_ref = _create_data_backup(_ShipPaths.from_root(ship_root, data_dir=data_dir))
-            _save_install_stage_status(
-                paths,
-                install_state="installing",
-                install_stage="backup",
-                rollbackPath=str(rollback_root),
-                migrationBackupPath=str(backup_ref),
-            )
+        # A startup-health failure can roll back even when the release declares no
+        # migrations, so every update takes a data snapshot, not just migration-bearing ones.
+        _save_install_stage_status(
+            paths,
+            install_state="installing",
+            install_stage="backup",
+            rollbackPath=str(rollback_root),
+        )
+        backup_ref = _create_data_backup(_ShipPaths.from_root(ship_root, data_dir=data_dir))
+        _save_install_stage_status(
+            paths,
+            install_state="installing",
+            install_stage="backup",
+            rollbackPath=str(rollback_root),
+            migrationBackupPath=str(backup_ref),
+        )
         _save_install_stage_status(
             paths,
             install_state="installing",
@@ -1290,7 +1313,7 @@ def run_install(plan_path: Path, progress: Any | None = None) -> dict[str, Any]:
             migrationBackupPath=str(backup_ref) if backup_ref is not None else "",
         )
         _verify_target_startup(plan, timeout_s=_helper_relaunch_verify_timeout_s_impl())
-        _finalize_success(paths, plan, rollback_root)
+        _finalize_success(paths, plan, rollback_root, prune_backups=True)
         return {"ok": True, "installedVersion": str(plan.get("targetVersion") or "")}
     except BaseException as exc:
         # A failed recovery already left a rollback_failed status and the only

@@ -225,6 +225,7 @@ def run_appimage_install(plan: dict[str, Any], *, progress: Any | None = None) -
             plan,
             timeout_s=install_mod._helper_relaunch_verify_timeout_s_impl(),
         )
+        # An AppImage swap creates no data backup, so pruning stays off by default.
         install_mod._finalize_success(paths, plan, rollback_path)
         return {"ok": True, "installedVersion": str(plan.get("targetVersion") or "")}
     except BaseException as exc:

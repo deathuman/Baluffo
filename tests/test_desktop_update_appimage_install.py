@@ -133,6 +133,25 @@ def test_appimage_install_replaces_the_file_and_cleans_its_snapshot() -> None:
         assert status["downloadState"] == "idle"
 
 
+def test_appimage_install_does_not_prune_data_backups_without_a_fresh_backup() -> None:
+    with workspace_tmpdir("appimage-install-backups") as tmp:
+        _target, _downloaded, paths, _rollback, plan = _prepare(tmp)
+        backups = paths.data_dir / "backups"
+        backups.mkdir(parents=True)
+        stale = backups / "data-backup-20000101-000000.zip"
+        stale.write_text("stale", encoding="utf-8")
+        current = backups / "data-backup-20260101-000000.zip"
+        current.write_text("current", encoding="utf-8")
+
+        result = _run(plan, paths.install_plan_path)
+
+        assert result == {"ok": True, "installedVersion": NEW_VERSION}
+        assert [path.name for path in sorted(backups.glob("data-backup-*.zip"))] == [
+            stale.name,
+            current.name,
+        ]
+
+
 def test_appimage_install_relaunches_with_the_recorded_launch_mode() -> None:
     with workspace_tmpdir("appimage-install-launch") as tmp:
         target, _downloaded, paths, _rollback, plan = _prepare(tmp)

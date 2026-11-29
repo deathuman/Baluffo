@@ -101,7 +101,9 @@ Migration and retention rules:
 - Each declared migration must provide `apply`, `verify`, and `rollback`.
 - Data backup must be created before migrations run.
 - On migration or startup-health failure, data restore and version rollback must complete automatically.
-- Operational retention target is the last `N=3` app versions and `N=3` data backups after a release reaches stable `ready` state.
+- When an update attempt creates a data backup, the automated updater retains one data backup after successful completion; older `data-backup-*.zip` files are pruned then.
+- Recovery of an interrupted install finishes that same attempt and prunes only when the interrupted attempt recorded a backup reference. An AppImage update swaps one file without creating a data backup, so it leaves existing backups untouched.
+- App-version retention remains a manual release-owner target, not an updater action: keep the last `N=3` app versions for rollback. The updater does not prune `app/versions`.
 
 ## Build Procedures
 
