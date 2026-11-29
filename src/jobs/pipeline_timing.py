@@ -253,8 +253,7 @@ def build_runtime_timing_summary(
             "listing_timeout_after_browser_fallback",
         }
     )
-    # Attempts, not served renders: the listing lane increments before the call,
-    # so a blocked environment records attempts with no HTML behind them.
+    # The detail key keeps its old name; the number it carries is attempts taken.
     static_listing_browser_fallback_attempts = sum(
         _detail_stat_int(detail, "listing_browser_fallbacks") for detail in static_detail_rows
     )

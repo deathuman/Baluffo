@@ -20,6 +20,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from src import pipeline_audit as audit
+from src.jobs.common.contracts_runtime import static_listing_fallback_attempts
 from tools.measurements.pipeline._common import candidate_roots as _candidate_roots
 from tools.measurements.pipeline._common import read_report_json as _read_json
 
@@ -168,13 +169,7 @@ def build_latest_run_summary(*, repo_root: Path | None = None, limit: int = 5) -
             "staticDetailBatchCount": int(fetch_runtime.get("staticDetailBatchCount") or 0),
             "staticAdaptiveStops": int(fetch_runtime.get("staticAdaptiveStops") or 0),
             "staticListingTimeoutStops": int(fetch_runtime.get("staticListingTimeoutStops") or 0),
-            "staticListingBrowserFallbackAttempts": int(
-                fetch_runtime.get(
-                    "staticListingBrowserFallbackAttempts",
-                    fetch_runtime.get("staticListingBrowserFallbacks"),
-                )
-                or 0
-            ),
+            "staticListingBrowserFallbackAttempts": static_listing_fallback_attempts(fetch_runtime),
         },
         "parserRegressionQueuePreview": _preview_rows(parser_regression_rows, limit),
     }

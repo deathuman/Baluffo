@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from src.jobs.browser_fallback import BrowserFallbackCircuitBreaker
 from src.jobs.common.contracts_runtime import normalize_runtime_payload
 
@@ -21,18 +23,24 @@ def _breaker(**kwargs: Any) -> BrowserFallbackCircuitBreaker:
     return BrowserFallbackCircuitBreaker(**kwargs)
 
 
-def test_static_listing_fallback_attempts_reads_the_legacy_key() -> None:
-    # The listing lane counts attempts before the call, so a blocked environment
-    # records attempts with nothing served; the runtime key says attempts.
-    current = normalize_runtime_payload(
-        {"staticListingBrowserFallbackAttempts": 16}, selected_source_count=1
+@pytest.mark.parametrize(
+    ("runtime", "expected"),
+    [
+        ({"staticListingBrowserFallbackAttempts": 16}, 16),
+        ({"staticListingBrowserFallbacks": 16}, 16),
+        ({"staticListingBrowserFallbackAttempts": 4, "staticListingBrowserFallbacks": 16}, 4),
+        ({}, 0),
+    ],
+)
+def test_listing_fallback_attempts_reads_the_renamed_key(
+    runtime: dict[str, Any], expected: int
+) -> None:
+    assert (
+        normalize_runtime_payload(runtime, selected_source_count=1)[
+            "staticListingBrowserFallbackAttempts"
+        ]
+        == expected
     )
-    legacy = normalize_runtime_payload(
-        {"staticListingBrowserFallbacks": 16}, selected_source_count=1
-    )
-
-    assert current["staticListingBrowserFallbackAttempts"] == 16
-    assert legacy["staticListingBrowserFallbackAttempts"] == 16
 
 
 def test_no_demand_reports_zeroes() -> None:

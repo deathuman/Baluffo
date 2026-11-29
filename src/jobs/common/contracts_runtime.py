@@ -39,6 +39,21 @@ from src.shared.json_shapes import as_json_list, as_json_object, json_object_row
 _float_or_zero = _coerce_as_float
 
 
+def static_listing_fallback_attempts(src: dict[str, Any]) -> int:
+    """Listing-lane browser fallback attempts.
+
+    The lane counts an attempt before the call, so a blocked environment records
+    attempts with no HTML behind them. Reports written before the rename carry
+    ``staticListingBrowserFallbacks``, so the old key is read rather than
+    dropping the number; this is the only place the two keys are paired.
+    """
+    return _clamped_int(
+        src.get("staticListingBrowserFallbackAttempts", src.get("staticListingBrowserFallbacks")),
+        0,
+        0,
+    )
+
+
 _REGISTRY_ASSET_AUDIT_SOURCES_LIMIT = 20
 _REGISTRY_ASSET_AUDIT_SAMPLES_LIMIT = 3
 _BROWSER_FORENSICS_EVENT_KEYS = (
@@ -432,16 +447,7 @@ def normalize_runtime_payload(
         "staticDetailBatchCount": _clamped_int(src.get("staticDetailBatchCount"), 0, 0),
         "staticAdaptiveStops": _clamped_int(src.get("staticAdaptiveStops"), 0, 0),
         "staticListingTimeoutStops": _clamped_int(src.get("staticListingTimeoutStops"), 0, 0),
-        # Attempts, not served renders. Reports written before the rename carry
-        # the old key, so read it as the fallback rather than dropping the number.
-        "staticListingBrowserFallbackAttempts": _clamped_int(
-            src.get(
-                "staticListingBrowserFallbackAttempts",
-                src.get("staticListingBrowserFallbacks"),
-            ),
-            0,
-            0,
-        ),
+        "staticListingBrowserFallbackAttempts": static_listing_fallback_attempts(src),
         "ignoreCircuitBreaker": bool(src.get("ignoreCircuitBreaker")),
         "socialEnabled": bool(src.get("socialEnabled")),
         "socialLookbackMinutes": _clamped_int(src.get("socialLookbackMinutes"), 0, 1),
