@@ -59,6 +59,7 @@ from src.jobs.adapters.static_listing_traversal import (
 from src.jobs.adapters.static_runtime_support import (
     _MAX_STATIC_REDIRECT_HOPS,
     effective_timeout_for_remaining_budget,
+    is_terminal_static_redirect,
     static_source_budget_exhausted,
 )
 from src.jobs.common.config import STATIC_ASSET_URL_FILTER_ENABLED
@@ -611,6 +612,8 @@ class StaticFetchRunner:
         self.stats["listing_batch_count"] = int(self.stats.get("listing_batch_count") or 0) + 1
         for result in listing_results:
             self.ctx.emit_heartbeat()
+            if self.stop_source:
+                break
             if static_source_budget_exhausted(
                 deadline_monotonic=float(self.ctx.source_deadline),
                 reserve_s=0.0,
@@ -637,6 +640,17 @@ class StaticFetchRunner:
         # aborting the page's card loop after a dozen rows.
         return page_url, domain_profile, self.ctx.effective_source_budget_s()
 
+    # mutation — modifies in-place state
+    def _note_listing_failure(self, page_url: str, error: object) -> None:
+        """Record a listing failure, ending the source when the board moved away."""
+        failure_text = str(error or "")
+        self.ctx.record_static_fetch_failure(target_url=page_url, exc=failure_text)
+        if is_terminal_static_redirect(failure_text):
+            # The board redirected to another site: this source is done. Reading
+            # the redirect target's pages is what the Coldwood shape costs.
+            self.stage_state.note_terminal_reason("redirect_site_gone", self.ctx)
+            self.stop_source = True
+
     # orchestration — coordinates network + mutation
     def _process_listing_result(self, result: dict[str, Any]) -> None:
         page_url, domain_profile, source_budget_s = self._listing_result_context(result)
@@ -657,10 +671,7 @@ class StaticFetchRunner:
         )
         try:
             if not bool(result.get("ok")):
-                self.ctx.record_static_fetch_failure(
-                    target_url=page_url,
-                    exc=str(result.get("error") or ""),
-                )
+                self._note_listing_failure(page_url, result.get("error"))
                 self.ctx.emit_heartbeat()
                 return
             if self._page_budget_exhausted(page_url, source_budget_s, 0.0):
@@ -703,7 +714,7 @@ class StaticFetchRunner:
         except _EXPECTED_STATIC_LISTING_FETCH_FALLBACK_EXCEPTIONS as exc:
             if not _is_expected_static_listing_fetch_fallback(exc):
                 raise
-            self.ctx.record_static_fetch_failure(target_url=page_url, exc=exc)
+            self._note_listing_failure(page_url, exc)
             if self.ctx.current_source_kept_count() <= 0 and clean_text(
                 self.stage_state.terminal_reason
             ) in {

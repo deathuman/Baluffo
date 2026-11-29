@@ -33,19 +33,19 @@ def _sharded_source_row(index: int) -> dict:
     }
 
 
-def _large_sharded_generation() -> tuple[list[dict], dict]:
-    """Build a ~25.9 MB generation plus one row that owns the reserved shard group."""
+def _large_sharded_generation() -> tuple[list[dict], list[dict]]:
+    """Build a ~25.9 MB generation plus rows that own the reserved shard group."""
     rows: list[dict] = []
     changed: list[dict] = []
     index = 0
-    while len(rows) < _GENERATION_ROWS or not changed:
+    while len(rows) < _GENERATION_ROWS or len(changed) < 2:
         candidate = _sharded_source_row(index)
         if shard_key(candidate)[0] == _RESERVED_SHARD_PREFIX:
             changed.append(candidate)
         else:
             rows.append(candidate)
         index += 1
-    return rows, changed[0]
+    return rows, changed
 
 
 def _empty_remote_recorder() -> Recorder:
@@ -274,7 +274,7 @@ def test_large_mostly_unchanged_generation_skips_snapshot_size_warning(
     """
     source_sync_test_root.write_packaged_config()
     monkeypatch.setattr(sync, "now_iso", lambda: "2026-06-01T10:00:00+00:00")
-    rows, changed_row = _large_sharded_generation()
+    rows, changed_rows = _large_sharded_generation()
     opener = _empty_remote_recorder()
     cfg = sync.resolve_sync_config(settings={"enabled": True}, env=source_sync_test_root.env)
     original_build_jwt = sync.build_app_jwt
@@ -288,7 +288,16 @@ def test_large_mostly_unchanged_generation_skips_snapshot_size_warning(
         opener.commit_tree["main"] = opener.commit_tree[opener.head_commit]
         incremental = sync.push_sources_snapshot(
             cfg,
-            {"active": [*rows, changed_row], "pending": [], "rejected": []},
+            {"active": [*rows, changed_rows[0]], "pending": [], "rejected": []},
+            opener=opener,
+        )
+        # A 500 on the next changed-shard upload routes through the transient
+        # retry, which re-pushes against the generation the first attempt did
+        # not commit.
+        opener.fail_next_blob_status = 500
+        retried = sync.push_sources_snapshot(
+            cfg,
+            {"active": [*rows, *changed_rows], "pending": [], "rejected": []},
             opener=opener,
         )
     finally:
@@ -308,6 +317,16 @@ def test_large_mostly_unchanged_generation_skips_snapshot_size_warning(
     assert incremental["changedShardCount"] == 1
     assert 10_000 <= incremental["shardsPushedBytes"] <= 12_000
     assert incremental["sizeWarning"] is False
+
+    # The retry uploads only the changed shard, so total size and pushed bytes
+    # diverge; a consumed 500 plus a successful push proves the retry ran.
+    assert opener.fail_next_blob_status == 0
+    assert retried["pushed"] is True
+    assert retried["shardCount"] == 16
+    assert retried["changedShardCount"] == 1
+    assert retried["sizeBytes"] > sync.SNAPSHOT_SIZE_WARN_BYTES
+    assert retried["shardsPushedBytes"] < sync.SNAPSHOT_SIZE_WARN_BYTES
+    assert retried["sizeWarning"] is False
 
 
 def test_default_snapshot_limit_allows_large_runtime_snapshot(source_sync_test_root, monkeypatch):

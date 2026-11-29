@@ -172,7 +172,7 @@ def test_build_metrics_carries_run_id_and_slowest_kept_counts() -> None:
     assert latest["slowestSources"][1]["keptCount"] == 4
 
 
-def test_build_metrics_derives_the_failure_summary_the_ops_panel_renders() -> None:
+def test_build_metrics_carries_the_failure_summary_the_ops_panel_renders() -> None:
     report = {
         "summary": {"failedSources": 4},
         "sources": [
@@ -187,15 +187,7 @@ def test_build_metrics_derives_the_failure_summary_the_ops_panel_renders() -> No
                         "status": "error",
                         "error": "time_budget_exceeded after 120 requests",
                         "deadlineKind": "request_cap",
-                    },
-                    {
-                        "name": "gamedeveloper.com",
-                        "adapter": "static",
-                        "status": "error",
-                        "error": "page batch deadline exceeded",
-                        "deadlineKind": "batch_deadline",
-                    },
-                    {"name": "fine.example", "adapter": "static", "status": "ok", "keptCount": 3},
+                    }
                 ],
             },
             {
@@ -204,48 +196,21 @@ def test_build_metrics_derives_the_failure_summary_the_ops_panel_renders() -> No
                 "status": "error",
                 "error": "HTTP 429 rate limited",
             },
-            {
-                "name": "Ashby Supergiant",
-                "adapter": "ashby",
-                "status": "error",
-                "error": "HTTP 503 Service Unavailable",
-            },
         ],
     }
 
     summary = fm.build_metrics(report, [], window=5)["failureSummary"]
 
-    # The report summary counts every failed source, including ones the group rows
-    # do not repeat, so the top-level count takes the larger value.
+    # The panel reads this payload field, never the full report, so it must be the
+    # summary of the same report the metrics were built from.
+    assert summary == fm.summarize_failure_report(report)
     assert summary["topLevelFailedSources"] == 4
-    assert summary["detailFailureCount"] == 2
-    assert summary["deadlineRows"] == [
-        {
-            "name": "gamesindustry.biz",
-            "kind": "request_cap",
-            "error": "time_budget_exceeded after 120 requests",
-        },
-        {
-            "name": "gamedeveloper.com",
-            "kind": "batch_deadline",
-            "error": "page batch deadline exceeded",
-        },
-    ]
-    assert [bucket["key"] for bucket in summary["buckets"]] == [
-        "provider_rate_limited",
-        "uncategorized",
-    ]
-    assert summary["buckets"][0]["examples"] == ["Personio InnoGames"]
-    assert summary["buckets"][1]["count"] == 3
-    assert summary["buckets"][1]["examples"] == [
-        "gamesindustry.biz",
-        "gamedeveloper.com",
-        "Ashby Supergiant",
-    ]
 
 
-def test_summarize_failure_report_parses_string_details() -> None:
-    report = {
+def test_summarize_failure_report_reads_string_details_and_task_reports() -> None:
+    # Both shapes reach this copy only through the report reader, so keep one direct
+    # test for the runs where the JS parity check is unavailable.
+    string_details = {
         "sources": [
             {
                 "name": "static_sources",
@@ -258,17 +223,7 @@ def test_summarize_failure_report_parses_string_details() -> None:
             }
         ]
     }
-
-    summary = fm.summarize_failure_report(report)
-
-    assert summary["deadlineRows"] == [
-        {"name": "legacy.example", "kind": "source_budget", "error": "source budget exhausted"}
-    ]
-    assert summary["detailFailureCount"] == 1
-
-
-def test_summarize_failure_report_falls_back_to_work_items() -> None:
-    report = {
+    task_report = {
         "workItems": [
             {
                 "id": "w1",
@@ -279,10 +234,10 @@ def test_summarize_failure_report_falls_back_to_work_items() -> None:
         ]
     }
 
-    summary = fm.summarize_failure_report(report)
-
-    assert summary["topLevelFailedSources"] == 1
-    assert summary["buckets"] == [
+    assert fm.summarize_failure_report(string_details)["deadlineRows"] == [
+        {"name": "legacy.example", "kind": "source_budget", "error": "source budget exhausted"}
+    ]
+    assert fm.summarize_failure_report(task_report)["buckets"] == [
         {"key": "provider_not_found_or_bad_config", "count": 1, "examples": ["w1"]}
     ]
 

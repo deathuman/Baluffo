@@ -236,11 +236,18 @@ def _build_loader_callbacks(
         if (now_mono - last_heartbeat_write) < 4.0:
             return
         last_heartbeat_write = now_mono
+        updated = False
         with task_lock:
             row = task_rows.get(name)
-            if isinstance(row, dict) and row.get("status") == "running":
+            if (
+                isinstance(row, dict)
+                and row.get("status") == "running"
+                and not row.get("_sourceCeilingExceeded")
+            ):
                 row["heartbeatAt"] = root_module.now_iso()
-        write_task_state(force=True)
+                updated = True
+        if updated:
+            write_task_state(force=True)
 
     def loader_progress_callback(
         *,
@@ -253,6 +260,12 @@ def _build_loader_callbacks(
         event_level: str = "muted",
         message: str = "",
     ) -> None:
+        with task_lock:
+            row = task_rows.get(name)
+            if isinstance(row, dict) and row.get("_sourceCeilingExceeded"):
+                # The worker was abandoned at the source ceiling; its late progress
+                # must not refresh the terminal row or rewrite the task artifact.
+                return
         root_module.update_fetch_work_item_progress(
             task_runtime,
             name,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from threading import Lock
+import copy
+from threading import Event, Lock
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -8,7 +9,8 @@ import pytest
 
 from src.jobs import pipeline_root, pipeline_source_loop
 from src.jobs.browser_fallback import BrowserFallbackCircuitBreaker
-from src.jobs.pipeline_runtime_summary import PipelineTaskRuntime
+from src.jobs.pipeline_runtime_summary import PipelineTaskRuntime, update_fetch_work_item_progress
+from src.jobs.pipeline_runtime_writers import _FetchTextLimiter
 
 
 def test_root_module_falls_back_to_jobs_fetcher_package(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -543,3 +545,228 @@ def test_run_selected_loaders_bounded_buffer_never_drops_a_result(
 
     assert sorted(report["name"] for report in reports) == ["fast_a", "fast_b", "fast_c", "slow"]
     assert len(reports) == 4
+
+
+def test_source_ceiling_turns_a_wedged_source_into_a_timeout_report(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A loader that outlives the ceiling fails clearly instead of holding the stage."""
+    release = Event()
+    finished: list[dict[str, Any]] = []
+    task_rows: dict[str, Any] = {"hung_source": {}}
+
+    def wedged_profiled_alloc(_fn: Any, **_kwargs: Any) -> tuple[dict[str, Any], list[Any]]:
+        release.wait(5.0)
+        return {"name": "hung_source", "status": "ok"}, []
+
+    monkeypatch.setattr(pipeline_source_loop, "run_profiled_alloc", wedged_profiled_alloc)
+    monkeypatch.setattr(pipeline_source_loop, "mark_task_started", lambda **_kwargs: None)
+    monkeypatch.setattr(
+        pipeline_source_loop,
+        "mark_task_finished",
+        lambda **kwargs: finished.append(kwargs["report"]),
+    )
+
+    try:
+        report, canonical_batch = pipeline_source_loop._execute_loader_started(
+            source_name="hung_source",
+            loader=object(),
+            config=SimpleNamespace(),
+            fetch_text_limited=None,
+            fetch_text_static_limited=None,
+            static_listing_async_fetch=None,
+            source_state_rows={},
+            redirect_resolver=None,
+            task_runtime=cast(PipelineTaskRuntime, SimpleNamespace()),
+            task_rows=task_rows,
+            task_lock=Lock(),
+            thread_local=SimpleNamespace(),
+            write_task_state=lambda **_kwargs: None,
+            write_progress_report=lambda **_kwargs: None,
+            guarded_try_playwright=None,
+            source_ceiling_s=0.05,
+            show_progress=False,
+        )
+    finally:
+        release.set()
+
+    assert canonical_batch == []
+    assert report["status"] == "error"
+    assert report["classification"] == "timeout"
+    assert report["failureBucket"] == "timeout"
+    assert report["deadlineKind"] == "source_ceiling"
+    assert "per-source ceiling" in report["error"]
+    assert finished == [report]
+    assert task_rows["hung_source"]["_sourceCeilingExceeded"] is True
+
+
+def test_source_ceiling_late_completion_leaves_task_and_source_state_untouched(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A worker that outlives the ceiling cannot refresh either shared row."""
+    release = Event()
+    started = Event()
+    done = Event()
+    source_state_rows = {
+        "late_source": {
+            "lastStatus": "error",
+            "lastRunAt": "2026-01-01T00:00:00Z",
+            "nested": {"state": "old"},
+        },
+        "other_source": {"lastStatus": "ok"},
+    }
+    task_rows: dict[str, dict[str, Any]] = {"late_source": {"status": "queued"}}
+    task_runtime = PipelineTaskRuntime(
+        task_lock=Lock(),
+        task_rows=task_rows,
+    )
+    limiter = _FetchTextLimiter(
+        runtime=task_runtime,
+        max_per_domain=1,
+        fetch_text_impl=lambda _url, _timeout: "",
+        write_task_state=lambda **_kwargs: None,
+        gate_namespace="test",
+        wait_reason_label="",
+        collect_wait_stats=True,
+    )
+
+    def late_execute_loader(**kwargs: Any) -> tuple[dict[str, Any], list[Any]]:
+        started.set()
+        try:
+            release.wait(5.0)
+            state_view = kwargs["source_state_rows"]
+            # A late loader writing its own row must land only in its private view.
+            state_view["late_source"]["lastStatus"] = "ok"
+            state_view["late_source"]["lastRunAt"] = "2026-11-28T00:00:00Z"
+            state_view["late_source"]["lastKeptCount"] = 42
+            state_view["late_source"]["nested"]["state"] = "new"
+            state_view["new_source"] = {"lastStatus": "ok"}
+            # These are the task-row paths a running loader can still reach.
+            update_fetch_work_item_progress(
+                kwargs["task_runtime"],
+                "late_source",
+                phase_key="completed_source",
+                phase_label="Completed",
+                counts={"keptCount": 42},
+            )
+            kwargs["fetch_text_limited"]._record_gate_wait("late_source", 999)
+            return (
+                {"name": "late_source", "status": "ok", "fetchedCount": 42, "keptCount": 42},
+                [],
+            )
+        finally:
+            done.set()
+
+    monkeypatch.setattr(pipeline_source_loop, "execute_loader", late_execute_loader)
+    monkeypatch.setattr(pipeline_source_loop, "run_profiled", lambda fn, **_kwargs: fn())
+    monkeypatch.setattr(pipeline_source_loop, "run_profiled_alloc", lambda fn, **_kwargs: fn())
+
+    report, canonical_batch = pipeline_source_loop._execute_loader_started(
+        source_name="late_source",
+        loader=object(),
+        config=SimpleNamespace(),
+        fetch_text_limited=limiter,
+        fetch_text_static_limited=None,
+        static_listing_async_fetch=None,
+        source_state_rows=source_state_rows,
+        redirect_resolver=None,
+        task_runtime=task_runtime,
+        task_rows=task_rows,
+        task_lock=task_runtime.task_lock,
+        thread_local=SimpleNamespace(),
+        write_task_state=lambda **_kwargs: None,
+        write_progress_report=lambda **_kwargs: None,
+        guarded_try_playwright=None,
+        source_ceiling_s=0.05,
+        show_progress=False,
+    )
+
+    assert started.is_set()
+    assert canonical_batch == []
+    assert report["status"] == "error"
+    assert report["classification"] == "timeout"
+    terminal_task_row = copy.deepcopy(task_rows["late_source"])
+    terminal_source_state = copy.deepcopy(source_state_rows)
+    wait_totals_before = limiter.wait_totals_count
+
+    try:
+        release.set()
+        assert done.wait(2.0)
+    finally:
+        release.set()
+
+    assert task_rows["late_source"] == terminal_task_row
+    assert source_state_rows == terminal_source_state
+    assert limiter.wait_totals_count == wait_totals_before
+
+
+def test_stage_source_ceiling_keeps_the_timed_out_source_counted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hung source's slot still completes; the run returns both reports."""
+    from src.jobs.pipeline_stage_source_execution import SourceExecutionStageConfig
+    from tests.helpers.source_loaders import empty_loader
+
+    monkeypatch.setenv("BALUFFO_FETCH_SOURCE_CEILING_S", "0.05")
+    release = Event()
+
+    def profiled_alloc(fn: Any, *, source_name: str, **_kwargs: Any) -> Any:
+        if source_name == "hung_source":
+            release.wait(5.0)
+        return fn()
+
+    monkeypatch.setattr(pipeline_source_loop, "run_profiled_alloc", profiled_alloc)
+    monkeypatch.setattr(pipeline_source_loop, "browser_pool_enabled", lambda: False)
+
+    task_rows = {
+        name: {
+            "status": "pending",
+            "startedAt": "",
+            "finishedAt": "",
+            "heartbeatAt": "",
+            "durationMs": 0,
+            "error": "",
+            "_startedMonotonic": 0.0,
+            "_slowWarned": False,
+        }
+        for name in ("hung_source", "fast_source")
+    }
+    source_reports: list[dict[str, Any]] = []
+    try:
+        pipeline_source_loop.run_source_execution_stage(
+            config=SourceExecutionStageConfig(
+                max_workers=2,
+                timeout_s=1,
+                retries=0,
+                backoff_s=0.0,
+                static_detail_concurrency=1,
+                google_sheets_redirect_concurrency=1,
+                started_at="2026-03-23T00:00:00Z",
+                show_progress=False,
+                force_refresh_all=False,
+                browser_fallback_cooldown_minutes=30,
+            ),
+            selected_loaders=[("hung_source", empty_loader), ("fast_source", empty_loader)],
+            fetch_text_limited=lambda _url, _timeout: "",
+            source_state_rows={},
+            redirect_resolver=type("Resolver", (), {"resolve": staticmethod(lambda url: url)})(),
+            task_rows=task_rows,
+            task_lock=Lock(),
+            thread_local=SimpleNamespace(),
+            write_task_state=lambda **_kwargs: None,
+            write_progress_report=lambda **_kwargs: None,
+            canonical_rows=[],
+            source_reports=source_reports,
+        )
+    finally:
+        release.set()
+
+    by_name = {report["name"]: report for report in source_reports}
+    assert set(by_name) == {"hung_source", "fast_source"}
+    assert by_name["hung_source"]["status"] == "error"
+    assert by_name["hung_source"]["classification"] == "timeout"
+    assert "per-source ceiling" in by_name["hung_source"]["error"]
+    assert by_name["fast_source"]["status"] == "ok"
+    assert task_rows["hung_source"]["status"] == "error"
+    assert task_rows["hung_source"]["finishedAt"]
+    assert task_rows["fast_source"]["status"] == "ok"

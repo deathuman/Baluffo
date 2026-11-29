@@ -19,6 +19,15 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      # tests/test_fetcher_failure_parity.py runs the Admin panel's failure classifier
+      # under node and compares it with src/fetcher_metrics.py. Without node the guard
+      # cannot run, and the test fails rather than skipping here, so the runtime has to
+      # be present in this job too.
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "25.8.0"
+
       - name: Set up Python
         uses: actions/setup-python@v6
         with:

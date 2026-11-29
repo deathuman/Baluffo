@@ -29,6 +29,7 @@ from .static_runtime_support import (
     build_static_source_deadline,
     classify_static_fetch_exception,
     is_fetchable_http_url,
+    is_terminal_static_redirect,
     pagination_budget_extension_s,
     remaining_static_source_budget_s,
     remember_static_deadline_kind,
@@ -337,6 +338,11 @@ class StaticSourceContext:
             return
         if "Unsafe static redirect" in msg:
             self.entry_report["status"] = "error"
+            if is_terminal_static_redirect(msg):
+                # The board moved off-site. Name it on the row so the reason survives
+                # as a classification, not only as error text a rerun can overwrite.
+                self.entry_report["classification"] = "site_changed"
+                self.entry_report["browserFallbackRecommended"] = False
             self.entry_report["error"] = msg
             self.errors.append(f"static:{self.source_name}:{target}: {msg}")
             return

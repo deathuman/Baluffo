@@ -316,3 +316,70 @@ def test_listing_result_does_not_swallow_unexpected_processing_bug(
                 "text": "<html></html>",
             }
         )
+
+
+def test_site_gone_redirect_is_terminal_for_the_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Coldwood shape: the board redirects to another site.
+
+    Continuing after the refusal is what read stillfront.com's career pages and spent
+    the source budget, so the first ``site_gone_or_moved`` refusal must end the source:
+    remaining listing pages are recorded as not processed and the target's HTML is
+    never read.
+    """
+    from src.jobs.adapters import static_listing_runner as runner_module
+
+    pages = [
+        "https://coldwood.com/",
+        "https://www.stillfront.com/en/career/",
+        "https://www.stillfront.com/en/career/join-the-team",
+    ]
+    ctx = _make_static_context(pages=pages)
+    runner = static_listing.StaticFetchRunner(ctx)
+    redirect_error = (
+        "Unsafe static redirect from https://coldwood.com/ to "
+        "https://www.stillfront.com/en/ [site_gone_or_moved]"
+    )
+
+    def fetch_pages_batched(
+        _timeout_s: int, jobs: list[dict[str, Any]], **_kwargs: Any
+    ) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        for job in jobs:
+            url = str(job.get("url") or "")
+            moved = "coldwood.com" in url
+            results.append(
+                {
+                    "url": url,
+                    "ok": not moved,
+                    "text": "" if moved else "<html>stillfront</html>",
+                    "error": redirect_error if moved else "",
+                    "payload": {},
+                }
+            )
+        return results
+
+    monkeypatch.setattr(runner_module, "fetch_pages_batched", fetch_pages_batched)
+    processed: list[str] = []
+    real_process = runner._process_listing_result
+
+    def _spy(result: dict[str, Any]) -> None:
+        processed.append(str(result.get("url") or ""))
+        real_process(result)
+
+    monkeypatch.setattr(runner, "_process_listing_result", _spy)
+    monkeypatch.setattr(
+        runner,
+        "_prepare_listing_htmls",
+        lambda *_args, **_kwargs: pytest.fail("a moved board's target pages must not be read"),
+    )
+
+    runner.run()
+
+    assert processed == [pages[0]]
+    assert runner.stop_source is True
+    assert ctx.entry_report["status"] == "error"
+    assert ctx.entry_report["classification"] == "site_changed"
+    assert redirect_error in str(ctx.entry_report["error"])
+    assert ctx.stats["listing_terminal_reason"] == "redirect_site_gone"

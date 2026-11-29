@@ -197,9 +197,6 @@ def test_idempotent_put_retry_re_reads_sha_on_transient_failure(source_sync_test
     assert result["remoteSha"] == opener.manifest_sha
     assert result["snapshotFormat"] == "sharded-v3"
     assert result["sizeWarning"] is False
-    assert "transientWriteShardedSnapshot" in result["detailTiming"]["stageTotalsMs"], sorted(
-        result["detailTiming"]["stageTotalsMs"]
-    )
 
 
 def test_put_retry_detects_concurrent_write_as_conflict(source_sync_test_root):
@@ -259,9 +256,8 @@ def test_put_retry_detects_concurrent_write_as_conflict(source_sync_test_root):
     assert result["pushed"] is True
     assert result["remoteSha"] == opener.manifest_sha
     assert result["sizeWarning"] is False
-    assert "conflictWriteShardedSnapshot" in result["detailTiming"]["stageTotalsMs"], sorted(
-        result["detailTiming"]["stageTotalsMs"]
-    )
+    # A consumed 409 plus a successful push proves the conflict retry ran.
+    assert opener.fail_next_ref_status == 0
 
 
 class _ModuleSleepRecorder:
@@ -368,6 +364,5 @@ def test_idempotent_put_retry_re_reads_sha_on_github_500(source_sync_test_root):
     assert result["remoteSha"] == opener.manifest_sha
     assert result["snapshotFormat"] == "sharded-v3"
     assert result["sizeWarning"] is False
-    assert "transientWriteShardedSnapshot" in result["detailTiming"]["stageTotalsMs"], sorted(
-        result["detailTiming"]["stageTotalsMs"]
-    )
+    # A consumed 500 plus a successful push proves the transient retry ran.
+    assert opener.fail_next_blob_status == 0

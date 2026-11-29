@@ -547,6 +547,10 @@ def update_fetch_work_item_progress(
         row = runtime.task_rows.get(source_name)
         if not isinstance(row, dict):
             return
+        if row.get("_sourceCeilingExceeded"):
+            # The source was abandoned at the stage ceiling. Its worker thread may
+            # still deliver progress for a while; the finished row must not move.
+            return
         progress = as_json_object(row.get("progress"))
         next_counts = counts if isinstance(counts, dict) else {}
         active = str(row.get("status") or "").strip().lower() == "running"

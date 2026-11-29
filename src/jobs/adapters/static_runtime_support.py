@@ -250,6 +250,29 @@ def _static_redirect_error(source_url: str, target_url: str) -> str:
     return f"{message} [{verdict.kind}]"
 
 
+def is_terminal_static_redirect(error: Exception | str) -> bool:
+    """True for a refused cross-site redirect that says the board left its site.
+
+    Only ``site_gone_or_moved`` is terminal. A ``platform_migration`` still has an
+    adapter to register against and an ``insecure_downgrade`` is a server
+    misconfiguration, so both keep the ordinary per-page failure handling. A board that
+    redirects to another site is done, though: continuing reads the new owner's pages,
+    which is how Coldwood spent 198 s on two budget timeouts over stillfront.com.
+
+    The tag is read off the message ``_static_redirect_error`` writes, so this stays a
+    string check on an existing contract rather than a second classification pass. The
+    import is lazy for the same layering reason as that helper.
+    """
+    message = str(error or "")
+    if "Unsafe static redirect" not in message:
+        return False
+    try:
+        from src.source_discovery.redirect_classification import SITE_GONE
+    except Exception:  # pragma: no cover - defensive, see _static_redirect_error
+        return False
+    return f"[{SITE_GONE}]" in message
+
+
 class StaticHtmlFetcher:
     _REDIRECT_STATUS_CODES = {301, 302, 303, 307, 308}
 

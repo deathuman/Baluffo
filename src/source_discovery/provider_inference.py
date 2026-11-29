@@ -158,9 +158,10 @@ def _greenhouse_candidate(
     path: str,
     _studio: str,
 ) -> dict[str, Any] | None:
+    # An API URL names the board after `/boards/`; a board page names it first.
     slug = (
         clean_token(path.split("/boards/", 1)[1].split("/", 1)[0])
-        if host == "boards-api.greenhouse.io" and "/boards/" in path
+        if "/boards/" in path
         else clean_token((_path_tokens(path) or [""])[0])
     )
     if not slug:

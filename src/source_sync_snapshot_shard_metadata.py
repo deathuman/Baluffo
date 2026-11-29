@@ -93,7 +93,9 @@ def _sharded_snapshot_bundle(
 
 
 def _shard_push_metadata(result: Mapping[str, Any]) -> dict[str, Any]:
-    metrics = _as_dict(result.get("metrics"))
+    # A raw shard push nests its metrics; a conflict/transient retry result is
+    # already flattened, so read the shard fields from either shape.
+    metrics = _as_dict(result.get("metrics")) or dict(result)
     payload = _shard_metrics_payload(metrics)
     remote_timing = result.get("remoteTiming")
     if isinstance(remote_timing, Mapping):

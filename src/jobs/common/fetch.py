@@ -61,6 +61,7 @@ def fetch_with_retries(
     heartbeat_callback: Callable[[], None] | None = None,
     capture_headers: dict[str, str] | None = None,
     deadline_monotonic: float | None = None,
+    non_retriable: Callable[[Exception], bool] | None = None,
 ) -> str:
     """Fetch with bounded retries, optionally bounded by an absolute deadline.
 
@@ -69,6 +70,10 @@ def fetch_with_retries(
     remaining clock, and retry backoff is truncated to it. The HTTP layer still owns
     the hard per-request timeout; this stops the retry loop from spending the source's
     remaining wall clock after a request has returned.
+
+    ``non_retriable`` lets a caller stop retries on an error the shared 404/410 rule does
+    not know about — the Google Sheets ladder uses it for 401, which cannot change on a
+    repeated identical request.
     """
     attempts = max(0, int(retries or 0)) + 1
     # The public fetch seam is typed with integer timeouts, but a deadline-capped
@@ -94,7 +99,9 @@ def fetch_with_retries(
             return effective_fetch(url, attempt_timeout_s)
         except (OSError, RuntimeError, ValueError) as exc:
             last_error = exc
-            if _is_non_retriable_http_error(exc):
+            if _is_non_retriable_http_error(exc) or (
+                non_retriable is not None and non_retriable(exc)
+            ):
                 break
             if attempt < attempts - 1:
                 if heartbeat_callback:

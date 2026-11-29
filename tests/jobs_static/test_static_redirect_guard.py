@@ -212,3 +212,24 @@ def test_the_appended_classification_does_not_hide_the_target_url():
 )
 def test_each_shape_gets_its_own_tag(source, target, expected_tag):
     assert expected_tag in mod._static_redirect_error(source, target)
+
+
+def test_only_a_site_gone_refusal_is_terminal_for_the_source():
+    """A moved board ends its source; a migration or downgrade keeps failing per page.
+
+    Coldwood's redirect to stillfront.com is the shape this guards: after the refusal the
+    static source must not go on to read the new owner's career pages.
+    """
+    gone = mod._static_redirect_error("https://coldwood.com/", "https://www.stillfront.com/en/")
+    migration = mod._static_redirect_error(
+        "https://www.ubisoft.com/jobs", "https://jobs.smartrecruiters.com/Ubisoft2"
+    )
+    downgrade = mod._static_redirect_error(
+        "https://www.ninjatheory.com/careers", "http://www.ninjatheory.com/careers/"
+    )
+
+    assert mod.is_terminal_static_redirect(gone)
+    assert not mod.is_terminal_static_redirect(migration)
+    assert not mod.is_terminal_static_redirect(downgrade)
+    assert not mod.is_terminal_static_redirect("HTTP 500")
+    assert not mod.is_terminal_static_redirect("Unsafe static redirect from A to B")

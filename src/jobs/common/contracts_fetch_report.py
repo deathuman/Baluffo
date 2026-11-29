@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.app_version import get_app_version
 from src.contracts import SCHEMA_VERSION
 from src.jobs.common.numbers import _clamped_int
 from src.jobs.text_utils import clean_text
@@ -251,6 +252,11 @@ def normalize_fetch_report_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "runId": clean_text(src.get("runId")),
         "startedAt": clean_text(src.get("startedAt")),
         "finishedAt": clean_text(src.get("finishedAt")),
+        # Build identity: an artifact must name the app that wrote it, so a
+        # ledger entry (for example a run whose detail timing is zero) can be
+        # tied to a build. Bounded scalar; an incoming value wins, so
+        # re-normalizing a stored artifact never rewrites its recorded build.
+        "appVersion": (clean_text(src.get("appVersion")) or clean_text(get_app_version()))[:64],
         **live_task_fields,
         "runtime": normalize_runtime_payload(runtime, selected_source_count=len(source_rows)),
         "summary": summary,

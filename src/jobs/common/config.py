@@ -32,6 +32,16 @@ DEFAULT_INCREMENTAL_EMPTY_SOURCE_MINUTES = 12 * 60
 DEFAULT_INCREMENTAL_EMPTY_SOURCE_MIN_ZERO_RUNS = 2
 DEFAULT_INCREMENTAL_DEAD_SOURCE_MINUTES = 24 * 60
 
+# Fetch stage hard ceiling, per source. Adapter budgets bound individual requests,
+# but a loader can wedge outside them: a 7.8 MB detail page spent 66 minutes in a
+# pure parse against a 90 s static budget and held a 2 036-source run open. The
+# stage abandons a source that has not returned inside this wall clock, records it
+# as a timeout, and keeps its slot counted. 900 s is above the 90 s static budget
+# plus its six pagination extensions (630 s) and below the 1200 s fetch-child wait.
+# 0 disables the ceiling.
+DEFAULT_FETCH_SOURCE_CEILING_S = 900.0
+FETCH_SOURCE_CEILING_ENV = "BALUFFO_FETCH_SOURCE_CEILING_S"
+
 UNKNOWN_COMPANY_LABEL = "Unknown company"
 UNTRUSTWORTHY_COMPANY_LABELS = {
     "game",
@@ -260,6 +270,19 @@ STATIC_ASSET_URL_FILTER_ENABLED = os.environ.get(
     "true",
     "yes",
 )
+
+
+def fetch_source_ceiling_s() -> float:
+    """Resolve the hard per-source fetch ceiling; a value <= 0 disables it."""
+    raw = str(os.environ.get(FETCH_SOURCE_CEILING_ENV, "") or "").strip()
+    if not raw:
+        return DEFAULT_FETCH_SOURCE_CEILING_S
+    try:
+        value = float(raw)
+    except ValueError:
+        return DEFAULT_FETCH_SOURCE_CEILING_S
+    return value if value > 0 else 0.0
+
 
 TARGET_PROFESSIONS = {"technical-artist", "environment-artist"}
 

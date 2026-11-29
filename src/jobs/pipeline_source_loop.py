@@ -8,7 +8,9 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused pipeline source-
 
 from __future__ import annotations
 
+import copy
 import pathlib
+import queue
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -76,6 +78,49 @@ class _RootLike(Protocol):
 
 
 _EXPECTED_PROFILED_SOURCE_FAILURES = (OSError, TimeoutError, ValueError)
+
+
+class SourceCeilingExceeded(TimeoutError):
+    """One source exceeded the fetch stage's last-resort wall-clock ceiling."""
+
+
+def _run_with_source_ceiling(
+    run: Callable[[], tuple[dict[str, Any], list[CanonicalJob]]],
+    *,
+    source_name: str,
+    ceiling_s: float,
+) -> tuple[dict[str, Any], list[CanonicalJob]]:
+    """Run one source, abandoning it if it outlives the stage's wall-clock ceiling.
+
+    Python cannot kill a thread wedged in a socket read, so the work runs on a
+    daemon thread and the caller stops waiting at the deadline. Daemon ownership
+    also means an abandoned source cannot keep the fetch process alive at exit.
+    The caller records a timeout report, so the source still keeps its slot.
+    """
+    if ceiling_s <= 0:
+        return run()
+    outcome: queue.Queue[tuple[bool, Any]] = queue.Queue(maxsize=1)
+
+    def _work() -> None:
+        try:
+            outcome.put((True, run()))
+        except BaseException as exc:  # re-raised on the caller thread
+            outcome.put((False, exc))
+
+    threading.Thread(
+        target=_work,
+        name=f"fetch-source-{clean_text(source_name)[:40] or 'source'}",
+        daemon=True,
+    ).start()
+    try:
+        ok, payload = outcome.get(timeout=float(ceiling_s))
+    except queue.Empty:
+        raise SourceCeilingExceeded(
+            f"per-source ceiling timeout: {ceiling_s:g}s exceeded"
+        ) from None
+    if not ok:
+        raise payload
+    return cast(tuple[dict[str, Any], list[CanonicalJob]], payload)
 
 
 def _root_module() -> _RootLike:
@@ -190,6 +235,7 @@ def run_source_execution_stage(
             current_output_count=0,
             show_progress=bool(config.show_progress),
         )
+    source_ceiling_s = common_config.fetch_source_ceiling_s()
     root_mod = _root_module()
     pool: BrowserFallbackPool | None = BrowserFallbackPool() if browser_pool_enabled() else None
     try:
@@ -273,6 +319,7 @@ def run_source_execution_stage(
                 write_progress_report=write_progress_report,
                 guarded_try_playwright=guarded_try_playwright,
                 guarded_try_playwright_json=guarded_try_playwright_json,
+                source_ceiling_s=source_ceiling_s,
                 show_progress=bool(config.show_progress),
             )
 
@@ -791,6 +838,27 @@ def _emit_browser_fallback_status(
     emit_progress_line("[jobs_fetcher] INFO browserFallbackEnabled=false")
 
 
+def _source_state_snapshot_for_worker(
+    source_state_rows: Any,
+    source_name: str,
+) -> dict[str, Any]:
+    """Detach one source worker from the shared source-state mapping.
+
+    A shallow mapping copy isolates a late top-level assignment. The source's own
+    row is deep copied because most adapters read it through ``.get`` and mutate
+    nested counters in place; a shallow copy alone would still leak those writes.
+    Other rows stay shared: the adapters read them but do not write them, and deep
+    copying every row for every source would multiply a 2k-source state map.
+    """
+    if not isinstance(source_state_rows, dict):
+        return {}
+    snapshot = dict(source_state_rows)
+    source_row = source_state_rows.get(source_name)
+    if isinstance(source_row, dict):
+        snapshot[source_name] = copy.deepcopy(source_row)
+    return snapshot
+
+
 def _execute_loader_started(
     *,
     source_name,
@@ -809,8 +877,10 @@ def _execute_loader_started(
     write_progress_report,
     guarded_try_playwright,
     guarded_try_playwright_json=None,
+    source_ceiling_s: float = 0.0,
     show_progress: bool,
 ) -> tuple[dict[str, Any], list[CanonicalJob]]:
+    started_monotonic = time.perf_counter()
     mark_task_started(
         source_name=source_name,
         task_runtime=task_runtime,
@@ -818,6 +888,19 @@ def _execute_loader_started(
         task_lock=task_lock,
         write_task_state=write_task_state,
         show_progress=show_progress,
+    )
+
+    # The worker must never receive the shared source-state mapping. A loader that
+    # outlives the ceiling is left running on its daemon thread, so any state write
+    # it makes after this point would land after the timeout report was chosen and
+    # could make the timed-out source look fresh next run. Treat this as a read-only
+    # snapshot: top-level writes go to the copy, and the source's own row is deep
+    # copied so nested mutations are isolated too. Source-state persistence belongs
+    # to finalization, which applies only the reports that actually completed.
+    worker_source_state_rows = (
+        _source_state_snapshot_for_worker(source_state_rows, source_name)
+        if source_ceiling_s > 0
+        else source_state_rows
     )
 
     def _invoke_run_profiled():
@@ -829,7 +912,7 @@ def _execute_loader_started(
             fetch_text_limited=fetch_text_limited,
             fetch_text_static_limited=fetch_text_static_limited,
             static_listing_async_fetch=static_listing_async_fetch,
-            source_state_rows=source_state_rows,
+            source_state_rows=worker_source_state_rows,
             redirect_resolver=redirect_resolver,
             task_runtime=task_runtime,
             task_rows=task_rows,
@@ -844,11 +927,31 @@ def _execute_loader_started(
     try:
         # ponytail: alloc profiling wraps cprofile (outermost) so per-source
         # peak-RSS capture includes any overhead of the cprofile shim itself.
-        report, canonical_batch = run_profiled_alloc(
-            _invoke_run_profiled,
-            profile_name=f"adapter_alloc_{source_name}",
+        report, canonical_batch = _run_with_source_ceiling(
+            lambda: run_profiled_alloc(
+                _invoke_run_profiled,
+                profile_name=f"adapter_alloc_{source_name}",
+                source_name=source_name,
+            ),
             source_name=source_name,
+            ceiling_s=source_ceiling_s,
         )
+    except SourceCeilingExceeded as exc:
+        # The abandoned worker keeps running on its daemon thread and its late
+        # result is dropped. The row marker stops it from refreshing the finished
+        # row; mark_task_finished below is what records the timeout for this slot.
+        report = fallback_error_report(
+            source_name,
+            exc,
+            classification="timeout",
+            deadline_kind="source_ceiling",
+            duration_ms=int(round((time.perf_counter() - started_monotonic) * 1000)),
+        )
+        canonical_batch = []
+        with task_lock:
+            row = task_rows.get(source_name)
+            if isinstance(row, dict):
+                row["_sourceCeilingExceeded"] = True
     except _EXPECTED_PROFILED_SOURCE_FAILURES as exc:
         report = fallback_error_report(source_name, exc)
         canonical_batch = []

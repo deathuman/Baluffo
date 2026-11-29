@@ -2,7 +2,10 @@ import json
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from src import jobs_fetcher as jf
+from src.exceptions import AdapterValidationError
 from src.jobs import pipeline as pipeline_mod
 from src.shared.json_io import read_json
 from src.url_hosts import url_host_matches_domain
@@ -463,6 +466,70 @@ def test_run_google_sheets_source_heartbeats_between_candidate_attempts() -> Non
 
     assert len(jobs) == 1
     assert heartbeat_calls == ["tick", "tick"]
+
+
+def test_google_sheets_401_on_export_fails_once_without_walking_the_ladder() -> None:
+    """A private sheet's 401 must cost one request, not one per candidate URL.
+
+    The observed 216 s run walked export, gviz, pub and two allorigins mirrors, with the
+    retry policy repeating each rung three times before the next one started.
+    """
+    calls: list[str] = []
+
+    def fetch_text(url: str, _timeout_s: int) -> str:
+        calls.append(url)
+        raise RuntimeError(f"HTTP 401 for {url}")
+
+    with pytest.raises(AdapterValidationError) as excinfo:
+        jf.run_google_sheets_source(
+            fetch_text=fetch_text,
+            timeout_s=15,
+            retries=2,
+            backoff_s=0.0,
+            sheet_id="private-sheet",
+            gid="7",
+        )
+
+    assert len(calls) == 1
+    assert "/export?format=csv" in calls[0]
+    assert len(excinfo.value.errors) == 1
+    assert "HTTP 401" in excinfo.value.errors[0]
+
+
+def test_google_sheets_pub_401_only_ends_its_own_rung() -> None:
+    """``pub`` 401s for every sheet that is not published to the web.
+
+    The default jobs sheet proves it: export and gviz return 200 while pub returns 401.
+    Aborting the ladder on that would stop before the allorigins mirror that exists for
+    egress failures, so pub's 401 ends only its own rung and is not retried.
+    """
+    csv_text = (
+        "Company,City,Country,Job Title,Link\n"
+        "Studio A,Berlin,DE,Gameplay Programmer,https://example.com/jobs/1\n"
+    )
+    calls: list[str] = []
+
+    def fetch_text(url: str, _timeout_s: int) -> str:
+        calls.append(url)
+        if "/pub?" in url:
+            raise RuntimeError(f"HTTP 401 for {url}")
+        if "allorigins" in url:
+            return csv_text
+        raise RuntimeError("request deadline exceeded (15s)")
+
+    jobs = jf.run_google_sheets_source(
+        fetch_text=fetch_text,
+        timeout_s=15,
+        retries=2,
+        backoff_s=0.0,
+        sheet_id="link-shared-sheet",
+        gid="7",
+    )
+
+    assert [job["title"] for job in jobs] == ["Gameplay Programmer"]
+    assert len([url for url in calls if "/pub?" in url]) == 1
+    assert len([url for url in calls if "/export?format=csv" in url]) == 3
+    assert any("allorigins" in url for url in calls)
 
 
 def test_parse_google_sheets_csv_emits_periodic_heartbeats() -> None:

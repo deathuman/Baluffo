@@ -69,7 +69,7 @@
     "tests/test_desktop_updater.py": 618,
     "tests/test_dover_provider.py": 437,
     "tests/test_fetch_report_success_metadata.py": 417,
-    "tests/test_jobs_fetcher_google_sheets.py": 482,
+    "tests/test_jobs_fetcher_google_sheets.py": 549,
     "tests/test_jobs_fetcher_parsing.py": 787,
     "tests/test_jobs_package.py": 224,
     "tests/test_perf_complete.py": 493,

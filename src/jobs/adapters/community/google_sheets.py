@@ -53,6 +53,48 @@ def google_sheet_candidate_urls(sheet_id: str, gid: str) -> list[str]:
     ]
 
 
+def google_sheet_candidate_kind(url: str) -> str:
+    """Which endpoint of the sheet a candidate URL reaches.
+
+    ``pub`` is not interchangeable with the others: it answers 401 for any sheet that is
+    not published to the web, which is the normal state of a link-shared sheet — the
+    default jobs sheet returns 200 on ``export``/``gviz`` and 401 on ``pub`` — so its 401
+    says nothing about whether the sheet is readable and must not end the ladder.
+    ``mirror`` is an allorigins proxy of an ``export``/``gviz`` URL.
+    """
+    if "api.allorigins.win" in url:
+        return "mirror"
+    if "/export?" in url:
+        return "export"
+    if "/gviz/" in url:
+        return "gviz"
+    if "/pub?" in url:
+        return "pub"
+    return "other"
+
+
+def is_unauthorized_sheet_error(exc: Exception) -> bool:
+    """True for an HTTP 401, however the fetcher surfaced it.
+
+    A 401 is an authorization verdict: repeating the identical request cannot change it,
+    so the ladder does not retry it.
+    """
+    if int(getattr(exc, "code", 0) or 0) == 401:
+        return True
+    message = str(exc or "")
+    return "HTTP 401" in message or "HTTP Error 401" in message
+
+
+def is_terminal_sheet_unauthorized(url: str, exc: Exception) -> bool:
+    """A 401 that ends the whole ladder rather than only the rung that raised it.
+
+    ``export``/``gviz`` 401 means the sheet needs credentials, which no later candidate
+    or proxy can supply. ``pub``'s 401 is the exception (see
+    ``google_sheet_candidate_kind``).
+    """
+    return is_unauthorized_sheet_error(exc) and google_sheet_candidate_kind(url) != "pub"
+
+
 def find_column_index(
     headers: Sequence[str], exact_names: Sequence[str], contains_names: Sequence[str]
 ) -> int:

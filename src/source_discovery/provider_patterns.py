@@ -12,6 +12,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from src.dover_board_urls import DOVER_HOST, dover_board_slug, dover_slug_api_url
+from src.jobs.common.greenhouse_identity import greenhouse_row_api_url
 from src.source_registry import unique_sources
 from src.url_hosts import host_matches_domain, host_matches_subdomain
 
@@ -193,7 +194,7 @@ def _greenhouse_pattern_row(base: dict[str, Any], studio: str, alias: str) -> di
         "name": f"{studio} (Greenhouse)",
         "adapter": "greenhouse",
         "slug": alias,
-        "api_url": f"https://boards-api.greenhouse.io/v1/boards/{alias}/jobs?content=true",
+        "api_url": greenhouse_row_api_url(alias, base),
     }
 
 

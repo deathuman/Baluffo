@@ -1,0 +1,149 @@
+{
+  "cases": [
+    {
+      "name": "source-groups",
+      "report": {
+        "summary": { "failedSources": 9, "keptCount": 213 },
+        "taskProgress": { "counts": { "failedSources": 4 } },
+        "sources": [
+          {
+            "name": "8bitplay",
+            "adapter": "static",
+            "status": "ok",
+            "keptCount": 21,
+            "details": [
+              {
+                "name": "8bitplay",
+                "status": "error",
+                "error": "static request budget hit",
+                "deadlineKind": "request_cap"
+              },
+              {
+                "name": "8bitplay",
+                "status": "error",
+                "error": "static request budget hit",
+                "deadlineKind": "request_cap"
+              },
+              {
+                "name": "8bitplay",
+                "status": "error",
+                "error": "source budget spent",
+                "deadlineKind": "source_budget"
+              },
+              { "name": "8bitplay", "status": "ok" }
+            ]
+          },
+          {
+            "name": "gameprog",
+            "adapter": "static",
+            "status": "error",
+            "error": "batch deadline reached",
+            "deadlineKind": "batch_deadline"
+          },
+          {
+            "name": "gamesmap",
+            "adapter": "static",
+            "status": "ok",
+            "details": [
+              "{'name': 'gamesmap', 'status': 'error', 'error': 'HTTP 403 forbidden', 'deadlineKind': 'request_cap'}"
+            ]
+          },
+          {
+            "name": "no-signal",
+            "adapter": "static",
+            "status": "error",
+            "error": ""
+          },
+          {
+            "name": "lever-mixed",
+            "adapter": "lever",
+            "status": "error",
+            "error": "HTTP 404 not found; HTTP 429 too many requests"
+          },
+          {
+            "name": "mixed-group",
+            "adapter": "static",
+            "status": "ok",
+            "details": [
+              {
+                "name": "personio-sub",
+                "adapter": "personio",
+                "status": "error",
+                "error": "HTTP 429 rate limited"
+              }
+            ]
+          },
+          { "name": "quiet-source", "adapter": "static", "status": "ok", "keptCount": 3 }
+        ]
+      }
+    },
+    {
+      "name": "regex-alternatives",
+      "report": {
+        "sources": [
+          { "name": "alt-fetch-ok-extract-zero", "adapter": "static", "status": "error", "error": "fetch_ok_extract_zero" },
+          { "name": "alt-extract-zero", "adapter": "static", "status": "error", "error": "extract zero" },
+          { "name": "alt-no-jobs-extracted", "adapter": "static", "status": "error", "error": "no jobs extracted" },
+          { "name": "alt-no-jobs-parsed", "adapter": "static", "status": "error", "error": "no jobs parsed" },
+          { "name": "alt-empty-extract", "adapter": "static", "status": "error", "error": "empty extract" },
+          { "name": "alt-parsed-0-jobs", "adapter": "static", "status": "error", "error": "parsed 0 jobs" },
+          { "name": "alt-keptcount-0", "adapter": "static", "status": "error", "error": "keptcount 0" },
+          { "name": "alt-blocked", "adapter": "static", "status": "error", "error": "blocked by the origin" },
+          { "name": "alt-challenge", "adapter": "static", "status": "error", "error": "challenge page" },
+          { "name": "alt-captcha", "adapter": "static", "status": "error", "error": "captcha wall" },
+          { "name": "alt-cloudflare", "adapter": "static", "status": "error", "error": "cloudflare interstitial" },
+          { "name": "alt-access-denied", "adapter": "static", "status": "error", "error": "access denied" },
+          { "name": "alt-forbidden", "adapter": "static", "status": "error", "error": "forbidden" },
+          { "name": "alt-http-403", "adapter": "static", "status": "error", "error": "http 403" },
+          { "name": "alt-status-403", "adapter": "static", "status": "error", "error": "status 403" },
+          { "name": "alt-linkedin-999", "adapter": "static", "status": "error", "error": "linkedin 999" },
+          { "name": "alt-http-999", "adapter": "static", "status": "error", "error": "http 999" },
+          { "name": "alt-timed-out", "adapter": "static", "status": "error", "error": "timed out" },
+          { "name": "alt-timeout", "adapter": "static", "status": "error", "error": "timeout" },
+          { "name": "alt-time-out", "adapter": "static", "status": "error", "error": "time out" },
+          { "name": "alt-read-timed-out", "adapter": "static", "status": "error", "error": "read timed out" },
+          { "name": "alt-http-429-static", "adapter": "static", "status": "error", "error": "http 429" },
+          { "name": "alt-bad-config-static", "adapter": "static", "status": "error", "error": "bad config" },
+          { "name": "alt-rate-limit", "adapter": "personio", "status": "error", "error": "rate limit" },
+          { "name": "alt-too-many-requests", "adapter": "ashby", "status": "error", "error": "too many requests" },
+          { "name": "alt-http-429", "adapter": "greenhouse", "status": "error", "error": "http 429" },
+          { "name": "alt-not-found", "adapter": "lever", "status": "error", "error": "not found" },
+          { "name": "alt-http-404", "adapter": "smartrecruiters", "status": "error", "error": "http 404" },
+          { "name": "alt-bad-config", "adapter": "workable", "status": "error", "error": "bad config" },
+          { "name": "alt-missing-board", "adapter": "recruitee", "status": "error", "error": "missing board" },
+          { "name": "alt-missing-feed", "adapter": "pinpoint", "status": "error", "error": "missing feed" },
+          { "name": "alt-missing-slug", "adapter": "breezy", "status": "error", "error": "missing slug" },
+          { "name": "alt-missing-board-url", "adapter": "jazzhr", "status": "error", "error": "missing board_url" },
+          { "name": "alt-missing-feed-url", "adapter": "teamtailor", "status": "error", "error": "missing feed_url" },
+          { "name": "alt-invalid-host", "adapter": "personio", "status": "error", "error": "invalid api host" }
+        ]
+      }
+    },
+    {
+      "name": "work-items",
+      "report": {
+        "workItems": [
+          {
+            "id": "w1",
+            "status": "error",
+            "error": "HTTP 429 rate limited",
+            "progress": { "targetLabel": "ashby" }
+          },
+          {
+            "id": "w2",
+            "name": "board-scan",
+            "adapter": "greenhouse",
+            "status": "error",
+            "error": "HTTP 404 not found"
+          },
+          { "id": "w3", "status": "ok", "progress": { "targetLabel": "static" } },
+          "not-a-row"
+        ]
+      }
+    },
+    {
+      "name": "empty-report",
+      "report": {}
+    }
+  ]
+}

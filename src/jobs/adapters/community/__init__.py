@@ -43,6 +43,8 @@ from src.jobs.models import RawJob
 from src.jobs.text_utils import clean_text
 
 google_sheet_candidate_urls = _google_sheets.google_sheet_candidate_urls
+is_terminal_sheet_unauthorized = _google_sheets.is_terminal_sheet_unauthorized
+is_unauthorized_sheet_error = _google_sheets.is_unauthorized_sheet_error
 GOOGLE_SHEETS_SOURCES = _google_sheets.GOOGLE_SHEETS_SOURCES
 DEFAULT_GOOGLE_SHEET_ID = _google_sheets.DEFAULT_GOOGLE_SHEET_ID
 DEFAULT_GOOGLE_SHEET_GID = _google_sheets.DEFAULT_GOOGLE_SHEET_GID
@@ -75,7 +77,14 @@ def _run_google_sheets_candidate_url(
 ) -> list[RawJob]:
     if heartbeat_callback:
         heartbeat_callback()
-    text = fetch_with_retries(url, fetch_text, timeout_s, retries, backoff_s)
+    text = fetch_with_retries(
+        url,
+        fetch_text,
+        timeout_s,
+        retries,
+        backoff_s,
+        non_retriable=is_unauthorized_sheet_error,
+    )
     parse_started = time.perf_counter()
     jobs = parse_google_sheets_csv(text, heartbeat_callback=heartbeat_callback)
     parse_csv_ms = int((time.perf_counter() - parse_started) * 1000)
@@ -96,6 +105,57 @@ def _run_google_sheets_candidate_url(
     return jobs
 
 
+def _try_google_sheet_url(
+    url: str,
+    *,
+    fetch_text: Callable[[str, int], str],
+    timeout_s: int,
+    retries: int,
+    backoff_s: float,
+    source_name: str,
+    details: list[dict[str, Any]],
+    errors: list[str],
+    heartbeat_callback: Callable[[], None] | None,
+) -> tuple[list[RawJob], bool]:
+    """Try one candidate URL; return its rows and whether a 401 ends the ladder."""
+    terminal_unauthorized = False
+
+    def _attempt() -> list[RawJob]:
+        jobs = _run_google_sheets_candidate_url(
+            url=url,
+            fetch_text=fetch_text,
+            timeout_s=timeout_s,
+            retries=retries,
+            backoff_s=backoff_s,
+            diagnostics_name=source_name,
+            details=details,
+            errors=errors,
+            heartbeat_callback=heartbeat_callback,
+        )
+        if jobs:
+            if heartbeat_callback:
+                heartbeat_callback()
+            if source_name:
+                set_source_diagnostics(
+                    source_name,
+                    adapter="csv",
+                    studio="community_sheet",
+                    details=details,
+                    partial_errors=[],
+                )
+            return jobs
+        return []
+
+    def _record_error(exc: Exception) -> None:
+        nonlocal terminal_unauthorized
+        errors.append(f"{url}: {exc}")
+        if is_terminal_sheet_unauthorized(url, exc):
+            terminal_unauthorized = True
+
+    jobs = run_recoverable_adapter_attempt(_attempt, _record_error)
+    return jobs or [], terminal_unauthorized
+
+
 def run_google_sheets_source(
     *,
     fetch_text: Callable[[str, int], str],
@@ -111,39 +171,23 @@ def run_google_sheets_source(
     details: list[dict[str, Any]] = []
     source_name = diagnostics_name or f"google_sheets:{sheet_id}:{gid}"
     for url in google_sheet_candidate_urls(sheet_id, gid):
-
-        def _attempt(url: str = url) -> list[RawJob]:
-            jobs = _run_google_sheets_candidate_url(
-                url=url,
-                fetch_text=fetch_text,
-                timeout_s=timeout_s,
-                retries=retries,
-                backoff_s=backoff_s,
-                diagnostics_name=source_name,
-                details=details,
-                errors=errors,
-                heartbeat_callback=heartbeat_callback,
-            )
-            if jobs:
-                if heartbeat_callback:
-                    heartbeat_callback()
-                if diagnostics_name:
-                    set_source_diagnostics(
-                        diagnostics_name,
-                        adapter="csv",
-                        studio="community_sheet",
-                        details=details,
-                        partial_errors=[],
-                    )
-                return jobs
-            return []
-
-        def _record_error(exc: Exception, url: str = url) -> None:
-            errors.append(f"{url}: {exc}")
-
-        jobs = run_recoverable_adapter_attempt(_attempt, _record_error)
+        jobs, terminal_unauthorized = _try_google_sheet_url(
+            url,
+            fetch_text=fetch_text,
+            timeout_s=timeout_s,
+            retries=retries,
+            backoff_s=backoff_s,
+            source_name=source_name,
+            details=details,
+            errors=errors,
+            heartbeat_callback=heartbeat_callback,
+        )
         if jobs:
             return jobs
+        if terminal_unauthorized:
+            # The sheet answered 401 on its own access path: no later rung or proxy can
+            # add credentials, so stop instead of re-paying the retry budget per URL.
+            break
         if heartbeat_callback:
             heartbeat_callback()
     if diagnostics_name:

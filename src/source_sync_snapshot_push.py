@@ -512,6 +512,10 @@ def _push_sources_snapshot_impl(
         detail_timing,
     )
     warnings = list(write_result.get("warnings") or [])
+    if "sizeWarning" in write_result:
+        # A conflict/transient recovery recomputes the warning from the shards it
+        # actually pushed; that value is authoritative for this call.
+        size_warning = bool(write_result["sizeWarning"])
     return _with_detail_timing(
         {
             "pushed": bool(write_result.get("pushed", True)),

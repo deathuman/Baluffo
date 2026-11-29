@@ -307,6 +307,10 @@ class _FetchTextLimiter:
         attributed = False
         with self.runtime.task_lock:
             row = self.runtime.task_rows.get(source_name) if source_name else None
+            if isinstance(row, dict) and row.get("_sourceCeilingExceeded"):
+                # The source was abandoned at the ceiling. A late call must not
+                # move its terminal task row or the run's wait totals.
+                return
             if isinstance(row, dict):
                 row["_staticDomainGateWaitMs"] = (
                     int(row.get("_staticDomainGateWaitMs") or 0) + waited
@@ -367,7 +371,7 @@ class _FetchTextLimiter:
     def _write_source_heartbeat(self, source_name: str, host: str, url: str) -> None:
         with self.runtime.task_lock:
             row = self.runtime.task_rows[source_name]
-            if row.get("status") != "running":
+            if row.get("status") != "running" or row.get("_sourceCeilingExceeded"):
                 return
             row["heartbeatAt"] = now_iso()
             progress = as_json_object(row.get("progress"))

@@ -61,7 +61,16 @@ def emit_progress_line(message: str) -> None:
     print(console_safe_text(message), flush=True)
 
 
-def fallback_error_report(source_name: str, exc: Exception) -> dict[str, Any]:
+def fallback_error_report(
+    source_name: str,
+    exc: Exception,
+    *,
+    classification: str = "",
+    deadline_kind: str = "",
+    duration_ms: int = 0,
+) -> dict[str, Any]:
+    classification = clean_text(classification)
+    deadline_kind = clean_text(deadline_kind)
     report: dict[str, Any] = {
         "name": source_name,
         "status": "error",
@@ -72,7 +81,7 @@ def fallback_error_report(source_name: str, exc: Exception) -> dict[str, Any]:
         "fetchedCount": 0,
         "keptCount": 0,
         "error": format_source_error(source_name, exc),
-        "durationMs": 0,
+        "durationMs": max(0, int(duration_ms)),
         "loss": {
             "rawFetched": 0,
             "canonicalDropped": 0,
@@ -88,10 +97,14 @@ def fallback_error_report(source_name: str, exc: Exception) -> dict[str, Any]:
             },
         },
     }
+    if classification:
+        report["classification"] = classification
+    if deadline_kind:
+        report["deadlineKind"] = deadline_kind
     cls_context = ClassificationContext(
         status="error",
         error=report["error"],
-        classification="",
+        classification=classification,
         http_status=None,
         fetched_count=0,
     )
