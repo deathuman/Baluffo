@@ -193,7 +193,7 @@ def test_the_registry_id_also_reaches_the_parser_for_job_identity() -> None:
             }
         ]
     }
-    jobs = _parse_json_feed_payload(row, payload, "Giants Software", _SPEC)
+    jobs, _stats = _parse_json_feed_payload(row, payload, "Giants Software", _SPEC)
     assert jobs[0]["sourceJobId"] == ("smartrecruiters:giantssoftwaregmbh:744000148216169")
     assert jobs[0]["jobLink"] == (
         "https://jobs.smartrecruiters.com/giantssoftwaregmbh/744000148216169"

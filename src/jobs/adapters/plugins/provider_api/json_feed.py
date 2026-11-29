@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
-from src.ashby_board_urls import ashby_source_api_url
+from src.ashby_board_urls import ashby_board_slug, ashby_source_api_url
 from src.exceptions import AdapterValidationError
 from src.jobs.adapters import provider_parsers as _provider_parsers
 from src.jobs.adapters.plugins.types import AdapterPluginContext, SimpleAdapterPlugin
@@ -28,6 +28,7 @@ from src.jobs.text_utils import clean_text
 from src.jobs.transport import apply_full_read_response_headers, conditional_revalidate_url
 
 from .lifecycle import (
+    apply_parser_stats,
     apply_provider_cache_decision,
     build_provider_entry_report,
     provider_revalidate_not_modified,
@@ -39,10 +40,12 @@ from .source_errors import (
 )
 
 ParsePayload = Callable[[dict[str, object], Any, str], list[RawJob]]
+ParsePayloadWithStats = Callable[[dict[str, object], Any, str], tuple[list[RawJob], dict[str, Any]]]
 BuildUrl = Callable[[dict[str, object]], str]
 PayloadCount = Callable[[Any, list[RawJob]], int]
-ProviderParser = Callable[[Any, str, str], list[RawJob]]
+StatsProviderParser = Callable[[Any, str, str], tuple[list[RawJob], dict[str, Any]]]
 FetchPayload = Callable[[str, dict[str, str] | None], Any]
+SourceSlug = Callable[[dict[str, object]], str]
 
 JSON_FEED_SOURCE_FETCH_CONCURRENCY = 6
 
@@ -52,7 +55,10 @@ class JsonFeedSpec:
     default_error: str
     source_key: str
     url_template: str
-    parser: ProviderParser
+    # The stats parser returns the rows and the accounting of the rows it dropped in
+    # one pass. There is deliberately no rows-only twin beside it: two parsers over the
+    # same payload drift, and every JSON feed now reports its drops.
+    parser: StatsProviderParser
     payload_key: str = ""
     dotted_url_template: str = ""
     list_payload: bool = False
@@ -177,6 +183,26 @@ def _source_value(source: dict[str, object], spec: JsonFeedSpec) -> str:
     return value or _source_value_from_registry_id(source, spec)
 
 
+def _json_feed_board_slug(source: dict[str, object], spec: JsonFeedSpec) -> str:
+    """The registry tenant a board is keyed by, for coverage detail matching.
+
+    Greenhouse records its board slug on the detail entry and coverage matches on it.
+    The JSON feeds must record the same identity, or a per-board filtered result is
+    reported as the family's ``rollup_only`` instead of ``filtered_empty``.
+    """
+    if spec.source_key == "board_url":
+        return ashby_board_slug(
+            source.get("board_url")
+            or source.get("api_url")
+            or source.get("careersUrl")
+            or source.get("listing_url")
+        )
+    value = _source_value(source, spec)
+    if spec.dotted_url_template and "." in value:
+        return value.split(".", 1)[0]
+    return value
+
+
 def _build_json_feed_url(source: dict[str, object], spec: JsonFeedSpec) -> str:
     if spec.source_key == "board_url":
         # Ashby: the slug lives in the board URL's path, so the posting-API URL is
@@ -196,16 +222,8 @@ def _build_json_feed_url(source: dict[str, object], spec: JsonFeedSpec) -> str:
 
 def _parse_json_feed_payload(
     source: dict[str, object], payload: Any, studio: str, spec: JsonFeedSpec
-) -> list[RawJob]:
+) -> tuple[list[RawJob], dict[str, Any]]:
     return spec.parser(payload, _source_value(source, spec), studio)
-
-
-def _json_feed_payload_count(payload: Any, parsed: list[RawJob], spec: JsonFeedSpec) -> int:
-    if spec.list_payload and isinstance(payload, list):
-        return len(payload)
-    if spec.payload_key and isinstance(payload, dict):
-        return len(payload.get(spec.payload_key, []))
-    return len(parsed)
 
 
 JSON_FEED_SPECS: dict[str, JsonFeedSpec] = {
@@ -213,7 +231,7 @@ JSON_FEED_SPECS: dict[str, JsonFeedSpec] = {
         default_error="missing company_id/api_url",
         source_key="company_id",
         url_template="https://api.smartrecruiters.com/v1/companies/{value}/postings",
-        parser=_provider_parsers.parse_smartrecruiters_jobs_payload,
+        parser=_provider_parsers.parse_smartrecruiters_jobs_payload_with_stats,
         payload_key="content",
         page_offset_param="offset",
         page_size_param="limit",
@@ -226,7 +244,7 @@ JSON_FEED_SPECS: dict[str, JsonFeedSpec] = {
         default_error="missing account/api_url",
         source_key="account",
         url_template="https://apply.workable.com/api/v1/widget/accounts/{value}?details=true",
-        parser=_provider_parsers.parse_workable_jobs_payload,
+        parser=_provider_parsers.parse_workable_jobs_payload_with_stats,
         payload_key="jobs",
     ),
     "recruitee": JsonFeedSpec(
@@ -234,7 +252,7 @@ JSON_FEED_SPECS: dict[str, JsonFeedSpec] = {
         source_key="subdomain",
         url_template="https://{value}.recruitee.com/api/offers/",
         dotted_url_template="https://{value}/api/offers/",
-        parser=_provider_parsers.parse_recruitee_jobs_payload,
+        parser=_provider_parsers.parse_recruitee_jobs_payload_with_stats,
         payload_key="offers",
     ),
     "pinpoint": JsonFeedSpec(
@@ -242,14 +260,14 @@ JSON_FEED_SPECS: dict[str, JsonFeedSpec] = {
         source_key="subdomain",
         url_template="https://{value}.pinpointhq.com/postings.json",
         dotted_url_template="https://{value}/postings.json",
-        parser=_provider_parsers.parse_pinpoint_jobs_payload,
+        parser=_provider_parsers.parse_pinpoint_jobs_payload_with_stats,
         payload_key="data",
     ),
     "lever": JsonFeedSpec(
         default_error="missing account/api_url",
         source_key="account",
         url_template="https://api.lever.co/v0/postings/{value}?mode=json",
-        parser=_provider_parsers.parse_lever_jobs_payload,
+        parser=_provider_parsers.parse_lever_jobs_payload_with_stats,
         list_payload=True,
     ),
     # Ashby boards are client-rendered: `jobs.ashbyhq.com/<slug>` serves no `/job/`
@@ -261,7 +279,7 @@ JSON_FEED_SPECS: dict[str, JsonFeedSpec] = {
         default_error="missing board_url",
         source_key="board_url",
         url_template="",
-        parser=_provider_parsers.parse_ashby_jobs_from_payload,
+        parser=_provider_parsers.parse_ashby_jobs_from_payload_with_stats,
         payload_key="jobs",
     ),
 }
@@ -302,14 +320,55 @@ def _resolve_json_feed_fetch(
     )
 
 
+def _parse_with_optional_stats(
+    parse_payload: ParsePayload | None,
+    parse_payload_with_stats: ParsePayloadWithStats | None,
+    source: dict[str, object],
+    payload: Any,
+    studio: str,
+) -> tuple[list[RawJob], dict[str, Any]]:
+    """The stats parser when a caller has one, else the legacy rows-only parser.
+
+    Every JSON feed spec supplies a stats parser; the rows-only pair stays as an
+    additive seam for a caller that only needs rows, the way
+    ``_resolve_json_feed_fetch`` keeps the plain single-request path.
+    """
+    if parse_payload_with_stats is not None:
+        return parse_payload_with_stats(source, payload, studio)
+    if parse_payload is None:
+        raise AdapterValidationError.from_errors(["json feed runner has no parser"])
+    return parse_payload(source, payload, studio), {}
+
+
+def _apply_parse_accounting(
+    entry_report: dict[str, object],
+    parse_stats: dict[str, Any],
+    payload: Any,
+    parsed: list[RawJob],
+    payload_count: PayloadCount | None,
+) -> None:
+    """Record what the source returned, not only what survived parsing.
+
+    A stats parser names its own raw row count. A legacy rows-only parser has no
+    accounting, so its detail keeps the two counts it always had.
+    """
+    if parse_stats:
+        apply_parser_stats(entry_report, parse_stats)
+        return
+    entry_report["fetchedCount"] = (
+        payload_count(payload, parsed) if payload_count is not None else len(parsed)
+    )
+    entry_report["keptCount"] = len(parsed)
+
+
 def _run_json_feed_sources(
     *,
     adapter_name: str,
     registry_adapter: str,
     default_error: str,
-    parse_payload: ParsePayload,
+    parse_payload: ParsePayload | None = None,
     build_url: BuildUrl,
-    payload_count: PayloadCount,
+    payload_count: PayloadCount | None = None,
     fetch_text: Callable[[str, int], str],
     fetch_payload: FetchPayload | None = None,
     timeout_s: int,
@@ -317,6 +376,8 @@ def _run_json_feed_sources(
     backoff_s: float,
     source_state_rows: dict[str, dict[str, object]] | None = None,
     force_refresh_all: bool = False,
+    parse_payload_with_stats: ParsePayloadWithStats | None = None,
+    source_slug: SourceSlug | None = None,
 ) -> list[RawJob]:
     jobs: list[RawJob] = []
     errors: list[str] = []
@@ -332,11 +393,15 @@ def _run_json_feed_sources(
         source_jobs: list[RawJob] = []
         error = ""
         error_provider_url = ""
+        entry_extra: dict[str, object] = {"providerUrl": endpoint}
+        board_slug = source_slug(source) if source_slug is not None else ""
+        if board_slug:
+            entry_extra["slug"] = board_slug
         entry_report = build_provider_entry_report(
             adapter_name=adapter_name,
             studio=studio,
             source_name=source_name,
-            extra={"providerUrl": endpoint},
+            extra=entry_extra,
         )
         apply_provider_cache_decision(
             entry_report=entry_report,
@@ -379,10 +444,15 @@ def _run_json_feed_sources(
             apply_full_read_response_headers(entry_report, captured)
             entry_report["fetchMs"] = _elapsed_ms(fetch_started)
             parse_started = time.perf_counter()
-            parsed = parse_payload(source, payload, studio)
+            parsed, parse_stats = _parse_with_optional_stats(
+                parse_payload,
+                parse_payload_with_stats,
+                source,
+                payload,
+                studio,
+            )
             entry_report["parseMs"] = _elapsed_ms(parse_started)
-            entry_report["fetchedCount"] = payload_count(payload, parsed)
-            entry_report["keptCount"] = len(parsed)
+            _apply_parse_accounting(entry_report, parse_stats, payload, parsed, payload_count)
             for row in parsed:
                 row["adapter"] = adapter_name
                 row["studio"] = studio
@@ -448,11 +518,11 @@ def _json_feed_plugin(adapter_name: str) -> SimpleAdapterPlugin:
             adapter_name=adapter_name,
             registry_adapter=registry_adapter,
             default_error=spec.default_error,
-            parse_payload=lambda source, payload, studio: _parse_json_feed_payload(
+            parse_payload_with_stats=lambda source, payload, studio: _parse_json_feed_payload(
                 source, payload, studio, spec
             ),
             build_url=lambda source: _build_json_feed_url(source, spec),
-            payload_count=lambda payload, parsed: _json_feed_payload_count(payload, parsed, spec),
+            source_slug=lambda source: _json_feed_board_slug(source, spec),
             fetch_payload=lambda endpoint, capture: _fetch_json_feed_payload(
                 endpoint,
                 spec,

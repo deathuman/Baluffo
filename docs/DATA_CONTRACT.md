@@ -5,7 +5,7 @@
 > - **Canonical for:** data contracts between pipeline, bridge, frontend, and local user data flows
 > - **Not canonical for:** subsystem ownership or route wiring
 > - **Then inspect:** `src/core/schemas.py`, `src/core/contracts.py`, the owning `src/jobs/common/contracts_{runtime,source_reports,task_state,fetch_report}.py` modules, relevant tests, and the owning runtime docs
-> - **Last updated:** 2026-08-18 (backup v4, v3-only sync writes, route/ownership verification)
+> - **Last updated:** 2026-11-29 (parser drop accounting on provider detail and family rows)
 > - **Also update when changing contract shape:** `src/core/schemas.py`, `src/core/contracts.py`, the owning `src/jobs/common/contracts_{runtime,source_reports,task_state,fetch_report}.py` modules, relevant tests, and any affected UI/runtime docs
 
 This document serves as the absolute boundary and source of truth for data structures passed between the Python pipeline (`src/jobs/`) and the Vanilla JS frontend (`frontend/`).
@@ -1139,6 +1139,12 @@ Two consequences that are easy to get wrong:
 `details_broken` is in the zero-kept guard's broken-prior-bucket set: a details-broken prior read is not clean-zero evidence. Adapter-stamped classifications (`anti_bot`, `site_changed`, `timeout`, `parse`, `dead_listing`, `empty`, `ok_no_jobs`) keep their own buckets, and a strong classification takes precedence.
 
 Do **not** add `needs_review` to the guard's diagnosis refusal set. The trusted-empty page's own diagnosis is the `needs_review` fall-through, so refusing it breaks every marker promotion. This was measured, not assumed, and the resulting bucket-based hardening is the actual fix.
+
+### Parser drop accounting
+
+Greenhouse and the JSON-feed providers (Ashby, Lever, Workable, SmartRecruiters, Recruitee, Pinpoint) filter rows before the pipeline sees them, and may carry additive parser accounting on their per-board `details` entries: `rawCount` (rows the API returned), `droppedCount`, and `dropReasons` (nonzero counts keyed by the adapter's own reason). On such a detail row, `fetchedCount` is the raw row count, so `fetchedCount == rawCount`; `keptCount` is what survived parsing.
+
+A provider family rolls those fields up onto its source row, nonzero-only: `rawCount` and `droppedCount` are sums over its boards, and `dropReasons` merges the reason counts. The source row's `fetchedCount` is raised to the summed `rawCount` — never lowered — so it answers the same question a board's detail row answers: how many rows the source returned. A family whose boards were all filtered therefore reads `fetchedCount=25, keptCount=0` with `rawCount=25`/`droppedCount=25`, not `fetchedCount=0` beside a detail entry that says 25. The family's `loss` block keeps describing the loader-to-output flow and deliberately does **not** follow the raised `fetchedCount`: the loader returned no rows, so `loss.rawFetched` stays `0` — the parser's drops happened before it. Raising it would also make `has_all_rows_canonical_dropped` true — claiming canonicalisation dropped rows it never saw, and short-circuiting the zero-kept diagnosis through that guard. The crawl-level `summary.rawFetched`/`summary.canonicalDropped` do follow the raised family count, so they include the parser's filtered rows. The coverage harness still classifies the filtered shape as `filtered_empty`, distinct from `fetched_empty` (asked, no rows) and `not_selected` (never asked). `filtered_empty` is a harness state, not a report field.
 
 ### Source health triage
 

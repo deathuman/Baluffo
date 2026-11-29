@@ -215,25 +215,61 @@ def _infer_greenhouse_location_details(row: dict[str, Any], location_name: str) 
     return location_details
 
 
-def parse_greenhouse_jobs_payload(
+# One reason vocabulary for every provider parser, so a report reader can compare
+# them. A parser only emits the reasons it can reach: `unlisted` is Ashby's own
+# `isListed: false`, and `general_application` only Greenhouse and Recruitee.
+DROP_REASONS = (
+    "invalid_row",
+    "missing_title_or_link",
+    "general_application",
+    "non_game_job",
+    "unlisted",
+)
+
+
+def _drop_counts(*reasons: str) -> dict[str, int]:
+    return dict.fromkeys(reasons, 0)
+
+
+def _parse_stats(raw_count: int, jobs: list[RawJob], drop_counts: dict[str, int]) -> dict[str, Any]:
+    return {
+        "rawCount": raw_count,
+        "keptCount": len(jobs),
+        "droppedCount": raw_count - len(jobs),
+        "dropReasons": {reason: count for reason, count in drop_counts.items() if count},
+    }
+
+
+def parse_greenhouse_jobs_payload_with_stats(
     payload: Any, board_slug: str, fallback_company: str = ""
-) -> list[RawJob]:
+) -> tuple[list[RawJob], dict[str, Any]]:
+    """Rows plus the accounting of every raw row the parser dropped.
+
+    A zero kept count cannot tell an empty board from a board whose rows were all
+    filtered: a board serving only "Spontaneous applications" and a board serving
+    thirty-two legal, finance and marketing roles both parse to zero. The raw and
+    dropped counts travel with the rows so that zero reads as a filter result.
+    """
     rows = payload.get("jobs") if isinstance(payload, dict) else None
-    if not isinstance(rows, list):
-        return []
+    raw_rows = rows if isinstance(rows, list) else []
+    drop_counts = _drop_counts(*DROP_REASONS)
     company_fallback = clean_text(fallback_company) or board_slug.replace("-", " ").title()
     jobs: list[RawJob] = []
-    for row in rows:
+    for row in raw_rows:
         if not isinstance(row, dict):
+            drop_counts["invalid_row"] += 1
             continue
         title = clean_text(row.get("title"))
         job_link = clean_text(row.get("absolute_url") or row.get("url"))
         if _is_general_application_title(title):
+            drop_counts["general_application"] += 1
             continue
         if not title or not job_link:
+            drop_counts["missing_title_or_link"] += 1
             continue
         company = clean_text(row.get("company_name")) or company_fallback
         if not looks_like_game_job(title, company):
+            drop_counts["non_game_job"] += 1
             continue
         location_obj = row.get("location")
         location_name = (
@@ -259,33 +295,49 @@ def parse_greenhouse_jobs_payload(
                 "locationSummary": clean_text(location_details.get("locationSummary")),
             }
         )
+    return jobs, _parse_stats(len(raw_rows), jobs, drop_counts)
+
+
+def parse_greenhouse_jobs_payload(
+    payload: Any, board_slug: str, fallback_company: str = ""
+) -> list[RawJob]:
+    jobs, _stats = parse_greenhouse_jobs_payload_with_stats(
+        payload, board_slug, fallback_company=fallback_company
+    )
     return jobs
 
 
-def parse_ashby_jobs_from_payload(
+def parse_ashby_jobs_from_payload_with_stats(
     payload: Any, board_url: str, fallback_company: str = ""
-) -> list[RawJob]:
-    """Rows from an Ashby posting-API payload (``{"apiVersion": ..., "jobs": [...]}``).
+) -> tuple[list[RawJob], dict[str, Any]]:
+    """Rows plus the accounting of every raw row the parser dropped.
 
     The API is the board's own data; the rendered page is not a substitute,
     because Ashby serves it with zero ``/job/`` anchors. ``board_url`` is the
     board the payload came from and only supplies the link prefix, so a row
     missing ``jobUrl`` still resolves to a stable link.
     """
+    raw_rows = _as_list(_as_dict(payload).get("jobs"))
+    drop_counts = _drop_counts(*DROP_REASONS)
     jobs: list[RawJob] = []
-    payload_object = _as_dict(payload)
-    for row_value in _as_list(payload_object.get("jobs")):
+    for row_value in raw_rows:
+        if not isinstance(row_value, dict):
+            drop_counts["invalid_row"] += 1
+            continue
         row = _as_dict(row_value)
         if row.get("isListed") is False:
+            drop_counts["unlisted"] += 1
             continue
         posting_id = clean_text(row.get("id"))
         title = clean_text(row.get("title"))
         if not posting_id or not title:
+            drop_counts["missing_title_or_link"] += 1
             continue
         company = clean_text(fallback_company) or "Unknown"
         if not looks_like_game_job(title, company):
             # The row filter every JSON-feed parser applies: an Ashby board serves
             # the studio's whole board, and back-office roles are not the feed.
+            drop_counts["non_game_job"] += 1
             continue
         location_parts = [clean_text(row.get("location"))]
         location_parts.extend(
@@ -320,6 +372,15 @@ def parse_ashby_jobs_from_payload(
                 "locationSummary": clean_text(location_details.get("locationSummary")),
             }
         )
+    return jobs, _parse_stats(len(raw_rows), jobs, drop_counts)
+
+
+def parse_ashby_jobs_from_payload(
+    payload: Any, board_url: str, fallback_company: str = ""
+) -> list[RawJob]:
+    jobs, _stats = parse_ashby_jobs_from_payload_with_stats(
+        payload, board_url, fallback_company=fallback_company
+    )
     return jobs
 
 
@@ -446,20 +507,22 @@ def _is_general_application_title(title: str) -> bool:
     }
 
 
-def parse_lever_jobs_payload(
+def parse_lever_jobs_payload_with_stats(
     payload: Any, account: str, fallback_company: str = ""
-) -> list[RawJob]:
-    if not isinstance(payload, list):
-        return []
+) -> tuple[list[RawJob], dict[str, Any]]:
+    raw_rows = payload if isinstance(payload, list) else []
+    drop_counts = _drop_counts(*DROP_REASONS)
     jobs: list[RawJob] = []
     company = clean_text(fallback_company) or account.replace("-", " ").title()
-    for row_value in payload:
+    for row_value in raw_rows:
         if not isinstance(row_value, dict):
+            drop_counts["invalid_row"] += 1
             continue
         row = _as_dict(row_value)
         title = clean_text(row.get("text"))
         link = clean_text(row.get("hostedUrl") or row.get("applyUrl") or row.get("url"))
         if not title or not link:
+            drop_counts["missing_title_or_link"] += 1
             continue
         categories = _as_dict(row.get("categories"))
         location_text = clean_text(categories.get("location") or row.get("location"))
@@ -481,6 +544,7 @@ def parse_lever_jobs_payload(
             ]
         )
         if not looks_like_game_job(title, company, tags_text):
+            drop_counts["non_game_job"] += 1
             continue
         jobs.append(
             {
@@ -498,26 +562,35 @@ def parse_lever_jobs_payload(
                 "locationSummary": clean_text(location_details.get("locationSummary")),
             }
         )
+    return jobs, _parse_stats(len(raw_rows), jobs, drop_counts)
+
+
+def parse_lever_jobs_payload(
+    payload: Any, account: str, fallback_company: str = ""
+) -> list[RawJob]:
+    jobs, _stats = parse_lever_jobs_payload_with_stats(
+        payload, account, fallback_company=fallback_company
+    )
     return jobs
 
 
-def parse_smartrecruiters_jobs_payload(
+def parse_smartrecruiters_jobs_payload_with_stats(
     payload: Any, company_id: str, fallback_company: str = ""
-) -> list[RawJob]:
-    payload_dict = _as_dict(payload)
-    rows = _as_list(payload_dict.get("content"))
-    if not rows:
-        return []
+) -> tuple[list[RawJob], dict[str, Any]]:
+    raw_rows = _as_list(_as_dict(payload).get("content"))
+    drop_counts = _drop_counts(*DROP_REASONS)
     jobs: list[RawJob] = []
     company = clean_text(fallback_company) or company_id
-    for row_value in rows:
+    for row_value in raw_rows:
         if not isinstance(row_value, dict):
+            drop_counts["invalid_row"] += 1
             continue
         row = _as_dict(row_value)
         title = clean_text(row.get("name"))
         posting_id = clean_text(row.get("id") or row.get("ref"))
         link = _smartrecruiters_public_job_link(company_id, posting_id, row.get("ref"))
         if not title or not (posting_id or link):
+            drop_counts["missing_title_or_link"] += 1
             continue
         location_obj = _as_dict(row.get("location"))
         location_details = _normalized_location_details(location_obj)
@@ -544,6 +617,7 @@ def parse_smartrecruiters_jobs_payload(
             ]
         )
         if not looks_like_game_job(title, company, tags):
+            drop_counts["non_game_job"] += 1
             continue
         jobs.append(
             {
@@ -561,20 +635,29 @@ def parse_smartrecruiters_jobs_payload(
                 "locationSummary": clean_text(location_details.get("locationSummary")),
             }
         )
+    return jobs, _parse_stats(len(raw_rows), jobs, drop_counts)
+
+
+def parse_smartrecruiters_jobs_payload(
+    payload: Any, company_id: str, fallback_company: str = ""
+) -> list[RawJob]:
+    jobs, _stats = parse_smartrecruiters_jobs_payload_with_stats(
+        payload, company_id, fallback_company=fallback_company
+    )
     return jobs
 
 
-def parse_workable_jobs_payload(
+def parse_workable_jobs_payload_with_stats(
     payload: Any, account: str, fallback_company: str = ""
-) -> list[RawJob]:
+) -> tuple[list[RawJob], dict[str, Any]]:
     payload_dict = _as_dict(payload)
-    rows = _as_list(payload_dict.get("jobs"))
-    if not rows:
-        return []
+    raw_rows = _as_list(payload_dict.get("jobs"))
+    drop_counts = _drop_counts(*DROP_REASONS)
     company = clean_text(payload_dict.get("name")) or clean_text(fallback_company) or account
     jobs: list[RawJob] = []
-    for row_value in rows:
+    for row_value in raw_rows:
         if not isinstance(row_value, dict):
+            drop_counts["invalid_row"] += 1
             continue
         row = _as_dict(row_value)
         title = clean_text(row.get("title"))
@@ -616,8 +699,10 @@ def parse_workable_jobs_payload(
             ]
         )
         if not title or not link:
+            drop_counts["missing_title_or_link"] += 1
             continue
         if not looks_like_game_job(title, company, tags):
+            drop_counts["non_game_job"] += 1
             continue
         jobs.append(
             {
@@ -635,6 +720,15 @@ def parse_workable_jobs_payload(
                 "locationSummary": clean_text(location_details.get("locationSummary")),
             }
         )
+    return jobs, _parse_stats(len(raw_rows), jobs, drop_counts)
+
+
+def parse_workable_jobs_payload(
+    payload: Any, account: str, fallback_company: str = ""
+) -> list[RawJob]:
+    jobs, _stats = parse_workable_jobs_payload_with_stats(
+        payload, account, fallback_company=fallback_company
+    )
     return jobs
 
 
@@ -723,15 +817,14 @@ def _epic_games_job_row(row: dict[str, Any], company: str) -> RawJob | None:
     }
 
 
-def parse_recruitee_jobs_payload(
+def parse_recruitee_jobs_payload_with_stats(
     payload: Any,
     subdomain: str,
     fallback_company: str = "",
-) -> list[RawJob]:
+) -> tuple[list[RawJob], dict[str, Any]]:
     payload_dict = _as_dict(payload)
-    rows = _as_list(payload_dict.get("offers"))
-    if not rows:
-        return []
+    raw_rows = _as_list(payload_dict.get("offers"))
+    drop_counts = _drop_counts(*DROP_REASONS)
     company_payload = _as_dict(payload_dict.get("company"))
     company = (
         clean_text(company_payload.get("name"))
@@ -739,8 +832,9 @@ def parse_recruitee_jobs_payload(
         or subdomain.replace("-", " ").title()
     )
     jobs: list[RawJob] = []
-    for row_value in rows:
+    for row_value in raw_rows:
         if not isinstance(row_value, dict):
+            drop_counts["invalid_row"] += 1
             continue
         row = _as_dict(row_value)
         title = clean_text(row.get("title") or row.get("name"))
@@ -751,6 +845,7 @@ def parse_recruitee_jobs_payload(
             or row.get("apply_url")
         )
         if _is_general_application_title(title):
+            drop_counts["general_application"] += 1
             continue
         location_obj = _as_dict(row.get("location"))
         location_text = " ".join(
@@ -781,8 +876,10 @@ def parse_recruitee_jobs_payload(
             ]
         )
         if not title or not link:
+            drop_counts["missing_title_or_link"] += 1
             continue
         if not looks_like_game_job(title, company, tags):
+            drop_counts["non_game_job"] += 1
             continue
         jobs.append(
             {
@@ -804,27 +901,39 @@ def parse_recruitee_jobs_payload(
                 "locationSummary": clean_text(location_details.get("locationSummary")),
             }
         )
-    return jobs
+    return jobs, _parse_stats(len(raw_rows), jobs, drop_counts)
 
 
-def parse_pinpoint_jobs_payload(
+def parse_recruitee_jobs_payload(
     payload: Any,
     subdomain: str,
     fallback_company: str = "",
 ) -> list[RawJob]:
+    jobs, _stats = parse_recruitee_jobs_payload_with_stats(
+        payload, subdomain, fallback_company=fallback_company
+    )
+    return jobs
+
+
+def parse_pinpoint_jobs_payload_with_stats(
+    payload: Any,
+    subdomain: str,
+    fallback_company: str = "",
+) -> tuple[list[RawJob], dict[str, Any]]:
     payload_dict = _as_dict(payload)
-    rows = _as_list(payload_dict.get("data"))
-    if not rows:
-        return []
+    raw_rows = _as_list(payload_dict.get("data"))
+    drop_counts = _drop_counts(*DROP_REASONS)
     company = clean_text(fallback_company) or subdomain.replace("-", " ").title()
     jobs: list[RawJob] = []
-    for row_value in rows:
+    for row_value in raw_rows:
         if not isinstance(row_value, dict):
+            drop_counts["invalid_row"] += 1
             continue
         row = _as_dict(row_value)
         title = clean_text(row.get("title"))
         link = clean_text(row.get("url"))
         if not title or not link:
+            drop_counts["missing_title_or_link"] += 1
             continue
         location_obj = _as_dict(row.get("location"))
         location_text = clean_text(location_obj.get("name"))
@@ -853,6 +962,7 @@ def parse_pinpoint_jobs_payload(
             ]
         )
         if not looks_like_game_job(title, company, tags):
+            drop_counts["non_game_job"] += 1
             continue
         jobs.append(
             {
@@ -872,6 +982,17 @@ def parse_pinpoint_jobs_payload(
                 "locationSummary": clean_text(location_details.get("locationSummary")),
             }
         )
+    return jobs, _parse_stats(len(raw_rows), jobs, drop_counts)
+
+
+def parse_pinpoint_jobs_payload(
+    payload: Any,
+    subdomain: str,
+    fallback_company: str = "",
+) -> list[RawJob]:
+    jobs, _stats = parse_pinpoint_jobs_payload_with_stats(
+        payload, subdomain, fallback_company=fallback_company
+    )
     return jobs
 
 

@@ -428,6 +428,58 @@ def _apply_source_fingerprint(
     report["fingerprintChanged"] = bool(current_fingerprint != previous_fingerprint)
 
 
+def _non_negative_int(value: Any) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def _apply_detail_drop_accounting(
+    *,
+    report: dict[str, Any],
+    detail_rows: list[dict[str, Any]],
+) -> None:
+    """Roll a provider family's per-board parser accounting onto its rollup row.
+
+    A fully filtered family is the case this exists for: every board answered with
+    rows the parser dropped, the loader returned none, and the family row read
+    fetched/kept 0/0 with no way to tell it from a family whose boards were empty.
+    The per-board details already carry the evidence; the rollup row is what most
+    readers open. Additive: rows whose details carry no parser accounting keep the
+    exact shape they had.
+
+    ``fetchedCount`` answers here what it answers on a board's detail row: how many
+    rows the source returned. The loader only returns the rows that survived parsing,
+    so the rollup is raised to the summed ``rawCount`` -- the isolated Penn Interactive
+    run read ``fetchedCount 0`` on a family whose own detail said 25 fetched, 25 raw.
+
+    ``report["loss"]`` is deliberately left loader-derived: these rows never reached
+    canonicalisation, so ``loss.rawFetched`` stays 0 for a fully filtered family, and
+    ``has_all_rows_canonical_dropped`` must not fire on the adapter's own drops.
+    """
+    raw_count = 0
+    dropped_count = 0
+    drop_reasons: Counter[str] = Counter()
+    for detail in detail_rows:
+        raw_count += _non_negative_int(detail.get("rawCount"))
+        dropped_count += _non_negative_int(detail.get("droppedCount"))
+        for reason, count in as_json_object(detail.get("dropReasons")).items():
+            reason_key = clean_text(reason)
+            if reason_key:
+                drop_reasons[reason_key] += _non_negative_int(count)
+    dropped_count = max(dropped_count, sum(drop_reasons.values()))
+    if raw_count:
+        report["rawCount"] = raw_count
+        # Never lower it: a family with partial accounting keeps the larger of the
+        # loader's row count and the raw rows its boards reported.
+        report["fetchedCount"] = max(_non_negative_int(report.get("fetchedCount")), raw_count)
+    if dropped_count:
+        report["droppedCount"] = dropped_count
+    if drop_reasons:
+        report["dropReasons"] = dict(sorted(drop_reasons.items()))
+
+
 def _apply_diagnostics(
     *,
     name: str,
@@ -445,7 +497,9 @@ def _apply_diagnostics(
     details = diag.get("details")
     if isinstance(details, list) and details:
         report["details"] = details
-    return diag, json_object_rows(details)
+    detail_rows = json_object_rows(details)
+    _apply_detail_drop_accounting(report=report, detail_rows=detail_rows)
+    return diag, detail_rows
 
 
 def _apply_detail_cache_counts(

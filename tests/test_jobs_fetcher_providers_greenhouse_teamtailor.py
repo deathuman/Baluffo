@@ -1,5 +1,6 @@
 """Tests for jobs fetcher providers Greenhouse and Teamtailor runtime behavior."""
 
+import json
 from unittest import mock
 
 import pytest
@@ -112,6 +113,61 @@ def test_run_greenhouse_boards_source_with_fixture() -> None:
         jf.STUDIO_SOURCE_REGISTRY = previous
 
 
+def test_run_greenhouse_boards_source_reports_filtered_rows_not_an_empty_board() -> None:
+    payload = json.dumps(
+        {
+            "jobs": [
+                {
+                    "id": 1,
+                    "title": "Spontaneous applications",
+                    "absolute_url": "https://job-boards.greenhouse.io/sportygroup/jobs/1",
+                },
+                {
+                    "id": 2,
+                    "title": "Senior Accountant",
+                    "absolute_url": "https://job-boards.greenhouse.io/sportygroup/jobs/2",
+                },
+                {
+                    "id": 3,
+                    "title": "Legal Counsel",
+                    "absolute_url": "https://job-boards.greenhouse.io/sportygroup/jobs/3",
+                },
+            ]
+        }
+    )
+    previous = list(jf.STUDIO_SOURCE_REGISTRY)
+    jf.STUDIO_SOURCE_REGISTRY = [
+        {
+            "name": "Sporty Group",
+            "studio": "Sporty Group",
+            "adapter": "greenhouse",
+            "slug": "sportygroup",
+            "enabledByDefault": True,
+        }
+    ]
+
+    try:
+        with mock.patch.object(
+            jobs_registry, "STUDIO_SOURCE_REGISTRY", list(jf.STUDIO_SOURCE_REGISTRY)
+        ):
+            rows = jf.run_greenhouse_boards_source(
+                fetch_text=lambda _url, _timeout: payload,
+                timeout_s=5,
+                retries=0,
+                backoff_s=0,
+            )
+    finally:
+        jf.STUDIO_SOURCE_REGISTRY = previous
+
+    assert rows == []
+    detail = jf.SOURCE_DIAGNOSTICS["greenhouse_boards"]["details"][0]
+    assert detail["rawCount"] == 3
+    assert detail["fetchedCount"] == 3
+    assert detail["keptCount"] == 0
+    assert detail["droppedCount"] == 3
+    assert detail["dropReasons"] == {"general_application": 1, "non_game_job": 2}
+
+
 def test_run_greenhouse_boards_source_targets_one_board_by_host_and_tenant() -> None:
     payload = _fixture("greenhouse_guerrilla_jobs.json")
     previous = list(jf.STUDIO_SOURCE_REGISTRY)
@@ -153,7 +209,7 @@ def test_run_greenhouse_boards_source_targets_one_board_by_host_and_tenant() -> 
             )
 
             assert len(fetched) == 1
-            assert fetched[0].split("/", 3)[2] == "boards-api.eu.greenhouse.io"
+            assert fetched[0].split("/", 3)[2] == "boards.eu.greenhouse.io"
             assert "/kambi/jobs" in fetched[0]
             assert len(rows) == 2
     finally:

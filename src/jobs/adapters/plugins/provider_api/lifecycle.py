@@ -8,7 +8,7 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused provider lifecyc
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from src.exceptions import AdapterValidationError
@@ -139,6 +139,23 @@ def run_registry_entries_source(
     if errors:
         raise AdapterValidationError.from_errors(errors)
     return []
+
+
+def apply_parser_stats(entry_report: dict[str, object], stats: Mapping[str, Any]) -> None:
+    """Copy a parser's raw/dropped accounting onto its entry report.
+
+    ``fetchedCount`` is the rows the source returned, not the rows that survived, so a
+    board whose rows were all filtered reads ``fetchedCount == rawCount`` with
+    ``droppedCount`` and ``dropReasons`` instead of looking like an empty board.
+    """
+    raw_count = int(stats.get("rawCount") or 0)
+    entry_report["rawCount"] = raw_count
+    entry_report["fetchedCount"] = raw_count
+    entry_report["keptCount"] = int(stats.get("keptCount") or 0)
+    dropped_count = int(stats.get("droppedCount") or 0)
+    if dropped_count:
+        entry_report["droppedCount"] = dropped_count
+        entry_report["dropReasons"] = dict(stats.get("dropReasons") or {})
 
 
 def skip_provider_for_cache(entry_report: dict[str, object]) -> bool:

@@ -3,12 +3,13 @@
 import json
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import src.jobs.text_utils as jobs_text_utils
 from src import jobs_fetcher as jf
 from src.jobs.pipeline_runtime_summary import PipelineTaskRuntime
 from src.jobs.pipeline_runtime_writers import make_task_state_writer
-from src.jobs.pipeline_source_results import _classify_report_outcome
+from src.jobs.pipeline_source_results import _apply_diagnostics, _classify_report_outcome
 from src.jobs.pipeline_stage_source_execution import _failure_bucket_from_zero_extract_context
 from src.pipeline_io import write_pipeline_rows_sidecar
 from src.shared.json_io import read_json
@@ -496,3 +497,77 @@ def test_pipeline_marks_missing_for_successful_sources_even_when_other_sources_f
             assert str(entry.get("removedAt") or "")
     finally:
         jf.default_source_loaders = previous_default_loaders
+
+
+def test_greenhouse_family_row_rolls_up_per_board_raw_and_drop_counts() -> None:
+    """A fully filtered family must not read fetched/kept 0/0 with no explanation."""
+    details = [
+        {
+            "name": "Sporty Group",
+            "status": "ok",
+            "rawCount": 32,
+            "fetchedCount": 32,
+            "keptCount": 0,
+            "droppedCount": 32,
+            "dropReasons": {"non_game_job": 32},
+        },
+        {
+            "name": "Keen",
+            "status": "ok",
+            "rawCount": 1,
+            "fetchedCount": 1,
+            "keptCount": 0,
+            "droppedCount": 1,
+            "dropReasons": {"general_application": 1},
+        },
+    ]
+    root = SimpleNamespace(
+        SOURCE_DIAGNOSTICS={
+            "greenhouse_boards": {
+                "adapter": "greenhouse",
+                "studio": "multiple",
+                "details": details,
+            }
+        }
+    )
+    report: dict[str, object] = {
+        "name": "greenhouse_boards",
+        "status": "ok",
+        "fetchedCount": 0,
+        "keptCount": 0,
+    }
+
+    _apply_diagnostics(name="greenhouse_boards", root_module=root, report=report)
+
+    assert report["rawCount"] == 33
+    assert report["fetchedCount"] == 33
+    assert report["droppedCount"] == 33
+    assert report["dropReasons"] == {"general_application": 1, "non_game_job": 32}
+    assert report["details"] == details
+
+
+def test_source_row_without_parser_accounting_keeps_its_shape() -> None:
+    """The rollup is additive: a clean family gains no empty accounting keys."""
+    root = SimpleNamespace(
+        SOURCE_DIAGNOSTICS={
+            "greenhouse_boards": {
+                "adapter": "greenhouse",
+                "studio": "multiple",
+                "details": [
+                    {"name": "Guerrilla Games", "status": "ok", "fetchedCount": 2, "keptCount": 2}
+                ],
+            }
+        }
+    )
+    report: dict[str, object] = {
+        "name": "greenhouse_boards",
+        "status": "ok",
+        "fetchedCount": 2,
+        "keptCount": 2,
+    }
+
+    _apply_diagnostics(name="greenhouse_boards", root_module=root, report=report)
+
+    assert "rawCount" not in report
+    assert "droppedCount" not in report
+    assert "dropReasons" not in report

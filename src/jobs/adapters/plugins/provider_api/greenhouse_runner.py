@@ -25,6 +25,7 @@ from src.jobs.text_utils import clean_text
 from src.jobs.transport import apply_full_read_response_headers
 
 from .lifecycle import (
+    apply_parser_stats,
     apply_provider_cache_decision,
     build_provider_entry_report,
     provider_revalidate_not_modified,
@@ -104,15 +105,14 @@ def _run_greenhouse_boards(
             entry_report["fetchMs"] = _elapsed_ms(fetch_started)
             parse_started = time.perf_counter()
             payload = json.loads(text)
-            parsed = _provider_parsers.parse_greenhouse_jobs_payload(
+            parsed, parse_stats = _provider_parsers.parse_greenhouse_jobs_payload_with_stats(
                 payload, slug, fallback_company=label
             )
             entry_report["parseMs"] = _elapsed_ms(parse_started)
             for row in parsed:
                 row["adapter"] = "greenhouse"
                 row["studio"] = clean_text(board.get("studio")) or label
-            entry_report["fetchedCount"] = len(parsed)
-            entry_report["keptCount"] = len(parsed)
+            apply_parser_stats(entry_report, parse_stats)
             board_jobs.extend(parsed)
         except EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS as exc:
             reraise_unexpected_provider_api_source_exception(exc)

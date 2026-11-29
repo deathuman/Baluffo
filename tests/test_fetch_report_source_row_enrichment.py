@@ -14,11 +14,13 @@ from src.jobs.text_utils import clean_text, norm_text
 from src.shared.fetch_report_normalization import (
     apply_jobs_fetch_report_details,
     apply_jobs_fetch_report_zero_kept_classification,
+    coerce_fetch_report_detail_row,
     enrich_fetch_report_dead_listing_fields,
     enrich_fetch_report_source_row_metadata,
     enrich_jobs_fetch_report_dynamic_redundant_provider_fields,
     enrich_jobs_fetch_report_site_changed_url_surface,
     enrich_jobs_fetch_report_source_row_fields,
+    normalize_bridge_fetch_report_source_row,
     normalize_fetch_report_detail_stats,
     normalize_fetch_report_loss,
     normalize_fetch_report_stage_timings,
@@ -216,6 +218,105 @@ def test_jobs_source_report_row_uses_shared_field_enrichment() -> None:
         row["details"][0]["loss"],
         clean_text_func=clean_text,
     )
+
+
+def test_fetch_report_details_keep_parser_raw_and_drop_reason_counts() -> None:
+    """A zero kept count must travel beside the rows the parser actually saw."""
+    normalized = normalize_jobs_fetch_report_detail_item(
+        {
+            "name": "Sporty Group",
+            "adapter": "greenhouse",
+            "status": "OK",
+            "rawCount": "32",
+            "fetchedCount": "32",
+            "keptCount": "0",
+            "droppedCount": "32",
+            "dropReasons": {"non_game_job": "32", "general_application": "1"},
+        }
+    )
+
+    assert normalized["rawCount"] == 32
+    assert normalized["droppedCount"] == 32
+    assert normalized["dropReasons"] == {"general_application": 1, "non_game_job": 32}
+
+
+def test_normalized_source_row_keeps_filtered_board_detail_accounting() -> None:
+    """The written report must say 32 raw / 0 kept, not 0 / 0."""
+    normalized = normalize_source_report_row(
+        {
+            "name": "greenhouse_boards",
+            "adapter": "greenhouse",
+            "status": "ok",
+            "fetchedCount": 0,
+            "keptCount": 0,
+            "rawCount": 32,
+            "droppedCount": 32,
+            "dropReasons": {"non_game_job": 32},
+            "details": [
+                {
+                    "name": "Sporty Group",
+                    "adapter": "greenhouse",
+                    "status": "ok",
+                    "rawCount": 32,
+                    "fetchedCount": 32,
+                    "keptCount": 0,
+                    "droppedCount": 32,
+                    "dropReasons": {"non_game_job": 32},
+                }
+            ],
+        }
+    )
+
+    assert normalized["rawCount"] == 32
+    assert normalized["droppedCount"] == 32
+    assert normalized["dropReasons"] == {"non_game_job": 32}
+    detail = normalized["details"][0]
+    assert detail["rawCount"] == 32
+    assert detail["fetchedCount"] == 32
+    assert detail["keptCount"] == 0
+    assert detail["droppedCount"] == 32
+    assert detail["dropReasons"] == {"non_game_job": 32}
+
+
+def test_bridge_source_row_keeps_rolled_up_parser_drop_accounting() -> None:
+    """The bridge reads the same family row; it must not drop the rollup on the floor."""
+    normalized = normalize_bridge_fetch_report_source_row(
+        {
+            "name": "greenhouse_boards",
+            "adapter": "greenhouse",
+            "status": "ok",
+            "fetchedCount": 0,
+            "keptCount": 0,
+            "rawCount": "33",
+            "droppedCount": "33",
+            "dropReasons": {"non_game_job": "32", "general_application": "1"},
+            "details": [],
+        }
+    )
+
+    assert normalized is not None
+    assert normalized["rawCount"] == 33
+    assert normalized["droppedCount"] == 33
+    assert normalized["dropReasons"] == {"general_application": 1, "non_game_job": 32}
+
+
+def test_bridge_detail_rows_keep_parser_drop_accounting() -> None:
+    coerced = coerce_fetch_report_detail_row(
+        {
+            "name": "Sporty Group",
+            "adapter": "greenhouse",
+            "status": "ok",
+            "rawCount": "32",
+            "keptCount": "0",
+            "droppedCount": "32",
+            "dropReasons": {"non_game_job": "32"},
+        }
+    )
+
+    assert coerced is not None
+    assert coerced["rawCount"] == 32
+    assert coerced["droppedCount"] == 32
+    assert coerced["dropReasons"] == {"non_game_job": 32}
 
 
 def test_jobs_source_report_row_uses_shared_zero_kept_classification() -> None:

@@ -1,11 +1,13 @@
 """Tests for jobs fetcher pipeline provider-family behavior."""
 
 import json
+from pathlib import Path
 from typing import Any
 from unittest import mock
 
 from src import jobs_fetcher as jf
 from tests.helpers.concurrency import BlockingActiveCounter
+from tests.helpers.temp_paths import workspace_tmpdir
 
 
 def test_provider_family_json_sources_refresh_only_stale_boards() -> None:
@@ -191,6 +193,228 @@ def test_provider_family_revalidate_only_board_skips_fetch_on_not_modified() -> 
     assert details[0]["cacheDecision"] == "revalidate_only"
     assert details[0]["cacheDecisionReason"] == "not_modified_304"
     assert details[0]["httpStatus"] == 304
+
+
+def test_json_feed_family_reports_raw_and_filtered_rows() -> None:
+    """The real Lever spec must hand its parser accounting to the family detail row."""
+    from src.jobs.adapters.plugins.provider_api import json_feed as json_feed_module
+
+    captured: dict[str, Any] = {}
+
+    def _registry_entries(adapter: str):
+        assert adapter == "lever"
+        return [{"name": "Studio A", "studio": "Studio A", "account": "studio-a"}]
+
+    def _fetch_with_retries(
+        url: str, fetch_text, timeout_s: int, retries: int, backoff_s: float, **_kwargs
+    ) -> str:
+        assert url == "https://api.lever.co/v0/postings/studio-a?mode=json"
+        return json.dumps(
+            [
+                {
+                    "id": "1",
+                    "text": "Gameplay Engineer",
+                    "hostedUrl": "https://jobs.lever.co/studio-a/1",
+                    "categories": {"team": "Game Engineering"},
+                    "descriptionPlain": "Build gameplay systems for our game team.",
+                },
+                {
+                    "id": "2",
+                    "text": "Senior Accountant",
+                    "hostedUrl": "https://jobs.lever.co/studio-a/2",
+                    "categories": {"team": "Finance"},
+                    "descriptionPlain": "Own the ledger.",
+                },
+                {"id": "3", "text": "Gameplay Engineer"},
+            ]
+        )
+
+    def _set_source_diagnostics(source_name: str, **kwargs) -> None:
+        captured["source_name"] = source_name
+        captured["kwargs"] = kwargs
+
+    with (
+        mock.patch.object(json_feed_module, "registry_entries", side_effect=_registry_entries),
+        mock.patch.object(json_feed_module, "fetch_with_retries", side_effect=_fetch_with_retries),
+        mock.patch.object(
+            json_feed_module,
+            "set_source_diagnostics",
+            side_effect=_set_source_diagnostics,
+        ),
+    ):
+        rows = json_feed_module._json_feed_plugin("lever").run(
+            fetch_text=lambda url, timeout: "",
+            timeout_s=5,
+            retries=0,
+            backoff_s=0,
+        )
+
+    assert captured["source_name"] == "lever_sources"
+    assert [row["title"] for row in rows] == ["Gameplay Engineer"]
+    detail = captured["kwargs"]["details"][0]
+    assert detail["slug"] == "studio-a"
+    assert detail["rawCount"] == 3
+    assert detail["fetchedCount"] == 3
+    assert detail["keptCount"] == 1
+    assert detail["droppedCount"] == 2
+    assert detail["dropReasons"] == {"missing_title_or_link": 1, "non_game_job": 1}
+
+
+def _fully_filtered_family_loader():
+    """A provider family whose only board served 25 rows and kept none."""
+
+    def loader(**_: object) -> list[Any]:
+        jf.SOURCE_DIAGNOSTICS["greenhouse_boards"] = {
+            "adapter": "greenhouse",
+            "studio": "multiple",
+            "details": [
+                {
+                    "name": "Penn Interactive",
+                    "status": "ok",
+                    "cacheDecision": "run_now",
+                    "fetchedCount": 25,
+                    "rawCount": 25,
+                    "keptCount": 0,
+                    "droppedCount": 25,
+                    "dropReasons": {"non_game_job": 25},
+                }
+            ],
+        }
+        return []
+
+    return loader
+
+
+def test_fully_filtered_family_rolls_its_raw_rows_into_summary_totals() -> None:
+    """`summary.rawFetched` must count what the boards served, not what survived parsing.
+
+    The raised family `fetchedCount` is what the crawl summary sums, so the isolated
+    Penn Interactive shape (25 rows, 25 filtered) contributes 25 to `rawFetched` and
+    25 to `canonicalDropped` instead of participating as 0 fetched / 0 dropped.
+    """
+    with workspace_tmpdir("jobs-fetcher-family-summary") as tmp:
+        report = jf.run_pipeline(
+            output_dir=Path(tmp),
+            source_loaders=[("greenhouse_boards", _fully_filtered_family_loader())],
+            show_progress=False,
+            force_refresh_all=True,
+        )
+
+    row = next(item for item in report["sources"] if item["name"] == "greenhouse_boards")
+    summary = report["summary"]
+    assert row["fetchedCount"] == 25
+    assert row["keptCount"] == 0
+    assert summary["rawFetched"] == 25
+    assert summary["canonicalKept"] == 0
+    assert summary["canonicalDropped"] == 25
+
+
+def test_fully_filtered_family_loss_block_stays_loader_derived() -> None:
+    """Deliberate: `loss` describes the loader-to-output flow, not the adapter's drops.
+
+    The board's 25 rows all died inside the adapter's own filter, so canonicalisation
+    never saw one. Raising `loss.rawFetched`/`canonicalDropped` to 25 would claim
+    canonicalisation dropped them and turn `has_all_rows_canonical_dropped` true -- the
+    guard that short-circuits the zero-kept diagnosis when canonicalisation dropped
+    everything it saw. The block therefore stays 0/0/0 beside `fetchedCount`/`rawCount` 25.
+    """
+    with workspace_tmpdir("jobs-fetcher-family-loss") as tmp:
+        report = jf.run_pipeline(
+            output_dir=Path(tmp),
+            source_loaders=[("greenhouse_boards", _fully_filtered_family_loader())],
+            show_progress=False,
+            force_refresh_all=True,
+        )
+
+    row = next(item for item in report["sources"] if item["name"] == "greenhouse_boards")
+    loss = row["loss"]
+    assert row["rawCount"] == 25
+    assert loss["rawFetched"] == 0
+    assert loss["canonicalDropped"] == 0
+    assert loss["canonicalKept"] == 0
+    assert report["summary"]["rawFetched"] == 25
+
+
+def test_json_feed_family_row_fetched_count_is_its_boards_raw_rows() -> None:
+    """The Lever family row must report what its boards served, not what survived parsing.
+
+    ``_run_json_feed_sources`` returns only the parser's kept rows, so the family source
+    row inherited that as its ``fetchedCount``: a board serving 3 rows and keeping 1 read
+    ``fetchedCount: 1`` beside a detail entry saying ``fetchedCount: 3, rawCount: 3``.
+    The isolated Penn Interactive greenhouse run showed the same gap at its extreme --
+    family ``fetchedCount: 0`` over a detail with 25 fetched and 25 raw.
+    """
+    from src.jobs.adapters.plugins.provider_api import json_feed as json_feed_module
+
+    def _registry_entries(adapter: str):
+        assert adapter == "lever"
+        return [{"name": "Studio A", "studio": "Studio A", "account": "studio-a"}]
+
+    def _fetch_with_retries(
+        url: str, fetch_text, timeout_s: int, retries: int, backoff_s: float, **_kwargs
+    ) -> str:
+        assert url == "https://api.lever.co/v0/postings/studio-a?mode=json"
+        return json.dumps(
+            [
+                {
+                    "id": "1",
+                    "text": "Gameplay Engineer",
+                    "hostedUrl": "https://jobs.lever.co/studio-a/1",
+                    "categories": {
+                        "location": "Amsterdam, Netherlands",
+                        "team": "Game Engineering",
+                    },
+                    "descriptionPlain": "Build gameplay systems for our game team.",
+                },
+                {
+                    "id": "2",
+                    "text": "Senior Accountant",
+                    "hostedUrl": "https://jobs.lever.co/studio-a/2",
+                    "categories": {"location": "Amsterdam, Netherlands", "team": "Finance"},
+                    "descriptionPlain": "Own the ledger.",
+                },
+                {
+                    "id": "3",
+                    "text": "Legal Counsel",
+                    "hostedUrl": "https://jobs.lever.co/studio-a/3",
+                    "categories": {"location": "Amsterdam, Netherlands", "team": "Legal"},
+                    "descriptionPlain": "Advise on contracts.",
+                },
+            ]
+        )
+
+    # Explicit parameters, not ``**kwargs``: the pipeline forwards its callback seams to
+    # a var-kwargs loader, and ``_run_json_feed_sources`` accepts neither.
+    def _lever_loader(
+        fetch_text, timeout_s, retries, backoff_s, source_state_rows=None, force_refresh_all=False
+    ):
+        return json_feed_module._json_feed_plugin("lever").run(
+            fetch_text=fetch_text,
+            timeout_s=timeout_s,
+            retries=retries,
+            backoff_s=backoff_s,
+            source_state_rows=source_state_rows,
+            force_refresh_all=force_refresh_all,
+        )
+
+    with (
+        mock.patch.object(json_feed_module, "registry_entries", side_effect=_registry_entries),
+        mock.patch.object(json_feed_module, "fetch_with_retries", side_effect=_fetch_with_retries),
+        workspace_tmpdir("jobs-fetcher-json-feed-fetched") as tmp,
+    ):
+        report = jf.run_pipeline(
+            output_dir=Path(tmp),
+            source_loaders=[("lever_sources", _lever_loader)],
+            show_progress=False,
+            force_refresh_all=True,
+        )
+
+    row = next(item for item in report["sources"] if item["name"] == "lever_sources")
+    assert row["rawCount"] == 3
+    assert row["fetchedCount"] == 3
+    assert row["keptCount"] == 1
+    assert row["droppedCount"] == 2
+    assert row["dropReasons"] == {"non_game_job": 2}
 
 
 def test_teamtailor_sources_skip_fresh_listing_without_fetching() -> None:

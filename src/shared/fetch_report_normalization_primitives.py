@@ -58,6 +58,19 @@ def _clean_pages(pages: Any, *, clean_text_func: Any = _clean_text) -> list[str]
     return [clean_text_func(page) for page in as_json_list(pages) if clean_text_func(page)]
 
 
+def normalize_jobs_fetch_report_drop_reasons(
+    reasons: Any, *, clean_text_func: Any = _clean_text
+) -> dict[str, int]:
+    """Nonzero parser drop counts, keyed by the parser's own reason."""
+    normalized: dict[str, int] = {}
+    for reason, count in sorted(as_json_object(reasons).items()):
+        reason_key = clean_text_func(reason)
+        drop_count = _clamped_int(count, 0, 0)
+        if reason_key and drop_count:
+            normalized[reason_key] = drop_count
+    return normalized
+
+
 @dataclass(frozen=True)
 class _SourceRowBaseOptions:
     clean_text_func: Callable[[Any], str]
@@ -249,6 +262,22 @@ def normalize_fetch_report_source_row_base(
     http_counters = _source_row_http_counters(src)
     if http_counters is not None:
         payload["httpCounters"] = http_counters
+    # Parser accounting rolls up from the per-board details onto a provider family row:
+    # additive, and only when the row carries it, so every other source row keeps the
+    # shape it had. `fetchedCount` on a family row is raised to `rawCount` (the rows its
+    # boards served), matching each board's own detail row; `loss` still describes the
+    # loader-to-output flow, which is why it can read 0 for a fully filtered family.
+    raw_count = _clamped_int(src.get("rawCount"))
+    if raw_count:
+        payload["rawCount"] = raw_count
+    dropped_count = _clamped_int(src.get("droppedCount"))
+    if dropped_count:
+        payload["droppedCount"] = dropped_count
+    drop_reasons = normalize_jobs_fetch_report_drop_reasons(
+        src.get("dropReasons"), clean_text_func=clean_text_func
+    )
+    if drop_reasons:
+        payload["dropReasons"] = drop_reasons
     # Additive: a stored report written before this key backfills from the same row
     # fields, so Retry classifies old reports too instead of treating every source as
     # unclassified and re-queuing the dead ones.
@@ -348,7 +377,7 @@ def coerce_fetch_report_detail_row(detail: Any) -> dict[str, Any] | None:
                 candidate = parsed
     if not isinstance(candidate, dict):
         return None
-    return {
+    row = {
         "name": _clean_text(candidate.get("name")),
         "status": _clean_text(candidate.get("status")).lower(),
         "adapter": _clean_text(candidate.get("adapter")).lower(),
@@ -358,3 +387,13 @@ def coerce_fetch_report_detail_row(detail: Any) -> dict[str, Any] | None:
         "lowConfidenceDropped": _clamped_int(candidate.get("lowConfidenceDropped")),
         "error": _clean_text(candidate.get("error")),
     }
+    raw_count = _clamped_int(candidate.get("rawCount"))
+    if raw_count:
+        row["rawCount"] = raw_count
+    dropped_count = _clamped_int(candidate.get("droppedCount"))
+    if dropped_count:
+        row["droppedCount"] = dropped_count
+    drop_reasons = normalize_jobs_fetch_report_drop_reasons(candidate.get("dropReasons"))
+    if drop_reasons:
+        row["dropReasons"] = drop_reasons
+    return row
