@@ -98,6 +98,7 @@ def _run_phenom_registry_source(
         adapter_name="phenom",
         source_state_rows=source_state_rows,
         force_refresh_all=force_refresh_all,
+        url=search_url,
     )
     if not search_url:
         entry_report["status"] = "error"

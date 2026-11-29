@@ -5,7 +5,7 @@
 > - **Canonical for:** fetcher runtime options, admin preset wiring, and fetch-run artifacts consumed by admin flows
 > - **Not canonical for:** full jobs pipeline ownership or broad testing strategy
 > - **Then inspect:** `src/jobs_fetcher.py`, `src/jobs/fetcher_compat_{exports,runtime}.py`, `src/jobs/pipeline*.py`, `src/jobs/state*.py`, and [`testing.md`](testing.md)
-> - **Last updated:** 2026-11-08
+> - **Last updated:** 2026-11-29
 
 ## CLI runtime options
 
@@ -173,3 +173,9 @@ Optional overrides:
 - During admin uncapped mode:
   - bridge preset logic bypasses freshness/cadence/circuit-breaker gating in the launch args
   - this preset is intentionally more aggressive than `force_full`
+
+### Pre-fetch cache decision URL provenance
+
+- The pre-fetch decision (`apply_provider_cache_decision`) matches the URL the runner is about to read against **both** URLs the source state observed: `lastFetchUrl` (the endpoint that earned the stored validators) and `sourceUrl` (the board identity persisted with the row). A match on either keeps the incremental decision; a match on neither forces `run_now` with `provider_url_changed`.
+- Both are required, not redundant. Dover reads a board in two steps — a slug lookup, then the jobs API — and the validators belong to the jobs read, so `lastFetchUrl` is the jobs URL. The pre-fetch decision runs before the second request exists and is asked with the slug URL, which is stored as `sourceUrl`. Comparing only `lastFetchUrl` would mark every healthy Dover row as moved and defeat its freshness window.
+- Revalidation remains narrower than the decision: a conditional request is sent only when `lastFetchUrl` is also the URL being revalidated (`_validators_were_earned_here`), so accepting `sourceUrl` here cannot attach Dover's jobs-endpoint tags to its slug lookup.

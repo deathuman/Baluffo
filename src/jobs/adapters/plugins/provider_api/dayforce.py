@@ -362,6 +362,7 @@ def _run_dayforce_registry_source(
     studio = clean_text(source.get("studio")) or source_name
     listing_url = clean_text(source.get("listing_url"))
     client_namespace = _client_namespace_for_source(source)
+    search_url = _search_url(client_namespace) if client_namespace else ""
     culture_code = _culture_from_url(listing_url) if listing_url else DAYFORCE_DEFAULT_CULTURE
     entry_report = build_provider_entry_report(
         adapter_name="dayforce",
@@ -370,7 +371,7 @@ def _run_dayforce_registry_source(
         extra={
             "sourceId": clean_text(source.get("id")),
             "listingUrl": listing_url,
-            "providerUrl": _search_url(client_namespace) if client_namespace else "",
+            "providerUrl": search_url,
         },
     )
     apply_provider_cache_decision(
@@ -379,6 +380,7 @@ def _run_dayforce_registry_source(
         adapter_name="dayforce",
         source_state_rows=source_state_rows,
         force_refresh_all=force_refresh_all,
+        url=search_url,
     )
     if not client_namespace:
         entry_report["status"] = "error"

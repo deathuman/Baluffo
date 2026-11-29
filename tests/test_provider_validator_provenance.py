@@ -14,10 +14,12 @@ from typing import Any
 import pytest
 
 from src.jobs.adapters.plugins.provider_api import (
+    dayforce,
     dover_runner,
     html_board,
     json_feed,
     oracle_hcm,
+    phenom,
     teamtailor_runner,
 )
 from src.jobs.adapters.plugins.provider_api.lifecycle import (
@@ -27,7 +29,7 @@ from src.jobs.adapters.plugins.provider_api.lifecycle import (
 from src.jobs.state_source_state import update_source_state_rows
 
 _PROVIDER_US = "https://boards-api.greenhouse.io/v1/boards/kambi/jobs?content=true"
-_PROVIDER_EU = "https://boards-api.eu.greenhouse.io/v1/boards/kambi/jobs?content=true"
+_PROVIDER_EU = "https://boards.eu.greenhouse.io/v1/boards/kambi/jobs?content=true"
 
 
 def _not_modified_probe(calls: list[str]) -> Any:
@@ -114,6 +116,8 @@ _DOVER_SLUG_URL = "https://app.dover.com/api/v1/careers-page-slug/hatsu"
 _DOVER_JOBS_URL = "https://app.dover.com/api/v1/careers-page/client-1/jobs"
 _ORACLE_BASE_URL = "https://acme.oraclecloud.com"
 _TEAMTAILOR_URL = "https://acme.teamtailor.com/jobs"
+_DAYFORCE_NAMESPACE = "acme"
+_PHENOM_URL = "https://jobsearch.example.com/RTL/"
 
 
 class _CacheDecisionReached(Exception):
@@ -243,6 +247,51 @@ def test_teamtailor_names_its_listing_url_to_the_cache_decision(
         )
 
     assert _cache_decision_url(monkeypatch, teamtailor_runner, run) == _TEAMTAILOR_URL
+
+
+def test_dayforce_names_its_search_url_to_the_cache_decision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source: dict[str, object] = {
+        "name": "Dayforce",
+        "studio": "Studio",
+        "client_namespace": _DAYFORCE_NAMESPACE,
+    }
+    monkeypatch.setattr(dayforce, "registry_entries", lambda _key: [source])
+    expected = dayforce._search_url(_DAYFORCE_NAMESPACE)
+
+    def run() -> None:
+        dayforce.run_dayforce_sources_source(
+            fetch_text=lambda _url, _timeout: "{}",
+            timeout_s=1,
+            retries=0,
+            backoff_s=0.0,
+        )
+
+    assert _cache_decision_url(monkeypatch, dayforce, run) == expected
+
+
+def test_phenom_names_its_search_url_to_the_cache_decision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source: dict[str, object] = {
+        "name": "Phenom",
+        "studio": "Studio",
+        "listing_url": _PHENOM_URL,
+    }
+    monkeypatch.setattr(phenom, "registry_entries", lambda _key: [source])
+    expected = phenom._search_url_for_source(source)
+
+    def run() -> None:
+        phenom.run_phenom_sources_source(
+            fetch_text=lambda _url, _timeout: "",
+            timeout_s=1,
+            retries=0,
+            backoff_s=0.0,
+        )
+
+    assert expected == _PHENOM_URL + "search/"
+    assert _cache_decision_url(monkeypatch, phenom, run) == expected
 
 
 def test_a_two_step_board_keeps_its_lookup_url_as_the_cache_identity() -> None:
