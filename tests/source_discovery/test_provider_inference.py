@@ -25,19 +25,19 @@ from src.url_hosts import host_matches_domain_pattern, normalized_host
             "https://job-boards.eu.greenhouse.io/example-studio",
             "greenhouse",
             "api_url",
-            "https://boards-api.eu.greenhouse.io/v1/boards/examplestudio/jobs?content=true",
+            "https://boards.eu.greenhouse.io/v1/boards/examplestudio/jobs?content=true",
         ),
         (
             "https://boards.eu.greenhouse.io/example-studio/jobs/9",
             "greenhouse",
             "api_url",
-            "https://boards-api.eu.greenhouse.io/v1/boards/examplestudio/jobs?content=true",
+            "https://boards.eu.greenhouse.io/v1/boards/examplestudio/jobs?content=true",
         ),
         (
-            "https://boards-api.eu.greenhouse.io/v1/boards/example-studio/jobs?content=true",
+            "https://boards.eu.greenhouse.io/v1/boards/example-studio/jobs?content=true",
             "greenhouse",
             "api_url",
-            "https://boards-api.eu.greenhouse.io/v1/boards/examplestudio/jobs?content=true",
+            "https://boards.eu.greenhouse.io/v1/boards/examplestudio/jobs?content=true",
         ),
         (
             "https://api.lever.co/v0/postings/example-studio?mode=json",
@@ -180,7 +180,7 @@ def test_adapter_walk_reads_a_normalized_copy_of_the_pattern_table() -> None:
     [
         ("boards.greenhouse.io", "greenhouse"),
         ("boards-api.greenhouse.io", "greenhouse"),
-        ("boards-api.eu.greenhouse.io", "greenhouse"),
+        ("boards.eu.greenhouse.io", "greenhouse"),
         ("jobs.ashbyhq.com", "ashby"),
         ("beamdog.bamboohr.com", "bamboohr"),
         ("bamboohr.com", "bamboohr"),

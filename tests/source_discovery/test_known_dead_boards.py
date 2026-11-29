@@ -45,7 +45,7 @@ def _greenhouse_eu(slug: str) -> dict[str, object]:
         "adapter": "greenhouse",
         "slug": slug,
         "host": "job-boards.eu.greenhouse.io",
-        "api_url": f"https://boards-api.eu.greenhouse.io/v1/boards/{slug}/jobs?content=true",
+        "api_url": f"https://boards.eu.greenhouse.io/v1/boards/{slug}/jobs?content=true",
     }
 
 
@@ -67,7 +67,7 @@ def test_board_identity_is_provider_host_and_tenant() -> None:
 
 def test_a_regional_api_host_is_part_of_the_identity() -> None:
     """The EU API serves EU boards; keying it as US would let one region hide the other."""
-    assert memo_module.board_key(_greenhouse_eu("Acme")) == "boards-api.eu.greenhouse.io/acme"
+    assert memo_module.board_key(_greenhouse_eu("Acme")) == "boards.eu.greenhouse.io/acme"
     assert memo_module.board_key(_greenhouse("Acme")) != memo_module.board_key(
         _greenhouse_eu("Acme")
     )
@@ -84,7 +84,7 @@ def test_a_corrected_eu_row_still_learns_and_skips() -> None:
                 ok=False,
                 jobs=0,
                 error=(
-                    "https://boards-api.eu.greenhouse.io/v1/boards/dead/jobs: "
+                    "https://boards.eu.greenhouse.io/v1/boards/dead/jobs: "
                     "Client error '404 Not Found' for url"
                 ),
             )
@@ -96,7 +96,7 @@ def test_a_corrected_eu_row_still_learns_and_skips() -> None:
 
     assert learned == 1
     assert kept == [_greenhouse("dead")], "the US board of the same slug is not the EU one"
-    assert [key for _row, key, _entry in skipped] == ["boards-api.eu.greenhouse.io/dead"]
+    assert [key for _row, key, _entry in skipped] == ["boards.eu.greenhouse.io/dead"]
 
 
 def test_a_greenhouse_board_page_is_not_an_authoritative_endpoint() -> None:
@@ -106,6 +106,34 @@ def test_a_greenhouse_board_page_is_not_an_authoritative_endpoint() -> None:
         "api_url": "https://job-boards.eu.greenhouse.io/acme",
     }
     assert memo_module.board_key(candidate) == ""
+
+
+def test_identity_host_is_parsed_out_of_the_url_never_found_inside_it() -> None:
+    """Only the host the URL itself names may key a board.
+
+    A query string that merely mentions an API host is not that host, a lookalike host
+    that ends with one is not that host either, and a port or credentials in the
+    authority must not hide the host that is there.
+    """
+    mentioned = {
+        "adapter": "greenhouse",
+        "slug": "acme",
+        "api_url": "https://acme.example/careers?ref=boards.eu.greenhouse.io",
+    }
+    lookalike = {
+        "adapter": "greenhouse",
+        "slug": "acme",
+        "api_url": "https://boards.eu.greenhouse.io.evil.test/v1/boards/acme/jobs",
+    }
+    ported = {
+        "adapter": "greenhouse",
+        "slug": "acme",
+        "api_url": "https://boards.eu.greenhouse.io:443/v1/boards/acme/jobs?content=true",
+    }
+
+    assert memo_module.board_key(mentioned) == ""
+    assert memo_module.board_key(lookalike) == ""
+    assert memo_module.board_key(ported) == "boards.eu.greenhouse.io/acme"
 
 
 @pytest.mark.parametrize(

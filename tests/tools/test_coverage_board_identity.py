@@ -244,7 +244,7 @@ def test_eu_board_candidate_gets_the_eu_endpoint() -> None:
     """The registered row must fetch the API host that serves the link it came from."""
     candidate = ident.build_candidate("https://job-boards.eu.greenhouse.io/kambi/jobs/1")
     assert candidate["api_url"] == (
-        "https://boards-api.eu.greenhouse.io/v1/boards/kambi/jobs?content=true"
+        "https://boards.eu.greenhouse.io/v1/boards/kambi/jobs?content=true"
     )
 
 

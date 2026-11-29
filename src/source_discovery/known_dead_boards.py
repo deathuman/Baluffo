@@ -15,7 +15,7 @@ artifact's rejection rows cannot help, because a reset replaces the artifact.
 
 Identity is **provider host + tenant** — never a studio label, a row URL or a registry id. The host is
 the authoritative endpoint that answered for the board, region included: an EU Greenhouse board keys
-under `boards-api.eu.greenhouse.io/<slug>`, distinct from the US board of the same slug. The tenant is
+under `boards.eu.greenhouse.io/<slug>`, distinct from the US board of the same slug. The tenant is
 the candidate's own account/slug, which `probe` already requires to appear in the probed URL before it
 settles anything.
 
@@ -31,6 +31,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from src.jobs.common.greenhouse_identity import GREENHOUSE_API_HOSTS
 from src.shared.json_io import read_json, write_json_text
@@ -85,8 +86,10 @@ def board_key(candidate: dict[str, Any]) -> str:
     if not token or not _is_usable_token(token):
         return ""
     api_url = str(candidate.get("api_url") or "").strip().lower()
-    host = next((provider_host for provider_host in hosts if provider_host in api_url), "")
-    if not host:
+    # The parsed host, not the authority and not a substring: a port or credentials in
+    # the URL must not hide the host that is there, and nothing else may name one.
+    host = urlparse(api_url).hostname or ""
+    if host not in hosts:
         return ""
     return f"{host}/{token}"
 

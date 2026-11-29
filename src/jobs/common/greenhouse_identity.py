@@ -11,7 +11,9 @@ from src.jobs.text_utils import normalize_url
 # it, and a pasted API URL names the board in its path, so it is an endpoint host too.
 _GREENHOUSE_API_HOST_REGIONS = {
     "boards-api.greenhouse.io": "us",
-    "boards-api.eu.greenhouse.io": "eu",
+    # The EU board host also serves the EU Job Board API; there is no
+    # separate boards-api.eu host in public DNS.
+    "boards.eu.greenhouse.io": "eu",
 }
 _GREENHOUSE_JOBS_URL_TEMPLATES = {
     region: f"https://{host}/v1/boards/{{slug}}/jobs?content=true"

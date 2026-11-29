@@ -315,6 +315,6 @@ def test_greenhouse_probe_uses_the_eu_api_for_an_eu_board_row() -> None:
         fetcher=fake_fetch,
     )
 
-    assert seen_urls == ["https://boards-api.eu.greenhouse.io/v1/boards/kambi/jobs?content=true"]
+    assert seen_urls == ["https://boards.eu.greenhouse.io/v1/boards/kambi/jobs?content=true"]
     assert evidence.ok is True
     assert evidence.jobs_found == 1

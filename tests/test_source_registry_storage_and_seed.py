@@ -20,7 +20,7 @@ def _seed_rows_by_id() -> dict[str, dict[str, Any]]:
 
 
 def test_seed_greenhouse_rows_fetch_the_api_region_their_host_names() -> None:
-    """A row's `host` is the board fact; a US `api_url` on an EU board 404s at fetch time."""
+    """A row's `host` is the board fact; its `api_url` must name that region's API host."""
     rows = json.loads(
         Path("data/defaults/source-registry-active.seed.json").read_text(encoding="utf-8")
     )

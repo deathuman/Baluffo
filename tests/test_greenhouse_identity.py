@@ -7,7 +7,7 @@ import pytest
 from src.jobs.common.greenhouse_identity import greenhouse_row_api_url
 
 _US_API = "https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true"
-_EU_API = "https://boards-api.eu.greenhouse.io/v1/boards/acme/jobs?content=true"
+_EU_API = "https://boards.eu.greenhouse.io/v1/boards/acme/jobs?content=true"
 
 
 @pytest.mark.parametrize(

@@ -63,7 +63,7 @@ def test_provider_source_check_reconstructs_eu_endpoint_for_an_eu_board() -> Non
     reconstructed = _reconstruct_probe_candidate(row)
 
     assert reconstructed["api_url"] == (
-        "https://boards-api.eu.greenhouse.io/v1/boards/kambi/jobs?content=true"
+        "https://boards.eu.greenhouse.io/v1/boards/kambi/jobs?content=true"
     )
 
 

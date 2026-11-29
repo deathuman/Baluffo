@@ -207,7 +207,7 @@ DISPATCH_CASES = [
         _greenhouse_case(
             "greenhouse-eu",
             {**_STUDIO_A_ROW, "careersUrl": "https://job-boards.eu.greenhouse.io/studio-a"},
-            "https://boards-api.eu.greenhouse.io/v1/boards/{slug}/jobs?content=true",
+            "https://boards.eu.greenhouse.io/v1/boards/{slug}/jobs?content=true",
         ),
         id="greenhouse-eu",
     ),
@@ -752,7 +752,7 @@ def test_a_provider_state_row_keeps_the_endpoint_that_earned_its_validator(
 
     moved = {
         **detail,
-        "providerUrl": "https://boards-api.eu.greenhouse.io/v1/boards/studio-a/jobs?content=true",
+        "providerUrl": "https://boards.eu.greenhouse.io/v1/boards/studio-a/jobs?content=true",
         "httpEtag": '"eu-v1"',
     }
     rows = _apply_provider_report(moved, rows)

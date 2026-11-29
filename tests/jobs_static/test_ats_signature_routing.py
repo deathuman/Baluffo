@@ -139,7 +139,7 @@ def test_extract_ats_route_reads_the_provider_board(
 
 
 def test_greenhouse_route_uses_the_api_host_that_serves_the_board() -> None:
-    """An EU board's jobs live on the EU API host; the US host answers it with 404."""
+    """An EU board's route must name the EU API host, not the US one."""
     eu = extract_ats_route(
         '<a href="https://job-boards.eu.greenhouse.io/acme/jobs/1">Jobs</a> greenhouse.io',
         "https://acme.example",
@@ -151,7 +151,7 @@ def test_greenhouse_route_uses_the_api_host_that_serves_the_board() -> None:
 
     assert eu is not None and us is not None
     assert eu["fields"]["api_url"] == (
-        "https://boards-api.eu.greenhouse.io/v1/boards/acme/jobs?content=true"
+        "https://boards.eu.greenhouse.io/v1/boards/acme/jobs?content=true"
     )
     assert us["fields"]["api_url"] == (
         "https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true"

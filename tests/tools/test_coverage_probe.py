@@ -72,16 +72,16 @@ def test_plain_career_pages_group_by_host_root() -> None:
         ),
         (
             "https://job-boards.eu.greenhouse.io/acme/jobs/1",
-            "https://boards-api.eu.greenhouse.io/v1/boards/acme/jobs?content=true",
+            "https://boards.eu.greenhouse.io/v1/boards/acme/jobs?content=true",
         ),
         (
             "https://boards.eu.greenhouse.io/acme/jobs/1",
-            "https://boards-api.eu.greenhouse.io/v1/boards/acme/jobs?content=true",
+            "https://boards.eu.greenhouse.io/v1/boards/acme/jobs?content=true",
         ),
     ],
 )
 def test_greenhouse_list_endpoint_follows_the_board_region(url: str, expected: str) -> None:
-    """A healthy EU board was probed against the US API, which answers 404."""
+    """The probe must ask the board's own regional API host."""
     assert probe_mod.list_api_candidates(url) == [expected]
 
 

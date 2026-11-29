@@ -50,14 +50,14 @@ def _candidate(**overrides: object) -> dict[str, object]:
         ),
         (
             {"host": "job-boards.eu.greenhouse.io"},
-            "https://boards-api.eu.greenhouse.io/v1/boards/example/jobs?content=true",
+            "https://boards.eu.greenhouse.io/v1/boards/example/jobs?content=true",
         ),
     ],
 )
 def test_greenhouse_list_url_follows_the_board_region(
     overrides: dict[str, object], expected: str
 ) -> None:
-    """Verifying an EU board against the US API would file a live board as unreadable."""
+    """Verification must ask the board's own regional API host."""
     assert verify_mod.list_url_for(_candidate(**overrides)) == expected
 
 

@@ -367,4 +367,4 @@ def test_conflict_adjudication_reconstructs_the_eu_endpoint_for_an_eu_board() ->
         }
     )
 
-    assert endpoint == ("https://boards-api.eu.greenhouse.io/v1/boards/kambi/jobs?content=true")
+    assert endpoint == ("https://boards.eu.greenhouse.io/v1/boards/kambi/jobs?content=true")
