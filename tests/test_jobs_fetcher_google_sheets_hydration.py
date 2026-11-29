@@ -1,6 +1,19 @@
 import json
 
 from src import jobs_fetcher as jf
+from src.jobs.canonicalize_google_sheets_provider import _google_sheets_provider_title_target
+
+
+def test_greenhouse_eu_link_targets_the_eu_api() -> None:
+    """The US API answers an EU board with 404, so hydration would never find a title."""
+    target = _google_sheets_provider_title_target(
+        "https://job-boards.eu.greenhouse.io/acme/jobs/42"
+    )
+
+    assert target is not None
+    provider, slug, feed_url, _keys = target
+    assert (provider, slug) == ("greenhouse", "acme")
+    assert feed_url == "https://boards-api.eu.greenhouse.io/v1/boards/acme/jobs?content=true"
 
 
 def test_google_sheets_title_hydration_supports_workable_widget_payload() -> None:

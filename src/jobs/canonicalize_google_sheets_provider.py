@@ -22,6 +22,10 @@ from urllib.parse import quote, unquote, urlparse
 from src.jobs.adapters.parsers.provider_html import parse_ashby_jobs_from_html
 from src.jobs.canonicalize_google_sheets_category import _is_google_sheets_category_label
 from src.jobs.common.fetch import fetch_with_retries
+from src.jobs.common.greenhouse_identity import (
+    GREENHOUSE_BOARD_HOSTS,
+    greenhouse_board_api_url,
+)
 from src.jobs.text_utils import (
     clean_text,
     normalize_url,
@@ -45,13 +49,7 @@ _GOOGLE_SHEETS_CATEGORY_LINK_STAT_KEYS = (
     "category_link_status_errors",
     "category_link_status_ms",
 )
-_GOOGLE_SHEETS_GREENHOUSE_HOSTS = frozenset(
-    {
-        "boards.greenhouse.io",
-        "job-boards.greenhouse.io",
-        "job-boards.eu.greenhouse.io",
-    }
-)
+
 _GOOGLE_SHEETS_LEVER_HOSTS = frozenset({"jobs.lever.co", "jobs.eu.lever.co"})
 _GOOGLE_SHEETS_WORKABLE_HOSTS = frozenset({"apply.workable.com"})
 _GOOGLE_SHEETS_ASHBY_HOSTS = frozenset({"jobs.ashbyhq.com"})
@@ -64,15 +62,12 @@ def _google_sheets_provider_title_target(
     host = parsed.netloc.lower().removeprefix("www.")
     parts = [unquote(part).strip() for part in parsed.path.split("/") if part.strip()]
     normalized_link = normalize_url(job_link)
-    if host in _GOOGLE_SHEETS_GREENHOUSE_HOSTS and len(parts) >= 3 and parts[1].lower() == "jobs":
+    if host in GREENHOUSE_BOARD_HOSTS and len(parts) >= 3 and parts[1].lower() == "jobs":
         board_slug = clean_text(parts[0])
         job_id = clean_text(parts[2])
         if not board_slug or not job_id:
             return None
-        feed_url = (
-            "https://boards-api.greenhouse.io/v1/boards/"
-            f"{quote(board_slug, safe='')}/jobs?content=true"
-        )
+        feed_url = greenhouse_board_api_url(quote(board_slug, safe=""), host)
         return "greenhouse", board_slug, feed_url, (f"id:{job_id}", f"url:{normalized_link}")
     if host in _GOOGLE_SHEETS_LEVER_HOSTS and len(parts) >= 2:
         account = clean_text(parts[0])

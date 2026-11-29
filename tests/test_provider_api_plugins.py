@@ -15,6 +15,7 @@ from src.jobs.adapters.plugins.provider_api import json_feed as json_feed_runner
 from src.jobs.adapters.plugins.provider_api import oracle_hcm as oracle_hcm_runner
 from src.jobs.adapters.plugins.provider_api.lifecycle import provider_revalidate_not_modified
 from src.jobs.common.config import GREENHOUSE_JOBS_URL_TEMPLATE
+from src.jobs.common.greenhouse_identity import GREENHOUSE_JOBS_URL_TEMPLATE_EU
 from src.jobs.state_incremental import get_incremental_cache_decision
 from src.jobs.state_source_state import update_source_state_rows
 from tests.helpers.concurrency import BlockingActiveCounter
@@ -159,46 +160,57 @@ def _assert_full_time_contract(rows: list[dict[str, Any]]) -> None:
     assert any(row["contractType"] == "Full Time" for row in rows)
 
 
+_STUDIO_A_ROW = {"slug": "studio-a", "studio": "Studio A", "name": "Studio A"}
+_GREENHOUSE_PAYLOAD = {
+    "jobs": [
+        {
+            "id": 1,
+            "text": "Gameplay Engineer",
+            "title": "Gameplay Engineer",
+            "location": {"name": "Remote"},
+            "absolute_url": "https://example/jobs/1",
+        }
+    ]
+}
+
+
+def _greenhouse_case(name: str, row: dict[str, Any], url_template: str) -> _DispatchCase:
+    return _DispatchCase(
+        name=name,
+        setup=lambda deps: (
+            call_and_return(deps.set_registry_entries, "greenhouse", [row], value=None),
+            call_and_return(
+                deps.set_response,
+                url_template.format(slug="studio-a"),
+                _GREENHOUSE_PAYLOAD,
+                value=None,
+            ),
+        ),
+        run=lambda: provider_api.run_greenhouse_boards_source(
+            fetch_text=lambda _url, _timeout: "",
+            timeout_s=5,
+            retries=1,
+            backoff_s=0.0,
+        ),
+        expected_len=1,
+        expected_adapter="greenhouse",
+        expected_studio="Studio A",
+        extra_check=_assert_source_job_id_prefix,
+    )
+
+
 DISPATCH_CASES = [
     pytest.param(
-        _DispatchCase(
-            name="greenhouse",
-            setup=lambda deps: (
-                call_and_return(
-                    deps.set_registry_entries,
-                    "greenhouse",
-                    [{"slug": "studio-a", "studio": "Studio A", "name": "Studio A"}],
-                    value=None,
-                ),
-                call_and_return(
-                    deps.set_response,
-                    GREENHOUSE_JOBS_URL_TEMPLATE.format(slug="studio-a"),
-                    {
-                        "jobs": [
-                            {
-                                "id": 1,
-                                "text": "Gameplay Engineer",
-                                "title": "Gameplay Engineer",
-                                "location": {"name": "Remote"},
-                                "absolute_url": "https://example/jobs/1",
-                            }
-                        ]
-                    },
-                    value=None,
-                ),
-            ),
-            run=lambda: provider_api.run_greenhouse_boards_source(
-                fetch_text=lambda _url, _timeout: "",
-                timeout_s=5,
-                retries=1,
-                backoff_s=0.0,
-            ),
-            expected_len=1,
-            expected_adapter="greenhouse",
-            expected_studio="Studio A",
-            extra_check=_assert_source_job_id_prefix,
-        ),
+        _greenhouse_case("greenhouse", _STUDIO_A_ROW, GREENHOUSE_JOBS_URL_TEMPLATE),
         id="greenhouse",
+    ),
+    pytest.param(
+        _greenhouse_case(
+            "greenhouse-eu",
+            {**_STUDIO_A_ROW, "careersUrl": "https://job-boards.eu.greenhouse.io/studio-a"},
+            GREENHOUSE_JOBS_URL_TEMPLATE_EU,
+        ),
+        id="greenhouse-eu",
     ),
     pytest.param(
         _DispatchCase(

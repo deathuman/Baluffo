@@ -25,7 +25,13 @@ from src.url_hosts import host_matches_domain_pattern, normalized_host
             "https://job-boards.eu.greenhouse.io/example-studio",
             "greenhouse",
             "api_url",
-            "https://boards-api.greenhouse.io/v1/boards/examplestudio/jobs?content=true",
+            "https://boards-api.eu.greenhouse.io/v1/boards/examplestudio/jobs?content=true",
+        ),
+        (
+            "https://boards.eu.greenhouse.io/example-studio/jobs/9",
+            "greenhouse",
+            "api_url",
+            "https://boards-api.eu.greenhouse.io/v1/boards/examplestudio/jobs?content=true",
         ),
         (
             "https://api.lever.co/v0/postings/example-studio?mode=json",
@@ -167,11 +173,7 @@ def test_adapter_walk_reads_a_normalized_copy_of_the_pattern_table() -> None:
     ("host", "adapter"),
     [
         ("boards.greenhouse.io", "greenhouse"),
-        ("job-boards.greenhouse.io", "greenhouse"),
-        ("job-boards.eu.greenhouse.io", "greenhouse"),
-        ("boards.eu.greenhouse.io", "greenhouse"),
         ("boards-api.greenhouse.io", "greenhouse"),
-        ("my.greenhouse.io", None),
         ("jobs.ashbyhq.com", "ashby"),
         ("beamdog.bamboohr.com", "bamboohr"),
         ("bamboohr.com", "bamboohr"),
@@ -201,6 +203,11 @@ def test_adapter_walk_agrees_with_the_domain_pattern_table(host: str, adapter: s
     )
     assert adapter == expected, (host, adapter)
     assert provider_inference.infer_provider_adapter(host, "") == adapter
+
+
+def test_the_hiring_app_host_is_not_a_board() -> None:
+    """A `.greenhouse.io` suffix pattern would make every hiring-app URL a board."""
+    assert provider_inference.infer_provider_adapter("my.greenhouse.io", "/jobs") is None
 
 
 def test_shared_provider_inference_preserves_workable_hyphenated_account() -> None:

@@ -15,9 +15,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 from src.exceptions import AdapterValidationError
 from src.jobs.adapters import provider_parsers as _provider_parsers
-from src.jobs.common.config import GREENHOUSE_JOBS_URL_TEMPLATE
 from src.jobs.common.diagnostics import set_source_diagnostics
 from src.jobs.common.fetch import fetch_with_retries
+from src.jobs.common.greenhouse_identity import greenhouse_row_api_url
 from src.jobs.models import RawJob
 from src.jobs.registry import registry_entries
 from src.jobs.text_utils import clean_text
@@ -59,7 +59,7 @@ def _run_greenhouse_boards(
         slug = clean_text(board.get("slug"))
         label = clean_text(board.get("name")) or clean_text(board.get("studio")) or slug
         entry_name = clean_text(board.get("name")) or slug
-        url = GREENHOUSE_JOBS_URL_TEMPLATE.format(slug=slug)
+        url = greenhouse_row_api_url(slug, board)
         board_jobs: list[RawJob] = []
         error = ""
         error_provider_url = ""

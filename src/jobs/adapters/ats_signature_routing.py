@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from src.jobs.common.greenhouse_identity import greenhouse_board_api_url
 from src.jobs.text_utils import clean_text
 
 # (adapter_name, html_substring) pairs.  Kept in the same order the static runner has
@@ -180,7 +181,7 @@ def _greenhouse_fields(host: str, path: str, query: dict[str, list[str]]) -> dic
         return None
     return {
         "slug": slug,
-        "api_url": f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true",
+        "api_url": greenhouse_board_api_url(slug, host),
     }
 
 

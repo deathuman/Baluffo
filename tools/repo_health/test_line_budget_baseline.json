@@ -75,7 +75,7 @@
     "tests/test_perf_complete.py": 493,
     "tests/test_pipeline_runtime.py": 499,
     "tests/test_pipeline_stage_source_execution.py": 789,
-    "tests/test_provider_api_plugins.py": 736,
+    "tests/test_provider_api_plugins.py": 748,
     "tests/test_runtime_launcher.py": 1102,
     "tests/test_ship_update_manager.py": 438,
     "tests/test_shared_http_batch.py": 447,

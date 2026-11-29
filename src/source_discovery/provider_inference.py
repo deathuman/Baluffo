@@ -6,7 +6,11 @@ from urllib.parse import ParseResult, urlparse
 
 from src.ashby_board_urls import ashby_posting_api_url
 from src.dover_board_urls import DOVER_HOST, dover_board_slug, dover_slug_api_url
-from src.jobs.common.greenhouse_identity import GREENHOUSE_EU_HOSTS, GREENHOUSE_JOB_HOSTS
+from src.jobs.common.greenhouse_identity import (
+    GREENHOUSE_BOARD_HOSTS,
+    GREENHOUSE_ENDPOINT_HOSTS,
+    greenhouse_board_api_url,
+)
 from src.url_hosts import (
     host_matches_domain,
     host_matches_normalized_domain,
@@ -36,17 +40,10 @@ PROVIDER_DISPLAY_NAMES = {
     "workday": "Workday",
 }
 
-# Every board host Greenhouse publishes, from the one place that already lists them:
-# `job-boards.<region>greenhouse.io` does not match a `boards.greenhouse.io` pattern.
-_GREENHOUSE_BOARD_HOSTS = (*sorted(GREENHOUSE_JOB_HOSTS), *sorted(GREENHOUSE_EU_HOSTS))
-
 _HOST_DOMAIN_PATTERNS = (
-    (
-        "greenhouse",
-        # The legacy job-detail host and the API host are not board pages, but a
-        # pasted one still names the board in its path.
-        (*_GREENHOUSE_BOARD_HOSTS, "jobs.greenhouse.io", "boards-api.greenhouse.io"),
-    ),
+    # `job-boards.<region>greenhouse.io` is not a subdomain of `boards.greenhouse.io`,
+    # so each board host is a pattern of its own.
+    ("greenhouse", (*sorted(GREENHOUSE_BOARD_HOSTS), *GREENHOUSE_ENDPOINT_HOSTS)),
     ("ashby", ("jobs.ashbyhq.com",)),
     ("bamboohr", ("bamboohr.com", ".bamboohr.com")),
     ("breezy", (".breezy.hr",)),
@@ -171,7 +168,7 @@ def _greenhouse_candidate(
     return {
         **base,
         "slug": slug,
-        "api_url": f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true",
+        "api_url": greenhouse_board_api_url(slug, host),
     }
 
 

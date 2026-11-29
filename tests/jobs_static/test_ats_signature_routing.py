@@ -138,6 +138,26 @@ def test_extract_ats_route_reads_the_provider_board(
     assert route["tenant"]
 
 
+def test_greenhouse_route_uses_the_api_host_that_serves_the_board() -> None:
+    """An EU board's jobs live on the EU API host; the US host answers it with 404."""
+    eu = extract_ats_route(
+        '<a href="https://job-boards.eu.greenhouse.io/acme/jobs/1">Jobs</a> greenhouse.io',
+        "https://acme.example",
+    )
+    us = extract_ats_route(
+        '<a href="https://job-boards.greenhouse.io/acme/jobs/1">Jobs</a> greenhouse.io',
+        "https://acme.example",
+    )
+
+    assert eu is not None and us is not None
+    assert eu["fields"]["api_url"] == (
+        "https://boards-api.eu.greenhouse.io/v1/boards/acme/jobs?content=true"
+    )
+    assert us["fields"]["api_url"] == (
+        "https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true"
+    )
+
+
 def test_a_signature_without_a_readable_tenant_is_not_routed() -> None:
     assert extract_ats_route("greenhouse.io workday", "https://acme.example") is None
 

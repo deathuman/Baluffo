@@ -574,7 +574,7 @@ def _provider_job_identities(payload: Mapping[str, Any]) -> frozenset[str]:
     if epic_identity:
         identities.add(epic_identity)
     greenhouse_identity = greenhouse_job_identity_from_url(
-        payload.get("jobLink"), include_eu_hosts=True
+        payload.get("jobLink"), include_all_regions=True
     )
     if greenhouse_identity:
         identities.add(greenhouse_identity)
