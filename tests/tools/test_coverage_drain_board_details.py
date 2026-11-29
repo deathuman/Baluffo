@@ -76,6 +76,21 @@ def _write(tmp_path, sources):
     (tmp_path / cd.FETCH_REPORT).write_text(json.dumps({"sources": sources}), encoding="utf-8")
 
 
+def _filtered_detail(slug: str, dropped: int) -> dict:
+    """One board whose rows all reached the parser and none survived it."""
+    return {
+        "slug": slug,
+        "status": "ok",
+        "durationMs": 120,
+        "fetchedCount": dropped,
+        "keptCount": 0,
+        "rawCount": dropped,
+        "droppedCount": dropped,
+        "dropReasons": {"non_game_job": dropped},
+        "cacheDecision": "run_now",
+    }
+
+
 def test_a_board_asked_and_empty_is_reported_as_asked_and_empty(tmp_path):
     """The v8 shape for 17 greenhouse boards: asked, 112-713 ms, nothing fetched, no error."""
     board = _board("https://job-boards.greenhouse.io/taketwo", "greenhouse", slug="taketwo")
@@ -111,6 +126,51 @@ def test_a_board_asked_and_empty_is_reported_as_asked_and_empty(tmp_path):
     assert row["state"] == "fetched_empty"
     assert row["duration_ms"] == 191
     assert row["rollup"] == "greenhouse_boards"
+
+
+def test_a_greenhouse_board_whose_rows_were_filtered_is_not_empty(tmp_path):
+    """Sporty Group's 32 API rows are filtered roles, not an empty board."""
+    board = _board("https://job-boards.greenhouse.io/sportygroup", "greenhouse", slug="sportygroup")
+    report = _report(board)
+    _write(
+        tmp_path,
+        [
+            _source(
+                durationMs=9000,
+                fetchedCount=0,
+                keptCount=0,
+                details=[_filtered_detail("sportygroup", 32)],
+            )
+        ],
+    )
+    row = cd.fetch_evidence(tmp_path, report)[cd.report_identity(report[0])]
+    assert row["state"] == "filtered_empty"
+    assert row["dropped_count"] == 32
+    assert row["drop_reasons"] == {"non_game_job": 32}
+
+
+def test_a_lever_board_whose_rows_were_filtered_is_not_empty(tmp_path):
+    """A JSON-feed family detail is evidence too; its tenant is the registry account."""
+    board = _board("https://jobs.lever.co/aofl", "lever", account="aofl")
+    report = _report(board)
+    _write(
+        tmp_path,
+        [
+            _source(
+                adapter="lever",
+                name="lever_sources",
+                durationMs=9000,
+                fetchedCount=0,
+                keptCount=0,
+                details=[_filtered_detail("aofl", 3)],
+            )
+        ],
+    )
+    row = cd.fetch_evidence(tmp_path, report)[cd.report_identity(report[0])]
+    assert row["state"] == "filtered_empty"
+    assert row["dropped_count"] == 3
+    assert row["drop_reasons"] == {"non_game_job": 3}
+    assert row["rollup"] == "lever_sources"
 
 
 def test_a_board_erroring_on_its_own_entry_is_unknown_not_empty(tmp_path):

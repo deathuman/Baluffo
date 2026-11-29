@@ -563,6 +563,7 @@ _SKIP_DECISIONS = frozenset({"skip_fresh", "cooldown_skip", "skip_revalidate", "
 FETCH_STATES = (
     "collected",
     "fetched_empty",
+    "filtered_empty",
     "unknown",
     "error",
     "not_selected",
@@ -633,6 +634,11 @@ def _classify_source(row: dict[str, Any] | None) -> dict[str, Any]:
     was asked and had nothing from one that was never asked. A board reported as zero on
     the strength of a skip is a measurement artifact wearing a coverage finding's clothes.
 
+    ``filtered_empty`` is the fourth answer: the board's API returned rows and the parser
+    dropped every one of them. A greenhouse board serving only a general application, or
+    one serving thirty-two legal and finance roles, keeps zero jobs -- but it is not an
+    empty board, and the drop reasons are the evidence that distinguishes them.
+
     ``unknown`` is the third answer, and it is neither a softer ``error`` nor an empty
     board. A static row whose fetch spent seconds, kept nothing, and whose own
     ``healthReason`` is "latest fetch kept no jobs" is bucketed ``needs_review`` by the
@@ -647,14 +653,36 @@ def _classify_source(row: dict[str, Any] | None) -> dict[str, Any]:
             "error_kind": "",
             "kept_count": None,
             "fetched_count": None,
+            "raw_count": None,
+            "dropped_count": None,
+            "drop_reasons": {},
             "duration_ms": None,
             "cache_decision": "",
             "error": "",
         }
     kept = int(row.get("keptCount") or 0)
     fetched = int(row.get("fetchedCount") or 0)
+    raw = int(row.get("rawCount") or 0)
+    dropped = int(row.get("droppedCount") or 0)
+    drop_reasons: dict[str, int] = {}
+    for reason, count in sorted((row.get("dropReasons") or {}).items()):
+        try:
+            drop_count = int(count or 0)
+        except (TypeError, ValueError):
+            continue
+        if drop_count > 0:
+            drop_reasons[str(reason)] = drop_count
+    if not dropped:
+        dropped = sum(drop_reasons.values())
     duration = int(row.get("durationMs") or 0)
-    decision = str(((row.get("details") or [{}])[0] or {}).get("cacheDecision") or "")
+    # A source row records its decision in `details[0]`; a provider board is *itself*
+    # a detail entry and records it at the top level. Reading only `details[0]` made a
+    # skipped provider board look like one that spent time and fetched nothing.
+    details = row.get("details")
+    first_detail = (
+        details[0] if isinstance(details, list) and details and isinstance(details[0], dict) else {}
+    )
+    decision = str(row.get("cacheDecision") or first_detail.get("cacheDecision") or "")
     error = str(row.get("error") or "")
     health_reason = str(row.get("healthReason") or "")
     if error:
@@ -668,14 +696,26 @@ def _classify_source(row: dict[str, Any] | None) -> dict[str, Any]:
             "error_kind": error_kind,
             "kept_count": kept,
             "fetched_count": fetched,
+            "raw_count": raw,
+            "dropped_count": dropped,
+            "drop_reasons": drop_reasons,
             "duration_ms": duration,
             "cache_decision": decision,
             "error": error[:120],
         }
     if kept > 0:
         state = "collected"
-    elif decision in _SKIP_DECISIONS or (duration == 0 and fetched == 0):
+    elif decision in _SKIP_DECISIONS or (
+        duration == 0 and fetched == 0 and raw == 0 and dropped == 0
+    ):
+        # The time/count heuristic is corroboration; positive parser accounting is direct
+        # evidence that the board was asked, so it must not be read as never selected.
         state = "not_selected"
+    elif dropped > 0 and drop_reasons:
+        # The state says *every* raw row was dropped; enforce that when the denominator
+        # exists. A row that accounts for only part of its raw count is not explained by
+        # its filter reasons, and calling it filtered would hide the missing rows.
+        state = "filtered_empty" if raw == 0 or dropped >= raw else "unknown"
     elif fetched == 0 and health_reason == "latest fetch kept no jobs":
         state = "unknown"
     else:
@@ -685,6 +725,9 @@ def _classify_source(row: dict[str, Any] | None) -> dict[str, Any]:
         "error_kind": "",
         "kept_count": kept,
         "fetched_count": fetched,
+        "raw_count": raw,
+        "dropped_count": dropped,
+        "drop_reasons": drop_reasons,
         "duration_ms": duration,
         "cache_decision": decision,
         "error": error[:120],

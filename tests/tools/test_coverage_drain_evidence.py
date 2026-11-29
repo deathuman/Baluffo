@@ -102,6 +102,61 @@ def test_asked_and_found_nothing_is_not_never_asked():
     assert cd._classify_source(row)["state"] == "fetched_empty"
 
 
+def test_a_board_whose_rows_were_all_filtered_is_not_an_empty_board():
+    """Sporty Group's 32 roles and Keen's one general application both kept zero.
+
+    The API answered with rows; the parser dropped them. Folding that into
+    ``fetched_empty`` calls a filter result an empty board and loses the one
+    piece of evidence that says why nothing was kept.
+    """
+    row = _source(
+        durationMs=191,
+        fetchedCount=32,
+        keptCount=0,
+        rawCount=32,
+        droppedCount=32,
+        dropReasons={"non_game_job": 32},
+        details=[{"cacheDecision": "run_now"}],
+    )
+    classified = cd._classify_source(row)
+    assert classified["state"] == "filtered_empty"
+    assert classified["kept_count"] == 0
+    assert classified["dropped_count"] == 32
+    assert classified["drop_reasons"] == {"non_game_job": 32}
+
+
+def test_drop_reasons_alone_are_enough_to_mark_a_filtered_board():
+    """A report written before ``droppedCount`` existed still says why rows went."""
+    row = _source(
+        durationMs=191,
+        fetchedCount=1,
+        keptCount=0,
+        dropReasons={"general_application": "1"},
+        details=[{"cacheDecision": "run_now"}],
+    )
+    classified = cd._classify_source(row)
+    assert classified["state"] == "filtered_empty"
+    assert classified["dropped_count"] == 1
+
+
+def test_partial_drop_accounting_is_not_a_filtered_empty():
+    """Only some raw rows accounted for: the missing rows are unknown, not a filter result."""
+    row = _source(
+        durationMs=191,
+        fetchedCount=10,
+        keptCount=0,
+        rawCount=10,
+        droppedCount=2,
+        dropReasons={"non_game_job": 2},
+        details=[{"cacheDecision": "run_now"}],
+    )
+    assert cd._classify_source(row)["state"] == "unknown"
+
+
+def test_filtered_empty_is_listed_in_the_summary_states():
+    assert "filtered_empty" in cd.FETCH_STATES
+
+
 @pytest.mark.parametrize("decision", ["skip_fresh", "cooldown_skip", "skip_revalidate"])
 def test_a_skip_decision_means_never_asked(decision):
     row = _source(durationMs=0, fetchedCount=0, keptCount=0, details=[{"cacheDecision": decision}])
@@ -111,6 +166,52 @@ def test_a_skip_decision_means_never_asked(decision):
 def test_no_time_and_no_fetch_means_never_asked_even_without_a_decision():
     """A cache decision is not always recorded; the corroborating tells still hold."""
     assert cd._classify_source(_source())["state"] == "not_selected"
+
+
+def test_a_provider_detail_row_honours_its_top_level_skip_decision():
+    """A provider board is itself a detail entry, so its decision is not nested."""
+    row = _source(
+        adapter="greenhouse",
+        durationMs=240,
+        fetchedCount=0,
+        keptCount=0,
+        cacheDecision="skip_fresh",
+    )
+    classified = cd._classify_source(row)
+    assert classified["state"] == "not_selected"
+    assert classified["cache_decision"] == "skip_fresh"
+
+
+def test_fully_filtered_family_rollup_is_filtered_empty_not_fetched_empty():
+    """A family row keeps fetched 0; the rolled-up raw/drop counts still explain it."""
+    row = _source(
+        adapter="greenhouse",
+        durationMs=250,
+        fetchedCount=0,
+        keptCount=0,
+        rawCount=33,
+        droppedCount=33,
+        dropReasons={"general_application": 1, "non_game_job": 32},
+        details=[{"cacheDecision": "run_now"}],
+    )
+    classified = cd._classify_source(row)
+    assert classified["state"] == "filtered_empty"
+    assert classified["raw_count"] == 33
+    assert classified["dropped_count"] == 33
+
+
+def test_parser_accounting_beats_the_no_time_heuristic():
+    """Raw/drop evidence proves the board was asked even when duration is missing."""
+    row = _source(
+        adapter="greenhouse",
+        fetchedCount=0,
+        keptCount=0,
+        rawCount=5,
+        droppedCount=5,
+        dropReasons={"non_game_job": 5},
+        details=[{"cacheDecision": "run_now"}],
+    )
+    assert cd._classify_source(row)["state"] == "filtered_empty"
 
 
 def test_a_missing_source_row_means_never_selected():
