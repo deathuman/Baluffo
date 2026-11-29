@@ -42,6 +42,20 @@ def build_provider_entry_report(
     return row
 
 
+def _state_observation_urls(state_entry: dict[str, Any] | None) -> set[str]:
+    """Every URL the stored state says it observed; empty when it names none.
+
+    ``lastFetchUrl`` is the endpoint that earned the validators. ``sourceUrl`` is the
+    board identity a two-step adapter (Dover) asks about before it knows its second
+    request, so a matching source URL still means this board's window is earned.
+    """
+    return {
+        normalized
+        for value in ((state_entry or {}).get("lastFetchUrl"), (state_entry or {}).get("sourceUrl"))
+        if (normalized := normalize_url(clean_text(value)))
+    }
+
+
 def apply_provider_cache_decision(
     *,
     entry_report: dict[str, object],
@@ -60,8 +74,8 @@ def apply_provider_cache_decision(
     state_entry = (
         (source_state_rows or {}).get(source_name) if isinstance(source_state_rows, dict) else {}
     )
-    stored_url = clean_text((state_entry or {}).get("lastFetchUrl"))
-    if stored_url and clean_text(url) and normalize_url(stored_url) != normalize_url(url):
+    observed_urls = _state_observation_urls(state_entry)
+    if observed_urls and clean_text(url) and normalize_url(url) not in observed_urls:
         # The stored observation came from another endpoint, so no window it earned can
         # skip the first read of this one.
         cache_decision = {"cacheDecision": "run_now", "cacheDecisionReason": "provider_url_changed"}

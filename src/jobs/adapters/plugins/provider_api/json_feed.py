@@ -344,6 +344,7 @@ def _run_json_feed_sources(
             adapter_name=adapter_name,
             source_state_rows=source_state_rows,
             force_refresh_all=force_refresh_all,
+            url=endpoint,
         )
         if not endpoint:
             entry_report["status"] = "error"

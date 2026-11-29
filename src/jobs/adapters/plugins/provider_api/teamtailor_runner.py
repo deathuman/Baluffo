@@ -194,6 +194,7 @@ def _run_teamtailor_sources(
             adapter_name="teamtailor",
             source_state_rows=source_state_rows,
             force_refresh_all=force_refresh_all,
+            url=listing_url,
         )
         if not listing_url:
             entry_report["status"] = "error"

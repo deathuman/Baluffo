@@ -276,7 +276,7 @@ def _process_dover_source(
         adapter_name=ctx.adapter_name,
         studio=studio,
         source_name=source_name,
-        extra={"providerUrl": slug_url},
+        extra={"providerUrl": slug_url, "sourceUrl": slug_url},
     )
     apply_provider_cache_decision(
         entry_report=entry_report,
@@ -284,6 +284,7 @@ def _process_dover_source(
         adapter_name=ctx.adapter_name,
         source_state_rows=ctx.source_state_rows,
         force_refresh_all=ctx.force_refresh_all,
+        url=slug_url,
     )
     settled, error = _dover_short_circuit(
         ctx, source_name=source_name, slug_url=slug_url, entry_report=entry_report

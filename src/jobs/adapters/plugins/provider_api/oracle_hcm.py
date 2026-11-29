@@ -163,6 +163,7 @@ def _run_oracle_hcm_registry_source(
         adapter_name="oracle_hcm",
         source_state_rows=source_state_rows,
         force_refresh_all=force_refresh_all,
+        url=endpoint,
     )
     if not endpoint:
         entry_report["status"] = "error"

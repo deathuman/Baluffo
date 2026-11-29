@@ -129,6 +129,7 @@ def _build_entry_report(
         extra={
             "sourceId": source_id,
             "pages": [board_url] if board_url else [],
+            "providerUrl": board_url,
             "browserFallbackRecommended": False,
         },
     )
@@ -294,6 +295,7 @@ def _run_html_board_sources(
             adapter_name=adapter_name,
             source_state_rows=source_state_rows,
             force_refresh_all=force_refresh_all,
+            url=board_url,
         )
         if _skip_html_board_before_fetch(
             entry_report=entry_report,
