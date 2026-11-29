@@ -71,6 +71,32 @@ def normalize_jobs_fetch_report_drop_reasons(
     return normalized
 
 
+def _parser_accounting_fields(
+    source: dict[str, Any],
+    *,
+    clean_text_func: Any = _clean_text,
+) -> dict[str, Any]:
+    """Parser drop accounting carried by one row, keyed as the report spells it.
+
+    Additive: a row without the block contributes nothing, so a row that never met a
+    parser keeps its old shape. ``fetchedCount`` on a provider family row is raised to
+    ``rawCount`` by the rollup, not here, and ``loss`` stays loader-derived.
+    """
+    fields: dict[str, Any] = {}
+    raw_count = _clamped_int(source.get("rawCount"))
+    if raw_count:
+        fields["rawCount"] = raw_count
+    dropped_count = _clamped_int(source.get("droppedCount"))
+    if dropped_count:
+        fields["droppedCount"] = dropped_count
+    drop_reasons = normalize_jobs_fetch_report_drop_reasons(
+        source.get("dropReasons"), clean_text_func=clean_text_func
+    )
+    if drop_reasons:
+        fields["dropReasons"] = drop_reasons
+    return fields
+
+
 @dataclass(frozen=True)
 class _SourceRowBaseOptions:
     clean_text_func: Callable[[Any], str]
@@ -267,17 +293,7 @@ def normalize_fetch_report_source_row_base(
     # shape it had. `fetchedCount` on a family row is raised to `rawCount` (the rows its
     # boards served), matching each board's own detail row; `loss` still describes the
     # loader-to-output flow, which is why it can read 0 for a fully filtered family.
-    raw_count = _clamped_int(src.get("rawCount"))
-    if raw_count:
-        payload["rawCount"] = raw_count
-    dropped_count = _clamped_int(src.get("droppedCount"))
-    if dropped_count:
-        payload["droppedCount"] = dropped_count
-    drop_reasons = normalize_jobs_fetch_report_drop_reasons(
-        src.get("dropReasons"), clean_text_func=clean_text_func
-    )
-    if drop_reasons:
-        payload["dropReasons"] = drop_reasons
+    payload.update(_parser_accounting_fields(src, clean_text_func=clean_text_func))
     # Additive: a stored report written before this key backfills from the same row
     # fields, so Retry classifies old reports too instead of treating every source as
     # unclassified and re-queuing the dead ones.
@@ -358,23 +374,28 @@ def normalize_jobs_fetch_report_source_row_base(
     )
 
 
+def _detail_row_from_literal(text: str) -> dict[str, Any] | None:
+    """A detail row serialized as JSON, or as a Python literal in older reports.
+
+    Only the malformed-literal failures are swallowed; an unexpected parser bug must
+    surface, which is what the report-normalizer exception ratchet pins.
+    """
+    raw = text.strip()
+    if not (raw.startswith("{") and raw.endswith("}")):
+        return None
+    parsed: Any = None
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        try:
+            parsed = ast.literal_eval(raw)
+        except (SyntaxError, ValueError):
+            parsed = None
+    return parsed if isinstance(parsed, dict) else None
+
+
 def coerce_fetch_report_detail_row(detail: Any) -> dict[str, Any] | None:
-    candidate: dict[str, Any] | None = None
-    if isinstance(detail, dict):
-        candidate = detail
-    elif isinstance(detail, str):
-        raw = str(detail).strip()
-        if raw.startswith("{") and raw.endswith("}"):
-            parsed: Any = None
-            try:
-                parsed = json.loads(raw)
-            except json.JSONDecodeError:
-                try:
-                    parsed = ast.literal_eval(raw)
-                except (SyntaxError, ValueError):
-                    parsed = None
-            if isinstance(parsed, dict):
-                candidate = parsed
+    candidate = _detail_row_from_literal(detail) if isinstance(detail, str) else detail
     if not isinstance(candidate, dict):
         return None
     row = {
@@ -387,13 +408,5 @@ def coerce_fetch_report_detail_row(detail: Any) -> dict[str, Any] | None:
         "lowConfidenceDropped": _clamped_int(candidate.get("lowConfidenceDropped")),
         "error": _clean_text(candidate.get("error")),
     }
-    raw_count = _clamped_int(candidate.get("rawCount"))
-    if raw_count:
-        row["rawCount"] = raw_count
-    dropped_count = _clamped_int(candidate.get("droppedCount"))
-    if dropped_count:
-        row["droppedCount"] = dropped_count
-    drop_reasons = normalize_jobs_fetch_report_drop_reasons(candidate.get("dropReasons"))
-    if drop_reasons:
-        row["dropReasons"] = drop_reasons
+    row.update(_parser_accounting_fields(candidate))
     return row

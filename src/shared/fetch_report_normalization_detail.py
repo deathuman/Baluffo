@@ -17,9 +17,9 @@ from src.shared.fetch_report_normalization_primitives import (
     _clean_label,
     _clean_pages,
     _normalize_text,
+    _parser_accounting_fields,
     coerce_fetch_report_detail_row,
     normalize_fetch_report_source_row_base,
-    normalize_jobs_fetch_report_drop_reasons,
 )
 from src.shared.fetch_report_normalization_row_enrichment import (
     enrich_fetch_report_dead_listing_fields,
@@ -152,17 +152,7 @@ def normalize_jobs_fetch_report_detail_item(
         clean_text_func=clean_text_func,
     )
 
-    raw_count = _clamped_int(item.get("rawCount"), 0, 0)
-    if raw_count:
-        clean_item["rawCount"] = raw_count
-    dropped_count = _clamped_int(item.get("droppedCount"), 0, 0)
-    if dropped_count:
-        clean_item["droppedCount"] = dropped_count
-    drop_reasons = normalize_jobs_fetch_report_drop_reasons(
-        item.get("dropReasons"), clean_text_func=clean_text_func
-    )
-    if drop_reasons:
-        clean_item["dropReasons"] = drop_reasons
+    clean_item.update(_parser_accounting_fields(item, clean_text_func=clean_text_func))
 
     top_reject_reasons = as_json_list(item.get("top_reject_reasons"))
     if top_reject_reasons:
