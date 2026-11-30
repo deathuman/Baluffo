@@ -557,7 +557,8 @@ def _source_key_index(
 
 # A source row that was never asked is not a source row that found nothing. These are the
 # tells, from `static_listing_flow._handle_skip_and_revalidation`: a skip decision, or no
-# time spent and nothing fetched. A row that spent seconds and fetched nothing has asked.
+# time spent, nothing fetched and no parser accounting. A row that spent seconds, or that
+# had rows dropped, has asked.
 _SKIP_DECISIONS = frozenset({"skip_fresh", "cooldown_skip", "skip_revalidate", "skipped"})
 
 FETCH_STATES = (
@@ -637,7 +638,8 @@ def _classify_source(row: dict[str, Any] | None) -> dict[str, Any]:
     ``filtered_empty`` is the fourth answer: the board's API returned rows and the parser
     dropped every one of them. A greenhouse board serving only a general application, or
     one serving thirty-two legal and finance roles, keeps zero jobs -- but it is not an
-    empty board, and the drop reasons are the evidence that distinguishes them.
+    empty board. The raw and dropped counts say every returned row was filtered; the drop
+    reasons say why.
 
     ``unknown`` is the third answer, and it is neither a softer ``error`` nor an empty
     board. A static row whose fetch spent seconds, kept nothing, and whose own
@@ -666,12 +668,8 @@ def _classify_source(row: dict[str, Any] | None) -> dict[str, Any]:
     dropped = int(row.get("droppedCount") or 0)
     drop_reasons: dict[str, int] = {}
     for reason, count in sorted((row.get("dropReasons") or {}).items()):
-        try:
-            drop_count = int(count or 0)
-        except (TypeError, ValueError):
-            continue
-        if drop_count > 0:
-            drop_reasons[str(reason)] = drop_count
+        if int(count or 0) > 0:
+            drop_reasons[str(reason)] = int(count)
     if not dropped:
         dropped = sum(drop_reasons.values())
     duration = int(row.get("durationMs") or 0)
@@ -711,12 +709,13 @@ def _classify_source(row: dict[str, Any] | None) -> dict[str, Any]:
         # The time/count heuristic is corroboration; positive parser accounting is direct
         # evidence that the board was asked, so it must not be read as never selected.
         state = "not_selected"
-    elif dropped > 0 and drop_reasons:
-        # The state says *every* raw row was dropped; enforce that when the denominator
-        # exists. A row that accounts for only part of its raw count is not explained by
-        # its filter reasons, and calling it filtered would hide the missing rows.
-        state = "filtered_empty" if raw == 0 or dropped >= raw else "unknown"
-    elif fetched == 0 and health_reason == "latest fetch kept no jobs":
+    elif dropped and dropped >= raw:
+        # Every row the source returned was dropped by the parser; with no raw count the
+        # drop reasons are the denominator, so a reasons-only row qualifies too. A row
+        # that accounts for only *part* of its raw count is not explained by its filter
+        # reasons and falls through to `unknown` rather than hiding the missing rows.
+        state = "filtered_empty"
+    elif dropped or (fetched == 0 and health_reason == "latest fetch kept no jobs"):
         state = "unknown"
     else:
         state = "fetched_empty"
