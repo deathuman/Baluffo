@@ -47,7 +47,12 @@ def test_install_rebuilt_database_refuses_a_corrupt_staging_copy() -> None:
             )
             staging = _write_corrupt_copy(store, data_dir / "staged-rebuild.db")
 
-            with pytest.raises(BaluffoStoreError, match="quick_check failed for"):
+            # SQLite reports a corrupt copy either as a non-ok quick_check result or,
+            # depending on the platform build, as a DatabaseError while it runs it.
+            with pytest.raises(
+                BaluffoStoreError,
+                match="quick_check failed for|SQLite database is unreadable for",
+            ):
                 store.install_rebuilt_database(
                     staging, expected_transactions=store.write_transaction_count()
                 )
@@ -152,7 +157,10 @@ def test_compact_database_refuses_a_corrupt_staging_copy(
             status = store._compact_database_locked(reason="test")
 
             assert status["status"] == "failed"
-            assert "quick_check failed for" in status["error"]
+            assert (
+                "quick_check failed for" in status["error"]
+                or "SQLite database is unreadable for" in status["error"]
+            )
             assert len(staged) == 1
             assert not staged[0].exists()
             assert store.execute_read("SELECT value FROM marker") == [{"value": "kept"}]
