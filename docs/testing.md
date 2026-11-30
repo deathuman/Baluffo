@@ -511,9 +511,32 @@ Both roots are gitignored local state, so a fresh clone recovers none of it. Dec
 
 Rules so the pass is not re-derived each time:
 
-- Never purge `_out/` by name or age. Record each pass in `_out/<reason>-retention-<YYYYMMDD>/deleted-manifest.json` with the deleted paths, sizes, what was retained, and why. The 2026-11-30 pass is `_out/repro-retention-20261130/deleted-manifest.json`, which freed 21.3 GB by dropping copied install and data trees from four rehearsal/repro roots down to their reports.
+- Never purge `_out/` by name or age. Record each pass in `_out/<reason>-retention-<YYYYMMDD>/deleted-manifest.json` with the deleted paths, sizes, what was retained, and why, then check it with `python tools/out_retention.py verify --manifest <receipt>`. The 2026-11-30 sweep receipt is `_out/candidate-sweep-retention-20261130/deleted-manifest.json` (72 files, 1,590.8 MB freed).
 - Before dropping a repro or rehearsal tree, salvage the JSON and logs nested inside it into `reports/<variant>/`, excluding `*/data/*` and `*.seed.json`. In the 0.3.063 repro those exclusions were the whole point: they held 248 MB of payload copies (a 38.9 MB tombstones dump, nine 4.6 MB seed registries) against 12 MB of actual reports.
 - Cite `_out/` paths as inline code, never markdown links, because the tree is usually absent; a durable artifact a tracked doc must point at belongs in `_out/evidence/<name>/`, not in a scratch tree.
+
+### Reference index and retention manifests
+
+Citation extraction and the index schema live in `tools/out_citations.py`, together with the shared `ManifestError` and path helpers; the CLI and retention manifest logic live in `tools/out_retention.py`. `python tools/out_retention.py index` records every `_out/...` path cited by all tracked files under `docs/`, tracked Markdown elsewhere, and `.state/*.md` into `tools/out-references.json`, with source file and line. A placeholder prefix such as `_out/perf-admin-flows/<run>` records and protects `_out/perf-admin-flows`. It fails if `.state/` is missing or a citation escapes its tree rather than dropping those citations; re-run it after changing either source set.
+
+A retention manifest names the trees and delete paths explicitly:
+
+```json
+{
+  "schemaVersion": 1,
+  "trees": [
+    {
+      "path": "_out/<tree>",
+      "delete": ["data/", "cache.bin"],
+      "retain": ["data/keep.json"],
+      "expectedSizeMBBefore": 120.0,
+      "expectedSizeMBAfter": 2.0
+    }
+  ]
+}
+```
+
+`delete` entries are exact files or directory prefixes; `retain` is the exception list. Paths are normalized (`//`, `.`, and backslashes) and compared case-insensitively; absolute, drive-qualified, and `..` paths are rejected. `--manifest` also accepts the existing `deleted-manifest.json` tree shape (`deleted[]` with `delete.paths`/`exceptions`, `sizeMBBefore`/`sizeMBAfter`, and `verification.expectedRemainingTotalMB`). The tool refuses a plan that would remove a cited path or a file inside a cited directory, refuses a stale reference index, and checks the byte-defined MiB before and after the pass. `apply` is a dry run unless `--apply` is passed, removes directories emptied by a `delete` prefix except inside a directory `retain`, and is not transactional: an interruption can leave a partial pass, so run `verify` before retrying. `verify` is read-only, checks the expected after sizes, and like `apply` refuses a symlinked or junction tree, a directory symlink or junction anywhere inside it, or a file that resolves outside it; a tree whose expected after size is `0.0` may already be absent, so a receipt still verifies after its empty roots are removed. A tree-root citation protects the whole tree, as does a cited directory for any manifest subtree beneath it. A cited directory covered by a delete prefix is refused too, unless a directory `retain` covers it.
 
 ## Test ownership rules
 
