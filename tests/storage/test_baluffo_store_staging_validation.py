@@ -10,6 +10,28 @@ import pytest
 from src.storage import BaluffoStore, BaluffoStoreError
 from tests.helpers.temp_paths import workspace_tmpdir
 
+_QUICK_CHECK_FAILED = "quick_check failed for"
+_UNREADABLE_DATABASE = "SQLite database is unreadable for"
+
+
+def test_validate_database_file_reports_a_non_ok_quick_check(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    class _NonOkQuickCheck:
+        def execute(self, _sql: str) -> _NonOkQuickCheck:
+            return self
+
+        def fetchone(self) -> tuple[str, ...]:
+            return ("*** in database main ***",)
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(sqlite3, "connect", lambda *_args, **_kwargs: _NonOkQuickCheck())
+
+    with pytest.raises(BaluffoStoreError, match=_QUICK_CHECK_FAILED):
+        BaluffoStore._validate_database_file(tmp_path / "corrupt.db")
+
 
 def _write_corrupt_copy(store: BaluffoStore, target: Path) -> Path:
     """Checkpoint, copy the live DB, and break its ``schema_migrations`` page."""
@@ -51,7 +73,7 @@ def test_install_rebuilt_database_refuses_a_corrupt_staging_copy() -> None:
             # depending on the platform build, as a DatabaseError while it runs it.
             with pytest.raises(
                 BaluffoStoreError,
-                match="quick_check failed for|SQLite database is unreadable for",
+                match=f"{_QUICK_CHECK_FAILED}|{_UNREADABLE_DATABASE}",
             ):
                 store.install_rebuilt_database(
                     staging, expected_transactions=store.write_transaction_count()
@@ -157,10 +179,7 @@ def test_compact_database_refuses_a_corrupt_staging_copy(
             status = store._compact_database_locked(reason="test")
 
             assert status["status"] == "failed"
-            assert (
-                "quick_check failed for" in status["error"]
-                or "SQLite database is unreadable for" in status["error"]
-            )
+            assert _QUICK_CHECK_FAILED in status["error"] or _UNREADABLE_DATABASE in status["error"]
             assert len(staged) == 1
             assert not staged[0].exists()
             assert store.execute_read("SELECT value FROM marker") == [{"value": "kept"}]
