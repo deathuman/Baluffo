@@ -646,6 +646,7 @@ Rules so the pass is not re-derived each time:
   - the target runtime reaches desktop startup readiness and writes the post-install success marker,
   - seeded local profile data, saved jobs, notes, and attachments remain intact across the update.
 - Use this lane for updater-helper, desktop session/handoff, release-manifest, Windows packaged data-root migration, and portable runtime mutation changes.
+- The lane's relaunch wait starts before the helper install completes and is bounded by `--runtime-timeout` (60s in `package.json`). On hosts where installing the portable ZIP takes longer — about 65s on some Windows machines — it can time out with `Updated packaged runtime did not relaunch successfully: {}` even though the installed app reaches `startupReady` moments later. Confirm the behavior with `python src/packaged_desktop_smoke.py --desktop-update-rehearsal --runtime-timeout 120`; the tag workflow runs the same lane at 60s on `windows-2022` and is the release gate.
 
 ## Desktop Updater Repair Rehearsal Contract
 
