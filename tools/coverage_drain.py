@@ -638,8 +638,8 @@ def _classify_source(row: dict[str, Any] | None) -> dict[str, Any]:
     ``filtered_empty`` is the fourth answer: the board's API returned rows and the parser
     dropped every one of them. A greenhouse board serving only a general application, or
     one serving thirty-two legal and finance roles, keeps zero jobs -- but it is not an
-    empty board. The raw and dropped counts say every returned row was filtered; the drop
-    reasons say why.
+    empty board. The drop count says every returned row was filtered (the writers define
+    it as ``rawCount - keptCount`` and emit it only with its reasons); the reasons say why.
 
     ``unknown`` is the third answer, and it is neither a softer ``error`` nor an empty
     board. A static row whose fetch spent seconds, kept nothing, and whose own
@@ -709,13 +709,14 @@ def _classify_source(row: dict[str, Any] | None) -> dict[str, Any]:
         # The time/count heuristic is corroboration; positive parser accounting is direct
         # evidence that the board was asked, so it must not be read as never selected.
         state = "not_selected"
-    elif dropped and dropped >= raw:
-        # Every row the source returned was dropped by the parser; with no raw count the
-        # drop reasons are the denominator, so a reasons-only row qualifies too. A row
-        # that accounts for only *part* of its raw count is not explained by its filter
-        # reasons and falls through to `unknown` rather than hiding the missing rows.
+    elif dropped:
+        # A row that reports drops dropped every row it returned: `apply_parser_stats`
+        # defines ``droppedCount`` as ``rawCount - keptCount`` and writes it only alongside
+        # its reasons, so ``raw`` is not a second gate. A partial drop is not a shape the
+        # writers can produce; if a legacy or hand-edited report carries one, the drops are
+        # still the finding, and `unknown` would invent a doubt the data does not have.
         state = "filtered_empty"
-    elif dropped or (fetched == 0 and health_reason == "latest fetch kept no jobs"):
+    elif fetched == 0 and health_reason == "latest fetch kept no jobs":
         state = "unknown"
     else:
         state = "fetched_empty"

@@ -139,8 +139,14 @@ def test_drop_reasons_alone_are_enough_to_mark_a_filtered_board():
     assert classified["dropped_count"] == 1
 
 
-def test_partial_drop_accounting_is_not_a_filtered_empty():
-    """Only some raw rows accounted for: the missing rows are unknown, not a filter result."""
+def test_a_drop_count_alone_is_enough_and_the_denominator_is_not_consulted():
+    """`apply_parser_stats` defines drops as raw minus kept, so `raw` is not a second gate.
+
+    A row reporting two drops out of ten raw rows cannot come out of that writer; a legacy
+    or hand-edited report can. Even then the drops are the finding, and calling the row
+    ``unknown`` would invent a doubt the data does not carry. This pins that the state is
+    decided by the drop count, not by whether it was reconciled against a denominator.
+    """
     row = _source(
         durationMs=191,
         fetchedCount=10,
@@ -150,7 +156,10 @@ def test_partial_drop_accounting_is_not_a_filtered_empty():
         dropReasons={"non_game_job": 2},
         details=[{"cacheDecision": "run_now"}],
     )
-    assert cd._classify_source(row)["state"] == "unknown"
+    classified = cd._classify_source(row)
+    assert classified["state"] == "filtered_empty"
+    assert classified["dropped_count"] == 2
+    assert classified["raw_count"] == 10
 
 
 def test_filtered_empty_is_listed_in_the_summary_states():
