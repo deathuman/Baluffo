@@ -648,6 +648,14 @@ def _classify_source(row: dict[str, Any] | None) -> dict[str, Any]:
     ``error`` for "no jobs extracted from source pages" (23 in v7). Both say the pipeline
     cannot tell whether the board is empty; calling either "asked and empty" claims a
     conclusion the runtime itself does not.
+
+    ``error`` is read after the kept count, not before it, and the details decide which
+    kind of error it is. A family rollup that kept 410 jobs while carrying five boards' 404
+    text collected: the text diagnoses the boards beneath it, and each of them carries its
+    own ``error`` entry. An error on a row with no per-board details is the row's own
+    failure, and a kept count does not override it -- a stale count cannot turn a broken
+    source into a collected one. With nothing kept, an error is `error` -- or ``unknown``
+    for ``no_openings``.
     """
     if row is None:
         return {
@@ -683,26 +691,23 @@ def _classify_source(row: dict[str, Any] | None) -> dict[str, Any]:
     decision = str(row.get("cacheDecision") or first_detail.get("cacheDecision") or "")
     error = str(row.get("error") or "")
     health_reason = str(row.get("healthReason") or "")
-    if error:
-        error_kind = classify_error_kind(error)
+    status = str(row.get("status") or "").strip().lower()
+    error_kind = classify_error_kind(error)
+    has_detail_rows = bool(
+        isinstance(details, list) and any(isinstance(item, dict) for item in details)
+    )
+    if kept > 0 and status != "error" and (not error or has_detail_rows):
+        # A row that kept jobs collected. Its error text is either absent or -- when the row
+        # carries per-board detail entries -- the accumulated failures of those boards: the
+        # family collected and its children say which ones did not. The text and its kind
+        # stay in the evidence, so the failures are not hidden. A leaf row's own error is
+        # not overridden by a kept count: that row failed, and the count is stale.
+        state = "collected"
+    elif error:
         # `no_openings` is the one error kind that is not a failure: the board answered and
         # extraction found nothing. With zero kept it is undecidable, and leaving it as
         # `error` would repeat the failure-count mistake the kind split exists to stop.
         state = "unknown" if error_kind == "no_openings" and kept == 0 else "error"
-        return {
-            "state": state,
-            "error_kind": error_kind,
-            "kept_count": kept,
-            "fetched_count": fetched,
-            "raw_count": raw,
-            "dropped_count": dropped,
-            "drop_reasons": drop_reasons,
-            "duration_ms": duration,
-            "cache_decision": decision,
-            "error": error[:120],
-        }
-    if kept > 0:
-        state = "collected"
     elif decision in _SKIP_DECISIONS or (
         duration == 0 and fetched == 0 and raw == 0 and dropped == 0
     ):
@@ -722,7 +727,7 @@ def _classify_source(row: dict[str, Any] | None) -> dict[str, Any]:
         state = "fetched_empty"
     return {
         "state": state,
-        "error_kind": "",
+        "error_kind": error_kind,
         "kept_count": kept,
         "fetched_count": fetched,
         "raw_count": raw,

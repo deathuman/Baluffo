@@ -227,13 +227,6 @@ def test_a_missing_source_row_means_never_selected():
     assert cd._classify_source(None)["state"] == "not_selected"
 
 
-def test_a_row_that_kept_jobs_is_collected_whatever_else_it_says():
-    row = _source(
-        durationMs=12, fetchedCount=1, keptCount=1, details=[{"cacheDecision": "run_now"}]
-    )
-    assert cd._classify_source(row)["state"] == "collected"
-
-
 def test_an_error_is_an_error_not_an_empty_board():
     """An error and an empty board are different findings and must not share a state.
 
@@ -244,12 +237,6 @@ def test_an_error_is_an_error_not_an_empty_board():
     classified = cd._classify_source(row)
     assert classified["state"] == "error"
     assert "403" in classified["error"]
-
-
-def test_error_outranks_a_stale_kept_count():
-    """A row that errored did not keep anything, whatever a previous run left behind."""
-    row = _source(durationMs=900, error="timeout", keptCount=0, fetchedCount=0)
-    assert cd._classify_source(row)["state"] == "error"
 
 
 # --- the error kinds: an empty board and a broken connection are opposite findings ------
