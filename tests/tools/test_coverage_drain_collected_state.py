@@ -1,8 +1,9 @@
 """What a row that kept jobs reads as, and when an error still wins.
 
-A family rollup's error text is the diagnosis of the boards in its `details`; a leaf row's
-error is its own. The kept count decides the outcome in the first case, and must not bury
-the failure in the second.
+``collected`` is defined by the kept count: a row that kept jobs delivered, and its error
+text is a partial-failure diagnosis that stays visible in the evidence. With nothing kept,
+the error decides. Neither `status` nor the presence of `details` enters the verdict --
+they describe how a report was written, not whether the run collected.
 """
 
 from __future__ import annotations
@@ -44,10 +45,21 @@ def _source(**fields):
 
 
 def test_a_row_that_kept_jobs_is_collected_whatever_else_it_says():
+    """A kept count, an error text and a failure status do not cancel each other out.
+
+    ``keptCount`` is this run's normalized rows, so it is proof the source delivered; the
+    error is a partial failure that remains visible rather than a contradiction.
+    """
     row = _source(
-        durationMs=12, fetchedCount=1, keptCount=1, details=[{"cacheDecision": "run_now"}]
+        status="error",
+        durationMs=12,
+        fetchedCount=1,
+        keptCount=1,
+        error="static:x: one page failed after another landed",
     )
-    assert cd._classify_source(row)["state"] == "collected"
+    classified = cd._classify_source(row)
+    assert classified["state"] == "collected"
+    assert classified["error"] == "static:x: one page failed after another landed"
 
 
 def test_a_family_rollup_that_kept_jobs_and_carries_partial_errors_is_collected():
@@ -81,6 +93,10 @@ def test_a_family_rollup_that_kept_jobs_and_carries_partial_errors_is_collected(
     assert classified["kept_count"] == 410
     assert classified["error_kind"] == "fetch_failed"
     assert "goodjobgames" in classified["error"], "the partial failure must remain visible"
+
+    # The summary artefact strips `details`; the verdict must not change with it.
+    without_details = {key: value for key, value in row.items() if key != "details"}
+    assert cd._classify_source(without_details)["state"] == "collected"
 
 
 def test_an_error_with_nothing_kept_is_still_an_error():

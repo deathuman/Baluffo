@@ -85,15 +85,22 @@ def test_a_no_openings_error_row_is_unknown_not_a_failure():
     assert classified["error_kind"] == "no_openings"
 
 
-def test_a_no_openings_error_that_kept_jobs_stays_an_error():
-    """The split must not swallow a row that kept jobs despite the message."""
+def test_a_no_openings_error_that_kept_jobs_is_collected_not_unknown():
+    """A kept count outranks the message that says nothing was extracted.
+
+    The count is this run's normalized rows, so three kept jobs mean the source delivered;
+    the `no_openings` kind stays in the evidence. Reading the message first would report a
+    delivering source as a failure.
+    """
     row = _source(
         durationMs=900,
         error="static:x (static): no jobs extracted from source pages",
         fetchedCount=3,
         keptCount=3,
     )
-    assert cd._classify_source(row)["state"] == "error"
+    classified = cd._classify_source(row)
+    assert classified["state"] == "collected"
+    assert classified["error_kind"] == "no_openings"
 
 
 def test_the_health_reason_is_what_makes_the_zero_unknown():
