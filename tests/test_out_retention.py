@@ -343,6 +343,16 @@ def test_verify_accepts_an_absent_expected_zero_tree(repo: Path, capsys) -> None
     assert "match their expected after sizes" in capsys.readouterr().out
 
 
+def test_verify_refuses_a_cited_delete_when_the_path_is_already_absent(repo: Path, capsys) -> None:
+    (repo / "_out" / "tree" / "REPORT.md").unlink()
+    assert main(["index", "--repo", str(repo)]) == 0
+    manifest = _manifest(repo, delete=["REPORT.md"], expected_after=4.0, expected_before=None)
+
+    assert main(["verify", "--repo", str(repo), "--manifest", str(manifest)]) == 1
+    err = capsys.readouterr().err
+    assert "refusing cited evidence" in err and "REPORT.md" in err
+
+
 def test_stale_index_refuses_apply(repo: Path, capsys) -> None:
     assert main(["index", "--repo", str(repo)]) == 0
     with (repo / "docs" / "guide.md").open("a", encoding="utf-8") as handle:

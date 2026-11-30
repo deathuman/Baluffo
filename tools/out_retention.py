@@ -208,6 +208,15 @@ def _citation_conflicts(
     return conflicts
 
 
+def _conflict_failure(entry: dict[str, Any], index: dict[str, Any]) -> str | None:
+    conflicts = _citation_conflicts(
+        entry["path"], index, list(entry["delete"]), list(entry.get("retain", []))
+    )
+    if not conflicts:
+        return None
+    return f"{entry['path']}: refusing cited evidence:\n  - " + "\n  - ".join(conflicts)
+
+
 def _is_link(path: Path) -> bool:
     """A symlink or Windows junction is a link, not a real directory."""
     return path.is_symlink() or (os.name == "nt" and path.is_junction())
@@ -330,13 +339,9 @@ def _plan_manifest(
 ) -> list[TreePlan]:
     plans: list[TreePlan] = []
     for entry in manifest["trees"]:
-        conflicts = _citation_conflicts(
-            entry["path"], index, list(entry["delete"]), list(entry.get("retain", []))
-        )
-        if conflicts:
-            raise ManifestError(
-                f"{entry['path']}: refusing cited evidence:\n  - " + "\n  - ".join(conflicts)
-            )
+        failure = _conflict_failure(entry, index)
+        if failure:
+            raise ManifestError(failure)
         plans.append(_plan_tree(root, entry))
     return plans
 
@@ -443,8 +448,12 @@ def command_apply(args: argparse.Namespace) -> int:
 
 def command_verify(args: argparse.Namespace) -> int:
     manifest = load_manifest(args.manifest)
-    _check_index(args.repo, args.index)
+    index = _check_index(args.repo, args.index)
     failures: list[str] = []
+    for entry in manifest["trees"]:
+        failure = _conflict_failure(entry, index)
+        if failure:
+            failures.append(failure)
     total_after = 0
     for entry in manifest["trees"]:
         tree_failures, after = _verify_tree(args.repo, entry)
