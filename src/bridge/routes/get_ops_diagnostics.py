@@ -89,7 +89,7 @@ def _fetcher_metrics_window_runs(query: dict[str, list[str]]) -> int:
     window_raw = (query.get("windowRuns") or ["20"])[0]
     try:
         return max(1, min(200, int(window_raw)))
-    except ValueError:
+    except (TypeError, ValueError, OverflowError):
         return 20
 
 

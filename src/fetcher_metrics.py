@@ -57,7 +57,7 @@ def sanitize_source_label(value: Any, *, max_len: int = 64) -> str:
 def _as_int(value: Any) -> int:
     try:
         return int(value or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 

@@ -225,7 +225,6 @@ _UNDECIDABLE_BARE_NAME_INT_SITES = frozenset(
         "src/bridge/lifecycle_cleanup.py:_schema_version_int",
         "src/bridge/routes/get_local_data.py:_handle_startup_metrics_route",
         "src/bridge/routes/get_local_data.py:_payload",
-        "src/bridge/routes/get_ops_diagnostics.py:handle_ops_diagnostic_routes",
         "src/bridge/routes/get_ops_status.py:handle_ops_status_routes",
         "src/bridge/routes/get_registry.py:_registry_table_limit_per_bucket",
         "src/bridge/routes/route_payload_helpers.py:safe_query_int",

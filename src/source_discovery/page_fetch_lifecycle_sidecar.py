@@ -164,7 +164,7 @@ def _failure_stage_counts(artifact: dict[str, Any]) -> dict[str, int]:
         for raw_stage, raw_count in exact.items():
             try:
                 count = int(raw_count)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 continue
             if count <= 0:
                 continue
