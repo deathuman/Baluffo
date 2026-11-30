@@ -5,7 +5,7 @@
 > - **Canonical for:** test commands, targeted test routing, and fixture references
 > - **Not canonical for:** runtime architecture or data contracts
 > - **Then inspect:** the nearest `tests/` module for the subsystem you changed
-> - **Last updated:** 2026-11-22
+> - **Last updated:** 2026-11-30
 
 This document owns the verification matrix for Baluffo. Keep build, test, and fixture guidance here instead of repeating command tables in routing docs.
 
@@ -493,6 +493,27 @@ Use `npm run release:preflight` when you are about to push a release commit, mov
   - `python scripts/orchestrator.py build`
   - `python scripts/orchestrator.py verify`
 - `build:portable-exe -- --skip-latest-mirror` can be used for an isolated `dist/` materialization when the latest mirror should not move.
+
+## Artifact retention (`_out` and `.tmp`)
+
+Both roots are gitignored local state, so a fresh clone recovers none of it. Decide by **reference**, not by name or age: a directory a tracked doc, a `.state` note, or a Basic Memory note points at is evidence; everything else is a cache.
+
+| Path | What it is | Safe to delete |
+| --- | --- | --- |
+| `_out/evidence/<name>/` | Durable evidence a tracked doc or Basic Memory note cites | **No** — it is the reference anchor |
+| `_out/perf-runs/` | Per-run perf/benchmark epochs; [`measurement-methods.md`](measurement-methods.md) owns the rule that an epoch is a capture, not a cache | **No** for any run a snapshot cites, kept whole: each run's `.db` is its own end state (hashes differ), so deleting it discards the result |
+| `_out/rehearsal-*/` | Packaged update/rollback rehearsals: `*-report.json` and `*.log` carry the verdict, `*-artifacts/` holds a copied portable install and its `runtime-data` | Reports and logs **no**; the `*-artifacts/` trees **yes** |
+| `_out/repro-*/` | Version-specific reproductions; variant directories hold `report.json`/`probe.json` beside copied install and `userdata` trees | Reports, logs, and probe scripts **no**; the copied trees **yes** |
+| `_out/portable-build-cache/` | Content-addressed portable EXE cache, pruned to the five newest entries by the builder (see Packaged artifact ownership above) | **Yes** — the next build repopulates it, at the cost of a rebuild |
+| `.tmp/pytest/` | pytest `--basetemp` root holding every test's fixture directories | **Yes** when `.tmp/pytest/session.lock` is absent |
+| `.tmp/<topic>/` | Throwaway study, smoke, and probe runs | **Yes**, unless it also holds a harness script that exists nowhere under `tools/` or `scripts/` |
+| `.tmp/retention-profile/` | WAL/retention profiling: generated `seed/`, `variants/`, and `wal/` database copies | The generated copies **yes**; keep `profile_retention_delete.py` and `wal_amplification.py`, which live nowhere else |
+
+Rules so the pass is not re-derived each time:
+
+- Never purge `_out/` by name or age. Record each pass in `_out/<reason>-retention-<YYYYMMDD>/deleted-manifest.json` with the deleted paths, sizes, what was retained, and why. The 2026-11-30 pass is `_out/repro-retention-20261130/deleted-manifest.json`, which freed 21.3 GB by dropping copied install and data trees from four rehearsal/repro roots down to their reports.
+- Before dropping a repro or rehearsal tree, salvage the JSON and logs nested inside it into `reports/<variant>/`, excluding `*/data/*` and `*.seed.json`. In the 0.3.063 repro those exclusions were the whole point: they held 248 MB of payload copies (a 38.9 MB tombstones dump, nine 4.6 MB seed registries) against 12 MB of actual reports.
+- Cite `_out/` paths as inline code, never markdown links, because the tree is usually absent; a durable artifact a tracked doc must point at belongs in `_out/evidence/<name>/`, not in a scratch tree.
 
 ## Test ownership rules
 

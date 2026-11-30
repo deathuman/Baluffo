@@ -102,6 +102,8 @@ nul
 # then reads as an untracked change in `git status` (a `*~RF*.TMP` copy of a test file was
 # reported as a real working-tree change during a dependency-exposure review).
 *~*.TMP
+*~
+*.bak
 *.orig
 *.rej
 
