@@ -18,9 +18,16 @@ so "the detail page still resolves" proves nothing. This probes the board's
 
 Per the repo guardrail, a dead verdict is never taken from one endpoint. Each
 board is probed at its root *and* at its adapter's list API where one is known,
-and a known-good control runs first so a probe that is silently broken (a 403, a
-WAF, a certifi-less urllib) is visible as a failed control rather than as 21 dead
+and a known-good control runs first so a probe that is silently broken (a 403,
+a WAF, a certifi-less urllib) is visible as a failed control rather than as 21 dead
 boards.
+
+The same rule answers a question this tool used to leave to a separate one: a
+*registered* board whose slug disappeared while its host stayed healthy. ``--registry``
+probes every enabled EU Greenhouse row at the endpoint the fetcher reads and at the
+board's own page, and flags one only when both answer 404/410. Its control is not
+configured -- it is the first enabled EU board that answers, because a hardcoded control
+is a board that can itself be retired, and noticing that is the whole job.
 
 Output is written as {source_url: bool} for ``coverage_audit.py --live-probe``,
 plus a richer per-job report.
@@ -28,6 +35,9 @@ plus a richer per-job report.
 Usage:
   python tools/coverage_probe.py --report _out/coverage/report.json \\
       --out _out/coverage/probe.json
+  python tools/coverage_probe.py \\
+      --registry data/defaults/source-registry-active.seed.json \\
+      --out _out/coverage/registry-probe.json
 """
 
 from __future__ import annotations
@@ -41,7 +51,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -65,9 +75,12 @@ from coverage_board_identity import (  # noqa: E402, F401, I001
     host_of,
 )
 from src.jobs.common.greenhouse_identity import (  # noqa: E402
+    GREENHOUSE_BOARD_HOST_REGIONS,
     GREENHOUSE_BOARD_HOSTS,
     greenhouse_board_api_url,
+    greenhouse_row_api_url,
 )
+from src.jobs.text_utils import clean_text  # noqa: E402
 
 try:  # certifi-anchored TLS: bare urllib fails hosts the pipeline fetches fine.
     import certifi
@@ -299,6 +312,135 @@ def probe_report(report: Mapping[str, Any], *, timeout: float = 40.0) -> dict[st
     }
 
 
+# --- Registered EU boards -----------------------------------------------------
+
+REGISTRY_BOARD_HOST = "job-boards.eu.greenhouse.io"
+TERMINAL_HTTP_STATUSES = frozenset({404, 410})
+REGISTRY_VERDICT_FLAGGED = "flagged"
+REGISTRY_VERDICT_REVIEW = "review"
+REGISTRY_VERDICT_OK = "ok"
+REGISTRY_VERDICT_INCONCLUSIVE = "inconclusive"
+
+HttpGet = Callable[..., tuple[int, str]]
+
+
+def registry_board_urls(row: Mapping[str, Any]) -> tuple[str, str]:
+    """The endpoint the fetcher reads, and the board's own page."""
+    tenant = clean_text(row.get("tenant")) or clean_text(row.get("slug"))
+    host = clean_text(row.get("host")).lower().rstrip(".")
+    if host not in GREENHOUSE_BOARD_HOST_REGIONS:
+        # A row carrying the API host would make the board page a guaranteed 404; the EU
+        # board host is the page a registered EU row is served from.
+        host = REGISTRY_BOARD_HOST
+    return greenhouse_row_api_url(tenant, row), f"https://{host}/{tenant}"
+
+
+def is_registered_eu_board(row: Mapping[str, Any]) -> bool:
+    """An enabled, active Greenhouse row the EU API serves."""
+    if clean_text(row.get("adapter")).lower() != "greenhouse":
+        return False
+    if row.get("enabledByDefault") is not True:
+        return False
+    if str(row.get("registryState") or "active").strip().lower() != "active":
+        return False
+    if not (clean_text(row.get("tenant")) or clean_text(row.get("slug"))):
+        return False
+    api_url, _ = registry_board_urls(row)
+    return GREENHOUSE_BOARD_HOST_REGIONS.get(urlparse(api_url).netloc.lower()) == "eu"
+
+
+def registry_verdict(api_status: int, page_status: int) -> str:
+    """Two endpoints decide a board; anything less is not a verdict.
+
+    A lone 404 behind a live page is ``review``, and a challenge or server error is
+    ``inconclusive`` -- a probe that could not ask has said nothing about the board.
+    """
+    if api_status in TERMINAL_HTTP_STATUSES and page_status in TERMINAL_HTTP_STATUSES:
+        return REGISTRY_VERDICT_FLAGGED
+    if api_status in TERMINAL_HTTP_STATUSES or page_status in TERMINAL_HTTP_STATUSES:
+        return REGISTRY_VERDICT_REVIEW
+    if api_status == 200 and page_status == 200:
+        return REGISTRY_VERDICT_OK
+    return REGISTRY_VERDICT_INCONCLUSIVE
+
+
+def probe_registry_board(
+    row: Mapping[str, Any], *, http_get_fn: HttpGet = http_get, timeout: float = 40.0
+) -> dict[str, Any]:
+    api_url, page_url = registry_board_urls(row)
+    api_status, _ = http_get_fn(api_url, timeout=timeout)
+    page_status, _ = http_get_fn(page_url, timeout=timeout)
+    return {
+        "id": clean_text(row.get("id")),
+        "host": clean_text(row.get("host")) or REGISTRY_BOARD_HOST,
+        "tenant": clean_text(row.get("tenant")) or clean_text(row.get("slug")),
+        "apiUrl": api_url,
+        "pageUrl": page_url,
+        "apiStatus": api_status,
+        "pageStatus": page_status,
+        "verdict": registry_verdict(api_status, page_status),
+    }
+
+
+def probe_registry(
+    rows: Sequence[Mapping[str, Any]], *, http_get_fn: HttpGet = http_get, timeout: float = 40.0
+) -> dict[str, Any]:
+    """Probe registered EU boards under a control derived from the registry itself.
+
+    A hardcoded control is a board that can be renamed, moved or retired, and noticing
+    that is precisely what this probe is for. The first enabled EU board that answers both
+    endpoints is alive by construction, so it serves as the control and is not reported as
+    a candidate. No board answering means the probe could not ask anything: every verdict
+    is withheld rather than read as a pile of dead boards.
+    """
+    candidates = [row for row in rows if is_registered_eu_board(row)]
+    control: dict[str, Any] | None = None
+    boards: list[dict[str, Any]] = []
+    for row in candidates:
+        board = probe_registry_board(row, http_get_fn=http_get_fn, timeout=timeout)
+        if control is None and board["verdict"] == REGISTRY_VERDICT_OK:
+            control = board
+        else:
+            boards.append(board)
+    return {
+        "blocked": control is None,
+        "control": control,
+        "scanned": len(candidates),
+        "boards": [] if control is None else boards,
+    }
+
+
+def render_registry(result: Mapping[str, Any]) -> str:
+    lines = ["EU Greenhouse registry probe"]
+    control = result["control"]
+    if control is not None:
+        lines.append(
+            f"  control {control['id'] or control['tenant']}: "
+            f"api={control['apiStatus']} page={control['pageStatus']}"
+        )
+    if result["blocked"]:
+        lines.append(
+            f"BLOCKED: none of {result['scanned']} registered EU boards answered on both "
+            "endpoints, so no verdict is trustworthy"
+        )
+        return "\n".join(lines)
+    lines.append(f"  registered EU boards probed: {len(result['boards'])}")
+    for verdict in (
+        REGISTRY_VERDICT_FLAGGED,
+        REGISTRY_VERDICT_REVIEW,
+        REGISTRY_VERDICT_INCONCLUSIVE,
+    ):
+        for board in result["boards"]:
+            if board["verdict"] == verdict:
+                lines.append(
+                    f"  {verdict.upper():<12} {board['id'] or board['tenant']}: "
+                    f"api={board['apiStatus']} page={board['pageStatus']}"
+                )
+    if not any(board["verdict"] == REGISTRY_VERDICT_FLAGGED for board in result["boards"]):
+        lines.append("  no registered EU board returned 404/410 on both endpoints")
+    return "\n".join(lines)
+
+
 def render_summary(result: Mapping[str, Any]) -> str:
     if result.get("aborted"):
         return f"ABORTED: {result['control']['detail']}\n{result.get('note', '')}"
@@ -314,21 +456,39 @@ def render_summary(result: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--report", required=True, type=Path, help="coverage_audit report.json")
-    parser.add_argument("--out", required=True, type=Path, help="where to write probe.json")
+    parser.add_argument("--report", type=Path, help="coverage_audit report.json (job mode)")
+    parser.add_argument("--registry", type=Path, help="registry JSON (EU board mode)")
+    parser.add_argument("--out", type=Path, help="where to write the JSON report")
     parser.add_argument("--timeout", type=float, default=40.0)
     args = parser.parse_args(argv)
+    if args.report is not None and args.registry is not None:
+        parser.error("name one of --report or --registry, not both")
 
+    if args.registry is not None:
+        registry = json.loads(args.registry.read_text(encoding="utf-8"))
+        rows = registry if isinstance(registry, list) else list(registry.get("rows") or [])
+        result = probe_registry(rows, timeout=args.timeout)
+        if args.out is not None:
+            _write_json(args.out, result)
+        print(render_registry(result))
+        if result["blocked"]:
+            return 2
+        return 1 if any(b["verdict"] == REGISTRY_VERDICT_FLAGGED for b in result["boards"]) else 0
+
+    if args.report is None:
+        parser.error("name one of --report or --registry")
     report = json.loads(args.report.read_text(encoding="utf-8"))
     result = probe_report(report, timeout=args.timeout)
-
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
-    args.out.with_name("live-boards.json").write_text(
-        json.dumps(result["liveBoards"], indent=2), encoding="utf-8"
-    )
+    if args.out is not None:
+        _write_json(args.out, result)
+        _write_json(args.out.with_name("live-boards.json"), result["liveBoards"])
     print(render_summary(result))
     return 0
 

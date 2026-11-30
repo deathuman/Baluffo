@@ -15,6 +15,7 @@ from src.source_discovery.redirect_classification import SITE_GONE
 from src.source_registry_state import (
     REGISTRY_REASON_EVIDENCE_GATED_RETIRE,
     REGISTRY_STATE_REJECTED,
+    RETIRE_PROBE_TERMINAL_CLASSIFICATION,
     RETIRE_TERMINAL_CLASSIFICATION,
     transition_registry_to_retired,
 )
@@ -72,5 +73,66 @@ def test_a_failed_control_refuses() -> None:
             _row(),
             classification=SITE_GONE,
             probe={"terminal": True, "control_ok": False},
+            actor="test-actor",
+        )
+
+
+# --- the probe-verified shape: 404 at both endpoints ----------------------------------
+
+
+def _endpoint_evidence(*statuses: int) -> dict[str, object]:
+    urls = ("https://dead.example/", "https://dead.example/jobs")
+    return {
+        "terminal": True,
+        "control_ok": True,
+        "endpoints": [
+            {"url": url, "status": status} for url, status in zip(urls, statuses, strict=False)
+        ],
+    }
+
+
+def test_a_two_endpoint_404_retires_the_row() -> None:
+    """A dead slug with a live host is not a redirect, and not a reason to borrow one's name."""
+    retired = transition_registry_to_retired(
+        _row(),
+        classification=RETIRE_PROBE_TERMINAL_CLASSIFICATION,
+        probe=_endpoint_evidence(404, 410),
+        actor="test-actor",
+    )
+    assert retired["registryState"] == REGISTRY_STATE_REJECTED
+    assert retired["quarantineReason"] == REGISTRY_REASON_EVIDENCE_GATED_RETIRE
+
+
+def test_one_endpoint_is_not_a_board_gone_verdict() -> None:
+    """One 404 is what a wrong adapter endpoint looks like on a healthy board."""
+    with pytest.raises(ValueError, match="both"):
+        transition_registry_to_retired(
+            _row(),
+            classification=RETIRE_PROBE_TERMINAL_CLASSIFICATION,
+            probe={
+                "terminal": True,
+                "control_ok": True,
+                "endpoints": [{"url": "https://dead.example/", "status": 404}],
+            },
+            actor="test-actor",
+        )
+
+
+def test_an_endpoint_that_still_answers_is_not_terminal() -> None:
+    with pytest.raises(ValueError, match="404/410"):
+        transition_registry_to_retired(
+            _row(),
+            classification=RETIRE_PROBE_TERMINAL_CLASSIFICATION,
+            probe=_endpoint_evidence(404, 200),
+            actor="test-actor",
+        )
+
+
+def test_a_probe_verified_retirement_still_needs_the_control() -> None:
+    with pytest.raises(ValueError, match="control"):
+        transition_registry_to_retired(
+            _row(),
+            classification=RETIRE_PROBE_TERMINAL_CLASSIFICATION,
+            probe={**_endpoint_evidence(404, 404), "control_ok": False},
             actor="test-actor",
         )

@@ -33,6 +33,12 @@ REGISTRY_REASON_EVIDENCE_GATED_RETIRE = "evidence_gated_retire"
 # reverse import is a cycle); `tests/test_source_registry_retirement_gate.py` pins the two
 # strings equal, which is what keeps the duplication honest.
 RETIRE_TERMINAL_CLASSIFICATION = "site_gone_or_moved"
+# The second terminal evidence shape: the board answered 404/410 at *both* endpoints --
+# the page the fetcher reads and the board root -- with the host itself still answering.
+# Nothing was observed to move, so it gets its own name rather than borrowing the redirect
+# classification; the gate below checks the endpoints rather than trusting the label.
+RETIRE_PROBE_TERMINAL_CLASSIFICATION = "board_not_found"
+RETIRE_TERMINAL_HTTP_STATUSES = frozenset({404, 410})
 REGISTRY_MIGRATION_V2 = "registry_migration_v2"
 ZERO_JOB_HIDDEN_DEFER_THRESHOLD = 3
 
@@ -280,20 +286,40 @@ def transition_registry_to_retired(
     """Retire a row, but only with terminal evidence.
 
     The gate lives here rather than in the caller, so no code path can retire a board
-    without the two pieces the plan requires: a ``site_gone_or_moved`` redirect
-    classification (closure or acquisition -- the rebrand, migration and downgrade kinds
-    are explicitly *not* terminal) and a board-root probe that came back terminal **with a
-    known-good control passing through the same probe**. Anything else raises rather than
-    retiring: the costliest direction for this decision to err in is retiring a live board,
-    and the Bungie rebrand is what that looked like the last time it was guessed.
+    without the evidence the plan requires, in one of two shapes:
+
+    - a ``site_gone_or_moved`` redirect classification (closure or acquisition -- the
+      rebrand, migration and downgrade kinds are explicitly *not* terminal), with a
+      board-root probe that came back terminal;
+    - a ``board_not_found`` probe: the page the fetcher reads *and* the board root both
+      answered 404/410, so neither a lone endpoint nor a challenge can carry a retirement.
+
+    Both need a known-good control passing through the same probe. Anything else raises
+    rather than retiring: the costliest direction for this decision to err in is retiring
+    a live board, and the Bungie rebrand is what that looked like the last time it was
+    guessed.
     """
-    if str(classification or "").strip().lower() != RETIRE_TERMINAL_CLASSIFICATION:
+    kind = str(classification or "").strip().lower()
+    if kind == RETIRE_TERMINAL_CLASSIFICATION:
+        if not bool(probe.get("terminal")):
+            raise ValueError("refusing to retire: the board-root probe did not come back terminal")
+    elif kind == RETIRE_PROBE_TERMINAL_CLASSIFICATION:
+        endpoints = [item for item in probe.get("endpoints") or [] if isinstance(item, Mapping)]
+        if (
+            not bool(probe.get("terminal"))
+            or len({str(item.get("url") or "") for item in endpoints}) < 2
+        ):
+            raise ValueError(
+                "refusing to retire: a board-gone verdict needs both the board root and the "
+                "endpoint the fetcher reads"
+            )
+        if any(item.get("status") not in RETIRE_TERMINAL_HTTP_STATUSES for item in endpoints):
+            raise ValueError("refusing to retire: an endpoint did not answer 404/410")
+    else:
         raise ValueError(
             f"refusing to retire: classification {classification!r} is not "
             f"{RETIRE_TERMINAL_CLASSIFICATION!r} (a rebrand, migration or downgrade is not terminal)"
         )
-    if not bool(probe.get("terminal")):
-        raise ValueError("refusing to retire: the board-root probe did not come back terminal")
     if not bool(probe.get("control_ok")):
         raise ValueError(
             "refusing to retire: the known-good control failed through the same probe, so the "

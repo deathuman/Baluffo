@@ -6,9 +6,10 @@ The R classification split the refused cross-site redirects into four kinds; onl
 change with real consequences -- the plan's standing rule is not to retire a board without
 saying so -- so this tool demands three things before it writes anything:
 
-1. a ``site_gone_or_moved`` classification for the row's source URL,
-2. a board-root probe that comes back terminal **now** (the fetch report is a snapshot;
-   the probe decides), and
+1. terminal evidence for the row's source URL, in one of two shapes: a
+   ``site_gone_or_moved`` redirect classification, or a ``board_not_found`` probe in which
+   the board root **and** the page the fetcher reads both answer 404/410,
+2. that evidence holding **now** (the fetch report is a snapshot; the probe decides), and
 3. a known-good control board passing through the same probe in the same run, so "the
    probe is broken" and "the board is gone" cannot be confused.
 
@@ -56,6 +57,8 @@ from src.source_discovery.redirect_classification import (  # noqa: E402
     classify_cross_site_redirect,
 )
 from src.source_registry_state import (  # noqa: E402
+    RETIRE_PROBE_TERMINAL_CLASSIFICATION,
+    RETIRE_TERMINAL_HTTP_STATUSES,
     transition_registry_to_retired,
 )
 
@@ -76,7 +79,6 @@ _CANDIDATE_BUCKETS = frozenset({"shared_zero", "umbrel_only_zero"})
 # A board root that serves today, so a probe failure on a candidate is evidence about the
 # candidate rather than about the probe. Verified 200 through this exact path.
 CONTROL_ROOT = "https://job-boards.greenhouse.io/2k"
-_TERMINAL_STATUS = frozenset({404, 410})
 
 
 def _load_json(path: Path) -> Any:
@@ -218,7 +220,7 @@ def root_is_terminal(
                 "checked": candidate,
                 "classification": classification.kind,
             }
-        if probe["status"] in _TERMINAL_STATUS:
+        if probe["status"] in RETIRE_TERMINAL_HTTP_STATUSES:
             return True, {**probe, "checked": candidate}
         if probe["status"]:
             # An HTTP answer that is neither a page nor gone (403/429/5xx): unproven.
@@ -264,6 +266,37 @@ def _control_probe(*, timeout: float) -> dict[str, Any]:
     return {"ok": control_ok, "root": CONTROL_ROOT, "probe": probe}
 
 
+def _terminal_evidence(source_url: str, *, timeout: float) -> dict[str, Any] | None:
+    """Terminal evidence for one candidate, from the board root and the page itself.
+
+    Candidate mode has no redirect to classify: a zero-output row is gone because the
+    page the fetcher reads stopped answering. That is ``board_not_found``, and it needs
+    both endpoints -- the guardrail against calling a board dead from one 404 -- so a
+    page 404 behind a serving root is not evidence and neither is the reverse. A root
+    that redirects off-site still carries its redirect classification, which is the
+    legacy evidence and stays ``site_gone_or_moved``.
+    """
+    terminal, root_probe = root_is_terminal(source_url, timeout=timeout, allow_unreachable=False)
+    if not terminal:
+        return None
+    if root_probe.get("classification") == SITE_GONE:
+        return {"classification": SITE_GONE, "probe": {"terminal": True, **root_probe}}
+    page = probe_root(source_url, timeout=timeout)
+    if page["ok"] or page["status"] not in RETIRE_TERMINAL_HTTP_STATUSES:
+        return None
+    endpoints = [
+        {
+            "url": str(root_probe.get("checked") or _root_of(source_url)),
+            "status": root_probe["status"],
+        },
+        {"url": source_url, "status": page["status"]},
+    ]
+    return {
+        "classification": RETIRE_PROBE_TERMINAL_CLASSIFICATION,
+        "probe": {"terminal": True, "endpoints": endpoints, "page": page},
+    }
+
+
 def build_plan(
     report_path: Path,
     registry_path: Path,
@@ -284,13 +317,11 @@ def build_plan(
         # Candidate mode: the worksheet already selected zero-output rows. The probe,
         # not the row's report status, decides whether the board is actually gone.
         terminal_sources = {row["source_url"]: row for row in candidate_rows}
-        allow_unreachable = False
     else:
         terminal_sources = {
             source_url: {"source_url": source_url, "target_url": target_url}
             for source_url, target_url in classified_terminal_sources(pairs).items()
         }
-        allow_unreachable = True
     control = _control_probe(timeout=timeout)
 
     retired: list[dict[str, Any]] = []
@@ -302,22 +333,29 @@ def build_plan(
         if not matched:
             skipped.append({"source_url": source_url, "why": "no registry row on that host"})
             continue
-        terminal, probe = root_is_terminal(
-            source_url, timeout=timeout, allow_unreachable=allow_unreachable
-        )
-        if not terminal:
-            skipped.append(
-                {"source_url": source_url, "why": "board root still answers", "probe": probe}
-            )
-            continue
+        if candidate_mode:
+            evidence = _terminal_evidence(source_url, timeout=timeout)
+            if evidence is None:
+                skipped.append(
+                    {"source_url": source_url, "why": "board root or page still answers"}
+                )
+                continue
+        else:
+            terminal, probe = root_is_terminal(source_url, timeout=timeout, allow_unreachable=True)
+            if not terminal:
+                skipped.append(
+                    {"source_url": source_url, "why": "board root still answers", "probe": probe}
+                )
+                continue
+            evidence = {"classification": SITE_GONE, "probe": {"terminal": True, **probe}}
         for row in matched:
             retired.append(
                 {
                     "row": dict(row),
                     "source_url": source_url,
                     "target_url": str(source_meta.get("target_url") or ""),
-                    "classification": SITE_GONE,
-                    "probe": {"terminal": terminal, **probe},
+                    "classification": evidence["classification"],
+                    "probe": evidence["probe"],
                     "control": control,
                 }
             )
