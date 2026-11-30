@@ -24,10 +24,15 @@ boards.
 
 The same rule answers a question this tool used to leave to a separate one: a
 *registered* board whose slug disappeared while its host stayed healthy. ``--registry``
-probes every enabled EU Greenhouse row at the endpoint the fetcher reads and at the
-board's own page, and flags one only when both answer 404/410. Its control is not
-configured -- it is the first enabled EU board that answers, because a hardcoded control
-is a board that can itself be retired, and noticing that is the whole job.
+probes every enabled, active row whose adapter model names both a board page and a
+per-tenant list API -- US and EU Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee,
+Personio, Pinpoint, BambooHR, Breezy and Workable -- and flags one only when both answer
+404/410. Page-only adapters (static listings, Teamtailor, JazzHR, Workday, Dayforce) stay
+out: with one endpoint there is no second opinion, and a single 404 must not condemn a
+board. The control is derived per URL shape -- the adapter, split by Greenhouse data
+region -- because a hardcoded control is a board that can itself be retired, and a wrong
+template 404s healthy boards. A shape whose boards all fail to answer withholds its
+verdicts rather than reading them as dead.
 
 Output is written as {source_url: bool} for ``coverage_audit.py --live-probe``,
 plus a richer per-job report.
@@ -70,12 +75,12 @@ _spec.loader.exec_module(_audit)
 normalize_token = _audit.normalize_token
 
 from coverage_board_identity import (  # noqa: E402, F401, I001
+    api_path_tenant,
     board_key,
     board_root,
     host_of,
 )
 from src.jobs.common.greenhouse_identity import (  # noqa: E402
-    GREENHOUSE_BOARD_HOST_REGIONS,
     GREENHOUSE_BOARD_HOSTS,
     greenhouse_board_api_url,
     greenhouse_row_api_url,
@@ -312,9 +317,8 @@ def probe_report(report: Mapping[str, Any], *, timeout: float = 40.0) -> dict[st
     }
 
 
-# --- Registered EU boards -----------------------------------------------------
+# --- Registered boards -------------------------------------------------------
 
-REGISTRY_BOARD_HOST = "job-boards.eu.greenhouse.io"
 TERMINAL_HTTP_STATUSES = frozenset({404, 410})
 REGISTRY_VERDICT_FLAGGED = "flagged"
 REGISTRY_VERDICT_REVIEW = "review"
@@ -323,30 +327,194 @@ REGISTRY_VERDICT_INCONCLUSIVE = "inconclusive"
 
 HttpGet = Callable[..., tuple[int, str]]
 
+# The adapters whose board model names both a board page and a per-tenant list API, so a
+# dead verdict can rest on two endpoints. Static listings, Teamtailor, JazzHR, Workday and
+# Dayforce are absent on purpose: they publish one URL, and a lone 404 is exactly the
+# verdict the guardrail forbids -- a wrong endpoint 404s on healthy rows too.
+PROBE_ADAPTERS = frozenset(
+    {
+        "ashby",
+        "bamboohr",
+        "breezy",
+        "greenhouse",
+        "lever",
+        "personio",
+        "pinpoint",
+        "recruitee",
+        "smartrecruiters",
+        "workable",
+    }
+)
 
-def registry_board_urls(row: Mapping[str, Any]) -> tuple[str, str]:
-    """The endpoint the fetcher reads, and the board's own page."""
-    tenant = clean_text(row.get("tenant")) or clean_text(row.get("slug"))
-    host = clean_text(row.get("host")).lower().rstrip(".")
-    if host not in GREENHOUSE_BOARD_HOST_REGIONS:
-        # A row carrying the API host would make the board page a guaranteed 404; the EU
-        # board host is the page a registered EU row is served from.
-        host = REGISTRY_BOARD_HOST
-    return greenhouse_row_api_url(tenant, row), f"https://{host}/{tenant}"
+# Greenhouse serves boards from two data-residency regions. The page host follows the API
+# the row resolves to; the API host itself has no board pages.
+_GREENHOUSE_PAGE_HOSTS = {
+    "boards-api.greenhouse.io": "job-boards.greenhouse.io",
+    "boards.eu.greenhouse.io": "job-boards.eu.greenhouse.io",
+}
 
 
-def is_registered_eu_board(row: Mapping[str, Any]) -> bool:
-    """An enabled, active Greenhouse row the EU API serves."""
-    if clean_text(row.get("adapter")).lower() != "greenhouse":
+def _row_text(row: Mapping[str, Any], *keys: str) -> str:
+    for key in keys:
+        text = clean_text(row.get(key))
+        if text:
+            return text
+    return ""
+
+
+def _row_url(row: Mapping[str, Any], *keys: str) -> str:
+    text = _row_text(row, *keys)
+    return text if text.startswith("http") else ""
+
+
+def _row_id_url(row: Mapping[str, Any]) -> str:
+    parts = str(row.get("id") or "").split(":", 2)
+    value = parts[2] if len(parts) == 3 else ""
+    return value if value.startswith("http") else ""
+
+
+def _origin(value: str) -> str:
+    parsed = urlparse(str(value or ""))
+    if not parsed.scheme or not parsed.netloc:
+        return ""
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def _path_tenant(value: Any, pattern: str) -> str:
+    match = re.search(pattern, str(value or ""), re.IGNORECASE)
+    return match.group(1).strip("/") if match else ""
+
+
+def _greenhouse_endpoints(row: Mapping[str, Any]) -> tuple[str, str] | None:
+    tenant = (
+        _row_text(row, "tenant", "slug")
+        or _path_tenant(_row_url(row, "api_url"), r"v1/boards/([^/?#]+)")
+        or _path_tenant(_row_id_url(row), r"greenhouse:slug:([^:]+)")
+    )
+    if not tenant:
+        return None
+    api_url = greenhouse_row_api_url(tenant, row)
+    page_host = _GREENHOUSE_PAGE_HOSTS.get(urlparse(api_url).netloc.lower(), "")
+    if not page_host:
+        page_host = "job-boards.greenhouse.io"
+    return api_url, f"https://{page_host}/{tenant}"
+
+
+def _lever_endpoints(row: Mapping[str, Any]) -> tuple[str, str] | None:
+    account = _row_text(row, "account", "tenant", "slug") or _path_tenant(
+        _row_url(row, "api_url"), r"v0/postings/([^/?#]+)"
+    )
+    if not account:
+        return None
+    return (
+        f"https://api.lever.co/v0/postings/{account}?mode=json",
+        f"https://jobs.lever.co/{account}",
+    )
+
+
+def _ashby_endpoints(row: Mapping[str, Any]) -> tuple[str, str] | None:
+    board_url = _row_url(row, "board_url", "careersUrl")
+    tenant = _row_text(row, "tenant", "slug") or _path_tenant(
+        board_url, r"jobs\.ashbyhq\.com/([^/?#]+)"
+    )
+    if not tenant:
+        return None
+    return (
+        f"https://api.ashbyhq.com/posting-api/job-board/{tenant}",
+        f"https://jobs.ashbyhq.com/{tenant}",
+    )
+
+
+def _smartrecruiters_endpoints(row: Mapping[str, Any]) -> tuple[str, str] | None:
+    company = _row_text(row, "company_id", "tenant", "slug") or _path_tenant(
+        _row_url(row, "api_url"), r"v1/companies/([^/?#]+)/postings"
+    )
+    if not company:
+        return None
+    return (
+        f"https://api.smartrecruiters.com/v1/companies/{company}/postings",
+        f"https://jobs.smartrecruiters.com/{company}",
+    )
+
+
+def _hosted_endpoints(
+    row: Mapping[str, Any], *, page_path: str, api_path: str
+) -> tuple[str, str] | None:
+    """Subdomain-tenanted boards: the host is the board, the paths are the two views."""
+    origin = ""
+    for value in (
+        _row_url(row, "api_url", "feed_url", "board_url", "listing_url", "careersUrl"),
+        _row_id_url(row),
+    ):
+        origin = _origin(value)
+        if origin:
+            break
+    if not origin:
+        return None
+    return f"{origin}{api_path}", f"{origin}{page_path}"
+
+
+def _workable_endpoints(row: Mapping[str, Any]) -> tuple[str, str] | None:
+    account = _row_text(row, "account", "tenant", "slug") or _path_tenant(
+        _row_url(row, "api_url"), r"/accounts/([^/?#]+)"
+    )
+    if not account:
+        return None
+    return (
+        f"https://apply.workable.com/api/v1/widget/accounts/{account}?details=true",
+        f"https://apply.workable.com/{account}/",
+    )
+
+
+_ENDPOINT_BUILDERS: dict[str, Callable[[Mapping[str, Any]], tuple[str, str] | None]] = {
+    "ashby": _ashby_endpoints,
+    "bamboohr": lambda row: _hosted_endpoints(row, page_path="/careers", api_path="/careers/list"),
+    "breezy": lambda row: _hosted_endpoints(row, page_path="/", api_path="/json"),
+    "greenhouse": _greenhouse_endpoints,
+    "lever": _lever_endpoints,
+    "personio": lambda row: _hosted_endpoints(row, page_path="/", api_path="/xml"),
+    "pinpoint": lambda row: _hosted_endpoints(row, page_path="/", api_path="/postings.json"),
+    "recruitee": lambda row: _hosted_endpoints(row, page_path="/", api_path="/api/offers/"),
+    "smartrecruiters": _smartrecruiters_endpoints,
+    "workable": _workable_endpoints,
+}
+
+
+def registry_board_endpoints(row: Mapping[str, Any]) -> tuple[str, str] | None:
+    """The URL the fetcher reads and the board's own page, or ``None``.
+
+    Built from the row's own evidence -- host, tenant and locator URLs -- so a row whose
+    adapter publishes only a listing stays out of the probe rather than being judged on
+    one endpoint.
+    """
+    builder = _ENDPOINT_BUILDERS.get(clean_text(row.get("adapter")).lower())
+    if builder is None:
+        return None
+    return builder(row)
+
+
+def is_probeable_registry_row(row: Mapping[str, Any]) -> bool:
+    """An enabled, active row on an adapter whose board has two endpoints to compare."""
+    if clean_text(row.get("adapter")).lower() not in PROBE_ADAPTERS:
         return False
     if row.get("enabledByDefault") is not True:
         return False
     if str(row.get("registryState") or "active").strip().lower() != "active":
         return False
-    if not (clean_text(row.get("tenant")) or clean_text(row.get("slug"))):
-        return False
-    api_url, _ = registry_board_urls(row)
-    return GREENHOUSE_BOARD_HOST_REGIONS.get(urlparse(api_url).netloc.lower()) == "eu"
+    return registry_board_endpoints(row) is not None
+
+
+def registry_probe_group(row: Mapping[str, Any], api_url: str) -> str:
+    """The URL shape a control must share with the boards it vouches for.
+
+    The adapter name is the shape, except for Greenhouse, whose US and EU endpoints are
+    different templates and need separate controls.
+    """
+    adapter = clean_text(row.get("adapter")).lower()
+    if adapter == "greenhouse":
+        region = "eu" if urlparse(api_url).netloc.lower() == "boards.eu.greenhouse.io" else "us"
+        return f"greenhouse:{region}"
+    return adapter
 
 
 def registry_verdict(api_status: int, page_status: int) -> str:
@@ -367,13 +535,19 @@ def registry_verdict(api_status: int, page_status: int) -> str:
 def probe_registry_board(
     row: Mapping[str, Any], *, http_get_fn: HttpGet = http_get, timeout: float = 40.0
 ) -> dict[str, Any]:
-    api_url, page_url = registry_board_urls(row)
+    endpoints = registry_board_endpoints(row)
+    if endpoints is None:
+        raise ValueError(f"no two-endpoint board shape for {row.get('id')!r}")
+    api_url, page_url = endpoints
     api_status, _ = http_get_fn(api_url, timeout=timeout)
     page_status, _ = http_get_fn(page_url, timeout=timeout)
     return {
         "id": clean_text(row.get("id")),
-        "host": clean_text(row.get("host")) or REGISTRY_BOARD_HOST,
-        "tenant": clean_text(row.get("tenant")) or clean_text(row.get("slug")),
+        "adapter": clean_text(row.get("adapter")).lower(),
+        "group": registry_probe_group(row, api_url),
+        "host": clean_text(row.get("host")) or urlparse(page_url).netloc,
+        "tenant": _row_text(row, "tenant", "slug", "account", "company_id")
+        or urlparse(page_url).netloc,
         "apiUrl": api_url,
         "pageUrl": page_url,
         "apiStatus": api_status,
@@ -385,46 +559,72 @@ def probe_registry_board(
 def probe_registry(
     rows: Sequence[Mapping[str, Any]], *, http_get_fn: HttpGet = http_get, timeout: float = 40.0
 ) -> dict[str, Any]:
-    """Probe registered EU boards under a control derived from the registry itself.
+    """Probe registered boards under a control derived from each URL shape.
 
-    A hardcoded control is a board that can be renamed, moved or retired, and noticing
-    that is precisely what this probe is for. The first enabled EU board that answers both
-    endpoints is alive by construction, so it serves as the control and is not reported as
-    a candidate. No board answering means the probe could not ask anything: every verdict
-    is withheld rather than read as a pile of dead boards.
+    A control is a board that can be renamed, moved or retired, so it is derived per group
+    from the registry itself: the first enabled board of that shape that answers both
+    endpoints is alive by construction and vouches for the endpoint template. One control
+    is not reused across adapters, because a wrong Lever or Ashby template 404s healthy
+    boards just as the EU API move did.
+
+    A group with no answering board cannot judge its candidates -- the template, the
+    network or the boards could be at fault -- so its verdicts are withheld and counted,
+    never reported as dead.
     """
-    candidates = [row for row in rows if is_registered_eu_board(row)]
-    control: dict[str, Any] | None = None
-    boards: list[dict[str, Any]] = []
+    candidates = [row for row in rows if is_probeable_registry_row(row)]
+    groups: dict[str, list[Mapping[str, Any]]] = {}
     for row in candidates:
-        board = probe_registry_board(row, http_get_fn=http_get_fn, timeout=timeout)
-        if control is None and board["verdict"] == REGISTRY_VERDICT_OK:
-            control = board
-        else:
-            boards.append(board)
+        endpoints = registry_board_endpoints(row)
+        assert endpoints is not None
+        groups.setdefault(registry_probe_group(row, endpoints[0]), []).append(row)
+
+    controls: dict[str, dict[str, Any]] = {}
+    blocked: dict[str, int] = {}
+    boards: list[dict[str, Any]] = []
+    for group, group_rows in groups.items():
+        control: dict[str, Any] | None = None
+        group_boards: list[dict[str, Any]] = []
+        for row in group_rows:
+            board = probe_registry_board(row, http_get_fn=http_get_fn, timeout=timeout)
+            if control is None and board["verdict"] == REGISTRY_VERDICT_OK:
+                control = board
+            else:
+                group_boards.append(board)
+        if control is None:
+            blocked[group] = len(group_rows)
+            continue
+        controls[group] = control
+        boards.extend(group_boards)
     return {
-        "blocked": control is None,
-        "control": control,
+        "blocked": not controls,
+        "control": next(iter(controls.values()), None),
+        "controls": controls,
+        "blockedGroups": blocked,
         "scanned": len(candidates),
-        "boards": [] if control is None else boards,
+        "withheld": sum(blocked.values()),
+        "boards": boards,
     }
 
 
 def render_registry(result: Mapping[str, Any]) -> str:
-    lines = ["EU Greenhouse registry probe"]
-    control = result["control"]
-    if control is not None:
+    lines = ["registered board probe"]
+    for group, control in result["controls"].items():
         lines.append(
-            f"  control {control['id'] or control['tenant']}: "
+            f"  control {group} {control['id'] or control['tenant']}: "
             f"api={control['apiStatus']} page={control['pageStatus']}"
+        )
+    for group, count in result["blockedGroups"].items():
+        lines.append(
+            f"  WITHHELD {group}: none of {count} boards answered both endpoints; "
+            "verdicts withheld rather than read as dead"
         )
     if result["blocked"]:
         lines.append(
-            f"BLOCKED: none of {result['scanned']} registered EU boards answered on both "
+            f"BLOCKED: none of {result['scanned']} registered boards answered on both "
             "endpoints, so no verdict is trustworthy"
         )
         return "\n".join(lines)
-    lines.append(f"  registered EU boards probed: {len(result['boards'])}")
+    lines.append(f"  registered boards judged: {len(result['boards'])}")
     for verdict in (
         REGISTRY_VERDICT_FLAGGED,
         REGISTRY_VERDICT_REVIEW,
@@ -433,11 +633,11 @@ def render_registry(result: Mapping[str, Any]) -> str:
         for board in result["boards"]:
             if board["verdict"] == verdict:
                 lines.append(
-                    f"  {verdict.upper():<12} {board['id'] or board['tenant']}: "
+                    f"  {verdict.upper():<12} {board['group']} {board['id'] or board['tenant']}: "
                     f"api={board['apiStatus']} page={board['pageStatus']}"
                 )
     if not any(board["verdict"] == REGISTRY_VERDICT_FLAGGED for board in result["boards"]):
-        lines.append("  no registered EU board returned 404/410 on both endpoints")
+        lines.append("  no registered board returned 404/410 on both endpoints")
     return "\n".join(lines)
 
 
@@ -464,7 +664,7 @@ def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--report", type=Path, help="coverage_audit report.json (job mode)")
-    parser.add_argument("--registry", type=Path, help="registry JSON (EU board mode)")
+    parser.add_argument("--registry", type=Path, help="registry JSON (registered board mode)")
     parser.add_argument("--out", type=Path, help="where to write the JSON report")
     parser.add_argument("--timeout", type=float, default=40.0)
     args = parser.parse_args(argv)
@@ -478,7 +678,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.out is not None:
             _write_json(args.out, result)
         print(render_registry(result))
-        if result["blocked"]:
+        # 2 means the probe could not judge every shape, which is not a clean run: a
+        # withheld group is evidence of nothing, not evidence the boards are alive.
+        if result["blocked"] or result["blockedGroups"]:
             return 2
         return 1 if any(b["verdict"] == REGISTRY_VERDICT_FLAGGED for b in result["boards"]) else 0
 
