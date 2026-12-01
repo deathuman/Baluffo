@@ -74,10 +74,6 @@ def test_lint_workflow_uses_canonical_precommit_entrypoints() -> None:
     assert "--exclude-root data" in package_text, (
         f"{package_path.name} should route the CI pre-commit entrypoint through the data exclusion."
     )
-    # pytest is not a runtime dependency, but mypy needs its types to narrow
-    # through pytest.fail/pytest.skip (NoReturn) in tests. Without it, a new
-    # test file fails with a false union-attr error that has nothing to do with
-    # the code under test (the tests job already installs pytest).
     assert (
         "python -m pip install -r requirements-lock.txt pytest pre-commit pip-audit==2.10.0"
         in workflow_text
@@ -103,6 +99,15 @@ def test_lint_workflow_uses_canonical_precommit_entrypoints() -> None:
         "pushes when Dependabot rescans the default-branch manifest."
     )
     assert "ruff==0.16.9" in (root / "requirements-lock.txt").read_text(encoding="utf-8")
+
+
+def test_build_linux_mypy_lane_installs_pytest_beside_the_lock() -> None:
+    """The other mypy lane needs pytest for the same NoReturn narrowing."""
+    workflow = (ROOT / ".github" / "workflows" / "build-linux.yml").read_text(encoding="utf-8")
+    assert "python -m pip install -r requirements-lock.txt pytest pytest-xdist" in workflow, (
+        "build-linux.yml runs npm run typecheck:py and must keep installing pytest "
+        "beside the lock so mypy can narrow through pytest.fail/pytest.skip (NoReturn)."
+    )
 
 
 def test_package_json_exposes_js_security_audit_entrypoint(repo_root: Path) -> None:

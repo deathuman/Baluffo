@@ -1098,6 +1098,7 @@ def run_workflow_group() -> list[GuardFailure]:
         for name in (
             "test_release_workflow_uses_canonical_test_entrypoints",
             "test_lint_workflow_uses_canonical_precommit_entrypoints",
+            "test_build_linux_mypy_lane_installs_pytest_beside_the_lock",
             "test_lint_workflow_runs_for_every_pull_request",
             "test_github_workflows_use_project_node_runtime_and_playwright_bridge_owner",
             "test_release_workflow_installs_both_playwright_runtimes",
