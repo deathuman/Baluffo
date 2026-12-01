@@ -74,10 +74,17 @@ def test_lint_workflow_uses_canonical_precommit_entrypoints() -> None:
     assert "--exclude-root data" in package_text, (
         f"{package_path.name} should route the CI pre-commit entrypoint through the data exclusion."
     )
+    # pytest is not a runtime dependency, but mypy needs its types to narrow
+    # through pytest.fail/pytest.skip (NoReturn) in tests. Without it, a new
+    # test file fails with a false union-attr error that has nothing to do with
+    # the code under test (the tests job already installs pytest).
     assert (
-        "python -m pip install -r requirements-lock.txt pre-commit pip-audit==2.10.0"
+        "python -m pip install -r requirements-lock.txt pytest pre-commit pip-audit==2.10.0"
         in workflow_text
-    ), f"{workflow_path.name} should install pinned Python tooling before running lint."
+    ), (
+        f"{workflow_path.name} should install pinned Python tooling plus pytest "
+        "before running lint, so mypy can narrow through pytest's NoReturn helpers."
+    )
     for forbidden_bare_install in (
         "pre-commit mypy",
         "requirements-lock.txt mypy",
