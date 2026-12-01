@@ -346,6 +346,9 @@ def test_staged_publication_sweeps_old_staging_siblings_and_keeps_fresh_ones() -
         with _staged_publication(target) as staging:
             staging.mkdir()
             (staging / "new.txt").write_text("new", encoding="utf-8")
+            # The publication's own staging tree can outlive the staleness age (a
+            # copy paused for over an hour); the sweep must run before it exists.
+            os.utime(staging, (old_time, old_time))
 
         assert not stale.exists()
         assert fresh.is_dir()
@@ -416,27 +419,39 @@ def test_main_holds_the_build_lock_across_zip_and_mirror() -> None:
                     pass
             observed.append(stage)
 
-        def fake_zip(*_args: object, **_kwargs: object) -> Path:
+        received: list[tuple[str, str]] = []
+
+        def fake_build(**kwargs: object) -> tuple[Path, Path, dict[str, object]]:
+            received.append(("build", str(kwargs.get("exe_name"))))
+            return (output_dir / "BaluffoAlt.exe", output_dir / "BaluffoUpdater.exe", {})
+
+        def fake_zip(*_args: object, **kwargs: object) -> Path:
             assert_lock_held("zip")
+            received.append(("zip", str(kwargs.get("exe_name"))))
             return root / "archive.zip"
 
-        def fake_mirror(*_args: object, **_kwargs: object) -> Path:
+        def fake_mirror(*_args: object, **kwargs: object) -> Path:
             assert_lock_held("mirror")
+            received.append(("mirror", str(kwargs.get("exe_name"))))
             return root / "latest"
 
         with (
-            mock.patch("sys.argv", ["build_portable_exe.py", "--output-dir", str(output_dir)]),
+            mock.patch(
+                "sys.argv",
+                [
+                    "build_portable_exe.py",
+                    "--output-dir",
+                    str(output_dir),
+                    "--exe-name",
+                    "BaluffoAlt",
+                ],
+            ),
             mock.patch("scripts.build_portable_exe.ensure_required_python"),
             mock.patch(
                 "scripts.build_portable_exe.portable_build_lock_path", return_value=lock_path
             ),
             mock.patch(
-                "scripts.build_portable_exe._build_or_reuse_portable",
-                return_value=(
-                    output_dir / "Baluffo.exe",
-                    output_dir / "BaluffoUpdater.exe",
-                    {},
-                ),
+                "scripts.build_portable_exe._build_or_reuse_portable", side_effect=fake_build
             ),
             mock.patch("scripts.build_portable_exe.create_zip", side_effect=fake_zip),
             mock.patch(
@@ -446,6 +461,11 @@ def test_main_holds_the_build_lock_across_zip_and_mirror() -> None:
             assert main() == 0
 
         assert observed == ["zip", "mirror"]
+        assert received == [
+            ("build", "BaluffoAlt"),
+            ("zip", "BaluffoAlt"),
+            ("mirror", "BaluffoAlt"),
+        ]
 
 
 def test_create_zip_and_mirror_accept_a_custom_executable_name() -> None:
