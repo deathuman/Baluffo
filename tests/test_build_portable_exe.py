@@ -352,6 +352,8 @@ def test_copy_playwright_browser_cache_embeds_only_required_headless_shell() -> 
         )
         shell.parent.mkdir(parents=True, exist_ok=True)
         shell.write_text("shell", encoding="utf-8")
+        generated_log = shell.parent / "debug.log"
+        generated_log.write_text("generated log", encoding="utf-8")
         (source / "chromium-1208" / "chrome-win64").mkdir(parents=True)
         (source / "chromium-1208" / "chrome-win64" / "chrome.exe").write_text(
             "full chromium",
@@ -380,6 +382,10 @@ def test_copy_playwright_browser_cache_embeds_only_required_headless_shell() -> 
             / "chrome-headless-shell-win64"
             / "chrome-headless-shell.exe"
         ).read_text(encoding="utf-8") == "shell"
+        assert generated_log.exists()
+        assert not (
+            target / "chromium_headless_shell-1208" / "chrome-headless-shell-win64" / "debug.log"
+        ).exists()
         assert not (target / "chromium-1208").exists()
         assert not (target / "firefox-1509").exists()
         assert not (target / "webkit-2248").exists()
@@ -426,6 +432,27 @@ def test_create_zip_rejects_extra_playwright_browser_payloads() -> None:
 
         with pytest.raises(RuntimeError, match="unexpected entries: chromium-1208"):
             create_zip(output, version="1.0.0-test")
+
+
+def test_validate_playwright_browser_payload_rejects_generated_debug_log() -> None:
+    with workspace_tmpdir("build-portable-playwright-cache") as tmp:
+        root = Path(tmp)
+        output = root / "portable"
+        package_dir = output / "_internal" / "playwright" / "driver" / "package"
+        _write_playwright_browsers_json(package_dir)
+        required_shell = (
+            package_dir
+            / ".local-browsers"
+            / "chromium_headless_shell-1208"
+            / "chrome-headless-shell-win64"
+            / "chrome-headless-shell.exe"
+        )
+        required_shell.parent.mkdir(parents=True, exist_ok=True)
+        required_shell.write_text("shell", encoding="utf-8")
+        (required_shell.parent / "debug.log").write_text("generated log", encoding="utf-8")
+
+        with pytest.raises(RuntimeError, match="debug.log"):
+            validate_playwright_browser_payload(output)
 
 
 def test_validate_playwright_browser_payload_accepts_only_required_headless_shell() -> None:

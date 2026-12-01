@@ -1,9 +1,9 @@
-## [0.3.070] - 2026-11-26
+## [0.3.071] - 2026-12-01
 
 ### Fixed
 
-- A maintenance pass started from Admin no longer reports the previous pass's start time. The task row was seeded from the last retention result, so a pass requested hours after the previous one showed a duration of hours and sorted below newer rows instead of appearing as the few seconds it took.
+- Portable builds no longer include generated Playwright browser-cache `debug.log` files, so the ZIP and extracted app no longer carry a multi-megabyte diagnostic log that was never used at runtime.
 
 ### Notes
 
-- Alongside the maintenance-status fix, this release carries the provider-coverage, Admin diagnostics, storage, and support-bundle work merged since 0.3.069. The same-origin Linux container, GHCR multi-arch image publishing, wildcard browser CORS allow headers, and desktop localhost bridge compatibility stay as they are. No feed, saved job, note, or synced row changes format.
+- This is a packaging-only change. The same-origin Linux container, GHCR multi-arch image publishing, wildcard browser CORS allow headers, and desktop localhost bridge compatibility all stay as they are. No feed, saved job, note, or synced row changes format.

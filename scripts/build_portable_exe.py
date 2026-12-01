@@ -31,6 +31,7 @@ PORTABLE_BUILD_CACHE_RETAIN_ENV = "BALUFFO_PORTABLE_BUILD_CACHE_RETAIN"
 PLAYWRIGHT_BROWSER_NAME = "chromium-headless-shell"
 PLAYWRIGHT_BROWSER_CACHE_PREFIX = "chromium_headless_shell"
 PLAYWRIGHT_BROWSER_EXE_NAME = "chrome-headless-shell.exe"
+PLAYWRIGHT_BROWSER_CACHE_IGNORE_PATTERNS = ("debug.log",)
 BUILD_INPUT_FILES = (
     "baluffo.config.json",
     "baluffo.config.local.json",
@@ -793,7 +794,11 @@ def copy_playwright_browser_cache(
     if target.exists():
         shutil.rmtree(target)
     target.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(cache / required_browser_cache_name, target / required_browser_cache_name)
+    shutil.copytree(
+        cache / required_browser_cache_name,
+        target / required_browser_cache_name,
+        ignore=shutil.ignore_patterns(*PLAYWRIGHT_BROWSER_CACHE_IGNORE_PATTERNS),
+    )
     validate_playwright_browser_payload(output_dir)
     return target
 
@@ -1017,6 +1022,20 @@ def validate_playwright_browser_payload(output_dir: Path) -> None:
             "Portable Playwright browser payload must contain only "
             f"{required_browser_cache_name}; found unexpected entries: {', '.join(unexpected)}"
         )
+    ignored = sorted(
+        {
+            path.relative_to(local_browsers).as_posix()
+            for pattern in PLAYWRIGHT_BROWSER_CACHE_IGNORE_PATTERNS
+            for path in local_browsers.rglob(pattern)
+            if path.is_file()
+        }
+    )
+    if ignored:
+        raise RuntimeError(
+            "Portable Playwright browser payload must not contain generated "
+            f"{', '.join(PLAYWRIGHT_BROWSER_CACHE_IGNORE_PATTERNS)} files: "
+            f"{', '.join(ignored)}"
+        )
     if not _has_chromium_headless_shell(
         local_browsers, required_browser_cache_name=required_browser_cache_name
     ):
@@ -1032,6 +1051,7 @@ def mirror_latest_portable(output_dir: Path, latest_dir: Path = LATEST_PORTABLE_
     target = Path(latest_dir).expanduser().resolve()
     if not (source / "Baluffo.exe").is_file():
         raise RuntimeError(f"Portable executable missing; refusing latest mirror: {source}")
+    validate_playwright_browser_payload(source)
     if source == target:
         return target
     _copy_portable_tree(source, target)

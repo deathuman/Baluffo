@@ -227,7 +227,7 @@ Portable layout:
 - `%LOCALAPPDATA%\Baluffo\`: desktop session, browser profile, and transient local state
 - `%LOCALAPPDATA%\Baluffo\cache\`: cache directory
 - `ship\data\`: legacy packaged data source copied to `%APPDATA%\Baluffo\` on first Windows packaged launch when no completed migration report exists
-- `_internal\playwright\driver\package\.local-browsers\`: exactly one `chromium_headless_shell-<revision>` directory matching packaged Playwright `browsers.json`
+- `_internal\playwright\driver\package\.local-browsers\`: exactly one `chromium_headless_shell-<revision>` directory matching packaged Playwright `browsers.json`, with no generated `debug.log` files
 
 Runtime notes:
 

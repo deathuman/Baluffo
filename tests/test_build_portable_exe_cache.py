@@ -8,6 +8,7 @@ import pytest
 from scripts.build_portable_exe import (
     DEFAULT_ICON_PATH,
     PORTABLE_BUILD_CACHE_RETAIN_ENV,
+    _cache_entry_valid,
     _resolve_cache_retain_entries,
     _store_cache_entry,
     build_or_reuse_portable,
@@ -25,6 +26,35 @@ def _write_minimal_portable_tree(portable_root: Path) -> None:
     (portable_root / "Baluffo.exe").write_text("exe", encoding="utf-8")
     (portable_root / "BaluffoUpdater.exe").write_text("helper", encoding="utf-8")
     (portable_root / "ship").mkdir(exist_ok=True)
+
+
+def _write_playwright_browser_payload(portable_root: Path) -> Path:
+    package_dir = portable_root / "_internal" / "playwright" / "driver" / "package"
+    package_dir.mkdir(parents=True, exist_ok=True)
+    (package_dir / "browsers.json").write_text(
+        json.dumps(
+            {
+                "browsers": [
+                    {
+                        "name": "chromium-headless-shell",
+                        "revision": "1208",
+                        "installByDefault": True,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    shell = (
+        package_dir
+        / ".local-browsers"
+        / "chromium_headless_shell-1208"
+        / "chrome-headless-shell-win64"
+        / "chrome-headless-shell.exe"
+    )
+    shell.parent.mkdir(parents=True, exist_ok=True)
+    shell.write_text("shell", encoding="utf-8")
+    return shell
 
 
 def _write_cache_entry(cache_root: Path, fingerprint: str, *, mtime: int) -> Path:
@@ -54,6 +84,24 @@ def test_parse_args_accepts_cache_retention_limit() -> None:
 def test_cache_retention_uses_env_override() -> None:
     assert _resolve_cache_retain_entries(None, {PORTABLE_BUILD_CACHE_RETAIN_ENV: "3"}) == 3
     assert _resolve_cache_retain_entries(1, {PORTABLE_BUILD_CACHE_RETAIN_ENV: "3"}) == 1
+
+
+def test_cache_entry_with_generated_playwright_debug_log_is_rejected() -> None:
+    with workspace_tmpdir("build-portable-cache-debug-log") as tmp:
+        root = Path(tmp)
+        cache_root = root / "cache"
+        fingerprint = "a" * 64
+        portable = cache_root / fingerprint / "portable"
+        _write_minimal_portable_tree(portable)
+        shell = _write_playwright_browser_payload(portable)
+        (cache_root / fingerprint / "manifest.json").write_text(
+            json.dumps({"fingerprint": fingerprint, "inputs": {}}),
+            encoding="utf-8",
+        )
+
+        assert _cache_entry_valid(fingerprint=fingerprint, cache_root=cache_root)
+        (shell.parent / "debug.log").write_text("generated log", encoding="utf-8")
+        assert not _cache_entry_valid(fingerprint=fingerprint, cache_root=cache_root)
 
 
 def test_build_or_reuse_portable_materializes_cache_hit_without_rebuilding() -> None:
