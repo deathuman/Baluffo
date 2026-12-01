@@ -95,15 +95,31 @@ async function waitForJobsInteractive(page) {
   return Date.now() - startedAt;
 }
 
-function createRequestTracker(page) {
+export function createRequestTracker(page) {
   const requests = [];
   let legLabel = "boot";
+  let mainFrameNavigationPending = false;
   page.on("request", request => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      mainFrameNavigationPending = true;
+    }
     requests.push({
       url: request.url(),
       leg: legLabel,
       atMs: Date.now()
     });
+  });
+  // A cross-document commit replaces the document. The outgoing document's
+  // in-flight requests keep arriving until it is discarded, so without this
+  // reset the Admin boot waterfall (/ops/dashboard-health among it) was
+  // attributed to the first Jobs nav leg and failed a check the Jobs page
+  // never broke. Only a commit that followed a main-frame navigation request
+  // clears: the Jobs page's first-render history.replaceState also emits
+  // framenavigated and must keep the boot requests already recorded.
+  page.on("framenavigated", frame => {
+    if (!mainFrameNavigationPending || frame !== page.mainFrame()) return;
+    mainFrameNavigationPending = false;
+    requests.length = 0;
   });
   return {
     requests,

@@ -46,6 +46,9 @@ def _panel_summaries() -> list[dict[str, Any]]:
         if _running_in_ci():
             pytest.fail(f"{reason}; CI must provide node for this parity guard")
         pytest.skip(f"{reason}; skipping the cross-language check on this machine")
+    # The lint job's mypy environment has no pytest installed, so the two calls
+    # above are untyped there and cannot narrow ``node``; assert it explicitly.
+    assert node is not None
     result = subprocess.run(
         [node, str(NODE_HELPER), str(FIXTURE)],
         cwd=ROOT,
