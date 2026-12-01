@@ -16,6 +16,8 @@ import json
 import sys
 from collections import Counter
 from collections.abc import Sequence
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from src.bridge.fetch_report_summary import write_fetch_report_summary_artifact
@@ -452,18 +454,35 @@ def write_failed_pipeline_report(
 
 def write_pipeline_failure_report(
     *,
-    setup: Any,
+    setup: Any | None,
+    output_dir: Path,
     canonical_rows: list[CanonicalJob],
     run_id: str,
     error: BaseException,
     finalization_started: bool,
+    started_at: str = "",
 ) -> None:
     """Write the terminal failure report for any pipeline stage, not just finalize.
 
     Best-effort: a report-write failure must never mask the original error. The
     stage is passed by the caller so the label and error code cannot drift with
-    mutable runtime state.
+    mutable runtime state. A setup failure has no run setup yet, so a minimal
+    runtime is built from the output directory.
     """
+    if setup is None:
+        from src.jobs import pipeline_finalize as _pf
+        from src.jobs.pipeline_bootstrap import build_pipeline_paths
+        from src.jobs.pipeline_runtime_summary import PipelineTaskRuntime
+
+        resolved_started_at = started_at or _pf.now_iso()
+        setup = SimpleNamespace(
+            paths=build_pipeline_paths(output_dir),
+            source_reports=[],
+            runtime_payload={},
+            task_runtime=PipelineTaskRuntime(run_id=run_id, started_at=resolved_started_at),
+            write_task_state=lambda **_kwargs: None,
+            started_at=resolved_started_at,
+        )
     try:
         write_failed_pipeline_report(
             paths=setup.paths,
@@ -480,7 +499,7 @@ def write_pipeline_failure_report(
     except Exception as report_exc:
         print(
             "[jobs_fetcher] ERROR failed to persist pipeline failure report: "
-            f"{type(report_exc).__name__}",
+            f"{_bounded_failure_reason(f'{type(report_exc).__name__}: {report_exc}')}",
             file=sys.stderr,
             flush=True,
         )

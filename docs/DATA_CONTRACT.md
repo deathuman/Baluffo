@@ -1754,7 +1754,7 @@ Completed reports include `runtime.finalizationTiming` elapsed milliseconds for 
 indeterminate phases `deduplicating`, `reconciling_identities`, `applying_lifecycle`,
 `running_quality_audits`, and `writing_outputs`. Active task state publishes each phase before work
 starts and refreshes a bounded heartbeat during long synchronous work; no finalization percentage or
-ETA is inferred. Any pipeline exception after run setup writes a terminal `status="error"` report with
+ETA is inferred. Any pipeline exception writes a terminal `status="error"` report with
 `taskProgress.phaseKey="failed"`, a bounded stable `summary.errorCode`, available phase timings, and
 truthful `publishedOutputUnchanged` evidence before the child exits; a pre-finalize crash carries
 `summary.errorCode="pipeline_failed"` and the `Pipeline failed` label, while a finalize failure keeps

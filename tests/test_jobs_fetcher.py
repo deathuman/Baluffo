@@ -438,6 +438,8 @@ def test_run_pipeline_failure_writes_pipeline_failed_report_on_disk(
     from src.jobs import pipeline
     from src.jobs.pipeline_bootstrap import build_pipeline_paths
 
+    states: list[dict[str, object]] = []
+
     def explode(_setup: object) -> None:
         raise RuntimeError("source worker exploded")
 
@@ -458,6 +460,7 @@ def test_run_pipeline_failure_writes_pipeline_failed_report_on_disk(
                 run_id="fetch_test_failure",
                 task_lock=threading.RLock(),
             ),
+            write_task_state=lambda **kwargs: states.append(kwargs),
         ),
     )
     monkeypatch.setattr(pipeline.pipeline_execution_flow_mod, "execute_pipeline_sources", explode)
@@ -468,8 +471,35 @@ def test_run_pipeline_failure_writes_pipeline_failed_report_on_disk(
     report = json.loads((tmp_path / "jobs-fetch-report.json").read_text(encoding="utf-8"))
     assert report["status"] == "error"
     assert report["runId"] == "fetch_test_failure"
+    assert report["startedAt"]
+    assert report["finishedAt"] >= report["startedAt"]
     assert report["summary"]["errorCode"] == "pipeline_failed"
     assert "source worker exploded" in report["summary"]["errorReason"]
+    assert states[0]["force"] is True
+    assert states[0]["terminal_error_code"] == "pipeline_failed"
+
+
+def test_run_pipeline_writes_failure_report_when_setup_raises(tmp_path: Path, monkeypatch) -> None:
+    """A setup crash must not fall back to the orphan path either."""
+    import json
+
+    import pytest
+
+    from src.jobs import pipeline
+
+    def explode(**_kwargs: object) -> object:
+        raise RuntimeError("setup blew up")
+
+    monkeypatch.setattr(pipeline.pipeline_run_setup_mod, "prepare_pipeline_run", explode)
+
+    with pytest.raises(RuntimeError, match="setup blew up"):
+        pipeline.run_pipeline(output_dir=tmp_path, run_id="fetch_setup_failure")
+
+    report = json.loads((tmp_path / "jobs-fetch-report.json").read_text(encoding="utf-8"))
+    assert report["status"] == "error"
+    assert report["runId"] == "fetch_setup_failure"
+    assert report["summary"]["errorCode"] == "pipeline_failed"
+    assert "setup blew up" in report["summary"]["errorReason"]
 
 
 def test_parse_args_accepts_pending_provider_migration_fetch_flag() -> None:

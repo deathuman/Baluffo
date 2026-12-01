@@ -284,15 +284,17 @@ def run_pipeline(
     except Exception as exc:
         # Any failure, not just finalize, leaves a terminal report; otherwise the
         # bridge invents `owner_inactive_without_terminal_report` and the fetch
-        # reads as orphaned.
-        if setup is not None:
-            pipeline_finalize_pkg.write_pipeline_failure_report(
-                setup=setup,
-                canonical_rows=canonical_rows_for_finalize,
-                run_id=run_id,
-                error=exc,
-                finalization_started=finalization_started,
-            )
+        # reads as orphaned. Setup failures build a minimal runtime from the
+        # output directory inside the helper.
+        pipeline_finalize_pkg.write_pipeline_failure_report(
+            setup=setup,
+            output_dir=output_dir_path,
+            canonical_rows=canonical_rows_for_finalize,
+            run_id=run_id,
+            error=exc,
+            finalization_started=finalization_started,
+            started_at=started_at_override,
+        )
         raise
     finally:
         jobs_registry.restore_studio_source_registry(previous_studio_source_registry)
