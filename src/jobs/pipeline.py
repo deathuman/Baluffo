@@ -177,6 +177,9 @@ def run_pipeline(
         run_started_mono, pipeline_timing_mod.process_cpu_seconds()
     )
     setup: pipeline_run_setup_mod.PipelineRunSetup | None = None
+    # Stays empty when the run fails before hydration; the failure report uses
+    # it only for the candidate count.
+    canonical_rows_for_finalize: list[Any] = []
     output_dir_path = Path(output_dir)
     previous_studio_source_registry: list[dict[str, Any]] | None = None
     previous_include_pending = jobs_registry.set_include_pending_provider_migration(
@@ -247,57 +250,47 @@ def run_pipeline(
             f"elapsedMs={int((time.perf_counter() - hydrate_started) * 1000)}",
             flush=True,
         )
-        try:
-            return cast(
-                dict[str, Any],
-                pipeline_finalize_pkg.finalize_pipeline_run(
-                    paths=setup.paths,
-                    source_reports=setup.source_reports,
-                    canonical_rows=canonical_rows_for_finalize,
-                    observed_rows=canonical_rows_for_finalize[setup.seeded_row_count :],
-                    using_default_loaders=setup.using_default_loaders,
-                    selected_loaders=setup.selected_loaders,
-                    effective_seed_from_existing_output=setup.effective_seed_from_existing_output,
-                    preserve_previous_on_empty=preserve_previous_on_empty,
-                    source_state_rows=setup.source_state_rows,
-                    lifecycle_rows=setup.lifecycle_rows,
-                    runtime_payload=setup.runtime_payload,
-                    redirect_resolver=setup.redirect_resolver,
-                    task_runtime=setup.task_runtime,
-                    progress_phase=setup.progress_phase,
-                    write_progress_report=setup.write_progress_report,
-                    write_task_state=setup.write_task_state,
-                    started_at=setup.started_at,
-                    run_started_mono=run_started_mono,
-                    run_id=run_id,
-                    circuit_breaker_failures=circuit_breaker_failures,
-                    circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
-                    circuit_breaker_zero_kept=circuit_breaker_zero_kept,
-                    static_suppression_policy=setup.runtime_payload.get("staticSuppressionPolicy"),
-                    lifecycle_state_fingerprint=setup.lifecycle_state_fingerprint,
-                ),
+        return cast(
+            dict[str, Any],
+            pipeline_finalize_pkg.finalize_pipeline_run(
+                paths=setup.paths,
+                source_reports=setup.source_reports,
+                canonical_rows=canonical_rows_for_finalize,
+                observed_rows=canonical_rows_for_finalize[setup.seeded_row_count :],
+                using_default_loaders=setup.using_default_loaders,
+                selected_loaders=setup.selected_loaders,
+                effective_seed_from_existing_output=setup.effective_seed_from_existing_output,
+                preserve_previous_on_empty=preserve_previous_on_empty,
+                source_state_rows=setup.source_state_rows,
+                lifecycle_rows=setup.lifecycle_rows,
+                runtime_payload=setup.runtime_payload,
+                redirect_resolver=setup.redirect_resolver,
+                task_runtime=setup.task_runtime,
+                progress_phase=setup.progress_phase,
+                write_progress_report=setup.write_progress_report,
+                write_task_state=setup.write_task_state,
+                started_at=setup.started_at,
+                run_started_mono=run_started_mono,
+                run_id=run_id,
+                circuit_breaker_failures=circuit_breaker_failures,
+                circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
+                circuit_breaker_zero_kept=circuit_breaker_zero_kept,
+                static_suppression_policy=setup.runtime_payload.get("staticSuppressionPolicy"),
+                lifecycle_state_fingerprint=setup.lifecycle_state_fingerprint,
+            ),
+        )
+    except Exception as exc:
+        # Any failure, not just finalize, leaves a terminal report; otherwise the
+        # bridge invents `owner_inactive_without_terminal_report` and the fetch
+        # reads as orphaned.
+        if setup is not None:
+            pipeline_finalize_pkg.write_pipeline_failure_report(
+                setup=setup,
+                canonical_rows=canonical_rows_for_finalize,
+                run_id=run_id,
+                error=exc,
             )
-        except Exception as exc:
-            try:
-                pipeline_finalize_pkg.write_failed_pipeline_report(
-                    paths=setup.paths,
-                    source_reports=setup.source_reports,
-                    canonical_rows=canonical_rows_for_finalize,
-                    runtime_payload=setup.runtime_payload,
-                    task_runtime=setup.task_runtime,
-                    write_task_state=setup.write_task_state,
-                    started_at=setup.started_at,
-                    run_id=run_id,
-                    error=exc,
-                )
-            except Exception as report_exc:
-                print(
-                    "[jobs_fetcher] ERROR failed to persist finalization failure report: "
-                    f"{type(report_exc).__name__}",
-                    file=sys.stderr,
-                    flush=True,
-                )
-            raise
+        raise
     finally:
         jobs_registry.restore_studio_source_registry(previous_studio_source_registry)
         jobs_registry.set_include_pending_provider_migration(previous_include_pending)

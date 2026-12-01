@@ -320,6 +320,107 @@ def test_run_pipeline_resolves_shared_defaults_at_call_time(tmp_path: Path, monk
     assert finalized["circuit_breaker_zero_kept"] == 4
 
 
+def test_run_pipeline_writes_terminal_failure_report_when_source_execution_raises(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A crash before finalize must still leave a terminal fetch report.
+
+    Without it the child exits with a traceback and no report, so the bridge
+    fails the run as ``owner_inactive_without_terminal_report`` and the fetch
+    reads as orphaned (observed live on the Umbrel container).
+    """
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    import pytest
+
+    from src.jobs import finalize_reports, pipeline
+
+    written: list[dict[str, object]] = []
+
+    def fake_prepare(**_kwargs: object) -> object:
+        setup = MagicMock()
+        setup.progress_phase = {}
+        setup.runtime_payload = {}
+        setup.paths = SimpleNamespace(output_dir=tmp_path)
+        setup.source_reports = []
+        setup.started_at = "2026-12-01T00:00:00+00:00"
+        setup.task_runtime = SimpleNamespace(finalization_phase_key="")
+        setup.write_task_state = lambda **_kwargs: None
+        return setup
+
+    def explode(_setup: object) -> None:
+        raise RuntimeError("source worker exploded")
+
+    def record_failure(**kwargs: object) -> dict[str, object]:
+        written.append(dict(kwargs))
+        return {}
+
+    monkeypatch.setattr(pipeline.pipeline_run_setup_mod, "prepare_pipeline_run", fake_prepare)
+    monkeypatch.setattr(pipeline.pipeline_execution_flow_mod, "execute_pipeline_sources", explode)
+    monkeypatch.setattr(finalize_reports, "write_failed_pipeline_report", record_failure)
+
+    with pytest.raises(RuntimeError, match="source worker exploded"):
+        pipeline.run_pipeline(output_dir=tmp_path)
+
+    assert len(written) == 1
+    assert isinstance(written[0]["error"], RuntimeError)
+    assert written[0]["phase_label"] == "Pipeline failed"
+    assert written[0]["canonical_rows"] == []
+
+
+def test_run_pipeline_labels_failure_report_as_finalization_after_hydration(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Finalize failures keep their own label; the report is written once."""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    import pytest
+
+    from src.jobs import finalize_reports, pipeline
+
+    written: list[dict[str, object]] = []
+
+    def fake_prepare(**_kwargs: object) -> object:
+        setup = MagicMock()
+        setup.progress_phase = {}
+        setup.runtime_payload = {}
+        setup.paths = SimpleNamespace(output_dir=tmp_path)
+        setup.source_reports = []
+        setup.started_at = "2026-12-01T00:00:00+00:00"
+        setup.seeded_row_count = 0
+        setup.task_runtime = SimpleNamespace(finalization_phase_key="writing_outputs")
+        setup.write_task_state = lambda **_kwargs: None
+        return setup
+
+    def no_execute(_setup: object) -> None:
+        return None
+
+    def explode_finalize(**_kwargs: object) -> dict[str, object]:
+        raise ValueError("finalize blew up")
+
+    def record_failure(**kwargs: object) -> dict[str, object]:
+        written.append(dict(kwargs))
+        return {}
+
+    monkeypatch.setattr(pipeline.pipeline_run_setup_mod, "prepare_pipeline_run", fake_prepare)
+    monkeypatch.setattr(
+        pipeline.pipeline_execution_flow_mod, "execute_pipeline_sources", no_execute
+    )
+    monkeypatch.setattr(
+        pipeline.pipeline_row_segments_mod, "hydrate_row_segments", lambda _setup: []
+    )
+    monkeypatch.setattr(pipeline.pipeline_finalize_pkg, "finalize_pipeline_run", explode_finalize)
+    monkeypatch.setattr(finalize_reports, "write_failed_pipeline_report", record_failure)
+
+    with pytest.raises(ValueError, match="finalize blew up"):
+        pipeline.run_pipeline(output_dir=tmp_path)
+
+    assert len(written) == 1
+    assert written[0]["phase_label"] == "Finalization failed"
+
+
 def test_parse_args_accepts_pending_provider_migration_fetch_flag() -> None:
     prev_argv = list(sys.argv)
     try:

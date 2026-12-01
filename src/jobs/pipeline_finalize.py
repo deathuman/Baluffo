@@ -180,6 +180,9 @@ from .finalize_reports import (
 from .finalize_reports import (
     write_failed_pipeline_report as write_failed_pipeline_report,
 )
+from .finalize_reports import (
+    write_pipeline_failure_report as write_pipeline_failure_report,
+)
 
 FINALIZE_PHASE_STALL_WARN_S = 600.0
 FINALIZE_STALL_POLL_S = 15.0

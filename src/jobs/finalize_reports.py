@@ -13,6 +13,7 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused pipeline finaliz
 from __future__ import annotations
 
 import json
+import sys
 from collections import Counter
 from collections.abc import Sequence
 from typing import Any
@@ -295,7 +296,12 @@ def _bounded_identity_failure_summary(
             {},
             _lock_timeout_failure_fields(exc),
         )
-    return "pipeline_finalization_failed", type(exc).__name__, {}, {}
+    return (
+        "pipeline_finalization_failed",
+        _bounded_failure_reason(f"{type(exc).__name__}: {exc}"),
+        {},
+        {},
+    )
 
 
 def write_failed_pipeline_report(
@@ -309,6 +315,7 @@ def write_failed_pipeline_report(
     started_at: str,
     run_id: str,
     error: BaseException,
+    phase_label: str = "Finalization failed",
 ) -> dict[str, Any]:
     """Persist a bounded terminal failure without mutating feed authority."""
 
@@ -357,12 +364,12 @@ def write_failed_pipeline_report(
     update_fetch_runtime_phase(
         task_runtime,
         phase_key="failed",
-        phase_label="Finalization failed",
+        phase_label=phase_label,
     )
     append_fetch_runtime_event(
         task_runtime,
         level="error",
-        message=f"Finalization failed: {error_code}",
+        message=f"{phase_label}: {error_code}",
         phase_key="failed",
     )
     write_task_state(
@@ -435,3 +442,40 @@ def write_failed_pipeline_report(
         include_sources=True,
     )
     return report_payload
+
+
+def write_pipeline_failure_report(
+    *,
+    setup: Any,
+    canonical_rows: list[CanonicalJob],
+    run_id: str,
+    error: BaseException,
+) -> None:
+    """Write the terminal failure report for any pipeline stage, not just finalize.
+
+    Best-effort: a report-write failure must never mask the original error. The
+    phase label keeps finalize failures distinct from crashes before finalization.
+    """
+    finalization_started = bool(
+        str(getattr(setup.task_runtime, "finalization_phase_key", "") or "").strip()
+    )
+    try:
+        write_failed_pipeline_report(
+            paths=setup.paths,
+            source_reports=setup.source_reports,
+            canonical_rows=canonical_rows,
+            runtime_payload=setup.runtime_payload,
+            task_runtime=setup.task_runtime,
+            write_task_state=setup.write_task_state,
+            started_at=setup.started_at,
+            run_id=run_id,
+            error=error,
+            phase_label="Finalization failed" if finalization_started else "Pipeline failed",
+        )
+    except Exception as report_exc:
+        print(
+            "[jobs_fetcher] ERROR failed to persist pipeline failure report: "
+            f"{type(report_exc).__name__}",
+            file=sys.stderr,
+            flush=True,
+        )
