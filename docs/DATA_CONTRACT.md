@@ -1756,7 +1756,8 @@ indeterminate phases `deduplicating`, `reconciling_identities`, `applying_lifecy
 starts and refreshes a bounded heartbeat during long synchronous work; no finalization percentage or
 ETA is inferred. Any pipeline exception writes a terminal `status="error"` report with
 `taskProgress.phaseKey="failed"`, a bounded stable `summary.errorCode`, available phase timings, and
-truthful `publishedOutputUnchanged` evidence before the child exits; a pre-finalize crash carries
+truthful `publishedOutputUnchanged` evidence before the child exits (process-level `SystemExit`,
+`KeyboardInterrupt` and a SIGKILL/OOM unwind nothing and cannot write one); a pre-finalize crash carries
 `summary.errorCode="pipeline_failed"` and the `Pipeline failed` label, while a finalize failure keeps
 `pipeline_finalization_failed` and `Finalization failed`. Lifecycle cleanup's
 `owner_inactive_without_terminal_report` therefore remains crash/corruption fallback only (a process

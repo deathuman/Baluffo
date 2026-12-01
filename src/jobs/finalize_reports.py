@@ -469,21 +469,21 @@ def write_pipeline_failure_report(
     mutable runtime state. A setup failure has no run setup yet, so a minimal
     runtime is built from the output directory.
     """
-    if setup is None:
-        from src.jobs import pipeline_finalize as _pf
-        from src.jobs.pipeline_bootstrap import build_pipeline_paths
-        from src.jobs.pipeline_runtime_summary import PipelineTaskRuntime
-
-        resolved_started_at = started_at or _pf.now_iso()
-        setup = SimpleNamespace(
-            paths=build_pipeline_paths(output_dir),
-            source_reports=[],
-            runtime_payload={},
-            task_runtime=PipelineTaskRuntime(run_id=run_id, started_at=resolved_started_at),
-            write_task_state=lambda **_kwargs: None,
-            started_at=resolved_started_at,
-        )
     try:
+        if setup is None:
+            from src.jobs import pipeline_finalize as _pf
+            from src.jobs.pipeline_bootstrap import build_pipeline_paths
+            from src.jobs.pipeline_runtime_summary import PipelineTaskRuntime
+
+            resolved_started_at = started_at or _pf.now_iso()
+            setup = SimpleNamespace(
+                paths=build_pipeline_paths(output_dir),
+                source_reports=[],
+                runtime_payload={},
+                task_runtime=PipelineTaskRuntime(run_id=run_id, started_at=resolved_started_at),
+                write_task_state=lambda **_kwargs: None,
+                started_at=resolved_started_at,
+            )
         write_failed_pipeline_report(
             paths=setup.paths,
             source_reports=setup.source_reports,

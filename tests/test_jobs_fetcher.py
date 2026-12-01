@@ -479,6 +479,27 @@ def test_run_pipeline_failure_writes_pipeline_failed_report_on_disk(
     assert states[0]["terminal_error_code"] == "pipeline_failed"
 
 
+def test_run_pipeline_keeps_original_error_when_failure_report_cannot_write(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A failed report write must never mask the pipeline exception."""
+    import pytest
+
+    from src.jobs import pipeline, pipeline_bootstrap
+
+    def explode(**_kwargs: object) -> object:
+        raise RuntimeError("setup blew up")
+
+    def fail_paths(_output_dir: object) -> object:
+        raise OSError("cannot build paths")
+
+    monkeypatch.setattr(pipeline.pipeline_run_setup_mod, "prepare_pipeline_run", explode)
+    monkeypatch.setattr(pipeline_bootstrap, "build_pipeline_paths", fail_paths)
+
+    with pytest.raises(RuntimeError, match="setup blew up"):
+        pipeline.run_pipeline(output_dir=tmp_path, run_id="fetch_setup_failure")
+
+
 def test_run_pipeline_writes_failure_report_when_setup_raises(tmp_path: Path, monkeypatch) -> None:
     """A setup crash must not fall back to the orphan path either."""
     import json
