@@ -13,8 +13,11 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from zipfile import ZIP_DEFLATED, ZipFile
+from typing import IO
+from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST_DIR = ROOT / "dist" / "baluffo-portable"
@@ -26,6 +29,11 @@ PORTABLE_BUILD_PROVENANCE_FILE = ".baluffo-portable-build.json"
 CACHE_MANIFEST_FILE = "manifest.json"
 CACHE_SCHEMA_VERSION = 1
 DEFAULT_CACHE_RETAIN_ENTRIES = 5
+PORTABLE_BUILD_LOCK_FILE = ".portable-build.lock"
+DEFAULT_BUILD_LOCK_TIMEOUT_SECONDS = 1800.0
+PUBLICATION_RENAME_ATTEMPTS = 5
+PUBLICATION_RENAME_DELAY_SECONDS = 0.2
+STALE_PUBLICATION_SIBLING_AGE_SECONDS = 3600.0
 PORTABLE_BUILD_VERSION_ENV = "BALUFFO_PORTABLE_BUILD_VERSION"
 PORTABLE_BUILD_CACHE_RETAIN_ENV = "BALUFFO_PORTABLE_BUILD_CACHE_RETAIN"
 PLAYWRIGHT_BROWSER_NAME = "chromium-headless-shell"
@@ -517,14 +525,168 @@ def _remove_path_with_retry(path: Path) -> None:
         raise RuntimeError(f"Could not clear path due to a file lock: {path}") from last_error
 
 
-def _copy_portable_tree(source: Path, target: Path) -> None:
+def _staging_sibling(target: Path) -> Path:
+    """Unique hidden sibling path used to stage a publication beside its destination."""
+    resolved = Path(target).expanduser().resolve()
+    return resolved.with_name(f".{resolved.name}.tmp-{os.getpid()}-{time.time_ns()}")
+
+
+def _clear_stale_publication_siblings(target: Path, *, suffix: str) -> None:
+    """Remove old ``.<name>.<suffix>-*`` siblings an interrupted build left behind.
+
+    Only old siblings are removed: a live build's staging tree is seconds old, and
+    deleting it would corrupt that build. The age check keeps this safe even when a
+    publication happens outside :func:`portable_build_lock`. ``previous`` siblings
+    are only swept once the destination is live again, because an absent
+    destination plus a ``previous`` sibling is the state a crash mid-swap leaves.
+    """
+    resolved = Path(target).expanduser().resolve()
+    if not resolved.parent.is_dir():
+        return
+    cutoff = time.time() - STALE_PUBLICATION_SIBLING_AGE_SECONDS
+    for sibling in resolved.parent.glob(f".{resolved.name}.{suffix}-*"):
+        try:
+            if sibling.stat().st_mtime > cutoff:
+                continue
+            _remove_path_with_retry(sibling)
+        except (OSError, RuntimeError):
+            continue
+
+
+def _rename_with_retry(source: Path, target: Path) -> None:
+    last_error: Exception | None = None
+    for attempt in range(PUBLICATION_RENAME_ATTEMPTS):
+        try:
+            source.replace(target)
+            return
+        except PermissionError as exc:
+            last_error = exc
+            time.sleep(PUBLICATION_RENAME_DELAY_SECONDS * (attempt + 1))
+    raise RuntimeError(
+        f"Could not publish {target} from {source}; the destination is locked "
+        f"(close whatever is using it and retry): {last_error}"
+    ) from last_error
+
+
+def _sibling_mtime(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def _recover_interrupted_publication(target: Path) -> None:
+    """Restore a previous artifact a crash left beside an absent destination.
+
+    Directory publication renames the old tree aside before renaming the new tree
+    in. A crash between those two renames leaves the destination absent and the
+    complete old tree in a ``.previous-*`` sibling; restoring it here means the next
+    build replaces a usable artifact instead of publishing beside a hole.
+    """
+    if target.exists() or target.is_symlink() or not target.parent.is_dir():
+        return
+    candidates = [
+        sibling for sibling in target.parent.glob(f".{target.name}.previous-*") if sibling.is_dir()
+    ]
+    if not candidates:
+        return
+    _rename_with_retry(max(candidates, key=_sibling_mtime), target)
+    print(f"Recovered previous artifact after an interrupted publication: {target}")
+
+
+def _publish_path(source: Path, target: Path) -> None:
+    """Publish ``source`` at ``target`` without exposing a partial artifact.
+
+    A file is renamed straight over its destination, which is one atomic replace. A
+    directory cannot be renamed over an existing directory on Windows, so the
+    previous tree is first renamed aside, the new tree is renamed in, and only then is
+    the previous tree deleted. The destination is never truncated or half-copied: it
+    is either the complete old artifact or the complete new one, except for the two
+    metadata-only renames themselves (microseconds), and a crash in that window is
+    restored from the ``previous`` sibling by the next publication of that artifact.
+    """
     resolved_source = Path(source).expanduser().resolve()
     resolved_target = Path(target).expanduser().resolve()
     if resolved_source == resolved_target:
         return
-    _remove_path_with_retry(resolved_target)
+    if not resolved_source.exists():
+        raise RuntimeError(f"Publication source is missing: {resolved_source}")
     resolved_target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(resolved_source, resolved_target)
+    _recover_interrupted_publication(resolved_target)
+    if resolved_source.is_file():
+        _rename_with_retry(resolved_source, resolved_target)
+        return
+    previous: Path | None = None
+    if resolved_target.exists() or resolved_target.is_symlink():
+        previous = resolved_target.with_name(
+            f".{resolved_target.name}.previous-{os.getpid()}-{time.time_ns()}"
+        )
+        _rename_with_retry(resolved_target, previous)
+    try:
+        _rename_with_retry(resolved_source, resolved_target)
+    except BaseException:
+        if previous is not None and not (resolved_target.exists() or resolved_target.is_symlink()):
+            try:
+                previous.replace(resolved_target)
+            except OSError as exc:
+                print(
+                    f"Warning: could not restore previous artifact {resolved_target}: {exc}",
+                    file=sys.stderr,
+                )
+        raise
+    if previous is not None:
+        try:
+            _remove_path_with_retry(previous)
+        except RuntimeError as exc:
+            print(
+                f"Warning: could not remove superseded artifact {previous}: {exc}",
+                file=sys.stderr,
+            )
+    _clear_stale_publication_siblings(resolved_target, suffix="previous")
+
+
+@contextmanager
+def _staged_publication(target: Path) -> Iterator[Path]:
+    """Yield a staging sibling for ``target`` and publish it if the block succeeds.
+
+    Every publication path stages, validates, then publishes through this one
+    contract, so none of them can leak a multi-hundred-megabyte staging tree or
+    publish a copy it never checked.
+    """
+    resolved_target = Path(target).expanduser().resolve()
+    # Sweep before creating this publication's own staging tree: an aged sibling
+    # sweep after it exists could delete the tree this block is about to publish.
+    _clear_stale_publication_siblings(resolved_target, suffix="tmp")
+    staging = _staging_sibling(resolved_target)
+    _remove_path_with_retry(staging)
+    try:
+        yield staging
+        _publish_path(staging, resolved_target)
+    finally:
+        if staging.exists():
+            try:
+                _remove_path_with_retry(staging)
+            except RuntimeError as exc:
+                # Reporting this instead of raising keeps the body's real failure
+                # visible; the published artifact is already in place or untouched.
+                print(
+                    f"Warning: could not remove staging tree {staging}: {exc}",
+                    file=sys.stderr,
+                )
+
+
+def _copy_portable_tree(source: Path, target: Path, *, exe_name: str = DEFAULT_EXE_NAME) -> None:
+    """Copy a portable tree into place, validating the copy before it is published."""
+    resolved_source = Path(source).expanduser().resolve()
+    resolved_target = Path(target).expanduser().resolve()
+    if resolved_source == resolved_target:
+        return
+    with _staged_publication(resolved_target) as staging:
+        shutil.copytree(resolved_source, staging)
+        if not _portable_tree_valid(staging, exe_name=exe_name):
+            raise RuntimeError(
+                f"Copied portable tree failed validation before publication: {staging}"
+            )
 
 
 def _portable_tree_valid(portable_root: Path, *, exe_name: str = DEFAULT_EXE_NAME) -> bool:
@@ -542,15 +704,12 @@ def _portable_tree_valid(portable_root: Path, *, exe_name: str = DEFAULT_EXE_NAM
     return True
 
 
-def _cache_entry_valid(
-    *,
-    fingerprint: str,
-    cache_root: Path = BUILD_CACHE_ROOT,
-    exe_name: str = DEFAULT_EXE_NAME,
+def _cache_entry_dir_valid(
+    entry: Path, *, fingerprint: str, exe_name: str = DEFAULT_EXE_NAME
 ) -> bool:
-    entry = _cache_entry_dir(fingerprint, cache_root)
-    manifest_path = entry / CACHE_MANIFEST_FILE
-    portable = entry / "portable"
+    resolved = Path(entry).expanduser().resolve()
+    manifest_path = resolved / CACHE_MANIFEST_FILE
+    portable = resolved / "portable"
     if not manifest_path.is_file() or not portable.is_dir():
         return False
     try:
@@ -560,6 +719,19 @@ def _cache_entry_valid(
     if str(manifest.get("fingerprint") or "") != str(fingerprint):
         return False
     return _portable_tree_valid(portable, exe_name=exe_name)
+
+
+def _cache_entry_valid(
+    *,
+    fingerprint: str,
+    cache_root: Path = BUILD_CACHE_ROOT,
+    exe_name: str = DEFAULT_EXE_NAME,
+) -> bool:
+    return _cache_entry_dir_valid(
+        _cache_entry_dir(fingerprint, cache_root),
+        fingerprint=fingerprint,
+        exe_name=exe_name,
+    )
 
 
 def portable_build_provenance_path(portable_root: Path) -> Path:
@@ -609,29 +781,23 @@ def _store_cache_entry(
     if not _portable_tree_valid(output_dir, exe_name=exe_name):
         raise RuntimeError(f"Portable build is incomplete; refusing to cache: {output_dir}")
     entry = _cache_entry_dir(fingerprint, cache_root)
-    temp_entry = entry.with_name(f"{entry.name}.tmp-{os.getpid()}")
-    _remove_path_with_retry(temp_entry)
-    temp_entry.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(Path(output_dir).expanduser().resolve(), temp_entry / "portable")
-    manifest = {
-        "schemaVersion": CACHE_SCHEMA_VERSION,
-        "fingerprint": fingerprint,
-        "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "inputs": fingerprint_payload.get("inputs") or {},
-    }
-    (temp_entry / CACHE_MANIFEST_FILE).write_text(
-        json.dumps(manifest, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-    _remove_path_with_retry(entry)
-    try:
-        temp_entry.replace(entry)
-    except PermissionError:
-        _remove_path_with_retry(entry)
-        entry.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(temp_entry / "portable", entry / "portable")
-        shutil.copy2(temp_entry / CACHE_MANIFEST_FILE, entry / CACHE_MANIFEST_FILE)
-        _remove_path_with_retry(temp_entry)
+    with _staged_publication(entry) as staging:
+        staging.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(Path(output_dir).expanduser().resolve(), staging / "portable")
+        manifest = {
+            "schemaVersion": CACHE_SCHEMA_VERSION,
+            "fingerprint": fingerprint,
+            "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "inputs": fingerprint_payload.get("inputs") or {},
+        }
+        (staging / CACHE_MANIFEST_FILE).write_text(
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        if not _cache_entry_dir_valid(staging, fingerprint=fingerprint, exe_name=exe_name):
+            raise RuntimeError(f"Staged portable build cache entry failed validation: {staging}")
+    if not _cache_entry_valid(fingerprint=fingerprint, cache_root=cache_root, exe_name=exe_name):
+        raise RuntimeError(f"Published portable build cache entry failed validation: {entry}")
     return entry
 
 
@@ -827,6 +993,11 @@ def resolve_icon_path(icon_arg: str = "") -> Path:
 
 
 def build_portable_layout(output_dir: Path, version: str) -> Path:
+    # A crashed swap can leave a full portable tree beside the output directory, and
+    # a rebuild never publishes through _publish_path for that path. The age-guarded
+    # sweep removes that dead weight without touching a live build's staging tree.
+    for suffix in ("tmp", "previous"):
+        _clear_stale_publication_siblings(output_dir, suffix=suffix)
     if output_dir.exists():
         _remove_path_with_retry(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -988,19 +1159,61 @@ def run_helper_pyinstaller(output_dir: Path, *, icon_path: Path) -> Path:
     return target
 
 
-def create_zip(output_dir: Path, *, version: str) -> Path:
-    validate_playwright_browser_payload(output_dir)
-    archive_base = output_dir.parent / f"{output_dir.name}-{version}"
+def _portable_zip_entries(output_dir: Path) -> set[str]:
+    root = Path(output_dir).expanduser().resolve()
+    entries: set[str] = set()
+    for path in root.rglob("*"):
+        rel = path.relative_to(root).as_posix()
+        entries.add(f"{rel}/" if path.is_dir() else rel)
+    return entries
+
+
+def validate_portable_zip(archive_path: Path, *, output_dir: Path) -> None:
+    """Re-read a written archive and check it carries exactly the payload it should."""
+    archive = Path(archive_path).expanduser().resolve()
+    if not archive.is_file() or archive.stat().st_size <= 0:
+        raise RuntimeError(f"Portable archive is missing or empty: {archive}")
+    expected = _portable_zip_entries(output_dir)
+    try:
+        with ZipFile(archive, "r") as zip_file:
+            names = set(zip_file.namelist())
+            corrupt_entry = zip_file.testzip()
+    except (OSError, BadZipFile) as exc:
+        raise RuntimeError(f"Portable archive is not a readable ZIP: {archive}") from exc
+    if corrupt_entry is not None:
+        raise RuntimeError(f"Portable archive contains a corrupt entry {corrupt_entry}: {archive}")
+    missing = sorted(expected - names)
+    unexpected = sorted(names - expected)
+    if missing or unexpected:
+        raise RuntimeError(
+            f"Portable archive contents do not match {output_dir}: "
+            f"missing={missing[:5]}, unexpected={unexpected[:5]}"
+        )
+
+
+def create_zip(output_dir: Path, *, version: str, exe_name: str = DEFAULT_EXE_NAME) -> Path:
+    """Write the release archive, replacing the previous one only once it validates.
+
+    Direct callers must hold :func:`portable_build_lock`; the CLI holds it for the
+    whole build in ``main()``.
+    """
+    resolved_output = Path(output_dir).expanduser().resolve()
+    validate_playwright_browser_payload(resolved_output)
+    if not _portable_tree_valid(resolved_output, exe_name=exe_name):
+        raise RuntimeError(
+            f"Portable build is incomplete; refusing to create an archive: {resolved_output}"
+        )
+    archive_base = resolved_output.parent / f"{resolved_output.name}-{version}"
     archive_path = archive_base.parent / f"{archive_base.name}.zip"
-    if archive_path.exists():
-        archive_path.unlink()
-    with ZipFile(archive_path, "w", compression=ZIP_DEFLATED, compresslevel=9) as zip_file:
-        for path in sorted(output_dir.rglob("*")):
-            rel = path.relative_to(output_dir).as_posix()
-            if path.is_dir():
-                zip_file.write(path, f"{rel}/")
-            else:
-                zip_file.write(path, rel)
+    with _staged_publication(archive_path) as staging:
+        with ZipFile(staging, "w", compression=ZIP_DEFLATED, compresslevel=9) as zip_file:
+            for path in sorted(resolved_output.rglob("*")):
+                rel = path.relative_to(resolved_output).as_posix()
+                if path.is_dir():
+                    zip_file.write(path, f"{rel}/")
+                else:
+                    zip_file.write(path, rel)
+        validate_portable_zip(staging, output_dir=resolved_output)
     return archive_path
 
 
@@ -1045,20 +1258,200 @@ def validate_playwright_browser_payload(output_dir: Path) -> None:
         )
 
 
-def mirror_latest_portable(output_dir: Path, latest_dir: Path = LATEST_PORTABLE_DIR) -> Path:
-    """Mirror the successful portable output to the familiar latest artifact path."""
+def mirror_latest_portable(
+    output_dir: Path,
+    latest_dir: Path = LATEST_PORTABLE_DIR,
+    *,
+    exe_name: str = DEFAULT_EXE_NAME,
+) -> Path:
+    """Mirror the successful portable output to the familiar latest artifact path.
+
+    Direct callers must hold :func:`portable_build_lock`; the CLI holds it for the
+    whole build in ``main()``.
+    """
     source = Path(output_dir).expanduser().resolve()
     target = Path(latest_dir).expanduser().resolve()
-    if not (source / "Baluffo.exe").is_file():
+    if not (source / f"{exe_name}.exe").is_file():
         raise RuntimeError(f"Portable executable missing; refusing latest mirror: {source}")
     validate_playwright_browser_payload(source)
     if source == target:
         return target
-    _copy_portable_tree(source, target)
+    _copy_portable_tree(source, target, exe_name=exe_name)
+    if not _portable_tree_valid(target, exe_name=exe_name):
+        raise RuntimeError(f"Latest portable mirror failed validation after publication: {target}")
     return target
 
 
+def portable_build_lock_path(cache_root: Path = BUILD_CACHE_ROOT) -> Path:
+    return Path(cache_root).expanduser().resolve() / PORTABLE_BUILD_LOCK_FILE
+
+
+def _build_lock_owner_path(path: Path) -> Path:
+    return path.with_name(f"{path.name}.owner")
+
+
+def _write_build_lock_owner(path: Path) -> None:
+    payload = {
+        "pid": os.getpid(),
+        "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    try:
+        _build_lock_owner_path(path).write_text(
+            json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8"
+        )
+    except OSError:
+        # Diagnostics only: losing the holder note must not fail the build.
+        return
+
+
+def _describe_build_lock_owner(path: Path) -> str:
+    try:
+        payload = json.loads(_build_lock_owner_path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+    parts = [
+        f"{key}={payload[key]}"
+        for key in ("pid", "startedAt")
+        if str(payload.get(key) or "").strip()
+    ]
+    return ", ".join(parts)
+
+
+def _remove_build_lock_owner(path: Path) -> None:
+    try:
+        _build_lock_owner_path(path).unlink()
+    except OSError:
+        return
+
+
+def _try_acquire_build_lock(handle: IO[bytes]) -> bool:
+    if sys.platform == "win32":
+        import msvcrt
+
+        handle.seek(0)
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return False
+        return True
+    import fcntl
+
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+def _release_build_lock(handle: IO[bytes]) -> None:
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        # Closing the handle releases the lock even when the explicit unlock fails.
+        return
+
+
+@contextmanager
+def portable_build_lock(
+    *,
+    lock_path: Path | None = None,
+    timeout_seconds: float | None = None,
+) -> Iterator[Path]:
+    """Hold the exclusive portable-build lock for one whole build.
+
+    ``dist/``, the content-addressed cache, the release ZIP, and the latest mirror
+    are shared paths: two builds at once would interleave their staging trees and
+    could publish one build's files over another's. The lock is an OS file lock, so
+    a crashed build releases it with its process instead of leaving a stale marker
+    that blocks every later build. It is keyed to the cache root, so every build
+    that writes the same output directory must use the same cache root.
+    """
+    path = Path(lock_path or portable_build_lock_path()).expanduser().resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Append mode never truncates: when two first-ever builds race to create the
+    # lock file, both open it, and the loser must not wipe the byte the winner has
+    # already locked (a truncating open raises PermissionError there instead of
+    # waiting for the lock).
+    handle = path.open("a+b")
+    try:
+        if path.stat().st_size == 0:
+            handle.write(b"\0")
+            handle.flush()
+        timeout = max(
+            0.0,
+            float(
+                DEFAULT_BUILD_LOCK_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds
+            ),
+        )
+        deadline = time.monotonic() + timeout
+        announced = False
+        while not _try_acquire_build_lock(handle):
+            if not announced:
+                holder = _describe_build_lock_owner(path)
+                detail = f" ({holder})" if holder else ""
+                print(
+                    f"Waiting for another portable build to finish{detail}...",
+                    file=sys.stderr,
+                )
+                announced = True
+            if time.monotonic() >= deadline:
+                holder = _describe_build_lock_owner(path)
+                detail = f" ({holder})" if holder else ""
+                raise RuntimeError(
+                    f"Another portable build is already running{detail}; "
+                    f"waited {timeout:.0f}s for {path}. Stop that build and retry."
+                )
+            time.sleep(0.1)
+        _write_build_lock_owner(path)
+        try:
+            yield path
+        finally:
+            _remove_build_lock_owner(path)
+            _release_build_lock(handle)
+    finally:
+        handle.close()
+
+
 def build_or_reuse_portable(
+    *,
+    output_dir: Path,
+    version: str,
+    exe_name: str,
+    icon_path: Path,
+    force: bool = False,
+    cache_root: Path = BUILD_CACHE_ROOT,
+    cache_retain_entries: int = DEFAULT_CACHE_RETAIN_ENTRIES,
+) -> tuple[Path, Path, dict[str, object]]:
+    """Build the portable app, holding the build lock for the cache writes.
+
+    The lock is not re-entrant: callers must not wrap this in
+    :func:`portable_build_lock`, because the second acquisition would wait for the
+    first to release. Use ``main()`` (or ``_build_or_reuse_portable``) when the
+    caller already holds it.
+    """
+    with portable_build_lock(lock_path=portable_build_lock_path(cache_root)):
+        return _build_or_reuse_portable(
+            output_dir=output_dir,
+            version=version,
+            exe_name=exe_name,
+            icon_path=icon_path,
+            force=force,
+            cache_root=cache_root,
+            cache_retain_entries=cache_retain_entries,
+        )
+
+
+def _build_or_reuse_portable(
     *,
     output_dir: Path,
     version: str,
@@ -1081,7 +1474,7 @@ def build_or_reuse_portable(
     )
     if cache_hit:
         cache_portable = _cache_portable_dir(fingerprint, cache_root)
-        _copy_portable_tree(cache_portable, output_dir)
+        _copy_portable_tree(cache_portable, output_dir, exe_name=exe_name)
         provenance = _write_portable_build_provenance(
             output_dir,
             fingerprint=fingerprint,
@@ -1178,26 +1571,27 @@ def main() -> int:
     version = str(args.bundle_version).strip() or DEFAULT_BUNDLE_VERSION
     exe_name = str(args.exe_name).strip() or DEFAULT_EXE_NAME
     icon_path = resolve_icon_path(str(args.icon or ""))
-    exe_path, helper_path, provenance = build_or_reuse_portable(
-        output_dir=output_dir,
-        version=version,
-        exe_name=exe_name,
-        icon_path=icon_path,
-        force=bool(args.force),
-        cache_retain_entries=_resolve_cache_retain_entries(args.cache_retain),
-    )
-    print(f"Portable executable ready: {exe_path}")
-    print(f"Updater helper ready: {helper_path}")
-    print(f"Ship bundle root: {output_dir / 'ship'}")
-    print(f"Executable icon: {icon_path}")
-    print(f"Portable build fingerprint: {provenance.get('fingerprint')}")
-    print(f"Portable build cache status: {provenance.get('cacheStatus')}")
-    if not args.skip_zip:
-        archive = create_zip(output_dir, version=version)
-        print(f"Portable archive: {archive}")
-    if not args.skip_latest_mirror:
-        latest_path = mirror_latest_portable(output_dir)
-        print(f"Latest portable mirror: {latest_path}")
+    with portable_build_lock():
+        exe_path, helper_path, provenance = _build_or_reuse_portable(
+            output_dir=output_dir,
+            version=version,
+            exe_name=exe_name,
+            icon_path=icon_path,
+            force=bool(args.force),
+            cache_retain_entries=_resolve_cache_retain_entries(args.cache_retain),
+        )
+        print(f"Portable executable ready: {exe_path}")
+        print(f"Updater helper ready: {helper_path}")
+        print(f"Ship bundle root: {output_dir / 'ship'}")
+        print(f"Executable icon: {icon_path}")
+        print(f"Portable build fingerprint: {provenance.get('fingerprint')}")
+        print(f"Portable build cache status: {provenance.get('cacheStatus')}")
+        if not args.skip_zip:
+            archive = create_zip(output_dir, version=version, exe_name=exe_name)
+            print(f"Portable archive: {archive}")
+        if not args.skip_latest_mirror:
+            latest_path = mirror_latest_portable(output_dir, exe_name=exe_name)
+            print(f"Latest portable mirror: {latest_path}")
     return 0
 
 

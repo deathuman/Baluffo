@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -14,6 +15,8 @@ from scripts.build_portable_exe import (
     build_or_reuse_portable,
     parse_args,
     portable_build_fingerprint,
+    portable_build_lock,
+    portable_build_lock_path,
     read_portable_build_provenance,
 )
 from tests.helpers.temp_paths import workspace_tmpdir
@@ -277,27 +280,34 @@ def test_build_or_reuse_portable_prunes_old_cache_entries_on_hit() -> None:
         assert not (cache_root / old).exists()
 
 
-def test_store_cache_entry_falls_back_when_windows_directory_replace_is_locked() -> None:
+def test_store_cache_entry_retries_a_transiently_locked_destination() -> None:
     with workspace_tmpdir("build-portable-cache") as tmp:
         root = Path(tmp)
         output_dir = root / "dist" / "baluffo-portable"
         cache_root = root / "cache"
         _write_minimal_portable_tree(output_dir)
         original_replace = Path.replace
+        failures = {"remaining": 1}
 
-        def fake_replace(source: Path, target: Path) -> Path:
-            if source.name.startswith("locked123.tmp-") and Path(target).name == "locked123":
+        def flaky_replace(source: Path, target: Path) -> Path:
+            if (
+                Path(source).name.startswith(".locked123.tmp-")
+                and Path(target).name == "locked123"
+                and failures["remaining"] > 0
+            ):
+                failures["remaining"] -= 1
                 raise PermissionError("locked")
             return original_replace(source, target)
 
         with (
             mock.patch("scripts.build_portable_exe.validate_playwright_browser_payload"),
             mock.patch("scripts.build_portable_exe.validate_frozen_desktop_platform_modules"),
+            mock.patch("scripts.build_portable_exe.PUBLICATION_RENAME_DELAY_SECONDS", 0),
             mock.patch(
                 "scripts.build_portable_exe.Path.replace",
                 autospec=True,
-                side_effect=fake_replace,
-            ) as replace_mock,
+                side_effect=flaky_replace,
+            ),
         ):
             entry = _store_cache_entry(
                 output_dir,
@@ -305,10 +315,137 @@ def test_store_cache_entry_falls_back_when_windows_directory_replace_is_locked()
                 cache_root=cache_root,
             )
 
+        assert failures["remaining"] == 0
         assert (entry / "portable" / "Baluffo.exe").is_file()
         assert json.loads((entry / "manifest.json").read_text())["fingerprint"] == "locked123"
-        assert not list(cache_root.glob("locked123.tmp-*"))
-        assert any(Path(call.args[1]).name == "locked123" for call in replace_mock.call_args_list)
+        assert not list(cache_root.glob(".locked123.tmp-*"))
+
+
+def test_store_cache_entry_keeps_the_previous_entry_when_the_destination_stays_locked() -> None:
+    with workspace_tmpdir("build-portable-cache") as tmp:
+        root = Path(tmp)
+        output_dir = root / "dist" / "baluffo-portable"
+        cache_root = root / "cache"
+        _write_minimal_portable_tree(output_dir)
+        entry = cache_root / "locked123"
+        _write_minimal_portable_tree(entry / "portable")
+        (entry / "portable" / "Baluffo.exe").write_text("previous exe", encoding="utf-8")
+        (entry / "manifest.json").write_text(
+            json.dumps({"fingerprint": "locked123", "inputs": {}}), encoding="utf-8"
+        )
+        original_replace = Path.replace
+
+        def locked_entry_replace(source: Path, target: Path) -> Path:
+            if Path(target) == entry or Path(target).name.startswith(".locked123.previous-"):
+                raise PermissionError("locked")
+            return original_replace(source, target)
+
+        with (
+            mock.patch("scripts.build_portable_exe.validate_playwright_browser_payload"),
+            mock.patch("scripts.build_portable_exe.validate_frozen_desktop_platform_modules"),
+            mock.patch("scripts.build_portable_exe.PUBLICATION_RENAME_DELAY_SECONDS", 0),
+            mock.patch(
+                "scripts.build_portable_exe.Path.replace",
+                autospec=True,
+                side_effect=locked_entry_replace,
+            ),
+        ):
+            with pytest.raises(RuntimeError, match="destination is locked"):
+                _store_cache_entry(
+                    output_dir,
+                    fingerprint_payload={"fingerprint": "locked123", "inputs": {}},
+                    cache_root=cache_root,
+                )
+
+        assert (entry / "portable" / "Baluffo.exe").read_text(encoding="utf-8") == "previous exe"
+        assert not list(cache_root.glob(".locked123.tmp-*"))
+
+
+def test_store_cache_entry_rejects_a_staged_entry_that_fails_validation() -> None:
+    with workspace_tmpdir("build-portable-cache") as tmp:
+        root = Path(tmp)
+        output_dir = root / "dist" / "baluffo-portable"
+        cache_root = root / "cache"
+        _write_minimal_portable_tree(output_dir)
+
+        with (
+            mock.patch("scripts.build_portable_exe.validate_playwright_browser_payload"),
+            mock.patch("scripts.build_portable_exe.validate_frozen_desktop_platform_modules"),
+            mock.patch("scripts.build_portable_exe._cache_entry_dir_valid", return_value=False),
+        ):
+            with pytest.raises(RuntimeError, match="failed validation"):
+                _store_cache_entry(
+                    output_dir,
+                    fingerprint_payload={"fingerprint": "bad123", "inputs": {}},
+                    cache_root=cache_root,
+                )
+
+        assert not (cache_root / "bad123").exists()
+        assert not list(cache_root.glob(".bad123.tmp-*"))
+
+
+def test_portable_build_lock_opens_the_lock_file_without_truncating() -> None:
+    with workspace_tmpdir("build-portable-lock") as tmp:
+        lock_path = portable_build_lock_path(Path(tmp) / "cache")
+        original_open = Path.open
+        modes: list[str] = []
+
+        def recording_open(self: Path, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+            if Path(self) == lock_path:
+                modes.append(mode)
+            return original_open(self, mode, *args, **kwargs)
+
+        with (
+            mock.patch(
+                "scripts.build_portable_exe.Path.open",
+                autospec=True,
+                side_effect=recording_open,
+            ),
+            portable_build_lock(lock_path=lock_path, timeout_seconds=5),
+        ):
+            pass
+
+        # A truncating mode lets a second first-ever build wipe the byte the
+        # winner already locked, which raises PermissionError instead of waiting.
+        assert modes == ["a+b"]
+
+
+def test_portable_build_lock_is_exclusive_and_reports_the_holder() -> None:
+    with workspace_tmpdir("build-portable-lock") as tmp:
+        lock_path = portable_build_lock_path(Path(tmp) / "cache")
+        with portable_build_lock(lock_path=lock_path, timeout_seconds=5):
+            assert lock_path.is_file()
+            with pytest.raises(
+                RuntimeError, match="Another portable build is already running"
+            ) as excinfo:
+                with portable_build_lock(lock_path=lock_path, timeout_seconds=0):
+                    pass
+            assert "pid=" in str(excinfo.value)
+        assert not Path(f"{lock_path}.owner").exists()
+        with portable_build_lock(lock_path=lock_path, timeout_seconds=5):
+            pass
+
+
+def test_build_or_reuse_portable_refuses_to_run_while_the_build_lock_is_held() -> None:
+    with workspace_tmpdir("build-portable-cache") as tmp:
+        root = Path(tmp)
+        cache_root = root / "cache"
+        output_dir = root / "dist" / "baluffo-portable"
+
+        with (
+            portable_build_lock(lock_path=portable_build_lock_path(cache_root), timeout_seconds=5),
+            mock.patch("scripts.build_portable_exe.DEFAULT_BUILD_LOCK_TIMEOUT_SECONDS", 0),
+        ):
+            with pytest.raises(RuntimeError, match="Another portable build is already running"):
+                build_or_reuse_portable(
+                    output_dir=output_dir,
+                    version="1.2.3",
+                    exe_name="Baluffo",
+                    icon_path=DEFAULT_ICON_PATH,
+                    cache_root=cache_root,
+                )
+
+        assert not output_dir.exists()
 
 
 def test_portable_build_fingerprint_changes_when_icon_content_changes() -> None:

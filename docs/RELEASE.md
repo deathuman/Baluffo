@@ -198,6 +198,8 @@ Direct Python entrypoint for operator/debug use:
 python scripts/build_portable_exe.py --bundle-version <version>
 ```
 
+Both entrypoints publish atomically: the cache entry, the release ZIP, and the latest mirror are staged in hidden siblings, validated, and renamed into place, so a failed build leaves those previous artifacts intact and a build interrupted mid-swap is recovered by the next one. Concurrent builds serialize on a build lock instead of interleaving output.
+
 Default icon:
 
 - Portable EXE builds use the checked-in root `favicon.ico` for both `Baluffo.exe` and `BaluffoUpdater.exe`.

@@ -1,9 +1,13 @@
 import importlib.metadata
 import importlib.util
 import json
+import os
+import shutil
+import time
 from pathlib import Path
+from typing import Any
 from unittest import mock
-from zipfile import ZipFile
+from zipfile import ZIP_STORED, ZipFile
 
 import pytest
 
@@ -23,19 +27,31 @@ from scripts.build_portable_exe import (
     STORAGE_RUNTIME_COLLECT_DATA_PACKAGES,
     UPDATER_HELPER_COLLECT_DATA_PACKAGES,
     UPDATER_HELPER_HIDDEN_IMPORTS,
+    _publish_path,
+    _staged_publication,
     build_portable_layout,
     copy_playwright_browser_cache,
     create_zip,
+    main,
     mirror_latest_portable,
     parse_args,
+    portable_build_lock,
     resolve_icon_path,
     resolve_playwright_browser_cache,
     validate_playwright_browser_payload,
+    validate_portable_zip,
 )
 from src.app_version import APP_VERSION
 from tests.helpers.temp_paths import workspace_tmpdir
 
 pytestmark = pytest.mark.packaging
+
+
+def _write_portable_tree(root: Path, *, exe_content: str = "exe") -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "Baluffo.exe").write_text(exe_content, encoding="utf-8")
+    (root / "BaluffoUpdater.exe").write_text("helper", encoding="utf-8")
+    (root / "ship").mkdir(exist_ok=True)
 
 
 def _write_playwright_browsers_json(package_dir: Path, *, revision: str = "1208") -> None:
@@ -143,6 +159,383 @@ def test_mirror_latest_portable_replaces_stale_latest_artifact() -> None:
         assert (latest / "BaluffoUpdater.exe").read_text(encoding="utf-8") == "new helper"
         assert (latest / "ship" / "run-site.ps1").read_text(encoding="utf-8") == "new ship"
         assert not (latest / "old.txt").exists()
+
+
+def test_create_zip_keeps_previous_archive_when_the_new_one_fails_validation() -> None:
+    with workspace_tmpdir("build-portable-exe") as tmp:
+        output = Path(tmp) / "dist" / "baluffo-portable"
+        _write_portable_tree(output)
+        archive = output.parent / "baluffo-portable-1.0.0-test.zip"
+        archive.write_bytes(b"previous archive")
+
+        with mock.patch(
+            "scripts.build_portable_exe.validate_portable_zip",
+            side_effect=RuntimeError("archive truncated"),
+        ):
+            with pytest.raises(RuntimeError, match="archive truncated"):
+                create_zip(output, version="1.0.0-test")
+
+        assert archive.read_bytes() == b"previous archive"
+        assert not list(archive.parent.glob(f".{archive.name}.tmp-*"))
+
+
+def test_create_zip_publishes_only_after_the_new_archive_is_validated() -> None:
+    with workspace_tmpdir("build-portable-exe") as tmp:
+        output = Path(tmp) / "dist" / "baluffo-portable"
+        _write_portable_tree(output)
+        archive = output.parent / "baluffo-portable-1.0.0-test.zip"
+        archive.write_bytes(b"previous archive")
+        observed: list[bytes] = []
+
+        def fake_validate(staged: Path, *, output_dir: Path) -> None:
+            observed.append(archive.read_bytes())
+            validate_portable_zip(staged, output_dir=output_dir)
+
+        with mock.patch(
+            "scripts.build_portable_exe.validate_portable_zip", side_effect=fake_validate
+        ):
+            result = create_zip(output, version="1.0.0-test")
+
+        assert observed == [b"previous archive"]
+        assert result == archive.resolve()
+        with ZipFile(result, "r") as handle:
+            assert "Baluffo.exe" in handle.namelist()
+        assert not list(archive.parent.glob(f".{archive.name}.tmp-*"))
+
+
+def test_validate_portable_zip_rejects_a_corrupt_member() -> None:
+    with workspace_tmpdir("build-portable-exe") as tmp:
+        output = Path(tmp) / "dist" / "baluffo-portable"
+        _write_portable_tree(output)
+        payload = b"baluffo-payload-marker"
+        (output / "Baluffo.exe").write_bytes(payload)
+        archive = output.parent / "corrupt.zip"
+        with ZipFile(archive, "w", compression=ZIP_STORED) as handle:
+            handle.write(output / "Baluffo.exe", "Baluffo.exe")
+        data = bytearray(archive.read_bytes())
+        offset = data.find(payload)
+        assert offset > 0
+        data[offset] ^= 0xFF
+        archive.write_bytes(bytes(data))
+
+        with pytest.raises(RuntimeError, match="corrupt entry Baluffo.exe"):
+            validate_portable_zip(archive, output_dir=output)
+
+
+def test_validate_portable_zip_rejects_a_truncated_archive() -> None:
+    with workspace_tmpdir("build-portable-exe") as tmp:
+        output = Path(tmp) / "dist" / "baluffo-portable"
+        _write_portable_tree(output)
+        archive = create_zip(output, version="1.0.0-test")
+        payload = archive.read_bytes()
+        archive.write_bytes(payload[: len(payload) // 3])
+
+        with pytest.raises(RuntimeError, match="not a readable ZIP"):
+            validate_portable_zip(archive, output_dir=output)
+
+
+def test_validate_portable_zip_rejects_archive_missing_payload_entries() -> None:
+    with workspace_tmpdir("build-portable-exe") as tmp:
+        output = Path(tmp) / "dist" / "baluffo-portable"
+        _write_portable_tree(output)
+        archive = output.parent / "partial.zip"
+        with ZipFile(archive, "w") as handle:
+            handle.writestr("Baluffo.exe", "exe")
+
+        with pytest.raises(RuntimeError, match="do not match"):
+            validate_portable_zip(archive, output_dir=output)
+
+
+def test_publish_path_replaces_directory_and_drops_the_previous_tree() -> None:
+    with workspace_tmpdir("build-portable-exe") as tmp:
+        root = Path(tmp)
+        target = root / "portable"
+        target.mkdir()
+        (target / "old.txt").write_text("old", encoding="utf-8")
+        staging = root / ".portable.tmp-test"
+        staging.mkdir()
+        (staging / "new.txt").write_text("new", encoding="utf-8")
+
+        _publish_path(staging, target)
+
+        assert sorted(child.name for child in target.iterdir()) == ["new.txt"]
+        assert not staging.exists()
+        assert not list(root.glob(".portable.previous-*"))
+
+
+def test_publish_path_restores_previous_directory_when_the_new_tree_cannot_be_renamed() -> None:
+    with workspace_tmpdir("build-portable-exe") as tmp:
+        root = Path(tmp)
+        target = root / "portable"
+        target.mkdir()
+        (target / "old.txt").write_text("old", encoding="utf-8")
+        staging = root / ".portable.tmp-test"
+        staging.mkdir()
+        (staging / "new.txt").write_text("new", encoding="utf-8")
+        original_replace = Path.replace
+
+        def locked_new_tree(source: Path, target_path: Path) -> Path:
+            if Path(source) == staging:
+                raise PermissionError("locked")
+            return original_replace(source, target_path)
+
+        with (
+            mock.patch("scripts.build_portable_exe.PUBLICATION_RENAME_DELAY_SECONDS", 0),
+            mock.patch(
+                "scripts.build_portable_exe.Path.replace",
+                autospec=True,
+                side_effect=locked_new_tree,
+            ),
+        ):
+            with pytest.raises(RuntimeError, match="destination is locked"):
+                _publish_path(staging, target)
+
+        assert (target / "old.txt").read_text(encoding="utf-8") == "old"
+        assert staging.is_dir()
+        assert not list(root.glob(".portable.previous-*"))
+
+
+def test_publish_path_recovers_previous_artifact_left_by_an_interrupted_swap() -> None:
+    with workspace_tmpdir("build-portable-exe") as tmp:
+        root = Path(tmp)
+        target = root / "portable"
+        previous = root / ".portable.previous-crashed"
+        previous.mkdir()
+        (previous / "old.txt").write_text("old", encoding="utf-8")
+        staging = root / ".portable.tmp-test"
+        staging.mkdir()
+        (staging / "new.txt").write_text("new", encoding="utf-8")
+        original_replace = Path.replace
+
+        def locked_new_tree(source: Path, target_path: Path) -> Path:
+            if Path(source) == staging:
+                raise PermissionError("locked")
+            return original_replace(source, target_path)
+
+        with (
+            mock.patch("scripts.build_portable_exe.PUBLICATION_RENAME_DELAY_SECONDS", 0),
+            mock.patch(
+                "scripts.build_portable_exe.Path.replace",
+                autospec=True,
+                side_effect=locked_new_tree,
+            ),
+        ):
+            with pytest.raises(RuntimeError, match="destination is locked"):
+                _publish_path(staging, target)
+
+        assert (target / "old.txt").read_text(encoding="utf-8") == "old"
+        assert not list(root.glob(".portable.previous-*"))
+        assert staging.is_dir()
+
+
+def test_staged_publication_sweeps_old_staging_siblings_and_keeps_fresh_ones() -> None:
+    with workspace_tmpdir("build-portable-exe") as tmp:
+        root = Path(tmp)
+        target = root / "portable"
+        target.mkdir()
+        (target / "old.txt").write_text("old", encoding="utf-8")
+        stale = root / ".portable.tmp-crashed"
+        stale.mkdir()
+        (stale / "junk.txt").write_text("junk", encoding="utf-8")
+        fresh = root / ".portable.tmp-live"
+        fresh.mkdir()
+        (fresh / "work.txt").write_text("work", encoding="utf-8")
+        old_time = time.time() - 7200
+        os.utime(stale, (old_time, old_time))
+
+        with _staged_publication(target) as staging:
+            staging.mkdir()
+            (staging / "new.txt").write_text("new", encoding="utf-8")
+
+        assert not stale.exists()
+        assert fresh.is_dir()
+        assert (target / "new.txt").is_file()
+
+
+def test_build_portable_layout_discards_stale_publication_siblings() -> None:
+    with workspace_tmpdir("build-portable-exe") as tmp:
+        root = Path(tmp)
+        output = root / "dist" / "baluffo-portable"
+        crashed = root / "dist" / ".baluffo-portable.previous-crashed"
+        crashed.mkdir(parents=True)
+        (crashed / "old.exe").write_text("old", encoding="utf-8")
+        old_time = time.time() - 7200
+        os.utime(crashed, (old_time, old_time))
+        fresh = root / "dist" / ".baluffo-portable.tmp-live"
+        fresh.mkdir()
+        (fresh / "work.exe").write_text("work", encoding="utf-8")
+
+        with mock.patch("scripts.build_portable_exe.build_bundle") as bundle_mock:
+            result = build_portable_layout(output, "9.9.9")
+
+        assert result == output
+        assert not crashed.exists()
+        assert fresh.is_dir()
+        assert output.is_dir()
+        bundle_mock.assert_called_once()
+
+
+def test_publish_path_restores_then_replaces_from_a_crash_state() -> None:
+    with workspace_tmpdir("build-portable-exe") as tmp:
+        root = Path(tmp)
+        target = root / "portable"
+        previous = root / ".portable.previous-crashed"
+        previous.mkdir()
+        (previous / "old.txt").write_text("old", encoding="utf-8")
+        staging = root / ".portable.tmp-test"
+        staging.mkdir()
+        (staging / "new.txt").write_text("new", encoding="utf-8")
+
+        _publish_path(staging, target)
+
+        assert sorted(child.name for child in target.iterdir()) == ["new.txt"]
+        assert not list(root.glob(".portable.previous-*"))
+
+
+def test_create_zip_refuses_a_payload_without_the_ship_bundle() -> None:
+    with workspace_tmpdir("build-portable-exe") as tmp:
+        output = Path(tmp) / "dist" / "baluffo-portable"
+        output.mkdir(parents=True)
+        (output / "Baluffo.exe").write_text("exe", encoding="utf-8")
+        (output / "BaluffoUpdater.exe").write_text("helper", encoding="utf-8")
+
+        with pytest.raises(RuntimeError, match="incomplete"):
+            create_zip(output, version="1.0.0-test")
+
+
+def test_main_holds_the_build_lock_across_zip_and_mirror() -> None:
+    with workspace_tmpdir("build-portable-main-lock") as tmp:
+        root = Path(tmp)
+        output_dir = root / "dist" / "baluffo-portable"
+        lock_path = root / "cache" / ".portable-build.lock"
+        observed: list[str] = []
+
+        def assert_lock_held(stage: str) -> None:
+            with pytest.raises(RuntimeError, match="Another portable build is already running"):
+                with portable_build_lock(lock_path=lock_path, timeout_seconds=0):
+                    pass
+            observed.append(stage)
+
+        def fake_zip(*_args: object, **_kwargs: object) -> Path:
+            assert_lock_held("zip")
+            return root / "archive.zip"
+
+        def fake_mirror(*_args: object, **_kwargs: object) -> Path:
+            assert_lock_held("mirror")
+            return root / "latest"
+
+        with (
+            mock.patch("sys.argv", ["build_portable_exe.py", "--output-dir", str(output_dir)]),
+            mock.patch("scripts.build_portable_exe.ensure_required_python"),
+            mock.patch(
+                "scripts.build_portable_exe.portable_build_lock_path", return_value=lock_path
+            ),
+            mock.patch(
+                "scripts.build_portable_exe._build_or_reuse_portable",
+                return_value=(
+                    output_dir / "Baluffo.exe",
+                    output_dir / "BaluffoUpdater.exe",
+                    {},
+                ),
+            ),
+            mock.patch("scripts.build_portable_exe.create_zip", side_effect=fake_zip),
+            mock.patch(
+                "scripts.build_portable_exe.mirror_latest_portable", side_effect=fake_mirror
+            ),
+        ):
+            assert main() == 0
+
+        assert observed == ["zip", "mirror"]
+
+
+def test_create_zip_and_mirror_accept_a_custom_executable_name() -> None:
+    with workspace_tmpdir("build-portable-exe") as tmp:
+        root = Path(tmp)
+        output = root / "dist" / "baluffo-portable"
+        output.mkdir(parents=True)
+        (output / "BaluffoAlt.exe").write_text("exe", encoding="utf-8")
+        (output / "BaluffoUpdater.exe").write_text("helper", encoding="utf-8")
+        (output / "ship").mkdir()
+        latest = root / "_out" / "latest" / "build" / "portable"
+
+        archive = create_zip(output, version="1.0.0-test", exe_name="BaluffoAlt")
+        mirrored = mirror_latest_portable(output, latest, exe_name="BaluffoAlt")
+
+        with ZipFile(archive, "r") as handle:
+            assert "BaluffoAlt.exe" in handle.namelist()
+        assert (mirrored / "BaluffoAlt.exe").is_file()
+
+
+def test_create_zip_refuses_an_empty_portable_output() -> None:
+    with workspace_tmpdir("build-portable-exe") as tmp:
+        output = Path(tmp) / "dist" / "baluffo-portable"
+        output.mkdir(parents=True)
+
+        with pytest.raises(RuntimeError, match="incomplete"):
+            create_zip(output, version="1.0.0-test")
+
+        assert not (output.parent / "baluffo-portable-1.0.0-test.zip").exists()
+
+
+def test_mirror_latest_portable_keeps_previous_mirror_when_the_copy_fails() -> None:
+    with workspace_tmpdir("build-portable-exe") as tmp:
+        root = Path(tmp)
+        output = root / "dist" / "baluffo-portable"
+        latest = root / "_out" / "latest" / "build" / "portable"
+        _write_portable_tree(output, exe_content="new exe")
+        latest.mkdir(parents=True)
+        (latest / "Baluffo.exe").write_text("old exe", encoding="utf-8")
+        (latest / "old.txt").write_text("stale", encoding="utf-8")
+
+        with mock.patch(
+            "scripts.build_portable_exe.shutil.copytree", side_effect=OSError("disk full")
+        ):
+            with pytest.raises(OSError, match="disk full"):
+                mirror_latest_portable(output, latest)
+
+        assert (latest / "Baluffo.exe").read_text(encoding="utf-8") == "old exe"
+        assert (latest / "old.txt").is_file()
+        assert not list(latest.parent.glob(".portable.tmp-*"))
+        assert not list(latest.parent.glob(".portable.previous-*"))
+
+
+def test_mirror_latest_portable_keeps_the_previous_mirror_visible_while_copying() -> None:
+    with workspace_tmpdir("build-portable-exe") as tmp:
+        root = Path(tmp)
+        output = root / "dist" / "baluffo-portable"
+        latest = root / "_out" / "latest" / "build" / "portable"
+        _write_portable_tree(output, exe_content="new exe")
+        latest.mkdir(parents=True)
+        (latest / "Baluffo.exe").write_text("old exe", encoding="utf-8")
+        real_copytree = shutil.copytree
+        observed: list[str] = []
+
+        def spy_copytree(source: Path, target: Path, *args: Any, **kwargs: Any) -> Any:
+            if Path(str(target)).name.startswith(".portable.tmp-"):
+                observed.append((latest / "Baluffo.exe").read_text(encoding="utf-8"))
+            return real_copytree(source, target, *args, **kwargs)
+
+        with mock.patch("scripts.build_portable_exe.shutil.copytree", side_effect=spy_copytree):
+            mirror_latest_portable(output, latest)
+
+        assert observed == ["old exe"]
+        assert (latest / "Baluffo.exe").read_text(encoding="utf-8") == "new exe"
+
+
+def test_mirror_latest_portable_validates_the_staged_copy_before_publishing() -> None:
+    with workspace_tmpdir("build-portable-exe") as tmp:
+        root = Path(tmp)
+        output = root / "dist" / "baluffo-portable"
+        latest = root / "_out" / "latest" / "build" / "portable"
+        output.mkdir(parents=True)
+        (output / "Baluffo.exe").write_text("new exe", encoding="utf-8")
+        latest.mkdir(parents=True)
+        (latest / "Baluffo.exe").write_text("old exe", encoding="utf-8")
+
+        with pytest.raises(RuntimeError, match="failed validation before publication"):
+            mirror_latest_portable(output, latest)
+
+        assert (latest / "Baluffo.exe").read_text(encoding="utf-8") == "old exe"
 
 
 def test_mirror_latest_portable_refuses_missing_executable() -> None:
