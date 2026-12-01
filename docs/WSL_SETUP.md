@@ -102,6 +102,7 @@ All commands run inside WSL after `cd`-ing to the project root.
 | Frontend lint | `npm run lint:js` |
 | Update locked Python deps | `uv pip compile requirements.txt -o requirements-lock.txt` |
 | Install locked Python deps | `pip install -r requirements-lock.txt` |
+| Install pinned test tooling | `pip install -r requirements-test.txt` (runtime lock stays runtime-only) |
 | Install npm deps (clean) | `npm ci` |
 
 ### Cross-platform type check (mypy gate)
@@ -121,6 +122,7 @@ python -m mypy --config-file mypy.ini
 ```bash
 # Linux (WSL, from ~/code/Baluffo with the project venv activated)
 pip install -r requirements-lock.txt   # mypy is pinned in the lock file
+pip install -r requirements-test.txt   # pytest's stubs are type-check input
 python -m mypy --config-file mypy.ini
 ```
 

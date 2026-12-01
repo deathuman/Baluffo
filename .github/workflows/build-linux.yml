@@ -49,11 +49,11 @@ jobs:
           sudo apt-get install -y -qq chromium-browser curl libfuse2 xvfb
 
       - name: Install Python dependencies
-        # pytest-xdist is not in the lockfile and this lane runs the suite (not only the
-        # AppImage build), so a test that shards a child session needs it here too. Keep the
-        # line equal to the other suite-running lanes: tests in test_xdist_assignment.py
-        # cannot collect under `-n` without it.
-        run: python -m pip install --upgrade pip && python -m pip install -r requirements-lock.txt pytest pytest-xdist
+        # Test tooling is pinned in requirements-test.txt, not in the runtime lock. Keep this
+        # line equal to the other suite-running lanes so the pins cannot drift apart: tests in
+        # test_xdist_assignment.py cannot collect under `-n` without pytest-xdist, and this
+        # lane's `npm run typecheck:py` narrows through pytest's NoReturn stubs.
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements-lock.txt -r requirements-test.txt
 
       - name: Install Node dependencies
         run: npm ci

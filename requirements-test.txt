@@ -1,0 +1,9 @@
+# Test-runner tooling for CI and local verification. Not runtime/shipping: the lock stays
+# runtime-only and every workflow that runs pytest or the type check installs this file.
+#
+# Keep these exact. pytest's stubs are type-check input (pytest.fail/pytest.skip are
+# NoReturn, which the merge-blocking Lint job's mypy narrows through), so a floating
+# release can red that lane on an untouched tree. Bump deliberately and rerun the check.
+pytest==9.2.0
+pytest-cov==7.1.0
+pytest-xdist==3.8.0

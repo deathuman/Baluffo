@@ -836,13 +836,14 @@ Equivalent direct command:
 python -m pytest tests -q -m "not slow" --cov=src --cov-report=term-missing --color=no
 ```
 
-This lane needs the `pytest-cov` plugin, which is **not** pinned in `requirements.txt` /
-`requirements-lock.txt` — those carry runtime and shipping tooling only, and adding a test-runner
-plugin there would pull it into the runtime pin and the `pip-audit` scope. Install it locally the
-same way `pip-audit` is handled above:
+This lane needs the `pytest-cov` plugin. Test tooling is **not** installed from `requirements.txt`
+/ `requirements-lock.txt` — those carry runtime and shipping tooling only, and adding a test-runner
+plugin there would pull it into the runtime pin and the `pip-audit` scope. The test tooling
+(`pytest`, `pytest-cov`, `pytest-xdist`) is pinned once in `requirements-test.txt`, which every CI
+suite lane installs beside the lock. Install it locally the same way `pip-audit` is handled above:
 
 ```bash
-python -m pip install pytest-cov==7.1.0
+python -m pip install -r requirements-test.txt
 ```
 
 Without it, `--cov=src` fails with `unrecognized arguments`, which reads as a broken test lane
@@ -853,7 +854,7 @@ without scraping the terminal table. For test-reduction work see
 
 ## Type Check
 
-The mypy gate is **cross-platform**: `python -m mypy --config-file mypy.ini` must pass on both Windows and Linux (WSL). Each platform's typeshed has mirror-image blind spots — Windows lacks POSIX-only attributes (`fcntl`, `os.killpg`, `pwd`, `os.sysconf`, …), Linux lacks Windows-only ones (`ctypes.windll`, `msvcrt`, …) — so run the command in **both** environments after touching platform-conditional code. `mypy.ini` sets `warn_unused_ignores = True` and the tree carries **zero** suppressions, so any `type: ignore`/`noqa` you add is flagged as unused on one of the two platforms. Both runs must report `Success: no issues found`. mypy is pinned in `requirements-lock.txt`, so a normal `pip install -r requirements-lock.txt` provides it on both platforms. The `Lint` job also installs pytest beside the lock, the same package the tests job installs: `pytest.fail`/`pytest.skip` are `NoReturn`, and without pytest's types mypy cannot narrow through those guards, so a new test file can fail with a false type error (for example `list-item`) that has nothing to do with the code under test. The lock stays runtime/shipping-only; test tooling is installed per job. See [`WSL_SETUP.md`](WSL_SETUP.md) (Cross-platform type check) for the exact WSL command; Linux CI also runs the gate via `npm run typecheck:py` in the `build-linux` workflow.
+The mypy gate is **cross-platform**: `python -m mypy --config-file mypy.ini` must pass on both Windows and Linux (WSL). Each platform's typeshed has mirror-image blind spots — Windows lacks POSIX-only attributes (`fcntl`, `os.killpg`, `pwd`, `os.sysconf`, …), Linux lacks Windows-only ones (`ctypes.windll`, `msvcrt`, …) — so run the command in **both** environments after touching platform-conditional code. `mypy.ini` sets `warn_unused_ignores = True` and the tree carries **zero** suppressions, so any `type: ignore`/`noqa` you add is flagged as unused on one of the two platforms. Both runs must report `Success: no issues found`. mypy is pinned in `requirements-lock.txt`, so a normal `pip install -r requirements-lock.txt` provides it on both platforms. The `Lint` job also installs the pinned test tooling beside the lock, the same `requirements-test.txt` file every suite lane installs: `pytest.fail`/`pytest.skip` are `NoReturn`, and without pytest's types mypy cannot narrow through those guards, so a new test file can fail with a false type error (for example `list-item`) that has nothing to do with the code under test. The pin lives in `requirements-test.txt` rather than the lock for the same reason mypy is pinned: those stubs are type-check input, so a floating pytest release could red the merge-blocking lane on an untouched tree. The lock stays runtime/shipping-only; test tooling is installed per job from that pinned file. See [`WSL_SETUP.md`](WSL_SETUP.md) (Cross-platform type check) for the exact WSL command; Linux CI also runs the gate via `npm run typecheck:py` in the `build-linux` workflow.
 
 **The local gate runs the `pre-push` hooks too.** `scripts/precommit_gate.py` first invokes the framework with the **default `pre-commit` stage** (`--files …` / `--all-files`, no `--hook-stage`), then runs one `pre_commit run <hook-id> --all-files --hook-stage pre-push` command per entry in its `PRE_PUSH_HOOK_IDS` (`vulture`, `mypy`, `eslint`). Until that second pass existed, the three `pre-push`-only hooks were dead configuration locally, so a green `npm run lint:precommit` said nothing about types — `e696be64` landed two mypy errors on `main` that CI's `Lint` lane caught. `tests/test_precommit_gate.py` pins both the command shape and the hook list against `.pre-commit-config.yaml`, so adding a `stages: [pre-push]` hook without selecting it fails the suite.
 

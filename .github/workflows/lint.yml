@@ -40,14 +40,11 @@ jobs:
       - name: Install Python tooling
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements-lock.txt pytest pre-commit pip-audit==2.10.0
+          python -m pip install -r requirements-lock.txt -r requirements-test.txt pre-commit pip-audit==2.10.0
           # mypy comes from requirements-lock.txt (pinned); a bare install here
-          # shadows the pin with latest and fails on untouched files.
-          # pytest is not a runtime dependency, but the tests job installs it and
-          # mypy needs its types to narrow through pytest.fail/pytest.skip
-          # (NoReturn) in tests; without it every new test file can fail with a
-          # false type error (for example `list-item`) that has nothing to do with
-          # the code.
+          # shadows the pin with latest and fails on untouched files. pytest is not a
+          # runtime dependency, but mypy narrows through its NoReturn stubs, so its pin
+          # lives in requirements-test.txt: a new release cannot red this lane.
 
       - name: Install Node tooling
         run: npm ci

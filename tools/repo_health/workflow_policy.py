@@ -7,6 +7,8 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -74,12 +76,17 @@ def test_lint_workflow_uses_canonical_precommit_entrypoints() -> None:
     assert "--exclude-root data" in package_text, (
         f"{package_path.name} should route the CI pre-commit entrypoint through the data exclusion."
     )
-    assert (
-        "python -m pip install -r requirements-lock.txt pytest pre-commit pip-audit==2.10.0"
-        in workflow_text
+    install_lines = [line for line in workflow_text.splitlines() if "pip install" in line]
+    assert any(
+        "-r requirements-lock.txt" in line and "-r requirements-test.txt" in line
+        for line in install_lines
     ), (
-        f"{workflow_path.name} should install pinned Python tooling plus pytest "
-        "before running lint, so mypy can narrow through pytest's NoReturn helpers."
+        f"{workflow_path.name} should install the runtime lock and the pinned test tooling "
+        "before running lint, so mypy can narrow through pytest's NoReturn helpers at a "
+        "version that cannot change underneath the merge-blocking lane."
+    )
+    assert any("pre-commit" in line and "pip-audit==" in line for line in install_lines), (
+        f"{workflow_path.name} should install pre-commit and a pinned pip-audit beside them."
     )
     for forbidden_bare_install in (
         "pre-commit mypy",
@@ -101,12 +108,134 @@ def test_lint_workflow_uses_canonical_precommit_entrypoints() -> None:
     assert "ruff==0.16.9" in (root / "requirements-lock.txt").read_text(encoding="utf-8")
 
 
-def test_build_linux_mypy_lane_installs_pytest_beside_the_lock() -> None:
-    """The other mypy lane needs pytest for the same NoReturn narrowing."""
-    workflow = (ROOT / ".github" / "workflows" / "build-linux.yml").read_text(encoding="utf-8")
-    assert "python -m pip install -r requirements-lock.txt pytest pytest-xdist" in workflow, (
-        "build-linux.yml runs npm run typecheck:py and must keep installing pytest "
-        "beside the lock so mypy can narrow through pytest.fail/pytest.skip (NoReturn)."
+_TEST_TOOLING_REQUIREMENTS = "requirements-test.txt"
+# A job consumes the test tooling when it runs pytest or the repo-wide type check: mypy
+# narrows through pytest's NoReturn stubs, so the type-check job needs the pinned pytest
+# installed even though it never runs a test. The npm aliases expand to those commands.
+_TEST_TOOLING_CONSUMER = re.compile(
+    # `pytest ...` only in command position, so `echo pytest` and `grep pytest tests/` do not
+    # force test tooling into a job that never runs the suite.
+    r"(?m)(?:^|&&|\|\||[;|])\s*(?:uv\s+run\s+)?pytest(?![\w.-])"
+    r"|(?:python3?|py)(?:\s+-[\d.]+)?\s+-m\s+pytest\b"
+    r"|npm run (?:test:py[\w:-]*|typecheck:py|verify|release:preflight[\w:-]*)"
+)
+# A test package installed by name instead of through `-r requirements-test.txt`. Catches a
+# bare `pytest` and an inline `pytest==x` alike: either one is a second source of truth that
+# can drift away from the other jobs.
+_BARE_TEST_PACKAGE_INSTALL = re.compile(r"(?<![\w./-])(pytest|pytest-cov|pytest-xdist)(?![\w.-])")
+_PIP_INSTALL = re.compile(r"\bpip3?\s+install\b")
+
+
+def _job_scripts(workflow_path: Path) -> dict[str, str]:
+    """Map each job id to its steps' run scripts, from the parsed workflow.
+
+    Parsing rather than grepping keeps the check job-level: a workflow file with two jobs
+    can otherwise pass because only the first one installs the pinned file, and the YAML
+    parser also drops comments that mention pytest.
+    """
+    payload = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
+    assert isinstance(payload, dict), f"{workflow_path.name} should parse as a mapping."
+    jobs = payload.get("jobs")
+    assert isinstance(jobs, dict) and jobs, f"{workflow_path.name} should declare jobs."
+    scripts: dict[str, str] = {}
+    for job_id, job in jobs.items():
+        steps = job.get("steps") if isinstance(job, dict) else None
+        run_scripts = [
+            step["run"]
+            for step in steps or []
+            if isinstance(step, dict) and isinstance(step.get("run"), str)
+        ]
+        scripts[str(job_id)] = "\n".join(run_scripts)
+    return scripts
+
+
+def _shell_commands(script: str) -> str:
+    """A run script with `#` lines dropped and `\\` continuations joined.
+
+    Both matter: a continuation would hide `pip install -r requirements-lock.txt \\`
+    followed by `pytest` from the bare-install check.
+    """
+    without_comments = "\n".join(
+        line for line in script.splitlines() if not line.lstrip().startswith("#")
+    )
+    return re.sub(r"\\\n\s*", " ", without_comments)
+
+
+def _test_tooling_pins() -> dict[str, str]:
+    """Return the exact-name pins declared in requirements-test.txt."""
+    pins: dict[str, str] = {}
+    text = (ROOT / _TEST_TOOLING_REQUIREMENTS).read_text(encoding="utf-8")
+    for number, raw_line in enumerate(text.splitlines(), start=1):
+        line = raw_line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        match = re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9_.-]*)==([^\s;]+)", line)
+        assert match, (
+            f"{_TEST_TOOLING_REQUIREMENTS} line {number} must pin exactly as name==version: "
+            f"a floating release can change the stubs the mypy gate depends on ({raw_line!r})."
+        )
+        name = match.group(1).lower().replace("_", "-")
+        assert name not in pins, f"{_TEST_TOOLING_REQUIREMENTS} pins {name} more than once."
+        pins[name] = match.group(2)
+    return pins
+
+
+def test_ci_test_tooling_is_pinned_and_every_consumer_installs_it() -> None:
+    """Every job that runs pytest or the type check must install the pinned test tooling.
+
+    pytest owns the NoReturn stubs (pytest.fail, pytest.skip) that mypy narrows through in
+    tests/, so the repo-wide `npm run typecheck:py` in the merge-blocking Lint job depends
+    on the installed pytest version. Unpinned, a release that changes those stubs reds the
+    lane on an untouched tree, so the pin lives in requirements-test.txt and the lock stays
+    runtime/shipping-only.
+
+    Consumers are discovered from the parsed workflows, per job, rather than listed here: a
+    new job that runs pytest must fail this check until it installs the pinned file.
+    """
+    pins = _test_tooling_pins()
+    assert "pytest" in pins, f"{_TEST_TOOLING_REQUIREMENTS} should pin pytest itself."
+
+    lock_text = (ROOT / "requirements-lock.txt").read_text(encoding="utf-8").lower()
+    assert not re.search(r"(?m)^(pytest|pytest-cov|pytest-xdist)([-=\s]|$)", lock_text), (
+        "requirements-lock.txt must stay runtime/shipping-only; test tooling is pinned in "
+        f"{_TEST_TOOLING_REQUIREMENTS}."
+    )
+
+    workflows = ROOT / ".github" / "workflows"
+    workflow_paths = sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")])
+    assert workflow_paths, "Expected workflow files under .github/workflows."
+    consumers: list[str] = []
+    for workflow_path in workflow_paths:
+        for job_id, script in _job_scripts(workflow_path).items():
+            commands = _shell_commands(script)
+            label = f"{workflow_path.name}:{job_id}"
+            for line in commands.splitlines():
+                if not _PIP_INSTALL.search(line):
+                    continue
+                bare_install = _BARE_TEST_PACKAGE_INSTALL.search(line)
+                if bare_install is not None:
+                    raise AssertionError(
+                        f"{label} installs `{bare_install.group(1)}` by name instead of through "
+                        f"{_TEST_TOOLING_REQUIREMENTS}; that is a second source of truth that "
+                        "can drift from the other jobs."
+                    )
+            if _TEST_TOOLING_CONSUMER.search(commands):
+                consumers.append(label)
+                if not any(
+                    f"-r {_TEST_TOOLING_REQUIREMENTS}" in line for line in commands.splitlines()
+                ):
+                    raise AssertionError(
+                        f"{label} runs pytest or the type check but does not install "
+                        f"{_TEST_TOOLING_REQUIREMENTS}; it would resolve whatever pytest is "
+                        "latest, and a release that changes the typing stubs reds the mypy "
+                        "gate on an untouched tree."
+                    )
+
+    assert consumers, "Expected at least one workflow job to run pytest or the type check."
+    assert "lint.yml:lint" in consumers, (
+        "The merge-blocking Lint job runs `npm run typecheck:py` and must be discovered as a "
+        "test-tooling consumer; otherwise this guard would not protect the lane the pin "
+        "exists for."
     )
 
 

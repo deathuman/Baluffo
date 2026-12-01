@@ -71,6 +71,7 @@ python scripts\ai_env_check.py --smoke
 python scripts\toolbelt_check.py --install
 npm ci
 python -m pip install -r requirements-lock.txt
+python -m pip install -r requirements-test.txt
 python scripts\install_git_hooks.py
 ```
 
@@ -87,6 +88,7 @@ python scripts/ai_env_check.py --smoke
 python scripts/toolbelt_check.py --install
 npm ci
 python -m pip install -r requirements-lock.txt
+python -m pip install -r requirements-test.txt
 python scripts/install_git_hooks.py
 ```
 
@@ -94,7 +96,12 @@ If using `uv`, sync the Python environment from the lockfile:
 
 ```bash
 uv pip sync requirements-lock.txt
+uv pip install -r requirements-test.txt
 ```
+
+`requirements-lock.txt` carries runtime and shipping tooling only; the test runner is
+pinned in `requirements-test.txt`, which every CI lane that runs pytest or the type check
+installs beside the lock.
 
 Avoid running day-to-day WSL work from `/mnt/c/...`; it is slower and can create avoidable file-watcher and path issues.
 
