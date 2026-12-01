@@ -90,6 +90,33 @@ def _assert_completed_fetch_report_truth(report: dict[str, Any], output_dir: Pat
     assert all(int(value) >= 0 for value in finalization_timing.values())
 
 
+def test_completed_fetch_report_truth_overrides_stale_summary_counts() -> None:
+    payload = normalize_fetch_report_payload(
+        {
+            "finishedAt": "2026-03-23T16:18:10.053424+00:00",
+            "summary": {
+                "sourceCount": 99,
+                "successfulSources": 99,
+                "failedSources": 99,
+                "excludedSources": 99,
+            },
+            "sources": [
+                {"name": "ok_source", "status": "ok"},
+                {"name": "bad_source", "status": "error"},
+                {"name": "skip_source", "status": "excluded"},
+                {"name": "blank_source"},
+            ],
+        }
+    )
+
+    summary = payload["summary"]
+    assert summary["sourceCount"] == 4
+    assert summary["successfulSources"] == 1
+    # A stored report row without a status normalizes to "error" by contract.
+    assert summary["failedSources"] == 2
+    assert summary["excludedSources"] == 1
+
+
 def test_completed_fetch_report_operational_truth_matches_sources_and_output() -> None:
     def ok_loader(**_: object):
         return [_truth_job()]

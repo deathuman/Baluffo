@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from src.jobs.common.contracts_fetch_report import count_source_statuses
 from src.jobs.models import CanonicalJob
 from src.jobs.row_payload import row_payload
 from src.jobs.text_utils import clean_text, norm_text
@@ -92,6 +93,7 @@ def build_pipeline_summary(
         if decision:
             cache_decision_counts[decision] = int(cache_decision_counts.get(decision, 0)) + 1
     source_count_rows = json_object_rows(list(summary_source_rows or source_reports))
+    status_counts = count_source_statuses(source_count_rows)
     raw_fetched = int(
         sum(
             int(row.get("fetchedCount") or 0)
@@ -103,7 +105,7 @@ def build_pipeline_summary(
     canonical_dropped = max(0, raw_fetched - canonical_kept)
     dedup_merged = int(dedup_stats.get("mergedCount") or 0)
     final_output = len(deduped_payload)
-    ok_source_count = sum(1 for row in source_count_rows if row["status"] == "ok")
+    ok_source_count = status_counts["successfulSources"]
     ok_with_warning_count = sum(1 for row in source_count_rows if _has_ok_warning(row))
     size_guardrails = {
         "json": _size_guardrail_row(json_bytes, OUTPUT_SIZE_GUARDRAIL_LIMITS["json"]),
@@ -145,12 +147,12 @@ def build_pipeline_summary(
             and norm_text(row.get("workType")) == "remote"
         ),
         "preservedPreviousOutput": preserved_previous,
-        "sourceCount": len(source_count_rows),
+        "sourceCount": status_counts["sourceCount"],
         "successfulSources": ok_source_count,
         "okCleanSources": max(0, ok_source_count - ok_with_warning_count),
         "okWithWarningSources": ok_with_warning_count,
-        "failedSources": sum(1 for row in source_count_rows if row["status"] == "error"),
-        "excludedSources": sum(1 for row in source_count_rows if row["status"] == "excluded"),
+        "failedSources": status_counts["failedSources"],
+        "excludedSources": status_counts["excludedSources"],
         "cacheSkippedCount": sum(
             1
             for row in cache_rows

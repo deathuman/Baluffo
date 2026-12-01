@@ -4,9 +4,9 @@ AI boundary owns: pipeline output finalization orchestration, the finalization-p
 conductor, sector gating, and the public report writer surface.
 AI boundary implement in: this file for the conductor and public entry points; location
 guardrails, lifecycle/timing, report writing, output shaping, and availability/feed
-finalization live in the sibling ``finalize_{locations,lifecycle,reports,output,availability}``
+finalization live in the sibling ``finalize_{locations,lifecycle,reports,failure_report,output,availability}``
 leaves. The private helper names the leaves export are re-exported here for compatibility
-with pipeline finalization tests.
+with pipeline finalization tests, and the failure writer lives in ``finalize_failure_report``.
 AI boundary search before contracts: fetcher runtime contracts, report contracts, bridge
 fetch-report routes, and pipeline finalization tests.
 AI boundary verify: `npm run lint:repo-guardrails` plus focused pipeline finalization tests.
@@ -131,6 +131,9 @@ from .finalize_availability import (
 from .finalize_availability import (
     write_availability_health_baseline as write_availability_health_baseline,
 )
+from .finalize_failure_report import (
+    write_pipeline_failure_report as write_pipeline_failure_report,
+)
 from .finalize_lifecycle import (
     _apply_lifecycle_state as _apply_lifecycle_state,
 )
@@ -176,12 +179,6 @@ from .finalize_reports import (
 )
 from .finalize_reports import (
     _write_social_review_artifact as _write_social_review_artifact,
-)
-from .finalize_reports import (
-    write_failed_pipeline_report as write_failed_pipeline_report,
-)
-from .finalize_reports import (
-    write_pipeline_failure_report as write_pipeline_failure_report,
 )
 
 FINALIZE_PHASE_STALL_WARN_S = 600.0

@@ -4,16 +4,13 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
 from src.jobs import pipeline_finalize
-from src.jobs.availability_identity import AvailabilityIdentityPreflightError
-from src.jobs.feed_reconciliation_lock import ReconciliationLockTimeout
 from src.jobs.finalize_availability import _previous_availability_health
 from src.jobs.pipeline_bootstrap import build_pipeline_paths
-from src.jobs.pipeline_runtime_summary import PipelineTaskRuntime
 
 
 @dataclass(frozen=True)
@@ -444,160 +441,6 @@ def test_finalize_pipeline_run_writes_dedicated_health_baseline(
     # The dedicated baseline is the next run's preferred read, even though the
     # summary artifact now carries this run's own (identical) payload.
     assert _previous_availability_health(paths) == baseline
-
-
-def test_failed_finalization_writes_terminal_report_and_bounded_identity_counts(
-    tmp_path: Path,
-) -> None:
-    paths = build_pipeline_paths(tmp_path)
-    task_runtime = PipelineTaskRuntime(
-        run_id="fetch_failed",
-        started_at="2026-07-17T08:00:00+00:00",
-        task_rows={
-            "source_1": {
-                "id": "source_1",
-                "name": "source_1",
-                "status": "ok",
-                "startedAt": "2026-07-17T08:00:00+00:00",
-                "finishedAt": "2026-07-17T08:01:00+00:00",
-            }
-        },
-        recent_events=[],
-    )
-    cast(Any, task_runtime).finalization_timings = {
-        "deduplicatingMs": 100,
-        "reconciling_identitiesMs": 20,
-    }
-    task_state_calls: list[dict[str, Any]] = []
-
-    report = pipeline_finalize.write_failed_pipeline_report(
-        paths=paths,
-        source_reports=[{"name": "source_1", "status": "ok", "keptCount": 4}],
-        canonical_rows=[],
-        runtime_payload={"selectedSourceCount": 1},
-        task_runtime=task_runtime,
-        write_task_state=lambda **kwargs: task_state_calls.append(kwargs),
-        started_at="2026-07-17T08:00:00+00:00",
-        run_id="fetch_failed",
-        error=AvailabilityIdentityPreflightError(
-            reason="post_filter_identity_invariant_failed",
-            summary={
-                "acceptedMonitorableRowCount": 10,
-                "rejectedRowCount": 2,
-                "rejectionReasonCounts": {"conflicting_source_alias_without_public_url": 2},
-                "unsafeDetail": "must not escape",
-            },
-        ),
-    )
-
-    assert report["status"] == "error"
-    assert report["finishedAt"]
-    assert report["taskProgress"]["active"] is False
-    assert report["taskProgress"]["phaseKey"] == "failed"
-    assert report["summary"]["errorCode"] == "availability_identity_preflight_failed"
-    assert report["summary"]["publishedOutputUnchanged"] is True
-    assert report["availabilitySummary"]["acceptedMonitorableRowCount"] == 10
-    assert report["availabilitySummary"]["rejectionReasonCounts"] == {
-        "conflicting_source_alias_without_public_url": 2
-    }
-    assert "unsafeDetail" not in report["availabilitySummary"]
-    assert report["runtime"]["finalizationTiming"]["deduplicatingMs"] == 100
-    assert json.loads(paths.report_path.read_text(encoding="utf-8")) == report
-    sidecar = json.loads(
-        paths.report_path.with_name("jobs-fetch-report-summary.json").read_text(encoding="utf-8")
-    )
-    assert sidecar["status"] == "error"
-    assert sidecar["summary"]["errorCode"] == "availability_identity_preflight_failed"
-    assert sidecar["availabilitySummary"]["rejectedRowCount"] == 2
-    # Failed runs observe no lifecycle, so they must not seed a baseline.
-    assert not paths.availability_health_baseline_path.exists()
-    assert task_state_calls == [
-        {
-            "finished_at": report["finishedAt"],
-            "force": True,
-            "terminal_error_code": "availability_identity_preflight_failed",
-            "terminal_summary": {
-                **report["summary"],
-            },
-        }
-    ]
-
-
-def test_failed_finalization_persists_lock_holder_and_full_timeout_message(
-    tmp_path: Path,
-) -> None:
-    """A reconciliation-lock timeout must stay attributable after the
-    exception is gone: the holder pid/cmdline and the whole message belong on
-    the failed report summary the fetch lifecycle copies into the task row."""
-
-    paths = build_pipeline_paths(tmp_path)
-    task_runtime = PipelineTaskRuntime(
-        run_id="fetch_lock_timeout",
-        started_at="2026-07-17T08:00:00+00:00",
-        task_rows={},
-        recent_events=[],
-    )
-    task_state_calls: list[dict[str, Any]] = []
-    lock_path = tmp_path / "data" / ".jobs-feed-reconciliation.lock"
-    holder = "pid=4242 cmd=python src/jobs_fetcher.py --preset all"
-    timeout_error = ReconciliationLockTimeout(
-        f"timed out after 1200s waiting for {lock_path} (holder: {holder}); "
-        "set BALUFFO_RECONCILIATION_LOCK_TIMEOUT_S=0 to wait indefinitely",
-        lock_path=lock_path,
-        timeout_s=1200.0,
-        holder=holder,
-        holder_pid=4242,
-        holder_command="python src/jobs_fetcher.py --preset all",
-        holder_operation="availability_commit",
-        holder_thread="baluffo-availability-sweep",
-        holder_acquired_at="2026-07-17T08:10:00Z",
-    )
-    timeout_error.candidate_artifact = str(tmp_path / "data" / "jobs-fetch-candidate.json")
-    timeout_error.candidate_count = 3
-
-    report = pipeline_finalize.write_failed_pipeline_report(
-        paths=paths,
-        source_reports=[],
-        canonical_rows=[],
-        runtime_payload={},
-        task_runtime=task_runtime,
-        write_task_state=lambda **kwargs: task_state_calls.append(kwargs),
-        started_at="2026-07-17T08:00:00+00:00",
-        run_id="fetch_lock_timeout",
-        error=timeout_error,
-    )
-
-    summary = report["summary"]
-    assert summary["errorCode"] == "reconciliation_lock_timeout"
-    assert summary["errorReason"] == str(timeout_error)
-    assert "pid=4242" in summary["errorReason"]
-    assert summary["lockPath"] == str(lock_path)
-    assert summary["lockTimeoutSeconds"] == 1200.0
-    assert summary["lockHolderPid"] == 4242
-    assert summary["lockHolderCommand"] == "python src/jobs_fetcher.py --preset all"
-    assert summary["lockHolderOperation"] == "availability_commit"
-    assert summary["lockHolderThread"] == "baluffo-availability-sweep"
-    assert summary["lockHolderAcquiredAt"] == "2026-07-17T08:10:00Z"
-    assert summary["candidateArtifact"] == str(tmp_path / "data" / "jobs-fetch-candidate.json")
-    assert summary["candidateCount"] == 3
-    assert summary["publicationPending"] is True
-    assert summary["publishedOutputUnchanged"] is True
-    assert report["status"] == "error"
-    assert report["taskProgress"]["phaseKey"] == "failed"
-    assert json.loads(paths.report_path.read_text(encoding="utf-8")) == report
-    sidecar = json.loads(
-        paths.report_path.with_name("jobs-fetch-report-summary.json").read_text(encoding="utf-8")
-    )
-    assert sidecar["summary"]["errorCode"] == "reconciliation_lock_timeout"
-    assert sidecar["summary"]["errorReason"] == str(timeout_error)
-    assert task_state_calls == [
-        {
-            "finished_at": report["finishedAt"],
-            "force": True,
-            "terminal_error_code": "reconciliation_lock_timeout",
-            "terminal_summary": summary,
-        }
-    ]
 
 
 def test_finalize_pipeline_run_records_preserved_previous_and_sector_gate_drop(

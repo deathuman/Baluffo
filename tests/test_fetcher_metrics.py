@@ -255,3 +255,19 @@ def test_sanitize_source_label_normalizes_static_source_listing_prefix() -> None
     raw = "static_source::static:listing_url:https://studio.example.com/careers/jobs?utm=x"
     clean = fm.sanitize_source_label(raw)
     assert clean.startswith("static:studio.example.com/careers/jobs")
+
+
+def test_summarize_source_rows_counts_only_known_statuses_as_successful() -> None:
+    summary = fm.summarize_source_rows(
+        [
+            {"name": "ok_source", "status": "ok"},
+            {"name": "running_source", "status": "running"},
+            {"name": "blank_source"},
+        ]
+    )
+
+    assert summary["sourceCount"] == 3
+    assert summary["successfulSources"] == 1
+    assert summary["failedSources"] == 0
+    assert summary["excludedSources"] == 0
+    assert summary["sourceFailureRate"] == 0.0

@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from src.fetch_source_ledger import build_source_cost_ledger
+from src.jobs.common.contracts_fetch_report import count_source_statuses
 from src.jobs.common.contracts_provider_coverage import normalize_provider_coverage_payload
 from src.jobs.common.contracts_provider_static_overlap import (
     normalize_provider_static_overlap_payload,
@@ -63,8 +64,7 @@ def _as_int(value: Any) -> int:
 
 def summarize_source_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
     total = max(1, len(rows))
-    failed = [row for row in rows if str(row.get("status") or "").strip().lower() == "error"]
-    excluded = [row for row in rows if str(row.get("status") or "").strip().lower() == "excluded"]
+    status_counts = count_source_statuses(rows)
     durations: list[tuple[str, int, int]] = []
     for row in rows:
         durations.append(
@@ -76,11 +76,8 @@ def summarize_source_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
         )
     durations.sort(key=lambda item: item[1], reverse=True)
     return {
-        "sourceCount": len(rows),
-        "successfulSources": max(0, len(rows) - len(failed) - len(excluded)),
-        "failedSources": len(failed),
-        "excludedSources": len(excluded),
-        "sourceFailureRate": round(len(failed) / total, 4),
+        **status_counts,
+        "sourceFailureRate": round(status_counts["failedSources"] / total, 4),
         # keptCount travels with the duration: a slow source that still kept jobs
         # reads differently from one that was cut before it produced anything.
         "slowestSources": [

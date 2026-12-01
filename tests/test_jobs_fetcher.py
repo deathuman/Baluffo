@@ -359,7 +359,7 @@ def test_run_pipeline_writes_terminal_failure_report_when_source_execution_raise
     """
     import pytest
 
-    from src.jobs import finalize_reports, pipeline
+    from src.jobs import pipeline
 
     written: list[dict[str, object]] = []
 
@@ -376,7 +376,9 @@ def test_run_pipeline_writes_terminal_failure_report_when_source_execution_raise
         lambda **_kwargs: _pipeline_setup_stub(tmp_path),
     )
     monkeypatch.setattr(pipeline.pipeline_execution_flow_mod, "execute_pipeline_sources", explode)
-    monkeypatch.setattr(finalize_reports, "write_failed_pipeline_report", record_failure)
+    monkeypatch.setattr(
+        pipeline.pipeline_finalize_pkg, "write_pipeline_failure_report", record_failure
+    )
 
     with pytest.raises(RuntimeError, match="source worker exploded"):
         pipeline.run_pipeline(output_dir=tmp_path)
@@ -393,7 +395,7 @@ def test_run_pipeline_labels_failure_report_as_finalization_after_hydration(
     """Finalize failures keep their own label; the report is written once."""
     import pytest
 
-    from src.jobs import finalize_reports, pipeline
+    from src.jobs import pipeline
 
     written: list[dict[str, object]] = []
 
@@ -416,7 +418,9 @@ def test_run_pipeline_labels_failure_report_as_finalization_after_hydration(
         pipeline.pipeline_row_segments_mod, "hydrate_row_segments", lambda _setup: []
     )
     monkeypatch.setattr(pipeline.pipeline_finalize_pkg, "finalize_pipeline_run", explode_finalize)
-    monkeypatch.setattr(finalize_reports, "write_failed_pipeline_report", record_failure)
+    monkeypatch.setattr(
+        pipeline.pipeline_finalize_pkg, "write_pipeline_failure_report", record_failure
+    )
 
     with pytest.raises(ValueError, match="finalize blew up"):
         pipeline.run_pipeline(output_dir=tmp_path)
@@ -475,6 +479,9 @@ def test_run_pipeline_failure_writes_pipeline_failed_report_on_disk(
     assert report["finishedAt"] >= report["startedAt"]
     assert report["summary"]["errorCode"] == "pipeline_failed"
     assert "source worker exploded" in report["summary"]["errorReason"]
+    assert [event["message"] for event in report["recentEvents"]] == [
+        "Pipeline failed: pipeline_failed"
+    ]
     assert states[0]["force"] is True
     assert states[0]["terminal_error_code"] == "pipeline_failed"
 
@@ -519,8 +526,13 @@ def test_run_pipeline_writes_failure_report_when_setup_raises(tmp_path: Path, mo
     report = json.loads((tmp_path / "jobs-fetch-report.json").read_text(encoding="utf-8"))
     assert report["status"] == "error"
     assert report["runId"] == "fetch_setup_failure"
+    # No started_at override: the writer derives the start before stamping finishedAt.
+    assert report["finishedAt"] >= report["startedAt"]
     assert report["summary"]["errorCode"] == "pipeline_failed"
     assert "setup blew up" in report["summary"]["errorReason"]
+    assert [event["message"] for event in report["recentEvents"]] == [
+        "Pipeline failed: pipeline_failed"
+    ]
 
 
 def test_parse_args_accepts_pending_provider_migration_fetch_flag() -> None:

@@ -6,7 +6,11 @@ from pathlib import Path
 from src.contracts import SCHEMA_VERSION
 from src.jobs import pipeline_runtime_summary
 from src.jobs.pipeline_bootstrap import build_pipeline_paths
-from src.jobs.pipeline_runtime_summary import PipelineTaskRuntime, build_fetch_task_progress_payload
+from src.jobs.pipeline_runtime_summary import (
+    PipelineTaskRuntime,
+    build_active_pipeline_summary,
+    build_fetch_task_progress_payload,
+)
 from src.jobs.pipeline_runtime_writers import make_task_state_writer, write_progress_report
 from tests.helpers.jobs_rows import task_row
 from tests.helpers.mutation import append_and_return
@@ -317,3 +321,20 @@ def test_aggregate_source_progress_omits_eta_when_rate_is_not_reliable(monkeypat
     assert counts["activeAggregateTotal"] == 551
     assert "activeAggregateEstimatedRemainingMs" not in counts
     assert "estimatedRemainingMs" not in counts
+
+
+def test_build_active_pipeline_summary_counts_only_explicit_statuses() -> None:
+    summary = build_active_pipeline_summary(
+        runtime=PipelineTaskRuntime(show_progress=False),
+        rows_snapshot=[
+            {"name": "clean", "status": "ok"},
+            {"name": "padded", "status": " OK "},
+            {"name": "running", "status": "running"},
+            {"name": "blank"},
+        ],
+    )
+
+    assert summary["sourceCount"] == 4
+    assert summary["successfulSources"] == 2
+    assert summary["failedSources"] == 0
+    assert summary["excludedSources"] == 0

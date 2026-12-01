@@ -199,22 +199,40 @@ def _normalize_lifecycle_summary(payload: Any, summary: dict[str, Any]) -> dict[
     }
 
 
+def count_source_statuses(source_rows: Any) -> dict[str, int]:
+    """Count report source rows by status for every report surface.
+
+    The success summary, the failed-pipeline summary, the stored-report truth,
+    the live Ops summary, and fetcher metrics all derive their four totals here,
+    so the reports agree by construction instead of each re-implementing the
+    status comparison. A row without a status is counted in ``sourceCount`` but
+    in no bucket, and is never a crash.
+    """
+    rows = json_object_rows(source_rows)
+    counts = {
+        "sourceCount": len(rows),
+        "successfulSources": 0,
+        "failedSources": 0,
+        "excludedSources": 0,
+    }
+    for row in rows:
+        status = clean_text(row.get("status")).lower()
+        if status == "ok":
+            counts["successfulSources"] += 1
+        elif status == "error":
+            counts["failedSources"] += 1
+        elif status == "excluded":
+            counts["excludedSources"] += 1
+    return counts
+
+
 def _apply_completed_fetch_report_truth(payload: dict[str, Any]) -> dict[str, Any]:
     if not clean_text(payload.get("finishedAt")):
         return payload
     summary = copy_json_object(payload.get("summary"))
     source_rows = json_object_rows(payload.get("sources"))
     if source_rows:
-        summary["sourceCount"] = len(source_rows)
-        summary["successfulSources"] = sum(
-            1 for row in source_rows if clean_text(row.get("status")).lower() == "ok"
-        )
-        summary["failedSources"] = sum(
-            1 for row in source_rows if clean_text(row.get("status")).lower() == "error"
-        )
-        summary["excludedSources"] = sum(
-            1 for row in source_rows if clean_text(row.get("status")).lower() == "excluded"
-        )
+        summary.update(count_source_statuses(source_rows))
     payload["active"] = False
     payload["summary"] = summary
     payload["taskProgress"] = derive_fetch_task_progress(

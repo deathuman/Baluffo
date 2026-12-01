@@ -5,6 +5,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, cast
 
+from src.jobs.common.contracts_fetch_report import count_source_statuses
 from src.jobs.text_utils import clean_text, norm_text
 from src.shared.json_shapes import as_json_object
 from src.shared.live_task import (
@@ -353,10 +354,6 @@ def build_active_pipeline_summary(
     runtime: PipelineTaskRuntime,
     rows_snapshot: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    source_count = len(rows_snapshot)
-    successful_sources = sum(1 for row in rows_snapshot if row.get("status") == "ok")
-    failed_sources = sum(1 for row in rows_snapshot if row.get("status") == "error")
-    excluded_sources = sum(1 for row in rows_snapshot if row.get("status") == "excluded")
     output_count = max(0, int(runtime.current_output_count or 0))
     raw_fetched = max(0, int(runtime.current_raw_fetched_count or 0))
     return {
@@ -365,10 +362,7 @@ def build_active_pipeline_summary(
         "canonicalKept": output_count,
         "outputCount": output_count,
         "finalOutput": output_count,
-        "sourceCount": source_count,
-        "successfulSources": successful_sources,
-        "failedSources": failed_sources,
-        "excludedSources": excluded_sources,
+        **count_source_statuses(rows_snapshot),
     }
 
 
