@@ -320,6 +320,34 @@ def test_run_pipeline_resolves_shared_defaults_at_call_time(tmp_path: Path, monk
     assert finalized["circuit_breaker_zero_kept"] == 4
 
 
+def _pipeline_setup_stub(tmp_path: Path, **overrides: object) -> object:
+    """Minimal setup object for driving run_pipeline's failure guard."""
+    from types import SimpleNamespace
+
+    setup = SimpleNamespace(
+        progress_phase={},
+        runtime_payload={},
+        paths=SimpleNamespace(output_dir=tmp_path),
+        source_reports=[],
+        started_at="2026-12-01T00:00:00+00:00",
+        seeded_row_count=0,
+        using_default_loaders=True,
+        selected_loaders=[],
+        effective_seed_from_existing_output=False,
+        source_state_rows=[],
+        lifecycle_rows=[],
+        redirect_resolver=None,
+        lifecycle_state_fingerprint="",
+        task_runtime=SimpleNamespace(finalization_phase_key=""),
+        write_task_state=lambda **_kwargs: None,
+        write_progress_report=lambda **_kwargs: None,
+        stop_progress_reporter=lambda: None,
+    )
+    for key, value in overrides.items():
+        setattr(setup, key, value)
+    return setup
+
+
 def test_run_pipeline_writes_terminal_failure_report_when_source_execution_raises(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -329,25 +357,11 @@ def test_run_pipeline_writes_terminal_failure_report_when_source_execution_raise
     fails the run as ``owner_inactive_without_terminal_report`` and the fetch
     reads as orphaned (observed live on the Umbrel container).
     """
-    from types import SimpleNamespace
-    from unittest.mock import MagicMock
-
     import pytest
 
     from src.jobs import finalize_reports, pipeline
 
     written: list[dict[str, object]] = []
-
-    def fake_prepare(**_kwargs: object) -> object:
-        setup = MagicMock()
-        setup.progress_phase = {}
-        setup.runtime_payload = {}
-        setup.paths = SimpleNamespace(output_dir=tmp_path)
-        setup.source_reports = []
-        setup.started_at = "2026-12-01T00:00:00+00:00"
-        setup.task_runtime = SimpleNamespace(finalization_phase_key="")
-        setup.write_task_state = lambda **_kwargs: None
-        return setup
 
     def explode(_setup: object) -> None:
         raise RuntimeError("source worker exploded")
@@ -356,7 +370,11 @@ def test_run_pipeline_writes_terminal_failure_report_when_source_execution_raise
         written.append(dict(kwargs))
         return {}
 
-    monkeypatch.setattr(pipeline.pipeline_run_setup_mod, "prepare_pipeline_run", fake_prepare)
+    monkeypatch.setattr(
+        pipeline.pipeline_run_setup_mod,
+        "prepare_pipeline_run",
+        lambda **_kwargs: _pipeline_setup_stub(tmp_path),
+    )
     monkeypatch.setattr(pipeline.pipeline_execution_flow_mod, "execute_pipeline_sources", explode)
     monkeypatch.setattr(finalize_reports, "write_failed_pipeline_report", record_failure)
 
@@ -365,7 +383,7 @@ def test_run_pipeline_writes_terminal_failure_report_when_source_execution_raise
 
     assert len(written) == 1
     assert isinstance(written[0]["error"], RuntimeError)
-    assert written[0]["phase_label"] == "Pipeline failed"
+    assert written[0]["finalization_started"] is False
     assert written[0]["canonical_rows"] == []
 
 
@@ -373,29 +391,11 @@ def test_run_pipeline_labels_failure_report_as_finalization_after_hydration(
     tmp_path: Path, monkeypatch
 ) -> None:
     """Finalize failures keep their own label; the report is written once."""
-    from types import SimpleNamespace
-    from unittest.mock import MagicMock
-
     import pytest
 
     from src.jobs import finalize_reports, pipeline
 
     written: list[dict[str, object]] = []
-
-    def fake_prepare(**_kwargs: object) -> object:
-        setup = MagicMock()
-        setup.progress_phase = {}
-        setup.runtime_payload = {}
-        setup.paths = SimpleNamespace(output_dir=tmp_path)
-        setup.source_reports = []
-        setup.started_at = "2026-12-01T00:00:00+00:00"
-        setup.seeded_row_count = 0
-        setup.task_runtime = SimpleNamespace(finalization_phase_key="writing_outputs")
-        setup.write_task_state = lambda **_kwargs: None
-        return setup
-
-    def no_execute(_setup: object) -> None:
-        return None
 
     def explode_finalize(**_kwargs: object) -> dict[str, object]:
         raise ValueError("finalize blew up")
@@ -404,9 +404,13 @@ def test_run_pipeline_labels_failure_report_as_finalization_after_hydration(
         written.append(dict(kwargs))
         return {}
 
-    monkeypatch.setattr(pipeline.pipeline_run_setup_mod, "prepare_pipeline_run", fake_prepare)
     monkeypatch.setattr(
-        pipeline.pipeline_execution_flow_mod, "execute_pipeline_sources", no_execute
+        pipeline.pipeline_run_setup_mod,
+        "prepare_pipeline_run",
+        lambda **_kwargs: _pipeline_setup_stub(tmp_path),
+    )
+    monkeypatch.setattr(
+        pipeline.pipeline_execution_flow_mod, "execute_pipeline_sources", lambda _setup: None
     )
     monkeypatch.setattr(
         pipeline.pipeline_row_segments_mod, "hydrate_row_segments", lambda _setup: []
@@ -418,7 +422,54 @@ def test_run_pipeline_labels_failure_report_as_finalization_after_hydration(
         pipeline.run_pipeline(output_dir=tmp_path)
 
     assert len(written) == 1
-    assert written[0]["phase_label"] == "Finalization failed"
+    assert written[0]["finalization_started"] is True
+
+
+def test_run_pipeline_failure_writes_pipeline_failed_report_on_disk(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Drive the real writer through the guard and read the report the bridge reads."""
+    import json
+    import threading
+    from types import SimpleNamespace
+
+    import pytest
+
+    from src.jobs import pipeline
+    from src.jobs.pipeline_bootstrap import build_pipeline_paths
+
+    def explode(_setup: object) -> None:
+        raise RuntimeError("source worker exploded")
+
+    monkeypatch.setattr(
+        pipeline.pipeline_run_setup_mod,
+        "prepare_pipeline_run",
+        lambda **_kwargs: _pipeline_setup_stub(
+            tmp_path,
+            paths=build_pipeline_paths(tmp_path),
+            task_runtime=SimpleNamespace(
+                task_rows=[],
+                recent_events=[],
+                finalization_timings={},
+                finalization_phase_key="",
+                current_phase_key="",
+                current_phase_label="",
+                current_output_count=0,
+                run_id="fetch_test_failure",
+                task_lock=threading.RLock(),
+            ),
+        ),
+    )
+    monkeypatch.setattr(pipeline.pipeline_execution_flow_mod, "execute_pipeline_sources", explode)
+
+    with pytest.raises(RuntimeError, match="source worker exploded"):
+        pipeline.run_pipeline(output_dir=tmp_path, run_id="fetch_test_failure")
+
+    report = json.loads((tmp_path / "jobs-fetch-report.json").read_text(encoding="utf-8"))
+    assert report["status"] == "error"
+    assert report["runId"] == "fetch_test_failure"
+    assert report["summary"]["errorCode"] == "pipeline_failed"
+    assert "source worker exploded" in report["summary"]["errorReason"]
 
 
 def test_parse_args_accepts_pending_provider_migration_fetch_flag() -> None:

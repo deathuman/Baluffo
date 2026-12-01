@@ -269,6 +269,8 @@ def _lock_timeout_failure_fields(exc: ReconciliationLockTimeout) -> dict[str, An
 
 def _bounded_identity_failure_summary(
     exc: BaseException,
+    *,
+    fallback_code: str = "pipeline_finalization_failed",
 ) -> tuple[str, str, dict[str, Any], dict[str, Any]]:
     if isinstance(exc, AvailabilityIdentityPreflightError):
         allowed_counts: dict[str, Any] = {
@@ -297,7 +299,7 @@ def _bounded_identity_failure_summary(
             _lock_timeout_failure_fields(exc),
         )
     return (
-        "pipeline_finalization_failed",
+        fallback_code,
         _bounded_failure_reason(f"{type(exc).__name__}: {exc}"),
         {},
         {},
@@ -315,15 +317,19 @@ def write_failed_pipeline_report(
     started_at: str,
     run_id: str,
     error: BaseException,
-    phase_label: str = "Finalization failed",
+    finalization_started: bool = True,
 ) -> dict[str, Any]:
     """Persist a bounded terminal failure without mutating feed authority."""
 
     from src.jobs import pipeline_finalize as _pf
 
+    phase_label = "Finalization failed" if finalization_started else "Pipeline failed"
     finished_at = _pf.now_iso()
     error_code, error_reason, identity_summary, failure_fields = _bounded_identity_failure_summary(
-        error
+        error,
+        fallback_code=(
+            "pipeline_finalization_failed" if finalization_started else "pipeline_failed"
+        ),
     )
     finalization_timings = dict(getattr(task_runtime, "finalization_timings", {}) or {})
     source_rows = _final_source_rows(
@@ -450,15 +456,14 @@ def write_pipeline_failure_report(
     canonical_rows: list[CanonicalJob],
     run_id: str,
     error: BaseException,
+    finalization_started: bool,
 ) -> None:
     """Write the terminal failure report for any pipeline stage, not just finalize.
 
     Best-effort: a report-write failure must never mask the original error. The
-    phase label keeps finalize failures distinct from crashes before finalization.
+    stage is passed by the caller so the label and error code cannot drift with
+    mutable runtime state.
     """
-    finalization_started = bool(
-        str(getattr(setup.task_runtime, "finalization_phase_key", "") or "").strip()
-    )
     try:
         write_failed_pipeline_report(
             paths=setup.paths,
@@ -470,7 +475,7 @@ def write_pipeline_failure_report(
             started_at=setup.started_at,
             run_id=run_id,
             error=error,
-            phase_label="Finalization failed" if finalization_started else "Pipeline failed",
+            finalization_started=finalization_started,
         )
     except Exception as report_exc:
         print(

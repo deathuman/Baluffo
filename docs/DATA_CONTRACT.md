@@ -1754,10 +1754,11 @@ Completed reports include `runtime.finalizationTiming` elapsed milliseconds for 
 indeterminate phases `deduplicating`, `reconciling_identities`, `applying_lifecycle`,
 `running_quality_audits`, and `writing_outputs`. Active task state publishes each phase before work
 starts and refreshes a bounded heartbeat during long synchronous work; no finalization percentage or
-ETA is inferred. Any pipeline exception writes a terminal `status="error"` report with
+ETA is inferred. Any pipeline exception after run setup writes a terminal `status="error"` report with
 `taskProgress.phaseKey="failed"`, a bounded stable `summary.errorCode`, available phase timings, and
-truthful `publishedOutputUnchanged` evidence before the child exits; the pre-finalize path labels the
-failure `Pipeline failed` rather than `Finalization failed`. Lifecycle cleanup's
+truthful `publishedOutputUnchanged` evidence before the child exits; a pre-finalize crash carries
+`summary.errorCode="pipeline_failed"` and the `Pipeline failed` label, while a finalize failure keeps
+`pipeline_finalization_failed` and `Finalization failed`. Lifecycle cleanup's
 `owner_inactive_without_terminal_report` therefore remains crash/corruption fallback only (a process
 that dies without unwinding, such as SIGKILL or the OOM killer). A finalization
 failure caused by the reconciliation lock deadline keeps its attribution: `summary.errorCode` is

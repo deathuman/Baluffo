@@ -180,6 +180,7 @@ def run_pipeline(
     # Stays empty when the run fails before hydration; the failure report uses
     # it only for the candidate count.
     canonical_rows_for_finalize: list[Any] = []
+    finalization_started = False
     output_dir_path = Path(output_dir)
     previous_studio_source_registry: list[dict[str, Any]] | None = None
     previous_include_pending = jobs_registry.set_include_pending_provider_migration(
@@ -250,6 +251,7 @@ def run_pipeline(
             f"elapsedMs={int((time.perf_counter() - hydrate_started) * 1000)}",
             flush=True,
         )
+        finalization_started = True
         return cast(
             dict[str, Any],
             pipeline_finalize_pkg.finalize_pipeline_run(
@@ -289,6 +291,7 @@ def run_pipeline(
                 canonical_rows=canonical_rows_for_finalize,
                 run_id=run_id,
                 error=exc,
+                finalization_started=finalization_started,
             )
         raise
     finally:
