@@ -45,8 +45,7 @@ jobs:
           node-version: "25.8.0"
 
       - name: Install Python desktop dependencies
-        # Test tooling is pinned in requirements-test.txt, not in the runtime lock; keep the
-        # install line equal to the other suite-running lanes so the pins cannot drift.
+        # Test tooling is pinned in requirements-test.txt, not the runtime lock.
         run: python -m pip install --upgrade pip && python -m pip install -r requirements-lock.txt -r requirements-test.txt
 
       - name: Install Node dependencies

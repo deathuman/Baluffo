@@ -36,9 +36,7 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          # Test tooling (pytest, pytest-cov, pytest-xdist) is pinned in
-          # requirements-test.txt, beside the runtime lock: the pytest version owns
-          # the typing stubs the repo-wide mypy gate in the Lint job narrows through.
+          # Test tooling is pinned in requirements-test.txt, not the runtime lock.
           python -m pip install -r requirements-lock.txt -r requirements-test.txt
 
       # Real-socket timing checks: keep this unsharded so the deadline gate does
