@@ -542,7 +542,7 @@ Rules:
 - CSV generation, publication, launcher handling, and report size/output fields are removed; there is no on-demand replacement.
 - After M6, `source-registry-active.json`, `source-registry-pending.json`, `source-registry-rejected.json`, and `source-registry-tombstones.json` remain compatibility/debug exports. When `sourceRegistry=sqlite`, bridge-owned registry routes publish SQLite first, then regenerate those exports; direct CLI JSON writes are treated as JSON fallback/drift and trigger rollback rather than silently overwriting SQLite.
 - Full fetch/dedup/source evidence moves to filesystem-backed archives with a JSON manifest, not SQLite.
-- After M4, bridge-started terminal `jobs-fetch-report.json` is a compact compatibility/debug export with lean source rows and `sourceRuns.sourceDetailsArchive` refs; direct CLI or old full reports remain valid JSON fallback.
+- After M4, bridge-started terminal `jobs-fetch-report.json` is a compact compatibility/debug export with lean source rows and `sourceRuns.sourceDetailsArchive` refs; it drops `sourceFamilies` rows that duplicate child source rows (it keeps childless families such as excluded sources), keeps `workItems` lean, and removes the write-only dedup-key lists from `summary`. SQLite keeps every source field except `details`, which the archive owns, so the full fetch-report view still hydrates and `source_audit_sweep` rebuilds its child rows from the archive. Compaction applies to every bridge-started terminal report in `sourceRuns=sqlite`, including runs with no source details (no archive is written then). Direct CLI or old full reports remain valid JSON fallback.
 
 ## Source Sync
 
@@ -587,7 +587,7 @@ Default policy:
 
 Compatibility exports such as `jobs-unified-light.json` are not debug archives.
 
-After M4, terminal source `details` for bridge-started fetches are written to gzip archives and referenced from both `source_runs.evidence_ref_json` (surfaced as `evidenceRefs` in source-run JSON rows) and the compact fetch report. `/ops/fetch-report` hydrates details from SQLite/archive while `sourceRuns=sqlite`; rollback to JSON leaves the compact or full report available for diagnosis.
+After M4, terminal source `details` for bridge-started fetches are written to gzip archives and referenced from both `source_runs.evidence_ref_json` (surfaced as `evidenceRefs` in source-run JSON rows) and the compact fetch report. `/ops/fetch-report` hydrates details from SQLite/archive while `sourceRuns=sqlite`; rollback to JSON leaves the compact or full report available for diagnosis. The compact export is a compatibility/debug artifact, not the diagnostic store: families with child rows are not duplicated into it (childless excluded families are kept, and `sourceRuns.familyRowCount` exposes the expected family total), `workItems` keep only identity/outcome fields, and the bridge records the before/after byte counts on its `fetch_report_compacted` diagnostic so the size contract is observable.
 
 ## Size Budgets
 

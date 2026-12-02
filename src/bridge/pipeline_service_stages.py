@@ -947,6 +947,7 @@ class _PipelineServiceStageMixin(PipelineServiceState):
         no_progress_deadline = now + timedelta(seconds=progress_window_s)
         last_progress_signature = ""
         started_dt = self._parse_iso(started_at)
+        wait_started_monotonic = time.monotonic()
         while True:
             now = self._report_wait_now()
             report = load_json_object(report_path, {})
@@ -961,6 +962,36 @@ class _PipelineServiceStageMixin(PipelineServiceState):
                 task_run_id=task_run_id,
             )
             if completed_report is not None:
+                # The wait returns on the report turning terminal, not on the
+                # child's finishedAt stamp (which is taken before finalize).
+                # Mark that boundary in the ledger so the gap between the last
+                # fetch/<phase> entry and feed_projection is attributable.
+                observed_at = self._now_iso()
+                observed_dt = self._parse_iso(observed_at)
+                report_finished_dt = self._parse_iso(completed_report.get("finishedAt"))
+                # This wait serves every child type (discovery, fetch, ...), so
+                # the boundary must name the child it actually waited on.
+                child_type = str(task_type or "").strip().lower() or "child"
+                ledger_recorded = self._record_stage_boundary(
+                    stage=f"{child_type}/report_terminal",
+                    label=f"{child_type.title()} report terminal",
+                )
+                self._bridge_log(
+                    "info",
+                    "jobs_pipeline_child_report_terminal",
+                    reportName=str(report_name or ""),
+                    taskType=str(task_type or ""),
+                    childRunId=str(task_run_id or ""),
+                    reportFinishedAt=str(completed_report.get("finishedAt") or ""),
+                    reportTerminalObservedAt=observed_at,
+                    reportStampAgeSeconds=(
+                        max(0, int((observed_dt - report_finished_dt).total_seconds()))
+                        if observed_dt and report_finished_dt
+                        else 0
+                    ),
+                    waitElapsedMs=max(0, int((time.monotonic() - wait_started_monotonic) * 1000)),
+                    ledgerRecorded=bool(ledger_recorded),
+                )
                 return completed_report
             terminal_snapshot = self._child_terminal_snapshot(task_type, task_run_id)
             if terminal_snapshot is not None:
@@ -1072,14 +1103,9 @@ class _PipelineServiceStageMixin(PipelineServiceState):
         sub_stage = f"{clean_task}/{phase_key}" if clean_task else phase_key
         label = str(progress.get("phaseLabel") or "").strip() or phase_key
         with self._lock:
-            ledger = self._status.setdefault("_stageLedger", [])
-            if not isinstance(ledger, list):
-                return
-            if ledger and str(ledger[-1].get("stage") or "") == sub_stage:
-                return
-            ledger.append({"stage": sub_stage, "enteredAt": self._now_iso(), "label": label})
-            if len(ledger) > 64:
-                del ledger[:-64]
+            self._append_stage_ledger_entry(
+                stage=sub_stage, label=label, entered_at=self._now_iso()
+            )
 
     def _run_worker(self, run_id: str) -> None:
         try:

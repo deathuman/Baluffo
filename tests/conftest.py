@@ -42,10 +42,6 @@ from pathlib import Path
 
 import pytest
 
-# Imported by name, because the name is what pytest registers: this autouse fixture is the
-# suite-wide compat-seam guard. tests/test_compat_seam_guard.py loads the same fixture as a plugin
-# to prove its failure path still bites (see tests/helpers/compat_seams.py for why it exists).
-from tests.helpers.compat_seams import compat_seam_guard as compat_seam_guard
 from tests.helpers.discovery_artifact_hygiene import (
     changed_discovery_audit_artifacts,
     format_discovery_audit_change,

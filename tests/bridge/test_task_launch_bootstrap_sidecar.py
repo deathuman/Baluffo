@@ -80,6 +80,8 @@ def test_jobs_bootstrap_promotion_publishes_the_summary_sidecar(
         sidecar_path = data_dir / FETCH_REPORT_SUMMARY_FILE_NAME
         sidecar = read_json(sidecar_path, {})
         assert sidecar["summary"]["outputCount"] == 1
+        assert sidecar["sourceCount"] == 3
+        assert sidecar["summary"]["sourceCount"] == 3
         assert sidecar["runId"] == "jobs_bootstrap_test"
         assert sidecar["finishedAt"] == "2026-05-17T12:00:10+00:00"
 

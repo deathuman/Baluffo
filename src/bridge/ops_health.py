@@ -176,6 +176,14 @@ def median(values: list[float]) -> float:
 def summarize_fetch_report(report: dict[str, Any]) -> dict[str, Any]:
     summary = as_json_object(report.get("summary"))
     output = int(summary.get("outputCount") or summary.get("uniqueOutputCount") or 0)
+    basis = str(summary.get("outputBasis") or "").strip().lower() or "deduplicated"
+    raw_kept = int(
+        summary.get("rawKeptCount")
+        or summary.get("sourceKeptCount")
+        or summary.get("canonicalKept")
+        or 0
+    )
+    seeded = int(summary.get("seededCanonicalCount") or 0)
     failed = int(summary.get("failedSources") or 0)
     source_count = int(summary.get("sourceCount") or 0)
     duration_ms = 0
@@ -187,9 +195,15 @@ def summarize_fetch_report(report: dict[str, Any]) -> dict[str, Any]:
         status = "error"
     elif failed > 0:
         status = "warning"
+    final_output: int | None = output if basis != "raw_kept" else None
     return {
         "status": status,
         "outputCount": output,
+        "rawKeptCount": raw_kept,
+        "sourceKeptCount": raw_kept,
+        "seededCanonicalCount": seeded,
+        "finalOutputCount": final_output,
+        "outputBasis": basis,
         "failedSources": failed,
         "sourceCount": source_count,
         "durationMs": duration_ms,

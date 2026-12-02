@@ -45,6 +45,37 @@ def test_bridge_and_jobs_fetch_report_normalizers_share_completed_progress_overl
     assert "totalTasks" not in bridge_progress["counts"]
 
 
+def test_jobs_completed_progress_preserves_raw_and_seeded_count_contract() -> None:
+    jobs = normalize_fetch_report_payload(
+        {
+            "startedAt": "2026-06-17T08:00:00+00:00",
+            "finishedAt": "2026-06-17T08:03:00+00:00",
+            "summary": {
+                "sourceCount": 1,
+                "successfulSources": 1,
+                "failedSources": 0,
+                "excludedSources": 0,
+                "outputCount": 87,
+                "finalOutput": 87,
+                "rawKeptCount": 23,
+                "sourceKeptCount": 23,
+                "canonicalKept": 110,
+                "seededCanonicalCount": 87,
+                "outputBasis": "deduplicated",
+            },
+        }
+    )
+
+    counts = jobs["taskProgress"]["counts"]
+    assert counts["outputCount"] == 87
+    assert counts["finalOutputCount"] == 87
+    assert counts["rawKeptCount"] == 23
+    assert counts["sourceKeptCount"] == 23
+    assert counts["canonicalKept"] == 110
+    assert counts["seededCanonicalCount"] == 87
+    assert counts["outputBasis"] == "deduplicated"
+
+
 def test_jobs_completed_progress_preserves_summary_source_count_when_lower_than_resolved() -> None:
     payload = {
         "finishedAt": "2026-06-17T08:03:00+00:00",

@@ -23,17 +23,21 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
+from src.jobs import pipeline_source_results as results_mod
+from src.jobs.common.taxonomy import FailureBucket
 from src.jobs.pipeline_source_results import _classify_report_outcome
 
 
-class _StubRoot:
-    """Minimal stand-in for the root module's zero-extract resolver."""
-
-    @staticmethod
-    def _failure_bucket_from_zero_extract_context(ctx: Any, classification: str) -> Any:
-        from src.jobs.common.taxonomy import FailureBucket
-
-        return FailureBucket.UNKNOWN
+@pytest.fixture(autouse=True)
+def _stub_zero_extract_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the family-attribution cases on the UNKNOWN path they were written for."""
+    monkeypatch.setattr(
+        results_mod,
+        "failure_bucket_from_zero_extract_context",
+        lambda *_args, **_kwargs: FailureBucket.UNKNOWN,
+    )
 
 
 def _classify(**overrides: Any) -> dict[str, Any]:
@@ -44,7 +48,7 @@ def _classify(**overrides: Any) -> dict[str, Any]:
         "adapter": "greenhouse",
     }
     row.update(overrides)
-    _classify_report_outcome(report=row, root_module=_StubRoot())
+    _classify_report_outcome(report=row)
     return row
 
 

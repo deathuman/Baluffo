@@ -90,7 +90,7 @@ export function renderAdminOpsTrends(trendsEl, runs) {
   const latestFailed = Number(latest?.summary?.failedSources || 0);
   const prevFailed = Number(prev?.summary?.failedSources || 0);
   const summaryText =
-    `Trends: output Δ ${formatSignedInt(latestOutput - prevOutput)} (latest ${latestOutput.toLocaleString()}); failed sources Δ ${formatSignedInt(latestFailed - prevFailed)}.`;
+    `Trends: final output Δ ${formatSignedInt(latestOutput - prevOutput)} (latest ${latestOutput.toLocaleString()}, deduped); failed sources Δ ${formatSignedInt(latestFailed - prevFailed)}.`;
 
   const successfulRuns = fetchRuns
     .filter(row => {
@@ -317,7 +317,7 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
         ? liveRunDetail
         : row?.type === "discovery"
           ? `Review queue: ${Number(summary?.queuedCandidateCount || 0).toLocaleString()}`
-          : Number(summary?.outputCount || 0).toLocaleString();
+          : `final output ${Number(summary?.outputCount || 0).toLocaleString()}`;
     const rawProgressTitle = runView.progressStale
       ? runView.progressStaleLabel || runView.progressLabel || ""
       : (runView.progressLabel || runView.secondaryLabel || progressText);

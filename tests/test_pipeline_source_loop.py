@@ -7,18 +7,10 @@ from typing import Any, cast
 
 import pytest
 
-from src.jobs import pipeline_root, pipeline_source_loop
+from src.jobs import pipeline_source_loop
 from src.jobs.browser_fallback import BrowserFallbackCircuitBreaker
 from src.jobs.pipeline_runtime_summary import PipelineTaskRuntime, update_fetch_work_item_progress
 from src.jobs.pipeline_runtime_writers import _FetchTextLimiter
-
-
-def test_root_module_falls_back_to_jobs_fetcher_package(monkeypatch: pytest.MonkeyPatch) -> None:
-    from src import jobs_fetcher
-
-    monkeypatch.setattr(pipeline_root, "_PIPELINE_ROOT", None)
-
-    assert pipeline_source_loop._root_module() is jobs_fetcher
 
 
 def test_emit_browser_fallback_status_reports_disabled_when_helper_missing(
@@ -55,29 +47,12 @@ def test_browser_preflight_stops_after_one_rendering_probe() -> None:
     assert health is not None and health["ok"] is True
 
 
-def test_browser_fallback_runtime_returns_no_helper_when_root_has_none() -> None:
-    class RootWithoutBrowserFallback:
-        def resolve_fetch_browser_fallback_helper(self) -> None:
-            return None
-
-        def _build_capped_try_playwright(
-            self,
-            try_playwright,
-            *,
-            max_concurrent: int,
-            pool=None,
-        ):
-            return try_playwright
-
-        def set_browser_fallback_state(
-            self,
-            source_state_rows: dict[str, dict[str, Any]] | None,
-            state_row: dict[str, Any],
-        ) -> None:
-            return None
+def test_browser_fallback_runtime_returns_no_helper_when_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pipeline_source_loop, "resolve_fetch_browser_fallback_helper", lambda: None)
 
     guard, guarded_try_playwright = pipeline_source_loop._browser_fallback_runtime(
-        RootWithoutBrowserFallback(),
         source_state_rows={},
         cooldown_minutes=30,
         max_workers=4,
@@ -88,28 +63,26 @@ def test_browser_fallback_runtime_returns_no_helper_when_root_has_none() -> None
     assert guarded_try_playwright is None
 
 
-def test_browser_fallback_runtime_uses_dedicated_cap_when_helper_exists() -> None:
+def test_browser_fallback_runtime_uses_dedicated_cap_when_helper_exists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     calls: dict[str, Any] = {}
 
-    class RootWithBrowserFallback:
-        def resolve_fetch_browser_fallback_helper(self):
-            return lambda _url, _timeout: ("", "")
+    def helper(_url: str, _timeout: int) -> tuple[str, str]:
+        return "", ""
 
-        def _build_capped_try_playwright(self, try_playwright, *, max_concurrent: int, pool=None):
-            calls["try_playwright"] = try_playwright
-            calls["max_concurrent"] = max_concurrent
-            calls["pool"] = pool
-            return try_playwright
+    def fake_build(try_playwright, *, max_concurrent: int, pool=None):
+        calls["try_playwright"] = try_playwright
+        calls["max_concurrent"] = max_concurrent
+        calls["pool"] = pool
+        return try_playwright
 
-        def set_browser_fallback_state(
-            self,
-            source_state_rows: dict[str, dict[str, Any]] | None,
-            state_row: dict[str, Any],
-        ) -> None:
-            return None
+    monkeypatch.setattr(
+        pipeline_source_loop, "resolve_fetch_browser_fallback_helper", lambda: helper
+    )
+    monkeypatch.setattr(pipeline_source_loop, "_build_capped_try_playwright", fake_build)
 
     _guard, guarded_try_playwright = pipeline_source_loop._browser_fallback_runtime(
-        RootWithBrowserFallback(),
         source_state_rows={},
         cooldown_minutes=30,
         max_workers=10,

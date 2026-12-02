@@ -22,7 +22,6 @@ from src.jobs.canonicalize import (
 )
 from src.jobs.common import config as common_config
 from src.jobs.common import social as common_social
-from src.jobs.common import sources as common_sources
 from src.jobs.common.config import SOURCE_DIAGNOSTICS
 from src.jobs.common.contracts_fetch_report import normalize_fetch_report_payload
 from src.jobs.common.contracts_registry_repair_review import (
@@ -60,22 +59,15 @@ from src.jobs.pipeline_runtime_writers import (
 from src.jobs.pipeline_runtime_writers import (
     write_progress_report as write_pipeline_progress_report,
 )
-from src.jobs.pipeline_stage_source_execution import (
-    SourceExecutionStageConfig,
-    resolve_fetch_browser_fallback_helper,
-)
+from src.jobs.pipeline_source_loop import resolve_fetch_browser_fallback_helper
+from src.jobs.pipeline_stage_source_execution import SourceExecutionStageConfig
 from src.jobs.registry import STUDIO_SOURCE_REGISTRY
 from src.jobs.registry_hygiene import registry_hygiene_audit
-from src.jobs.reporting_summary import build_pipeline_summary
 from src.jobs.state_incremental import (
     get_incremental_cache_decision,
     should_skip_source_by_cadence,
 )
-from src.jobs.state_lifecycle import (
-    lifecycle_counts,
-    lifecycle_state_fingerprint,
-    read_job_lifecycle_state,
-)
+from src.jobs.state_lifecycle import lifecycle_state_fingerprint
 from src.jobs.state_source_state import (
     apply_circuit_breaker_exclusions,
     read_source_state,
@@ -92,7 +84,7 @@ from src.jobs.transport import (
 from src.jobs_fetcher_registry import SOURCE_REPORT_META
 from src.pipeline_io import (
     IncrementalFetchedRowsWriter,
-    read_pipeline_rows_sidecar,
+    open_pipeline_rows_sidecar,
     write_hot_text_if_changed,
 )
 from src.shared.json_io import read_json
@@ -200,6 +192,18 @@ def _seed_redirect_cache_from_state(
 
 
 def _existing_output_has_rows(json_path: Path) -> bool:
+    """Return whether the prior feed has rows, streaming its sidecar first.
+
+    The sidecar is what ``read_existing_output`` seeds from, so it decides the
+    incremental-cache flag without materializing the unified JSON blob. The
+    blob is parsed only for legacy outputs that have no sidecar; a present but
+    damaged sidecar cannot seed, so incremental reuse stays off rather than
+    enabling skips against rows the next stage cannot read.
+    """
+    reader = open_pipeline_rows_sidecar(json_path)
+    if reader is not None:
+        with reader:
+            return next(reader, None) is not None
     payload = read_json(json_path, None)
     if payload is None:
         return False
@@ -210,33 +214,36 @@ def _existing_output_has_rows(json_path: Path) -> bool:
     return False
 
 
-def _streamed_seed_metadata(json_path: Path) -> tuple[int, set[str]]:
+def _streamed_seed_metadata(json_path: Path) -> tuple[int, set[str]] | None:
     """Stream the rows sidecar once for ``(line_count, published_source_names)``.
 
     ponytail: setup only needs these two facts to drive loader selection and
     progress counts — materializing 40k+ CanonicalJob objects here pinned them
     in RAM through the whole fetch window. The rows themselves are rehydrated
-    from the same sidecar at finalize handoff (run_pipeline).
+    from the same sidecar at finalize handoff (run_pipeline). Returns None when
+    the sidecar is damaged mid-stream so setup can cold-seed instead of
+    carrying a truncated feed.
     """
     count = 0
     names: set[str] = set()
-    sidecar_rows = read_pipeline_rows_sidecar(json_path)
-    if sidecar_rows is None:
+    reader = open_pipeline_rows_sidecar(json_path)
+    if reader is None:
         return count, names
-    for row in sidecar_rows:
-        if not isinstance(row, dict):
-            continue
-        count += 1
-        source_name = clean_text(row.get("source"))
-        if source_name:
-            names.add(source_name)
-        source_bundle = row.get("sourceBundle")
-        if isinstance(source_bundle, list):
-            for item in source_bundle:
-                if isinstance(item, dict):
-                    bundled_source = clean_text(item.get("source"))
-                    if bundled_source:
-                        names.add(bundled_source)
+    with reader:
+        for row in reader:
+            count += 1
+            source_name = clean_text(row.get("source"))
+            if source_name:
+                names.add(source_name)
+            source_bundle = row.get("sourceBundle")
+            if isinstance(source_bundle, list):
+                for item in source_bundle:
+                    if isinstance(item, dict):
+                        bundled_source = clean_text(item.get("source"))
+                        if bundled_source:
+                            names.add(bundled_source)
+    if reader.damaged:
+        return None
     return count, names
 
 
@@ -381,14 +388,17 @@ def prepare_pipeline_run(
         redirect_resolver=redirect_resolver,
         source_state_rows=source_state_rows,
     )
+    # Key kept for stage-ledger continuity; this now stats, not reads.
     prep_progress.emit(
         "loading_state/read_lifecycle_state",
-        "Loading lifecycle state",
+        "Fingerprinting lifecycle state",
         counts={"setupStep": 1, "sourceStateRows": len(source_state_rows)},
     )
-    lifecycle_rows: dict[str, dict[str, Any]] | None = read_job_lifecycle_state(
-        paths.lifecycle_state_path
-    )
+    # ponytail: finalize owns the only lifecycle parse. Setup used to parse the
+    # multi-hundred-MB state tree just to report its row count, then drop it;
+    # finalize now fills that same setupTiming count from its own parse. A run
+    # that aborts before finalize therefore has no lifecycleRows count.
+    lifecycle_rows: dict[str, dict[str, Any]] | None = None
     lifecycle_state_fingerprint_ = lifecycle_state_fingerprint(paths.lifecycle_state_path)
     prep_progress.emit(
         "loading_state",
@@ -396,14 +406,8 @@ def prepare_pipeline_run(
         counts={
             "setupStep": 1,
             "sourceStateRows": len(source_state_rows),
-            "lifecycleRows": len(lifecycle_rows) if lifecycle_rows is not None else 0,
         },
     )
-    # ponytail: defer the lifecycle parse tree — ~600-800 MiB resident through
-    # the whole fetch window but unused until finalize. Drop it here; finalize
-    # re-reads the unchanged file (fingerprint captured above proves no writer
-    # raced). Hot progress reports never consumed the rows (dead params).
-    lifecycle_rows = None
 
     seed_existing_output_override = env_flag("BALUFFO_FETCH_SEED_EXISTING_OUTPUT", False)
     incremental_cache_enabled = bool(
@@ -412,6 +416,21 @@ def prepare_pipeline_run(
     effective_seed_from_existing_output = bool(
         seed_from_existing_output or incremental_cache_enabled or seed_existing_output_override
     )
+    # ponytail: defer the seeded rows — stream only their count and published
+    # source names here; run_pipeline rehydrates the rows themselves from the
+    # same sidecar at finalize handoff, keeping them out of the fetch window.
+    canonical_rows: list[CanonicalJob] = []
+    seeded_row_count = 0
+    published_source_names: set[str] = set()
+    if effective_seed_from_existing_output:
+        seed_metadata = _streamed_seed_metadata(paths.json_path)
+        if seed_metadata is None:
+            # Damaged sidecar: cold-seed rather than carry a truncated feed or
+            # enable incremental skips against rows finalize cannot read.
+            effective_seed_from_existing_output = False
+            incremental_cache_enabled = False
+        else:
+            seeded_row_count, published_source_names = seed_metadata
     prep_progress.emit(
         "seeding_existing_output",
         "Seeding existing output",
@@ -421,15 +440,6 @@ def prepare_pipeline_run(
             "incrementalCacheEnabled": incremental_cache_enabled,
         },
     )
-    # ponytail: defer the seeded rows — stream only their count and published
-    # source names here; run_pipeline rehydrates the rows themselves from the
-    # same sidecar at finalize handoff, keeping them out of the fetch window.
-    canonical_rows: list[CanonicalJob] = []
-    seeded_row_count = 0
-    published_source_names: set[str] = set()
-    if effective_seed_from_existing_output:
-        streamed_count, published_source_names = _streamed_seed_metadata(paths.json_path)
-        seeded_row_count = streamed_count
     prep_progress.emit(
         "seeding_existing_output",
         "Seeding existing output",
@@ -698,18 +708,10 @@ def prepare_pipeline_run(
         write_pipeline_progress_report(
             runtime=task_runtime,
             canonical_rows=canonical_rows,
-            # dead param downstream — never read by write_progress_report.
-            lifecycle_rows={},
-            source_reports=source_reports,
             runtime_payload=runtime_payload,
             started_at=started_at,
             paths=paths,
             schema_version=SCHEMA_VERSION,
-            studio_source_registry=STUDIO_SOURCE_REGISTRY,
-            load_registry_from_file=common_sources.load_registry_from_file,
-            read_approved_since_last_run=common_sources.read_approved_since_last_run,
-            lifecycle_counts=lifecycle_counts,
-            build_pipeline_summary=build_pipeline_summary,
             normalize_fetch_report_payload=normalize_fetch_report_payload,
             write_text_if_changed=write_hot_text_if_changed,
             phase_key=str(progress_phase["key"]),

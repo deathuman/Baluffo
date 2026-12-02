@@ -386,7 +386,20 @@ def build_metrics(
     sources = json_object_rows(report.get("sources"))
     input_count = int(summary.get("inputCount") or 0)
     output_count = int(summary.get("outputCount") or 0)
-    merged = int(summary.get("mergedCount") or 0)
+    raw_kept_count = int(
+        summary.get("rawKeptCount")
+        or summary.get("sourceKeptCount")
+        or summary.get("canonicalKept")
+        or 0
+    )
+    seeded_canonical = int(summary.get("seededCanonicalCount") or 0)
+    output_basis = str(summary.get("outputBasis") or "deduplicated").strip() or "deduplicated"
+    final_output_count = int(
+        summary.get("finalOutputCount")
+        or summary.get("finalOutput")
+        or (output_count if output_basis == "deduplicated" else 0)
+    )
+    merged = int(summary.get("mergedCount") or summary.get("dedupMerged") or 0)
     duplicate_rate = round((merged / input_count), 4) if input_count > 0 else 0.0
     output_yield_rate = round((output_count / input_count), 4) if input_count > 0 else 0.0
     runtime = as_json_object(report.get("runtime"))
@@ -424,7 +437,13 @@ def build_metrics(
             "sourceDurationMs": source_duration_ms,
             "inputCount": input_count,
             "outputCount": output_count,
+            "rawKeptCount": raw_kept_count,
+            "sourceKeptCount": raw_kept_count,
+            "seededCanonicalCount": seeded_canonical,
+            "finalOutputCount": final_output_count,
+            "outputBasis": output_basis,
             "mergedCount": merged,
+            "dedupMerged": merged,
             "duplicateRate": duplicate_rate,
             "outputYieldRate": output_yield_rate,
             "medianSourceDurationMs": int(

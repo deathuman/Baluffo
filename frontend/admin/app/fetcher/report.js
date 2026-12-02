@@ -4,7 +4,10 @@ import {
   loadTaskLivePayload,
   pickMeaningfulTaskLivePayload
 } from "../live-task.js";
-import { formatScrapyStaticSourcesTailBadge } from "../../../shared/task-progress.js";
+import {
+  formatFetchOutputLabel,
+  formatScrapyStaticSourcesTailBadge
+} from "../../../shared/task-progress.js";
 import { buildTaskRunLogLabel } from "../../../shared/task-run-view-model.js";
 import {
   deriveFetcherFailureSummary,
@@ -89,9 +92,16 @@ export function createAdminFetcherReportController({
       if (!silent) {
         const finishedAt = String(payload.finishedAt || "").trim();
         const failed = Number(payload?.summary?.failedSources || 0);
-        const kept = Number(payload?.summary?.keptCount ?? payload?.summary?.outputCount ?? 0);
+        const summary = payload?.summary && typeof payload.summary === "object" ? payload.summary : {};
+        const basis = String(summary.outputBasis || "").trim().toLowerCase();
+        const outputLabel = formatFetchOutputLabel(
+          summary,
+          { active: !finishedAt && basis === "raw_kept" },
+          summary.outputCount,
+          summary
+        );
         const suffix = finishedAt ? ` finished ${finishedAt}` : "not finished yet";
-        appendFetcherLog(`Fetcher summary: kept ${kept.toLocaleString()}, failed sources ${failed.toLocaleString()}, ${suffix}.`, failed > 0 ? "warn" : "info");
+        appendFetcherLog(`Fetcher summary: ${outputLabel}, failed sources ${failed.toLocaleString()}, ${suffix}.`, failed > 0 ? "warn" : "info");
       }
       return payload;
     } catch (err) {

@@ -86,6 +86,84 @@ def test_wait_for_report_completion_returns_terminal_report_even_while_projected
 
     assert str(report.get("finishedAt") or "") == "2026-03-22T12:00:02Z"
     assert waits == []
+    # The hand-off boundary is ledger-only: recovery still reads stage="fetch".
+    assert status["stage"] == "fetch"
+    assert [entry["stage"] for entry in status["_stageLedger"]] == ["fetch/report_terminal"]
+
+
+def test_wait_for_report_completion_records_the_actual_child_type_in_the_boundary(
+    monkeypatch, tmp_path: Path
+) -> None:
+    status: dict[str, Any] = {
+        "active": True,
+        "runId": "pipeline_d1",
+        "stage": "discovery_registry_finalization",
+        "progress": {
+            "currentStep": 1,
+            "totalSteps": 3,
+            "percent": 33,
+            "label": "Finalizing discovery...",
+        },
+        "startedAt": "2026-03-22T12:00:00Z",
+        "finishedAt": "",
+        "error": "",
+        "updatesFound": False,
+        "refreshRecommended": False,
+        "baselineOutputCount": 0,
+        "finalOutputCount": 0,
+        "jobsPageLoadedCount": 0,
+    }
+
+    class FakeEvent:
+        def wait(self, delay: float) -> None:
+            return None
+
+    monkeypatch.setattr(threading, "Event", FakeEvent)
+
+    service = PipelineService(
+        pipeline_state_lock=FakeLock(),
+        pipeline_status=status,
+        runtime=PipelineRuntime(),
+        bridge_log=lambda *a, **kw: None,
+        now_iso=lambda: "2026-03-22T12:00:02Z",
+        parse_iso=make_parse_iso(),
+        sync_task_running=lambda: False,
+        current_fetch_output_count=lambda: 0,
+        load_json_object=lambda _path, _default: {
+            "runId": "discovery_1",
+            "startedAt": "2026-03-22T12:00:01Z",
+            "finishedAt": "2026-03-22T12:00:02Z",
+            "summary": {"candidateCount": 3},
+        },
+        wait_for_sync_completion=lambda x, y: {"status": "ok", "summary": {}},
+        discovery_report_path=tmp_path / "discovery-report.json",
+        fetch_report_path=tmp_path / "fetch-report.json",
+        trigger_discovery_task=lambda **kw: (200, {"started": True}),
+        start_fetcher_task=lambda x: {"started": True, "runId": "fetch_1"},
+        start_sync_task=lambda action, reason, automatic: {
+            "started": True,
+            "runId": "sync-123",
+        },
+        get_app_version=lambda: "1.0.0",
+        get_projected_run_history=lambda: _projection_snapshot(
+            task_type="discovery", run_id="discovery_1", active=False
+        ),
+    )
+
+    report = service.wait_for_report_completion(
+        report_path=tmp_path / "discovery-report.json",
+        started_at="2026-03-22T12:00:01Z",
+        timeout_s=10.0,
+        report_name="discovery report",
+        load_json_object=service._load_json_object,
+        task_type="discovery",
+        task_run_id="discovery_1",
+    )
+
+    assert report["runId"] == "discovery_1"
+    # A discovery wait must not mint a fetch boundary in the shared ledger.
+    assert status["stage"] == "discovery_registry_finalization"
+    assert [entry["stage"] for entry in status["_stageLedger"]] == ["discovery/report_terminal"]
 
 
 def test_wait_for_report_completion_survives_timeout_while_projected_child_stays_active(

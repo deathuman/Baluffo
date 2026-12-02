@@ -375,6 +375,25 @@ def normalize_fetch_report_contract(payload: dict[str, Any]) -> dict[str, Any]:
     return normalized
 
 
+def strip_duplicated_fetch_report_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Drop the rows a served full fetch report only duplicates.
+
+    ``sourceFamilies`` re-lists the ``sources`` rows and ``summary.currentRunMergedDedupKeys``
+    is write-only (the dedup evidence bundle records it), yet the two were 4.7 MB of a
+    measured 9.4 MB 2,474-source report. Bridge-started terminal artifacts no longer carry
+    either; direct-CLI and older full reports still do, and ``source_audit_sweep`` reads
+    their ``sourceFamilies``. Run this on the loaded artifact so normalization never walks
+    the dropped rows. Returns a new dict and never mutates the input.
+    """
+    cleaned = {key: value for key, value in payload.items() if key != "sourceFamilies"}
+    summary = cleaned.get("summary")
+    if isinstance(summary, dict) and "currentRunMergedDedupKeys" in summary:
+        cleaned["summary"] = {
+            key: value for key, value in summary.items() if key != "currentRunMergedDedupKeys"
+        }
+    return cleaned
+
+
 def derive_discovery_queued_count(report: dict[str, Any], summary: dict[str, Any]) -> int:
     queued = safe_int(
         summary.get("queuedCandidateCount") or summary.get("newCandidateCount"),

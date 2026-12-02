@@ -17,7 +17,7 @@ test("task run log label formats active fetch progress with browser fallback tai
       phaseLabel: "Executing sources",
       mode: "determinate",
       ratio: 0.5,
-      counts: { resolvedSources: 6, sourceCount: 12, outputCount: 42, failedSources: 1 }
+      counts: { resolvedSources: 6, sourceCount: 12, outputCount: 42, rawKeptCount: 42, outputBasis: "raw_kept", failedSources: 1 }
     },
     workItems: [
       {
@@ -81,14 +81,22 @@ test("task run log label formats terminal fetch completion with failure warning"
     taskType: "fetch",
     status: "ok",
     finishedAt: "2026-03-08T10:01:00.000Z",
-    summary: { outputCount: 42, failedSources: 1, sourceCount: 12 },
+    summary: { outputCount: 42, rawKeptCount: 100, canonicalKept: 100, failedSources: 1, sourceCount: 12 },
     taskProgress: {
       active: false,
       phaseKey: "completed",
       phaseLabel: "Completed",
       mode: "determinate",
       ratio: 1,
-      counts: { resolvedSources: 12, sourceCount: 12, outputCount: 42, failedSources: 1 }
+      counts: {
+        resolvedSources: 12,
+        sourceCount: 12,
+        outputCount: 42,
+        rawKeptCount: 100,
+        finalOutputCount: 42,
+        outputBasis: "deduplicated",
+        failedSources: 1
+      }
     }
   }, {
     taskType: "fetch",
@@ -100,7 +108,8 @@ test("task run log label formats terminal fetch completion with failure warning"
   assert.match(log.message, /^Fetcher completed:/);
   assert.match(log.message, /Completed/i);
   assert.match(log.message, /12\/12 sources resolved/i);
-  assert.match(log.message, /output 42/i);
+  assert.match(log.message, /raw kept 100/i);
+  assert.match(log.message, /final output 42 \(deduped\)/i);
   assert.equal(log.levelHint, "warn");
 });
 

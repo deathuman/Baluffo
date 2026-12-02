@@ -42,6 +42,37 @@ def _leave_uncheckpointed_write(db: Path) -> None:
     )
 
 
+def test_create_data_backup_excludes_updater_payload_trees() -> None:
+    with workspace_tmpdir("ship-backup-updater-payload") as tmp:
+        paths = ShipPaths.from_root(Path(tmp))
+        paths.data.mkdir(parents=True, exist_ok=True)
+        (paths.data / "user-data.json").write_text("keep", encoding="utf-8")
+        updater = paths.data / "updater"
+        updater.mkdir(parents=True, exist_ok=True)
+        (updater / "install-state.json").write_text("keep", encoding="utf-8")
+        excluded = {
+            "updater/downloads/baluffo-portable-update.zip",
+            "updater/staging/release/Baluffo.exe",
+            "updater/rollback/0.3.070/runtime/Baluffo.exe",
+        }
+        for relative in excluded:
+            path = paths.data.joinpath(*relative.split("/"))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("drop", encoding="utf-8")
+        lookalike = paths.data / "notes" / "updater" / "downloads" / "keep.txt"
+        lookalike.parent.mkdir(parents=True, exist_ok=True)
+        lookalike.write_text("keep", encoding="utf-8")
+
+        backup = create_data_backup(paths)
+
+        with ZipFile(backup) as archive:
+            names = set(archive.namelist())
+        assert "user-data.json" in names
+        assert "updater/install-state.json" in names
+        assert "notes/updater/downloads/keep.txt" in names
+        assert names.isdisjoint(excluded)
+
+
 def test_create_data_backup_captures_a_consistent_database() -> None:
     with workspace_tmpdir("ship-backup-consistent-db") as tmp:
         paths = ShipPaths.from_root(Path(tmp))

@@ -378,18 +378,12 @@ class _PipelineServiceControlMixin(PipelineServiceState):
             progress = self._pipeline_lifecycle_progress(dict(self._status))
             run_id = str(self._status.get("runId") or "")
             entered_at = self._now_iso()
-            ledger = self._status.setdefault("_stageLedger", [])
-            # ponytail: hard cap, no config knob — see plan
-            if isinstance(ledger, list):
-                ledger.append(
-                    {
-                        "stage": new_stage,
-                        "enteredAt": entered_at,
-                        "label": str(label or ""),
-                    }
-                )
-                if len(ledger) > 64:
-                    del ledger[:-64]
+            # ponytail: hard cap, no config knob — see plan. A wait loop re-marks the
+            # stage it is waiting on every tick, so an unchanged stage keeps its first
+            # entry (and its real enter time) instead of repeating in the ledger.
+            self._append_stage_ledger_entry(
+                stage=new_stage, label=str(label or ""), entered_at=entered_at
+            )
             # ponytail: track top-level user-visible transitions (separate from sub-stage
             # ledger), used by the jobs CTA / admin to show "source discovery ->
             # fetching" moments without parsing stageLedger each tick.
@@ -433,6 +427,32 @@ class _PipelineServiceControlMixin(PipelineServiceState):
                 stage=str(stage or "unknown"),
                 progress=progress,
                 summary={"stage": str(stage or "unknown")},
+            )
+
+    def _record_stage_boundary(self, *, stage: str, label: str) -> bool:
+        """Append a ledger boundary without moving the pipeline's current stage.
+
+        Hand-offs with no stage of their own (for example the fetch report
+        turning terminal inside the fetch wait) need a ledger timestamp, but
+        ``_mark_stage`` cannot be reused: it would move ``stage`` off ``fetch``,
+        which recovery paths such as
+        ``_recover_inactive_worker_after_terminal_child`` read. Returns whether
+        the entry was written, so a caller's log cannot claim one it did not
+        record.
+        """
+        clean_stage = str(stage or "").strip()
+        if not clean_stage:
+            return False
+        entered_at = self._now_iso()
+        with self._lock:
+            # A boundary belongs to a run in progress; a stale or inactive
+            # status must not gain an entry from an unrelated wait.
+            if not bool(self._status.get("active")):
+                return False
+            if not str(self._status.get("runId") or "").strip():
+                return False
+            return self._append_stage_ledger_entry(
+                stage=clean_stage, label=label, entered_at=entered_at
             )
 
     def _abort_requested(self, run_id: str) -> bool:

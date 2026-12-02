@@ -155,6 +155,82 @@ def _compact_source_rows(source_rows: list[dict[str, Any]]) -> list[dict[str, An
     return [{key: value for key, value in row.items() if key != "details"} for row in source_rows]
 
 
+# The terminal report is a compatibility/debug export, not the diagnostic store:
+# SQLite keeps every source field except `details`, and the evidence archive owns
+# the details. These are the only source fields the artifact needs to keep a
+# usable source list and parity with the SQLite projection.
+_LEAN_REPORT_SOURCE_KEYS = (
+    "name",
+    "status",
+    "adapter",
+    "fetchStrategy",
+    "studio",
+    "exclusionReason",
+    "failureClass",
+    "fetchedCount",
+    "keptCount",
+    "lowConfidenceDropped",
+    "durationMs",
+    "error",
+)
+
+_LEAN_REPORT_WORK_ITEM_KEYS = ("id", "name", "status", "durationMs", "error")
+
+# Write-only dedup inputs: they feed `dedupEvidence` during finalize and are read
+# by nothing after it, so the terminal export drops them.
+_REPORT_SUMMARY_WRITE_ONLY_KEYS = (
+    "currentRunMergedDedupKeys",
+    "currentRunKnownMirrorPairDedupKeys",
+)
+
+
+def _lean_rows(rows: Any, keys: tuple[str, ...]) -> list[dict[str, Any]]:
+    if not isinstance(rows, list):
+        return []
+    return [{key: row[key] for key in keys if key in row} for row in rows if isinstance(row, dict)]
+
+
+def _compact_report_payload(
+    report: dict[str, Any],
+    *,
+    source_rows: list[dict[str, Any]],
+    archive_entry: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Build the terminal compatibility export the bridge leaves on disk.
+
+    `sourceFamilies` carry the child source rows the sweep aggregates and were the
+    largest section of a terminal report; the artifact drops families with children
+    because the evidence archive (and SQLite) own those rows, and the sweep
+    hydrates them from the archive. Families without child rows (excluded sources)
+    stay because nothing else in the artifact records them. `workItems` keep only
+    identity/outcome fields: `progress` is a live-run payload and duplicated most
+    of that section.
+    """
+    summary = dict(report.get("summary") or {})
+    for key in _REPORT_SUMMARY_WRITE_ONLY_KEYS:
+        summary.pop(key, None)
+    families = [
+        row
+        for row in report.get("sourceFamilies") or []
+        if isinstance(row, dict) and not row.get("details")
+    ]
+    source_runs: dict[str, Any] = {
+        "format": "sqlite",
+        "rowCount": len(source_rows),
+        "familyRowCount": len(report.get("sourceFamilies") or []),
+    }
+    if archive_entry:
+        source_runs["sourceDetailsArchive"] = archive_entry
+    return {
+        **dict(report),
+        "sources": _lean_rows(source_rows, _LEAN_REPORT_SOURCE_KEYS),
+        "sourceFamilies": families,
+        "workItems": _lean_rows(report.get("workItems"), _LEAN_REPORT_WORK_ITEM_KEYS),
+        "summary": summary,
+        "sourceRuns": source_runs,
+    }
+
+
 def _write_source_details_archive(
     ctx: SourceRunContext,
     *,
@@ -172,65 +248,40 @@ def _write_source_details_archive(
     )
 
 
+def _file_size(path: Path) -> int:
+    try:
+        return int(path.stat().st_size)
+    except OSError:
+        return 0
+
+
 def _save_compact_fetch_report(
     ctx: SourceRunContext,
     report: dict[str, Any],
     *,
     source_rows: list[dict[str, Any]],
-    archive_entry: dict[str, Any],
+    archive_entry: dict[str, Any] | None,
 ) -> None:
-    compact_report = {
-        **dict(report),
-        "sources": _compact_source_rows(source_rows),
-        "sourceRuns": {
-            "format": "sqlite",
-            "rowCount": len(source_rows),
-            "sourceDetailsArchive": archive_entry,
-        },
-    }
+    compact_report = _compact_report_payload(
+        report, source_rows=source_rows, archive_entry=archive_entry
+    )
+    # Measure the artifact itself: the writer pretty-prints, so a serialized
+    # length would understate the file and re-encode a 25 MB report at closeout.
+    size_before = _file_size(ctx.jobs_fetch_report)
     ctx.save_json_atomic(ctx.jobs_fetch_report, compact_report)
+    entry = archive_entry or {}
     _record_source_run_diagnostic(
         ctx,
         code="fetch_report_compacted",
         ok=True,
         details={
             "rowCount": len(source_rows),
-            "archivePath": str(archive_entry.get("path") or ""),
-            "archiveSizeBytes": int(archive_entry.get("sizeBytes") or 0),
+            "archivePath": str(entry.get("path") or ""),
+            "archiveSizeBytes": int(entry.get("sizeBytes") or 0),
+            "reportBytesBefore": size_before,
+            "reportBytesAfter": _file_size(ctx.jobs_fetch_report),
         },
     )
-
-
-def _archive_and_compact_fetch_report(
-    ctx: SourceRunContext,
-    report: dict[str, Any],
-    *,
-    runtime_store: Any,
-    source_rows: list[dict[str, Any]],
-) -> None:
-    if not any(isinstance(row.get("details"), list) and row.get("details") for row in source_rows):
-        return
-    run_id = str(report.get("runId") or "").strip()
-    try:
-        archive_entry = _write_source_details_archive(ctx, run_id=run_id, source_rows=source_rows)
-        runtime_store.upsert_source_runs(
-            run_id=run_id,
-            rows=_compact_source_rows(source_rows),
-            evidence_ref={"sourceDetailsArchive": archive_entry},
-        )
-        _save_compact_fetch_report(
-            ctx,
-            report,
-            source_rows=source_rows,
-            archive_entry=archive_entry,
-        )
-    except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
-        _record_source_run_diagnostic(
-            ctx,
-            code="fetch_report_compaction_failed",
-            ok=False,
-            message=str(exc),
-        )
 
 
 # ── public mirror entry ────────────────────────────────────────────
@@ -247,6 +298,18 @@ def mirror_fetch_source_runs(ctx: SourceRunContext, report: dict[str, Any]) -> b
     mode = _source_runs_mode(ctx, runtime_store)
     if mode not in {"shadow", "sqlite"}:
         return False
+    compact_marker = report.get("sourceRuns")
+    if isinstance(compact_marker, dict) and compact_marker.get("format") == "sqlite":
+        # This artifact is the compact export this bridge already wrote. Re-mirroring
+        # it would replace rich SQLite rows with lean ones and drop the archive ref
+        # whenever the watcher retries a close after a transient downstream failure.
+        _record_source_run_diagnostic(
+            ctx,
+            code="source_runs_already_mirrored",
+            ok=True,
+            details={"rowCount": int(compact_marker.get("rowCount") or 0)},
+        )
+        return True
     has_details = any(
         isinstance(row.get("details"), list) and row.get("details") for row in source_rows
     )
@@ -300,12 +363,12 @@ def mirror_fetch_source_runs(ctx: SourceRunContext, report: dict[str, Any]) -> b
             ok=True,
             details={"rowCount": len(rows_for_sqlite)},
         )
-        if mode == "sqlite" and archive_entry:
+        if mode == "sqlite" and (not has_details or archive_entry):
             _save_compact_fetch_report(
                 ctx,
                 report,
                 source_rows=source_rows,
-                archive_entry=archive_entry,
+                archive_entry=archive_entry or None,
             )
         return mode == "sqlite"
     except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:

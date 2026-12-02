@@ -140,22 +140,16 @@ def test_write_progress_report_keeps_in_progress_fetch_report_valid_json(tmp_pat
             }
         },
         recent_events=[],
+        setup_progress_counts={"lifecycleRows": 7},
     )
 
     write_progress_report(
         runtime=runtime,
         canonical_rows=[],
-        lifecycle_rows={},
-        source_reports=[],
         runtime_payload={"maxWorkers": 12},
         started_at="2026-04-19T00:00:00Z",
         paths=paths,
         schema_version=SCHEMA_VERSION,
-        studio_source_registry=[],
-        load_registry_from_file=lambda *_args, **_kwargs: [],
-        read_approved_since_last_run=lambda *_args, **_kwargs: 0,
-        lifecycle_counts=lambda *_args, **_kwargs: {},
-        build_pipeline_summary=lambda *_args, **_kwargs: {"outputCount": 0},
         normalize_fetch_report_payload=lambda payload: payload,
         write_text_if_changed=write_atomic_if_changed,
         phase_key="starting",
@@ -167,6 +161,7 @@ def test_write_progress_report_keeps_in_progress_fetch_report_valid_json(tmp_pat
     assert payload["schemaVersion"] == SCHEMA_VERSION
     assert payload["runId"] == "run-123"
     assert payload["finishedAt"] == ""
+    assert payload["taskProgress"]["counts"]["lifecycleRows"] == 7
     assert str((payload.get("outputs") or {}).get("report") or "") == str(paths.report_path)
 
 
@@ -223,17 +218,10 @@ def test_write_progress_report_uses_incremental_runtime_counts_and_skips_dedup(
     write_progress_report(
         runtime=runtime,
         canonical_rows=[CanonicalJob(), CanonicalJob(), CanonicalJob()],
-        lifecycle_rows={},
-        source_reports=[{"name": "family_row", "status": "excluded"}],
         runtime_payload={"maxWorkers": 12},
         started_at="2026-04-19T00:00:00Z",
         paths=paths,
         schema_version=SCHEMA_VERSION,
-        studio_source_registry=[],
-        load_registry_from_file=lambda *_args, **_kwargs: [],
-        read_approved_since_last_run=lambda *_args, **_kwargs: 0,
-        lifecycle_counts=lambda *_args, **_kwargs: {},
-        build_pipeline_summary=lambda *_args, **_kwargs: {"outputCount": 999},
         normalize_fetch_report_payload=lambda payload: payload,
         write_text_if_changed=write_atomic_if_changed,
         phase_key="executing_sources",
@@ -245,7 +233,9 @@ def test_write_progress_report_uses_incremental_runtime_counts_and_skips_dedup(
     payload = json.loads(paths.report_path.read_text(encoding="utf-8"))
     assert payload["summary"]["rawFetchedCount"] == 11
     assert payload["summary"]["outputCount"] == 7
+    assert payload["summary"]["rawKeptCount"] == 7
     assert payload["summary"]["finalOutput"] == 7
+    assert payload["summary"]["outputBasis"] == "raw_kept"
     assert payload["summary"]["sourceCount"] == 2
     assert payload["summary"]["successfulSources"] == 1
     assert len(payload["sources"]) == 1
@@ -295,17 +285,10 @@ def test_write_progress_report_serializes_concurrent_writes(tmp_path: Path) -> N
         write_progress_report(
             runtime=runtime,
             canonical_rows=[],
-            lifecycle_rows={},
-            source_reports=[],
             runtime_payload={"maxWorkers": 12},
             started_at="2026-04-19T00:00:00Z",
             paths=paths,
             schema_version=SCHEMA_VERSION,
-            studio_source_registry=[],
-            load_registry_from_file=lambda *_args, **_kwargs: [],
-            read_approved_since_last_run=lambda *_args, **_kwargs: 0,
-            lifecycle_counts=lambda *_args, **_kwargs: {},
-            build_pipeline_summary=lambda *_args, **_kwargs: {"outputCount": 0},
             normalize_fetch_report_payload=lambda payload: payload,
             write_text_if_changed=fake_write,
             phase_key="executing_sources",
@@ -422,17 +405,10 @@ def test_progress_report_skips_instead_of_blocking_when_its_lock_is_held(
         write_progress_report(
             runtime=runtime,
             canonical_rows=[],
-            lifecycle_rows={},
-            source_reports=[],
             runtime_payload={},
             started_at="2026-04-19T00:00:00Z",
             paths=build_pipeline_paths(tmp_path),
             schema_version=SCHEMA_VERSION,
-            studio_source_registry=[],
-            load_registry_from_file=lambda *_args, **_kwargs: [],
-            read_approved_since_last_run=lambda *_args, **_kwargs: 0,
-            lifecycle_counts=lambda *_args, **_kwargs: {},
-            build_pipeline_summary=lambda *_args, **_kwargs: {},
             normalize_fetch_report_payload=lambda payload: payload,
             write_text_if_changed=fake_write,
             phase_key="merging_results",

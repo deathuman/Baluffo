@@ -362,21 +362,23 @@ def _serialize_jobs_feed_reconciliation(func):
         if existing_json_candidate(paths.lifecycle_state_path) is not None:
             kwargs = dict(kwargs)
             # ponytail: skip the 300+ MB re-parse of jobs-lifecycle-state.json
-            # when the file hasn't changed since setup loaded it. mtime+size
-            # is the cheapest change signal that still catches an external
-            # writer between setup and finalize.
+            # when already-loaded rows still match the fingerprint captured at
+            # setup. mtime+size is the cheapest change signal that still catches
+            # an external writer between setup and finalize.
             fingerprint_at_setup = kwargs.get("lifecycle_state_fingerprint")
             current_fingerprint = lifecycle_state_fingerprint(paths.lifecycle_state_path)
             rows_arg = kwargs.get("lifecycle_rows")
             if rows_arg is None:
-                # ponytail: deferred lifecycle tree — setup dropped the parsed
-                # rows to keep fetch-window RSS flat, so finalize owns the only
-                # parse; reload from the file even when the fingerprint matches.
+                # ponytail: deferred lifecycle tree — setup never parses the rows
+                # (it only fingerprints the file), so finalize owns the only
+                # parse; reload even when the fingerprint matches.
                 latest_lifecycle = _pf.read_job_lifecycle_state(paths.lifecycle_state_path)
+                kwargs["lifecycle_rows_owned"] = True
             elif fingerprint_at_setup is not None and current_fingerprint == fingerprint_at_setup:
                 latest_lifecycle = rows_arg or {}
             else:
                 latest_lifecycle = _pf.read_job_lifecycle_state(paths.lifecycle_state_path)
+                kwargs["lifecycle_rows_owned"] = True
             kwargs["lifecycle_rows"] = latest_lifecycle
             # ponytail: only convert direct-live rows to CanonicalJob; skip
             # the 40k+ pre-existing rows that will be filtered out anyway.

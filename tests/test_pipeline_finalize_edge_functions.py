@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 from src.jobs import pipeline_finalize
 from src.jobs.state_lifecycle import read_job_lifecycle_archive_state
@@ -23,6 +24,32 @@ def test_final_source_rows_skips_blank_names_and_dedupes_source_reports() -> Non
 
     assert [row["name"] for row in rows] == ["greenhouse_source", "operational_source"]
     assert rows[1]["exclusionReason"] == "runtime"
+
+
+def test_tail_segment_timings_names_each_segment_and_the_total() -> None:
+    marks = [("tail", 10.0), ("tailTimingSummary", 10.25), ("tailReportWrite", 11.0)]
+
+    assert pipeline_finalize._tail_segment_timings(marks) == {
+        "tailTimingSummaryMs": 250,
+        "tailReportWriteMs": 750,
+    }
+    assert pipeline_finalize._tail_elapsed_ms(marks) == 1000
+    assert pipeline_finalize._tail_segment_timings([("tail", 5.0)]) == {}
+    assert pipeline_finalize._tail_elapsed_ms([("tail", 5.0)]) == 0
+
+
+def test_record_lifecycle_row_count_publishes_into_report_and_live_progress() -> None:
+    runtime_payload = {"setupTiming": {"counts": {"sourceStateRows": 3}}}
+    task_runtime = SimpleNamespace()
+
+    pipeline_finalize._record_lifecycle_row_count(runtime_payload, task_runtime, 12)
+
+    assert runtime_payload["setupTiming"]["counts"] == {
+        "sourceStateRows": 3,
+        "lifecycleRows": 12,
+    }
+    assert task_runtime.setup_progress_counts == {"lifecycleRows": 12}
+    pipeline_finalize._record_lifecycle_row_count({}, SimpleNamespace(), 12)
 
 
 def test_operational_excluded_row_filters_selection_and_default_disabled_reasons() -> None:

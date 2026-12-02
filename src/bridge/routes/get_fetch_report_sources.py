@@ -192,6 +192,27 @@ def _hydrate_source_details_from_archive(
     return hydrated
 
 
+def _archive_source_rows(api: FetchReportRouteApi, payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """Full report rows from the evidence archive, for when SQLite lost them."""
+    entry = _source_details_archive_entry(payload, [])
+    if not entry:
+        return []
+    try:
+        archive_payload = EvidenceArchiveStore(storage_metrics_data_dir(api)).read_archive(entry)
+    except (OSError, RuntimeError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        _record_source_run_diagnostic(
+            api,
+            code="source_details_archive_hydration_failed",
+            ok=False,
+            message=str(exc),
+            details={"path": str(entry.get("path") or "")},
+        )
+        return []
+    return [
+        source for source in _as_list(archive_payload.get("sources")) if isinstance(source, dict)
+    ]
+
+
 def hydrate_fetch_report_sources_from_sqlite(
     api: FetchReportRouteApi,
     payload: dict[str, Any],
@@ -213,6 +234,17 @@ def hydrate_fetch_report_sources_from_sqlite(
             message="SQLite source_runs count did not match fetch report",
             details={"expectedCount": expected_count, "sqliteCount": len(rows)},
         )
+        archived_rows = _archive_source_rows(api, payload)
+        if archived_rows:
+            hydrated = dict(payload)
+            hydrated["sources"] = archived_rows
+            _record_source_run_diagnostic(
+                api,
+                code="source_runs_read_count_mismatch_archive_fallback",
+                ok=True,
+                details={"archiveRowCount": len(archived_rows)},
+            )
+            return hydrated
         return payload
     if json_sources and _source_parity_rows(rows) != _source_parity_rows(json_sources):
         _rollback_source_runs_to_json(
@@ -222,6 +254,17 @@ def hydrate_fetch_report_sources_from_sqlite(
             message="SQLite source_runs projection did not match fetch report",
             details={"jsonCount": len(json_sources), "sqliteCount": len(rows)},
         )
+        archived_rows = _archive_source_rows(api, payload)
+        if archived_rows:
+            hydrated = dict(payload)
+            hydrated["sources"] = archived_rows
+            _record_source_run_diagnostic(
+                api,
+                code="source_runs_read_projection_mismatch_archive_fallback",
+                ok=True,
+                details={"archiveRowCount": len(archived_rows)},
+            )
+            return hydrated
         return payload
     if rows:
         hydrated = dict(payload)

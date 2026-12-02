@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
+from src.jobs.text_utils import clean_text
 from src.shared.json_shapes import as_json_list, as_json_object
 
 
@@ -557,6 +558,27 @@ def map_error_to_failure_bucket(context: ClassificationContext) -> FailureBucket
         if bucket is not None:
             return bucket
 
+    return FailureBucket.UNKNOWN
+
+
+def failure_bucket_from_zero_extract_context(
+    context: ClassificationContext,
+    zero_kept_classification: str = "",
+) -> FailureBucket:
+    """Resolve a zero-kept row's bucket from its zero-extract diagnosis."""
+    if clean_text(zero_kept_classification) == ZeroKeptClassification.LEGIT_EMPTY.value:
+        return FailureBucket.NO_OPENINGS
+    diagnosis = assess_zero_extract(context).diagnosis
+    if diagnosis == ZeroExtractDiagnosis.EMPTY_CONFIRMED:
+        return FailureBucket.NO_OPENINGS
+    if diagnosis == ZeroExtractDiagnosis.JS_REQUIRED:
+        return FailureBucket.JS_REQUIRED
+    if diagnosis == ZeroExtractDiagnosis.SITE_CHANGED:
+        return FailureBucket.SITE_CHANGED
+    if diagnosis == ZeroExtractDiagnosis.ANTI_BOT_OR_CHALLENGE:
+        return FailureBucket.ANTI_BOT_OR_CHALLENGE
+    if diagnosis == ZeroExtractDiagnosis.NEEDS_REVIEW:
+        return FailureBucket.NEEDS_REVIEW
     return FailureBucket.UNKNOWN
 
 

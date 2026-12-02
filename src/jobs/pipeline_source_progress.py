@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import sys
 import time
-from typing import Any, Protocol, cast
+from typing import Any
 
-from src.jobs import pipeline_root
 from src.jobs.common.taxonomy import (
     ClassificationContext,
     FailureBucket,
     classify_zero_kept,
+    failure_bucket_from_zero_extract_context,
     map_error_to_failure_bucket,
 )
 from src.jobs.pipeline_runtime_summary import (
@@ -22,21 +22,6 @@ from src.jobs_fetcher_registry import SOURCE_REPORT_META
 from src.shared.utils import now_iso
 
 from .reporting_summary import format_source_error
-
-
-class _PipelineSourceProgressRoot(Protocol):
-    def _failure_bucket_from_zero_extract_context(
-        self,
-        cls_context: ClassificationContext,
-        zero_kept_classification: str,
-    ) -> FailureBucket: ...
-
-
-def _require_root() -> _PipelineSourceProgressRoot:
-    return cast(
-        _PipelineSourceProgressRoot,
-        pipeline_root.require_pipeline_root("pipeline_source_progress"),
-    )
 
 
 def _all_source_rows_terminal(task_rows: dict[str, dict[str, Any]]) -> bool:
@@ -111,7 +96,7 @@ def fallback_error_report(
     zero_kept_classification = classify_zero_kept(cls_context)
     failure_bucket = map_error_to_failure_bucket(cls_context)
     if failure_bucket == FailureBucket.UNKNOWN:
-        failure_bucket = _require_root()._failure_bucket_from_zero_extract_context(
+        failure_bucket = failure_bucket_from_zero_extract_context(
             cls_context,
             zero_kept_classification.value,
         )

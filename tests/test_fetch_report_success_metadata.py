@@ -263,6 +263,34 @@ def test_compact_summary_preserves_the_status_the_gate_reads() -> None:
     assert compact["summary"]["outputCount"] == 4
 
 
+def test_compact_summary_preserves_raw_and_seeded_count_contract() -> None:
+    compact = compact_fetch_report_summary_payload(
+        {
+            "summary": {
+                "outputCount": 87,
+                "rawKeptCount": 23,
+                "sourceKeptCount": 23,
+                "canonicalKept": 110,
+                "seededCanonicalCount": 87,
+                "finalOutput": 87,
+                "outputBasis": "deduplicated",
+            }
+        },
+        detail_level="summary",
+    )
+
+    assert compact["summary"] == {
+        "outputCount": 87,
+        "rawKeptCount": 23,
+        "sourceKeptCount": 23,
+        "canonicalKept": 110,
+        "seededCanonicalCount": 87,
+        "finalOutput": 87,
+        "outputBasis": "deduplicated",
+        "sourceCount": 0,
+    }
+
+
 def test_compact_summary_projects_only_source_health_counts() -> None:
     compact = compact_fetch_report_summary_payload(
         {

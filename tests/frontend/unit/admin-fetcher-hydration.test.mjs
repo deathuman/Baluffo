@@ -100,6 +100,94 @@ test("admin fetcher summary prefers task-live failures during an active run", as
   controller.stopFetcherCompletionWatch();
 });
 
+test("admin fetcher summary labels active raw kept without calling it deduped output", async () => {
+  const fixture = createFetcherControllerFixture({
+    state: {
+      fetcherLaunchAtMs: Date.parse("2026-03-08T10:00:00.000Z"),
+      adminBusyState: { liveFetchRunning: true }
+    }
+  });
+  fixture.options.getBridge = async path => {
+    if (path === "/ops/task-live/fetch?view=summary") {
+      return {
+        taskType: "fetch",
+        active: true,
+        runId: "fetch_active_raw",
+        startedAt: "2026-03-08T10:00:00.000Z",
+        finishedAt: "",
+        taskProgress: {
+          active: true,
+          phaseKey: "executing_sources",
+          phaseLabel: "Executing sources",
+          mode: "determinate",
+          ratio: 0.5,
+          counts: {
+            resolvedSources: 6,
+            sourceCount: 12,
+            outputCount: 1056,
+            rawKeptCount: 1056,
+            outputBasis: "raw_kept",
+            failedSources: 0
+          }
+        },
+        summary: {
+          outputCount: 1056,
+          rawKeptCount: 1056,
+          outputBasis: "raw_kept",
+          failedSources: 0,
+          sourceCount: 12
+        }
+      };
+    }
+    return {};
+  };
+
+  const controller = createAdminFetcherController(fixture.options);
+  await controller.loadLatestFetcherSummary({ silent: false });
+
+  const summaryLog = fixture.logs.find(line => /^Fetcher summary:/i.test(line));
+  assert.match(summaryLog, /raw kept 1,056/i);
+  assert.doesNotMatch(summaryLog, /final output|deduped/i);
+  controller.stopFetcherCompletionWatch();
+});
+
+test("admin fetcher summary shows the seeded split for terminal output", async () => {
+  const fixture = createFetcherControllerFixture({
+    state: {
+      fetcherLaunchAtMs: Date.parse("2026-03-08T10:00:00.000Z"),
+      adminBusyState: { liveFetchRunning: false, fetcherWatch: false }
+    }
+  });
+  fixture.options.getBridge = async path => {
+    if (path === "/ops/fetch-report?view=summary") {
+      return {
+        runId: "fetch_terminal_seeded",
+        finishedAt: "2026-03-08T10:05:00.000Z",
+        summary: {
+          outputCount: 87,
+          rawKeptCount: 23,
+          sourceKeptCount: 23,
+          canonicalKept: 110,
+          seededCanonicalCount: 87,
+          finalOutput: 87,
+          outputBasis: "deduplicated",
+          failedSources: 0,
+          sourceCount: 12
+        }
+      };
+    }
+    return {};
+  };
+
+  const controller = createAdminFetcherController(fixture.options);
+  await controller.loadLatestFetcherSummary({ silent: false });
+
+  const summaryLog = fixture.logs.find(line => /^Fetcher summary:/i.test(line));
+  assert.match(summaryLog, /raw kept 23 from sources \+ 87 seeded/i);
+  assert.match(summaryLog, /final output 87 \(deduped\)/i);
+  controller.stopFetcherCompletionWatch();
+});
+
 test("admin fetcher controller only emits generic active heartbeat after sustained idle time", async () => {
   const logs = [];
   const scheduled = [];

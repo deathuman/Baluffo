@@ -128,6 +128,108 @@ test("formatTaskProgressDetail renders active fetch rate ETA and running sources
   assert.match(label, /current Studio A, Studio B, Studio C, \+more/i);
 });
 
+test("formatTaskProgressDetail distinguishes raw kept rows from deduplicated final output", () => {
+  const label = formatTaskProgressDetail("fetch", {
+    active: false,
+    phaseKey: "completed",
+    phaseLabel: "Completed",
+    mode: "determinate",
+    ratio: 1,
+    counts: {
+      resolvedSources: 30,
+      sourceCount: 30,
+      runningTasks: 0,
+      queuedTasks: 0,
+      outputCount: 658,
+      rawKeptCount: 1056,
+      finalOutputCount: 658,
+      outputBasis: "deduplicated",
+      failedSources: 0,
+      excludedSources: 0
+    }
+  });
+
+  assert.match(label, /raw kept 1,056/i);
+  assert.match(label, /final output 658 \(deduped\)/i);
+  assert.doesNotMatch(label, /output 658 \|/i);
+});
+
+test("formatTaskProgressDetail shows seeded rows beside source-kept rows", () => {
+  const label = formatTaskProgressDetail("fetch", {
+    active: false,
+    phaseKey: "completed",
+    phaseLabel: "Completed",
+    mode: "determinate",
+    ratio: 1,
+    counts: {
+      resolvedSources: 3,
+      sourceCount: 3,
+      runningTasks: 0,
+      queuedTasks: 0,
+      outputCount: 87,
+      rawKeptCount: 23,
+      sourceKeptCount: 23,
+      canonicalKept: 110,
+      seededCanonicalCount: 87,
+      finalOutputCount: 87,
+      outputBasis: "deduplicated",
+      failedSources: 0,
+      excludedSources: 0
+    }
+  });
+
+  assert.match(label, /raw kept 23 from sources \+ 87 seeded/i);
+  assert.match(label, /final output 87 \(deduped\)/i);
+});
+
+test("formatTaskProgressDetail labels an active raw kept total as pre-dedup", () => {
+  const label = formatTaskProgressDetail("fetch", {
+    active: true,
+    phaseKey: "executing_sources",
+    phaseLabel: "Executing sources",
+    mode: "determinate",
+    ratio: 0.5,
+    counts: {
+      resolvedSources: 15,
+      sourceCount: 30,
+      runningTasks: 1,
+      queuedTasks: 14,
+      outputCount: 1056,
+      rawKeptCount: 1056,
+      outputBasis: "raw_kept",
+      failedSources: 0,
+      excludedSources: 0
+    }
+  });
+
+  assert.match(label, /raw kept 1,056/i);
+  assert.doesNotMatch(label, /final output/i);
+});
+
+test("an active raw-basis payload never shows a provisional final output", () => {
+  const label = formatTaskProgressDetail("fetch", {
+    active: true,
+    phaseKey: "executing_sources",
+    phaseLabel: "Executing sources",
+    mode: "determinate",
+    ratio: 0.5,
+    counts: {
+      resolvedSources: 1,
+      sourceCount: 3,
+      outputCount: 88,
+      rawKeptCount: 20,
+      seededCanonicalCount: 88,
+      finalOutputCount: 88,
+      outputBasis: "raw_kept",
+      failedSources: 0,
+      excludedSources: 0
+    }
+  });
+
+  assert.match(label, /raw kept 20 from sources \+ 88 seeded/i);
+  assert.doesNotMatch(label, /final output/i);
+});
+
 test("formatTaskProgressDetail renders finalizing sources without fake ETA", () => {
   const label = formatTaskProgressDetail("fetch", {
     active: true,

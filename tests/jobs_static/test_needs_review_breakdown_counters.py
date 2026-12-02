@@ -79,6 +79,26 @@ def test_pipeline_summary_counts_clean_ok_and_ok_with_warnings_separately() -> N
     assert summary["failedSources"] == 1
 
 
+def test_pipeline_summary_separates_source_kept_from_seeded_canonical_rows() -> None:
+    summary = jobs_reporting.build_pipeline_summary(
+        {},
+        [],
+        [{"name": "source", "status": "ok", "fetchedCount": 3, "keptCount": 2}],
+        5,
+        False,
+        1,
+        0,
+        0,
+        json_bytes=0,
+        light_json_bytes=0,
+    )
+
+    assert summary["rawKeptCount"] == 2
+    assert summary["sourceKeptCount"] == 2
+    assert summary["canonicalKept"] == 5
+    assert summary["seededCanonicalCount"] == 3
+
+
 def test_pipeline_summary_reports_output_size_guardrails() -> None:
     summary = jobs_reporting.build_pipeline_summary(
         {},

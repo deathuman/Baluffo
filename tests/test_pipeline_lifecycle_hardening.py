@@ -7,7 +7,12 @@ from typing import Any
 import pytest
 
 from src.bridge.pipeline_service import PipelineRuntime, PipelineService
-from src.jobs.pipeline_runtime_summary import build_fetch_task_progress_payload
+from src.jobs.common.contracts_fetch_report import normalize_fetch_report_payload
+from src.jobs.pipeline_runtime_summary import (
+    PipelineTaskRuntime,
+    build_fetch_live_task_payload,
+    build_fetch_task_progress_payload,
+)
 from tests.helpers.mutation import append_and_return
 from tests.helpers.report_state import make_parse_iso
 
@@ -20,6 +25,84 @@ class FakeLock:
 
     def __exit__(self, *args):
         return None
+
+
+def test_fetch_task_progress_merges_setup_progress_counts() -> None:
+    progress = build_fetch_task_progress_payload(
+        phase_key="deduplicating",
+        phase_label="Deduplicating jobs",
+        task_rows={},
+        extra_counts={"lifecycleRows": 42},
+    )
+
+    assert progress["counts"]["lifecycleRows"] == 42
+
+
+def test_live_task_progress_carries_setup_progress_counts() -> None:
+    runtime = PipelineTaskRuntime(setup_progress_counts={"lifecycleRows": 42})
+
+    payload = build_fetch_live_task_payload(runtime=runtime, report_path="report.json")
+
+    assert payload["taskProgress"]["counts"]["lifecycleRows"] == 42
+
+
+def test_terminal_task_payload_uses_report_progress_not_stale_runtime_counts() -> None:
+    runtime = PipelineTaskRuntime(run_id="fetch_1", current_output_count=110)
+    terminal_progress = {
+        "active": False,
+        "phaseKey": "completed",
+        "phaseLabel": "Completed",
+        "mode": "determinate",
+        "ratio": 1.0,
+        "counts": {
+            "sourceCount": 3,
+            "outputCount": 87,
+            "rawKeptCount": 23,
+            "sourceKeptCount": 23,
+            "seededCanonicalCount": 87,
+            "canonicalKept": 110,
+            "finalOutputCount": 87,
+            "outputBasis": "deduplicated",
+        },
+    }
+
+    payload = build_fetch_live_task_payload(
+        runtime=runtime,
+        report_path="report.json",
+        finished_at="2026-03-22T12:00:03Z",
+        terminal_summary={
+            "outputCount": 87,
+            "rawKeptCount": 23,
+            "canonicalKept": 110,
+            "seededCanonicalCount": 87,
+            "outputBasis": "deduplicated",
+        },
+        terminal_progress=terminal_progress,
+    )
+
+    assert payload["taskProgress"]["phaseKey"] == "completed"
+    assert payload["taskProgress"]["counts"] == terminal_progress["counts"]
+    assert payload["summary"]["outputCount"] == 87
+    assert payload["summary"]["rawKeptCount"] == 23
+
+
+def test_fetch_report_live_progress_keeps_relocated_lifecycle_row_count() -> None:
+    payload = {
+        "taskProgress": {
+            "active": True,
+            "phaseKey": "deduplicating",
+            "phaseLabel": "Deduplicating jobs",
+            "mode": "indeterminate",
+            "ratio": 0.0,
+            "counts": {"lifecycleRows": 12, "sourceCount": 3},
+        },
+        "runtime": {"setupTiming": {"counts": {"lifecycleRows": 12}}},
+    }
+
+    jobs = normalize_fetch_report_payload(payload)
+
+    assert jobs["taskProgress"]["counts"]["lifecycleRows"] == 12
+    assert jobs["runtime"]["setupTiming"]["counts"]["lifecycleRows"] == 12
 
 
 def test_fetch_task_progress_ratio_is_count_based() -> None:

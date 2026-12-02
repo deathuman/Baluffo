@@ -1,9 +1,14 @@
+import json
 from pathlib import Path
 from typing import Any
 
 import src.admin_bridge as admin_bridge
 from src import jobs_fetcher as jf
-from src.bridge.fetch_report_summary import compact_fetch_report_summary_payload
+from src.bridge.fetch_report_summary import (
+    compact_fetch_report_summary_payload,
+    load_fetch_task_identity_artifact,
+    task_artifact_supersedes_summary,
+)
 from src.jobs.common.contracts_fetch_report import normalize_fetch_report_payload
 from src.shared.json_io import read_json
 from tests.helpers.source_loaders import empty_loader
@@ -74,6 +79,10 @@ def _assert_completed_fetch_report_truth(report: dict[str, Any], output_dir: Pat
     assert int(counts.get("outputCount") or 0) == output_count
     assert int(source_health.get("totalSources") or 0) == source_count
     assert int(source_health.get("failedSources") or 0) == failed_sources
+    assert int(source_health.get("okSources") or 0) == int(summary.get("successfulSources") or 0)
+    assert int(source_health.get("excludedSources") or 0) == int(
+        summary.get("excludedSources") or 0
+    )
     assert int(lifecycle_summary.get("activeCount") or 0) == int(
         summary.get("lifecycleActiveCount") or 0
     )
@@ -86,6 +95,15 @@ def _assert_completed_fetch_report_truth(report: dict[str, Any], output_dir: Pat
         "applying_lifecycleMs",
         "running_quality_auditsMs",
         "writing_outputsMs",
+        # Report-assembly tail after the writing_outputs phase timer stops.
+        "tailTimingSummaryMs",
+        "tailSummaryPayloadMs",
+        "tailDedupEvidenceMs",
+        "tailReportNormalizeMs",
+        "tailSourceStateMs",
+        "tailProviderOverlapMs",
+        "tailHealthSummaryMs",
+        "tailAssemblyMs",
     }
     assert all(int(value) >= 0 for value in finalization_timing.values())
 
@@ -320,6 +338,118 @@ def test_availability_health_survives_bridge_and_summary_normalization() -> None
         "deduplicatingMs": 120,
         "reconciling_identitiesMs": 30,
     }
+
+
+def test_task_artifact_supersedes_only_a_newer_run() -> None:
+    assert task_artifact_supersedes_summary(
+        {"runId": "new", "active": True, "startedAt": "2026-07-02T10:10:00Z"},
+        {"runId": "old", "finishedAt": "2026-07-02T10:05:00Z"},
+    )
+    assert task_artifact_supersedes_summary(
+        {
+            "runId": "new",
+            "status": "ok",
+            "startedAt": "2026-07-02T10:10:00Z",
+            "finishedAt": "2026-07-02T10:15:00Z",
+        },
+        {
+            "runId": "old",
+            "status": "ok",
+            "startedAt": "2026-07-02T09:55:00Z",
+            "finishedAt": "2026-07-02T10:05:00Z",
+        },
+    )
+    assert task_artifact_supersedes_summary(
+        {"runId": "new", "finishedAt": "2026-07-02T10:20:00Z"},
+        {"runId": "old", "finishedAt": "2026-07-02T10:05:00Z"},
+    )
+    assert not task_artifact_supersedes_summary(
+        {"runId": "old", "active": True, "startedAt": "2026-07-02T09:00:00Z"},
+        {"runId": "new", "finishedAt": "2026-07-02T10:05:00Z"},
+    )
+    assert not task_artifact_supersedes_summary(
+        {
+            "runId": "old",
+            "status": "ok",
+            "startedAt": "2026-07-02T09:00:00Z",
+            "finishedAt": "2026-07-02T09:10:00Z",
+        },
+        {"runId": "new", "active": True, "startedAt": "2026-07-02T10:05:00Z"},
+    )
+    assert not task_artifact_supersedes_summary(
+        {"runId": "task", "finishedAt": "2026-07-02T10:20:00Z"},
+        {
+            "runId": "summary",
+            "startedAt": "2026-07-02T10:00:00Z",
+            "finishedAt": "2026-07-02T10:30:00Z",
+        },
+    )
+    assert not task_artifact_supersedes_summary(
+        {"runId": "same", "active": True}, {"runId": "same"}
+    )
+
+
+def test_task_identity_prefix_stops_before_large_work_items(tmp_path: Path) -> None:
+    task_path = tmp_path / "jobs-fetch-tasks.json"
+    task_path.write_text(
+        json.dumps(
+            {
+                "taskType": "fetch",
+                "status": "running",
+                "active": True,
+                "runId": "fetch_active",
+                "startedAt": "2026-07-02T10:10:00Z",
+                "finishedAt": "",
+                "heartbeatAt": "2026-07-02T10:10:05Z",
+                "taskProgress": {
+                    "active": True,
+                    "phaseKey": "executing_sources",
+                    "counts": {"sourceCount": 1200},
+                },
+                "workItems": [
+                    {"id": f"source_{index}", "status": "running", "error": "x" * 1024}
+                    for index in range(500)
+                ],
+                "recentEvents": [{"message": "x" * 1024} for _ in range(200)],
+                "summary": {"outputCount": 4},
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert task_path.stat().st_size > 256 * 1024
+
+    identity = load_fetch_task_identity_artifact(tmp_path / "jobs-fetch-report.json")
+
+    assert identity["runId"] == "fetch_active"
+    assert identity["active"] is True
+    assert identity["taskProgress"]["counts"]["sourceCount"] == 1200
+    assert "workItems" not in identity
+    assert "summary" not in identity
+
+
+def test_compact_summary_source_count_uses_task_counts_only() -> None:
+    compact = compact_fetch_report_summary_payload(
+        {
+            "sourceCount": 99,
+            "sources": [{"name": "ignored_a"}, {"name": "ignored_b"}],
+            "summary": {"sourceCount": 88, "totalSources": 77},
+            "taskProgress": {"counts": {"sourceCount": 7}},
+        },
+        detail_level="summary",
+    )
+
+    assert compact["sourceCount"] == 7
+    assert compact["summary"]["sourceCount"] == 7
+    assert "totalSources" not in compact["summary"]
+    assert compact["taskProgress"]["counts"]["sourceCount"] == 7
+
+    summary_only = compact_fetch_report_summary_payload(
+        {"summary": {"sourceCount": 5, "totalSources": 4}},
+        detail_level="summary",
+    )
+    assert summary_only["sourceCount"] == 0
+    assert summary_only["summary"]["sourceCount"] == 0
+    assert "totalSources" not in summary_only["summary"]
 
 
 def test_jobs_normalizer_preserves_bounded_finalization_timings() -> None:

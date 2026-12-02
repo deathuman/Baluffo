@@ -34,9 +34,7 @@ import src.jobs.common.contracts_source_reports as contracts_source_reports_mod
 from src.contracts import SCHEMA_VERSION
 from src.jobs import canonicalize as canonicalize_mod
 from src.jobs import dedup as dedup_mod
-from src.jobs import fetcher_compat_runtime as fetcher_compat_runtime_mod
 from src.jobs import pipeline as pipeline_mod
-from src.jobs import pipeline_root
 from src.jobs import registry as registry_mod
 from src.jobs import state_incremental as state_incremental_mod
 from src.jobs import transport as transport_mod
@@ -329,8 +327,6 @@ _COMPAT_VALUES: dict[str, object] = {
     "urlopen": urlopen,
 }
 
-pipeline_root.bind_jobs_fetcher(sys.modules[__name__])
-
 __all__ = [
     "SCHEMA_VERSION",
     "SOURCE_DIAGNOSTICS",
@@ -355,24 +351,11 @@ def main(*args, **kwargs):
     return pipeline_mod.main(*args, **kwargs)
 
 
-def run_pipeline(*args, **kwargs):
-    return fetcher_compat_runtime_mod.run_pipeline(*args, **kwargs)
-
-
-def run_scrapy_static_source(*args, **kwargs):
-    return fetcher_compat_runtime_mod.run_scrapy_static_source(*args, **kwargs)
-
-
-def registry_entries(adapter: str, *, enabled_only: bool = True, **kwargs):
-    return fetcher_compat_runtime_mod.registry_entries(adapter, enabled_only=enabled_only, **kwargs)
-
-
-def build_redirect_resolver(*args, **kwargs):
-    return fetcher_compat_runtime_mod.build_redirect_resolver(*args, **kwargs)
-
-
-def maybe_fetch_kojima_job_listing_html(*args, **kwargs):
-    return fetcher_compat_runtime_mod.maybe_fetch_kojima_job_listing_html(*args, **kwargs)
+run_pipeline = pipeline_mod.run_pipeline
+run_scrapy_static_source = static_mod.run_scrapy_static_source
+registry_entries = registry_mod.registry_entries
+build_redirect_resolver = transport_mod.build_redirect_resolver
+maybe_fetch_kojima_job_listing_html = html_parsers_mod.maybe_fetch_kojima_job_listing_html
 
 
 def __getattr__(name: str) -> Any:

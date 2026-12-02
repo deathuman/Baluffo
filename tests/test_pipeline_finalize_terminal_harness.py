@@ -297,6 +297,8 @@ def _run_finalize(
     *,
     source_reports: list[dict[str, Any]] | None = None,
     source_state_rows: dict[str, Any] | None = None,
+    runtime_payload: dict[str, Any] | None = None,
+    lifecycle_rows: dict[str, dict[str, Any]] | None = None,
     **harness_options: Any,
 ) -> tuple[dict[str, Any], dict[str, Any], Any, dict[str, str]]:
     calls = _install_terminal_harness(monkeypatch, **harness_options)
@@ -330,8 +332,10 @@ def _run_finalize(
         effective_seed_from_existing_output=False,
         preserve_previous_on_empty=False,
         source_state_rows=source_state_rows or {},
-        lifecycle_rows={},
-        runtime_payload={"existing": "runtime"},
+        lifecycle_rows=lifecycle_rows if lifecycle_rows is not None else {},
+        runtime_payload=(
+            runtime_payload if runtime_payload is not None else {"existing": "runtime"}
+        ),
         redirect_resolver=calls["redirect_resolver"],
         task_runtime=task_runtime,
         progress_phase=progress_phase,
@@ -348,8 +352,24 @@ def _run_finalize(
     return report, calls, paths, progress_phase
 
 
-def test_finalize_pipeline_run_writes_terminal_outputs_and_report_shape(
+def test_finalize_publishes_lifecycle_row_count_in_setup_timing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report, _calls, _paths, _phase = _run_finalize(
+        tmp_path,
+        monkeypatch,
+        lifecycle_rows={"job-1": {"status": "active"}},
+        runtime_payload={"setupTiming": {"counts": {"sourceStateRows": 2}}},
+    )
+
+    assert report["runtime"]["setupTiming"]["counts"] == {
+        "sourceStateRows": 2,
+        "lifecycleRows": 1,
+    }
+
+
+def test_finalize_pipeline_run_writes_terminal_outputs_and_report_shape(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     report, calls, paths, progress_phase = _run_finalize(tmp_path, monkeypatch)
 
@@ -362,10 +382,13 @@ def test_finalize_pipeline_run_writes_terminal_outputs_and_report_shape(
         "writing_outputs",
     ]
     assert calls["task_states"][:-1] == [{"finished_at": "", "force": True}] * 5
-    assert calls["task_states"][-1] == {
-        "finished_at": "2026-06-21T10:00:00+00:00",
-        "force": True,
-    }
+    terminal_task_state = calls["task_states"][-1]
+    assert terminal_task_state["finished_at"] == "2026-06-21T10:00:00+00:00"
+    assert terminal_task_state["force"] is True
+    # The terminal task artifact must carry the report's own final counts and
+    # completed progress, not the runtime's pre-dedup canonical running total.
+    assert terminal_task_state["terminal_summary"]["outputCount"] == 1
+    assert terminal_task_state["terminal_progress"]["phaseKey"] == "completed"
 
     assert report["outputs"]["json"] == str(paths.json_path)
     assert report["outputs"]["lightJson"] == str(paths.light_json_path)
@@ -381,7 +404,49 @@ def test_finalize_pipeline_run_writes_terminal_outputs_and_report_shape(
         "applying_lifecycleMs",
         "running_quality_auditsMs",
         "writing_outputsMs",
+        # Report-assembly tail measured after the writing_outputs timer stops.
+        "tailTimingSummaryMs",
+        "tailSummaryPayloadMs",
+        "tailDedupEvidenceMs",
+        "tailReportNormalizeMs",
+        "tailSourceStateMs",
+        "tailProviderOverlapMs",
+        "tailHealthSummaryMs",
+        "tailAssemblyMs",
     }
+    assert all(
+        isinstance(value, int) and value >= 0
+        for value in report["runtime"]["finalizationTiming"].values()
+    )
+    # Every declared tail segment reaches the report exactly once; a renamed
+    # mark would otherwise add a key the log line never prints.
+    assert set(report["runtime"]["finalizationTiming"]) - {
+        "deduplicatingMs",
+        "reconciling_identitiesMs",
+        "applying_lifecycleMs",
+        "running_quality_auditsMs",
+        "writing_outputsMs",
+    } == {f"{name}Ms" for name in pipeline_finalize._FINALIZE_TAIL_SEGMENTS} | {"tailAssemblyMs"}
+    # The write and terminal-write segments follow the report write, so they are
+    # only observable on this log line; a renamed segment must fail a test.
+    tail_lines = [
+        line for line in capsys.readouterr().out.splitlines() if "INFO finalizeTail" in line
+    ]
+    assert len(tail_lines) == 1
+    for key in (
+        "tailTimingSummaryMs",
+        "tailSummaryPayloadMs",
+        "tailDedupEvidenceMs",
+        "tailReportNormalizeMs",
+        "tailSourceStateMs",
+        "tailProviderOverlapMs",
+        "tailHealthSummaryMs",
+        "tailReportWriteMs",
+        "tailTerminalWritesMs",
+        "tailAssemblyMs",
+        "tailAllMs",
+    ):
+        assert f"{key}=" in tail_lines[0]
     assert report["runtime"]["lifecycle"]["owner"] == "fetch_report"
     assert report["summary"]["outputCount"] == 1
     assert set(report["summary"]) >= {"jsonBytes", "lightJsonBytes"}

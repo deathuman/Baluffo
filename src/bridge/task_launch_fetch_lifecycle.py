@@ -55,6 +55,12 @@ _FETCH_LIFECYCLE_COUNT_KEYS = {
     "completedTasks",
     "resolvedSources",
     "outputCount",
+    "rawKeptCount",
+    "sourceKeptCount",
+    "canonicalKept",
+    "seededCanonicalCount",
+    "finalOutputCount",
+    "outputBasis",
     "failedSources",
     "excludedSources",
     "executionElapsedMs",
@@ -87,6 +93,18 @@ _FETCH_LIFECYCLE_SUMMARY_KEYS = {
     "lightOutputPath",
     "csvPath",
     "outputCount",
+    "rawKeptCount",
+    "sourceKeptCount",
+    "canonicalKept",
+    "seededCanonicalCount",
+    "finalOutput",
+    "finalOutputCount",
+    "dedupMerged",
+    "mergedCount",
+    "rawFetched",
+    "rawFetchedCount",
+    "inputCount",
+    "outputBasis",
     "keptCount",
     "fetchedCount",
     "failedSources",
@@ -253,11 +271,47 @@ def active_fetch_start_response(
 # ── close / heartbeat / watch ───────────────────────────────────────
 
 
+def _log_fetch_close_timing(
+    ctx: FetchLifecycleContext,
+    *,
+    run_id: str,
+    report: dict[str, Any],
+    source_runs_ms: int,
+    jobs_feed_ms: int | None,
+    mirrors_ms: int,
+    sources_mirrored: bool,
+    feed_mirrored: bool | None = None,
+) -> None:
+    """Record how long the report-driven closeout mirrors took.
+
+    The feed mirror runs only after the report is terminal, so its timing rules
+    it out of (or into) the gap between the child's last finalize phase and
+    feed_projection. Timing evidence must never break the closeout it measures.
+    """
+    fields: dict[str, Any] = {
+        "runId": str(run_id or ""),
+        "sourceRowCount": len(report.get("sources") or []),
+        "sourceRunsMirrorMs": int(source_runs_ms),
+        "sourceRunsMirrored": bool(sources_mirrored),
+        # Elapsed from close entry through both mirrors; finish_lifecycle_run is
+        # not included, so this is not named closeMs.
+        "mirrorsMs": int(mirrors_ms),
+    }
+    if jobs_feed_ms is not None:
+        fields["jobsFeedMirrorMs"] = int(jobs_feed_ms)
+        fields["jobsFeedMirrored"] = bool(feed_mirrored)
+    try:
+        ctx.bridge_log("info", "jobs_fetch_lifecycle_close_timing", **fields)
+    except (RuntimeError, OSError, TypeError, ValueError):
+        return
+
+
 def close_fetch_lifecycle_from_report(
     ctx: FetchLifecycleContext,
     *,
     run_id: str,
 ) -> bool:
+    close_started = time.monotonic()
     reader = (
         ctx.load_runtime_evidence if callable(ctx.load_runtime_evidence) else ctx.load_json_object
     )
@@ -288,24 +342,55 @@ def close_fetch_lifecycle_from_report(
             progress=dict(repaired.get("taskProgress") or {}),
         )
         return True
-    ctx.mirror_fetch_source_runs(report)
+    mirror_started = time.monotonic()
+    sources_mirrored = ctx.mirror_fetch_source_runs(report)
+    source_runs_ms = max(0, int((time.monotonic() - mirror_started) * 1000))
     summary = dict(report.get("summary") or {})
+    terminal_progress = report.get("taskProgress")
+    progress_kwargs = (
+        {"progress": dict(terminal_progress)}
+        if isinstance(terminal_progress, dict) and terminal_progress
+        else {}
+    )
     if fetch_summary_is_failed(summary):
+        _log_fetch_close_timing(
+            ctx,
+            run_id=run_id,
+            report=report,
+            source_runs_ms=source_runs_ms,
+            jobs_feed_ms=None,
+            mirrors_ms=max(0, int((time.monotonic() - close_started) * 1000)),
+            sources_mirrored=sources_mirrored,
+        )
         ctx.fail_lifecycle_run(
             run_id,
             "fetch",
             finished_at=finished,
             terminal_reason="failed",
             summary=summary,
+            **progress_kwargs,
         )
         return True
-    ctx.mirror_jobs_feed_rows(report)
+    feed_started = time.monotonic()
+    feed_mirrored = ctx.mirror_jobs_feed_rows(report)
+    jobs_feed_ms = max(0, int((time.monotonic() - feed_started) * 1000))
+    _log_fetch_close_timing(
+        ctx,
+        run_id=run_id,
+        report=report,
+        source_runs_ms=source_runs_ms,
+        jobs_feed_ms=jobs_feed_ms,
+        mirrors_ms=max(0, int((time.monotonic() - close_started) * 1000)),
+        sources_mirrored=sources_mirrored,
+        feed_mirrored=feed_mirrored,
+    )
     ctx.finish_lifecycle_run(
         run_id,
         "fetch",
         finished_at=finished,
         terminal_reason="completed",
         summary=summary,
+        **progress_kwargs,
     )
     return True
 

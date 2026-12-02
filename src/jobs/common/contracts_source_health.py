@@ -194,11 +194,16 @@ def _provider_child_rows(source_rows: Any) -> list[dict[str, Any]]:
 
 
 def derive_source_health(source_rows: Any) -> dict[str, Any]:
+    # contracts_fetch_report imports this module for report normalization, so
+    # resolve the shared counter lazily; summary and sourceHealth then bucket
+    # the same statuses with one implementation.
+    from src.jobs.common.contracts_fetch_report import count_source_statuses
+
     rows = [_source_health_row(row) for row in json_object_rows(source_rows)]
+    status_counts = count_source_statuses(rows)
     # Read `details` off the raw payload: _source_health_row keeps only the
     # contract fields, so a derived row no longer carries its children.
     child_rows = _provider_child_rows(source_rows)
-    failed_rows = [row for row in rows if row["status"] == "error"]
     excluded_rows = [row for row in rows if row["status"] == "excluded"]
     dynamic_redundant_rows = [
         row for row in excluded_rows if row["exclusionReason"] == "dynamic_redundant_provider"
@@ -265,10 +270,10 @@ def derive_source_health(source_rows: Any) -> dict[str, Any]:
     )
 
     return {
-        "totalSources": len(rows),
-        "okSources": sum(1 for row in rows if row["status"] == "ok"),
-        "failedSources": len(failed_rows),
-        "excludedSources": len(excluded_rows),
+        "totalSources": status_counts["sourceCount"],
+        "okSources": status_counts["successfulSources"],
+        "failedSources": status_counts["failedSources"],
+        "excludedSources": status_counts["excludedSources"],
         "skippedSources": sum(1 for row in excluded_rows if clean_text(row.get("exclusionReason"))),
         "dynamicRedundantStaticSources": len(dynamic_redundant_rows),
         "zeroKeptSources": len(zero_kept_rows),

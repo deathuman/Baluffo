@@ -28,6 +28,8 @@ from src.bridge.fetch_report_summary import (
     compact_browser_fallback_health,
     compact_source_health_summary,
     load_fetch_report_summary_artifact,
+    load_fetch_task_identity_artifact,
+    task_artifact_owns_summary,
 )
 from src.bridge.ops_api_core import OpsApiState, _latest_time_text, _row_active, _task_type
 from src.bridge.performance_profile import time_operation
@@ -231,6 +233,13 @@ class OpsApiHealthMixin(OpsApiState):
         now derive those alerts from this one read.
         """
         source_artifact = load_fetch_report_summary_artifact(self._paths.jobs_fetch_report)
+        if task_artifact_owns_summary(
+            load_fetch_task_identity_artifact(self._paths.jobs_fetch_report),
+            source_artifact,
+        ):
+            # A terminal sidecar from the previous run must not drive the live
+            # KPI/source-health cards while a new task artifact is active.
+            source_artifact = {}
         source_outcome = compact_source_health_summary(source_artifact.get("sourceHealth"))
         source_runtime = as_json_object(source_artifact.get("runtime"))
         raw_browser_health = source_runtime.get("browserFallbackHealth")
@@ -478,9 +487,7 @@ class OpsApiHealthMixin(OpsApiState):
             last_success = as_json_object(metrics.get("lastSuccessFetch"))
             latest_fetch = as_json_object(metrics.get("latestFetch"))
             latest_summary = as_json_object(latest_fetch.get("summary"))
-            source_count = int(
-                latest_summary.get("sourceCount") or latest_summary.get("totalSources") or 0
-            )
+            source_count = int(latest_summary.get("sourceCount") or 0)
             failed_sources = int(latest_summary.get("failedSources") or 0)
             kpis: dict[str, Any] = {
                 "sevenDayFetchSuccessRate": round(float(metrics["successRate7d"]), 4),

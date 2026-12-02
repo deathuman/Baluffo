@@ -7,6 +7,7 @@ from unittest import mock
 import pytest
 
 from src.exceptions import AdapterValidationError
+from src.jobs import pipeline as pipeline_mod
 from src.jobs.browser_fallback import BrowserFallbackCircuitBreaker
 
 from ._helpers import (
@@ -195,7 +196,11 @@ def test_run_pipeline_writes_parser_regression_queue_for_top_level_site_changed_
 
     with workspace_tmpdir("jobs-fetcher-parser-regression-queue") as tmp:
         out = Path(tmp)
-        with mock.patch.object(jf, "build_redirect_resolver", return_value=DummyRedirectResolver()):
+        with mock.patch.object(
+            pipeline_mod,
+            "build_redirect_resolver",
+            return_value=DummyRedirectResolver(),
+        ):
             report = jf.run_pipeline(
                 output_dir=out,
                 source_loaders=[("scrapy_static_sources", scraper_loader)],
@@ -363,8 +368,8 @@ def test_static_loader_disables_browser_fallback_after_environment_failure() -> 
     def failing_fetch_text(_url: str, _timeout: int) -> str:
         raise RuntimeError("HTTP Error 403: forbidden")
 
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = sources
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = sources
     try:
         with pytest.raises(AdapterValidationError):
             jf.run_static_studio_pages_source(
@@ -377,7 +382,7 @@ def test_static_loader_disables_browser_fallback_after_environment_failure() -> 
                 force_refresh_all=True,
             )
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
     assert browser_calls == ["https://alpha.example/careers"]
     state_row = breaker.to_state_row()

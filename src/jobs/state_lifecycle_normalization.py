@@ -10,7 +10,10 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused lifecycle tests.
 
 from __future__ import annotations
 
+import gzip
 import json
+import sys
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -116,37 +119,264 @@ def lifecycle_state_fingerprint(path: Path) -> tuple[int, int] | None:
 
 
 def read_job_lifecycle_state(state_path: Path) -> dict[str, dict[str, Any]]:
-    payload = read_json_object(state_path, {})
-    normalized = _payload_already_normalized(payload)
-    if normalized is not None:
-        return normalized
-    normalized_payload = _sl.normalize_job_lifecycle_payload(payload)
+    """Read the lifecycle rows without materializing the whole JSON parse tree.
+
+    The state file can be hundreds of megabytes. A normal ``json.load`` keeps the
+    top-level wrapper, the ``jobs`` mapping and every row dict in one tree while
+    the parser runs, which is the largest retained block in finalize. This reader
+    parses the top-level object and the ``jobs`` mapping incrementally, yielding
+    one row at a time, then reuses the writer's normalized shape when the sample
+    proves it. Legacy payloads still go through the full normalizer.
+
+    Field names are interned as each row is decoded, so the repeated keys share
+    one string instead of allocating one per row. Row keys and values are left
+    untouched.
+    """
+    resolved = existing_json_candidate(Path(state_path))
+    if resolved is None:
+        return {}
+    try:
+        with _open_lifecycle_json(resolved) as handle:
+            metadata, jobs = _read_lifecycle_json_document(handle)
+    except (OSError, json.JSONDecodeError):
+        # Match the old read_json path: unreadable/missing files and malformed
+        # JSON fall back to empty, but invalid UTF-8 and truncated gzip still
+        # fail loudly. Silently resetting lifecycle state would let finalize
+        # overwrite the persisted history with an empty state.
+        return {}
+    if not isinstance(jobs, dict):
+        return {}
+    if _lifecycle_jobs_already_normalized(
+        metadata.get("schemaVersion"), metadata.get("updatedAt"), jobs
+    ):
+        return jobs
+    normalized_payload = _sl.normalize_job_lifecycle_payload(
+        {
+            "schemaVersion": metadata.get("schemaVersion", ""),
+            "updatedAt": metadata.get("updatedAt", ""),
+            "jobs": jobs,
+        }
+    )
     rows = normalized_payload.get("jobs")
     return rows if isinstance(rows, dict) else {}
 
 
-def _payload_already_normalized(payload: Any) -> dict[str, dict[str, Any]] | None:
-    """Return the row dict if payload already matches the writer's normalized shape.
+def _open_lifecycle_json(path: Path) -> Any:
+    if path.suffix == ".gz":
+        return gzip.open(path, mode="rt", encoding="utf-8")
+    return path.open(mode="r", encoding="utf-8")
 
-    Files written by `write_job_lifecycle_state` are normalized by construction, so a
-    second pass through `normalize_job_lifecycle_payload` is a pure no-op that costs
-    wall-clock on every read (the seeded 35 MB lifecycle file made this dominant in
-    the pipeline benchmark). Spot-check a bounded sample and trust the rest; any
-    drift falls back to full normalization.
-    """
-    if not isinstance(payload, dict):
-        return None
-    if payload.get("schemaVersion") != SCHEMA_VERSION:
-        return None
-    jobs = payload.get("jobs")
-    if not isinstance(jobs, dict):
-        return None
-    if not isinstance(payload.get("updatedAt"), str):
-        return None
-    sample = list(jobs.items())[:_LIFECYCLE_NORMALIZE_SPOT_CHECK_ROWS]
-    if not all(_lifecycle_row_is_normalized(key, entry) for key, entry in sample):
-        return None
-    return jobs
+
+_LIFECYCLE_JSON_BLOCK_BYTES = 256 * 1024
+_LIFECYCLE_JSON_WHITESPACE = " \t\r\n"
+_LIFECYCLE_JSON_FIELD_KEYS = frozenset(
+    {
+        "schemaVersion",
+        "updatedAt",
+        "jobs",
+        "status",
+        "firstSeenAt",
+        "lastSeenAt",
+        "removedAt",
+        "archivedAt",
+        "title",
+        "company",
+        "city",
+        "country",
+        "jobLink",
+        "source",
+        "sourceJobId",
+        "postedAt",
+        "lifecycleEvent",
+        "lifecycleReason",
+        "availabilityId",
+        "availabilityStatus",
+        "availabilityCheckedAt",
+        "availabilityVerifiedAt",
+        "availabilityUnavailableAt",
+        "availabilityEvidence",
+        "availabilityAliases",
+        "availabilityClosureOrigin",
+        "consecutiveAvailabilityFailures",
+        "availabilityTransitionId",
+        "availabilityPendingEvidence",
+        "kind",
+        "confidence",
+        "checkedAt",
+        "index",
+    }
+)
+
+
+def _intern_lifecycle_field_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    return {
+        (sys.intern(key) if key in _LIFECYCLE_JSON_FIELD_KEYS else key): value
+        for key, value in pairs
+    }
+
+
+class _LifecycleJsonReader:
+    """Incremental reader for the lifecycle document's top-level object and jobs."""
+
+    def __init__(self, handle: Any) -> None:
+        self._handle = handle
+        self._decoder = json.JSONDecoder(object_pairs_hook=_intern_lifecycle_field_keys)
+        self.buffer = ""
+        self.position = 0
+        self.eof = False
+
+    def _pull(self) -> bool:
+        chunk = self._handle.read(_LIFECYCLE_JSON_BLOCK_BYTES)
+        if not chunk:
+            self.eof = True
+            return False
+        self.buffer += chunk
+        return True
+
+    def _compact(self) -> None:
+        if self.position > _LIFECYCLE_JSON_BLOCK_BYTES:
+            self.buffer = self.buffer[self.position :]
+            self.position = 0
+
+    def _skip_whitespace(self) -> None:
+        while (
+            self.position < len(self.buffer)
+            and self.buffer[self.position] in _LIFECYCLE_JSON_WHITESPACE
+        ):
+            self.position += 1
+
+    def _fill(self) -> None:
+        while self.position >= len(self.buffer) and not self.eof:
+            if not self._pull():
+                break
+            self._skip_whitespace()
+
+    def _expect(self, char: str) -> None:
+        while True:
+            self._skip_whitespace()
+            if self.position < len(self.buffer):
+                if self.buffer[self.position] == char:
+                    self.position += 1
+                    return
+                raise json.JSONDecodeError(f"expected {char}", self.buffer, self.position)
+            if self.eof:
+                raise json.JSONDecodeError(f"expected {char}", self.buffer, self.position)
+            self._pull()
+
+    def read_value(self) -> Any:
+        while True:
+            self._skip_whitespace()
+            self._fill()
+            if self.position >= len(self.buffer):
+                raise json.JSONDecodeError("unexpected eof", self.buffer, self.position)
+            try:
+                value, end = self._decoder.raw_decode(self.buffer, self.position)
+            except json.JSONDecodeError:
+                if self.eof:
+                    raise
+                self._pull()
+                continue
+            self.position = end
+            self._compact()
+            return value
+
+    def read_object_items(self) -> dict[str, Any]:
+        self._expect("{")
+        rows: dict[str, Any] = {}
+        after_comma = False
+        while True:
+            self._skip_whitespace()
+            self._fill()
+            if self.position >= len(self.buffer):
+                raise json.JSONDecodeError("unexpected eof", self.buffer, self.position)
+            if self.buffer[self.position] == "}":
+                if after_comma:
+                    raise json.JSONDecodeError("trailing comma", self.buffer, self.position)
+                self.position += 1
+                return rows
+            key = self.read_value()
+            after_comma = False
+            if not isinstance(key, str):
+                raise json.JSONDecodeError("object key is not a string", self.buffer, self.position)
+            self._expect(":")
+            rows[key] = self.read_value()
+            self._skip_whitespace()
+            self._fill()
+            if self.position < len(self.buffer) and self.buffer[self.position] == ",":
+                self.position += 1
+                after_comma = True
+                continue
+            if self.position < len(self.buffer) and self.buffer[self.position] == "}":
+                self.position += 1
+                return rows
+            if self.eof:
+                raise json.JSONDecodeError("unexpected eof", self.buffer, self.position)
+            raise json.JSONDecodeError("expected , or }", self.buffer, self.position)
+
+    def ensure_trailing_whitespace(self) -> None:
+        while True:
+            self._skip_whitespace()
+            if self.position < len(self.buffer):
+                if self.buffer[self.position :].strip():
+                    raise json.JSONDecodeError("trailing data", self.buffer, self.position)
+                self.position = len(self.buffer)
+            if self.eof:
+                return
+            self._pull()
+
+
+def _read_lifecycle_json_document(handle: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    reader = _LifecycleJsonReader(handle)
+    reader._expect("{")
+    metadata: dict[str, Any] = {}
+    jobs: dict[str, Any] = {}
+    after_comma = False
+    while True:
+        reader._skip_whitespace()
+        reader._fill()
+        if reader.position >= len(reader.buffer):
+            raise json.JSONDecodeError("unexpected eof", reader.buffer, reader.position)
+        if reader.buffer[reader.position] == "}":
+            if after_comma:
+                raise json.JSONDecodeError("trailing comma", reader.buffer, reader.position)
+            reader.position += 1
+            reader.ensure_trailing_whitespace()
+            return metadata, jobs
+        key = reader.read_value()
+        after_comma = False
+        if not isinstance(key, str):
+            raise json.JSONDecodeError("object key is not a string", reader.buffer, reader.position)
+        reader._expect(":")
+        if key == "jobs":
+            jobs = reader.read_object_items()
+        else:
+            value = reader.read_value()
+            if key in {"schemaVersion", "updatedAt"}:
+                metadata[key] = value
+        reader._skip_whitespace()
+        reader._fill()
+        if reader.position < len(reader.buffer) and reader.buffer[reader.position] == ",":
+            reader.position += 1
+            after_comma = True
+            continue
+        if reader.position < len(reader.buffer) and reader.buffer[reader.position] == "}":
+            reader.position += 1
+            reader.ensure_trailing_whitespace()
+            return metadata, jobs
+        if reader.eof:
+            raise json.JSONDecodeError("unexpected eof", reader.buffer, reader.position)
+        raise json.JSONDecodeError("expected , or }", reader.buffer, reader.position)
+
+
+def _lifecycle_jobs_already_normalized(
+    schema_version: Any, updated_at: Any, jobs: dict[str, Any]
+) -> bool:
+    if schema_version != SCHEMA_VERSION:
+        return False
+    if not isinstance(updated_at, str):
+        return False
+    sample = islice(jobs.items(), _LIFECYCLE_NORMALIZE_SPOT_CHECK_ROWS)
+    return all(_lifecycle_row_is_normalized(key, entry) for key, entry in sample)
 
 
 def _lifecycle_row_is_normalized(key: Any, entry: Any) -> bool:

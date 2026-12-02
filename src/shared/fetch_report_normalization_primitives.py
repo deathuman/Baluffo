@@ -25,6 +25,18 @@ FINALIZATION_TIMING_KEYS = (
     "applying_lifecycleMs",
     "running_quality_auditsMs",
     "writing_outputsMs",
+    # The phase timer stops when writing_outputs exits, but the report only
+    # turns terminal after the report-assembly tail and its write. These
+    # segment timings make that tail attributable instead of a silent gap
+    # between the last ledger phase and feed_projection.
+    "tailTimingSummaryMs",
+    "tailSummaryPayloadMs",
+    "tailDedupEvidenceMs",
+    "tailReportNormalizeMs",
+    "tailSourceStateMs",
+    "tailProviderOverlapMs",
+    "tailHealthSummaryMs",
+    "tailAssemblyMs",
 )
 
 

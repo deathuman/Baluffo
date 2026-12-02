@@ -12,6 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from src.bridge.report_normalizer import strip_duplicated_fetch_report_payload
 from src.jobs.common.contracts_dedup_review_state import (
     merge_dedup_review_state_into_dedup_evidence,
     read_dedup_review_state_artifact,
@@ -41,6 +42,20 @@ def load_fetch_report_with_dedup_review_state(
     jobs_fetch_report_path: Path,
     dedup_review_state_path: Path,
 ) -> tuple[dict[str, Any], str]:
-    payload = normalize_fetch_report_contract(load_runtime_evidence(jobs_fetch_report_path, {}))
+    """Load the fetch report admin surfaces serve, with dedup review state merged in.
+
+    The duplicated source rows are stripped before normalization: no reader of this
+    payload uses ``sourceFamilies`` or ``summary.currentRunMergedDedupKeys``, and
+    walking them made every full-report read slower for data nothing serves.
+    """
+    # Drop the duplicated rows before normalization: the served report never uses them
+    # and walking 2,475 family rows cost ~50 ms per full-report read for nothing.
+    report = load_runtime_evidence(jobs_fetch_report_path, {})
+    if isinstance(report, dict):
+        report = strip_duplicated_fetch_report_payload(report)
+    payload = normalize_fetch_report_contract(report)
+    # The contract normalizer always emits sourceFamilies (empty when the artifact had
+    # none), so drop the shell it just re-added.
+    payload.pop("sourceFamilies", None)
     review_state, warning = read_dedup_review_state_artifact(dedup_review_state_path)
     return merge_dedup_review_state_into_fetch_report(payload, review_state), warning

@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+from typing import Any
+
 from src import source_audit_sweep as sweep
+from src.storage import EvidenceArchiveStore
+from tests.helpers.temp_paths import workspace_tmpdir
 
 
 def test_build_report_classifies_active_sources_and_mismatches() -> None:
@@ -168,10 +172,127 @@ def test_build_report_classifies_active_sources_and_mismatches() -> None:
     assert [row["name"] for row in issues["dead_listing_page"]] == ["Dead Studio"]
 
 
+def test_compact_artifact_hydrates_family_rows_from_source_details_archive() -> None:
+    full_sources = [
+        {
+            "name": "static_source::static:listing_url:https://dead.example/jobs",
+            "adapter": "static",
+            "status": "ok",
+            "keptCount": 0,
+            "fetchedCount": 0,
+            "details": [
+                {
+                    "name": "Dead Studio",
+                    "adapter": "static",
+                    "status": "ok",
+                    "keptCount": 0,
+                    "fetchedCount": 0,
+                    "failureBucket": "dead_listing_page",
+                    "zeroKeptClassification": "dead_listing_page",
+                }
+            ],
+        },
+        {
+            "name": "greenhouse_boards",
+            "adapter": "greenhouse",
+            "status": "error",
+            "error": "HTTP 500",
+            "keptCount": 0,
+            "fetchedCount": 0,
+            "details": [
+                {
+                    "name": "Broken Board",
+                    "adapter": "greenhouse",
+                    "status": "error",
+                    "error": "HTTP 500",
+                    "keptCount": 0,
+                    "fetchedCount": 0,
+                }
+            ],
+        },
+    ]
+    with workspace_tmpdir("source-audit-sweep-archive") as data_dir:
+        entry = EvidenceArchiveStore(data_dir).write_archive(
+            run_id="fetch_compact",
+            kind="source-details",
+            payload={"schemaVersion": 1, "runId": "fetch_compact", "sources": full_sources},
+        )
+        compact_report: dict[str, Any] = {
+            "runId": "fetch_compact",
+            "sources": [
+                {key: value for key, value in row.items() if key != "details"}
+                for row in full_sources
+            ],
+            "sourceFamilies": [{"name": "wellfound", "status": "excluded", "adapter": "wellfound"}],
+            "sourceRuns": {
+                "format": "sqlite",
+                "rowCount": len(full_sources),
+                "familyRowCount": 3,
+                "sourceDetailsArchive": entry,
+            },
+        }
+
+        hydrated, coverage = sweep._hydrate_report_source_families(  # noqa: SLF001
+            compact_report, data_dir
+        )
+        assert coverage["sourceFamilies"] == "archive"
+        assert "warning" not in coverage
+        family_names = {row["name"] for row in hydrated["sourceFamilies"]}
+        assert family_names == {
+            "static_source::static:listing_url:https://dead.example/jobs",
+            "greenhouse_boards",
+            "wellfound",
+        }
+        assert [
+            row["details"][0]["name"] for row in hydrated["sourceFamilies"] if row.get("details")
+        ] == ["Dead Studio", "Broken Board"]
+
+        report = sweep.build_report(
+            fetch_report=hydrated,
+            source_state={},
+            registry_active=[],
+            unified_light=[],
+            report_coverage=coverage,
+        )
+        rows = {row["name"]: row for row in report["sources"]}
+        assert rows["Dead Studio"]["classification"] == "dead_listing_page"
+        assert rows["Broken Board"]["classification"] == "error"
+        assert report["reportCoverage"]["sourceFamilies"] == "archive"
+
+        # An unreadable archive must drop the retained childless families: auditing
+        # only those would report a handful of sources instead of the run's rows.
+        broken = {
+            **compact_report,
+            "sourceRuns": {
+                **compact_report["sourceRuns"],
+                "sourceDetailsArchive": {"path": "artifacts/missing/source-details.json.gz"},
+            },
+        }
+        degraded, degraded_coverage = sweep._hydrate_report_source_families(  # noqa: SLF001
+            broken, data_dir
+        )
+        assert degraded["sourceFamilies"] == []
+        assert degraded_coverage["sourceFamilies"] == "sources"
+        assert "unreadable" in degraded_coverage["warning"]
+        degraded_report = sweep.build_report(
+            fetch_report=degraded,
+            source_state={},
+            registry_active=[],
+            unified_light=[],
+            report_coverage=degraded_coverage,
+        )
+        assert len(degraded_report["sources"]) == 2
+        assert degraded_report["reportCoverage"]["sourceFamilies"] == "sources"
+
+
 def test_render_markdown_includes_summary_sections() -> None:
     report = {
         "generatedAt": "2026-03-30T08:55:00+00:00",
         "manifest": {"lastRunId": "20260330_084311", "status": "success"},
+        "reportCoverage": {
+            "sourceFamilies": "archive",
+            "warning": "hydrated 2 of 3 report family rows",
+        },
         "scope": {
             "fetchRunId": "fetch_test",
             "fetchStartedAt": "2026-03-30T08:43:11+00:00",
@@ -223,4 +344,6 @@ def test_render_markdown_includes_summary_sections() -> None:
     assert "stale (fetch run fetch_test)" in text
     assert "Family summary" in text
     assert "Follow-up buckets" in text
+    assert "Report coverage: archive" in text
+    assert "Coverage warning: hydrated 2 of 3 report family rows" in text
     assert "Needs review" in text

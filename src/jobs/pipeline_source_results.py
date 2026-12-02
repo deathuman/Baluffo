@@ -13,28 +13,31 @@ import time
 from collections import Counter
 from collections.abc import Mapping
 from http.client import InvalidURL
-from typing import Any, Protocol, cast
+from typing import Any
 
-from src.jobs import fetch_counters, pipeline_root
+from src.jobs import fetch_counters
 from src.jobs.canonicalize import (
     CanonicalNormalizer,
     GoogleSheetsCategoryLinkStatusResolver,
     GoogleSheetsProviderTitleResolver,
 )
+from src.jobs.common.config import SOURCE_DIAGNOSTICS
 from src.jobs.common.taxonomy import (
-    ClassificationContext,
     FailureBucket,
     classification_context_from_source_detail,
     classify_zero_kept,
+    failure_bucket_from_zero_extract_context,
     has_details_broken_signal,
     map_error_to_failure_bucket,
 )
 from src.jobs.models import CanonicalJob
+from src.jobs.pipeline_runtime_summary import update_fetch_work_item_progress
 from src.jobs.row_payload import row_payload
 from src.jobs.text_utils import clean_text, norm_text
 from src.jobs_fetcher_registry import SOURCE_REPORT_META
 from src.shared.failure_class import classify_source_failure
 from src.shared.json_shapes import as_json_list, as_json_object, json_object_rows
+from src.shared.utils import now_iso
 
 from .pipeline_runtime_writers import bind_fetch_text_to_source
 from .reporting_summary import format_source_error
@@ -129,67 +132,48 @@ def _accepted_loader_kwargs(loader: Any, loader_kwargs: dict[str, Any]) -> dict[
     return {key: value for key, value in loader_kwargs.items() if key in signature.parameters}
 
 
-class _PipelineSourceResultsRoot(Protocol):
-    SOURCE_DIAGNOSTICS: Mapping[str, dict[str, Any]]
-
-    def _default_adapter_for_loader(self, name: str, base_meta: Mapping[str, Any]) -> str: ...
-
-    def now_iso(self) -> str: ...
-
-    def update_fetch_work_item_progress(
-        self,
-        task_runtime: Any,
-        source_name: str,
-        *,
-        phase_key: str = "",
-        phase_label: str = "",
-        counts: dict[str, Any] | None = None,
-        target_label: str = "",
-        target_url: str = "",
-        wait_reason: str = "",
-        emit_event: bool = False,
-        event_level: str = "muted",
-        event_message: str = "",
-    ) -> None: ...
-
-    def _is_provider_family_adapter(self, adapter_name: str) -> bool: ...
-
-    def _is_social_subsource_report(self, source_name: str, adapter_name: str) -> bool: ...
-
-    def _failure_bucket_from_zero_extract_context(
-        self,
-        context: ClassificationContext,
-        zero_kept_classification: str,
-    ) -> FailureBucket: ...
+def _default_adapter_for_loader(name: str, base_meta: Mapping[str, Any]) -> str:
+    adapter = clean_text(base_meta.get("adapter"))
+    if adapter:
+        return adapter
+    if clean_text(name).startswith("static_source::"):
+        return "static"
+    return "custom"
 
 
-class _ZeroKeptFailureBucketResolver(Protocol):
-    """Only the zero-kept failure-bucket hook ``_classify_report_outcome`` needs."""
+def _is_provider_family_adapter(adapter_name: str) -> bool:
+    return norm_text(adapter_name) in {
+        "ashby",
+        "breezy",
+        "greenhouse",
+        "jazzhr",
+        "lever",
+        "oracle_hcm",
+        "personio",
+        "pinpoint",
+        "recruitee",
+        "smartrecruiters",
+        "teamtailor",
+        "workable",
+    }
 
-    def _failure_bucket_from_zero_extract_context(
-        self,
-        context: ClassificationContext,
-        zero_kept_classification: str,
-    ) -> FailureBucket: ...
 
-
-def _require_root() -> _PipelineSourceResultsRoot:
-    return cast(
-        _PipelineSourceResultsRoot,
-        pipeline_root.require_pipeline_root("pipeline_source_results"),
-    )
+def _is_social_subsource_report(source_name: str, adapter_name: str) -> bool:
+    return norm_text(adapter_name) == "social" and clean_text(source_name) in {
+        "social_x",
+        "social_mastodon",
+    }
 
 
 def _build_initial_report(
     *,
     name: str,
     base_meta: Mapping[str, Any],
-    root_module: _PipelineSourceResultsRoot,
 ) -> dict[str, Any]:
     return {
         "name": name,
         "status": "ok",
-        "adapter": root_module._default_adapter_for_loader(name, base_meta),
+        "adapter": _default_adapter_for_loader(name, base_meta),
         "fetchStrategy": clean_text(base_meta.get("fetchStrategy")) or "auto",
         "studio": clean_text(base_meta.get("studio")) or "",
         "fetchedCount": 0,
@@ -222,7 +206,6 @@ def _build_initial_report(
 def _build_loader_callbacks(
     *,
     name: str,
-    root_module: _PipelineSourceResultsRoot,
     task_runtime: Any,
     task_rows: Any,
     task_lock: Any,
@@ -244,7 +227,7 @@ def _build_loader_callbacks(
                 and row.get("status") == "running"
                 and not row.get("_sourceCeilingExceeded")
             ):
-                row["heartbeatAt"] = root_module.now_iso()
+                row["heartbeatAt"] = now_iso()
                 updated = True
         if updated:
             write_task_state(force=True)
@@ -266,7 +249,7 @@ def _build_loader_callbacks(
                 # The worker was abandoned at the source ceiling; its late progress
                 # must not refresh the terminal row or rewrite the task artifact.
                 return
-        root_module.update_fetch_work_item_progress(
+        update_fetch_work_item_progress(
             task_runtime,
             name,
             phase_key=phase_key,
@@ -483,10 +466,9 @@ def _apply_detail_drop_accounting(
 def _apply_diagnostics(
     *,
     name: str,
-    root_module: _PipelineSourceResultsRoot,
     report: dict[str, Any],
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    diag = as_json_object(root_module.SOURCE_DIAGNOSTICS.get(name))
+    diag = as_json_object(SOURCE_DIAGNOSTICS.get(name))
     if clean_text(diag.get("adapter")):
         report["adapter"] = clean_text(diag.get("adapter"))
     if clean_text(diag.get("studio")):
@@ -543,16 +525,15 @@ def _apply_detail_cache_counts(
 def _apply_provider_or_social_counts(
     *,
     name: str,
-    root_module: _PipelineSourceResultsRoot,
     report: dict[str, Any],
     detail_rows: list[dict[str, Any]],
 ) -> None:
     if not detail_rows:
         return
     adapter = clean_text(report.get("adapter"))
-    if root_module._is_provider_family_adapter(adapter):
+    if _is_provider_family_adapter(adapter):
         _apply_detail_cache_counts(report=report, detail_rows=detail_rows, prefix="board")
-    if root_module._is_social_subsource_report(name, adapter):
+    if _is_social_subsource_report(name, adapter):
         _apply_detail_cache_counts(report=report, detail_rows=detail_rows, prefix="subsource")
 
 
@@ -811,7 +792,6 @@ def _apply_static_detail_evidence_to_report(
 def _classify_report_outcome(
     *,
     report: dict[str, Any],
-    root_module: _ZeroKeptFailureBucketResolver,
 ) -> None:
     cls_context = classification_context_from_source_detail(report)
     zero_kept_classification = classify_zero_kept(cls_context)
@@ -821,7 +801,7 @@ def _classify_report_outcome(
         and report["status"] != "excluded"
         and failure_bucket == FailureBucket.UNKNOWN
     ):
-        failure_bucket = root_module._failure_bucket_from_zero_extract_context(
+        failure_bucket = failure_bucket_from_zero_extract_context(
             cls_context,
             zero_kept_classification.value,
         )
@@ -874,10 +854,9 @@ def execute_loader(
     guarded_try_playwright,
     guarded_try_playwright_json=None,
 ) -> tuple[dict[str, Any], list[CanonicalJob]]:
-    root_module = _require_root()
     source_started = time.perf_counter()
     base_meta = as_json_object(SOURCE_REPORT_META.get(name))
-    report = _build_initial_report(name=name, base_meta=base_meta, root_module=root_module)
+    report = _build_initial_report(name=name, base_meta=base_meta)
     report_loss = as_json_object(report.get("loss"))
     adapter_name = norm_text(report.get("adapter"))
     # S2: per-source HTTP counters. Off unless BALUFFO_FETCH_COUNTERS is set; with it off
@@ -894,7 +873,6 @@ def execute_loader(
     canonical_batch: list[CanonicalJob] = []
     heartbeat_callback, progress_callback = _build_loader_callbacks(
         name=name,
-        root_module=root_module,
         task_runtime=task_runtime,
         task_rows=task_rows,
         task_lock=task_lock,
@@ -947,10 +925,9 @@ def execute_loader(
             canonical_batch=canonical_batch,
             report=report,
         )
-        diag, detail_rows = _apply_diagnostics(name=name, root_module=root_module, report=report)
+        diag, detail_rows = _apply_diagnostics(name=name, report=report)
         _apply_provider_or_social_counts(
             name=name,
-            root_module=root_module,
             report=report,
             detail_rows=detail_rows,
         )
@@ -979,10 +956,9 @@ def execute_loader(
     except _SourceExecutionFailure as exc:
         report["status"] = "error"
         report["error"] = format_source_error(name, exc)
-        diag, detail_rows = _apply_diagnostics(name=name, root_module=root_module, report=report)
+        diag, detail_rows = _apply_diagnostics(name=name, report=report)
         _apply_provider_or_social_counts(
             name=name,
-            root_module=root_module,
             report=report,
             detail_rows=detail_rows,
         )
@@ -1002,5 +978,5 @@ def execute_loader(
 
     report["durationMs"] = int((time.perf_counter() - source_started) * 1000)
     fetch_counters.fold_source_counters(report, source_counters)
-    _classify_report_outcome(report=report, root_module=root_module)
+    _classify_report_outcome(report=report)
     return report, canonical_batch

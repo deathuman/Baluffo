@@ -170,8 +170,8 @@ def global_seam_guard_message(before: Mapping[str, Any], *, test: str = "") -> s
 def global_seam_guard(request: pytest.FixtureRequest) -> Iterator[None]:
     """Fail the test that leaves a process-global transport seam changed.
 
-    Reported as a teardown error, the same way ``compat_seam_guard`` reports, because the
-    comparison has to happen after the test's own teardown restored what it meant to restore.
+    Reported as a teardown error, because the comparison has to happen after the test's own
+    teardown restored what it meant to restore.
     Registered for the whole suite by ``tests/conftest.py``, which imports this fixture by name;
     autouse fixtures are set up before a test's own, so this runs after ``monkeypatch`` and any
     ``addfinalizer`` have put their patches back.

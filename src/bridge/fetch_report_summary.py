@@ -16,10 +16,27 @@ from typing import Any
 from src.shared.coerce import as_dict as _as_dict
 from src.shared.coerce import as_list as _as_list
 from src.shared.coerce import as_text as _clean_text
+from src.shared.partial_json import decode_json_span, read_json_prefix, top_level_json_field_spans
 from src.shared.utils import int_or_default as _safe_int
+from src.shared.utils import parse_iso
 from src.source_registry_io import load_runtime_evidence, save_json_atomic
 
 FETCH_REPORT_SUMMARY_FILE_NAME = "jobs-fetch-report-summary.json"
+_FETCH_REPORT_PREFIX_SUMMARY_MAX_BYTES = 1024 * 1024
+_TASK_STATE_FILE_NAME = "jobs-fetch-tasks.json"
+_TASK_IDENTITY_SCAN_MAX_BYTES = 256 * 1024
+_FETCH_ARTIFACT_TERMINAL_STATUSES = frozenset(
+    {
+        "ok",
+        "completed",
+        "complete",
+        "error",
+        "failed",
+        "aborted",
+        "cancelled",
+        "canceled",
+    }
+)
 DEFAULT_LIVE_SOURCE_LIMIT = 25
 # A history slot is a full report (tens of MiB), so its timings view is capped by
 # the source registry's order of magnitude, not the 25-row live-poll budget.
@@ -29,11 +46,19 @@ _HISTORY_TIMINGS_STAGE_LIMIT = 32
 _SUMMARY_KEYS = (
     "status",
     "outputCount",
+    "rawKeptCount",
+    "sourceKeptCount",
+    "canonicalKept",
+    "seededCanonicalCount",
+    "finalOutput",
+    "finalOutputCount",
+    "dedupMerged",
+    "rawFetched",
+    "rawFetchedCount",
+    "outputBasis",
     "keptCount",
     "fetchedCount",
     "failedSources",
-    "totalSources",
-    "sourceCount",
     "successfulSources",
     "excludedSources",
     "durationMs",
@@ -288,18 +313,118 @@ def _source_health_summary(payload: dict[str, Any]) -> dict[str, int]:
     return compact_source_health_summary(payload.get("sourceHealth"))
 
 
-def _summary_source_count(payload: dict[str, Any], summary: dict[str, Any]) -> int:
-    progress = _as_dict(payload.get("taskProgress"))
-    counts = _as_dict(progress.get("counts"))
-    sources = _as_list(payload.get("sources"))
-    return max(
-        0,
-        _safe_int(payload.get("sourceCount")),
-        _safe_int(summary.get("sourceCount")),
-        _safe_int(summary.get("totalSources")),
-        _safe_int(counts.get("sourceCount")),
-        len([row for row in sources if isinstance(row, dict)]),
+def fetch_artifact_is_terminal(payload: dict[str, Any]) -> bool:
+    status = str(payload.get("status") or "").strip().lower()
+    return bool(str(payload.get("finishedAt") or "").strip()) or (
+        status in _FETCH_ARTIFACT_TERMINAL_STATUSES
     )
+
+
+def task_artifact_is_active(task: dict[str, Any]) -> bool:
+    if fetch_artifact_is_terminal(task):
+        return False
+    progress = _as_dict(task.get("taskProgress"))
+    status = str(task.get("status") or "").strip().lower()
+    return (
+        bool(task.get("active"))
+        or bool(progress.get("active"))
+        or status
+        in {
+            "queued",
+            "starting",
+            "started",
+            "running",
+            "active",
+        }
+    )
+
+
+def fetch_artifact_shares_run(task: dict[str, Any], summary: dict[str, Any]) -> bool:
+    """Whether both artifacts describe the same run without relying on file mtimes."""
+    task_run_id = str(task.get("runId") or "").strip()
+    summary_run_id = str(summary.get("runId") or "").strip()
+    if task_run_id or summary_run_id:
+        return bool(task_run_id and summary_run_id and task_run_id == summary_run_id)
+    task_started = parse_iso(task.get("startedAt"))
+    summary_started = parse_iso(summary.get("startedAt"))
+    if task_started and summary_started:
+        return task_started == summary_started
+    task_finished = parse_iso(task.get("finishedAt"))
+    summary_finished = parse_iso(summary.get("finishedAt"))
+    return bool(task_finished and summary_finished and task_finished == summary_finished)
+
+
+def task_artifact_supersedes_summary(
+    task: dict[str, Any],
+    summary: dict[str, Any],
+) -> bool:
+    """Whether the task artifact belongs to a newer run than the summary artifact.
+
+    Run identity is the primary key: the same run is never a supersession. For
+    different runs, ``startedAt`` decides; ``finishedAt`` covers a missing start
+    time. Active and terminal artifacts use the same comparison, so endpoint
+    precedence never depends on branch order.
+    """
+    if not task:
+        return False
+    if not summary:
+        return True
+    task_run_id = str(task.get("runId") or "").strip()
+    summary_run_id = str(summary.get("runId") or "").strip()
+    if fetch_artifact_shares_run(task, summary):
+        return False
+    if summary_run_id and not task_run_id:
+        return False
+    task_started = parse_iso(task.get("startedAt"))
+    summary_started = parse_iso(summary.get("startedAt"))
+    if task_started and summary_started and task_started != summary_started:
+        return task_started > summary_started
+    task_finished = parse_iso(task.get("finishedAt"))
+    summary_finished = parse_iso(summary.get("finishedAt"))
+    if task_finished and summary_finished and task_finished != summary_finished:
+        return task_finished > summary_finished
+    if task_started and summary_finished:
+        return task_started > summary_finished
+    if task_finished and summary_started:
+        return task_finished > summary_started
+    return not summary_run_id and (task_started is not None or task_finished is not None)
+
+
+def task_artifact_owns_summary(task: dict[str, Any], summary: dict[str, Any]) -> bool:
+    """Whether the task artifact should drive the current view over a summary artifact.
+
+    For the same run, a terminal summary is authoritative; otherwise the task
+    artifact wins because a live summary is deliberately source-free. Across
+    runs, only a newer task supersedes the summary.
+    """
+    if not task:
+        return False
+    if not summary:
+        return True
+    if fetch_artifact_shares_run(task, summary):
+        return not fetch_artifact_is_terminal(summary)
+    return task_artifact_supersedes_summary(task, summary)
+
+
+def load_fetch_task_identity_artifact(report_path: Path | str) -> dict[str, Any]:
+    """Read only the task artifact's run identity, never its work items."""
+    text = read_json_prefix(
+        Path(report_path).with_name(_TASK_STATE_FILE_NAME),
+        max_bytes=_TASK_IDENTITY_SCAN_MAX_BYTES,
+    )
+    if not text:
+        return {}
+    spans = top_level_json_field_spans(text)
+    if not spans:
+        return {}
+    return {
+        "runId": decode_json_span(text, spans, "runId", ""),
+        "status": decode_json_span(text, spans, "status", ""),
+        "startedAt": decode_json_span(text, spans, "startedAt", ""),
+        "finishedAt": decode_json_span(text, spans, "finishedAt", ""),
+        "active": bool(decode_json_span(text, spans, "active", False)),
+        "taskProgress": _as_dict(decode_json_span(text, spans, "taskProgress", {})),
+    }
 
 
 def compact_fetch_report_summary_payload(
@@ -311,15 +436,15 @@ def compact_fetch_report_summary_payload(
     source_limit: int = DEFAULT_LIVE_SOURCE_LIMIT,
 ) -> dict[str, Any]:
     report = _as_dict(payload)
-    summary_src = _as_dict(report.get("summary"))
-    summary = {key: summary_src.get(key) for key in _SUMMARY_KEYS if key in summary_src}
-    source_count = _summary_source_count(report, summary)
-    if source_count and "sourceCount" not in summary:
-        summary["sourceCount"] = source_count
     progress_src = _as_dict(report.get("taskProgress"))
     counts = _as_dict(progress_src.get("counts"))
-    if source_count and "sourceCount" not in counts:
-        counts["sourceCount"] = source_count
+    # The live task-state writer and terminal finalize both publish the source
+    # count under taskProgress.counts. Summary, top-level and source-row copies
+    # are projections; reading them back could let a stale shape win.
+    source_count = max(0, _safe_int(counts.get("sourceCount")))
+    summary_src = _as_dict(report.get("summary"))
+    summary = {key: summary_src.get(key) for key in _SUMMARY_KEYS if key in summary_src}
+    summary["sourceCount"] = source_count
     phase_key = _clean_text(progress_src.get("phaseKey") or progress_src.get("phase"))
     phase_label = _clean_text(progress_src.get("phaseLabel") or progress_src.get("label"))
     task_progress = {
@@ -409,6 +534,24 @@ def compact_fetch_report_summary_payload(
 
 def load_fetch_report_summary_artifact(report_path: Path | str) -> dict[str, Any]:
     return _as_dict(load_runtime_evidence(fetch_report_summary_path(report_path), {}))
+
+
+def load_fetch_report_prefix_summary(report_path: Path | str) -> dict[str, Any]:
+    """Read run identity and summary from a bounded prefix of the full report."""
+    text = read_json_prefix(Path(report_path), max_bytes=_FETCH_REPORT_PREFIX_SUMMARY_MAX_BYTES)
+    if not text:
+        return {}
+    spans = top_level_json_field_spans(text)
+    if not spans:
+        return {}
+    summary = _as_dict(decode_json_span(text, spans, "summary", {}))
+    if not summary:
+        return {}
+    return {
+        "runId": decode_json_span(text, spans, "runId", ""),
+        "finishedAt": decode_json_span(text, spans, "finishedAt", ""),
+        "summary": summary,
+    }
 
 
 def load_fetch_task_summary_artifact(report_path: Path | str) -> dict[str, Any]:

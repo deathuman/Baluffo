@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from src.jobs import pipeline_source_loop as _loop_mod
-from src.jobs import pipeline_stage_source_execution as stage_mod
+from src.jobs import pipeline_source_results as _results_mod
 from src.jobs.browser_fallback import (
     BROWSER_FALLBACK_STATE_KEY,
     ENVIRONMENT_BLOCKED_ERROR_TEXT,
@@ -67,9 +67,9 @@ def _run_preflight_stage(
 ) -> None:
     monkeypatch.setattr(_loop_mod, "browser_pool_enabled", lambda: True)
     monkeypatch.setattr(_loop_mod, "BrowserFallbackPool", lambda: pool)
-    monkeypatch.setattr(stage_mod, "_default_adapter_for_loader", lambda _name, _meta: "static")
+    monkeypatch.setattr(_results_mod, "_default_adapter_for_loader", lambda _name, _meta: "static")
     monkeypatch.setattr(
-        stage_mod,
+        _loop_mod,
         "resolve_fetch_browser_fallback_helper",
         lambda: lambda _url, _timeout: ("", ""),
     )
@@ -191,12 +191,12 @@ def test_stage_enables_browser_for_static_sources_and_not_non_static_sources(mon
     async_listing_fetch = lambda _client, _job, _url, _timeout: ""
 
     monkeypatch.setattr(
-        stage_mod,
+        _results_mod,
         "_default_adapter_for_loader",
         lambda name, _meta: "static" if name == "static_source" else "greenhouse",
     )
     monkeypatch.setattr(
-        stage_mod,
+        _loop_mod,
         "resolve_fetch_browser_fallback_helper",
         lambda: lambda url, timeout: append_and_return(browser_calls, (url, timeout), ("", "")),
     )
@@ -285,9 +285,9 @@ def test_stage_caps_browser_fallback_concurrency_to_max_workers(monkeypatch) -> 
             observed.exit()
         return "", ""
 
-    monkeypatch.setattr(stage_mod, "_default_adapter_for_loader", lambda _name, _meta: "static")
+    monkeypatch.setattr(_results_mod, "_default_adapter_for_loader", lambda _name, _meta: "static")
     monkeypatch.setattr(
-        stage_mod, "resolve_fetch_browser_fallback_helper", lambda: fake_try_playwright
+        _loop_mod, "resolve_fetch_browser_fallback_helper", lambda: fake_try_playwright
     )
 
     config = SourceExecutionStageConfig(
@@ -360,9 +360,9 @@ def test_stage_caps_browser_fallback_concurrency_to_max_workers(monkeypatch) -> 
 
 
 def test_stage_persists_browser_fallback_circuit_breaker_state(monkeypatch) -> None:
-    monkeypatch.setattr(stage_mod, "_default_adapter_for_loader", lambda _name, _meta: "static")
+    monkeypatch.setattr(_results_mod, "_default_adapter_for_loader", lambda _name, _meta: "static")
     monkeypatch.setattr(
-        stage_mod,
+        _loop_mod,
         "resolve_fetch_browser_fallback_helper",
         lambda: (
             lambda _url, _timeout: (
@@ -650,7 +650,7 @@ def test_stage_passes_heartbeat_to_any_loader_that_accepts_it_without_breaking_p
 def test_stage_reclassifies_zero_kept_static_manual_no_jobs_sources(monkeypatch) -> None:
     source_name = "static_source::static:listing_url:https://example.com/jobs"
     monkeypatch.setitem(
-        stage_mod.SOURCE_DIAGNOSTICS,
+        _results_mod.SOURCE_DIAGNOSTICS,
         source_name,
         {
             "partialErrors": [

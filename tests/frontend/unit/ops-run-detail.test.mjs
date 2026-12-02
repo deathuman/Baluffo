@@ -112,6 +112,44 @@ test("summary counts render as labelled stats, not raw camelCase keys", () => {
   assert.doesNotMatch(html, /failedProbeCount/);
 });
 
+test("an active raw-kept outputCount is labelled raw, not final output", () => {
+  const html = renderRunDetailHtml(makeView(), {
+    analysis: {
+      summaryCounts: {
+        outputCount: 1056,
+        rawKeptCount: 1056,
+        outputBasis: "raw_kept"
+      }
+    }
+  });
+
+  assert.match(html, /Raw kept \(pre-dedup\)/);
+  assert.doesNotMatch(html, /Final output/);
+});
+
+test("raw, seeded, canonical and final aliases render once each", () => {
+  const html = renderRunDetailHtml(makeView(), {
+    analysis: {
+      summaryCounts: {
+        rawKeptCount: 23,
+        sourceKeptCount: 23,
+        seededCanonicalCount: 87,
+        canonicalKept: 110,
+        outputCount: 87,
+        finalOutputCount: 87,
+        finalOutput: 87,
+        outputBasis: "deduplicated"
+      }
+    }
+  });
+
+  assert.equal(html.split("Raw kept (pre-dedup)").length - 1, 1);
+  assert.equal(html.split("Final output").length - 1, 1);
+  assert.equal(html.split("Canonical kept (pre-dedup)").length - 1, 1);
+  assert.equal(html.split("Seeded into canonical pool").length - 1, 1);
+  assert.doesNotMatch(html, /outputBasis|sourceKeptCount|finalOutputCount/);
+});
+
 test("a discovery run tooltip shows the rescued split beside the failure count", () => {
   const tooltip = buildRunStatusTooltip({
     type: "discovery",

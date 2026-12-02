@@ -83,8 +83,8 @@ def test_normalize_source_report_row_preserves_structured_details_and_site_chang
 
 def test_run_greenhouse_boards_source_with_fixture() -> None:
     payload = _fixture("greenhouse_guerrilla_jobs.json")
-    previous = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    previous = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Guerrilla Games",
             "studio": "Guerrilla Games",
@@ -96,7 +96,7 @@ def test_run_greenhouse_boards_source_with_fixture() -> None:
 
     try:
         with mock.patch.object(
-            jobs_registry, "STUDIO_SOURCE_REGISTRY", list(jf.STUDIO_SOURCE_REGISTRY)
+            jobs_registry, "STUDIO_SOURCE_REGISTRY", list(jobs_registry.STUDIO_SOURCE_REGISTRY)
         ):
 
             def fake_fetch(url: str, _: int) -> str:
@@ -110,7 +110,7 @@ def test_run_greenhouse_boards_source_with_fixture() -> None:
             assert len(rows) == 2
             assert any("guerrilla-games/jobs/" in row["jobLink"] for row in rows)
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = previous
+        jobs_registry.STUDIO_SOURCE_REGISTRY = previous
 
 
 def test_run_greenhouse_boards_source_reports_filtered_rows_not_an_empty_board() -> None:
@@ -135,8 +135,8 @@ def test_run_greenhouse_boards_source_reports_filtered_rows_not_an_empty_board()
             ]
         }
     )
-    previous = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    previous = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Sporty Group",
             "studio": "Sporty Group",
@@ -148,7 +148,7 @@ def test_run_greenhouse_boards_source_reports_filtered_rows_not_an_empty_board()
 
     try:
         with mock.patch.object(
-            jobs_registry, "STUDIO_SOURCE_REGISTRY", list(jf.STUDIO_SOURCE_REGISTRY)
+            jobs_registry, "STUDIO_SOURCE_REGISTRY", list(jobs_registry.STUDIO_SOURCE_REGISTRY)
         ):
             rows = jf.run_greenhouse_boards_source(
                 fetch_text=lambda _url, _timeout: payload,
@@ -157,7 +157,7 @@ def test_run_greenhouse_boards_source_reports_filtered_rows_not_an_empty_board()
                 backoff_s=0,
             )
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = previous
+        jobs_registry.STUDIO_SOURCE_REGISTRY = previous
 
     assert rows == []
     detail = jf.SOURCE_DIAGNOSTICS["greenhouse_boards"]["details"][0]
@@ -170,8 +170,8 @@ def test_run_greenhouse_boards_source_reports_filtered_rows_not_an_empty_board()
 
 def test_run_greenhouse_boards_source_targets_one_board_by_host_and_tenant() -> None:
     payload = _fixture("greenhouse_guerrilla_jobs.json")
-    previous = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    previous = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Guerrilla Games",
             "studio": "Guerrilla Games",
@@ -193,7 +193,7 @@ def test_run_greenhouse_boards_source_targets_one_board_by_host_and_tenant() -> 
 
     try:
         with mock.patch.object(
-            jobs_registry, "STUDIO_SOURCE_REGISTRY", list(jf.STUDIO_SOURCE_REGISTRY)
+            jobs_registry, "STUDIO_SOURCE_REGISTRY", list(jobs_registry.STUDIO_SOURCE_REGISTRY)
         ):
 
             def fake_fetch(url: str, _: int) -> str:
@@ -213,12 +213,12 @@ def test_run_greenhouse_boards_source_targets_one_board_by_host_and_tenant() -> 
             assert "/kambi/jobs" in fetched[0]
             assert len(rows) == 2
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = previous
+        jobs_registry.STUDIO_SOURCE_REGISTRY = previous
 
 
 def test_run_greenhouse_boards_source_rejects_an_unregistered_board_selection() -> None:
-    previous = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    previous = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Guerrilla Games",
             "studio": "Guerrilla Games",
@@ -231,7 +231,7 @@ def test_run_greenhouse_boards_source_rejects_an_unregistered_board_selection() 
 
     try:
         with mock.patch.object(
-            jobs_registry, "STUDIO_SOURCE_REGISTRY", list(jf.STUDIO_SOURCE_REGISTRY)
+            jobs_registry, "STUDIO_SOURCE_REGISTRY", list(jobs_registry.STUDIO_SOURCE_REGISTRY)
         ):
             with pytest.raises(AdapterValidationError, match="no registered board matched"):
                 jf.run_greenhouse_boards_source(
@@ -242,7 +242,7 @@ def test_run_greenhouse_boards_source_rejects_an_unregistered_board_selection() 
                     board_keys=frozenset({"job-boards.greenhouse.io/renamed-board"}),
                 )
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = previous
+        jobs_registry.STUDIO_SOURCE_REGISTRY = previous
 
 
 def test_run_teamtailor_source_with_fixture() -> None:

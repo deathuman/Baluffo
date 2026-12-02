@@ -128,7 +128,7 @@ function buildFailureRows({ latest, buckets, deadlineRows }) {
       rows.push({
         source: row.name,
         failure: row.status,
-        detail: [row.reason, row.kept ? `kept ${countText(row.kept)}` : ""].filter(Boolean).join(" · ")
+        detail: [row.reason, row.kept ? `raw kept ${countText(row.kept)}` : ""].filter(Boolean).join(" · ")
       });
     });
   deadlineRows.slice(0, MAX_SOURCE_ROWS).forEach(row => {
@@ -174,9 +174,14 @@ function buildSummaryItems({ latest, history }) {
       note: `p95 source ${formatDuration(toNumber(latest?.p95SourceDurationMs))}`
     },
     {
-      label: "Kept",
+      label: "Final output",
       value: `${countText(latest?.outputCount)} of ${countText(latest?.inputCount)}`,
-      note: "jobs kept / read"
+      note: (Object.prototype.hasOwnProperty.call(latest || {}, "rawKeptCount")
+        || Object.prototype.hasOwnProperty.call(latest || {}, "sourceKeptCount"))
+        ? `${countText(latest.rawKeptCount ?? latest.sourceKeptCount)} raw kept from sources${toNumber(latest?.seededCanonicalCount) > 0
+          ? ` + ${countText(latest.seededCanonicalCount)} seeded`
+          : ""} before dedup`
+        : "deduplicated jobs / rows read"
     },
     {
       label: "Failed sources",
@@ -210,6 +215,12 @@ function buildEvidence({ latest, history, summary, failureRows, slowestRows, buc
       durationMs: toNumber(latest?.durationMs),
       inputCount: toNumber(latest?.inputCount),
       outputCount: toNumber(latest?.outputCount),
+      rawKeptCount: toNumber(latest?.rawKeptCount),
+      sourceKeptCount: toNumber(latest?.sourceKeptCount),
+      seededCanonicalCount: toNumber(latest?.seededCanonicalCount),
+      finalOutputCount: toNumber(latest?.finalOutputCount),
+      outputBasis: textValue(latest?.outputBasis),
+      dedupMerged: toNumber(latest?.dedupMerged),
       sourceCount: toNumber(latest?.sourceCount),
       failedSources: toNumber(latest?.failedSources),
       sourceFailureRate: toNumber(latest?.sourceFailureRate),

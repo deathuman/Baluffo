@@ -2,11 +2,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from src.bridge.fetch_report_review_state import load_fetch_report_with_dedup_review_state
+from src.bridge.report_normalizer import normalize_fetch_report_contract
 from src.bridge.routes.get_fetch_report import handle_fetch_report_routes
 from tests.helpers.bridge_api import FakeHandler
 from tests.helpers.fetch_report_api import MinimalFetchReportRouteApi
-from tests.helpers.json_files import write_json
+from tests.helpers.json_files import load_json_object, write_json
 
+_load_json_object = load_json_object
 _write_json = write_json
 
 
@@ -19,11 +22,16 @@ def test_fetch_report_routes_accept_minimal_capability_object(tmp_path: Path) ->
         {
             "runId": "fetch_minimal_1",
             "status": "ok",
-            "summary": {"sourceCount": 2, "keptCount": 3},
+            "summary": {
+                "sourceCount": 2,
+                "keptCount": 3,
+                "currentRunMergedDedupKeys": ["dup_a", "dup_b"],
+            },
             "sources": [
                 {"name": "studio_a", "status": "ok"},
                 {"name": "studio_b", "status": "error"},
             ],
+            "sourceFamilies": [{"name": "studio_family", "status": "ok"}],
         },
     )
 
@@ -61,8 +69,47 @@ def test_fetch_report_routes_accept_minimal_capability_object(tmp_path: Path) ->
         )
         is True
     )
-    assert report_handler.sent[-1]["payload"]["runId"] == "fetch_minimal_1"
-    assert report_handler.sent[-1]["payload"]["sources"][0]["name"] == "studio_a"
+    rendered = report_handler.sent[-1]["payload"]
+    assert rendered["runId"] == "fetch_minimal_1"
+    assert [row["name"] for row in rendered["sources"]] == ["studio_a", "studio_b"]
+    assert rendered["summary"]["sourceCount"] == 2
+    # The full view drops the duplicated source rows and the write-only dedup keys;
+    # a directly written artifact keeps them (bridge-started terminal artifacts keep
+    # only childless families and compact the rest into SQLite plus the archive).
+    assert "sourceFamilies" not in rendered
+    assert "currentRunMergedDedupKeys" not in rendered["summary"]
+    artifact = _load_json_object(api.JOBS_FETCH_REPORT_PATH, {})
+    assert artifact["sourceFamilies"][0]["name"] == "studio_family"
+    assert artifact["summary"]["currentRunMergedDedupKeys"] == ["dup_a", "dup_b"]
+
+
+def test_full_report_loader_drops_the_families_shell_the_normalizer_adds(
+    tmp_path: Path,
+) -> None:
+    api = MinimalFetchReportRouteApi(tmp_path)
+    _write_json(api.DEDUP_REVIEW_STATE_PATH, {"schemaVersion": 1, "pairs": {}})
+    _write_json(
+        api.JOBS_FETCH_REPORT_PATH,
+        {
+            "runId": "fetch_loader_1",
+            "finishedAt": "2026-06-04T07:10:00Z",
+            "summary": {"sourceCount": 1, "currentRunMergedDedupKeys": ["dup_a"]},
+            "sources": [{"name": "studio_a", "status": "ok"}],
+            "sourceFamilies": [{"name": "studio_family", "status": "ok"}],
+        },
+    )
+
+    payload, _warning = load_fetch_report_with_dedup_review_state(
+        normalize_fetch_report_contract=normalize_fetch_report_contract,
+        jobs_fetch_report_path=api.JOBS_FETCH_REPORT_PATH,
+        dedup_review_state_path=api.DEDUP_REVIEW_STATE_PATH,
+    )
+
+    # The real normalizer always emits sourceFamilies, empty when the input had none;
+    # the loader must drop that shell too, not just the artifact's rows.
+    assert "sourceFamilies" not in payload
+    assert "currentRunMergedDedupKeys" not in payload["summary"]
+    assert payload["sources"][0]["name"] == "studio_a"
 
 
 def test_fetch_report_summary_and_live_views_prefer_active_task_live(tmp_path: Path) -> None:

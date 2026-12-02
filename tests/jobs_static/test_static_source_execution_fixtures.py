@@ -60,9 +60,9 @@ from ._helpers import (
 def test_run_static_studio_pages_source_with_fixture() -> None:
     listing = _fixture("littlechicken_jobs_page.html")
     detail = _fixture("littlechicken_job_detail.html")
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
     # Use example.net so the generic fallback runs (no static plugin handles it)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Fallback Test Studio",
             "studio": "Fallback Test Studio",
@@ -88,7 +88,7 @@ def test_run_static_studio_pages_source_with_fixture() -> None:
         assert len(rows) == 2
         assert any("/job/" in (row.get("jobLink") or "") for row in rows)
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_static_source_rejects_regular_pages_as_dead_listing_pages() -> None:
@@ -105,8 +105,8 @@ def test_static_source_rejects_regular_pages_as_dead_listing_pages() -> None:
           <body><h1>About</h1><p>About us</p></body>
         </html>
     """
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Example Studio (Manual Website)",
             "studio": "Example Studio",
@@ -146,12 +146,12 @@ def test_static_source_rejects_regular_pages_as_dead_listing_pages() -> None:
         assert int(normalized.get("deadListingPageCount") or 0) == 1
         assert isinstance(normalized.get("deadListingPageExamples"), list)
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_static_studio_pages_source_keeps_scanning_after_repeated_dead_detail_pages() -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Dead Detail Studio",
             "studio": "Dead Detail Studio",
@@ -189,7 +189,7 @@ def test_run_static_studio_pages_source_keeps_scanning_after_repeated_dead_detai
             static_detail_concurrency=1,
         )
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
     assert rows == []
     assert sorted(detail_fetches) == [
@@ -203,8 +203,8 @@ def test_run_static_studio_pages_source_keeps_scanning_after_repeated_dead_detai
 def test_run_static_studio_pages_source_empty_detail_batches_do_not_stop_remaining_candidates() -> (
     None
 ):
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Adaptive Detail Studio",
             "studio": "Adaptive Detail Studio",
@@ -245,7 +245,7 @@ def test_run_static_studio_pages_source_empty_detail_batches_do_not_stop_remaini
             static_detail_concurrency=3,
         )
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
     assert rows == []
     assert sorted(detail_fetches) == [

@@ -137,7 +137,52 @@ export function formatScrapyStaticSourcesTailBadge(workItems) {
   return `Browser fallback ${compactCount(completedSources)}/${compactCount(totalSources)}`;
 }
 
-function formatFetcherCounts(counts, progress) {
+function firstCount(source, keys) {
+  const value = source && typeof source === "object" && !Array.isArray(source) ? source : {};
+  for (const key of keys) {
+    if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+    const count = Number(value[key]);
+    if (Number.isFinite(count) && count >= 0) return count;
+  }
+  return null;
+}
+
+export function formatFetchOutputLabel(counts, progress, output, summary = {}) {
+  const active = Boolean(progress?.active);
+  const basis = String(counts?.outputBasis || summary?.outputBasis || "").trim().toLowerCase();
+  const rawKept = firstCount(counts, ["rawKeptCount", "sourceKeptCount"])
+    ?? firstCount(summary, ["rawKeptCount", "sourceKeptCount"])
+    ?? firstCount(counts, ["canonicalKept"])
+    ?? firstCount(summary, ["canonicalKept"])
+    ?? ((active || basis === "raw_kept") ? output : null);
+  const seeded = firstCount(counts, ["seededCanonicalCount"])
+    ?? firstCount(summary, ["seededCanonicalCount"])
+    ?? 0;
+  // An active raw-basis payload can still carry finalOutputCount for legacy
+  // consumers. Never present that provisional value as deduplicated output.
+  const finalAllowed = !active || basis === "deduplicated";
+  const summaryFinal = finalAllowed
+    ? (firstCount(summary, ["finalOutputCount"])
+      ?? firstCount(summary, ["outputCount", "finalOutput"]))
+    : null;
+  const finalOutput = finalAllowed
+    ? (firstCount(counts, ["finalOutputCount"])
+      ?? summaryFinal
+      ?? output)
+    : null;
+  const rawLabel = rawKept !== null
+    ? (seeded > 0
+      ? `raw kept ${compactCount(rawKept)} from sources + ${compactCount(seeded)} seeded (pre-dedup)`
+      : `raw kept ${compactCount(rawKept)} (pre-dedup)`)
+    : "";
+  const finalLabel = finalOutput !== null
+    ? `final output ${compactCount(finalOutput)} (deduped)`
+    : "";
+  if (rawLabel && finalLabel) return `${rawLabel} -> ${finalLabel}`;
+  return rawLabel || finalLabel || `output ${compactCount(output)}`;
+}
+
+function formatFetcherCounts(counts, progress, summary = {}) {
   const phaseKey = String(progress?.phaseKey || "").trim();
   const isPrepPhase = FETCH_PREP_PHASE_KEYS.has(phaseKey);
   const hasPrepCounts = [
@@ -176,6 +221,7 @@ function formatFetcherCounts(counts, progress) {
   const running = Math.max(0, Number(counts?.runningTasks || counts?.running || 0));
   const queued = Math.max(0, Number(counts?.queuedTasks || counts?.queued || 0));
   const output = Math.max(0, Number(counts?.outputCount || 0));
+  const outputLabel = formatFetchOutputLabel(counts, progress, output, summary);
   const failed = Math.max(0, Number(counts?.failedSources || counts?.error || 0));
   const excluded = Math.max(0, Number(counts?.excludedSources || counts?.excluded || 0));
   const okWarnings = Math.max(0, Number(counts?.okWithWarningSources || 0));
@@ -199,7 +245,7 @@ function formatFetcherCounts(counts, progress) {
     ? ` | current ${runningNames.join(", ")}${counts?.runningSourceNamesTruncated ? ", +more" : ""}`
     : "";
   const aggregateProgressLabel = aggregateLabel ? ` | ${aggregateLabel}` : "";
-  return `${resolvedLabel} | running ${compactCount(running)} | queued ${compactCount(queued)} | output ${compactCount(output)} | failed ${compactCount(failed)} | excluded ${compactCount(excluded)}${warningLabel}${aggregateProgressLabel}${rateLabel ? ` | ${ratePrefix} ${rateLabel}/min` : ""}${etaLabel ? ` | ETA ${etaLabel}` : ""}${runningNamesLabel}`;
+  return `${resolvedLabel} | running ${compactCount(running)} | queued ${compactCount(queued)} | ${outputLabel} | failed ${compactCount(failed)} | excluded ${compactCount(excluded)}${warningLabel}${aggregateProgressLabel}${rateLabel ? ` | ${ratePrefix} ${rateLabel}/min` : ""}${etaLabel ? ` | ETA ${etaLabel}` : ""}${runningNamesLabel}`;
 }
 
 function formatDiscoveryCounts(counts, progress) {
@@ -312,7 +358,7 @@ function formatPipelineCounts(counts, progress) {
 
 export function formatTaskProgressCounts(taskType, counts, progress, summary = {}) {
   const normalizedType = String(taskType || "").trim().toLowerCase();
-  if (normalizedType === "fetch") return formatFetcherCounts(counts, progress);
+  if (normalizedType === "fetch") return formatFetcherCounts(counts, progress, summary);
   if (normalizedType === "discovery") return formatDiscoveryCounts(counts, progress);
   if (normalizedType === "sync") return formatSyncCounts(counts, summary);
   if (normalizedType === "pipeline") return formatPipelineCounts(counts, progress);

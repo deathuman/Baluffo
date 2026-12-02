@@ -343,13 +343,27 @@ def _print_timing_summary(label: str, rows: list[Any], value_key: str = "duratio
 def _print_pipeline_summary(report: dict[str, Any]) -> int:
     summary = as_json_object(report.get("summary"))
     output_count = int(summary.get("outputCount") or 0)
+    raw_kept_count = int(
+        summary.get("rawKeptCount")
+        or summary.get("sourceKeptCount")
+        or summary.get("canonicalKept")
+        or 0
+    )
+    seeded_canonical = int(summary.get("seededCanonicalCount") or 0)
+    dedup_merged = int(summary.get("dedupMerged") or summary.get("mergedCount") or 0)
     failed_sources = int(summary.get("failedSources") or 0)
     runtime = as_json_object(report.get("runtime"))
     timing_summary = as_json_object(runtime.get("timingSummary"))
     stage_top = as_json_list(timing_summary.get("stageTop"))
     slowest_sources = as_json_list(runtime.get("slowestSources"))
+    raw_label = (
+        f"{raw_kept_count} raw kept from sources"
+        + (f" + {seeded_canonical} seeded" if seeded_canonical > 0 else "")
+        + " before dedup"
+    )
     print(
-        f"Jobs fetch completed. Output jobs: {output_count}. "
+        f"Jobs fetch completed. Final output: {output_count} deduplicated jobs "
+        f"({raw_label}; {dedup_merged} merged). "
         f"Failed sources: {failed_sources}. Report: {report['outputs']['report']}"
     )
     _print_timing_summary("top-stages", stage_top)

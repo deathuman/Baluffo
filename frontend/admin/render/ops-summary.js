@@ -171,7 +171,7 @@ export function renderAdminOpsFetcherMetrics(metricsEl, metrics, options = {}) {
     ${renderFetcherTable({
       title: "Slowest sources",
       className: "admin-ops-fetcher-slowest-table",
-      headers: ["Source", "Duration", "Kept"],
+      headers: ["Source", "Duration", "Raw kept"],
       rows: model.slowestRows.map(row => [row.name, row.duration, row.kept]),
       emptyText: "No source timing data yet."
     })}

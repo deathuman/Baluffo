@@ -21,8 +21,11 @@ from src.bridge.fetch_report_review_state import load_fetch_report_with_dedup_re
 from src.bridge.fetch_report_summary import (
     compact_fetch_report_summary_payload,
     compact_fetch_report_timings_payload,
+    fetch_artifact_is_terminal,
     load_fetch_report_summary_artifact,
     load_fetch_task_summary_artifact,
+    task_artifact_is_active,
+    task_artifact_owns_summary,
 )
 from src.bridge.live_fetch_report import build_live_fetch_report, load_active_fetch_task
 from src.bridge.routes.get_fetch_report_sources import (
@@ -52,36 +55,12 @@ from src.shared.partial_json import (
 
 _FETCH_REPORT_SUMMARY_CACHE: dict[str, Any] = {}
 _FETCH_REPORT_SUMMARY_SCAN_MAX_BYTES = 1024 * 1024
-_FETCH_REPORT_TERMINAL_STATUSES = {
-    "ok",
-    "completed",
-    "complete",
-    "error",
-    "failed",
-    "aborted",
-    "cancelled",
-    "canceled",
-}
 
 
 class _FetchReportRouteApi(FetchReportRouteApi, Protocol):
     FETCHER_LOG_PATH: Path
 
     def get_task_live_payload(self, task_type: str, *, summary: bool = False) -> dict[str, Any]: ...
-
-
-def _summary_payload_is_active(payload: dict[str, Any]) -> bool:
-    progress = _as_dict(payload.get("taskProgress"))
-    status = str(payload.get("status") or "").strip().lower()
-    return bool(progress.get("active")) or status in {"queued", "starting", "running", "active"}
-
-
-def _summary_payload_is_terminal(payload: dict[str, Any]) -> bool:
-    status = str(payload.get("status") or "").strip().lower()
-    return (
-        bool(str(payload.get("finishedAt") or "").strip())
-        or status in _FETCH_REPORT_TERMINAL_STATUSES
-    )
 
 
 def _read_terminal_fetch_report_summary(report_path: Path, *, newer_than_ns: int) -> dict[str, Any]:
@@ -121,7 +100,7 @@ def _read_terminal_fetch_report_summary(report_path: Path, *, newer_than_ns: int
         "cancelled",
         "canceled",
     }
-    if not _summary_payload_is_terminal(report) or _summary_payload_is_active(report):
+    if not fetch_artifact_is_terminal(report) or task_artifact_is_active(report):
         return {}
     return compact_fetch_report_summary_payload(
         report,
@@ -149,7 +128,7 @@ def _terminal_report_for_summary(
     # A stale summary sidecar can survive after task-state cleanup. In that
     # case there is no newer task artifact to use as a safe scan boundary;
     # inspect the bounded report metadata and validate the run identity below.
-    if sidecar and _summary_payload_is_active(sidecar) and not task_summary:
+    if sidecar and task_artifact_is_active(sidecar) and not task_summary:
         terminal_report_floor_ns = 0
 
     # If the full report was flushed after an active sidecar, prefer its
@@ -159,7 +138,7 @@ def _terminal_report_for_summary(
         report_path,
         newer_than_ns=terminal_report_floor_ns,
     )
-    if not terminal_report or not sidecar or not _summary_payload_is_active(sidecar):
+    if not terminal_report or not sidecar or not task_artifact_is_active(sidecar):
         return terminal_report
     sidecar_run_id = str(sidecar.get("runId") or "").strip()
     report_run_id = str(terminal_report.get("runId") or "").strip()
@@ -181,13 +160,9 @@ def _summary_artifact_payload(
     sidecar: dict[str, Any],
     task_summary: dict[str, Any],
 ) -> dict[str, Any] | None:
-    if sidecar and _summary_payload_is_terminal(sidecar):
-        return compact_fetch_report_summary_payload(
-            sidecar,
-            detail_level="summary",
-            source="fetch-report-summary-artifact",
-        )
-    if task_summary and _summary_payload_is_terminal(task_summary):
+    # One run-identity decision for active and terminal artifacts; branch order
+    # must not let an older terminal artifact outrank a newer one.
+    if task_artifact_owns_summary(task_summary, sidecar):
         return compact_fetch_report_summary_payload(
             task_summary,
             detail_level="summary",
@@ -198,12 +173,6 @@ def _summary_artifact_payload(
             sidecar,
             detail_level="summary",
             source="fetch-report-summary-artifact",
-        )
-    if task_summary:
-        return compact_fetch_report_summary_payload(
-            task_summary,
-            detail_level="summary",
-            source="jobs-fetch-tasks",
         )
     return None
 
@@ -250,6 +219,8 @@ def _fetch_report_summary_payload_from_file(path: Any) -> dict[str, Any]:
         sidecar = load_fetch_report_summary_artifact(report_path)
         task_summary = load_fetch_task_summary_artifact(report_path)
         terminal_report = _terminal_report_for_summary(report_path, sidecar, task_summary)
+        if terminal_report and task_artifact_owns_summary(task_summary, terminal_report):
+            terminal_report = {}
         return (
             terminal_report
             or _summary_artifact_payload(sidecar, task_summary)
@@ -274,6 +245,19 @@ def _fetch_report_live_payload_from_file(path: Any) -> dict[str, Any]:
             "sources": [],
         }
     sidecar = load_fetch_report_summary_artifact(report_path)
+    task_summary = load_fetch_task_summary_artifact(report_path)
+    if task_artifact_owns_summary(task_summary, sidecar):
+        payload = (
+            build_live_fetch_report(task_summary)
+            if task_artifact_is_active(task_summary)
+            else task_summary
+        )
+        return compact_fetch_report_summary_payload(
+            payload,
+            detail_level="live",
+            source="jobs-fetch-tasks",
+            include_sources=True,
+        )
     if sidecar:
         return compact_fetch_report_summary_payload(
             sidecar,
@@ -281,20 +265,8 @@ def _fetch_report_live_payload_from_file(path: Any) -> dict[str, Any]:
             source="fetch-report-summary-artifact",
             include_sources=True,
         )
-    task_summary = load_fetch_task_summary_artifact(report_path)
-    if task_summary:
-        return compact_fetch_report_summary_payload(
-            task_summary,
-            detail_level="live",
-            source="jobs-fetch-tasks",
-            include_sources=True,
-        )
     payload = _fetch_report_summary_payload_from_file(report_path)
-    summary = _as_dict(payload.get("summary"))
-    try:
-        source_count = max(0, int(payload.get("sourceCount") or summary.get("sourceCount") or 0))
-    except (TypeError, ValueError):
-        source_count = 0
+    source_count = max(0, int(payload.get("sourceCount") or 0))
     result = {
         **payload,
         "detailLevel": "live",

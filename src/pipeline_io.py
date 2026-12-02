@@ -9,7 +9,8 @@ import os
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterable, Iterator, Sequence
+import zlib
+from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -84,19 +85,31 @@ def read_existing_output(
     row_predicate: Callable[[dict[str, Any]], bool] | None = None,
 ) -> list[Any]:
     # ponytail: sidecar-only read — the legacy json.loads fallback on the
-    # 60+ MB feed blob (a ~3x parse peak) is gone; a missing sidecar cold-seeds
-    # ([]) and the pipeline rebuilds from the lifecycle carry, the source of
-    # truth. Deleting a sidecar file is safe but cold-seeds the next run.
-    sidecar_rows = read_pipeline_rows_sidecar(Path(json_path))
-    if sidecar_rows is None:
+    # 60+ MB feed blob (a ~3x parse peak) is gone; a missing or damaged sidecar
+    # cold-seeds ([]) and the pipeline rebuilds from the lifecycle carry, the
+    # source of truth. Deleting a sidecar file is safe but cold-seeds the next
+    # run.
+    reader = open_pipeline_rows_sidecar(Path(json_path))
+    if reader is None:
         return []
-    return _restore_existing_rows(
-        (row for row in sidecar_rows if row_predicate is None or row_predicate(row)),
-        fetched_at=fetched_at,
-        canonicalize_job=canonicalize_job,
-        clean_text=clean_text,
-        canonical_job_cls=canonical_job_cls,
-    )
+    with reader:
+        try:
+            restored = _restore_existing_rows(
+                (row for row in reader if row_predicate is None or row_predicate(row)),
+                fetched_at=fetched_at,
+                canonicalize_job=canonicalize_job,
+                clean_text=clean_text,
+                canonical_job_cls=canonical_job_cls,
+            )
+        except (TypeError, ValueError):
+            # A malformed persisted row cannot seed; cold-seed instead of
+            # aborting setup/finalize. Sidecar decode damage stays the reader's
+            # responsibility above.
+            return []
+    # The reader is the sole sidecar-damage owner. A damaged stream must
+    # discard rows parsed before the failure: callers cold-seed rather than
+    # carrying a truncated feed.
+    return [] if reader.damaged else restored
 
 
 def _existing_output_row_to_canonical(
@@ -140,11 +153,31 @@ def serialize_rows_for_json(rows: Sequence[RawJob], fields: Sequence[str]) -> st
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
-def _read_streamed_text(tmp_path: Path, target: Path) -> str:
-    if target.suffix == ".gz":
-        with gzip.open(tmp_path, mode="rt", encoding="utf-8") as handle:
-            return handle.read()
-    return tmp_path.read_text(encoding="utf-8")
+_STREAM_COMPARE_CHUNK_BYTES = 1024 * 1024
+
+
+def _streamed_text_matches(tmp_path: Path, target: Path) -> bool:
+    """Compare two text artifacts without materializing either one.
+
+    The size gate above catches most rewrites, but gzip sizes collide often
+    (same-length ISO timestamps and row shapes), and the old comparison then
+    decompressed both multi-hundred-MB lifecycle files into memory at once --
+    a larger peak than the write it was trying to avoid. Compare decompressed
+    chunks instead: constant memory, same answer.
+    """
+    opener = gzip.open if target.suffix == ".gz" else open
+    try:
+        with opener(target, mode="rb") as existing, opener(tmp_path, mode="rb") as candidate:
+            while True:
+                existing_chunk = existing.read(_STREAM_COMPARE_CHUNK_BYTES)
+                candidate_chunk = candidate.read(_STREAM_COMPARE_CHUNK_BYTES)
+                if existing_chunk != candidate_chunk:
+                    return False
+                if not existing_chunk:
+                    return True
+    except (OSError, EOFError):
+        # A damaged or truncated existing artifact is not a match; replace it.
+        return False
 
 
 def _write_streamed_tmp(tmp_path: Path, target: Path, stream_fn: Callable[[Any], None]) -> int:
@@ -212,13 +245,8 @@ def write_streamed_text_if_changed(path: Path, stream_fn: Callable[[Any], None])
             existing_size = target.stat().st_size
         except OSError:
             pass
-        if tmp_path.stat().st_size == existing_size:
-            try:
-                existing_text = _read_text_path(target)
-            except OSError:
-                existing_text = None
-            if existing_text is not None and existing_text == _read_streamed_text(tmp_path, target):
-                return False
+        if tmp_path.stat().st_size == existing_size and _streamed_text_matches(tmp_path, target):
+            return False
         write_started_at = time.perf_counter()
         os.replace(tmp_path, target)
         record_json_text_write(
@@ -278,27 +306,60 @@ def write_pipeline_rows_sidecar(path: Path, rows: Sequence[RawJob]) -> None:
             pass
 
 
-def read_pipeline_rows_sidecar(path: Path) -> Iterator[dict[str, Any]] | None:
-    """Yield row dicts from the sidecar if present, else ``None``.
+class PipelineRowsSidecar:
+    """One lazy stream over the rows sidecar and its damage state.
 
-    Caller consumes lazily; keeps peak RSS at max-single-row instead of file size.
+    This is the single owner of sidecar decoding for ``read_existing_output``,
+    the setup incremental flag, and setup seed metadata. Callers consume rows
+    lazily; if gzip/JSON decoding fails, iteration stops and ``damaged`` is set
+    so the caller can discard partial rows and cold-seed.
     """
 
-    target = _pipeline_rows_sidecar_path(path)
-    if not target.exists():
+    def __init__(self, path: Path) -> None:
+        self._target = _pipeline_rows_sidecar_path(path)
+        self._rows: Generator[dict[str, Any]] = self._iter_rows()
+        self.damaged = False
+
+    @property
+    def exists(self) -> bool:
+        return self._target.exists()
+
+    def __iter__(self) -> PipelineRowsSidecar:
+        return self
+
+    def __next__(self) -> dict[str, Any]:
+        return next(self._rows)
+
+    def __enter__(self) -> PipelineRowsSidecar:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        self._rows.close()
+
+    def _iter_rows(self) -> Generator[dict[str, Any]]:
+        try:
+            # codeql[py/path-injection] Sidecar lives beside a trusted pipeline artifact.
+            with gzip.open(self._target, mode="rt", encoding="utf-8") as handle:
+                for line in handle:
+                    if not line.strip():
+                        continue
+                    row = json.loads(line)
+                    if isinstance(row, dict):
+                        yield row
+        except (OSError, EOFError, ValueError, zlib.error):
+            self.damaged = True
+
+
+def open_pipeline_rows_sidecar(path: Path) -> PipelineRowsSidecar | None:
+    """Return a lazy sidecar reader, or ``None`` when the sidecar is absent."""
+    reader = PipelineRowsSidecar(path)
+    if not reader.exists:
+        reader.close()
         return None
-
-    def _iter() -> Iterator[dict[str, Any]]:
-        # codeql[py/path-injection] Sidecar lives beside a trusted pipeline artifact.
-        with gzip.open(target, mode="rt", encoding="utf-8") as handle:
-            for line in handle:
-                if not line.strip():
-                    continue
-                row = json.loads(line)
-                if isinstance(row, dict):
-                    yield row
-
-    return _iter()
+    return reader
 
 
 class IncrementalFetchedRowsWriter:

@@ -17,7 +17,14 @@ def test_build_metrics_computes_duplicate_and_history_stats() -> None:
                 "highCostLowYieldSources": [{"name": "b", "durationMs": 40, "keptCount": 0}],
             }
         },
-        "summary": {"inputCount": 10, "mergedCount": 2, "outputCount": 8},
+        "summary": {
+            "inputCount": 10,
+            "mergedCount": 2,
+            "outputCount": 8,
+            "canonicalKept": 8,
+            "rawKeptCount": 8,
+            "dedupMerged": 2,
+        },
         "dedupEvidence": {
             "schemaVersion": 1,
             "mergedCount": 2,
@@ -85,6 +92,12 @@ def test_build_metrics_computes_duplicate_and_history_stats() -> None:
     assert latest["medianSourceDurationMs"] == 25
     assert latest["p95SourceDurationMs"] == 40
     assert latest["stageTop"][0]["stage"] == "fetchAndParse"
+    assert latest["rawKeptCount"] == 8
+    assert latest["sourceKeptCount"] == 8
+    assert latest["seededCanonicalCount"] == 0
+    assert latest["finalOutputCount"] == 8
+    assert latest["dedupMerged"] == 2
+    assert latest["outputBasis"] == "deduplicated"
     assert latest["slowestSources"][0]["name"] == "b"
     assert latest["sourceHealth"]["totalSources"] == 3
     assert latest["sourceHealth"]["browserFallbackRecommendedSources"] == 1

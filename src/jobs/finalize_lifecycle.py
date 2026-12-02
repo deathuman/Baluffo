@@ -93,6 +93,7 @@ def _apply_lifecycle_state(
     using_default_loaders: bool,
     effective_seed_from_existing_output: bool,
     lifecycle_finished_at: str,
+    lifecycle_rows_owned: bool = False,
 ) -> tuple[
     list[CanonicalJob],
     dict[str, dict[str, Any]],
@@ -134,6 +135,7 @@ def _apply_lifecycle_state(
         eligible_missing_sources=source_evidence.get("eligibleMissingSources", set()),
         source_evidence=source_evidence,
         known_missing_evidence_sources=known_missing_evidence_sources,
+        lifecycle_rows_owned=lifecycle_rows_owned,
     )
 
 

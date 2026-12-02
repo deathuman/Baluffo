@@ -3,14 +3,15 @@
 import json
 import threading
 from pathlib import Path
-from types import SimpleNamespace
+
+import pytest
 
 import src.jobs.text_utils as jobs_text_utils
 from src import jobs_fetcher as jf
+from src.jobs import pipeline_source_results as results_mod
 from src.jobs.pipeline_runtime_summary import PipelineTaskRuntime
 from src.jobs.pipeline_runtime_writers import make_task_state_writer
 from src.jobs.pipeline_source_results import _apply_diagnostics, _classify_report_outcome
-from src.jobs.pipeline_stage_source_execution import _failure_bucket_from_zero_extract_context
 from src.pipeline_io import write_pipeline_rows_sidecar
 from src.shared.json_io import read_json
 from tests.helpers.concurrency import BlockingActiveCounter
@@ -237,12 +238,6 @@ def test_normalize_source_report_row_preserves_static_stage_timings() -> None:
     assert int(detail_stats.get("detail_yield_percent") or 0) == 75
 
 
-class _ReportClassificationRoot:
-    _failure_bucket_from_zero_extract_context = staticmethod(
-        _failure_bucket_from_zero_extract_context
-    )
-
-
 def test_classify_report_outcome_marks_canonical_drop_all_as_needs_review() -> None:
     report = {
         "name": "personio_sources",
@@ -259,7 +254,7 @@ def test_classify_report_outcome_marks_canonical_drop_all_as_needs_review() -> N
         },
     }
 
-    _classify_report_outcome(report=report, root_module=_ReportClassificationRoot())
+    _classify_report_outcome(report=report)
 
     assert report["failureBucket"] == "needs_review"
     assert report["zeroKeptClassification"] == "needs_review"
@@ -278,7 +273,7 @@ def test_classify_report_outcome_accepts_explicit_empty_evidence() -> None:
         "error": "",
     }
 
-    _classify_report_outcome(report=report, root_module=_ReportClassificationRoot())
+    _classify_report_outcome(report=report)
 
     assert report["failureBucket"] == "no_openings"
     assert report["zeroKeptClassification"] == "legit_empty"
@@ -499,7 +494,9 @@ def test_pipeline_marks_missing_for_successful_sources_even_when_other_sources_f
         jf.default_source_loaders = previous_default_loaders
 
 
-def test_greenhouse_family_row_rolls_up_per_board_raw_and_drop_counts() -> None:
+def test_greenhouse_family_row_rolls_up_per_board_raw_and_drop_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A fully filtered family must not read fetched/kept 0/0 with no explanation."""
     details = [
         {
@@ -521,14 +518,16 @@ def test_greenhouse_family_row_rolls_up_per_board_raw_and_drop_counts() -> None:
             "dropReasons": {"general_application": 1},
         },
     ]
-    root = SimpleNamespace(
-        SOURCE_DIAGNOSTICS={
+    monkeypatch.setattr(
+        results_mod,
+        "SOURCE_DIAGNOSTICS",
+        {
             "greenhouse_boards": {
                 "adapter": "greenhouse",
                 "studio": "multiple",
                 "details": details,
             }
-        }
+        },
     )
     report: dict[str, object] = {
         "name": "greenhouse_boards",
@@ -537,7 +536,7 @@ def test_greenhouse_family_row_rolls_up_per_board_raw_and_drop_counts() -> None:
         "keptCount": 0,
     }
 
-    _apply_diagnostics(name="greenhouse_boards", root_module=root, report=report)
+    _apply_diagnostics(name="greenhouse_boards", report=report)
 
     assert report["rawCount"] == 33
     assert report["fetchedCount"] == 33
@@ -546,10 +545,14 @@ def test_greenhouse_family_row_rolls_up_per_board_raw_and_drop_counts() -> None:
     assert report["details"] == details
 
 
-def test_source_row_without_parser_accounting_keeps_its_shape() -> None:
+def test_source_row_without_parser_accounting_keeps_its_shape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The rollup is additive: a clean family gains no empty accounting keys."""
-    root = SimpleNamespace(
-        SOURCE_DIAGNOSTICS={
+    monkeypatch.setattr(
+        results_mod,
+        "SOURCE_DIAGNOSTICS",
+        {
             "greenhouse_boards": {
                 "adapter": "greenhouse",
                 "studio": "multiple",
@@ -557,7 +560,7 @@ def test_source_row_without_parser_accounting_keeps_its_shape() -> None:
                     {"name": "Guerrilla Games", "status": "ok", "fetchedCount": 2, "keptCount": 2}
                 ],
             }
-        }
+        },
     )
     report: dict[str, object] = {
         "name": "greenhouse_boards",
@@ -566,7 +569,7 @@ def test_source_row_without_parser_accounting_keeps_its_shape() -> None:
         "keptCount": 2,
     }
 
-    _apply_diagnostics(name="greenhouse_boards", root_module=root, report=report)
+    _apply_diagnostics(name="greenhouse_boards", report=report)
 
     assert "rawCount" not in report
     assert "droppedCount" not in report

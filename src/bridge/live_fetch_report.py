@@ -33,14 +33,6 @@ def _as_list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else []
 
 
-def _first_positive(*values: Any) -> int:
-    for value in values:
-        number = _int(value)
-        if number > 0:
-            return number
-    return 0
-
-
 def _prefer_count(
     counts: dict[str, Any],
     summary: dict[str, Any],
@@ -119,12 +111,7 @@ def build_live_fetch_report(live_payload: dict[str, Any]) -> dict[str, Any]:
     work_items = _as_list(live.get("workItems"))
     sources = [_source_row(item) for item in work_items if isinstance(item, dict)]
 
-    source_count = _first_positive(
-        counts.get("sourceCount"),
-        summary.get("sourceCount"),
-        summary.get("totalSources"),
-        len(sources),
-    )
+    source_count = _int(counts.get("sourceCount"))
     output_count = _prefer_count(counts, summary, "outputCount", "keptCount")
     failed_sources = _prefer_count(counts, summary, "failedSources", "error")
     excluded_sources = _prefer_count(counts, summary, "excludedSources", "excluded")
@@ -142,9 +129,13 @@ def build_live_fetch_report(live_payload: dict[str, Any]) -> dict[str, Any]:
     live_summary = {
         **summary,
         "outputCount": output_count,
+        "rawKeptCount": output_count,
+        "sourceKeptCount": output_count,
+        "outputBasis": "raw_kept",
+        # During an active run ``outputCount`` is the raw per-source kept total;
+        # the terminal report replaces it with the deduplicated final count.
         "keptCount": output_count,
         "sourceCount": source_count,
-        "totalSources": source_count,
         "failedSources": failed_sources,
         "excludedSources": excluded_sources,
         "successfulSources": successful_sources,
@@ -159,6 +150,9 @@ def build_live_fetch_report(live_payload: dict[str, Any]) -> dict[str, Any]:
         **counts,
         "sourceCount": source_count,
         "outputCount": output_count,
+        "rawKeptCount": output_count,
+        "sourceKeptCount": output_count,
+        "outputBasis": "raw_kept",
         "failedSources": failed_sources,
         "excludedSources": excluded_sources,
         "resolvedSources": resolved_sources,

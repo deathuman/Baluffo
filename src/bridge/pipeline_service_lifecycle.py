@@ -136,11 +136,7 @@ class _PipelineServiceLifecycleMixin(PipelineServiceState):
             ledger = self._status.get("_stageLedger")
             if not isinstance(ledger, list) or not terminal_stage:
                 return
-            if ledger and str(ledger[-1].get("stage") or "") == terminal_stage:
-                return
-            ledger.append({"stage": terminal_stage, "enteredAt": finished_at, "label": ""})
-            if len(ledger) > 64:
-                del ledger[:-64]
+            self._append_stage_ledger_entry(stage=terminal_stage, label="", entered_at=finished_at)
 
     def _snapshot_stage_ledger(self) -> list[dict[str, Any]]:
         # ponytail: snapshot ledger once; shared by all 3 terminal summaries

@@ -58,6 +58,13 @@ def normalize_fetch_task_progress(
     }
 
 
+def _summary_count(summary: dict[str, Any], *keys: str) -> int | None:
+    for key in keys:
+        if key in summary:
+            return _clamped_int(summary.get(key))
+    return None
+
+
 def derive_fetch_task_progress(
     payload: Any,
     summary: Any,
@@ -88,7 +95,7 @@ def derive_fetch_task_progress(
             if max_completed_source_count_with_resolved
             else source_count
         )
-        counts = {
+        counts: dict[str, Any] = {
             "resolvedSources": resolved,
             "sourceCount": completed_source_count,
             "outputCount": output_count,
@@ -104,6 +111,18 @@ def derive_fetch_task_progress(
                     "completedTasks": resolved,
                 }
             )
+        raw_kept = _summary_count(summary_obj, "rawKeptCount", "sourceKeptCount")
+        if raw_kept is not None:
+            counts["rawKeptCount"] = raw_kept
+            counts["sourceKeptCount"] = raw_kept
+        canonical_kept = _summary_count(summary_obj, "canonicalKept")
+        if canonical_kept is not None:
+            counts["canonicalKept"] = canonical_kept
+        seeded_canonical = _summary_count(summary_obj, "seededCanonicalCount")
+        if seeded_canonical is not None:
+            counts["seededCanonicalCount"] = seeded_canonical
+        counts["finalOutputCount"] = output_count
+        counts["outputBasis"] = "deduplicated"
         return {
             "active": False,
             "phaseKey": "failed" if failed_terminal else "completed",
@@ -120,17 +139,34 @@ def derive_fetch_task_progress(
     if source_count > 0 and resolved <= source_count:
         mode = "determinate"
         ratio = max(0.0, min(1.0, resolved / max(1, source_count)))
+    active_counts: dict[str, Any] = {
+        "resolvedSources": resolved,
+        "sourceCount": source_count,
+        "outputCount": output_count,
+        "failedSources": failed,
+        "excludedSources": excluded,
+    }
+    raw_kept = _summary_count(summary_obj, "rawKeptCount", "sourceKeptCount")
+    if raw_kept is not None:
+        active_counts["rawKeptCount"] = raw_kept
+        active_counts["sourceKeptCount"] = raw_kept
+    canonical_kept = _summary_count(summary_obj, "canonicalKept")
+    if canonical_kept is not None:
+        active_counts["canonicalKept"] = canonical_kept
+    seeded_canonical = _summary_count(summary_obj, "seededCanonicalCount")
+    if seeded_canonical is not None:
+        active_counts["seededCanonicalCount"] = seeded_canonical
+    active_counts["outputBasis"] = clean_text(summary_obj.get("outputBasis")) or "raw_kept"
+
+    if active_counts["outputBasis"] == "deduplicated":
+        final_output = _summary_count(summary_obj, "finalOutputCount", "finalOutput")
+        if final_output is not None:
+            active_counts["finalOutputCount"] = final_output
     return {
         "active": True,
         "phaseKey": "executing_sources",
         "phaseLabel": "Executing sources",
         "mode": mode,
         "ratio": ratio,
-        "counts": {
-            "resolvedSources": resolved,
-            "sourceCount": source_count,
-            "outputCount": output_count,
-            "failedSources": failed,
-            "excludedSources": excluded,
-        },
+        "counts": active_counts,
     }

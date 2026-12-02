@@ -1,4 +1,5 @@
 import {
+  formatFetchOutputLabel,
   formatScrapyStaticSourcesTailBadge,
   formatTaskProgressCounts,
   formatTaskProgressDetail,
@@ -22,6 +23,12 @@ const TASK_TITLES = {
 
 const TASK_RUN_SUMMARY_COUNT_KEYS = [
   "outputCount",
+  "rawKeptCount",
+  "sourceKeptCount",
+  "canonicalKept",
+  "seededCanonicalCount",
+  "outputBasis",
+  "finalOutput",
   "sourceCount",
   "successfulSources",
   "failedSources",
@@ -342,7 +349,14 @@ function severityForStatus(status) {
 
 function fallbackProgressLabel(taskType, summary, progress) {
   if (taskType === "fetch") {
-    return `output ${compactNumber(summary?.outputCount)} | failed ${compactNumber(summary?.failedSources)}`;
+    const basis = String(summary?.outputBasis || "").trim().toLowerCase();
+    const outputLabel = formatFetchOutputLabel(
+      summary,
+      { active: basis === "raw_kept" },
+      summary?.outputCount,
+      summary
+    );
+    return `${outputLabel} | failed ${compactNumber(summary?.failedSources)}`;
   }
   if (taskType === "discovery") {
     return `queued ${compactNumber(summary?.queuedCandidateCount)} | failed ${compactNumber(summary?.failedProbeCount)}`;
@@ -372,7 +386,14 @@ function fallbackProgressLabel(taskType, summary, progress) {
 }
 
 function derivePrimaryLabel(taskType, summary, _progress) {
-  if (taskType === "fetch") return `${compactNumber(summary?.outputCount)} jobs`;
+  if (taskType === "fetch") {
+    const basis = String(summary?.outputBasis || "").trim().toLowerCase();
+    if (basis === "raw_kept") {
+      const rawKept = summary?.rawKeptCount ?? summary?.sourceKeptCount ?? summary?.outputCount;
+      return `raw kept ${compactNumber(rawKept)} rows (pre-dedup)`;
+    }
+    return `final output ${compactNumber(summary?.outputCount)} jobs`;
+  }
   if (taskType === "discovery") return `${compactNumber(summary?.queuedCandidateCount)} queued`;
   if (taskType === "sync") {
     const action = String(summary?.action || "").trim();

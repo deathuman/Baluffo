@@ -13,7 +13,7 @@ For that model, the baseline controls are:
 - GitHub notifications for failed `validate-source-sync.yml` runs
 - no force-push to BaluffoSync `main` by operator policy while branch protection/rulesets are unavailable
 - append-only/linear sync writes in normal operation
-- `last-known-good` plus date-stamped rollback tags for recovery checkpoints
+- [`last-known-good` plus date-stamped rollback tags](RELEASE.md#checkpoint-recovery-last-known-good-and-rollback-date) for recovery checkpoints
 
 Branch protection, repository rulesets, and required reviewers are useful hardening, but they are optional for this transport-first model and may remain unavailable on the current GitHub plan.
 

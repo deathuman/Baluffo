@@ -233,3 +233,63 @@ def test_lifecycle_state_leaves_the_rows_it_reads_untouched() -> None:
     assert row.availabilityEvidence is before_evidence
     assert row.locations is before_locations
     assert (row.status, row.firstSeenAt, row.lastSeenAt, row.removedAt, row.title) == before_state
+
+
+def test_untouched_lifecycle_entries_are_shared_not_copied() -> None:
+    from src.jobs.availability_identity import prepare_availability_identities
+
+    entry = {
+        "availabilityId": "availability_untouched",
+        "status": "active",
+        "availabilityStatus": "available",
+    }
+
+    prepared = prepare_availability_identities(
+        rows=[],
+        observed_rows=[],
+        lifecycle_rows={"entry-key": entry},
+        detected_at="2026-07-17T12:00:00+00:00",
+    )
+
+    assert prepared.lifecycle_rows["entry-key"] is entry
+
+
+def test_empty_lifecycle_apply_does_not_build_an_alias_index(monkeypatch) -> None:
+    from src.jobs import state_lifecycle_orchestration as orchestration
+    from src.jobs.state_lifecycle import apply_job_lifecycle_state
+
+    def _unexpected_index(_rows):
+        raise AssertionError("built an alias index with no rows to resolve")
+
+    monkeypatch.setattr(orchestration, "_lifecycle_alias_index", _unexpected_index)
+
+    apply_job_lifecycle_state(
+        deduped_rows=[],
+        lifecycle_rows={"availability:avail-empty": {"status": "active"}},
+        finished_at="2026-04-02T00:00:00+00:00",
+        allow_mark_missing=False,
+    )
+
+
+def test_lifecycle_state_copies_caller_rows_but_can_reuse_owned_rows() -> None:
+    """Finalize can edit the rows it parsed itself; a caller's dict stays private."""
+
+    from src.jobs.state_lifecycle import apply_job_lifecycle_state
+
+    def _run(owned: bool) -> dict:
+        entry = {"status": "active", "availabilityId": "avail-owned"}
+        apply_job_lifecycle_state(
+            deduped_rows=[],
+            lifecycle_rows={"availability:avail-owned": entry},
+            finished_at="2026-04-02T00:00:00+00:00",
+            allow_mark_missing=False,
+            lifecycle_rows_owned=owned,
+        )
+        return entry
+
+    caller_entry = _run(owned=False)
+    owned_entry = _run(owned=True)
+
+    assert "lifecycleEvent" not in caller_entry, "the caller's lifecycle entry was mutated"
+    assert owned_entry["lifecycleEvent"] == "preserved"
+    assert owned_entry["lifecycleReason"] == "source_skipped"

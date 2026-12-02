@@ -117,6 +117,17 @@ def _completed_task_progress(summary: dict[str, Any]) -> dict[str, Any]:
     successful_sources = max(0, int(summary.get("successfulSources") or 0))
     resolved_sources = successful_sources + failed_sources + excluded_sources
     output_count = max(0, int(summary.get("outputCount") or 0))
+    raw_kept_count = max(
+        0,
+        int(
+            summary.get("rawKeptCount")
+            or summary.get("sourceKeptCount")
+            or summary.get("canonicalKept")
+            or 0
+        ),
+    )
+    seeded_canonical = max(0, int(summary.get("seededCanonicalCount") or 0))
+    canonical_kept = max(0, int(summary.get("canonicalKept") or raw_kept_count or 0))
     return {
         "active": False,
         "phaseKey": "completed",
@@ -131,6 +142,12 @@ def _completed_task_progress(summary: dict[str, Any]) -> dict[str, Any]:
             "completedTasks": resolved_sources,
             "resolvedSources": resolved_sources,
             "outputCount": output_count,
+            "rawKeptCount": raw_kept_count,
+            "sourceKeptCount": raw_kept_count,
+            "canonicalKept": canonical_kept,
+            "seededCanonicalCount": seeded_canonical,
+            "finalOutputCount": output_count,
+            "outputBasis": "deduplicated",
             "failedSources": failed_sources,
             "excludedSources": excluded_sources,
         },

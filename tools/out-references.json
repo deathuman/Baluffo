@@ -1,0 +1,4383 @@
+{
+  "schemaVersion": 1,
+  "sourceCount": 258,
+  "referenceCount": 325,
+  "citationCount": 525,
+  "references": {
+    "_out/LATEST_MANIFEST.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/DATA_CONTRACT.md",
+          "line": 589
+        }
+      ]
+    },
+    "_out/admin-active-fetch-browser-proof": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/testing.md",
+          "line": 655
+        }
+      ]
+    },
+    "_out/admin-ui-check/data": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-admin-warnings-064.md",
+          "line": 18
+        },
+        {
+          "source": ".state/STATE-admin-warnings-064.md",
+          "line": 21
+        }
+      ]
+    },
+    "_out/appimagetool": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/RELEASE.md",
+          "line": 373
+        },
+        {
+          "source": "docs/archive/linux-compatibility-plan.md",
+          "line": 364
+        },
+        {
+          "source": "docs/archive/linux-compatibility-plan.md",
+          "line": 447
+        },
+        {
+          "source": "docs/archive/linux-compatibility-plan.md",
+          "line": 459
+        }
+      ]
+    },
+    "_out/availability-promotion-2026-08-27": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/availability-direct-promotion-2026-08-27.md",
+          "line": 4
+        },
+        {
+          "source": "docs/snapshots/availability-direct-promotion-2026-08-27.md",
+          "line": 41
+        }
+      ]
+    },
+    "_out/baseline-wt": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-board-absence-2026-10-12.md",
+          "line": 169
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-board-absence-2026-10-12.md",
+          "line": 177
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-board-absence-2026-10-12.md",
+          "line": 182
+        }
+      ]
+    },
+    "_out/baseline-wt/_out/perf-runs/discovery": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-board-absence-2026-10-12.md",
+          "line": 170
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-board-absence-2026-10-12.md",
+          "line": 171
+        }
+      ]
+    },
+    "_out/candidate-sweep-retention-20261130/deleted-manifest.json": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-out-retention-20261130.md",
+          "line": 19
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 514
+        }
+      ]
+    },
+    "_out/container-perf/docker-build.log": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/perf/container-jobs-boot-baseline.json",
+          "line": 99
+        }
+      ]
+    },
+    "_out/container-perf/gate-run.log": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/perf/container-jobs-boot-baseline.json",
+          "line": 98
+        }
+      ]
+    },
+    "_out/container-reachability": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".agents/skills/baluffo-container-performance-triage/SKILL.md",
+          "line": 16
+        }
+      ]
+    },
+    "_out/container-slice": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-out-retention-20261130.md",
+          "line": 17
+        },
+        {
+          "source": ".state/STATE-out-retention-20261130.md",
+          "line": 20
+        }
+      ]
+    },
+    "_out/container-slice/apply-receipt.json": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-container-registry-slice.md",
+          "line": 5
+        }
+      ]
+    },
+    "_out/container-slice/backup-20261128T233301Z": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-container-registry-slice.md",
+          "line": 5
+        }
+      ]
+    },
+    "_out/coverage": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": ".agents/skills/baluffo-coverage-delivery/SKILL.md",
+          "line": 21
+        },
+        {
+          "source": "docs/plans/opening-coverage-audit-fixes-plan.md",
+          "line": 135
+        },
+        {
+          "source": "docs/plans/opening-coverage-audit-fixes-plan.md",
+          "line": 435
+        },
+        {
+          "source": "docs/plans/opening-coverage-audit-fixes-plan.md",
+          "line": 485
+        },
+        {
+          "source": "docs/snapshots/discovery-lane-cost-2026-10-11.md",
+          "line": 23
+        }
+      ]
+    },
+    "_out/coverage-062-s3-full": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-admin-action-center-062.md",
+          "line": 15
+        },
+        {
+          "source": ".state/STATE-out-retention-20261130.md",
+          "line": 17
+        },
+        {
+          "source": ".state/STATE-out-retention-20261130.md",
+          "line": 20
+        },
+        {
+          "source": "docs/plans/admin-action-center-0-3-062-remediation-plan.md",
+          "line": 211
+        }
+      ]
+    },
+    "_out/coverage-062-s3-full/VERIFY-96.md": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-admin-action-center-062.md",
+          "line": 16
+        }
+      ]
+    },
+    "_out/coverage-062-s3-sample": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-admin-action-center-062.md",
+          "line": 15
+        },
+        {
+          "source": "docs/plans/admin-action-center-0-3-062-remediation-plan.md",
+          "line": 211
+        }
+      ]
+    },
+    "_out/coverage-refresh-2026-08-28/reg-active-live.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/notes/xboxgaming-workday-investigation-results.md",
+          "line": 16
+        }
+      ]
+    },
+    "_out/coverage-refresh-2026-08-28/reg-pending-live.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/notes/xboxgaming-workday-investigation-results.md",
+          "line": 15
+        }
+      ]
+    },
+    "_out/coverage/ats-slice/apply-receipt.json": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-zero-kept-slices.md",
+          "line": 23
+        }
+      ]
+    },
+    "_out/coverage/ats-slice/ats-slice-plan.json": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-zero-kept-slices.md",
+          "line": 23
+        }
+      ]
+    },
+    "_out/coverage/ats-slice/backups/backup-20261120T152934Z": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-zero-kept-slices.md",
+          "line": 23
+        }
+      ]
+    },
+    "_out/coverage/ats-slice/no-link-marker-probe": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": ".state/STATE-zero-kept-slices.md",
+          "line": 30
+        }
+      ]
+    },
+    "_out/coverage/drain": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/AI_ASSISTANT_GUIDE.md",
+          "line": 87
+        }
+      ]
+    },
+    "_out/coverage/f2_acceptance.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/plans/opening-coverage-audit-fixes-plan.md",
+          "line": 116
+        }
+      ]
+    },
+    "_out/coverage/f4_live_acceptance.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/plans/opening-coverage-audit-fixes-plan.md",
+          "line": 313
+        }
+      ]
+    },
+    "_out/coverage/f5-live": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/plans/opening-coverage-audit-fixes-plan.md",
+          "line": 355
+        },
+        {
+          "source": "docs/plans/opening-coverage-audit-fixes-plan.md",
+          "line": 361
+        }
+      ]
+    },
+    "_out/coverage/fetch-slice1": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/plans/opening-coverage-audit-fixes-plan.md",
+          "line": 73
+        }
+      ]
+    },
+    "_out/coverage/greenhouse-verify": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/greenhouse-zeros-2026-10-06.md",
+          "line": 82
+        }
+      ]
+    },
+    "_out/coverage/greenhouse-verify/candidates.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/greenhouse-zeros-2026-10-06.md",
+          "line": 119
+        }
+      ]
+    },
+    "_out/coverage/greenhouse-verify/verified.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/greenhouse-zeros-2026-10-06.md",
+          "line": 18
+        },
+        {
+          "source": "docs/snapshots/greenhouse-zeros-2026-10-06.md",
+          "line": 120
+        }
+      ]
+    },
+    "_out/coverage/step1-dg-2026-10-06/gji-jobs.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/dg-role-gate-2026-10-06.md",
+          "line": 6
+        },
+        {
+          "source": "docs/snapshots/dg-role-gate-2026-10-06.md",
+          "line": 90
+        }
+      ]
+    },
+    "_out/coverage/step1-dg-2026-10-06/registry-live.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/dg-role-gate-2026-10-06.md",
+          "line": 91
+        },
+        {
+          "source": "docs/snapshots/dg-role-gate-2026-10-06.md",
+          "line": 94
+        }
+      ]
+    },
+    "_out/coverage/step2-role-gate-eu": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/plans/catalogue-coverage-gap-plan.md",
+          "line": 328
+        },
+        {
+          "source": "docs/snapshots/dg-role-gate-2026-10-06.md",
+          "line": 41
+        },
+        {
+          "source": "docs/snapshots/dg-role-gate-2026-10-06.md",
+          "line": 92
+        }
+      ]
+    },
+    "_out/coverage/step2-role-gate-eu/boards-greenhouse.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/dg-role-gate-2026-10-06.md",
+          "line": 95
+        },
+        {
+          "source": "docs/snapshots/dg-role-gate-2026-10-06.md",
+          "line": 96
+        }
+      ]
+    },
+    "_out/coverage/step2-role-gate-eu/report.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/dg-role-gate-2026-10-06.md",
+          "line": 93
+        }
+      ]
+    },
+    "_out/coverage/step2-role-gate-eu/verified-greenhouse.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/dg-role-gate-2026-10-06.md",
+          "line": 97
+        }
+      ]
+    },
+    "_out/coverage/v8-zero-boards/verified.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/delivery-v8-2026-10-07.md",
+          "line": 20
+        }
+      ]
+    },
+    "_out/coverage/verify-collected-1/source-discovery-report.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/greenhouse-zeros-2026-10-06.md",
+          "line": 102
+        }
+      ]
+    },
+    "_out/coverage/verify-v7": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/greenhouse-zeros-2026-10-06.md",
+          "line": 9
+        },
+        {
+          "source": "docs/snapshots/greenhouse-zeros-2026-10-06.md",
+          "line": 112
+        }
+      ]
+    },
+    "_out/coverage/verify-v8": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/delivery-v8-2026-10-07.md",
+          "line": 10
+        },
+        {
+          "source": "docs/snapshots/delivery-v8-2026-10-07.md",
+          "line": 20
+        },
+        {
+          "source": "docs/snapshots/delivery-v8-2026-10-07.md",
+          "line": 25
+        }
+      ]
+    },
+    "_out/coverage/verify-v8/jobs-fetch-report.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "tools/measurements/README.md",
+          "line": 96
+        }
+      ]
+    },
+    "_out/coverage/verify-v8/result.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/delivery-v8-2026-10-07.md",
+          "line": 27
+        }
+      ]
+    },
+    "_out/coverage/verify-v9": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/delivery-v9-2026-10-07.md",
+          "line": 6
+        },
+        {
+          "source": "docs/snapshots/delivery-v9-2026-10-07.md",
+          "line": 17
+        },
+        {
+          "source": "docs/snapshots/shadow-cleanup-and-country-filter-2026-10-07.md",
+          "line": 7
+        }
+      ]
+    },
+    "_out/coverage/verify-v9/result.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/delivery-v9-2026-10-07.md",
+          "line": 19
+        }
+      ]
+    },
+    "_out/coverage/vivid_detail.html": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/plans/opening-coverage-audit-fixes-plan.md",
+          "line": 413
+        }
+      ]
+    },
+    "_out/evidence": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/plans/remaining-work-implementation-plan.md",
+          "line": 63
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 503
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 516
+        }
+      ]
+    },
+    "_out/evidence/bamboo-wave-20260910": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/bamboo-promotion-wave-2026-09-10.md",
+          "line": 5
+        }
+      ]
+    },
+    "_out/evidence/cline-codex-refs-20261130": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-repo-hygiene-refs.md",
+          "line": 4
+        }
+      ]
+    },
+    "_out/evidence/cline-codex-refs-20261130/MANIFEST.md": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-repo-hygiene-refs.md",
+          "line": 5
+        }
+      ]
+    },
+    "_out/evidence/holdtail-wave2-20260910/dayforce-findings.md": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/adapter-plugin-inventory.md",
+          "line": 103
+        }
+      ]
+    },
+    "_out/evidence/overdue-triage-20260909/dispositions.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/overdue-repair-prune-wave-2026-09-10.md",
+          "line": 4
+        }
+      ]
+    },
+    "_out/evidence/overdue-wave-20260909": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/overdue-repair-prune-wave-2026-09-10.md",
+          "line": 5
+        }
+      ]
+    },
+    "_out/evidence/widget-sweep-20260909": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/widget-ats-sweep-2026-09-09.md",
+          "line": 4
+        }
+      ]
+    },
+    "_out/evidence/widget-wave-20260909": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/widget-ats-sweep-2026-09-09.md",
+          "line": 4
+        }
+      ]
+    },
+    "_out/evidence/widget-wave-20260909/promote_five.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/widget-ats-sweep-2026-09-09.md",
+          "line": 66
+        }
+      ]
+    },
+    "_out/evidence/zeroguard-20260910": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/zero-kept-guard-2026-09-10.md",
+          "line": 9
+        }
+      ]
+    },
+    "_out/fetch-investigation/detail-request-audit-20261030/design.md": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-detail-request-audit-2026-10-30.md",
+          "line": 20
+        }
+      ]
+    },
+    "_out/fetch-investigation/fetch-limiter-20261030": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-limiter-attribution-2026-10-30.md",
+          "line": 200
+        }
+      ]
+    },
+    "_out/fetch-investigation/fetch-limiter-20261030/study.py": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-limiter-attribution-2026-10-30.md",
+          "line": 191
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-limiter-attribution-2026-10-30.md",
+          "line": 192
+        }
+      ]
+    },
+    "_out/fetch-investigation/gate-instrument-smoke-20261030": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-limiter-attribution-2026-10-30.md",
+          "line": 108
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-limiter-attribution-2026-10-30.md",
+          "line": 203
+        }
+      ]
+    },
+    "_out/fetch-investigation/gate-instrument-smoke-20261030/driver.py": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-limiter-attribution-2026-10-30.md",
+          "line": 195
+        }
+      ]
+    },
+    "_out/fetch-investigation/gate-instrument-smoke-20261030/sources.txt": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-limiter-attribution-2026-10-30.md",
+          "line": 197
+        }
+      ]
+    },
+    "_out/fetch-investigation/gate-remeasure-20261031": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-gate-remeasure-2026-10-31.md",
+          "line": 161
+        }
+      ]
+    },
+    "_out/fetch-investigation/gate-remeasure-20261031/analyse.py": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-gate-remeasure-2026-10-31.md",
+          "line": 158
+        }
+      ]
+    },
+    "_out/fetch-investigation/gate-remeasure-20261031/study.py": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-gate-remeasure-2026-10-31.md",
+          "line": 156
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-gate-remeasure-2026-10-31.md",
+          "line": 157
+        }
+      ]
+    },
+    "_out/fetch-investigation/inline-fanout-2x2-20261030": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-inline-detail-fanout-2x2-2026-10-30.md",
+          "line": 187
+        }
+      ]
+    },
+    "_out/fetch-investigation/inline-fanout-2x2-20261030/analyse_2x2.py": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-inline-detail-fanout-2x2-2026-10-30.md",
+          "line": 184
+        }
+      ]
+    },
+    "_out/fetch-investigation/inline-fanout-2x2-20261030/design.md": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-inline-detail-fanout-2x2-2026-10-30.md",
+          "line": 39
+        }
+      ]
+    },
+    "_out/fetch-investigation/inline-fanout-2x2-20261030/study2x2.py": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-inline-detail-fanout-2x2-2026-10-30.md",
+          "line": 182
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-inline-detail-fanout-2x2-2026-10-30.md",
+          "line": 183
+        }
+      ]
+    },
+    "_out/fetch-investigation/inline-fanout-ab-20261030/design.md": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-inline-detail-fanout-live-2026-10-30.md",
+          "line": 22
+        }
+      ]
+    },
+    "_out/fetch-investigation/stall-attribute-20261030/design.md": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-stall-attribution-2026-10-30.md",
+          "line": 31
+        }
+      ]
+    },
+    "_out/generation-cleanup-profile-20261113/REPORT.md": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-sqlite-db-cleanup.md",
+          "line": 22
+        }
+      ]
+    },
+    "_out/grover-promotion-validation-20260906/evidence.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/notes/t3-workday-promotion-2026-09-05.md",
+          "line": 73
+        }
+      ]
+    },
+    "_out/grover-workday-staging-2026-09-05": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/notes/t3-workday-promotion-2026-09-05.md",
+          "line": 70
+        }
+      ]
+    },
+    "_out/job-sanitization/google-sheets-bootstrap-timeout-fix-audit": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/job-sanitization-plan-2026-05-18.md",
+          "line": 125
+        }
+      ]
+    },
+    "_out/job-sanitization/google-sheets-category-link-audit": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/job-sanitization-plan-2026-05-18.md",
+          "line": 152
+        }
+      ]
+    },
+    "_out/job-sanitization/google-sheets-p1-3-audit": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/job-sanitization-plan-2026-05-18.md",
+          "line": 206
+        }
+      ]
+    },
+    "_out/job-sanitization/p2.0-employer-audit": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/job-sanitization-plan-2026-05-18.md",
+          "line": 1338
+        }
+      ]
+    },
+    "_out/job-sanitization/p2.1-sector-gate-audit": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/job-sanitization-plan-2026-05-18.md",
+          "line": 1365
+        }
+      ]
+    },
+    "_out/job-sanitization/p2.2-dedup-audit": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/job-sanitization-plan-2026-05-18.md",
+          "line": 1395
+        }
+      ]
+    },
+    "_out/job-sanitization/p3.0-company-audit": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/job-sanitization-plan-2026-05-18.md",
+          "line": 1218
+        }
+      ]
+    },
+    "_out/job-sanitization/remote-ok-p1-audit": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/job-sanitization-plan-2026-05-18.md",
+          "line": 258
+        },
+        {
+          "source": "docs/archive/job-sanitization-plan-2026-05-18.md",
+          "line": 266
+        }
+      ]
+    },
+    "_out/jobs-adapter-dead-source-evidence-20260429/candidates.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/jobs-dead-source-evidence-2026-04-29.md",
+          "line": 16
+        },
+        {
+          "source": "docs/snapshots/jobs-dead-source-evidence-2026-04-29.md",
+          "line": 20
+        }
+      ]
+    },
+    "_out/jobs-adapter-dead-source-evidence-20260429/data": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/jobs-dead-source-evidence-2026-04-29.md",
+          "line": 10
+        }
+      ]
+    },
+    "_out/jobs-adapter-dead-source-evidence-20260429/pass-1": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/jobs-dead-source-evidence-2026-04-29.md",
+          "line": 17
+        },
+        {
+          "source": "docs/snapshots/jobs-dead-source-evidence-2026-04-29.md",
+          "line": 19
+        },
+        {
+          "source": "docs/snapshots/jobs-dead-source-evidence-2026-04-29.md",
+          "line": 20
+        }
+      ]
+    },
+    "_out/jobs-adapter-dead-source-evidence-20260429/pass-2": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/jobs-dead-source-evidence-2026-04-29.md",
+          "line": 18
+        },
+        {
+          "source": "docs/snapshots/jobs-dead-source-evidence-2026-04-29.md",
+          "line": 19
+        },
+        {
+          "source": "docs/snapshots/jobs-dead-source-evidence-2026-04-29.md",
+          "line": 20
+        }
+      ]
+    },
+    "_out/jobs-source-family-evidence-20260430": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/jobs-source-family-evidence-2026-04-30.md",
+          "line": 7
+        },
+        {
+          "source": "docs/snapshots/jobs-source-family-evidence-2026-04-30.md",
+          "line": 10
+        },
+        {
+          "source": "docs/snapshots/jobs-source-family-evidence-2026-04-30.md",
+          "line": 16
+        }
+      ]
+    },
+    "_out/jobs-source-family-evidence-20260430/community-pass-1": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/jobs-source-family-evidence-2026-04-30.md",
+          "line": 22
+        }
+      ]
+    },
+    "_out/jobs-source-family-evidence-20260430/community-pass-2": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/jobs-source-family-evidence-2026-04-30.md",
+          "line": 23
+        }
+      ]
+    },
+    "_out/jobs-source-family-evidence-20260430/scrapy-static-pass-1": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/jobs-source-family-evidence-2026-04-30.md",
+          "line": 18
+        }
+      ]
+    },
+    "_out/jobs-source-family-evidence-20260430/scrapy-static-pass-2": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/jobs-source-family-evidence-2026-04-30.md",
+          "line": 19
+        }
+      ]
+    },
+    "_out/jobs-source-family-evidence-20260430/social-pass-1": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/jobs-source-family-evidence-2026-04-30.md",
+          "line": 20
+        }
+      ]
+    },
+    "_out/jobs-source-family-evidence-20260430/social-pass-2": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/jobs-source-family-evidence-2026-04-30.md",
+          "line": 21
+        }
+      ]
+    },
+    "_out/jobs-source-family-evidence-20260430/static-sample-pass-1": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/jobs-source-family-evidence-2026-04-30.md",
+          "line": 24
+        }
+      ]
+    },
+    "_out/jobs-source-family-evidence-20260430/static-sample-pass-2": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/jobs-source-family-evidence-2026-04-30.md",
+          "line": 25
+        }
+      ]
+    },
+    "_out/jobs-source-family-evidence-20260430/static-source-ids.txt": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/jobs-source-family-evidence-2026-04-30.md",
+          "line": 17
+        }
+      ]
+    },
+    "_out/keyword-scope-recount-20260906": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/sector-signal-contamination-2026-09-06.md",
+          "line": 79
+        }
+      ]
+    },
+    "_out/lanterns-row-probe/evidence.json": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-lanterns-static-source-timeout.md",
+          "line": 47
+        }
+      ]
+    },
+    "_out/lanterns-signal": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-lanterns-static-source-timeout.md",
+          "line": 96
+        }
+      ]
+    },
+    "_out/lanterns-signal/lanterns-live.html": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-lanterns-static-source-timeout.md",
+          "line": 133
+        }
+      ]
+    },
+    "_out/latest": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/archive/job-sanitization-plan-2026-05-18.md",
+          "line": 449
+        },
+        {
+          "source": "docs/archive/job-sanitization-plan-2026-05-18.md",
+          "line": 1114
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 490
+        }
+      ]
+    },
+    "_out/latest/build/portable": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".agents/skills/baluffo-desktop-incident-triage/SKILL.md",
+          "line": 30
+        },
+        {
+          "source": "docs/archive/runtime-storage-and-sync-architecture-plan.md",
+          "line": 426
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 469
+        }
+      ]
+    },
+    "_out/latest/build/portable/Baluffo.exe": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/RELEASE.md",
+          "line": 730
+        },
+        {
+          "source": "docs/RELEASE.md",
+          "line": 763
+        },
+        {
+          "source": "docs/archive/runtime-storage-and-sync-architecture-plan.md",
+          "line": 426
+        }
+      ]
+    },
+    "_out/latest/build/portable/ship/data": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/job-sanitization-plan-2026-05-18.md",
+          "line": 315
+        },
+        {
+          "source": "docs/archive/job-sanitization-plan-2026-05-18.md",
+          "line": 364
+        },
+        {
+          "source": "docs/archive/job-sanitization-plan-2026-05-18.md",
+          "line": 394
+        }
+      ]
+    },
+    "_out/latest/build/portable/ship/data/jobs-fetch-report.json": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/job-sanitization-plan-2026-05-18.md",
+          "line": 420
+        }
+      ]
+    },
+    "_out/latest/build/portable/ship/data/jobs-unified.csv": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/job-sanitization-plan-2026-05-18.md",
+          "line": 7
+        },
+        {
+          "source": "docs/archive/job-sanitization-plan-2026-05-18.md",
+          "line": 420
+        },
+        {
+          "source": "docs/archive/job-sanitization-plan-2026-05-18.md",
+          "line": 440
+        }
+      ]
+    },
+    "_out/live-check-0.3.048": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-lanterns-static-source-timeout.md",
+          "line": 37
+        }
+      ]
+    },
+    "_out/live-check-0.3.048/ops_dashboard-health.json": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-lanterns-static-source-timeout.md",
+          "line": 110
+        }
+      ]
+    },
+    "_out/live-feed-slice-20261114.json": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-sqlite-db-cleanup.md",
+          "line": 18
+        }
+      ]
+    },
+    "_out/live-repeat-fetch-pipeline-20261114": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-sqlite-db-cleanup.md",
+          "line": 18
+        }
+      ]
+    },
+    "_out/live-repeat-fetch-pipeline-20261114-summary.json": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-sqlite-db-cleanup.md",
+          "line": 18
+        }
+      ]
+    },
+    "_out/live-repeat-fetch-pipeline-20261114.log": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-sqlite-db-cleanup.md",
+          "line": 18
+        }
+      ]
+    },
+    "_out/live_repeat_fetch_pipeline.py": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-sqlite-db-cleanup.md",
+          "line": 18
+        }
+      ]
+    },
+    "_out/local_normalization_bench.py": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-normalization-pass-2026-10-08.md",
+          "line": 74
+        }
+      ]
+    },
+    "_out/out-trees-retention-20261130/deleted-manifest.json": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-out-retention-20261130.md",
+          "line": 10
+        }
+      ]
+    },
+    "_out/parity": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "tools/measurements/README.md",
+          "line": 130
+        },
+        {
+          "source": "tools/measurements/README.md",
+          "line": 131
+        }
+      ]
+    },
+    "_out/perf-admin-flows": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/testing.md",
+          "line": 144
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 520
+        }
+      ]
+    },
+    "_out/perf-admin-flows/20260802-172657-495192": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/PLAN-abort-telemetry.md",
+          "line": 16
+        }
+      ]
+    },
+    "_out/perf-admin-flows/seed-data": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/PLAN-abort-telemetry.md",
+          "line": 93
+        },
+        {
+          "source": "docs/archive/jobs-pipeline-memory-reduction-plan.md",
+          "line": 152
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 143
+        }
+      ]
+    },
+    "_out/perf-admin-flows/seed-data/perf-profiles/allocations.jsonl": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/jobs-pipeline-memory-reduction-plan.md",
+          "line": 78
+        },
+        {
+          "source": "docs/archive/jobs-pipeline-memory-reduction-plan.md",
+          "line": 225
+        }
+      ]
+    },
+    "_out/perf-baseline": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/INDEX.md",
+          "line": 8
+        },
+        {
+          "source": "docs/INDEX.md",
+          "line": 155
+        },
+        {
+          "source": "docs/snapshots/discovery-smoke-verification-2026-10-12.md",
+          "line": 67
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 182
+        }
+      ]
+    },
+    "_out/perf-baseline/discovery-baseline.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-smoke-verification-2026-10-12.md",
+          "line": 67
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 186
+        }
+      ]
+    },
+    "_out/perf-ci": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/testing.md",
+          "line": 185
+        }
+      ]
+    },
+    "_out/perf-ci/discovery.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/testing.md",
+          "line": 179
+        }
+      ]
+    },
+    "_out/perf-ci/fetch.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/testing.md",
+          "line": 179
+        }
+      ]
+    },
+    "_out/perf-ci/runs/run-1..3": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/testing.md",
+          "line": 180
+        }
+      ]
+    },
+    "_out/perf-ci/summary.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/testing.md",
+          "line": 180
+        }
+      ]
+    },
+    "_out/perf-complete/20260514-122901-214828/summary.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/plans/post-0.2.0-desktop-runtime-ram-reduction-plan.md",
+          "line": 35
+        }
+      ]
+    },
+    "_out/perf-complete/20260605-074009-027221/summary.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/registry-summary-desktop-performance-cleanup-report.md",
+          "line": 106
+        }
+      ]
+    },
+    "_out/perf-complete/20260605-093024-001425/summary.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/registry-summary-desktop-performance-cleanup-report.md",
+          "line": 161
+        }
+      ]
+    },
+    "_out/perf-complete/20260605-102429-470039/summary.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/registry-summary-desktop-performance-cleanup-report.md",
+          "line": 235
+        }
+      ]
+    },
+    "_out/perf-complete/live": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/testing.md",
+          "line": 136
+        }
+      ]
+    },
+    "_out/perf-complete/live/20260605-101433-546361/bridge-profile/live/live-bridge-sample.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/registry-summary-desktop-performance-cleanup-report.md",
+          "line": 219
+        }
+      ]
+    },
+    "_out/perf-complete/live/20260605-101513-928476/bridge-profile/live/live-bridge-sample.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/registry-summary-desktop-performance-cleanup-report.md",
+          "line": 220
+        }
+      ]
+    },
+    "_out/perf-complete/startup-bridge-ab": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/testing.md",
+          "line": 138
+        }
+      ]
+    },
+    "_out/perf-complete/summary.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/testing.md",
+          "line": 130
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 131
+        }
+      ]
+    },
+    "_out/perf-full-uncapped-pipeline": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/end-to-end-benchmarking-plan.md",
+          "line": 199
+        }
+      ]
+    },
+    "_out/perf-pipeline": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/testing.md",
+          "line": 145
+        }
+      ]
+    },
+    "_out/perf-pipeline/full2317-COLD-chromium-jem": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/jobs-pipeline-memory-reduction-plan.md",
+          "line": 332
+        }
+      ]
+    },
+    "_out/perf-pipeline/full2317-COLD-lpt": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/jobs-pipeline-memory-reduction-plan.md",
+          "line": 295
+        }
+      ]
+    },
+    "_out/perf-pipeline/full2317-COLD-obscura-fb4": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/jobs-pipeline-memory-reduction-plan.md",
+          "line": 260
+        }
+      ]
+    },
+    "_out/perf-pipeline/full2317-WARM-jemalloc-lpt": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/jobs-pipeline-memory-reduction-plan.md",
+          "line": 332
+        }
+      ]
+    },
+    "_out/perf-pipeline/full2317-roomy-gate-mw8fb4": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/jobs-pipeline-memory-reduction-plan.md",
+          "line": 212
+        }
+      ]
+    },
+    "_out/perf-pipeline/subset50-alloc/SUMMARY_H2.md": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/jobs-pipeline-memory-reduction-plan.md",
+          "line": 78
+        }
+      ]
+    },
+    "_out/perf-pipeline/subset50-pool": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/browser-fallback-pool-plan.md",
+          "line": 45
+        }
+      ]
+    },
+    "_out/perf-pipeline/subset50-pool/SUMMARY_POOL.md": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/jobs-pipeline-memory-reduction-plan.md",
+          "line": 86
+        }
+      ]
+    },
+    "_out/perf-pipeline/subset500-mw4": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/jobs-pipeline-memory-reduction-plan.md",
+          "line": 47
+        }
+      ]
+    },
+    "_out/perf-profiles/allocations.jsonl": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/jobs-pipeline-memory-reduction-plan.md",
+          "line": 129
+        }
+      ]
+    },
+    "_out/perf-runs": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/measurement-methods.md",
+          "line": 194
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-corpus-evidence-2026-10-08.md",
+          "line": 9
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-09.md",
+          "line": 17
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-09.md",
+          "line": 201
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-10.md",
+          "line": 13
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-next-optimisation-price-2026-10-10.md",
+          "line": 196
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-next-optimisation-price-2026-10-10.md",
+          "line": 198
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-next-optimisation-price-2026-10-10.md",
+          "line": 205
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-next-optimisation-price-2026-10-10.md",
+          "line": 207
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-next-optimisation-price-2026-10-10.md",
+          "line": 214
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-next-optimisation-price-2026-10-10.md",
+          "line": 219
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-next-optimisation-price-2026-10-10.md",
+          "line": 226
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-row-payload-conversion-2026-10-10.md",
+          "line": 281
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 168
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 504
+        },
+        {
+          "source": "tools/README.md",
+          "line": 324
+        }
+      ]
+    },
+    "_out/perf-runs/binding-check-": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-10.md",
+          "line": 463
+        }
+      ]
+    },
+    "_out/perf-runs/binding-check-20261010-181618/replay-check": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-10.md",
+          "line": 471
+        }
+      ]
+    },
+    "_out/perf-runs/binding-check2-20261010-181909": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-10.md",
+          "line": 472
+        }
+      ]
+    },
+    "_out/perf-runs/binding-refusal-check-20261010-182851": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-10.md",
+          "line": 473
+        }
+      ]
+    },
+    "_out/perf-runs/conflictsub-cmd-20261010-170716.txt": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-10.md",
+          "line": 286
+        }
+      ]
+    },
+    "_out/perf-runs/corpus-": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "tools/README.md",
+          "line": 149
+        }
+      ]
+    },
+    "_out/perf-runs/corpus-full-": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-09.md",
+          "line": 291
+        }
+      ]
+    },
+    "_out/perf-runs/corpus-full-20261009-114716": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-09.md",
+          "line": 38
+        }
+      ]
+    },
+    "_out/perf-runs/corpus-full-20261010-082830": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-10.md",
+          "line": 36
+        }
+      ]
+    },
+    "_out/perf-runs/corpus-subset-": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-corpus-evidence-2026-10-08.md",
+          "line": 198
+        },
+        {
+          "source": "tools/README.md",
+          "line": 202
+        }
+      ]
+    },
+    "_out/perf-runs/corpus-subset-20261008-192418": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-copy-on-write-writers-2026-10-11.md",
+          "line": 144
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-copy-on-write-writers-2026-10-11.md",
+          "line": 161
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-corpus-evidence-2026-10-08.md",
+          "line": 44
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-next-optimisation-price-2026-10-10.md",
+          "line": 199
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-next-optimisation-price-2026-10-10.md",
+          "line": 208
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-next-optimisation-price-2026-10-10.md",
+          "line": 213
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-normalization-pass-2026-10-08.md",
+          "line": 111
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-row-payload-conversion-2026-10-10.md",
+          "line": 264
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-url-family-2026-10-11.md",
+          "line": 62
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-url-family-2026-10-11.md",
+          "line": 159
+        }
+      ]
+    },
+    "_out/perf-runs/discovery": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/plans/discovery-probe-permit-allocation-plan.md",
+          "line": 72
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-parity-2026-10-26.md",
+          "line": 435
+        },
+        {
+          "source": "docs/snapshots/discovery-audit-e2e-verification-2026-10-12.md",
+          "line": 107
+        },
+        {
+          "source": "docs/snapshots/discovery-directory-lane-ceiling-2026-10-12.md",
+          "line": 269
+        },
+        {
+          "source": "docs/snapshots/discovery-homepage-stage-floor-2026-10-12.md",
+          "line": 135
+        },
+        {
+          "source": "docs/snapshots/discovery-p6-closeout-2026-10-17.md",
+          "line": 32
+        },
+        {
+          "source": "docs/snapshots/discovery-p6-closeout-2026-10-17.md",
+          "line": 155
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-board-absence-2026-10-12.md",
+          "line": 200
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-timeout-ladder-2026-10-12.md",
+          "line": 208
+        },
+        {
+          "source": "docs/snapshots/discovery-recovery-secondary-wave-2026-10-12.md",
+          "line": 180
+        },
+        {
+          "source": "docs/snapshots/discovery-recovery-wave-floor-2026-10-12.md",
+          "line": 138
+        },
+        {
+          "source": "docs/snapshots/discovery-sync-trust-anchor-2026-10-12.md",
+          "line": 183
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/analyze_phase_floor.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-homepage-stage-floor-2026-10-12.md",
+          "line": 124
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/analyze_recovery_wave_floor.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-recovery-wave-floor-2026-10-12.md",
+          "line": 134
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/audit-runs": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-audit-e2e-verification-2026-10-12.md",
+          "line": 7
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-board-absence-2026-10-12.md",
+          "line": 197
+        },
+        {
+          "source": "docs/snapshots/discovery-recovery-secondary-wave-2026-10-12.md",
+          "line": 179
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/audit-runs/audit-lane-ceiling": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-wall-attribution-2026-10-12.md",
+          "line": 187
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/audit-runs/audit-lane-ceiling.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-wall-attribution-2026-10-12.md",
+          "line": 41
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/audit_probe_bench.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-audit-e2e-verification-2026-10-12.md",
+          "line": 14
+        },
+        {
+          "source": "docs/snapshots/discovery-directory-lane-ceiling-2026-10-12.md",
+          "line": 254
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-board-absence-2026-10-12.md",
+          "line": 165
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-timeout-ladder-2026-10-12.md",
+          "line": 198
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-timeout-ladder-2026-10-12.md",
+          "line": 200
+        },
+        {
+          "source": "docs/snapshots/discovery-recovery-secondary-wave-2026-10-12.md",
+          "line": 164
+        },
+        {
+          "source": "docs/snapshots/discovery-sync-trust-anchor-2026-10-12.md",
+          "line": 174
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/compare_audit_e2e.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-audit-e2e-verification-2026-10-12.md",
+          "line": 7
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/homepage-analysis-body-caps-20261028": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-homepage-analysis-body-caps-2026-10-28.md",
+          "line": 23
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/homepage-analysis-body-caps-20261028/design.md": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-homepage-analysis-body-caps-2026-10-28.md",
+          "line": 166
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/homepage-analysis-cuts-20261028": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-homepage-analysis-no-candidate-cuts-2026-10-28.md",
+          "line": 27
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/homepage-analysis-link-index-20261028": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-homepage-analysis-link-index-2026-10-28.md",
+          "line": 24
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/homepage-analysis-memos-20261028": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-homepage-analysis-memos-2026-10-28.md",
+          "line": 24
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/homepage-analysis-next-cut-20261028": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-homepage-analysis-js-shell-lowered-2026-10-28.md",
+          "line": 21
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/homepage-analysis-next-cut-20261028/design.md": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-homepage-analysis-js-shell-lowered-2026-10-28.md",
+          "line": 8
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/homepage-analysis-overlap-20261027/pilot.json": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-homepage-analysis-overlap-2026-10-27.md",
+          "line": 166
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/homepage-analysis-profile-20261027": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-homepage-analysis-cost-2026-10-27.md",
+          "line": 32
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/homepage-floor-lanes.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-directory-lane-ceiling-2026-10-12.md",
+          "line": 251
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/homepage-floor-trust-anchor.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-sync-trust-anchor-2026-10-12.md",
+          "line": 170
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/homepage_floor_bench.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-directory-lane-ceiling-2026-10-12.md",
+          "line": 250
+        },
+        {
+          "source": "docs/snapshots/discovery-homepage-stage-floor-2026-10-12.md",
+          "line": 128
+        },
+        {
+          "source": "docs/snapshots/discovery-sync-trust-anchor-2026-10-12.md",
+          "line": 169
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/host-hoist-20261028": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-homepage-analysis-host-hoist-2026-10-28.md",
+          "line": 23
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/known-dead-memo-20261028": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-known-dead-board-memo-2026-10-28.md",
+          "line": 27
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/known-dead-memo-20261028/compare.txt": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-known-dead-board-memo-2026-10-28.md",
+          "line": 137
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/lane-acceptance-production-20261027": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-64-lane-production-acceptance-2026-10-27.md",
+          "line": 31
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-production-acceptance-2026-10-27.md",
+          "line": 213
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-production-acceptance-2026-10-27.md",
+          "line": 218
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/lane-acceptance-production-20261027/quad_study.py": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-64-lane-production-acceptance-2026-10-27.md",
+          "line": 198
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-production-acceptance-2026-10-27.md",
+          "line": 212
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-production-acceptance-2026-10-27.md",
+          "line": 217
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/lane-acceptance-quad-20261027": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-64-lane-acceptance-quad-2026-10-27.md",
+          "line": 24
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/lane-acceptance-quad-20261027/design.md": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-64-lane-acceptance-quad-2026-10-27.md",
+          "line": 167
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/lane-parity": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-64-lane-parity-2026-10-26.md",
+          "line": 70
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-parity-2026-10-26.md",
+          "line": 459
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-parity-2026-10-26.md",
+          "line": 463
+        },
+        {
+          "source": "tools/README.md",
+          "line": 104
+        },
+        {
+          "source": "tools/README.md",
+          "line": 108
+        },
+        {
+          "source": "tools/README.md",
+          "line": 110
+        },
+        {
+          "source": "tools/README.md",
+          "line": 114
+        },
+        {
+          "source": "tools/measurements/README.md",
+          "line": 127
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/lane-parity-429free": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-64-lane-parity-2026-10-26.md",
+          "line": 48
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-parity-2026-10-26.md",
+          "line": 283
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-parity-2026-10-26.md",
+          "line": 316
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-parity-2026-10-26.md",
+          "line": 472
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/lane-parity-429free/rate_analysis.py": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-64-lane-parity-2026-10-26.md",
+          "line": 471
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/lane-parity-acceptance": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-64-lane-acceptance-2026-10-27.md",
+          "line": 25
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-acceptance-2026-10-27.md",
+          "line": 174
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-acceptance-2026-10-27.md",
+          "line": 178
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-acceptance-2026-10-27.md",
+          "line": 183
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-acceptance-2026-10-27.md",
+          "line": 188
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/lane-parity-acceptance/rate_analysis.py": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-64-lane-acceptance-2026-10-27.md",
+          "line": 187
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/lane-parity-fresh": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-64-lane-parity-2026-10-26.md",
+          "line": 39
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-parity-2026-10-26.md",
+          "line": 72
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-parity-2026-10-26.md",
+          "line": 477
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/lane-parity-p6shape": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-64-lane-parity-2026-10-26.md",
+          "line": 43
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-parity-2026-10-26.md",
+          "line": 193
+        },
+        {
+          "source": "docs/snapshots/discovery-p6-closeout-2026-10-17.md",
+          "line": 153
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/lane-rate-quad-20261027": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-64-lane-acceptance-2026-10-27.md",
+          "line": 192
+        },
+        {
+          "source": "docs/snapshots/discovery-homepage-lane-rate-quad-2026-10-27.md",
+          "line": 25
+        },
+        {
+          "source": "docs/snapshots/discovery-homepage-lane-rate-quad-2026-10-27.md",
+          "line": 174
+        },
+        {
+          "source": "docs/snapshots/discovery-homepage-lane-rate-quad-2026-10-27.md",
+          "line": 176
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/lane-rate-quad-20261027/quad_study.py": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-64-lane-acceptance-2026-10-27.md",
+          "line": 191
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-acceptance-quad-2026-10-27.md",
+          "line": 166
+        },
+        {
+          "source": "docs/snapshots/discovery-homepage-lane-rate-quad-2026-10-27.md",
+          "line": 173
+        },
+        {
+          "source": "docs/snapshots/discovery-homepage-lane-rate-quad-2026-10-27.md",
+          "line": 175
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/lane-trace-reverse": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-64-lane-parity-2026-10-26.md",
+          "line": 267
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/lane-trace-smoke": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-64-lane-parity-2026-10-26.md",
+          "line": 259
+        },
+        {
+          "source": "docs/snapshots/discovery-64-lane-parity-2026-10-26.md",
+          "line": 265
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/overlap-arms-20261027": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-homepage-analysis-overlap-2026-10-27.md",
+          "line": 24
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/p6-baseline-20261017": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-p6-closeout-2026-10-17.md",
+          "line": 39
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/p6-baseline-20261017/baseline-summary.md": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-p6-closeout-2026-10-17.md",
+          "line": 150
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/p6-browser-proof-20261017": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-p6-closeout-2026-10-17.md",
+          "line": 41
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/p6-closeout-numbers.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-p6-closeout-2026-10-17.md",
+          "line": 149
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/p6-closeout-numbers.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-p6-closeout-2026-10-17.md",
+          "line": 45
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/p6-closeout.md": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-p6-closeout-2026-10-17.md",
+          "line": 31
+        },
+        {
+          "source": "docs/snapshots/discovery-p6-closeout-2026-10-17.md",
+          "line": 147
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/p6-lane-study-20261017": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-p6-closeout-2026-10-17.md",
+          "line": 40
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/permits-remeasure": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-permit-order-2026-10-12.md",
+          "line": 34
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/population": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-board-absence-2026-10-12.md",
+          "line": 195
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/population/audit-full-baseline.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-board-absence-2026-10-12.md",
+          "line": 173
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-timeout-ladder-2026-10-12.md",
+          "line": 188
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/post-cut-arm-20261028": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-post-cut-arm-2026-10-28.md",
+          "line": 25
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/probe-profile-20261028": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-profile-2026-10-28.md",
+          "line": 28
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/probe-profile-20261028/design.md": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-profile-2026-10-28.md",
+          "line": 174
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/probe-profile-sanity-20261028": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-profile-2026-10-28.md",
+          "line": 31
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-profile-2026-10-28.md",
+          "line": 176
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/probe-runs": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-board-absence-2026-10-12.md",
+          "line": 174
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-board-absence-2026-10-12.md",
+          "line": 196
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/probe-tail-cuts-20261028": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-tail-cuts-2026-10-28.md",
+          "line": 27
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/probe-tail-cuts-20261028/design.md": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-tail-cuts-2026-10-28.md",
+          "line": 172
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/probe_client_lifecycle_probe.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-client-lifecycle-2026-10-12.md",
+          "line": 42
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-client-lifecycle-2026-10-12.md",
+          "line": 152
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-client-lifecycle-2026-10-12.md",
+          "line": 153
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/probe_drip_bench.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-lane-cost-2026-10-11.md",
+          "line": 28
+        },
+        {
+          "source": "docs/snapshots/discovery-lane-cost-2026-10-11.md",
+          "line": 120
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/probe_httpx_loop_cpu_probe.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-httpx-off-loop-2026-10-12.md",
+          "line": 138
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/probe_loop_cost_bench.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-httpx-off-loop-2026-10-12.md",
+          "line": 143
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-httpx-off-loop-2026-10-12.md",
+          "line": 144
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/probe_loopback_ceiling_bench.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-httpx-off-loop-2026-10-12.md",
+          "line": 147
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/probe_permits_bench.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-permit-order-2026-10-12.md",
+          "line": 33
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-permit-order-2026-10-12.md",
+          "line": 151
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-permit-order-2026-10-12.md",
+          "line": 152
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-permit-order-2026-10-12.md",
+          "line": 154
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-wall-attribution-2026-10-12.md",
+          "line": 158
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-wall-attribution-2026-10-12.md",
+          "line": 159
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/probe_tail_bench.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-timeout-ladder-2026-10-12.md",
+          "line": 183
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/probe_urls_bench.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-board-absence-2026-10-12.md",
+          "line": 171
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-board-absence-2026-10-12.md",
+          "line": 177
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-board-absence-2026-10-12.md",
+          "line": 179
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-board-absence-2026-10-12.md",
+          "line": 182
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-board-absence-2026-10-12.md",
+          "line": 184
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-timeout-ladder-2026-10-12.md",
+          "line": 192
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/probe_wall_bench.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-wall-attribution-2026-10-12.md",
+          "line": 34
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-wall-attribution-2026-10-12.md",
+          "line": 153
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-wall-attribution-2026-10-12.md",
+          "line": 154
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-wall-attribution-2026-10-12.md",
+          "line": 155
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/sync_tls_probe.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-recovery-secondary-wave-2026-10-12.md",
+          "line": 122
+        },
+        {
+          "source": "docs/snapshots/discovery-recovery-secondary-wave-2026-10-12.md",
+          "line": 171
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/verify_client_lifecycle_test_discriminates.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-client-lifecycle-2026-10-12.md",
+          "line": 136
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-client-lifecycle-2026-10-12.md",
+          "line": 157
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/verify_directory_lane_ceiling.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-directory-lane-ceiling-2026-10-12.md",
+          "line": 260
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/verify_homepage_floor.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-homepage-stage-floor-2026-10-12.md",
+          "line": 131
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/verify_permit_order_tests_discriminate.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-permit-order-2026-10-12.md",
+          "line": 80
+        },
+        {
+          "source": "docs/snapshots/discovery-probe-permit-order-2026-10-12.md",
+          "line": 158
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/verify_probe_ab.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-probe-board-absence-2026-10-12.md",
+          "line": 188
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/verify_secondary_wave_cut.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-recovery-secondary-wave-2026-10-12.md",
+          "line": 168
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/verify_sync_trust_anchor.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-sync-trust-anchor-2026-10-12.md",
+          "line": 166
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/verify_wave2_floor.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-recovery-wave-floor-2026-10-12.md",
+          "line": 131
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/wave2_floor_bench.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-recovery-wave-floor-2026-10-12.md",
+          "line": 128
+        }
+      ]
+    },
+    "_out/perf-runs/discovery/ws_query_bench.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-lane-cost-2026-10-11.md",
+          "line": 27
+        },
+        {
+          "source": "docs/snapshots/discovery-lane-cost-2026-10-11.md",
+          "line": 117
+        }
+      ]
+    },
+    "_out/perf-runs/openrt-attribution.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-10.md",
+          "line": 385
+        }
+      ]
+    },
+    "_out/perf-runs/openrt-run-20261010-165102": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-10.md",
+          "line": 345
+        }
+      ]
+    },
+    "_out/perf-runs/price-probe-20261010-183856": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-next-optimisation-price-2026-10-10.md",
+          "line": 46
+        }
+      ]
+    },
+    "_out/perf-runs/quarantine-path-repair-backup": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-10.md",
+          "line": 334
+        }
+      ]
+    },
+    "_out/perf-runs/rejected": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-10.md",
+          "line": 320
+        }
+      ]
+    },
+    "_out/perf-runs/rejected/corpus-full-20261010-112021": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-10.md",
+          "line": 191
+        }
+      ]
+    },
+    "_out/perf-runs/rejected/corpus-full-20261010-145103": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-10.md",
+          "line": 344
+        }
+      ]
+    },
+    "_out/perf-runs/rejected/corpus-subset-20261010-170723": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-10.md",
+          "line": 463
+        }
+      ]
+    },
+    "_out/perf-runs/replay-attribution.py": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-10.md",
+          "line": 197
+        }
+      ]
+    },
+    "_out/perf-runs/replay2-full-20261010-143546": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-full-source-epoch-2026-10-10.md",
+          "line": 263
+        }
+      ]
+    },
+    "_out/perf-runs/row-dict-price-20261010-185005/ab": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-next-optimisation-price-2026-10-10.md",
+          "line": 127
+        }
+      ]
+    },
+    "_out/perf-runs/row-dict-shipped-": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-row-payload-conversion-2026-10-10.md",
+          "line": 265
+        }
+      ]
+    },
+    "_out/perf-runs/row-dict-shipped-20261010-224638/ab": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-row-payload-conversion-2026-10-10.md",
+          "line": 100
+        }
+      ]
+    },
+    "_out/perf-runs/row-dict-wave2-20261010-235518/ab": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-row-payload-conversion-2026-10-10.md",
+          "line": 119
+        }
+      ]
+    },
+    "_out/perf-runs/s0-pool-claim/S0-VERDICT": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-corpus-evidence-2026-10-08.md",
+          "line": 148
+        }
+      ]
+    },
+    "_out/perf-runs/s0-pool-claim/ab/ab-report": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-corpus-evidence-2026-10-08.md",
+          "line": 127
+        }
+      ]
+    },
+    "_out/perf-runs/s1-cpu-attribution-20261008-154651": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-cpu-attribution-2026-10-08.md",
+          "line": 80
+        }
+      ]
+    },
+    "_out/perf-runs/s1-cpu-attribution-b-20261008-160317": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-cpu-attribution-2026-10-08.md",
+          "line": 21
+        }
+      ]
+    },
+    "_out/perf-runs/s1-stage-share-20261008-155322": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-cpu-attribution-2026-10-08.md",
+          "line": 24
+        }
+      ]
+    },
+    "_out/perf-runs/s6-determinism-compact/determinism.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-corpus-evidence-2026-10-08.md",
+          "line": 74
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-corpus-evidence-2026-10-08.md",
+          "line": 105
+        }
+      ]
+    },
+    "_out/perf-runs/s6-determinism-final/determinism.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-corpus-evidence-2026-10-08.md",
+          "line": 73
+        }
+      ]
+    },
+    "_out/perf-runs/text-normalization-pass-20261008/ab": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-normalization-pass-2026-10-08.md",
+          "line": 24
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-normalization-pass-2026-10-08.md",
+          "line": 112
+        }
+      ]
+    },
+    "_out/perf-runs/url-family-20261011": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-url-family-2026-10-11.md",
+          "line": 195
+        }
+      ]
+    },
+    "_out/perf-runs/url-family-20261011/ab": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-url-family-2026-10-11.md",
+          "line": 63
+        },
+        {
+          "source": "docs/snapshots/fetch-pipeline-url-family-2026-10-11.md",
+          "line": 160
+        }
+      ]
+    },
+    "_out/perf-runs/writer-sites-20261011": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-copy-on-write-writers-2026-10-11.md",
+          "line": 172
+        }
+      ]
+    },
+    "_out/perf-runs/writer-sites-20261011/ab-cow": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-copy-on-write-writers-2026-10-11.md",
+          "line": 145
+        }
+      ]
+    },
+    "_out/perf-runs/writer-sites-20261011/counts": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-copy-on-write-writers-2026-10-11.md",
+          "line": 158
+        }
+      ]
+    },
+    "_out/perf-runs/writer-sites-20261011/counts/run-": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/snapshots/fetch-pipeline-copy-on-write-writers-2026-10-11.md",
+          "line": 160
+        }
+      ]
+    },
+    "_out/perf-sanity-discovery": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/testing.md",
+          "line": 140
+        }
+      ]
+    },
+    "_out/perf-sanity-discovery-capped-gamedevmap": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-smoke-verification-2026-10-12.md",
+          "line": 7
+        },
+        {
+          "source": "docs/snapshots/discovery-smoke-verification-2026-10-12.md",
+          "line": 46
+        }
+      ]
+    },
+    "_out/perf-sanity-discovery-capped-gamedevmap-arm2": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-smoke-verification-2026-10-12.md",
+          "line": 7
+        }
+      ]
+    },
+    "_out/perf-sanity-discovery-quick": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-smoke-verification-2026-10-12.md",
+          "line": 7
+        },
+        {
+          "source": "docs/snapshots/discovery-smoke-verification-2026-10-12.md",
+          "line": 15
+        }
+      ]
+    },
+    "_out/perf-sanity-discovery-quick-arm2": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-smoke-verification-2026-10-12.md",
+          "line": 7
+        }
+      ]
+    },
+    "_out/perf-sanity-fetch-static-outliers/benchmark-summary.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/end-to-end-benchmarking-plan.md",
+          "line": 115
+        }
+      ]
+    },
+    "_out/perf-sanity-fetch-static-outliers/source-decision-matrix.md": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/static-outlier-source-conflict-decisions.md",
+          "line": 18
+        }
+      ]
+    },
+    "_out/perf-traces": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/archive/end-to-end-benchmarking-plan.md",
+          "line": 47
+        },
+        {
+          "source": "docs/archive/end-to-end-benchmarking-plan.md",
+          "line": 159
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 222
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 226
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 227
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 229
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 235
+        }
+      ]
+    },
+    "_out/perf-traces/admin-boot-trace.zip": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/registry-summary-desktop-performance-cleanup-report.md",
+          "line": 63
+        }
+      ]
+    },
+    "_out/perf-traces/container-jobs-": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/testing.md",
+          "line": 211
+        }
+      ]
+    },
+    "_out/perf-traces/container-jobs-cold-1793977125882.json": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/perf/container-jobs-boot-baseline.json",
+          "line": 95
+        }
+      ]
+    },
+    "_out/perf-traces/container-jobs-nav-1793977137963.json": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/perf/container-jobs-boot-baseline.json",
+          "line": 97
+        }
+      ]
+    },
+    "_out/perf-traces/container-jobs-warm-1793977131483.json": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/perf/container-jobs-boot-baseline.json",
+          "line": 96
+        }
+      ]
+    },
+    "_out/perf-traces/jobs-boot-trace.zip": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/registry-summary-desktop-performance-cleanup-report.md",
+          "line": 63
+        }
+      ]
+    },
+    "_out/perf-traces/saved-boot-trace.zip": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/registry-summary-desktop-performance-cleanup-report.md",
+          "line": 63
+        }
+      ]
+    },
+    "_out/perf-trend.ndjson": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/testing.md",
+          "line": 181
+        }
+      ]
+    },
+    "_out/perf/dashboard-summary-storage-read-latency.md": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-dashboard-summary-latency.md",
+          "line": 9
+        }
+      ]
+    },
+    "_out/pipeline-live-20261114T1432/REPORT.md": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-sqlite-db-cleanup.md",
+          "line": 13
+        }
+      ]
+    },
+    "_out/portable-build-cache": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".agents/skills/baluffo-desktop-incident-triage/SKILL.md",
+          "line": 30
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 473
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 507
+        }
+      ]
+    },
+    "_out/provider-fresh-wave-baseline.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/provider-discovery-coverage-gap-plan.md",
+          "line": 219
+        }
+      ]
+    },
+    "_out/provider-revalidation-smoke": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "tools/README.md",
+          "line": 360
+        },
+        {
+          "source": "tools/README.md",
+          "line": 367
+        }
+      ]
+    },
+    "_out/rebuild-live-20261114T151121/REPORT.md": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-sqlite-db-cleanup.md",
+          "line": 14
+        }
+      ]
+    },
+    "_out/rebuild-preflight-": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/plans/current-feed-full-rebuild-plan.md",
+          "line": 34
+        },
+        {
+          "source": "docs/plans/current-feed-full-rebuild-plan.md",
+          "line": 36
+        },
+        {
+          "source": "docs/plans/current-feed-full-rebuild-plan.md",
+          "line": 37
+        },
+        {
+          "source": "docs/plans/current-feed-full-rebuild-plan.md",
+          "line": 40
+        },
+        {
+          "source": "docs/plans/current-feed-full-rebuild-plan.md",
+          "line": 92
+        },
+        {
+          "source": "docs/plans/current-feed-full-rebuild-plan.md",
+          "line": 104
+        },
+        {
+          "source": "docs/plans/current-feed-full-rebuild-plan.md",
+          "line": 173
+        }
+      ]
+    },
+    "_out/reclassify/last_source_guard_audit.json": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-registry-last-source-guard.md",
+          "line": 7
+        }
+      ]
+    },
+    "_out/rehearsal-": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/testing.md",
+          "line": 505
+        }
+      ]
+    },
+    "_out/release-preflight-0.3.066.log": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-preflight-knip-scan.md",
+          "line": 17
+        }
+      ]
+    },
+    "_out/repro-": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/testing.md",
+          "line": 506
+        }
+      ]
+    },
+    "_out/restart-proof.json": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "tools/README.md",
+          "line": 454
+        }
+      ]
+    },
+    "_out/runs": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/testing.md",
+          "line": 490
+        }
+      ]
+    },
+    "_out/runs/20260717_": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/snapshots/jobs-entry-validation-audit-2026-08-12.md",
+          "line": 154
+        }
+      ]
+    },
+    "_out/s25-container": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-admin-action-center-062.md",
+          "line": 17
+        }
+      ]
+    },
+    "_out/sector-contamination-sweep-20260906": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/sector-signal-contamination-2026-09-06.md",
+          "line": 4
+        }
+      ]
+    },
+    "_out/seed-migration/backup-20261129T091034Z": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-container-registry-slice.md",
+          "line": 12
+        }
+      ]
+    },
+    "_out/smoke-leg-tables.txt": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/discovery-smoke-verification-2026-10-12.md",
+          "line": 7
+        }
+      ]
+    },
+    "_out/source-discovery-directory-web-evidence-20260429": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/source-discovery-directory-web-evidence-2026-04-29.md",
+          "line": 32
+        }
+      ]
+    },
+    "_out/source-discovery-directory-web-evidence-20260429-clean": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/source-discovery-directory-web-evidence-2026-04-29.md",
+          "line": 25
+        },
+        {
+          "source": "docs/snapshots/source-discovery-directory-web-evidence-2026-04-29.md",
+          "line": 28
+        }
+      ]
+    },
+    "_out/source-discovery-directory-web-evidence-20260429-sheet-static-after-nobom": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/source-discovery-adapter-follow-ups-closeout.md",
+          "line": 20
+        }
+      ]
+    },
+    "_out/source-discovery-fresh-audit-20260429": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/snapshots/source-discovery-fresh-audit-evidence-2026-04-29.md",
+          "line": 21
+        },
+        {
+          "source": "docs/snapshots/source-discovery-fresh-audit-evidence-2026-04-29.md",
+          "line": 41
+        }
+      ]
+    },
+    "_out/source-policy-soak": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/static-scope-conflict-dry-run-decisions.md",
+          "line": 20
+        },
+        {
+          "source": "docs/archive/static-scope-conflict-dry-run-decisions.md",
+          "line": 59
+        }
+      ]
+    },
+    "_out/source-policy-soak-report.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".agents/skills/baluffo-provider-coverage-triage/SKILL.md",
+          "line": 17
+        },
+        {
+          "source": "docs/scraping-pipeline.md",
+          "line": 532
+        },
+        {
+          "source": "docs/snapshots/provider-coverage-closure-2026-08-12.md",
+          "line": 6
+        },
+        {
+          "source": "docs/snapshots/widget-board-recovery-2026-08-13.md",
+          "line": 6
+        },
+        {
+          "source": "docs/source-policy-runbook.md",
+          "line": 58
+        }
+      ]
+    },
+    "_out/source-policy-soak-report.md": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/scraping-pipeline.md",
+          "line": 532
+        },
+        {
+          "source": "docs/source-policy-runbook.md",
+          "line": 59
+        }
+      ]
+    },
+    "_out/source-policy-soak/source-policy-soak-report.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/static-scope-conflict-dry-run-decisions.md",
+          "line": 18
+        }
+      ]
+    },
+    "_out/source-policy-soak/source-policy-soak-report.md": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/static-scope-conflict-dry-run-decisions.md",
+          "line": 19
+        }
+      ]
+    },
+    "_out/source-policy-soak/static-scope-apply-audit.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/archive/static-scope-conflict-dry-run-decisions.md",
+          "line": 60
+        }
+      ]
+    },
+    "_out/source-sync-push-prep/prepare_push.py": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-out-retention-20261130.md",
+          "line": 9
+        }
+      ]
+    },
+    "_out/startup-trace": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/plans/desktop-startup-bridge-gate-plan.md",
+          "line": 115
+        }
+      ]
+    },
+    "_out/startup-verification-20261119/data/jobs-fetch-report.json": {
+      "kind": "file",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-scrapy-static-yield.md",
+          "line": 9
+        }
+      ]
+    },
+    "_out/static-residual-validation/jobs-fetch-report.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "tools/measurements/README.md",
+          "line": 112
+        }
+      ]
+    },
+    "_out/t13-non-game-employer-reject-20260905": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/notes/t3-workday-promotion-2026-09-05.md",
+          "line": 62
+        }
+      ]
+    },
+    "_out/t3-workday-fetch-confirmation-20260905": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/notes/t3-workday-promotion-2026-09-05.md",
+          "line": 28
+        },
+        {
+          "source": "docs/notes/t3-workday-promotion-2026-09-05.md",
+          "line": 86
+        }
+      ]
+    },
+    "_out/t3-workday-fetch-confirmation-20260905/jobs-fetch-tasks.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/notes/t3-workday-promotion-2026-09-05.md",
+          "line": 88
+        }
+      ]
+    },
+    "_out/t3-workday-promotion-2026-09-05/evidence.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/notes/t3-workday-promotion-2026-09-05.md",
+          "line": 20
+        }
+      ]
+    },
+    "_out/t5-workday-cxs-fix/20260905/staging.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/notes/xboxgaming-workday-investigation-results.md",
+          "line": 24
+        }
+      ]
+    },
+    "_out/timi-workday-site-sweep-2026-09-05": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/notes/t3-workday-promotion-2026-09-05.md",
+          "line": 46
+        },
+        {
+          "source": "docs/notes/timi-workday-board-identity-discovery.md",
+          "line": 74
+        },
+        {
+          "source": "docs/snapshots/workday-cxs-site-sweep-evidence-2026-09-05.md",
+          "line": 4
+        },
+        {
+          "source": "docs/snapshots/workday-cxs-site-sweep-evidence-2026-09-05.md",
+          "line": 85
+        }
+      ]
+    },
+    "_out/timi-workday-site-sweep-2026-09-05/sweep-evidence.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/notes/timi-workday-board-identity-discovery.md",
+          "line": 33
+        }
+      ]
+    },
+    "_out/triage": {
+      "kind": "directory",
+      "exists": true,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": ".state/STATE-lanterns-static-source-timeout.md",
+          "line": 109
+        }
+      ]
+    },
+    "_out/ui-review/report.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/testing.md",
+          "line": 148
+        },
+        {
+          "source": "docs/testing.md",
+          "line": 159
+        }
+      ]
+    },
+    "_out/workday-games-site-sweep-2026-09-05": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": true,
+      "citations": [
+        {
+          "source": "docs/notes/t3-workday-promotion-2026-09-05.md",
+          "line": 50
+        },
+        {
+          "source": "docs/snapshots/workday-cxs-site-sweep-evidence-2026-09-05.md",
+          "line": 4
+        }
+      ]
+    },
+    "_out/xboxgaming-maintenance-probe-20260905.json": {
+      "kind": "absent",
+      "exists": false,
+      "placeholder": false,
+      "citations": [
+        {
+          "source": "docs/notes/xboxgaming-workday-investigation-results.md",
+          "line": 37
+        },
+        {
+          "source": "docs/snapshots/workday-cxs-site-sweep-evidence-2026-09-05.md",
+          "line": 4
+        },
+        {
+          "source": "docs/snapshots/workday-cxs-site-sweep-evidence-2026-09-05.md",
+          "line": 67
+        }
+      ]
+    }
+  }
+}

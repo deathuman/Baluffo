@@ -93,9 +93,9 @@ def test_stellar_join_us_page_with_ashby_job_anchors_is_not_dead_listed() -> Non
 
 
 def test_run_static_studio_pages_source_accepts_cdpr_query_key_override() -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
     base = "https://cdpr-careers-test.example.com/en/jobs"
-    jf.STUDIO_SOURCE_REGISTRY = [
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Cdprojektred (Manual Website)",
             "studio": "Cdprojektred",
@@ -123,14 +123,14 @@ def test_run_static_studio_pages_source_accepts_cdpr_query_key_override() -> Non
         assert len(rows) == 1
         assert rows[0]["jobLink"] == f"{base}?gh_jid=1234"
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_static_studio_pages_source_accepts_larian_uuid_paths_and_rejects_location_pages() -> (
     None
 ):
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Larian Studios (Manual Website)",
             "studio": "Larian Studios",
@@ -164,13 +164,13 @@ def test_run_static_studio_pages_source_accepts_larian_uuid_paths_and_rejects_lo
             rows[0]["jobLink"] == "https://larian.com/careers/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
         )
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_static_studio_pages_source_accepts_remedy_query_key_override() -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
     base = "https://remedy-careers-test.example.com/careers"
-    jf.STUDIO_SOURCE_REGISTRY = [
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Remedy Entertainment (Manual Website)",
             "studio": "Remedy Entertainment",
@@ -198,12 +198,12 @@ def test_run_static_studio_pages_source_accepts_remedy_query_key_override() -> N
         assert len(rows) == 1
         assert rows[0]["jobLink"] == f"{base}/open?jobid=42"
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_static_studio_pages_source_accepts_ubisoft_query_key_override() -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Ubisoft (Manual Website)",
             "studio": "Ubisoft",
@@ -231,7 +231,7 @@ def test_run_static_studio_pages_source_accepts_ubisoft_query_key_override() -> 
         assert len(rows) == 1
         assert rows[0]["jobLink"] == "https://www.ubisoft.com/en-us/company/careers/search?jobid=99"
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_static_studio_pages_source_activision_plugin_extracts_job_links() -> None:
@@ -463,8 +463,8 @@ def test_run_static_studio_pages_source_amanotes_plugin_preserves_remote_as_work
 def test_run_static_studio_pages_source_blizzard_plugin_follows_role_pages_to_search_results() -> (
     None
 ):
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Blizzard Entertainment (Sheet)",
             "studio": "Blizzard Entertainment",
@@ -502,4 +502,4 @@ def test_run_static_studio_pages_source_blizzard_plugin_follows_role_pages_to_se
         assert "Lead Systems Engineer, Unreal Engine 5" in titles
         assert len(rows) == 2
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev

@@ -1,3 +1,4 @@
+from src.bridge.ops_live_payload import fetch_progress_counts
 from src.jobs.pipeline_runtime_summary import snapshot_task_rows
 from src.shared.live_task import (
     append_live_task_event,
@@ -49,6 +50,44 @@ def test_build_live_task_contract_fields_emits_tasks_alias_without_shared_rows()
     assert fields["recentEvents"][0]["schemaVersion"] == 1
     assert fields["recentEvents"][0]["event"] == "execute_sources"
     assert fields["recentEvents"][0]["message"] == "Running source 1"
+
+
+def test_fetch_progress_counts_keeps_raw_kept_distinct_from_canonical_pool() -> None:
+    counts = fetch_progress_counts(
+        {
+            "summary": {
+                "rawKeptCount": 20,
+                "sourceKeptCount": 20,
+                "canonicalKept": 108,
+                "seededCanonicalCount": 88,
+            }
+        }
+    )
+
+    assert counts["rawKeptCount"] == 20
+    assert counts["sourceKeptCount"] == 20
+    assert counts["canonicalKept"] == 108
+
+
+def test_fetch_progress_counts_keeps_canonical_source_count() -> None:
+    counts = fetch_progress_counts(
+        {
+            "taskProgress": {"counts": {"sourceCount": 7}},
+            "summary": {"sourceCount": 99},
+            "runtime": {"selectedSourceCount": 88},
+            "sources": [{"status": "ok"} for _ in range(3)],
+        }
+    )
+
+    assert counts["sourceCount"] == 7
+
+    setup_counts = fetch_progress_counts(
+        {
+            "taskProgress": {"counts": {"selectedSourceCount": 12}},
+            "summary": {"sourceCount": 99},
+        }
+    )
+    assert setup_counts["sourceCount"] == 12
 
 
 def test_build_live_task_progress_payload_preserves_wait_reason() -> None:

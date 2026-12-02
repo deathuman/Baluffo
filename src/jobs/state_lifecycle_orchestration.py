@@ -55,6 +55,8 @@ def _apply_active_lifecycle_rows(
     summary: dict[str, int],
 ) -> set[str]:
     seen_keys: set[str] = set()
+    if not payload_rows:
+        return seen_keys
     alias_index = _lifecycle_alias_index(next_rows)
     for row in payload_rows:
         key = _resolve_lifecycle_key(row, next_rows, alias_index)
@@ -86,6 +88,8 @@ def _initialize_carried_lifecycle_rows(
     """
 
     initialized = 0
+    if not rows:
+        return initialized
     alias_index = _lifecycle_alias_index(next_rows)
     for canonical_row in rows:
         # An input that is already a mapping is read as-is: copying a caller's payload here would
@@ -151,10 +155,13 @@ def _apply_missing_lifecycle_rows(
     summary: dict[str, int],
     remove_to_archive_days: int,
     known_missing_evidence_sources: set[str] | None = None,
+    lifecycle_rows_owned: bool = False,
 ) -> datetime | None:
     now_dt = parse_datetime(finished_at) or datetime.now(UTC)
     applied_missing = False
-    for key, entry in list(next_rows.items()):
+    # This pass only assigns existing keys (it never adds or removes one), so
+    # iterating the mapping directly avoids a full tuple list on 100k+ rows.
+    for key, entry in next_rows.items():
         if key in seen_keys:
             continue
         source_name = clean_text(entry.get("source"))
@@ -162,9 +169,12 @@ def _apply_missing_lifecycle_rows(
         if not source_is_eligible and not (allow_mark_missing and not eligible_sources):
             if norm_text(entry.get("status")) in {"active", "likely_removed"}:
                 # ponytail: copy-on-write — materialize a private copy exactly
-                # when this entry mutates; untouched entries stay shared.
-                entry = dict(entry)
-                next_rows[key] = entry
+                # when this entry mutates; untouched entries stay shared. The
+                # pipeline's own read can opt into in-place edits because no
+                # caller retains those row dicts.
+                if not lifecycle_rows_owned:
+                    entry = dict(entry)
+                    next_rows[key] = entry
                 if source_name in failed_sources:
                     # Origin-aware guest-junk rows (Fusebox's 41 LinkedIn
                     # guest-view URLs, 2026-09-13) cannot re-verify while the
@@ -199,7 +209,7 @@ def _apply_missing_lifecycle_rows(
                     # verification_overdue and hid them from the feed even
                     # when the underlying job was still live elsewhere.
                     next_rows[key] = _apply_missing_lifecycle_entry(
-                        dict(entry),
+                        entry if lifecycle_rows_owned else dict(entry),
                         now_dt=now_dt,
                         finished_at=finished_at,
                         remove_to_archive_days=remove_to_archive_days,
@@ -223,7 +233,7 @@ def _apply_missing_lifecycle_rows(
                     # legacy no-universe path; only universe-absent sources drain.
             continue
         next_rows[key] = _apply_missing_lifecycle_entry(
-            dict(entry),
+            entry if lifecycle_rows_owned else dict(entry),
             now_dt=now_dt,
             finished_at=finished_at,
             remove_to_archive_days=remove_to_archive_days,
@@ -238,6 +248,7 @@ def _prune_archived_lifecycle_rows(
     now_dt: datetime,
     archive_retention_days: int,
     archive_rows_by_year: dict[int, dict[str, dict[str, Any]]],
+    lifecycle_rows_owned: bool = False,
 ) -> None:
     retention_days = max(1, int(archive_retention_days or 1))
     for key, entry in list(next_rows.items()):
@@ -248,7 +259,9 @@ def _prune_archived_lifecycle_rows(
             continue
         age_days = int((now_dt - archived_dt).total_seconds() // (24 * 60 * 60))
         if age_days > retention_days:
-            archive_rows_by_year.setdefault(archived_dt.year, {})[key] = dict(entry)
+            archive_rows_by_year.setdefault(archived_dt.year, {})[key] = (
+                entry if lifecycle_rows_owned else dict(entry)
+            )
             next_rows.pop(key, None)
 
 
@@ -264,6 +277,8 @@ def _project_available_payload_rows(
     kept and projected gets the one shallow copy it needs before the twelve fields are written.
     """
 
+    if not rows:
+        return []
     alias_index = _lifecycle_alias_index(next_rows)
     projected: list[Mapping[str, Any]] = []
     for canonical_row in rows:
@@ -316,6 +331,7 @@ def apply_job_lifecycle_state(
     remove_to_archive_days: int = LIFECYCLE_REMOVE_TO_ARCHIVE_DAYS,
     archive_retention_days: int = LIFECYCLE_ARCHIVE_RETENTION_DAYS,
     observed_rows: list[CanonicalJob] | None = None,
+    lifecycle_rows_owned: bool = False,
 ) -> tuple[
     list[CanonicalJob],
     dict[str, dict[str, Any]],
@@ -323,9 +339,11 @@ def apply_job_lifecycle_state(
     dict[str, int],
 ]:
     # ponytail: share untouched entry dicts with the caller instead of copying
-    # all ~55k rows up front; every mutation site below materializes a private
-    # copy first (copy-on-write). The normalized fast-path reader returns the
-    # parse tree directly, so these shared dicts are the only copy that exists.
+    # all ~55k rows up front. A mutation site materializes a private copy first
+    # (copy-on-write) unless lifecycle_rows_owned says the caller parsed these
+    # rows itself and will not retain them. The normalized fast-path reader
+    # returns the parse tree directly, so these shared dicts are the only copy
+    # that exists.
     next_rows: dict[str, dict[str, Any]] = {
         clean_text(key): value for key, value in (lifecycle_rows or {}).items() if clean_text(key)
     }
@@ -381,6 +399,7 @@ def apply_job_lifecycle_state(
         summary=summary,
         remove_to_archive_days=remove_to_archive_days,
         known_missing_evidence_sources=known_missing_evidence_sources,
+        lifecycle_rows_owned=lifecycle_rows_owned,
     )
     if now_dt or prune_now_dt:
         _prune_archived_lifecycle_rows(
@@ -388,6 +407,7 @@ def apply_job_lifecycle_state(
             now_dt=now_dt or prune_now_dt,
             archive_retention_days=archive_retention_days,
             archive_rows_by_year=archive_rows_by_year,
+            lifecycle_rows_owned=lifecycle_rows_owned,
         )
     projected_rows = _project_available_payload_rows(deduped_rows, next_rows)
     availability_counts = {"available": 0, "verification_overdue": 0, "unavailable": 0}

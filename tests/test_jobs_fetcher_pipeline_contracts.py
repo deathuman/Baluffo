@@ -7,6 +7,7 @@ from unittest import mock
 import pytest
 
 from src import jobs_fetcher as jf
+from src.jobs import pipeline as pipeline_mod
 from src.jobs.adapters import static as static_adapter
 from src.shared.json_io import read_json
 from tests.helpers.job_fixtures import _fixture, _fixture_json
@@ -133,7 +134,11 @@ def test_pipeline_default_source_mix_smoke_excludes_wellfound_and_includes_guerr
 
     with (
         workspace_tmpdir("jobs-fetcher") as tmp,
-        mock.patch.object(jf, "build_redirect_resolver", return_value=_FakeRedirectResolver()),
+        mock.patch.object(
+            pipeline_mod,
+            "build_redirect_resolver",
+            return_value=_FakeRedirectResolver(),
+        ),
         mock.patch.object(
             jf,
             "default_source_loaders",

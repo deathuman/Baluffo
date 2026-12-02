@@ -34,6 +34,13 @@ from .update_manager_validation import (
 _SQLITE_DATABASE_SUFFIXES = (".db", ".sqlite", ".sqlite3")
 _SQLITE_SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
 _BACKUP_QUICK_CHECK_NAME = "data-backup-quick-check.json"
+# The updater stages its release inside the data root while an install runs.
+# Those trees are install machinery, not user data: archiving them makes the
+# install compress its own downloaded ZIP, extracted release, and rollback
+# snapshot again, which is enough to push a large release past the runtime gate.
+_DATA_BACKUP_EXCLUDED_UPDATER_TREES = frozenset(
+    {("updater", "downloads"), ("updater", "staging"), ("updater", "rollback")}
+)
 
 
 def _has_sqlite_header(path: Path) -> bool:
@@ -70,6 +77,9 @@ def create_data_backup(paths: ShipPaths) -> Path:
     ``-wal``/``-shm``/``-journal`` pair that could describe a different instant.
     The copy is checked with ``PRAGMA quick_check`` and the result is written to
     ``data-backup-quick-check.json`` inside the archive.
+
+    The updater's ``downloads``, ``staging``, and ``rollback`` trees are excluded:
+    they hold the release being installed and its snapshots, not user data.
     """
     timestamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     backup_path = paths.backups / f"data-backup-{timestamp}.zip"
@@ -77,7 +87,10 @@ def create_data_backup(paths: ShipPaths) -> Path:
     files = [
         path
         for path in sorted(paths.data.rglob("*"))
-        if path.is_file() and paths.backups not in path.parents
+        if path.is_file()
+        and paths.backups not in path.parents
+        and tuple(part.lower() for part in path.relative_to(paths.data).parts[:2])
+        not in _DATA_BACKUP_EXCLUDED_UPDATER_TREES
     ]
     database_paths = {
         path.relative_to(paths.data).as_posix(): path

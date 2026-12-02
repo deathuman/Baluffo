@@ -1,3 +1,5 @@
+import os
+
 from src import admin_bridge
 
 
@@ -32,6 +34,42 @@ def test_fetch_kpis_summary_exposes_bounded_source_outcome(admin_bridge_entrypoi
         "browserFallbackRecommendedSources": 206,
         "providerChildFailureCount": 1,
     }
+
+
+def test_fetch_kpis_ignore_stale_summary_sidecar_for_a_new_active_task(
+    admin_bridge_entrypoint_root,
+):
+    summary_path = admin_bridge.JOBS_FETCH_REPORT_PATH.with_name("jobs-fetch-report-summary.json")
+    admin_bridge.save_json_atomic(
+        summary_path,
+        {
+            "runId": "fetch_old",
+            "status": "ok",
+            "finishedAt": "2026-07-02T10:05:00Z",
+            "sourceHealth": {"totalSources": 9, "failedSources": 8},
+            "runtime": {"browserFallbackHealth": {"ok": False}},
+        },
+    )
+    task_path = admin_bridge.JOBS_FETCH_TASKS_PATH
+    admin_bridge.save_json_atomic(
+        task_path,
+        {
+            "taskType": "fetch",
+            "runId": "fetch_new",
+            "startedAt": "2026-07-02T10:10:00Z",
+            "status": "running",
+            "active": True,
+            "taskProgress": {"active": True, "phaseKey": "initializing_runtime", "counts": {}},
+        },
+    )
+    task_mtime_ns = task_path.stat().st_mtime_ns
+    # Touching the stale sidecar later must not make it describe the new run.
+    os.utime(summary_path, ns=(task_mtime_ns + 1_000_000, task_mtime_ns + 1_000_000))
+
+    payload = admin_bridge._get_ops_api().compute_ops_fetch_kpis_summary()
+
+    assert "sourceOutcomeSummary" not in payload["kpis"]
+    assert "browserFallbackHealth" not in payload["kpis"]
 
 
 def test_fetch_kpis_summary_exposes_browser_fallback_health(admin_bridge_entrypoint_root):

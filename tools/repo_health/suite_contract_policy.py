@@ -520,6 +520,10 @@ def test_jobs_common_migrated_modules_keep_direct_owning_imports(repo_root: Path
         failures.append("src/jobs/adapters/static_sources.py must import diagnostics directly.")
     if "from src.jobs.registry import registry_entries" not in static_scrapy_adapter:
         failures.append("src/jobs/adapters/static_scrapy.py must import registry entries directly.")
+    if "from src import jobs_fetcher as jobs_fetcher_pkg" in static_sources:
+        failures.append(
+            "src/jobs/adapters/static_sources.py must read registry entries from the leaf."
+        )
 
     assert not failures, "Jobs common migration import drift:\n- " + "\n- ".join(failures)
 
@@ -532,22 +536,21 @@ def test_jobs_fetcher_facade_stays_lazy_and_small(repo_root: Path) -> None:
     text = target.read_text(encoding="utf-8")
 
     function_names = set(_top_level_function_names(tree))
-    # The compat export table merged into the facade; it must not re-import the
-    # removed fetcher_compat_exports module or drift toward implementation ownership.
+    # The facade aliases leaf entrypoints directly; no root binding or compat shims.
     assert "fetcher_compat_exports" not in text
-    assert "from src.jobs import fetcher_compat_runtime as fetcher_compat_runtime_mod" in text
-    assert "pipeline_root.bind_jobs_fetcher(sys.modules[__name__])" in text
+    assert "fetcher_compat_runtime" not in text
+    assert "pipeline_root" not in text
+    assert "run_pipeline = pipeline_mod.run_pipeline" in text
+    assert "run_scrapy_static_source = static_mod.run_scrapy_static_source" in text
+    assert "registry_entries = registry_mod.registry_entries" in text
+    assert "build_redirect_resolver = transport_mod.build_redirect_resolver" in text
+    assert "maybe_fetch_kojima_job_listing_html = " in text
     assert {
         "_ensure_repo_on_path",
         "__getattr__",
         "__dir__",
         "parse_args",
         "main",
-        "run_pipeline",
-        "run_scrapy_static_source",
-        "registry_entries",
-        "build_redirect_resolver",
-        "maybe_fetch_kojima_job_listing_html",
     } <= function_names
     assert "_COMPAT_MODULE_EXPORTS" in text
     assert "def _module_attr_exports(" in text
@@ -1364,22 +1367,18 @@ def test_admin_bridge_root_stays_thin_entrypoint_surface(repo_root: Path) -> Non
 
 def test_jobs_pipeline_stage_execution_root_stays_thin_private_surface(repo_root: Path) -> None:
     target = repo_root / "src" / "jobs" / "pipeline_stage_source_execution.py"
-    tree = _module_tree(target)
     text = target.read_text(encoding="utf-8")
-    function_names = set(_top_level_function_names(tree))
 
-    assert {
-        "resolve_fetch_browser_fallback_helper",
-        "_build_capped_try_playwright",
-        "_default_adapter_for_loader",
-        "_is_provider_family_adapter",
-        "_is_social_subsource_report",
-        "_failure_bucket_from_zero_extract_context",
-    } <= function_names
     assert "def emit_progress_line(" not in text
     assert "def mark_task_started(" not in text
     assert "def execute_loader(" not in text
-    assert len(text.splitlines()) <= 180, (
+    assert "resolve_fetch_browser_fallback_helper" not in text
+    assert "_failure_bucket_from_zero_extract_context" not in text
+    assert "pipeline_root" not in text
+    assert (
+        "run_source_execution_stage = pipeline_source_loop_mod.run_source_execution_stage" in text
+    )
+    assert len(text.splitlines()) <= 60, (
         "pipeline_stage_source_execution.py drifted back toward implementation ownership"
     )
 

@@ -102,6 +102,16 @@ def build_pipeline_summary(
         )
     )
     canonical_kept = int(canonical_count)
+    source_kept = sum(
+        int(row.get("keptCount") or 0)
+        for row in source_count_rows
+        if norm_text(row.get("status")) == "ok"
+    )
+    has_source_kept_counts = any(
+        "keptCount" in row for row in source_count_rows if norm_text(row.get("status")) == "ok"
+    )
+    raw_kept = source_kept if has_source_kept_counts else canonical_kept
+    seeded_canonical = max(0, canonical_kept - raw_kept) if has_source_kept_counts else 0
     canonical_dropped = max(0, raw_fetched - canonical_kept)
     dedup_merged = int(dedup_stats.get("mergedCount") or 0)
     final_output = len(deduped_payload)
@@ -118,8 +128,12 @@ def build_pipeline_summary(
         "rawFetched": raw_fetched,
         "canonicalDropped": canonical_dropped,
         "canonicalKept": canonical_kept,
+        "rawKeptCount": raw_kept,
+        "sourceKeptCount": raw_kept,
+        "seededCanonicalCount": seeded_canonical,
         "dedupMerged": dedup_merged,
         "finalOutput": final_output,
+        "outputBasis": "deduplicated",
         "rawFetchedCount": raw_fetched,
         "uniqueOutputCount": len(deduped_payload),
         "sourceBundleCollisions": sum(

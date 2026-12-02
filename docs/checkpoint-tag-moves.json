@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-11-30T19:13:39Z",
+  "main": "0cb79520d7afae5d9eca10d3db0bde838dac3f80",
+  "checkpoints": {
+    "last-known-good": "0cb79520d7afae5d9eca10d3db0bde838dac3f80",
+    "rollback-2026-11-30": "0cb79520d7afae5d9eca10d3db0bde838dac3f80"
+  },
+  "moves": [
+    {
+      "recordedAt": "2026-11-30T19:13:39Z",
+      "reason": "source-sync checkpoint advanced to validated main 0cb79520",
+      "changes": [
+        {
+          "tag": "last-known-good",
+          "from": "fe0f17a1c2e1d56fc36a7114810ba1234c4cf759",
+          "to": "0cb79520d7afae5d9eca10d3db0bde838dac3f80"
+        },
+        {
+          "tag": "rollback-2026-11-30",
+          "from": "fe0f17a1c2e1d56fc36a7114810ba1234c4cf759",
+          "to": "0cb79520d7afae5d9eca10d3db0bde838dac3f80"
+        }
+      ]
+    }
+  ]
+}

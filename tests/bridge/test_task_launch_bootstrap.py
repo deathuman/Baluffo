@@ -104,6 +104,20 @@ def _successful_bootstrap_report() -> dict[str, Any]:
             "sourceCount": 3,
             "failedSources": 0,
         },
+        "taskProgress": {
+            "active": False,
+            "phaseKey": "completed",
+            "phaseLabel": "Completed",
+            "mode": "determinate",
+            "ratio": 1.0,
+            "counts": {
+                "sourceCount": 3,
+                "resolvedSources": 3,
+                "outputCount": 1,
+                "failedSources": 0,
+                "excludedSources": 0,
+            },
+        },
         "sources": [
             {
                 "name": BOOTSTRAP_SHEET_SOURCE_NAMES[0],

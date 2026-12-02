@@ -60,9 +60,9 @@ from ._helpers import (
 
 
 def test_run_static_studio_pages_source_dedupes_candidate_links_before_fetch() -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
     # Use example.net so the generic listing-only fallback runs (no static plugin)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Dedup Test Studio",
             "studio": "Dedup Test Studio",
@@ -98,15 +98,15 @@ def test_run_static_studio_pages_source_dedupes_candidate_links_before_fetch() -
         assert len(rows) == 1
         assert fetch_counts["detail"] == 0
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_static_studio_pages_source_emits_heartbeat_callbacks() -> None:
     listing = _fixture("littlechicken_jobs_page.html")
     detail = _fixture("littlechicken_job_detail.html")
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
     heartbeat_calls: list[str] = []
-    jf.STUDIO_SOURCE_REGISTRY = [
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Fallback Heartbeat Studio",
             "studio": "Fallback Heartbeat Studio",
@@ -136,15 +136,15 @@ def test_run_static_studio_pages_source_emits_heartbeat_callbacks() -> None:
         assert len(rows) == 2
         assert len(heartbeat_calls) >= 4
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_static_studio_pages_source_emits_incremental_detail_batch_progress() -> None:
     listing = _fixture("littlechicken_jobs_page.html")
     detail = _fixture("littlechicken_job_detail.html")
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
     progress_events: list[dict[str, Any]] = []
-    jf.STUDIO_SOURCE_REGISTRY = [
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Fallback Progress Studio",
             "studio": "Fallback Progress Studio",
@@ -179,11 +179,11 @@ def test_run_static_studio_pages_source_emits_incremental_detail_batch_progress(
             for event in progress_events
         )
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_static_studio_pages_source_flattens_slow_tail_with_history() -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
     source = {
         "name": "Tail Test Games",
         "studio": "Tail Test Games",
@@ -192,7 +192,7 @@ def test_run_static_studio_pages_source_flattens_slow_tail_with_history() -> Non
         "pages": ["https://example.net/careers"],
         "enabledByDefault": True,
     }
-    jf.STUDIO_SOURCE_REGISTRY = [source]
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [source]
     listing_html = (
         "<html><body>"
         + "".join(
@@ -246,12 +246,12 @@ def test_run_static_studio_pages_source_flattens_slow_tail_with_history() -> Non
         assert tail_detail_pages == 0
         assert detail_calls["count"] == 0
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_static_studio_pages_source_force_refresh_all_reprocesses_detail_links() -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Force Refresh Games",
             "studio": "Force Refresh Games",
@@ -337,7 +337,7 @@ def test_run_static_studio_pages_source_force_refresh_all_reprocesses_detail_lin
                     timeout_s=5,
                     retries=0,
                     backoff_s=0,
-                    sources=list(jf.STUDIO_SOURCE_REGISTRY),
+                    sources=list(jobs_registry.STUDIO_SOURCE_REGISTRY),
                     source_state_rows=source_state_rows,
                     force_refresh_all=False,
                 )
@@ -346,12 +346,12 @@ def test_run_static_studio_pages_source_force_refresh_all_reprocesses_detail_lin
                     timeout_s=5,
                     retries=0,
                     backoff_s=0,
-                    sources=list(jf.STUDIO_SOURCE_REGISTRY),
+                    sources=list(jobs_registry.STUDIO_SOURCE_REGISTRY),
                     source_state_rows=source_state_rows,
                     force_refresh_all=True,
                 )
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
     assert detail_calls["count"] == 1
     assert len(rows_no_refresh) == 1
@@ -363,9 +363,9 @@ def test_run_static_studio_pages_source_force_refresh_all_reprocesses_detail_lin
 
 
 def test_run_static_studio_pages_source_parallelizes_detail_fetches() -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
     # Use example.net so the generic listing-only fallback runs (no static plugin)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Parallel Static Games",
             "studio": "Parallel Static Games",
@@ -413,14 +413,14 @@ def test_run_static_studio_pages_source_parallelizes_detail_fetches() -> None:
         assert len(rows) == 3
         assert fetches.peak >= 2
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_static_studio_pages_source_enforces_hard_budget_and_preserves_partial_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Budget Games",
             "studio": "Budget Games",
@@ -468,7 +468,7 @@ def test_run_static_studio_pages_source_enforces_hard_budget_and_preserves_parti
             static_detail_concurrency=1,
         )
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
     assert len(rows) == 2
     assert fetched_detail_urls == [

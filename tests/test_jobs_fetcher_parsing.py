@@ -617,7 +617,7 @@ def test_pooled_redirect_resolver_reuses_cached_resolution_and_headers() -> None
             return None
 
     with mock.patch.object(fake_httpx, "Client", return_value=_FakeClient()) as client_ctor:
-        with mock.patch.object(jf, "httpx", fake_httpx):
+        with mock.patch("src.jobs.transport.httpx", fake_httpx):
             resolver = jf.build_redirect_resolver(timeout_s=5, max_connections=4)
             try:
                 first = resolver.resolve("https://gracklehq.com/rd/372393")

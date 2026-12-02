@@ -41,6 +41,11 @@ def _write_gate_report(data_dir: Path, *, sidecar: bool) -> None:
         "status": "ok",
         "finishedAt": "2026-06-14T19:40:00+00:00",
         "summary": {"outputCount": 12, "sourceCount": 1},
+        "taskProgress": {
+            "active": False,
+            "phaseKey": "completed",
+            "counts": {"sourceCount": 1, "outputCount": 12},
+        },
         "sources": [{"name": "source-a", "status": "ok", "keptCount": 12}],
     }
     _write(data_dir / "jobs-fetch-report.json", json.dumps(report))

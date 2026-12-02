@@ -15,10 +15,9 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from threading import Lock
-from typing import Any, Protocol, cast
+from threading import BoundedSemaphore, Lock
+from typing import Any, cast
 
-from src.jobs import pipeline_root
 from src.jobs.browser_fallback import (
     ENVIRONMENT_BLOCKED_ERROR_TEXT,
     REFUSAL_ERROR_TEXT,
@@ -40,6 +39,7 @@ from .pipeline_source_progress import (
     mark_task_started,
 )
 from .pipeline_source_results import execute_loader
+from .state_source_records import set_browser_fallback_state
 
 # A refused fallback call is evidence the breaker is closed, not evidence it must stay
 # closed for the rest of the run. The mid-run probe answers "can a fresh browser render
@@ -50,31 +50,6 @@ _MIDRUN_BROWSER_PROBE_INTERVAL_SECONDS = 60
 # One probe plus one bounded retry. A browser that cannot render twice in a row is an
 # environment failure for this run, not demand worth spending on every browser source.
 _BROWSER_PREFLIGHT_MAX_ATTEMPTS = 2
-
-
-class _RootLike(Protocol):
-    def resolve_fetch_browser_fallback_helper(
-        self,
-    ) -> Callable[[str, int], tuple[str, str]] | None: ...
-
-    def _build_capped_try_playwright(
-        self,
-        try_playwright: Callable[[str, int], tuple[str, str]],
-        *,
-        max_concurrent: int,
-        pool: Any = None,
-    ) -> Callable[[str, int], tuple[str, str]]: ...
-
-    # `_build_capped_try_playwright_capture` is deliberately *not* on this protocol: the
-    # capture lane resolves it with getattr and treats its absence as "no capture", which is
-    # what keeps a root that predates the lane working unchanged. Making it required would
-    # break every existing root implementation for a feature it does not use.
-
-    def set_browser_fallback_state(
-        self,
-        source_state_rows: dict[str, dict[str, Any]] | None,
-        state_row: dict[str, Any],
-    ) -> None: ...
 
 
 _EXPECTED_PROFILED_SOURCE_FAILURES = (OSError, TimeoutError, ValueError)
@@ -121,15 +96,6 @@ def _run_with_source_ceiling(
     if not ok:
         raise payload
     return cast(tuple[dict[str, Any], list[CanonicalJob]], payload)
-
-
-def _root_module() -> _RootLike:
-    root_mod = pipeline_root.pipeline_root_or_none()
-    if root_mod is not None:
-        return cast(_RootLike, root_mod)
-    from src import jobs_fetcher as jobs_fetcher_pkg
-
-    return cast(_RootLike, jobs_fetcher_pkg)
 
 
 _HEAP_DIAGNOSTICS_ENV = "BALUFFO_FETCH_HEAP_DIAGNOSTICS"
@@ -236,11 +202,9 @@ def run_source_execution_stage(
             show_progress=bool(config.show_progress),
         )
     source_ceiling_s = common_config.fetch_source_ceiling_s()
-    root_mod = _root_module()
     pool: BrowserFallbackPool | None = BrowserFallbackPool() if browser_pool_enabled() else None
     try:
         browser_fallback_guard, guarded_try_playwright = _browser_fallback_runtime(
-            root_mod,
             source_state_rows,
             cooldown_minutes=config.browser_fallback_cooldown_minutes,
             max_workers=config.max_workers,
@@ -252,7 +216,6 @@ def run_source_execution_stage(
             pool=pool,
         )
         guarded_try_playwright_json = _browser_fallback_capture_runtime(
-            root_mod,
             browser_fallback_guard,
             max_workers=config.max_workers,
             browser_fallback_max_workers=getattr(
@@ -376,7 +339,7 @@ def run_source_execution_stage(
             heap_stop.set()
         if pool is not None:
             pool.close()
-    root_mod.set_browser_fallback_state(source_state_rows, browser_fallback_guard.to_state_row())
+    set_browser_fallback_state(source_state_rows, browser_fallback_guard.to_state_row())
 
 
 def _browser_health_probe(
@@ -740,8 +703,65 @@ def _environment_blocked_source_count(source_reports: list[dict[str, Any]] | Non
     return count
 
 
+TryPlaywrightFn = Callable[[str, int], tuple[str, str]]
+
+
+def resolve_fetch_browser_fallback_helper() -> TryPlaywrightFn | None:
+    try:
+        from src.bridge.source_check_http import try_fetch_with_playwright
+
+        return try_fetch_with_playwright
+    except ImportError:
+        return None
+
+
+def _build_capped_try_playwright(
+    try_playwright: TryPlaywrightFn,
+    *,
+    max_concurrent: int,
+    pool: Any = None,
+) -> TryPlaywrightFn:
+    gate = BoundedSemaphore(max(1, int(max_concurrent or 1)))
+    if pool is not None:
+        try_playwright = pool.fetch
+
+    def capped_try_playwright(url: str, timeout_s: int) -> tuple[str, str]:
+        gate.acquire()
+        try:
+            return try_playwright(url, timeout_s)
+        finally:
+            gate.release()
+
+    return capped_try_playwright
+
+
+def _build_capped_try_playwright_capture(
+    try_capture: Any,
+    *,
+    max_concurrent: int,
+    pool: Any = None,
+) -> Any:
+    """Cap a capture callable the way :func:`_build_capped_try_playwright` caps an HTML one.
+
+    The concurrency cap is shared policy, not an optimisation: a browser pool with one browser
+    and twelve callers is how a fetch stage starves itself.
+    """
+    gate = BoundedSemaphore(max(1, int(max_concurrent or 1)))
+    capture: Callable[[str, int], tuple[str, str, list[tuple[str, str]]]] = (
+        pool.fetch_captured if pool is not None else try_capture
+    )
+
+    def capped_capture(url: str, timeout_s: int) -> tuple[str, str, list[tuple[str, str]]]:
+        gate.acquire()
+        try:
+            return capture(url, timeout_s)
+        finally:
+            gate.release()
+
+    return capped_capture
+
+
 def _browser_fallback_runtime(
-    root_mod: _RootLike,
     source_state_rows: dict[str, dict[str, Any]] | None,
     *,
     cooldown_minutes: int,
@@ -749,7 +769,7 @@ def _browser_fallback_runtime(
     browser_fallback_max_workers: int = common_config.DEFAULT_BROWSER_FALLBACK_MAX_WORKERS,
     pool: BrowserFallbackPool | None = None,
 ) -> tuple[BrowserFallbackCircuitBreaker, Callable[[str, int], tuple[str, str]] | None]:
-    try_playwright = root_mod.resolve_fetch_browser_fallback_helper()
+    try_playwright = resolve_fetch_browser_fallback_helper()
     browser_fallback_guard = BrowserFallbackCircuitBreaker.from_state(
         source_state_rows,
         cooldown_minutes=cooldown_minutes,
@@ -761,7 +781,7 @@ def _browser_fallback_runtime(
         return browser_fallback_guard, None
     if fallback_cap < 0:
         fallback_cap = int(max_workers or 1)
-    capped_try_playwright = root_mod._build_capped_try_playwright(
+    capped_try_playwright = _build_capped_try_playwright(
         try_playwright,
         max_concurrent=max(1, min(fallback_cap, int(max_workers or 1))),
         pool=pool,
@@ -770,7 +790,6 @@ def _browser_fallback_runtime(
 
 
 def _browser_fallback_capture_runtime(
-    root_mod: _RootLike,
     browser_fallback_guard: BrowserFallbackCircuitBreaker,
     *,
     max_workers: int,
@@ -796,10 +815,7 @@ def _browser_fallback_capture_runtime(
     fallback_cap = int(browser_fallback_max_workers or 0)
     if fallback_cap < 0:
         fallback_cap = int(max_workers or 1)
-    build_capture = getattr(root_mod, "_build_capped_try_playwright_capture", None)
-    if not callable(build_capture):
-        return None
-    capped = build_capture(
+    capped = _build_capped_try_playwright_capture(
         try_capture,
         max_concurrent=max(1, min(fallback_cap, int(max_workers or 1))),
         pool=pool,

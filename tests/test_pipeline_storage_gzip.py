@@ -7,6 +7,8 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import urlopen
 
+import pytest
+
 from src.jobs.state_lifecycle import (
     lifecycle_archive_state_path,
     read_job_lifecycle_archive_state,
@@ -249,6 +251,119 @@ def test_source_state_stale_alias_converges_through_normalize_and_save() -> None
             assert alias not in row, (name, alias)
     for alias in ("lastJobsKept", "zeroJobStreak", "failureCount"):
         assert f'"{alias}"' not in persisted, alias
+
+
+def test_lifecycle_reader_streams_normalized_jobs_without_whole_payload_parse(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from src.jobs import state_lifecycle_normalization as lifecycle_normalization
+
+    state_path = tmp_path / "jobs-lifecycle-state.json"
+    rows = {
+        f"job-{index}": {
+            "status": "active",
+            "title": f"Game Designer {index}",
+            "company": "Studio",
+            "source": "static_source::example",
+            "sourceJobId": f"job-{index}",
+            "availabilityAliases": [f"availability:job-{index}"],
+        }
+        for index in range(250)
+    }
+    write_job_lifecycle_state(state_path, rows)
+
+    def fail_whole_payload_read(_path, _default=None):
+        raise AssertionError("lifecycle reader fell back to the whole-payload parser")
+
+    monkeypatch.setattr(lifecycle_normalization, "read_json_object", fail_whole_payload_read)
+
+    lifecycle_state = read_job_lifecycle_state(state_path)
+
+    assert list(lifecycle_state) == list(rows)
+    assert lifecycle_state["job-249"]["title"] == "Game Designer 249"
+
+
+def test_lifecycle_reader_handles_jobs_before_metadata() -> None:
+    with workspace_tmpdir("pipeline-lifecycle-jobs-first") as tmp:
+        path = Path(tmp) / "jobs-lifecycle-state.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "jobs": {
+                        "job-first": {
+                            "status": "active",
+                            "title": "First",
+                        }
+                    },
+                    "schemaVersion": "1.0",
+                    "updatedAt": "2026-01-01T00:00:00+00:00",
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        lifecycle_state = read_job_lifecycle_state(path)
+
+        assert lifecycle_state == {"job-first": {"status": "active", "title": "First"}}
+
+
+def test_lifecycle_reader_rejects_trailing_or_truncated_json() -> None:
+    with workspace_tmpdir("pipeline-lifecycle-malformed") as tmp:
+        path = Path(tmp) / "jobs-lifecycle-state.json"
+        path.write_text('{"jobs":{"job-1":{"status":"active"}}} trailing', encoding="utf-8")
+        assert read_job_lifecycle_state(path) == {}
+
+        path.write_text('{"jobs":{"job-1":{"status":"active"}}', encoding="utf-8")
+        assert read_job_lifecycle_state(path) == {}
+
+        path.write_text('{"jobs":[]}', encoding="utf-8")
+        assert read_job_lifecycle_state(path) == {}
+
+        path.write_text(
+            '{"schemaVersion":"1.0","updatedAt":"2026-01-01",'
+            '"jobs":{"job-1":{"status":"active"}},}',
+            encoding="utf-8",
+        )
+        assert read_job_lifecycle_state(path) == {}
+
+        path.write_text(
+            '{"schemaVersion":"1.0","updatedAt":"2026-01-01",'
+            '"jobs":{"job-1":{"status":"active"},}}',
+            encoding="utf-8",
+        )
+        assert read_job_lifecycle_state(path) == {}
+
+
+def test_lifecycle_reader_handles_row_larger_than_parser_block(tmp_path: Path) -> None:
+    state_path = tmp_path / "jobs-lifecycle-state.json"
+    large_title = "x" * (300 * 1024)
+    write_job_lifecycle_state(
+        state_path,
+        {"job-large": {"status": "active", "title": large_title}},
+    )
+
+    lifecycle_state = read_job_lifecycle_state(state_path)
+
+    assert lifecycle_state["job-large"]["title"] == large_title
+
+
+def test_lifecycle_reader_does_not_reset_on_invalid_utf8(tmp_path: Path) -> None:
+    state_path = tmp_path / "jobs-lifecycle-state.json"
+    state_path.write_bytes(b'{"jobs":{"job-1":{"title":"\xff"}}}')
+
+    with pytest.raises(UnicodeDecodeError):
+        read_job_lifecycle_state(state_path)
+
+
+def test_lifecycle_reader_does_not_reset_on_truncated_gzip(tmp_path: Path) -> None:
+    state_path = tmp_path / "jobs-lifecycle-state.json"
+    write_job_lifecycle_state(state_path, {"job-1": {"status": "active"}})
+    gzip_path = _gzip_path(state_path)
+    payload = gzip_path.read_bytes()
+    gzip_path.write_bytes(payload[:-10])
+
+    with pytest.raises(EOFError):
+        read_job_lifecycle_state(state_path)
 
 
 def test_lifecycle_state_reader_accepts_legacy_plain_json() -> None:

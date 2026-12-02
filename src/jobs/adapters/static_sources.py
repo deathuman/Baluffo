@@ -110,15 +110,7 @@ def run_static_studio_pages_source(
         backoff_s=backoff_s,
     )
 
-    if isinstance(sources, list):
-        selected_sources = sources
-    else:
-        try:
-            from src import jobs_fetcher as jobs_fetcher_pkg
-
-            selected_sources = jobs_fetcher_pkg.registry_entries("static", enabled_only=True)
-        except (AttributeError, ImportError):
-            selected_sources = registry_entries("static")
+    selected_sources = sources if isinstance(sources, list) else registry_entries("static")
 
     for source in selected_sources:
         if shard and static_source_shard(source) != shard:

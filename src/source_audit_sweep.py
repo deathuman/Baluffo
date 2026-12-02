@@ -467,6 +467,59 @@ def _issue_buckets(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]
     return {key: sorted(value, key=sort_key)[:25] for key, value in buckets.items()}
 
 
+def _hydrate_report_source_families(
+    fetch_report: dict[str, Any], data_dir: Path
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Restore the family/child rows a compact bridge artifact no longer stores.
+
+    Bridge-started terminal reports keep lean ``sources`` rows and put the
+    per-source ``details`` -- the child rows this sweep aggregates -- in an
+    evidence archive. Direct-CLI and older reports still carry ``sourceFamilies``.
+    """
+    families = json_object_rows(fetch_report.get("sourceFamilies"))
+    if any(json_object_rows(row.get("details")) for row in families):
+        return fetch_report, {"sourceFamilies": "artifact"}
+    source_runs = as_json_object(fetch_report.get("sourceRuns"))
+    expected = safe_int(source_runs.get("familyRowCount"))
+    archive_entry = as_json_object(source_runs.get("sourceDetailsArchive"))
+    archived_families: list[dict[str, Any]] = []
+    warning = ""
+    if archive_entry.get("path"):
+        from src.storage import EvidenceArchiveStore
+
+        try:
+            archived = EvidenceArchiveStore(data_dir).read_archive(archive_entry)
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            warning = f"source details archive unreadable: {exc}"
+        else:
+            archived_families = [
+                {**row, "details": json_object_rows(row.get("details"))}
+                for row in json_object_rows(archived.get("sources"))
+            ]
+            if not archived_families:
+                warning = "source details archive contained no source rows"
+    if archived_families:
+        archived_names = {safe_text(row.get("name")) for row in archived_families}
+        # Families without child rows (excluded sources) stay in the artifact.
+        merged = archived_families + [
+            row for row in families if safe_text(row.get("name")) not in archived_names
+        ]
+        if not expected or len(merged) >= expected:
+            return {**fetch_report, "sourceFamilies": merged}, {
+                "sourceFamilies": "archive",
+                "archivePath": str(archive_entry.get("path")),
+            }
+        warning = f"hydrated {len(merged)} of {expected} report family rows"
+    elif families and (not expected or len(families) >= expected):
+        # Details-free report whose families are already the complete set.
+        return fetch_report, {"sourceFamilies": "artifact"}
+    # Incomplete family rows are worse than none: the sweep would audit only the
+    # retained childless families. Drop them so it falls back to every source row.
+    coverage: dict[str, Any] = {"sourceFamilies": "sources"}
+    coverage["warning"] = warning or "report family rows are incomplete; using lean sources"
+    return {**fetch_report, "sourceFamilies": []}, coverage
+
+
 def build_report(
     *,
     fetch_report: dict[str, Any],
@@ -474,6 +527,7 @@ def build_report(
     registry_active: list[dict[str, Any]],
     unified_light: list[dict[str, Any]],
     manifest: dict[str, Any] | None = None,
+    report_coverage: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     report_rows = {
         name: _normalize_aggregated_source_row(row)
@@ -526,6 +580,7 @@ def build_report(
     )
     report = {
         "generatedAt": now_iso(),
+        "reportCoverage": report_coverage or {},
         "latestRun": {
             "runId": fetch_run_id,
             "startedAt": fetch_started_at,
@@ -630,6 +685,16 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"- Manifest run id: {safe_text(scope.get('manifestRunId'))}",
             f"- Manifest fresh: {bool_text(scope.get('manifestFresh'))}",
             f"- Fetch report sources: {safe_int(scope.get('reportSourceCount'))}",
+            f"- Report coverage: {safe_text(as_json_object(report.get('reportCoverage')).get('sourceFamilies')) or 'unknown'}",
+            *(
+                [f"- Coverage warning: {safe_text(warning)}"]
+                if (
+                    warning := safe_text(
+                        as_json_object(report.get("reportCoverage")).get("warning")
+                    )
+                )
+                else []
+            ),
             f"- Active registry rows: {safe_int(scope.get('registryActiveCount'))}",
             f"- Source-state rows: {safe_int(scope.get('sourceStateCount'))}",
             f"- Unified light rows: {safe_int(scope.get('unifiedLightCount'))}",
@@ -717,6 +782,7 @@ def main(argv: list[str] | None = None) -> int:
     registry_active = _load_json(data_dir / "source-registry-active.json", [])
     unified_light = _load_json(data_dir / "jobs-unified-light.json", [])
     fetch_report = as_json_object(fetch_report)
+    fetch_report, report_coverage = _hydrate_report_source_families(fetch_report, data_dir)
     source_state_payload = as_json_object(source_state_payload)
     registry_active = json_object_rows(registry_active)
     unified_light = json_object_rows(unified_light)
@@ -731,6 +797,7 @@ def main(argv: list[str] | None = None) -> int:
         registry_active=registry_active,
         unified_light=unified_light,
         manifest=manifest,
+        report_coverage=report_coverage,
     )
     json_output = Path(args.output_json).resolve()
     md_output = Path(args.output_md).resolve()

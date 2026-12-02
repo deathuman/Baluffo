@@ -169,6 +169,7 @@ class PipelineTaskRuntime:
     current_phase_label: str = "Selecting sources"
     current_output_count: int = 0
     current_raw_fetched_count: int = 0
+    setup_progress_counts: dict[str, Any] = field(default_factory=dict)
     show_progress: bool = False
     report_lock: threading.Lock = field(default_factory=threading.Lock)
     last_report_write_monotonic: float = 0.0
@@ -191,6 +192,7 @@ def build_fetch_task_progress_payload(
     task_rows: dict[str, dict[str, Any]],
     output_count: int = 0,
     finished: bool = False,
+    extra_counts: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     rows = [row for row in task_rows.values() if isinstance(row, dict)]
     total_tasks = len(rows)
@@ -228,6 +230,9 @@ def build_fetch_task_progress_payload(
         "completedTasks": completed_tasks,
         "resolvedSources": resolved_sources,
         "outputCount": max(0, int(output_count or 0)),
+        "rawKeptCount": max(0, int(output_count or 0)),
+        "sourceKeptCount": max(0, int(output_count or 0)),
+        "outputBasis": "raw_kept",
         "failedSources": failed_sources,
         "excludedSources": excluded_sources,
     }
@@ -238,6 +243,10 @@ def build_fetch_task_progress_payload(
                 total_tasks=total_tasks,
                 completed_tasks=completed_tasks,
             )
+        )
+    if extra_counts:
+        counts.update(
+            {clean_text(key): value for key, value in extra_counts.items() if clean_text(key)}
         )
 
     return {
@@ -360,8 +369,13 @@ def build_active_pipeline_summary(
         "rawFetched": raw_fetched,
         "rawFetchedCount": raw_fetched,
         "canonicalKept": output_count,
+        "rawKeptCount": output_count,
+        "sourceKeptCount": output_count,
         "outputCount": output_count,
+        # This is the pre-dedup running total. ``finalOutput`` is provisional
+        # here and becomes authoritative only in the terminal report.
         "finalOutput": output_count,
+        "outputBasis": "raw_kept",
         **count_source_statuses(rows_snapshot),
     }
 
@@ -404,6 +418,7 @@ def build_fetch_live_task_payload(
     finished_at: str = "",
     terminal_error_code: str = "",
     terminal_summary: dict[str, Any] | None = None,
+    terminal_progress: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     rows_snapshot = snapshot_task_rows(runtime.task_rows)
     summary = {
@@ -413,23 +428,34 @@ def build_fetch_live_task_payload(
         "error": sum(1 for row in rows_snapshot if row.get("status") == "error"),
         "excluded": sum(1 for row in rows_snapshot if row.get("status") == "excluded"),
         "outputCount": max(0, int(runtime.current_output_count or 0)),
+        "rawKeptCount": max(0, int(runtime.current_output_count or 0)),
+        "sourceKeptCount": max(0, int(runtime.current_output_count or 0)),
+        "outputBasis": "raw_kept",
     }
     if terminal_summary:
         summary.update(dict(terminal_summary))
     error_code = str(terminal_error_code or "").strip()
-    task_progress = build_fetch_task_progress_payload(
-        phase_key="completed" if finished_at else runtime.current_phase_key,
-        phase_label="Completed" if finished_at else runtime.current_phase_label,
-        task_rows={
-            str(row.get("name") or ""): row
-            for row in rows_snapshot
-            if str(row.get("name") or "").strip()
-        },
-        output_count=runtime.current_output_count,
-        finished=bool(finished_at),
+    setup_progress_counts = getattr(runtime, "setup_progress_counts", None)
+    task_progress = (
+        dict(terminal_progress)
+        if terminal_progress
+        else build_fetch_task_progress_payload(
+            phase_key="completed" if finished_at else runtime.current_phase_key,
+            phase_label="Completed" if finished_at else runtime.current_phase_label,
+            task_rows={
+                str(row.get("name") or ""): row
+                for row in rows_snapshot
+                if str(row.get("name") or "").strip()
+            },
+            output_count=runtime.current_output_count,
+            finished=bool(finished_at),
+            extra_counts=(
+                dict(setup_progress_counts) if isinstance(setup_progress_counts, dict) else None
+            ),
+        )
     )
     if finished_at and error_code:
-        terminal_output_count = max(0, int(summary.get("outputCount") or 0))
+        terminal_output_count = _safe_non_negative_int(summary.get("outputCount"))
         task_progress.update(
             {
                 "active": False,
@@ -459,6 +485,37 @@ def build_fetch_live_task_payload(
             outputs={"report": str(report_path)},
         ),
     )
+
+
+def record_setup_progress_count(
+    runtime_payload: dict[str, Any], task_runtime: Any, key: str, value: int
+) -> None:
+    """Publish a setup progress count to the report and live task progress.
+
+    One owner for the two surfaces the UI reads: setup timing in the report and
+    the runtime counts carried by ``build_fetch_task_progress_payload``.
+    """
+    clean_key = clean_text(key)
+    if not clean_key:
+        return
+    count = max(0, int(value))
+    if isinstance(runtime_payload, dict):
+        setup_timing = runtime_payload.get("setupTiming")
+        if isinstance(setup_timing, dict):
+            counts = setup_timing.get("counts")
+            if not isinstance(counts, dict):
+                counts = {}
+                setup_timing["counts"] = counts
+            counts[clean_key] = count
+    try:
+        live_counts = dict(getattr(task_runtime, "setup_progress_counts", {}) or {})
+    except (AttributeError, TypeError, ValueError):
+        live_counts = {}
+    live_counts[clean_key] = count
+    try:
+        task_runtime.setup_progress_counts = live_counts
+    except (AttributeError, TypeError):
+        pass
 
 
 def update_fetch_runtime_phase(

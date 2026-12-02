@@ -1,11 +1,12 @@
 """Lock in the Phase 1 memory optimization.
 
-When ``finalize_pipeline_run`` is invoked via ``run_pipeline``, we read
-``jobs-lifecycle-state.json`` once during setup. ``_serialize_jobs_feed_reconciliation``
-used to unconditionally re-read it at the finalize boundary — at 71k rows / ~35 MB
-on disk that re-parse alone peaks at ~330 MB. The fix threads an mtime+size
-fingerprint through so the finalize decorator can skip the re-read when nothing
-changed, while still re-reading if an external writer touched the file.
+When ``finalize_pipeline_run`` is invoked via ``run_pipeline``, setup captures
+the ``jobs-lifecycle-state.json`` mtime+size fingerprint without parsing it, and
+finalize owns the read. ``_serialize_jobs_feed_reconciliation`` used to
+unconditionally re-read it at the finalize boundary — at 71k rows / ~35 MB on
+disk that re-parse alone peaks at ~330 MB. The fingerprint lets a caller that
+already holds lifecycle rows reuse them when nothing changed, while an
+externally touched file is still re-read.
 """
 
 from __future__ import annotations
@@ -127,6 +128,37 @@ def test_missing_fingerprint_triggers_reread(tmp_path: Path) -> None:
         )
     assert len(spy_calls) == 1
     assert result["lifecycle_keys"] == ["job1"]
+
+
+def test_decorator_marks_rows_it_reads_as_owned(tmp_path: Path) -> None:
+    rows, fp = _write_state(tmp_path)
+    paths = _make_paths(tmp_path)
+
+    def _owned_flag(**kwargs):
+        return kwargs.get("lifecycle_rows_owned")
+
+    wrapped = _serialize_jobs_feed_reconciliation(_owned_flag)
+
+    assert (
+        wrapped(
+            paths=paths,
+            lifecycle_rows=None,
+            lifecycle_state_fingerprint=fp,
+            canonical_rows=[],
+            source_reports=[],
+        )
+        is True
+    )
+    assert (
+        wrapped(
+            paths=paths,
+            lifecycle_rows=rows,
+            lifecycle_state_fingerprint=fp,
+            canonical_rows=[],
+            source_reports=[],
+        )
+        is not True
+    )
 
 
 def test_decorator_releases_lock_before_finalize_compute(

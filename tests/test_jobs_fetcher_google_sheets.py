@@ -9,7 +9,6 @@ from src.exceptions import AdapterValidationError
 from src.jobs import pipeline as pipeline_mod
 from src.shared.json_io import read_json
 from src.url_hosts import url_host_matches_domain
-from tests.helpers.compat_seams import patched_root_redirect_resolver
 from tests.helpers.job_fixtures import _fixture
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -276,11 +275,11 @@ def test_run_pipeline_tracks_google_sheets_redirect_stats_in_report_and_state() 
             """Match real resolver's close(self) signature."""
             return None
 
-    missing = object()
-    seam_before = pipeline_mod.__dict__.get("build_redirect_resolver", missing)
     with workspace_tmpdir("jobs-fetcher-google") as tmp:
         out = Path(tmp)
-        with patched_root_redirect_resolver(_FakeResolver()):
+        with mock.patch.object(
+            pipeline_mod, "build_redirect_resolver", return_value=_FakeResolver()
+        ):
 
             def fake_fetch(url: str, _: int) -> str:
                 if url_host_matches_domain(url, "docs.google.com") or url_host_matches_domain(
@@ -326,12 +325,6 @@ def test_run_pipeline_tracks_google_sheets_redirect_stats_in_report_and_state() 
         state_payload = read_json(out / "jobs-source-state.json", {})
         source_state = (state_payload.get("sources") or {}).get("google_sheets") or {}
         assert str(source_state.get("lastAdapter") or "") == "csv"
-    # The run goes through ``fetcher_compat_runtime.run_pipeline``, which copies the facade's
-    # resolver binding onto the pipeline module: the fake must not survive it, or every later
-    # run in this process -- any file an xdist worker runs -- would resolve links through it.
-    # Compared by identity against the pre-run value, because an earlier run may legitimately
-    # have installed the real builder there.
-    assert pipeline_mod.__dict__.get("build_redirect_resolver", missing) is seam_before
 
 
 def test_run_pipeline_reuses_and_persists_google_sheets_redirect_cache() -> None:
@@ -393,7 +386,9 @@ def test_run_pipeline_reuses_and_persists_google_sheets_redirect_cache() -> None
             json.dumps(state_payload, indent=2), encoding="utf-8"
         )
 
-        with patched_root_redirect_resolver(_FakeResolver()) as builder:
+        with mock.patch.object(
+            pipeline_mod, "build_redirect_resolver", return_value=_FakeResolver()
+        ) as builder:
 
             def fake_fetch(url: str, _: int) -> str:
                 if url_host_matches_domain(url, "docs.google.com") or url_host_matches_domain(

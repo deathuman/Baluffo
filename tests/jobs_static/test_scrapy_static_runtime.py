@@ -19,8 +19,8 @@ from ._helpers import (
 
 
 def test_run_scrapy_static_source_handles_malformed_json() -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Scrapy Test Studio",
             "studio": "Scrapy Test Studio",
@@ -37,7 +37,9 @@ def test_run_scrapy_static_source_handles_malformed_json() -> None:
         with (
             mock.patch("subprocess.run", return_value=fake_result),
             mock.patch.object(
-                static_scrapy, "registry_entries", return_value=list(jf.STUDIO_SOURCE_REGISTRY)
+                static_scrapy,
+                "registry_entries",
+                return_value=list(jobs_registry.STUDIO_SOURCE_REGISTRY),
             ),
             mock.patch.object(static_scrapy, "set_source_diagnostics") as diag,
         ):
@@ -56,24 +58,19 @@ def test_run_scrapy_static_source_handles_malformed_json() -> None:
             assert details
             assert str(details[0].get("classification") or "") == "parse_error"
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_scrapy_static_source_timeout_is_not_requeued() -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
-        {
-            "name": "Tequilaworks (Manual Website)",
-            "studio": "Tequilaworks",
-            "adapter": "scrapy_static",
-            "pages": ["https://tequilaworks.com/en/careers"],
-            "enabledByDefault": True,
-        }
-    ]
-    try:
-        with mock.patch(
-            "subprocess.run", side_effect=subprocess.TimeoutExpired(cmd="runner", timeout=20)
-        ):
+    source = {
+        "name": "Tequilaworks (Manual Website)",
+        "studio": "Tequilaworks",
+        "adapter": "scrapy_static",
+        "pages": ["https://tequilaworks.com/en/careers"],
+        "enabledByDefault": True,
+    }
+    with mock.patch.object(static_scrapy, "registry_entries", return_value=[source]):
+        with mock.patch("subprocess.run", side_effect=subprocess.TimeoutExpired("runner", 20)):
             jf.SOURCE_DIAGNOSTICS.clear()
             rows = jf.run_scrapy_static_source(
                 fetch_text=lambda _url, _timeout: "",
@@ -87,13 +84,11 @@ def test_run_scrapy_static_source_timeout_is_not_requeued() -> None:
             )[0]
             assert str(detail.get("classification") or "") == "browser_timeout"
             assert not bool(detail.get("browserFallbackRecommended"))
-    finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_scrapy_static_source_uses_child_script_command_when_frozen() -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Scrapy Test Studio",
             "studio": "Scrapy Test Studio",
@@ -117,7 +112,9 @@ def test_run_scrapy_static_source_uses_child_script_command_when_frozen() -> Non
         with (
             mock.patch("subprocess.run", return_value=fake_result) as run_mock,
             mock.patch.object(
-                static_scrapy, "registry_entries", return_value=list(jf.STUDIO_SOURCE_REGISTRY)
+                static_scrapy,
+                "registry_entries",
+                return_value=list(jobs_registry.STUDIO_SOURCE_REGISTRY),
             ),
             mock.patch.object(static_scrapy.sys, "frozen", True, create=True),
             mock.patch.object(
@@ -147,12 +144,12 @@ def test_run_scrapy_static_source_uses_child_script_command_when_frozen() -> Non
         ]
         assert command[6] == "--"
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_scrapy_static_source_uses_python_runner_command_when_not_frozen() -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Scrapy Test Studio",
             "studio": "Scrapy Test Studio",
@@ -176,7 +173,9 @@ def test_run_scrapy_static_source_uses_python_runner_command_when_not_frozen() -
         with (
             mock.patch("subprocess.run", return_value=fake_result) as run_mock,
             mock.patch.object(
-                static_scrapy, "registry_entries", return_value=list(jf.STUDIO_SOURCE_REGISTRY)
+                static_scrapy,
+                "registry_entries",
+                return_value=list(jobs_registry.STUDIO_SOURCE_REGISTRY),
             ),
             mock.patch.object(static_scrapy.sys, "frozen", False, create=True),
             mock.patch.object(
@@ -201,11 +200,11 @@ def test_run_scrapy_static_source_uses_python_runner_command_when_not_frozen() -
         )
         assert command == ["C:/Python313/python.exe", str(expected_runner)]
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_scrapy_static_source_processes_queue_with_bounded_parallelism() -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
     sources = [
         {
             "name": "Scrapy Studio A",
@@ -229,7 +228,7 @@ def test_run_scrapy_static_source_processes_queue_with_bounded_parallelism() -> 
             "enabledByDefault": True,
         },
     ]
-    jf.STUDIO_SOURCE_REGISTRY = sources
+    jobs_registry.STUDIO_SOURCE_REGISTRY = sources
     runners = BlockingActiveCounter(auto_release_at=2)
     progress_events: list[dict[str, Any]] = []
     try:
@@ -293,11 +292,11 @@ def test_run_scrapy_static_source_processes_queue_with_bounded_parallelism() -> 
             for event in progress_events
         )
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_scrapy_static_source_emits_heartbeat_while_waiting_for_queue_child() -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
     source = {
         "name": "Scrapy Heartbeat Studio",
         "studio": "Scrapy Heartbeat Studio",
@@ -305,7 +304,7 @@ def test_run_scrapy_static_source_emits_heartbeat_while_waiting_for_queue_child(
         "pages": ["https://example.com/heartbeat"],
         "enabledByDefault": True,
     }
-    jf.STUDIO_SOURCE_REGISTRY = [source]
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [source]
     release_runner = threading.Event()
     runner_started = threading.Event()
     heartbeat_seen = threading.Event()
@@ -362,7 +361,7 @@ def test_run_scrapy_static_source_emits_heartbeat_while_waiting_for_queue_child(
         assert heartbeat_calls
     finally:
         release_runner.set()
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_child_timeout_window_uses_shared_timeout_and_page_count() -> None:

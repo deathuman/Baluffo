@@ -653,7 +653,10 @@ def _prepare_availability_identities(
     detected_at: str,
 ) -> AvailabilityIdentityPreparation:
     payload_rows = [row_payload(row) for row in rows]
-    alias_ids = _lifecycle_alias_ids(lifecycle_rows)
+    # With no rows to resolve there is nothing to match against the lifecycle
+    # aliases; building the full alias map only to throw it away was a large
+    # transient on a 100k+ row lifecycle state.
+    alias_ids = _lifecycle_alias_ids(lifecycle_rows) if payload_rows else {}
     conflicting_source_aliases, contaminated_ids = _find_identity_conflicts(payload_rows, alias_ids)
     identity_by_token, replacement_ids, replacement_urls, repaired_count = (
         _build_identity_assignments(
@@ -722,8 +725,11 @@ def _prepare_availability_identities(
         deduplicated_rejected_rows.append((row, reason))
         rejected_keys.add(key)
     rejected_rows = deduplicated_rejected_rows
-    sanitized_lifecycle = {
-        clean_text(key): dict(entry)
+    # Keep untouched entries shared. Downstream lifecycle application is
+    # copy-on-write, so a shallow copy of every entry here was pure retained
+    # overhead (and the largest transient before applying lifecycle state).
+    sanitized_lifecycle: dict[str, dict[str, Any]] = {
+        clean_text(key): entry if isinstance(entry, dict) else dict(entry)
         for key, entry in lifecycle_rows.items()
         if clean_text(key) and clean_text(entry.get("availabilityId")) not in contaminated_ids
     }

@@ -5,7 +5,7 @@
 > - **Canonical for:** data contracts between pipeline, bridge, frontend, and local user data flows
 > - **Not canonical for:** subsystem ownership or route wiring
 > - **Then inspect:** `src/core/schemas.py`, `src/core/contracts.py`, the owning `src/jobs/common/contracts_{runtime,source_reports,task_state,fetch_report}.py` modules, relevant tests, and the owning runtime docs
-> - **Last updated:** 2026-11-29 (parser drop accounting on provider detail and family rows)
+> - **Last updated:** 2026-12-02 (completed-fetch task-state heartbeat ordering)
 > - **Also update when changing contract shape:** `src/core/schemas.py`, `src/core/contracts.py`, the owning `src/jobs/common/contracts_{runtime,source_reports,task_state,fetch_report}.py` modules, relevant tests, and any affected UI/runtime docs
 
 This document serves as the absolute boundary and source of truth for data structures passed between the Python pipeline (`src/jobs/`) and the Vanilla JS frontend (`frontend/`).
@@ -1045,6 +1045,7 @@ Fetch `taskProgress.counts.runningSourceNames` is the only count value that may 
   - `data/source-discovery-report.json`
 - `data/admin-run-history.json` is a legacy history surface keyed by `runId`. It is not read or written by normal lifecycle projection.
 - `data/jobs-fetch-tasks.json` now carries top-level `runId`, `startedAt`, `finishedAt`, and `heartbeatAt`.
+- Completed-fetch heartbeat ordering is owned by the fetch runtime contract: when a matching terminal `jobs-fetch-tasks.json` exists, `/ops/task-live/fetch` uses its final `heartbeatAt` even when report finalization writes a later `finishedAt` or `runtime.lifecycle.heartbeatAt`. The later report timestamp remains visible through `finishedAt`; see `docs/fetcher-runtime-contracts.md` for the matching rule.
 - Fetch report runtime may include `runtime.lifecycle.owner`, `runtime.lifecycle.ownerPid`, and `runtime.lifecycle.heartbeatAt`.
 - When a pipeline child wait observes a registered process exit before a terminal report, the lifecycle summary persists the observation as `summary.processReturnCode` and, for a signal termination, `summary.processSignal`. Absent fields mean no process exit was observed; they are not synthesized from a heartbeat-lease closeout.
 - Any new task-lifecycle artifact must preserve `runId` end to end instead of relying on timestamps.
@@ -1080,6 +1081,8 @@ Scheduled pipeline launches reuse the normal pipeline lifecycle with `taskType: 
 `appVersion` is the build identity of the app that wrote the report (`src/app_version.py`, honoring `BALUFFO_APP_VERSION_OVERRIDE`). It is a bounded string (64 chars) written by every fetch-report writer, so an artifact — and a ledger entry derived from it — can be tied to a build. Re-normalizing an existing report preserves its recorded value instead of restamping it; artifacts written before this field read as an empty string.
 
 `summary.needsReviewBreakdown` is the shaped zero-kept static diagnostic view. It does not promise to equal every raw `needs_review` marker in `sources`. Rows excluded before evaluation (`status: "excluded"`, including `only_sources_filter` and `disabled_by_default:*`) are never counted as zero-kept findings: an excluded row was not fetched.
+
+**Raw kept versus final output.** `summary.rawKeptCount` (additive alias `summary.sourceKeptCount`) counts rows kept from this run's sources; per-source `keptCount` is that same pre-dedup measure for one source. `summary.canonicalKept` is the pre-dedup canonical pool and can exceed source-kept rows by `summary.seededCanonicalCount`, which records carried/seeded rows from existing output. Terminal `summary.outputCount`, `summary.finalOutput`, and `summary.uniqueOutputCount` count deduplicated published rows; during an active task `summary.outputBasis` is `raw_kept` and `summary.finalOutput` is only provisional, repeating the running raw count until closeout. `summary.dedupMerged`/`mergedCount` records rows removed by dedup, and `summary.outputBasis` names which measure a payload is carrying (`raw_kept` during an active task, `deduplicated` in a terminal report). These values intentionally differ — for example 1,056 raw kept rows can produce 658 final jobs, and a seeded run can show 23 source-kept + 87 seeded rows -> 87 final jobs — and must not be presented as the same "output" count. Admin labels them `raw kept N (pre-dedup)` and `final output M (deduped)`, adding the seeded split when present.
 
 `summary.okCleanSources` and `summary.okWithWarningSources` are additive counters over source-report rows whose `status` remains `ok`. They distinguish clean successful sources from successful sources carrying warning/error diagnostic text without changing source status semantics.
 
@@ -1752,14 +1755,23 @@ Normalized output metadata has no CSV or changed-CSV compatibility keys.
 
 Completed reports include `runtime.finalizationTiming` elapsed milliseconds for the truthful
 indeterminate phases `deduplicating`, `reconciling_identities`, `applying_lifecycle`,
-`running_quality_audits`, and `writing_outputs`. Active task state publishes each phase before work
-starts and refreshes a bounded heartbeat during long synchronous work; no finalization percentage or
-ETA is inferred. Any pipeline exception writes a terminal `status="error"` report with
-`taskProgress.phaseKey="failed"`, a bounded stable `summary.errorCode`, available phase timings, and
-truthful `publishedOutputUnchanged` evidence before the child exits (process-level `SystemExit`,
-`KeyboardInterrupt` and a SIGKILL/OOM unwind nothing and cannot write one); a pre-finalize crash carries
-`summary.errorCode="pipeline_failed"` and the `Pipeline failed` label, while a finalize failure keeps
-`pipeline_finalization_failed` and `Finalization failed`. Lifecycle cleanup's
+`running_quality_audits`, and `writing_outputs`, plus the report-assembly tail segments
+`tailTimingSummaryMs`, `tailSummaryPayloadMs`, `tailDedupEvidenceMs`, `tailReportNormalizeMs`,
+`tailSourceStateMs`, `tailProviderOverlapMs`, and `tailHealthSummaryMs`. The last phase timer stops
+when `writing_outputs` exits, so those segments cover the work between the phase exit and the
+terminal report write. `tailAssemblyMs` is wall time from the tail start to just before that write,
+including gaps between segments; it is not their sum. `tailReportWriteMs` and
+`tailTerminalWritesMs` follow the write, so they are reported only on the `finalizeTail` log line
+along with `tailAllMs` (the whole tail, write and terminal artifacts included). Together these make
+a wide gap between the last `fetch/<phase>` ledger entry and `feed_projection` attributable.
+Active task state publishes each phase before work starts and refreshes a bounded heartbeat during
+long synchronous work; no finalization percentage or ETA is inferred. Any pipeline exception writes
+a terminal `status="error"` report with `taskProgress.phaseKey="failed"`, a bounded stable
+`summary.errorCode`, available phase timings, and truthful `publishedOutputUnchanged` evidence before
+the child exits (process-level `SystemExit`, `KeyboardInterrupt` and a SIGKILL/OOM unwind nothing and
+cannot write one); a pre-finalize crash carries `summary.errorCode="pipeline_failed"` and the
+`Pipeline failed` label, while a finalize failure keeps `pipeline_finalization_failed` and
+`Finalization failed`. Lifecycle cleanup's
 `owner_inactive_without_terminal_report` therefore remains crash/corruption fallback only (a process
 that dies without unwinding, such as SIGKILL or the OOM killer). A finalization
 failure caused by the reconciliation lock deadline keeps its attribution: `summary.errorCode` is

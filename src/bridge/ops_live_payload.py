@@ -52,17 +52,41 @@ def fetch_progress_counts(payload: JsonObject) -> dict[str, int]:
         successful_sources + failed_sources + excluded_sources,
         status_counts["ok"] + status_counts["error"] + status_counts["excluded"],
     )
+    # Task state owns the source denominator. Setup publishes
+    # selectedSourceCount before work items exist; the report runtime carries
+    # the same setup count. Summary and source-row counts can be stale and must
+    # not outrank the canonical count.
+    source_count = coerce_non_negative_int(counts.get("sourceCount"))
+    if source_count <= 0:
+        source_count = coerce_non_negative_int(counts.get("selectedSourceCount"))
+    if source_count <= 0:
+        source_count = coerce_non_negative_int(runtime.get("selectedSourceCount"))
     return {
         "resolvedSources": resolved_sources,
-        "sourceCount": max(
-            coerce_non_negative_int(counts.get("sourceCount")),
-            coerce_non_negative_int(runtime.get("selectedSourceCount")),
-            coerce_non_negative_int(summary.get("sourceCount")),
-            len(sources),
-        ),
+        "sourceCount": source_count,
         "outputCount": max(
             coerce_non_negative_int(counts.get("outputCount")),
             coerce_non_negative_int(summary.get("outputCount")),
+        ),
+        "rawKeptCount": max(
+            coerce_non_negative_int(counts.get("rawKeptCount")),
+            coerce_non_negative_int(counts.get("sourceKeptCount")),
+            coerce_non_negative_int(summary.get("rawKeptCount")),
+            coerce_non_negative_int(summary.get("sourceKeptCount")),
+        ),
+        "sourceKeptCount": max(
+            coerce_non_negative_int(counts.get("sourceKeptCount")),
+            coerce_non_negative_int(counts.get("rawKeptCount")),
+            coerce_non_negative_int(summary.get("sourceKeptCount")),
+            coerce_non_negative_int(summary.get("rawKeptCount")),
+        ),
+        "canonicalKept": max(
+            coerce_non_negative_int(counts.get("canonicalKept")),
+            coerce_non_negative_int(summary.get("canonicalKept")),
+        ),
+        "seededCanonicalCount": max(
+            coerce_non_negative_int(counts.get("seededCanonicalCount")),
+            coerce_non_negative_int(summary.get("seededCanonicalCount")),
         ),
         "failedSources": max(
             coerce_non_negative_int(counts.get("failedSources")),

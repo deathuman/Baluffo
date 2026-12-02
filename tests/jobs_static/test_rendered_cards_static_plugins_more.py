@@ -191,8 +191,8 @@ def test_run_static_studio_pages_source_globalstep_listing_only() -> None:
 
 
 def test_run_static_studio_pages_source_littlechicken_plugin_extracts_listing_cards() -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Little Chicken (Manual Website)",
             "studio": "Little Chicken",
@@ -235,13 +235,13 @@ def test_run_static_studio_pages_source_littlechicken_plugin_extracts_listing_ca
         assert "Qa Analyst Internship" in titles
         assert len(rows) == 3
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_static_studio_pages_source_loads_kojima_dynamic_listing() -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
     base_url = "https://kojima-careers-test.example.com/en/careers"
-    jf.STUDIO_SOURCE_REGISTRY = [
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Kojima Productions (Manual Website)",
             "studio": "Kojima Productions",
@@ -280,12 +280,12 @@ def test_run_static_studio_pages_source_loads_kojima_dynamic_listing() -> None:
         assert "Engine Programmer" in titles
         assert len(rows) == 2
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_static_studio_pages_source_milestone_plugin_extracts_intervieweb_iframe() -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Milestone (Manual Website)",
             "studio": "Milestone",
@@ -327,7 +327,7 @@ def test_run_static_studio_pages_source_milestone_plugin_extracts_intervieweb_if
         ]
         assert int((detail.get("stats") or {}).get("non_game_rows_dropped") or 0) == 1
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_static_studio_pages_source_nacon_plugin_extracts_listing_cards() -> None:
@@ -408,8 +408,8 @@ def test_run_static_studio_pages_source_sheet_studios_uses_rendered_card_fallbac
 def test_run_static_studio_pages_source_uses_rendered_card_fallback_for_manual_table_pages() -> (
     None
 ):
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Example Manual Website (Manual Website)",
             "studio": "Example Manual Website",
@@ -467,12 +467,12 @@ def test_run_static_studio_pages_source_uses_rendered_card_fallback_for_manual_t
         assert int(detail.get("keptCount") or 0) == 2
         assert str(detail.get("failureBucket") or "") != "js_required"
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
 def test_run_static_studio_pages_source_kojima_plugin_uses_browser_listing() -> None:
-    prev = list(jf.STUDIO_SOURCE_REGISTRY)
-    jf.STUDIO_SOURCE_REGISTRY = [
+    prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
+    jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
             "name": "Kojimaproductions (Manual Website)",
             "studio": "Kojimaproductions",
@@ -507,4 +507,4 @@ def test_run_static_studio_pages_source_kojima_plugin_uses_browser_listing() -> 
         assert "Technical Artist" in titles
         assert len(rows) == 2
     finally:
-        jf.STUDIO_SOURCE_REGISTRY = prev
+        jobs_registry.STUDIO_SOURCE_REGISTRY = prev

@@ -74,7 +74,11 @@ from src.jobs.feed_reconciliation_lock import (
     mark_finalize_pending,
 )
 from src.jobs.models import CanonicalJob
-from src.jobs.pipeline_runtime_summary import snapshot_task_rows, update_fetch_runtime_phase
+from src.jobs.pipeline_runtime_summary import (
+    record_setup_progress_count,
+    snapshot_task_rows,
+    update_fetch_runtime_phase,
+)
 from src.jobs.registry import STUDIO_SOURCE_REGISTRY
 from src.jobs.reporting_dedup_evidence import build_dedup_evidence
 from src.jobs.reporting_queues import (
@@ -283,6 +287,38 @@ def _finalization_phase(
             pass
 
 
+_FINALIZE_TAIL_SEGMENTS = (
+    "tailTimingSummary",
+    "tailSummaryPayload",
+    "tailDedupEvidence",
+    "tailReportNormalize",
+    "tailSourceState",
+    "tailProviderOverlap",
+    "tailHealthSummary",
+)
+
+
+def _tail_segment_timings(marks: Sequence[tuple[str, float]]) -> dict[str, int]:
+    """Elapsed ms per named segment between consecutive ``perf_counter`` marks.
+
+    ``marks`` starts with ``("tail", started_at)``; every later entry names the
+    segment that ended at its timestamp. Finalization phases stop their timers
+    when the phase block exits, so these marks keep the post-phase tail (report
+    assembly and write) attributable instead of an unlabelled gap.
+    """
+    timings: dict[str, int] = {}
+    for (_, previous_at), (name, at) in zip(marks, marks[1:], strict=False):
+        timings[f"{name}Ms"] = max(0, int((at - previous_at) * 1000))
+    return timings
+
+
+def _tail_elapsed_ms(marks: Sequence[tuple[str, float]]) -> int:
+    """Wall time from the tail start to the last mark (segments plus their gaps)."""
+    if len(marks) < 2:
+        return 0
+    return max(0, int((marks[-1][1] - marks[0][1]) * 1000))
+
+
 def _merge_source_health_report_payload(
     report_payload: dict[str, Any], source_state_rows: dict[str, Any]
 ) -> None:
@@ -461,6 +497,18 @@ def _finalize_lock_with_priority(
                 pass
 
 
+def _record_lifecycle_row_count(
+    runtime_payload: dict[str, Any], task_runtime: Any, row_count: int
+) -> None:
+    """Publish the lifecycle row count from finalize's parse into progress.
+
+    Setup used to parse the multi-hundred-MB lifecycle state solely for this
+    counter. Finalize already has the rows, so it records the count here, after
+    its single read; a run that aborts before finalize has no count.
+    """
+    record_setup_progress_count(runtime_payload, task_runtime, "lifecycleRows", row_count)
+
+
 @_serialize_jobs_feed_reconciliation
 def finalize_pipeline_run(
     *,
@@ -488,13 +536,16 @@ def finalize_pipeline_run(
     observed_rows: list[CanonicalJob] | None = None,
     static_suppression_policy: dict[str, Any] | None = None,
     lifecycle_state_fingerprint: tuple[int, int] | None = None,
+    lifecycle_rows_owned: bool = False,
 ) -> dict[str, Any]:
     finalization_timings: dict[str, int] = {}
     if lifecycle_rows is None:
-        # ponytail: deferred lifecycle tree — setup dropped the parsed rows to
-        # keep fetch-window RSS flat; re-read here (file untouched since the
-        # fingerprint was captured, so downstream skip logic still applies).
+        # ponytail: setup no longer parses the lifecycle state for a progress
+        # count; finalize owns the only read and the fingerprint captured at
+        # setup still detects a concurrent writer.
         lifecycle_rows = read_job_lifecycle_state(paths.lifecycle_state_path)
+        lifecycle_rows_owned = True
+    _record_lifecycle_row_count(runtime_payload, task_runtime, len(lifecycle_rows))
     with _finalization_phase(
         key="deduplicating",
         label="Deduplicating jobs",
@@ -556,6 +607,7 @@ def finalize_pipeline_run(
                 using_default_loaders=using_default_loaders,
                 effective_seed_from_existing_output=effective_seed_from_existing_output,
                 lifecycle_finished_at=lifecycle_finished_at,
+                lifecycle_rows_owned=lifecycle_rows_owned,
             )
         )
 
@@ -712,13 +764,17 @@ def finalize_pipeline_run(
             lifecycle_finished_at=lifecycle_finished_at,
             started_at=started_at,
         )
+    # ponytail: writing_outputs stops its timer at the phase exit, but the
+    # report only turns terminal after this tail and its write. These marks
+    # split the tail so a slow run names the segment that consumed the gap.
+    tail_marks: list[tuple[str, float]] = [("tail", time.perf_counter())]
     detailed_source_rows, _timing_summary = _update_runtime_timing_payload(
         runtime_payload=runtime_payload,
         task_runtime=task_runtime,
         source_reports=source_reports,
         run_started_mono=run_started_mono,
     )
-    runtime_payload["finalizationTiming"] = dict(finalization_timings)
+    tail_marks.append(("tailTimingSummary", time.perf_counter()))
     final_source_rows = _final_source_rows(detailed_source_rows, source_reports)
     summary_payload = build_pipeline_summary(
         dedup_stats,
@@ -737,12 +793,14 @@ def finalize_pipeline_run(
     dedup_review_state, dedup_review_state_warning = read_dedup_review_state_artifact(
         paths.dedup_review_state_path
     )
+    tail_marks.append(("tailSummaryPayload", time.perf_counter()))
     dedup_evidence_payload = build_dedup_evidence(
         dedup_stats,
         deduped_payload_rows,
         seeded_from_existing_output=effective_seed_from_existing_output,
         review_state=dedup_review_state,
     )
+    tail_marks.append(("tailDedupEvidence", time.perf_counter()))
 
     report_payload = normalize_fetch_report_payload(
         {
@@ -844,6 +902,7 @@ def finalize_pipeline_run(
             },
         }
     )
+    tail_marks.append(("tailReportNormalize", time.perf_counter()))
     finished_at = clean_text(report_payload.get("finishedAt")) or now_iso()
     prior_source_state_rows = {
         clean_text(name): dict(row)
@@ -873,6 +932,7 @@ def finalize_pipeline_run(
                     source_row, dict
                 ):
                     source_row["googleSheetsRedirectCache"] = dict(persisted_redirect_cache)
+    tail_marks.append(("tailSourceState", time.perf_counter()))
     report_payload["providerCoverage"] = build_provider_coverage_summary(source_state_rows)
     overlap_source_state_rows = {name: dict(row) for name, row in source_state_rows.items()}
     for row in final_source_rows:
@@ -918,6 +978,7 @@ def finalize_pipeline_run(
         source_policy_review_state_path=paths.source_policy_review_state_path,
         finished_at=finished_at,
     )
+    tail_marks.append(("tailProviderOverlap", time.perf_counter()))
     report_payload["healthSummary"] = {
         "topFailingDomains": health_module.get_top_failing_sources(source_state_rows, limit=10),
         "topZeroKeptDomains": health_module.get_top_zero_kept_sources(source_state_rows, limit=10),
@@ -927,15 +988,29 @@ def finalize_pipeline_run(
         "siteChangedMissingOldUrlCount": count_site_changed_missing_old_url_sources(source_reports),
         "parserRegressionQueueCount": len(parser_regression_queue_rows),
     }
+    tail_marks.append(("tailHealthSummary", time.perf_counter()))
     # ponytail: the 40k+ row dict list is dead once the report payload is
     # assembled; drop it before the report write to keep peak RSS down.
     del deduped_payload_rows
+    # Merge the tail timings measured so far into the report before its one
+    # terminal write; the write and terminal-artifact segments are logged below.
+    finalization_timings.update(_tail_segment_timings(tail_marks))
+    finalization_timings["tailAssemblyMs"] = _tail_elapsed_ms(tail_marks)
+    report_runtime = report_payload.get("runtime")
+    if isinstance(report_runtime, dict):
+        report_runtime["finalizationTiming"] = dict(finalization_timings)
     _log_rss("before report write")
     write_hot_text_if_changed(
         paths.report_path, json.dumps(report_payload, indent=2, ensure_ascii=False)
     )
     _log_rss("after report write")
-    write_task_state(finished_at=finished_at, force=True)
+    tail_marks.append(("tailReportWrite", time.perf_counter()))
+    write_task_state(
+        finished_at=finished_at,
+        force=True,
+        terminal_summary=dict(report_payload.get("summary") or {}),
+        terminal_progress=dict(report_payload.get("taskProgress") or {}),
+    )
     write_fetch_report_summary_artifact(
         paths.report_path,
         report_payload,
@@ -952,5 +1027,22 @@ def finalize_pipeline_run(
         )
     write_success_cache(paths.success_cache_path, source_reports)
     write_source_state(paths.source_state_path, source_state_rows)
+    tail_marks.append(("tailTerminalWrites", time.perf_counter()))
+    finalization_timings.update(_tail_segment_timings(tail_marks))
+    finalization_timings["tailAllMs"] = _tail_elapsed_ms(tail_marks)
+    print(
+        "[jobs_fetcher] INFO finalizeTail "
+        + " ".join(
+            f"{key}={int(finalization_timings.get(key) or 0)}"
+            for key in (
+                *(f"{name}Ms" for name in _FINALIZE_TAIL_SEGMENTS),
+                "tailReportWriteMs",
+                "tailTerminalWritesMs",
+                "tailAssemblyMs",
+                "tailAllMs",
+            )
+        ),
+        flush=True,
+    )
     _log_rss("finalize done")
     return report_payload

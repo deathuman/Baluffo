@@ -9,6 +9,7 @@ import pytest
 
 from src.bridge.task_launch_fetch_lifecycle import (
     FetchLifecycleContext,
+    close_fetch_lifecycle_from_report,
     fetch_launch_failure_path,
     heartbeat_fetch_lifecycle_from_tasks,
     watch_fetch_lifecycle,
@@ -82,6 +83,89 @@ def _write_task_state(tmp_path: Path, *, phase_key: str, heartbeat_at: str) -> N
             "summary": {"queued": 0, "running": 0, "ok": 0, "error": 0, "excluded": 0},
         },
     )
+
+
+def test_close_fetch_lifecycle_from_report_logs_mirror_timing(tmp_path: Path) -> None:
+    report = {
+        "runId": "fetch_1",
+        "startedAt": "2026-07-02T09:59:00+00:00",
+        "finishedAt": "2026-07-02T10:00:00+00:00",
+        "summary": {"outputCount": 3},
+        "taskProgress": {
+            "active": False,
+            "phaseKey": "completed",
+            "counts": {"outputCount": 3, "rawKeptCount": 5},
+        },
+        "sources": [{"name": "source_1"}, {"name": "source_2"}],
+    }
+    (tmp_path / "jobs-fetch-report.json").write_text(json.dumps(report), encoding="utf-8")
+    logs: list[tuple[str, str, dict[str, Any]]] = []
+    finished: list[dict[str, Any]] = []
+
+    def _bridge_log(level: str, event: str, **fields: Any) -> None:
+        logs.append((level, event, fields))
+
+    ctx = replace(
+        _ctx(tmp_path, []),
+        bridge_log=_bridge_log,
+        finish_lifecycle_run=lambda run_id, task_type, **kwargs: append_and_return(
+            finished, {"runId": run_id, "taskType": task_type, **kwargs}, {}
+        ),
+    )
+
+    assert close_fetch_lifecycle_from_report(ctx, run_id="fetch_1") is True
+    timings = [
+        fields for _level, event, fields in logs if event == "jobs_fetch_lifecycle_close_timing"
+    ]
+    assert len(timings) == 1
+    assert timings[0]["sourceRowCount"] == 2
+    assert timings[0]["sourceRunsMirrored"] is True
+    assert timings[0]["jobsFeedMirrored"] is True
+    assert timings[0]["sourceRunsMirrorMs"] >= 0
+    assert timings[0]["jobsFeedMirrorMs"] >= 0
+    assert timings[0]["mirrorsMs"] >= 0
+    assert finished[-1]["terminal_reason"] == "completed"
+    # The terminal row must carry the report's completed progress; otherwise a
+    # history row keeps its stale "executing sources / queued 3" snapshot.
+    assert finished[-1]["progress"]["phaseKey"] == "completed"
+    assert finished[-1]["progress"]["counts"]["rawKeptCount"] == 5
+    # Mirror timings stay log-only: the pipeline usually finishes this row from
+    # the report first, so a summary mutation here would be dropped by the race.
+    assert "sourceRunsMirrorMs" not in finished[-1]["summary"]
+    assert "jobsFeedMirrorMs" not in finished[-1]["summary"]
+
+
+def test_close_fetch_lifecycle_logs_timing_without_feed_mirror_on_failed_summary(
+    tmp_path: Path,
+) -> None:
+    report = {
+        "runId": "fetch_1",
+        "startedAt": "2026-07-02T09:59:00+00:00",
+        "finishedAt": "2026-07-02T10:00:00+00:00",
+        "summary": {"status": "failed", "error": "boom", "outputCount": 0},
+        "sources": [],
+    }
+    (tmp_path / "jobs-fetch-report.json").write_text(json.dumps(report), encoding="utf-8")
+    logs: list[tuple[str, str, dict[str, Any]]] = []
+    failures: list[dict[str, Any]] = []
+
+    def _bridge_log(level: str, event: str, **fields: Any) -> None:
+        logs.append((level, event, fields))
+
+    ctx = replace(_ctx(tmp_path, [], failures), bridge_log=_bridge_log)
+
+    assert close_fetch_lifecycle_from_report(ctx, run_id="fetch_1") is True
+    assert failures[-1]["terminal_reason"] == "failed"
+    timings = [
+        fields for _level, event, fields in logs if event == "jobs_fetch_lifecycle_close_timing"
+    ]
+    assert len(timings) == 1
+    assert timings[0]["sourceRunsMirrorMs"] >= 0
+    assert timings[0]["sourceRowCount"] == 0
+    assert timings[0]["mirrorsMs"] >= 0
+    # The feed mirror never runs on a failed summary, so it has no timing field.
+    assert "jobsFeedMirrorMs" not in timings[0]
+    assert "jobsFeedMirrored" not in timings[0]
 
 
 def test_fetch_lifecycle_heartbeat_compacts_hot_progress_payload(

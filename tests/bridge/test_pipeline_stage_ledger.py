@@ -67,6 +67,46 @@ def test_mark_stage_appends_ledger_entries_with_monotonic_entered_at() -> None:
     assert len(heartbeats) == 3
 
 
+def test_mark_stage_skips_a_repeated_unchanged_stage() -> None:
+    ticks = [f"2026-08-04T00:00:{i:02d}Z" for i in range(20)]
+    heartbeats: list[dict[str, Any]] = []
+    svc = _make_service(
+        now_iso=_now_iso_factory(ticks),
+        heartbeat_lifecycle_run=lambda *a, **kw: append_and_return(heartbeats, kw, {}),
+    )
+    svc._status.update({"runId": "pipeline_wait", "active": True, "_stageLedger": []})
+
+    # The discovery finalization wait loop re-marks its stage on every tick.
+    for _ in range(8):
+        svc._mark_stage(
+            stage="discovery_registry_finalization",
+            current_step=1,
+            total_steps=3,
+            label="Finalizing discovery registry...",
+        )
+
+    ledger = svc._status["_stageLedger"]
+    assert [e["stage"] for e in ledger] == ["discovery_registry_finalization"]
+    # The single entry keeps the wait's real start so its duration stays attributable.
+    assert ledger[0]["enteredAt"] == ticks[1]
+    # Only the ledger append is skipped: every mark still heartbeats the lifecycle row,
+    # which is what keeps a ten-minute wait from looking stalled.
+    assert len(heartbeats) == 8
+
+    svc._mark_stage(stage="fetch", current_step=2, total_steps=3, label="Running fetch...")
+    svc._mark_stage(
+        stage="discovery_registry_finalization",
+        current_step=1,
+        total_steps=3,
+        label="Finalizing discovery registry...",
+    )
+    assert [e["stage"] for e in ledger] == [
+        "discovery_registry_finalization",
+        "fetch",
+        "discovery_registry_finalization",
+    ]
+
+
 def test_mark_stage_caps_ledger_at_64_entries() -> None:
     ticks = [f"2026-08-04T00:{i // 60:02d}:{i % 60:02d}Z" for i in range(80)]
     svc = _make_service(now_iso=_now_iso_factory(ticks))
@@ -206,6 +246,47 @@ def test_set_completed_with_empty_ledger_still_marks_terminal_entry() -> None:
     assert finished
     ledger = (finished[-1].get("summary") or {}).get("stageLedger") or []
     assert [e["stage"] for e in ledger] == ["completed"]
+
+
+def test_record_stage_boundary_appends_without_moving_the_visible_stage() -> None:
+    ticks = [f"2026-08-04T00:00:{i:02d}Z" for i in range(10)]
+    svc = _make_service(now_iso=_now_iso_factory(ticks))
+    svc._status.update(
+        {
+            "runId": "pipeline_boundary",
+            "active": True,
+            "stage": "fetch",
+            "_stageLedger": [{"stage": "fetch", "enteredAt": ticks[0], "label": "Fetching"}],
+        }
+    )
+
+    svc._record_stage_boundary(stage="fetch/report_terminal", label="Fetch report terminal")
+    # Recovery reads status.stage, so a boundary must never advance it.
+    assert svc._status["stage"] == "fetch"
+    ledger = svc._status["_stageLedger"]
+    assert [entry["stage"] for entry in ledger] == ["fetch", "fetch/report_terminal"]
+    assert ledger[-1]["label"] == "Fetch report terminal"
+    assert ledger[-1]["enteredAt"] == ticks[0]
+
+    # A repeat of the same boundary is a no-op, like the sub-stage ledger.
+    svc._record_stage_boundary(stage="fetch/report_terminal", label="Fetch report terminal")
+    assert [entry["stage"] for entry in svc._status["_stageLedger"]] == [
+        "fetch",
+        "fetch/report_terminal",
+    ]
+
+
+def test_record_stage_boundary_requires_an_active_run_with_an_id() -> None:
+    svc = _make_service()
+    svc._status.update(
+        {"active": False, "runId": "pipeline_x", "stage": "fetch", "_stageLedger": []}
+    )
+    svc._record_stage_boundary(stage="fetch/report_terminal", label="Fetch report terminal")
+    assert svc._status["_stageLedger"] == []
+
+    svc._status.update({"active": True, "runId": ""})
+    svc._record_stage_boundary(stage="fetch/report_terminal", label="Fetch report terminal")
+    assert svc._status["_stageLedger"] == []
 
 
 def test_record_child_phase_observation_appends_sub_stage_entries() -> None:

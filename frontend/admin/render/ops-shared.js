@@ -58,9 +58,14 @@ export function buildRunStatusTooltip(row) {
     const failed = Number(summary?.failedSources || 0);
     const sourceCount = Number(summary?.sourceCount || 0);
     const output = Number(summary?.outputCount || 0);
+    const rawKept = Number(summary?.rawKeptCount ?? summary?.sourceKeptCount ?? 0);
+    const seeded = Number(summary?.seededCanonicalCount || 0);
     parts.push(`Failed sources: ${failed}`);
     if (sourceCount > 0) parts.push(`Sources: ${sourceCount}`);
-    parts.push(`Output: ${output}`);
+    if (rawKept > 0) {
+      parts.push(seeded > 0 ? `Raw kept: ${rawKept} from sources + ${seeded} seeded` : `Raw kept: ${rawKept}`);
+    }
+    parts.push(`Final output: ${output} (deduped)`);
   }
   const durationMs = Number(row?.durationMs || 0);
   if (durationMs > 0) parts.push(`Duration: ${formatDuration(durationMs)}`);

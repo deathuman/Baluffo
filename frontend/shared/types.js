@@ -408,7 +408,13 @@
 /**
  * @typedef {Object} FetcherMetricsLatestRunPayload
  * @property {number} [inputCount]
- * @property {number} [outputCount]
+ * @property {number} [outputCount] Deduplicated final output.
+ * @property {number} [rawKeptCount] Rows kept per source before cross-source dedup.
+ * @property {number} [sourceKeptCount] Rows kept per source before cross-source dedup.
+ * @property {number} [seededCanonicalCount] Seeded/carried rows included in the canonical pre-dedup pool.
+ * @property {number} [finalOutputCount] Deduplicated final output.
+ * @property {"raw_kept"|"deduplicated"|string} [outputBasis]
+ * @property {number} [dedupMerged]
  * @property {number} [duplicateRate]
  * @property {number} [outputYieldRate]
  * @property {number} [sourceFailureRate]

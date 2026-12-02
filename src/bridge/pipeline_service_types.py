@@ -79,6 +79,27 @@ class PipelineServiceState:
     _container_mode: bool
     _control_status_last_write_monotonic: float
 
+    def _append_stage_ledger_entry(self, *, stage: str, label: str, entered_at: str) -> bool:
+        """Append one ``_stageLedger`` entry; callers hold ``self._lock``.
+
+        Keeps the 64-entry cap and skips a repeat of the current stage in one
+        place, so stage marking, child phase observations, the terminal entry
+        and report hand-off boundaries share one implementation. Returns whether
+        an entry was written.
+        """
+        clean_stage = str(stage or "").strip()
+        if not clean_stage:
+            return False
+        ledger = self._status.setdefault("_stageLedger", [])
+        if not isinstance(ledger, list):
+            return False
+        if ledger and str(ledger[-1].get("stage") or "") == clean_stage:
+            return False
+        ledger.append({"stage": clean_stage, "enteredAt": entered_at, "label": str(label or "")})
+        if len(ledger) > 64:
+            del ledger[:-64]
+        return True
+
     # Cross-mixin method surface. The bodies live in the pipeline mixin leaves;
     # these stubs let mypy type ``self`` in every leaf without repeating the
     # composed class. Signatures mirror the mixin definitions.
@@ -109,6 +130,9 @@ class PipelineServiceState:
     def _mark_stage(
         self, *, stage: str, current_step: int, total_steps: int, label: str, error: str = ""
     ) -> None:
+        raise NotImplementedError
+
+    def _record_stage_boundary(self, *, stage: str, label: str) -> bool:
         raise NotImplementedError
 
     def _abort_requested(self, run_id: str) -> bool:

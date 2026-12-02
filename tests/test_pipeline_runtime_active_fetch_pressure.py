@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import threading
 import time
 from pathlib import Path
 
@@ -27,9 +29,11 @@ def test_task_state_writer_coalesces_active_execution_writes_and_updates_summary
         task_rows={"source_a": {"id": "source_a", "name": "source_a", **_task_row()}},
     )
     write_paths: list[str] = []
+    writes: list[tuple[str, str]] = []
 
-    def fake_write(path: Path | str, _text: str) -> bool:
+    def fake_write(path: Path | str, text: str) -> bool:
         write_paths.append(Path(path).name)
+        writes.append((Path(path).name, text))
         return True
 
     write_task_state = make_task_state_writer(
@@ -53,6 +57,84 @@ def test_task_state_writer_coalesces_active_execution_writes_and_updates_summary
         "jobs-fetch-tasks.json",
         "jobs-fetch-report-summary.json",
     ]
+    summary_text = next(text for name, text in writes if name == "jobs-fetch-report-summary.json")
+    summary_payload = json.loads(summary_text)
+    assert summary_payload["runId"] == "fetch-coalesce"
+    assert summary_payload["taskProgress"]["counts"]["sourceCount"] == 1
+    assert "sources" not in summary_payload
+
+
+def test_task_state_writer_retries_a_throttled_write_at_the_interval_end() -> None:
+    runtime = PipelineTaskRuntime(
+        run_id="fetch-deferred",
+        started_at="2026-04-19T00:00:00Z",
+        current_phase_key="executing_sources",
+        current_phase_label="Executing sources",
+        task_rows={"source_a": {"id": "source_a", "name": "source_a", **_task_row()}},
+    )
+    wrote_completed = threading.Event()
+
+    def fake_write(path: Path | str, text: str) -> bool:
+        if Path(path).name == "jobs-fetch-tasks.json":
+            payload = json.loads(text)
+            if int(payload["taskProgress"]["counts"].get("completedTasks") or 0) == 1:
+                wrote_completed.set()
+        return True
+
+    write_task_state = make_task_state_writer(
+        runtime=runtime,
+        run_id="fetch-deferred",
+        started_at="2026-04-19T00:00:00Z",
+        report_path="C:/tmp/jobs-fetch-report.json",
+        task_state_path="C:/tmp/jobs-fetch-tasks.json",
+        normalize_task_state_payload=lambda payload, **_kwargs: payload,
+        write_text_if_changed=fake_write,
+        min_interval_s=0.05,
+    )
+
+    write_task_state(force=True)
+    with runtime.task_lock:
+        runtime.task_rows["source_a"]["status"] = "ok"
+        runtime.task_rows["source_a"]["finishedAt"] = "2026-04-19T00:00:01Z"
+    write_task_state()
+
+    assert wrote_completed.wait(1.0), "throttled task-state write was dropped"
+
+
+def test_task_state_writer_terminal_write_cancels_a_pending_deferred_write() -> None:
+    runtime = PipelineTaskRuntime(
+        run_id="fetch-terminal-race",
+        started_at="2026-04-19T00:00:00Z",
+        current_phase_key="executing_sources",
+        current_phase_label="Executing sources",
+        task_rows={"source_a": {"id": "source_a", "name": "source_a", **_task_row()}},
+    )
+    task_payloads: list[dict[str, object]] = []
+
+    def fake_write(path: Path | str, text: str) -> bool:
+        if Path(path).name == "jobs-fetch-tasks.json":
+            task_payloads.append(json.loads(text))
+        return True
+
+    write_task_state = make_task_state_writer(
+        runtime=runtime,
+        run_id="fetch-terminal-race",
+        started_at="2026-04-19T00:00:00Z",
+        report_path="C:/tmp/jobs-fetch-report.json",
+        task_state_path="C:/tmp/jobs-fetch-tasks.json",
+        normalize_task_state_payload=lambda payload, **_kwargs: payload,
+        write_text_if_changed=fake_write,
+        min_interval_s=0.2,
+    )
+
+    write_task_state(force=True)
+    write_task_state()
+    write_task_state(finished_at="2026-04-19T00:00:02Z", force=True)
+    time.sleep(0.4)
+
+    assert len(task_payloads) == 2
+    assert task_payloads[-1]["finishedAt"] == "2026-04-19T00:00:02Z"
+    assert task_payloads[-1]["active"] is False
 
 
 def test_write_progress_report_skips_full_report_during_same_source_execution_phase(
@@ -73,17 +155,10 @@ def test_write_progress_report_skips_full_report_during_same_source_execution_ph
     write_progress_report(
         runtime=runtime,
         canonical_rows=[],
-        lifecycle_rows={},
-        source_reports=[],
         runtime_payload={"maxWorkers": 6},
         started_at="2026-04-19T00:00:00Z",
         paths=paths,
         schema_version=SCHEMA_VERSION,
-        studio_source_registry=[],
-        load_registry_from_file=lambda *_args, **_kwargs: [],
-        read_approved_since_last_run=lambda *_args, **_kwargs: 0,
-        lifecycle_counts=lambda *_args, **_kwargs: {},
-        build_pipeline_summary=lambda *_args, **_kwargs: {"outputCount": 0},
         normalize_fetch_report_payload=lambda payload: payload,
         write_text_if_changed=lambda path, _text: append_and_return(
             write_paths, Path(path).name, True
@@ -97,7 +172,9 @@ def test_write_progress_report_skips_full_report_during_same_source_execution_ph
     assert write_paths == []
 
 
-def test_write_progress_report_writes_finalizing_sources_once_per_phase(tmp_path: Path) -> None:
+def test_write_progress_report_writes_finalizing_sources_report_once_per_phase(
+    tmp_path: Path,
+) -> None:
     paths = build_pipeline_paths(tmp_path)
     runtime = PipelineTaskRuntime(
         run_id="run-finalizing-sources",
@@ -125,17 +202,10 @@ def test_write_progress_report_writes_finalizing_sources_once_per_phase(tmp_path
         write_progress_report(
             runtime=runtime,
             canonical_rows=[],
-            lifecycle_rows={},
-            source_reports=[],
             runtime_payload={"maxWorkers": 6},
             started_at="2026-04-19T00:00:00Z",
             paths=paths,
             schema_version=SCHEMA_VERSION,
-            studio_source_registry=[],
-            load_registry_from_file=lambda *_args, **_kwargs: [],
-            read_approved_since_last_run=lambda *_args, **_kwargs: 0,
-            lifecycle_counts=lambda *_args, **_kwargs: {},
-            build_pipeline_summary=lambda *_args, **_kwargs: {"outputCount": 0},
             normalize_fetch_report_payload=lambda payload: payload,
             write_text_if_changed=lambda path, _text: append_and_return(
                 write_paths, Path(path).name, True
@@ -149,7 +219,7 @@ def test_write_progress_report_writes_finalizing_sources_once_per_phase(tmp_path
     write_once()
     write_once()
 
-    assert write_paths == ["jobs-fetch-report.json", "jobs-fetch-report-summary.json"]
+    assert write_paths == ["jobs-fetch-report.json"]
 
 
 def test_fetch_progress_counts_include_rate_eta_and_running_source_names() -> None:
@@ -338,3 +408,5 @@ def test_build_active_pipeline_summary_counts_only_explicit_statuses() -> None:
     assert summary["successfulSources"] == 2
     assert summary["failedSources"] == 0
     assert summary["excludedSources"] == 0
+    assert summary["rawKeptCount"] == 0
+    assert summary["outputBasis"] == "raw_kept"

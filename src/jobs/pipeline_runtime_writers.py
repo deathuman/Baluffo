@@ -185,12 +185,6 @@ class FetchPrepProgressWriter:
             self.task_state_path,
             json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
         )
-        write_fetch_report_summary_artifact(
-            self.report_path,
-            payload,
-            write_text_if_changed=self.write_text_if_changed,
-            include_sources=False,
-        )
         if self.active_snapshot_path is not None:
             upsert_snapshot_rows(self.active_snapshot_path, [payload], snapshot_at=heartbeat_at)
 
@@ -553,17 +547,10 @@ def write_progress_report(
     *,
     runtime: PipelineTaskRuntime,
     canonical_rows: list[CanonicalJob],
-    lifecycle_rows: dict[str, dict[str, Any]],
-    source_reports: list[dict[str, Any]],
     runtime_payload: dict[str, Any],
     started_at: str,
     paths: PipelinePaths,
     schema_version: str,
-    studio_source_registry: list[dict[str, Any]],
-    load_registry_from_file: Callable[..., list[dict[str, Any]]],
-    read_approved_since_last_run: Callable[..., int],
-    lifecycle_counts: Callable[..., dict[str, int]],
-    build_pipeline_summary: Callable[..., dict[str, Any]],
     normalize_fetch_report_payload: Callable[[dict[str, Any]], dict[str, Any]],
     write_text_if_changed: Callable[[Any, str], Any],
     phase_key: str,
@@ -617,6 +604,7 @@ def write_progress_report(
                     task_rows=runtime.task_rows,
                     output_count=max(0, int(runtime.current_output_count or 0)),
                     finished=False,
+                    extra_counts=getattr(runtime, "setup_progress_counts", None),
                 ),
                 "workItems": rows_snapshot,
                 "recentEvents": list(runtime.recent_events),
@@ -641,13 +629,6 @@ def write_progress_report(
             paths.report_path,
             json.dumps(progress_payload, ensure_ascii=False, separators=(",", ":")),
         )
-        if force or phase_changed:
-            write_fetch_report_summary_artifact(
-                paths.report_path,
-                progress_payload,
-                write_text_if_changed=write_text_if_changed,
-                include_sources=True,
-            )
 
     lock = runtime.report_lock
     if not lock.acquire(timeout=PROGRESS_REPORT_LOCK_TIMEOUT_S):
@@ -677,15 +658,57 @@ def make_task_state_writer(
     write_text_if_changed: Callable[[Any, str], Any],
     min_interval_s: float = ACTIVE_FETCH_TASK_STATE_MIN_INTERVAL_S,
 ) -> Callable[..., None]:
+    # A throttled write used to be dropped. If the remaining sources finish in a
+    # burst and one long source then produces no further callbacks, the live
+    # view could sit on the pre-burst counts until that source ended. Defer one
+    # coalesced write to the interval boundary; a terminal write closes the
+    # writer before the timer can publish active-looking state.
+    deferred_lock = threading.Lock()
+    deferred_timer: threading.Timer | None = None
+    closed = False
+
+    def _clear_deferred_write() -> None:
+        nonlocal deferred_timer
+        with deferred_lock:
+            timer = deferred_timer
+            deferred_timer = None
+        if timer is not None:
+            timer.cancel()
+
     def write_task_state(
         finished_at: str = "",
         *,
         force: bool = False,
         terminal_error_code: str = "",
         terminal_summary: dict[str, Any] | None = None,
+        terminal_progress: dict[str, Any] | None = None,
     ) -> None:
+        nonlocal closed, deferred_timer
+
+        def _schedule_deferred_write(delay_s: float) -> None:
+            nonlocal deferred_timer
+            with deferred_lock:
+                if closed or deferred_timer is not None:
+                    return
+                timer: threading.Timer
+
+                def _run_deferred() -> None:
+                    nonlocal deferred_timer
+                    with deferred_lock:
+                        if closed or deferred_timer is not timer:
+                            return
+                        deferred_timer = None
+                    write_task_state(force=True)
+
+                timer = threading.Timer(max(0.01, delay_s), _run_deferred)
+                timer.daemon = True
+                deferred_timer = timer
+                timer.start()
+
         def _write_locked() -> None:
             """Build and write the task state; the caller already holds ``task_lock``."""
+            if not finished_at and closed:
+                return
             now_mono = time.perf_counter()
             if (
                 not force
@@ -693,7 +716,12 @@ def make_task_state_writer(
                 and (now_mono - runtime.last_task_write_monotonic)
                 < max(0.0, float(min_interval_s or 0.0))
             ):
+                _schedule_deferred_write(
+                    max(0.0, float(min_interval_s or 0.0))
+                    - (now_mono - runtime.last_task_write_monotonic)
+                )
                 return
+            _clear_deferred_write()
             runtime.last_task_write_monotonic = now_mono
             payload = normalize_task_state_payload(
                 build_fetch_live_task_payload(
@@ -702,6 +730,7 @@ def make_task_state_writer(
                     finished_at=finished_at,
                     terminal_error_code=terminal_error_code,
                     terminal_summary=terminal_summary,
+                    terminal_progress=terminal_progress,
                 ),
                 run_id=run_id,
                 started_at=started_at,
@@ -726,6 +755,13 @@ def make_task_state_writer(
                     snapshot_at=str(payload.get("heartbeatAt") or now_iso() or ""),
                 )
 
+        if finished_at:
+            with deferred_lock:
+                closed = True
+                timer = deferred_timer
+                deferred_timer = None
+            if timer is not None:
+                timer.cancel()
         lock = runtime.task_lock
         if finished_at:
             # The terminal write is the run's final state as the UI reads it, so

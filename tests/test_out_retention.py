@@ -116,6 +116,19 @@ def test_extract_citations_skips_placeholders_and_strips_punctuation() -> None:
         extract_citations("`_out/tree/../other`")
 
 
+def test_index_records_normalized_citations(repo: Path) -> None:
+    with (repo / "docs" / "guide.md").open("a", encoding="utf-8") as handle:
+        handle.write(r"`_OUT\tree\UPPER.md` `_out/My Tree/報告.md`" + "\n")
+    (repo / "_out" / "tree" / "UPPER.md").write_bytes(b"U")
+    (repo / "_out" / "My Tree").mkdir()
+    (repo / "_out" / "My Tree" / "報告.md").write_bytes(b"U")
+    references = build_index(repo)["references"]
+
+    assert references["_out/tree/UPPER.md"]["citations"] == [{"source": "docs/guide.md", "line": 2}]
+    assert references["_out/My Tree/報告.md"]["kind"] == "file"
+    assert "_out/My" not in references
+
+
 def test_index_records_tracked_docs_and_state_citations(repo: Path) -> None:
     index = build_index(repo)
 

@@ -313,19 +313,3 @@ class TaskLaunchApiContextsMixin(TaskLaunchApiState):
             report,
             on_progress=on_progress,
         )
-
-    def _archive_and_compact_fetch_report(
-        self,
-        report: dict[str, Any],
-        *,
-        runtime_store: Any,
-        source_rows: list[dict[str, Any]],
-    ) -> None:
-        from src.bridge.task_launch_source_runs import _archive_and_compact_fetch_report
-
-        _archive_and_compact_fetch_report(
-            self._source_run_context,
-            report,
-            runtime_store=runtime_store,
-            source_rows=source_rows,
-        )

@@ -3,7 +3,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
+from src.jobs import pipeline_run_setup
 from src.jobs.pipeline_run_setup import prepare_pipeline_run
+from src.pipeline_io import write_pipeline_rows_sidecar
 
 
 class _NoopRedirectResolver:
@@ -11,17 +15,29 @@ class _NoopRedirectResolver:
         return None
 
 
-def test_prepare_pipeline_run_writes_prep_progress_before_source_execution(
-    tmp_path: Path,
-) -> None:
-    setup = prepare_pipeline_run(
+def _prepare_pipeline_run(tmp_path: Path, **kwargs):
+    return prepare_pipeline_run(
         output_dir=tmp_path,
         run_id="fetch_prep_1",
         started_at_override="2026-07-02T10:00:00+00:00",
         source_loaders=[],
         default_source_loaders=lambda **_kwargs: [],
         build_redirect_resolver_fn=lambda **_kwargs: _NoopRedirectResolver(),
+        **kwargs,
     )
+
+
+def _write_damaged_sidecar(json_path: Path) -> None:
+    # Valid gzip header, corrupt deflate body -> zlib.error, not BadGzipFile.
+    json_path.with_name(json_path.name + ".rows.jsonl.gz").write_bytes(
+        b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03garbage"
+    )
+
+
+def test_prepare_pipeline_run_writes_prep_progress_before_source_execution(
+    tmp_path: Path,
+) -> None:
+    setup = _prepare_pipeline_run(tmp_path)
     try:
         task_state = json.loads(setup.paths.task_state_path.read_text(encoding="utf-8"))
         progress = task_state["taskProgress"]
@@ -52,5 +68,120 @@ def test_prepare_pipeline_run_writes_prep_progress_before_source_execution(
             cursor += 1
         assert "totalSetupMs" in setup_timing
         assert setup_timing["counts"]["selectedSourceCount"] == 0
+    finally:
+        setup.stop_progress_reporter()
+
+
+def test_existing_output_has_rows_prefers_sidecar_without_parsing_blob(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    json_path = tmp_path / "jobs-unified.json"
+    json_path.write_text("not valid json", encoding="utf-8")
+    write_pipeline_rows_sidecar(json_path, [{"source": "source_1"}])
+    monkeypatch.setattr(
+        pipeline_run_setup,
+        "read_json",
+        lambda *_args, **_kwargs: pytest.fail("parsed the unified JSON blob"),
+    )
+
+    assert pipeline_run_setup._existing_output_has_rows(json_path) is True
+
+
+def test_existing_output_has_rows_empty_sidecar_is_authoritative(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    json_path = tmp_path / "jobs-unified.json"
+    json_path.write_text(json.dumps({"jobs": [{"source": "source_1"}]}), encoding="utf-8")
+    write_pipeline_rows_sidecar(json_path, [])
+    monkeypatch.setattr(
+        pipeline_run_setup,
+        "read_json",
+        lambda *_args, **_kwargs: pytest.fail("parsed the unified JSON blob"),
+    )
+
+    assert pipeline_run_setup._existing_output_has_rows(json_path) is False
+
+
+def test_existing_output_has_rows_falls_back_to_blob_without_sidecar(tmp_path: Path) -> None:
+    json_path = tmp_path / "jobs-unified.json"
+    json_path.write_text(json.dumps({"jobs": [{"source": "source_1"}]}), encoding="utf-8")
+    assert pipeline_run_setup._existing_output_has_rows(json_path) is True
+
+    json_path.write_text(json.dumps({"jobs": []}), encoding="utf-8")
+    assert pipeline_run_setup._existing_output_has_rows(json_path) is False
+
+
+def test_existing_output_has_rows_rejects_damaged_sidecar(tmp_path: Path) -> None:
+    json_path = tmp_path / "jobs-unified.json"
+    json_path.write_text(json.dumps({"jobs": [{"source": "source_1"}]}), encoding="utf-8")
+    _write_damaged_sidecar(json_path)
+
+    assert pipeline_run_setup._existing_output_has_rows(json_path) is False
+
+
+def test_prepare_pipeline_run_survives_damaged_rows_sidecar(tmp_path: Path) -> None:
+    json_path = tmp_path / "jobs-unified.json"
+    json_path.write_text(json.dumps({"jobs": [{"source": "source_1"}]}), encoding="utf-8")
+    _write_damaged_sidecar(json_path)
+
+    setup = _prepare_pipeline_run(tmp_path)
+    try:
+        assert setup.effective_seed_from_existing_output is False
+        assert setup.runtime_payload["setupTiming"]["counts"]["incrementalCacheEnabled"] is False
+    finally:
+        setup.stop_progress_reporter()
+
+
+def test_prepare_pipeline_run_cold_seeds_when_explicit_seed_sidecar_is_damaged(
+    tmp_path: Path,
+) -> None:
+    json_path = tmp_path / "jobs-unified.json"
+    json_path.write_text(json.dumps({"jobs": [{"source": "source_1"}]}), encoding="utf-8")
+    _write_damaged_sidecar(json_path)
+
+    setup = _prepare_pipeline_run(tmp_path, seed_from_existing_output=True)
+    try:
+        assert setup.effective_seed_from_existing_output is False
+        assert setup.seeded_row_count == 0
+        assert setup.runtime_payload["setupTiming"]["counts"]["incrementalCacheEnabled"] is False
+    finally:
+        setup.stop_progress_reporter()
+
+
+def test_prepare_pipeline_run_cold_seeds_when_sidecar_is_partly_corrupt(tmp_path: Path) -> None:
+    json_path = tmp_path / "jobs-unified.json"
+    write_pipeline_rows_sidecar(json_path, [{"source": "source_1"}])
+    sidecar = json_path.with_name(json_path.name + ".rows.jsonl.gz")
+    sidecar.write_bytes(sidecar.read_bytes() + b"garbage")
+
+    setup = _prepare_pipeline_run(tmp_path)
+    try:
+        assert setup.effective_seed_from_existing_output is False
+        assert setup.seeded_row_count == 0
+        assert setup.runtime_payload["setupTiming"]["counts"]["incrementalCacheEnabled"] is False
+    finally:
+        setup.stop_progress_reporter()
+
+
+def test_prepare_pipeline_run_does_not_parse_lifecycle_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lifecycle_path = tmp_path / "jobs-lifecycle-state.json"
+    lifecycle_path.write_text(json.dumps({"schemaVersion": "1", "jobs": {}}), encoding="utf-8")
+    from src.jobs import state_lifecycle_normalization
+
+    monkeypatch.setattr(
+        state_lifecycle_normalization,
+        "read_json_object",
+        lambda *_args, **_kwargs: pytest.fail("setup parsed the lifecycle state"),
+    )
+
+    setup = _prepare_pipeline_run(tmp_path)
+    try:
+        assert setup.lifecycle_rows is None
+        assert setup.lifecycle_state_fingerprint is not None
+        assert "lifecycleRows" not in setup.runtime_payload["setupTiming"]["counts"]
+        task_state = json.loads(setup.paths.task_state_path.read_text(encoding="utf-8"))
+        assert "lifecycleRows" not in task_state["taskProgress"]["counts"]
     finally:
         setup.stop_progress_reporter()

@@ -55,12 +55,7 @@ DEFAULT_SOCIAL_LOOKBACK_MINUTES = common_config.DEFAULT_SOCIAL_LOOKBACK_MINUTES
 load_social_config = common_social.load_social_config
 
 
-def _pipeline_redirect_resolver_builder():
-    return getattr(
-        sys.modules[__name__],
-        "build_redirect_resolver",
-        transport_build_redirect_resolver,
-    )
+build_redirect_resolver = transport_build_redirect_resolver
 
 
 def default_source_loaders(
@@ -224,7 +219,7 @@ def run_pipeline(
             include_linked_static_validation=include_linked_static_validation,
             include_pending_provider_migration=include_pending_provider_migration,
             default_source_loaders=default_source_loaders,
-            build_redirect_resolver_fn=_pipeline_redirect_resolver_builder(),
+            build_redirect_resolver_fn=build_redirect_resolver,
         )
         phase_clock.close("setup")
         setup.progress_phase["key"] = "executing_sources"

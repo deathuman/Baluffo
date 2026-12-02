@@ -551,6 +551,80 @@ After the run completes, re-verify the published assets against the refreshed de
 
 `docs/RELEASE.md` forbids moving or recreating tags for both desktop and container recovery; container-side fixes ship as a **new patch version** instead.
 
+### Checkpoint Recovery: `last-known-good` and `rollback-<date>`
+
+`last-known-good` and `rollback-YYYY-MM-DD` are movable **source-sync checkpoint**
+tags, not release tags. The `source-sync-checkpoints` workflow force-updates both
+to the commit whose `validate-source-sync` run succeeded on `main`; unlike a `v*`
+release tag, they are expected to move. The date is the UTC validation date, so
+the newest pair normally equals current `main`. That is normal, not a recovery
+point: `last-known-good` is not a stable last-known-good app release, and it can
+already contain the source-sync change you want to undo.
+
+Validate before relying on either tag:
+
+```bash
+python tools/check_checkpoint_tags.py
+```
+
+The default run fetches `origin` and compares the local tags with the remote
+ones; `--no-fetch` inspects without fetching, and `--local` is for offline work.
+It fails when a tag is missing or malformed, when local and remote targets
+differ, when a checkpoint is not an ancestor of `origin/main`, or when the newest
+rollback tag does not name the same commit as `last-known-good`. A stale
+`docs/checkpoint-tag-moves.json` is a warning; `--require-log` makes it a
+failure for a strict check.
+
+Pick the dated checkpoint from before the regression. The newest pair normally
+equals current `main`, so it cannot show what a recovery would undo. This
+example uses the 2026-11-25 checkpoint:
+
+```bash
+git diff rollback-2026-11-25..origin/main -- <path>
+```
+
+Recover on a branch without moving `main`:
+
+```bash
+git switch --create recovery/checkpoint-2026-11-25 rollback-2026-11-25
+git diff origin/main..HEAD -- <path>
+git restore --source=rollback-2026-11-25 -- <path>
+```
+
+The equivalent `last-known-good` flow is the same; use it only when that moving
+tag points at the checkpoint you want:
+
+```bash
+git diff last-known-good..origin/main -- <path>
+git switch --create recovery/checkpoint-last-known-good last-known-good
+git diff origin/main..HEAD -- <path>
+git restore --source=last-known-good -- <path>
+```
+
+Replace `2026-11-25` with the date before the regression. Quote a placeholder
+name such as `"rollback-YYYY-MM-DD"` in a shell: the angle brackets are
+redirection syntax otherwise. `last-known-good` works in the same commands when
+it points at the checkpoint you want; use `rollback-<date>` when you need a
+specific older point, because `last-known-good` moves.
+
+Rewinding `main` is a separate, destructive decision: prefer reverting the bad
+commits, and force-push `main` to a checkpoint only with explicit approval.
+Checkpoint recovery must never move a `v*` release tag.
+
+Record a move after the workflow or a recovery changes the pair:
+
+```bash
+python tools/check_checkpoint_tags.py --record \
+  --reason "validated main checkpoint advanced for <context>"
+```
+
+Commit the updated `docs/checkpoint-tag-moves.json` with the recovery note. This
+log is a deliberate recovery snapshot, not an automatic journal: the workflow
+moves the tags, and the log changes only when you run `--record` and commit it.
+Record the pair before and after a recovery; do not read the log as every
+automatic checkpoint move. It keeps the current pair and every recorded
+`from`/`to`, so the previous pointer survives the next move.
+
 ### A Live Container Tag Is Mutable Until The Next Bump
 
 Tags are immutable for *release assets*. A **published container tag is not**: GHCR lets any
