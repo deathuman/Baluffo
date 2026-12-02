@@ -12,11 +12,6 @@ from src.bridge.routes.get_routes import handle_get
 from tests.helpers.bridge_api import FakeDesktopLocalDataStore, FakeHandler, make_stub_bridge_api
 
 
-def _write_fetch_summary_artifacts(tmp_path: Path, *, sidecar: dict, task: dict) -> None:
-    (tmp_path / "jobs-fetch-report-summary.json").write_text(json.dumps(sidecar), encoding="utf-8")
-    (tmp_path / "jobs-fetch-tasks.json").write_text(json.dumps(task), encoding="utf-8")
-
-
 def test_discovery_report_summary_returns_bounded_payload(tmp_path: Path) -> None:
     store = FakeDesktopLocalDataStore()
     api = make_stub_bridge_api(tmp_path, store)
