@@ -228,7 +228,9 @@ def record_checkpoint(
         }
     )
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    # Always write LF: the worktree eol gate compares this file's bytes with
+    # `.gitattributes`, and `write_text` would translate to CRLF on Windows.
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
     return True
 
 

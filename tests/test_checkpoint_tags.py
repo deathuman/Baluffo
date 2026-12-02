@@ -155,6 +155,9 @@ def test_record_checkpoint_appends_history_and_is_idempotent(tmp_path: Path) -> 
         recorded_at="2026-11-30T20:00:00Z",
         reason="first record",
     )
+    # The worktree eol gate compares the file's bytes with `.gitattributes`, so
+    # the recorder must not let the platform translate `\n` into CRLF.
+    assert b"\r" not in log_path.read_bytes()
     data = json.loads(log_path.read_text(encoding="utf-8"))
     assert data["checkpoints"] == checkpoint.tags
     assert len(data["moves"]) == 1
