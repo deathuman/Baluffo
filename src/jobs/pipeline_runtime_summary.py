@@ -435,7 +435,7 @@ def build_fetch_live_task_payload(
     if terminal_summary:
         summary.update(dict(terminal_summary))
     error_code = str(terminal_error_code or "").strip()
-    setup_progress_counts = getattr(runtime, "setup_progress_counts", None)
+    setup_progress_counts = runtime.setup_progress_counts
     task_progress = (
         dict(terminal_progress)
         if terminal_progress
@@ -449,9 +449,7 @@ def build_fetch_live_task_payload(
             },
             output_count=runtime.current_output_count,
             finished=bool(finished_at),
-            extra_counts=(
-                dict(setup_progress_counts) if isinstance(setup_progress_counts, dict) else None
-            ),
+            extra_counts=dict(setup_progress_counts) if setup_progress_counts else None,
         )
     )
     if finished_at and error_code:

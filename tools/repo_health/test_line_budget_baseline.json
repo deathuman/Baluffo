@@ -30,7 +30,6 @@
     "tests/bridge/test_routes_get.py": 676,
     "tests/bridge/test_routes_post.py": 768,
     "tests/bridge/test_routes_smoke.py": 340,
-    "tests/bridge/test_lightweight_startup_routes.py": 1036,
     "tests/bridge/test_task_launch_bootstrap.py": 805,
     "tests/desktop_app/test_browser_session_watch.py": 434,
     "tests/frontend/unit/admin-ops-pipeline-schedule.test.mjs": 547,

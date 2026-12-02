@@ -85,8 +85,6 @@
     "src/jobs/common/registry.py::registry_entries": 17,
     "src/jobs/pipeline_finalize.py::finalize_pipeline_run": 12,
     "src/jobs/pipeline_run_setup.py::prepare_pipeline_run": 11,
-    "src/jobs/pipeline_runtime_writers.py::make_task_state_writer": 16,
-    "src/jobs/pipeline_runtime_writers.py::write_task_state": 13,
     "src/jobs/pipeline_source_loop.py::_run_selected_loaders": 13,
     "src/jobs/pipeline_source_loop.py::run_source_execution_stage": 15,
     "src/jobs/state_lifecycle_normalization.py::_read_lifecycle_json_document": 11,

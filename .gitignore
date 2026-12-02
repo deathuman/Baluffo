@@ -35,6 +35,10 @@ logs/
 #   Never purge _out/ by name or age. Decide by reference, and write a manifest of what went.
 _out/
 .state/
+# `tools/out_retention.py index` cites paths under the local `_out/` and `.state/`
+# trees and records which ones exist here, so the index cannot be rebuilt from a
+# clone and would report stale existence flags. Keep it local.
+tools/out-references.json
 .cursor/
 .vscode/debug-brave-profile/
 coverage-report/
