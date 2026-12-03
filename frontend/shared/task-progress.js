@@ -291,14 +291,11 @@ export function formatFetchOutputLabel(counts, progress, output, summary = {}) {
   const seeded = measured ? resolveSeededCanonicalCount(measures) : 0;
   // The merged payload has one owner for precedence: a positive final alias
   // wins, a raw basis suppresses outputCount, and the label both payloads read
-  // is the same one the drawer and KPI resolve.
+  // is the same one the drawer and KPI resolve. An active payload publishes
+  // no deduplicated final at all, whatever basis it carries.
   const rawBasis = basis === "raw_kept";
-  // An active raw-basis payload can still carry a final alias for legacy
-  // consumers. Never present that provisional value as deduplicated output.
-  const finalAllowed = !active || basis === "deduplicated";
-  const finalOutput = finalAllowed
-    ? (resolveFinalOutputCount(measures) ?? (rawBasis ? null : output))
-    : null;
+  const finalOutput = resolveFinalOutputCount(measures, { active })
+    ?? (rawBasis || active ? null : output);
   const rawLabel = formatRawKeptLabel(rawKept, seeded);
   const finalLabel = finalOutput !== null
     ? `final output ${compactCount(finalOutput)} (deduped)`

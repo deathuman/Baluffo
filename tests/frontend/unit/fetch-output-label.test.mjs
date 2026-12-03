@@ -118,3 +118,21 @@ test("an active raw-basis payload never shows a provisional mirror as final", ()
 
   assert.equal(label, "raw kept 12 (pre-dedup)");
 });
+
+test("an active deduplicated payload publishes no final until it settles", () => {
+  const running = formatFetchOutputLabel(
+    { outputCount: 87, outputBasis: "deduplicated" },
+    { active: true },
+    87
+  );
+
+  assert.doesNotMatch(running, /final output/i);
+  assert.match(running, /raw kept 87/);
+
+  const settled = formatFetchOutputLabel(
+    { outputCount: 87, outputBasis: "deduplicated" },
+    {},
+    87
+  );
+  assert.equal(settled, "final output 87 (deduped)");
+});
