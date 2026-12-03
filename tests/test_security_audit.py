@@ -209,9 +209,9 @@ def test_committed_security_inputs_close_python_security_caveats(repo_root: Path
     advisory_ids = security_audit.load_allowlist(allowlist_path, today=date(2026, 10, 17))
     entries = json.loads(allowlist_path.read_text(encoding="utf-8"))["allowlist"]
 
-    assert "Scrapy==2.19.0" in requirements
+    assert "Scrapy==2.20.0" in requirements
     assert "Twisted==26.10.0" in requirements
-    assert "scrapy==2.19.0" in lock
+    assert "scrapy==2.20.0" in lock
     assert "twisted==26.10.0" in lock
     assert "pyasn1==0.6.5" in lock
     assert advisory_ids == []
