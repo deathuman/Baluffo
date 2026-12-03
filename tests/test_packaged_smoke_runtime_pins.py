@@ -177,6 +177,15 @@ def test_evaluate_runtime_pins_fails_when_the_javascript_proof_response_failed()
     assert any("/js-proof response was 500" in failure for failure in evaluated["failures"])
 
 
+def test_evaluate_runtime_pins_blames_no_response_that_never_happened() -> None:
+    evaluated = _evaluate(probe=_probe(js_proof_requested=False, js_proof_status=0))
+    assert not any("response was" in failure for failure in evaluated["failures"])
+    assert any(
+        "never saw the page request its JavaScript proof" in failure
+        for failure in evaluated["failures"]
+    )
+
+
 def test_evaluate_runtime_pins_keeps_the_probe_error() -> None:
     evaluated = _evaluate(probe=_probe(ok=False))
     assert any("probe exploded" in failure for failure in evaluated["failures"])
