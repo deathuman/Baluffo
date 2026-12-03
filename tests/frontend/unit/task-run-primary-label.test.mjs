@@ -98,6 +98,35 @@ test("the fetch primary label follows the shared final and raw rules", () => {
   assert.match(terminalFinal.primaryLabel, /final output 87 jobs/i);
   assert.doesNotMatch(terminalFinal.primaryLabel, /final output 9/i);
 
+  // A running run still carries the legacy provisional alias, which repeats the
+  // running total. That value is not a deduplicated final, so the label keeps
+  // the raw-kept split until the run settles.
+  const runningLegacyFinal = buildTaskRunView({
+    taskType: "fetch",
+    status: "running",
+    summary: {
+      outputCount: 500,
+      finalOutput: 500,
+      rawKeptCount: 500,
+      outputBasis: "raw_kept"
+    }
+  });
+  assert.match(runningLegacyFinal.primaryLabel, /raw kept 500 \(pre-dedup\)/i);
+  assert.doesNotMatch(runningLegacyFinal.primaryLabel, /final output/i);
+
+  // The same payload publishes the alias's final once the run is terminal.
+  const settledLegacyFinal = buildTaskRunView({
+    taskType: "fetch",
+    status: "ok",
+    summary: {
+      outputCount: 500,
+      finalOutput: 500,
+      rawKeptCount: 500,
+      outputBasis: "raw_kept"
+    }
+  });
+  assert.match(settledLegacyFinal.primaryLabel, /final output 500 jobs/i);
+
   const emptyFetch = buildTaskRunView({ taskType: "fetch" });
   assert.equal(emptyFetch.primaryLabel, "final output 0 jobs");
 });

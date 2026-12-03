@@ -9,6 +9,9 @@ import {
 import { formatDuration, truncateText as trimDiagnosticText } from "./format-utils.js";
 
 const STALLED_AFTER_MS = 10 * 60 * 1000;
+// Statuses whose counts are still provisional: a run in one of them has not
+// published a deduplicated final yet, so its label must not claim one.
+const ACTIVE_FETCH_STATUSES = new Set(["running", "finishing", "stalled"]);
 const DIAGNOSTIC_LIST_LIMIT = 5;
 const DIAGNOSTIC_TEXT_LIMIT = 180;
 
@@ -387,14 +390,16 @@ function fallbackProgressLabel(taskType, summary, progress) {
   return "";
 }
 
-function derivePrimaryLabel(taskType, summary, progress) {
+function derivePrimaryLabel(taskType, summary, progress, status = "") {
   if (taskType === "fetch") {
     // One formatter owns the completed-fetch label for the drawer, history and
-    // primary surfaces, including the seeded share and the final fallback.
+    // primary surfaces, including the seeded share and the final fallback. A
+    // running run still carries the legacy provisional alias, which repeats its
+    // running total, so it keeps the raw-kept label until the run settles.
     return formatCompletedFetchProgressLabel(
       summary,
       progress?.counts,
-      { finalSuffix: " jobs" }
+      { finalSuffix: " jobs", active: ACTIVE_FETCH_STATUSES.has(status) }
     );
   }
   if (taskType === "discovery") return `${compactNumber(summary?.queuedCandidateCount)} queued`;
@@ -643,7 +648,7 @@ export function buildTaskRunView(row, { nowMs = Date.now() } = {}) {
     progressStaleLabel: progressStale
       ? `Progress stale (last update ${formatDuration(Math.max(0, nowValue - progressUpdatedMs))} ago)`
       : "",
-    primaryLabel: derivePrimaryLabel(taskType, summary, progress),
+    primaryLabel: derivePrimaryLabel(taskType, summary, progress, status),
     secondaryLabel: deriveSecondaryLabel(taskType, summary, progress),
     progressLabel,
     progressRatio: progress?.mode === "determinate" ? Math.max(0, Math.min(1, Number(progress?.ratio || 0))) : 0,

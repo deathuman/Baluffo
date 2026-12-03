@@ -247,11 +247,18 @@ function formatRawKeptLabel(rawKept, seeded = 0) {
 // One completed-fetch row label, shared by the Admin history rows and the task
 // run primary label. The terminal summary owns a completed run's answer; live
 // counts only fill what it does not carry, so a defaulted zero cannot erase the
-// seeded share and a kept split is never replaced by a stray live final.
-export function formatCompletedFetchProgressLabel(summary, counts = {}, { finalSuffix = "" } = {}) {
+// seeded share and a kept split is never replaced by a stray live final. An
+// active run publishes only provisional counts, so it never claims a final.
+export function formatCompletedFetchProgressLabel(
+  summary,
+  counts = {},
+  { finalSuffix = "", active = false } = {}
+) {
   const measures = mergeFetchCounts(summary, counts);
-  const finalOutput = resolveFinalOutputCount(summary)
-    ?? (hasKeptMeasures(summary) ? null : resolveFinalOutputCount(measures));
+  const finalOutput = active
+    ? null
+    : (resolveFinalOutputCount(summary)
+      ?? (hasKeptMeasures(summary) ? null : resolveFinalOutputCount(measures)));
   if (finalOutput !== null) {
     return `final output ${compactCount(finalOutput)}${finalSuffix}`;
   }
