@@ -175,6 +175,21 @@ export function isFetchCountAlias(key) {
   return FETCH_COUNT_ALIAS_KEYS.includes(key);
 }
 
+const ACTIVE_RUN_STATUSES = new Set(["running", "finishing", "stalled", "aborting"]);
+
+export function isActiveRunStatus(status) {
+  return ACTIVE_RUN_STATUSES.has(String(status || "").trim().toLowerCase());
+}
+
+// A running row's counts are provisional: no surface may print a final from one.
+export function isActiveRunRow(row) {
+  const value = countPayload(row);
+  if (String(value.finishedAt || "").trim()) return false;
+  const progress = countPayload(value.taskProgress);
+  if (value.active || value.isLive || progress.active) return true;
+  return isActiveRunStatus(value.status || value.displayStatus || value.lifecycleStatus);
+}
+
 // Summary and live counts can arrive from different artifacts, and an active
 // payload defaults the fields it does not know to zero. Merge them with counts
 // winning, except that a defaulted zero must not hide a positive final or
@@ -191,25 +206,18 @@ function mergeFetchCounts(summary, counts) {
   return merged;
 }
 
-export function resolveFinalOutputCount(payload, basisOverride = "") {
+export function resolveFinalOutputCount(payload, { basis = "", active = false } = {}) {
   const value = countPayload(payload);
-  const basis = String(basisOverride || value.outputBasis || "").trim().toLowerCase();
-  const alias = firstPositiveFinalAlias(value);
-  if (alias !== null) return alias;
-  if (basis === "raw_kept") return null;
+  if (active) return null;
+  const resolvedBasis = String(basis || value.outputBasis || "").trim().toLowerCase();
+  for (const key of FINAL_OUTPUT_KEYS) {
+    const count = firstCount(value, [key]);
+    if (count !== null && count > 0) return count;
+  }
+  if (resolvedBasis === "raw_kept") return null;
   // Match the Python resolver: a defaulted zero alias is not an answer when a
   // positive output count exists, but it is the answer when nothing else is.
   return firstCount(value, ["outputCount"]) || firstCount(value, FINAL_OUTPUT_KEYS);
-}
-
-function firstPositiveFinalAlias(source) {
-  const value = countPayload(source);
-  for (const key of FINAL_OUTPUT_KEYS) {
-    const count = firstCount(value, [key]);
-    if (count === null || count <= 0) continue;
-    return count;
-  }
-  return null;
 }
 
 // Python parity: the explicit source-kept count wins by presence, otherwise the
@@ -255,10 +263,8 @@ export function formatCompletedFetchProgressLabel(
   { finalSuffix = "", active = false } = {}
 ) {
   const measures = mergeFetchCounts(summary, counts);
-  const finalOutput = active
-    ? null
-    : (resolveFinalOutputCount(summary)
-      ?? (hasKeptMeasures(summary) ? null : resolveFinalOutputCount(measures)));
+  const finalOutput = resolveFinalOutputCount(summary, { active })
+    ?? (hasKeptMeasures(summary) || active ? null : resolveFinalOutputCount(measures));
   if (finalOutput !== null) {
     return `final output ${compactCount(finalOutput)}${finalSuffix}`;
   }

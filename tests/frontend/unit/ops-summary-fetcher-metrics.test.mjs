@@ -95,3 +95,23 @@ test("the Fetcher KPI subtracts seeded rows from a canonical-only pool", () => {
   assert.equal(output.value, "87 of 108");
   assert.match(output.note, /20 raw kept from sources \+ 88 seeded before dedup/);
 });
+
+test("the Fetcher KPI keeps a running run's provisional total out of final output", () => {
+  const model = buildOpsFetcherDiagnosticsModel({
+    latest: {
+      status: "running",
+      outputCount: 500,
+      inputCount: 600,
+      finalOutput: 500,
+      rawKeptCount: 500,
+      sourceKeptCount: 500,
+      outputBasis: "raw_kept"
+    },
+    history: {},
+    summary: {}
+  });
+
+  const output = model.summaryItems.find(item => item.label === "Final output");
+  assert.equal(output.value, "— of 600");
+  assert.match(output.note, /500 raw kept from sources before dedup/);
+});

@@ -9,6 +9,7 @@ import {
   formatDiscoverySubtaskProgress,
   formatScrapyStaticSourcesTailBadge,
   formatTaskProgressDetail,
+  isActiveRunRow,
   normalizeTaskProgressPayload,
   resolveFinalOutputCount
 } from "../../shared/task-progress.js";
@@ -88,8 +89,8 @@ export function renderAdminOpsTrends(trendsEl, runs) {
     trendsEl.textContent = "Trends: not enough fetch history yet.";
     return;
   }
-  const latestOutput = resolveFinalOutputCount(latest?.summary);
-  const prevOutput = resolveFinalOutputCount(prev?.summary);
+  const latestOutput = resolveFinalOutputCount(latest?.summary, { active: isActiveRunRow(latest) });
+  const prevOutput = resolveFinalOutputCount(prev?.summary, { active: isActiveRunRow(prev) });
   const latestFailed = Number(latest?.summary?.failedSources || 0);
   const prevFailed = Number(prev?.summary?.failedSources || 0);
   const outputTrend = latestOutput !== null && prevOutput !== null
@@ -103,7 +104,7 @@ export function renderAdminOpsTrends(trendsEl, runs) {
     .map(row => {
       const stamp = Date.parse(String(row?.finishedAt || row?.startedAt || ""));
       return {
-        output: resolveFinalOutputCount(row?.summary),
+        output: resolveFinalOutputCount(row?.summary, { active: isActiveRunRow(row) }),
         ts: Number.isFinite(stamp) ? stamp : 0
       };
     })
@@ -324,7 +325,8 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
           // taskProgress reaches the same label everywhere.
           : formatCompletedFetchProgressLabel(
             summary,
-            normalizeTaskProgressPayload(row?.taskProgress)?.counts
+            normalizeTaskProgressPayload(row?.taskProgress)?.counts,
+            { active: isActiveRunRow(row) }
           );
     const rawProgressTitle = runView.progressStale
       ? runView.progressStaleLabel || runView.progressLabel || ""

@@ -131,8 +131,8 @@ function hasSummaryValue(source, key) {
   return value !== "" && value !== null && value !== undefined;
 }
 
-function summaryStatEntries(source) {
-  const finalOutput = resolveFinalOutputCount(source);
+function summaryStatEntries(source, active = false) {
+  const finalOutput = resolveFinalOutputCount(source, { active });
   const measured = hasKeptMeasures(source);
   const rawBasis = String(source?.outputBasis || "").trim().toLowerCase() === "raw_kept";
   const rawKept = measured
@@ -157,11 +157,11 @@ function summaryStatEntries(source) {
   return entries;
 }
 
-function renderStatGrid(summaryCounts, progressText) {
+function renderStatGrid(summaryCounts, progressText, active = false) {
   const source = summaryCounts && typeof summaryCounts === "object" && !Array.isArray(summaryCounts)
     ? summaryCounts
     : {};
-  const stats = summaryStatEntries(source).slice(0, STAT_LIMIT);
+  const stats = summaryStatEntries(source, active).slice(0, STAT_LIMIT);
   const cells = stats.map(([key, value]) => `
     <div class="admin-ops-run-detail-stat">
       <span class="admin-ops-run-detail-stat-label">${escapeHtml(humanizeKey(key))}</span>
@@ -321,7 +321,7 @@ export function renderRunDetailHtml(view, {
     .filter(hint => !isProgressEcho(hint, progressText))
     .slice(0, HINT_LIMIT);
   const timeline = selectTimelineEntries(detail.timelineEntries, progressText);
-  const statGrid = renderStatGrid(detail.summaryCounts, progressText);
+  const statGrid = renderStatGrid(detail.summaryCounts, progressText, Boolean(view?.isRunning));
   const hintList = renderHints(hints);
   const timelineBlock = renderTimeline(timeline);
   const slowBlock = renderSlowSources(detail.slowExamples);

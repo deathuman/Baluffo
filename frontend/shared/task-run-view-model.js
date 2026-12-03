@@ -4,14 +4,12 @@ import {
   formatScrapyStaticSourcesTailBadge,
   formatTaskProgressCounts,
   formatTaskProgressDetail,
+  isActiveRunStatus,
   normalizeTaskProgressPayload,
 } from "./task-progress.js";
 import { formatDuration, truncateText as trimDiagnosticText } from "./format-utils.js";
 
 const STALLED_AFTER_MS = 10 * 60 * 1000;
-// Statuses whose counts are still provisional: a run in one of them has not
-// published a deduplicated final yet, so its label must not claim one.
-const ACTIVE_FETCH_STATUSES = new Set(["running", "finishing", "stalled"]);
 const DIAGNOSTIC_LIST_LIMIT = 5;
 const DIAGNOSTIC_TEXT_LIMIT = 180;
 
@@ -399,7 +397,7 @@ function derivePrimaryLabel(taskType, summary, progress, status = "") {
     return formatCompletedFetchProgressLabel(
       summary,
       progress?.counts,
-      { finalSuffix: " jobs", active: ACTIVE_FETCH_STATUSES.has(status) }
+      { finalSuffix: " jobs", active: isActiveRunStatus(status) }
     );
   }
   if (taskType === "discovery") return `${compactNumber(summary?.queuedCandidateCount)} queued`;

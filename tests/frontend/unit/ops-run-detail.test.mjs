@@ -327,3 +327,51 @@ test("a missing view renders nothing", () => {
   assert.equal(renderRunDetailHtml(null), "");
   assert.equal(renderRunDetailHtml(undefined), "");
 });
+
+test("a running row's drawer keeps its provisional total out of the final stat", () => {
+  const analysis = {
+    summaryCounts: {
+      outputCount: 500,
+      finalOutput: 500,
+      rawKeptCount: 500,
+      outputBasis: "raw_kept"
+    }
+  };
+  const running = renderRunDetailHtml(
+    makeView({ isRunning: true, statusText: "Running" }),
+    { analysis }
+  );
+  assert.match(running, /Raw kept \(pre-dedup\)/);
+  assert.doesNotMatch(running, /Final output/);
+
+  const settled = renderRunDetailHtml(makeView(), { analysis });
+  assert.match(settled, /Final output \(deduped\)/);
+});
+
+test("a running row's tooltip keeps its provisional total out of the final line", () => {
+  const running = buildRunStatusTooltip({
+    type: "fetch",
+    status: "warning",
+    active: true,
+    summary: {
+      outputCount: 500,
+      finalOutput: 500,
+      rawKeptCount: 500,
+      outputBasis: "raw_kept"
+    }
+  });
+  assert.match(running, /Raw kept: 500/);
+  assert.doesNotMatch(running, /Final output/);
+
+  const settled = buildRunStatusTooltip({
+    type: "fetch",
+    status: "error",
+    summary: {
+      outputCount: 500,
+      finalOutput: 500,
+      rawKeptCount: 500,
+      outputBasis: "raw_kept"
+    }
+  });
+  assert.match(settled, /Final output: 500 \(deduped\)/);
+});

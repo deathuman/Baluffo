@@ -1,5 +1,6 @@
 import { formatDuration } from "../../shared/format-utils.js";
 import {
+  isActiveRunRow,
   resolveFinalOutputCount,
   resolveRawKeptCount,
   resolveSeededCanonicalCount
@@ -62,7 +63,7 @@ export function buildRunStatusTooltip(row) {
   } else {
     const failed = Number(summary?.failedSources || 0);
     const sourceCount = Number(summary?.sourceCount || 0);
-    const finalOutput = resolveFinalOutputCount(summary);
+    const finalOutput = resolveFinalOutputCount(summary, { active: isActiveRunRow(row) });
     const rawKept = resolveRawKeptCount(summary);
     const seeded = resolveSeededCanonicalCount(summary);
     parts.push(`Failed sources: ${failed}`);

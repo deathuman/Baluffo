@@ -11,6 +11,7 @@
 
 import {
   hasKeptMeasures,
+  isActiveRunRow,
   resolveFinalOutputCount,
   resolveRawKeptCount,
   resolveSeededCanonicalCount
@@ -168,9 +169,9 @@ function buildSlowestRows(latest) {
 function buildSummaryItems({ latest, history }) {
   const finishedAt = textValue(latest?.finishedAt || latest?.startedAt);
   const runId = textValue(latest?.runId).slice(0, 40);
-  // A raw-basis run has no deduplicated final yet; the raw total is already in
-  // the note below, so the KPI must not present it as final output.
-  const finalOutput = resolveFinalOutputCount(latest);
+  // A raw-basis or still-running run has no deduplicated final yet; the raw
+  // total is already in the note below, so the KPI must not present it as final.
+  const finalOutput = resolveFinalOutputCount(latest, { active: isActiveRunRow(latest) });
   const basis = String(latest?.outputBasis || "").trim().toLowerCase();
   const measured = hasKeptMeasures(latest);
   const seeded = measured ? resolveSeededCanonicalCount(latest) : 0;

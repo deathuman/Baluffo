@@ -30,7 +30,7 @@ test("the shared resolver matches the Python final-output precedence", () => {
     resolveFinalOutputCount({ outputCount: 12, rawKeptCount: 12, outputBasis: "raw_kept" }),
     null
   );
-  assert.equal(resolveFinalOutputCount({ outputCount: 12 }, "raw_kept"), null);
+  assert.equal(resolveFinalOutputCount({ outputCount: 12 }, { basis: "raw_kept" }), null);
 });
 
 test("the shared kept-measure resolvers match the Python canonical-minus-seeded rule", () => {
