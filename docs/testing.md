@@ -5,15 +5,24 @@
 > - **Canonical for:** test commands, targeted test routing, and fixture references
 > - **Not canonical for:** runtime architecture or data contracts
 > - **Then inspect:** the nearest `tests/` module for the subsystem you changed
-> - **Last updated:** 2026-12-01
+> - **Last updated:** 2026-12-03
 
 This document owns the verification matrix for Baluffo. Keep build, test, and fixture guidance here instead of repeating command tables in routing docs.
 
 Python dependency installs that need reproducible runtime parity should use `requirements-lock.txt`. Regenerate it from the human-edited `requirements.txt` with:
 
 ```bash
-uv pip compile requirements.txt -o requirements-lock.txt
+uv pip compile requirements.txt -o requirements-lock.txt --python-platform x86_64-unknown-linux-gnu
 ```
+
+The platform flag keeps the lock describing the image (`python:3.13-slim` on manylinux x86_64).
+A host-default compile on Windows silently produces a different lock -- host-only packages such as
+`pefile` and no Secret Service backend -- so the container and CI would install a set this checkout
+never verified.
+
+uv keeps the versions already in the output file, so a regeneration meant to move a package also
+needs `--upgrade-package <name>` (or `-P`); a plain run only picks up new or newly constrained
+entries.
 
 ## Python tests (pytest)
 
@@ -839,7 +848,7 @@ python -m pytest tests -q -m "not slow" --cov=src --cov-report=term-missing --co
 This lane needs the `pytest-cov` plugin. Test tooling is **not** installed from `requirements.txt`
 / `requirements-lock.txt` — those carry runtime and shipping tooling only, and adding a test-runner
 plugin there would pull it into the runtime pin and the `pip-audit` scope. The test tooling
-(`pytest`, `pytest-cov`, `pytest-xdist`) is pinned once in `requirements-test.txt`, which every CI
+(`pytest`, `coverage`, `pytest-cov`, `pytest-xdist`) is pinned once in `requirements-test.txt`, which every CI
 suite lane installs beside the lock. Install it locally the same way `pip-audit` is handled above:
 
 ```bash

@@ -100,7 +100,7 @@ All commands run inside WSL after `cd`-ing to the project root.
 | Python lint | `npm run lint:py` |
 | Python type check (Linux) | `python -m mypy --config-file mypy.ini` — Linux side of the cross-platform type-check gate; passes clean (478 source files, zero suppressions) — see below |
 | Frontend lint | `npm run lint:js` |
-| Update locked Python deps | `uv pip compile requirements.txt -o requirements-lock.txt` |
+| Update locked Python deps | `uv pip compile requirements.txt -o requirements-lock.txt --python-platform x86_64-unknown-linux-gnu` |
 | Install locked Python deps | `pip install -r requirements-lock.txt` |
 | Install pinned test tooling | `pip install -r requirements-test.txt` (runtime lock stays runtime-only) |
 | Install npm deps (clean) | `npm ci` |
