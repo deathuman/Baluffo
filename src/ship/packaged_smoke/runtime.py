@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from . import runtime_node_smoke, runtime_process, runtime_snapshot, runtime_wait
+from . import runtime_node_smoke, runtime_pins, runtime_process, runtime_snapshot, runtime_wait
 
 root: Any | None = None
 
@@ -271,6 +271,20 @@ def run_packaged_node_smoke(
         node_smoke_script=node_smoke_script,
         headed=headed,
         pause_on_failure=pause_on_failure,
+        timeout_s=timeout_s,
+    )
+
+
+def run_runtime_pins_check(
+    *,
+    exe_path: Path,
+    artifacts_dir: Path,
+    timeout_s: float,
+) -> dict[str, Any]:
+    return runtime_pins.run_runtime_pins_check(
+        _root(),
+        exe_path=exe_path,
+        artifacts_dir=artifacts_dir,
         timeout_s=timeout_s,
     )
 

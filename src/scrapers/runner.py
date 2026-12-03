@@ -9,6 +9,7 @@ import json
 import os
 import sys
 from collections import Counter
+from importlib import metadata as _importlib_metadata
 from pathlib import Path
 
 # Allow importing src when runner is executed as script (e.g. by static adapter subprocess).
@@ -63,6 +64,34 @@ def _classify_result(
     return "needs_review"
 
 
+PLAYWRIGHT_STAT_KEYS = (
+    "browser_count",
+    "context_count",
+    "download_count",
+    "page_count",
+    "request_count",
+    "response_count",
+)
+
+
+def _scrapy_version() -> str:
+    """Return the installed Scrapy version, or ``""`` when its metadata is gone."""
+    try:
+        return _clean_text(_importlib_metadata.version("scrapy"))
+    except _importlib_metadata.PackageNotFoundError:
+        return ""
+
+
+def _playwright_stats(stats: dict[str, Any]) -> dict[str, int]:
+    """Surface the Playwright handler's counters.
+
+    A configured browser handler that silently falls back leaves every counter at
+    zero, and the envelope is the only place a fetch lane can see that, so the
+    counters pass through here instead of being dropped with the raw stats.
+    """
+    return {key: _to_int(stats.get(f"playwright/{key}")) for key in PLAYWRIGHT_STAT_KEYS}
+
+
 def _stats_subset(stats: dict[str, Any]) -> dict[str, Any]:
     return {
         "downloader/request_count": _to_int(stats.get("downloader/request_count")),
@@ -80,6 +109,10 @@ def _stats_subset(stats: dict[str, Any]) -> dict[str, Any]:
         "jobs_emitted": _to_int(stats.get("jobs_emitted")),
         "jobs_rejected_validation": _to_int(stats.get("jobs_rejected_validation")),
         "dead_listing_pages_rejected": _to_int(stats.get("dead_listing_pages_rejected")),
+        "scrapy_version": _scrapy_version(),
+        "browser_requested": bool(stats.get("browser_requested")),
+        "browser_enabled": bool(stats.get("browser_enabled")),
+        "playwright": _playwright_stats(stats),
     }
 
 
@@ -324,11 +357,14 @@ def _run_scrapy(validated: dict[str, Any]) -> dict[str, Any]:
     if runtime.get("retries") is not None:
         settings_dict["RETRY_TIMES"] = runtime.get("retries")
 
-    use_browser = bool(runtime.get("use_browser", False))
+    browser_requested = bool(runtime.get("use_browser", False))
+    browser_enabled = False
+    use_browser = browser_requested
     if use_browser:
         if importlib.util.find_spec("scrapy_playwright") is not None:
             for setting_key, setting_value in SCRAPY_PLAYWRIGHT_SETTINGS.items():
                 settings_dict[setting_key] = setting_value
+            browser_enabled = True
         else:
             use_browser = False
 
@@ -357,6 +393,8 @@ def _run_scrapy(validated: dict[str, Any]) -> dict[str, Any]:
     crawler_stats = crawler.stats.get_stats() if crawler.stats is not None else {}
     for key, value in extraction_stats.items():
         crawler_stats[key] = int(value)
+    crawler_stats["browser_requested"] = browser_requested
+    crawler_stats["browser_enabled"] = browser_enabled
     stats = _stats_subset(crawler_stats)
     fetched_count = _to_int(stats.get("downloader/response_count"))
     kept_count = len(jobs)

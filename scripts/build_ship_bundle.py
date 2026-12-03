@@ -82,6 +82,7 @@ APP_RUNTIME_SHIP_FILES = (
     "jobs_first_run_state.py",
     "migrations.py",
     "runtime_launcher.py",
+    "runtime_pins_probe.py",
     "startup_telemetry.py",
     "update_manager.py",
     "update_manager_apply.py",

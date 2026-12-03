@@ -568,6 +568,42 @@ def _run_rehearsal_mode_if_requested(
     return None
 
 
+def _run_runtime_pins_lane_if_requested(
+    *,
+    args: argparse.Namespace,
+    report: dict[str, Any],
+    exe_path: Path,
+    artifacts_dir: Path,
+    node_smoke_script: Path,
+) -> None:
+    """Prove the packaged Scrapy and Playwright pins inside the executable.
+
+    Only the first-run lane runs it: that is the lane whose release claim is
+    that the packaged bundle can fetch, and its desktop-only checks never touch
+    either library. The lane asserts both versions and a JavaScript-executing
+    browser fetch, and fails the run when either proof is missing.
+    """
+    deps = _root()
+    first_run_script = Path(deps.FIRST_RUN_JOBS_NODE_SMOKE_SCRIPT).resolve()
+    if Path(node_smoke_script).resolve() != first_run_script:
+        return
+    scenario = deps.run_runtime_pins_check(
+        exe_path=exe_path,
+        artifacts_dir=artifacts_dir,
+        timeout_s=float(args.runtime_timeout or deps.DEFAULT_RUNTIME_TIMEOUT_S),
+    )
+    report["scenarios"].append(scenario)
+    print("." if str(scenario.get("status")) == "passed" else "X", end="", flush=True)
+    if str(scenario.get("status")) == "passed":
+        return
+    report["ok"] = False
+    report["failure"] = deps.build_failure_payload(
+        "runtime-pins",
+        str(scenario.get("error") or "Packaged runtime pins check failed."),
+        category="packaged_runtime_pins",
+    )
+
+
 def _append_startup_profile_scenario(
     report: dict[str, Any],
     *,
@@ -1109,6 +1145,13 @@ def run_packaged_smoke(args: argparse.Namespace) -> dict[str, Any]:
         for row in smoke_runner_result.get("scenarios", []):
             print("." if str(row.get("status")) == "passed" else "X", end="", flush=True)
 
+        _run_runtime_pins_lane_if_requested(
+            args=args,
+            report=report,
+            exe_path=exe_path,
+            artifacts_dir=artifacts_dir,
+            node_smoke_script=node_smoke_script,
+        )
         report["artifacts"].update(deps.capture_runtime_snapshot(bridge_base_url, artifacts_dir))
     except _EXPECTED_PACKAGED_SMOKE_OPERATIONAL_EXCEPTIONS as exc:
         if startup_probe:
