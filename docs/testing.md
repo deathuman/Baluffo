@@ -591,7 +591,7 @@ A retention manifest names the trees and delete paths explicitly:
   - sheet-limited first-run coverage messaging remains visible after the feed renders,
   - light and dark first-run/local-auth popup screenshots are captured at desktop and mobile widths,
   - computed popup style assertions cover overlay opacity, panel bounds, light surfaces, readable text, controls, inputs, and selects,
-  - the packaged bundle proves its crawler and browser at the versions it ships: the lane runs the executable's child-script mode against the portable's own `ship/app/runtime-bootstrap` runner, launches the bundled Chromium through the shipped `ship/runtime_pins_probe.py`, waits for the page's `/js-proof` request before closing the browser, and fails unless Scrapy is 2.20.0, Playwright is 1.65.3, the rendered page executes its JavaScript, and the fetch report carries the `playwright/*` counters with `browserRequested`/`browserEnabled`/`browserFallbackReason`.
+  - the packaged bundle proves its crawler and browser at the versions it ships: the lane runs the executable's child-script mode against the portable's own `ship/app/runtime-bootstrap` runner, launches the bundled Chromium through the shipped `ship/runtime_pins_probe.py`, waits for the page's `/js-proof` response (status included) before closing the browser, and fails unless Scrapy is 2.20.0, Playwright is 1.65.3, the rendered page executes its JavaScript, and the fetch report carries the `playwright/*` counters with `browserRequested`/`browserEnabled`/`browserFallbackReason`.
 - The smoke writes screenshots and `first-run-style-report.json` under the packaged smoke output directory. These are artifacts, not checked-in pixel baselines.
 
 ## Jobs Feed Recovery Packaged Smoke Contract

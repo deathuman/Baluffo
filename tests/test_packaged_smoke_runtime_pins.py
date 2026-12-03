@@ -67,12 +67,14 @@ def _probe(
     playwright_version: str = PLAYWRIGHT_PIN,
     ok: bool = True,
     js_proof_requested: bool = True,
+    js_proof_status: int = 200,
     user_agent: str = "Mozilla/5.0 HeadlessChrome/159.0.8154.6 Safari/537.36",
     chromium_executable: str = "C:/bundle/chromium-1255/chrome.exe",
 ) -> dict[str, Any]:
     return {
         "ok": ok,
         "jsProofRequested": js_proof_requested,
+        "jsProofStatus": js_proof_status,
         "scrapyVersion": SCRAPY_PIN,
         "playwrightVersion": playwright_version,
         "chromiumExecutable": chromium_executable,
@@ -168,6 +170,11 @@ def test_evaluate_runtime_pins_fails_when_the_probe_never_waited_on_javascript()
         "never saw the page request its JavaScript proof" in failure
         for failure in evaluated["failures"]
     )
+
+
+def test_evaluate_runtime_pins_fails_when_the_javascript_proof_response_failed() -> None:
+    evaluated = _evaluate(probe=_probe(js_proof_status=500))
+    assert any("/js-proof response was 500" in failure for failure in evaluated["failures"])
 
 
 def test_evaluate_runtime_pins_keeps_the_probe_error() -> None:

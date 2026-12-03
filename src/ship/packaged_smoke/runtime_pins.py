@@ -362,6 +362,7 @@ def _evaluate_probe(
         "userAgent": str(probe_payload.get("userAgent") or ""),
         "probeJsExecuted": JS_PROOF_PATH in probe_requests,
         "probeJsRequested": bool(probe_payload.get("jsProofRequested")),
+        "probeJsStatus": int(probe_payload.get("jsProofStatus") or 0),
     }
     failures: list[str] = []
     if not probe_payload:
@@ -388,6 +389,10 @@ def _evaluate_probe(
         failures.append("the bundled browser reported no executable path")
     if not details["probeJsRequested"]:
         failures.append("the packaged probe never saw the page request its JavaScript proof")
+    if details["probeJsStatus"] != 200:
+        failures.append(
+            f"the page's /js-proof response was {details['probeJsStatus']} instead of 200"
+        )
     if not details["probeJsExecuted"]:
         failures.append("the rendered page never executed its JavaScript")
     return details, failures
