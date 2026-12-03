@@ -271,3 +271,56 @@ test("admin render: live fetch ops history appends scrapy fallback badge", () =>
   assert.match(historyEl.innerHTML, /admin-ops-history-row/);
   assert.doesNotMatch(historyEl.innerHTML, /aria-valuenow="50"/i);
 });
+
+test("admin render: trends exclude raw pre-dedup totals", () => {
+  const trendsEl = makeEl();
+  renderAdminOpsTrends(trendsEl, [
+    {
+      type: "fetch",
+      status: "ok",
+      finishedAt: "2026-03-07T08:00:00.000Z",
+      summary: { outputCount: 100, failedSources: 1 }
+    },
+    {
+      type: "fetch",
+      status: "ok",
+      finishedAt: "2026-03-08T08:00:00.000Z",
+      summary: {
+        outputCount: 120,
+        rawKeptCount: 120,
+        canonicalKept: 120,
+        outputBasis: "raw_kept",
+        failedSources: 2
+      }
+    }
+  ]);
+
+  assert.match(trendsEl.innerHTML, /final output comparison unavailable \(raw pre-dedup totals excluded\)/i);
+  assert.match(trendsEl.innerHTML, /failed sources.*\+1/i);
+  assert.match(trendsEl.innerHTML, /100 jobs/);
+  assert.doesNotMatch(trendsEl.innerHTML, /120 jobs/);
+  assert.doesNotMatch(trendsEl.innerHTML, /latest 120/i);
+});
+
+test("admin render: trends repaint when only failed sources change", () => {
+  const trendsEl = { ...makeEl(), dataset: {} };
+  const render = failedSources => renderAdminOpsTrends(trendsEl, [
+    {
+      type: "fetch",
+      status: "ok",
+      finishedAt: "2026-03-07T08:00:00.000Z",
+      summary: { outputCount: 100, failedSources: 1 }
+    },
+    {
+      type: "fetch",
+      status: "ok",
+      finishedAt: "2026-03-08T08:00:00.000Z",
+      summary: { outputCount: 120, failedSources }
+    }
+  ]);
+
+  render(2);
+  assert.match(trendsEl.innerHTML, /failed sources.*\+1/i);
+  render(9);
+  assert.match(trendsEl.innerHTML, /failed sources.*\+8/i);
+});

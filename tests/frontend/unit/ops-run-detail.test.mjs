@@ -8,6 +8,10 @@ import assert from "node:assert/strict";
 
 import { renderRunDetailHtml } from "../../../frontend/admin/render/ops-run-detail.js";
 import { buildRunStatusTooltip } from "../../../frontend/admin/render/ops-shared.js";
+import {
+  buildTaskRunAnalysis,
+  buildTaskRunView
+} from "../../../frontend/shared/task-run-view-model.js";
 
 function makeView(overrides = {}) {
   return {
@@ -127,7 +131,113 @@ test("an active raw-kept outputCount is labelled raw, not final output", () => {
   assert.doesNotMatch(html, /Final output/);
 });
 
-test("raw, seeded, canonical and final aliases render once each", () => {
+test("a legacy raw-basis summary keeps its deduplicated final in the drawer", () => {
+  const html = renderRunDetailHtml(makeView(), {
+    analysis: {
+      summaryCounts: {
+        outputCount: 12,
+        rawKeptCount: 12,
+        finalOutputCount: 9,
+        finalOutput: 12,
+        outputBasis: "raw_kept"
+      }
+    }
+  });
+
+  assert.match(html, /Raw kept \(pre-dedup\)/);
+  assert.match(html, /Final output \(deduped\)<\/span>\s*<span[^>]*>9<\/span>/);
+  assert.doesNotMatch(html, /Final output \(deduped\)<\/span>\s*<span[^>]*>12<\/span>/);
+});
+
+test("the drawer resolves a secondary alias and prefers a terminal final", () => {
+  const terminalFailureCounts = buildTaskRunAnalysis({
+    type: "fetch",
+    summary: { failedSources: 5, sourceCount: 8 },
+    taskProgress: { counts: { failedSources: 0, sourceCount: 0 } }
+  });
+  assert.equal(terminalFailureCounts.summaryCounts.failedSources, 5);
+  assert.equal(terminalFailureCounts.summaryCounts.sourceCount, 8);
+
+  const uniqueRow = {
+    type: "fetch",
+    summary: { outputCount: 12, uniqueOutputCount: 9, failedSources: 0 }
+  };
+  const uniqueAnalysis = buildTaskRunAnalysis(uniqueRow, { runView: makeView() });
+  const uniqueHtml = renderRunDetailHtml(makeView(), { analysis: uniqueAnalysis });
+  assert.match(uniqueHtml, /Final output \(deduped\)<\/span>\s*<span[^>]*>9<\/span>/);
+  assert.doesNotMatch(uniqueHtml, /Final output \(deduped\)<\/span>\s*<span[^>]*>12<\/span>/);
+
+  const countsRow = {
+    type: "fetch",
+    summary: { outputCount: 12, finalOutputCount: 87, failedSources: 0 },
+    taskProgress: { counts: { finalOutputCount: 9 } }
+  };
+  const countsView = buildTaskRunView(countsRow);
+  const countsAnalysis = buildTaskRunAnalysis(countsRow, { runView: countsView });
+  const countsHtml = renderRunDetailHtml(countsView, { analysis: countsAnalysis });
+  assert.match(countsView.primaryLabel, /final output 87 jobs/i);
+  assert.match(countsHtml, /Final output \(deduped\)<\/span>\s*<span[^>]*>87<\/span>/);
+  assert.doesNotMatch(countsHtml, /Final output \(deduped\)<\/span>\s*<span[^>]*>9<\/span>/);
+});
+
+test("a raw-basis fetch tooltip does not present raw output as final", () => {
+  const tooltip = buildRunStatusTooltip({
+    type: "fetch",
+    status: "error",
+    summary: {
+      outputCount: 12,
+      rawKeptCount: 12,
+      outputBasis: "raw_kept",
+      failedSources: 1,
+      sourceCount: 2
+    },
+    durationMs: 0
+  });
+
+  assert.match(tooltip, /Raw kept: 12/);
+  assert.doesNotMatch(tooltip, /Final output/);
+});
+
+test("a seeded-only raw-basis fetch tooltip keeps the seeded split without a final", () => {
+  const tooltip = buildRunStatusTooltip({
+    type: "fetch",
+    status: "error",
+    summary: {
+      outputCount: 87,
+      rawKeptCount: 0,
+      sourceKeptCount: 0,
+      canonicalKept: 87,
+      seededCanonicalCount: 87,
+      outputBasis: "raw_kept",
+      failedSources: 1,
+      sourceCount: 2
+    },
+    durationMs: 0
+  });
+
+  assert.match(tooltip, /Raw kept: 0 from sources \+ 87 seeded/);
+  assert.doesNotMatch(tooltip, /Final output/);
+});
+
+test("a canonical-only raw-basis fetch tooltip keeps the raw count", () => {
+  const tooltip = buildRunStatusTooltip({
+    type: "fetch",
+    status: "error",
+    summary: {
+      outputCount: 12,
+      canonicalKept: 12,
+      outputBasis: "raw_kept",
+      failedSources: 1,
+      sourceCount: 2
+    },
+    durationMs: 0
+  });
+
+  assert.match(tooltip, /Raw kept: 12/);
+  assert.doesNotMatch(tooltip, /Final output/);
+});
+
+test("raw, seeded and final evidence render once each", () => {
   const html = renderRunDetailHtml(makeView(), {
     analysis: {
       summaryCounts: {
@@ -145,9 +255,28 @@ test("raw, seeded, canonical and final aliases render once each", () => {
 
   assert.equal(html.split("Raw kept (pre-dedup)").length - 1, 1);
   assert.equal(html.split("Final output").length - 1, 1);
-  assert.equal(html.split("Canonical kept (pre-dedup)").length - 1, 1);
   assert.equal(html.split("Seeded into canonical pool").length - 1, 1);
+  // The canonical pool is raw + seeded, so it is derivable and not repeated.
+  assert.doesNotMatch(html, /Canonical kept|canonicalKept/);
   assert.doesNotMatch(html, /outputBasis|sourceKeptCount|finalOutputCount/);
+});
+
+test("conflicting final aliases render only the resolver's final", () => {
+  const html = renderRunDetailHtml(makeView(), {
+    analysis: {
+      summaryCounts: {
+        outputCount: 12,
+        finalOutputCount: 9,
+        finalOutput: 15,
+        outputBasis: "deduplicated"
+      }
+    }
+  });
+
+  assert.equal(html.split("Final output").length - 1, 1);
+  assert.match(html, /Final output \(deduped\)[\s\S]*?>9</);
+  assert.doesNotMatch(html, />12</);
+  assert.doesNotMatch(html, />15</);
 });
 
 test("a discovery run tooltip shows the rescued split beside the failure count", () => {

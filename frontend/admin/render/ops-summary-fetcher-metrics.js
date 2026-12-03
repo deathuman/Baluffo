@@ -10,6 +10,12 @@
  */
 
 import {
+  hasKeptMeasures,
+  resolveFinalOutputCount,
+  resolveRawKeptCount,
+  resolveSeededCanonicalCount
+} from "../../shared/task-progress.js";
+import {
   FETCHER_FAILURE_BUCKET_LABELS,
   formatDateTime,
   formatDuration,
@@ -162,6 +168,20 @@ function buildSlowestRows(latest) {
 function buildSummaryItems({ latest, history }) {
   const finishedAt = textValue(latest?.finishedAt || latest?.startedAt);
   const runId = textValue(latest?.runId).slice(0, 40);
+  // A raw-basis run has no deduplicated final yet; the raw total is already in
+  // the note below, so the KPI must not present it as final output.
+  const finalOutput = resolveFinalOutputCount(latest);
+  const basis = String(latest?.outputBasis || "").trim().toLowerCase();
+  const measured = hasKeptMeasures(latest);
+  const seeded = measured ? resolveSeededCanonicalCount(latest) : 0;
+  const rawKept = measured ? resolveRawKeptCount(latest) : null;
+  const finalOutputNote = rawKept !== null
+    ? `${countText(rawKept)} raw kept from sources${seeded > 0
+      ? ` + ${countText(seeded)} seeded`
+      : ""} before dedup`
+    : basis === "raw_kept"
+      ? "raw pre-dedup total; no deduplicated final yet"
+      : "deduplicated jobs / rows read";
   return [
     {
       label: "Latest run",
@@ -175,13 +195,8 @@ function buildSummaryItems({ latest, history }) {
     },
     {
       label: "Final output",
-      value: `${countText(latest?.outputCount)} of ${countText(latest?.inputCount)}`,
-      note: (Object.prototype.hasOwnProperty.call(latest || {}, "rawKeptCount")
-        || Object.prototype.hasOwnProperty.call(latest || {}, "sourceKeptCount"))
-        ? `${countText(latest.rawKeptCount ?? latest.sourceKeptCount)} raw kept from sources${toNumber(latest?.seededCanonicalCount) > 0
-          ? ` + ${countText(latest.seededCanonicalCount)} seeded`
-          : ""} before dedup`
-        : "deduplicated jobs / rows read"
+      value: `${finalOutput === null ? "—" : countText(finalOutput)} of ${countText(latest?.inputCount)}`,
+      note: finalOutputNote
     },
     {
       label: "Failed sources",

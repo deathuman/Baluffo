@@ -1,4 +1,9 @@
 import { formatDuration } from "../../shared/format-utils.js";
+import {
+  resolveFinalOutputCount,
+  resolveRawKeptCount,
+  resolveSeededCanonicalCount
+} from "../../shared/task-progress.js";
 
 export { formatDuration };
 
@@ -57,15 +62,16 @@ export function buildRunStatusTooltip(row) {
   } else {
     const failed = Number(summary?.failedSources || 0);
     const sourceCount = Number(summary?.sourceCount || 0);
-    const output = Number(summary?.outputCount || 0);
-    const rawKept = Number(summary?.rawKeptCount ?? summary?.sourceKeptCount ?? 0);
-    const seeded = Number(summary?.seededCanonicalCount || 0);
+    const finalOutput = resolveFinalOutputCount(summary);
+    const rawKept = resolveRawKeptCount(summary);
+    const seeded = resolveSeededCanonicalCount(summary);
     parts.push(`Failed sources: ${failed}`);
     if (sourceCount > 0) parts.push(`Sources: ${sourceCount}`);
-    if (rawKept > 0) {
+    if (rawKept > 0 || seeded > 0) {
       parts.push(seeded > 0 ? `Raw kept: ${rawKept} from sources + ${seeded} seeded` : `Raw kept: ${rawKept}`);
     }
-    parts.push(`Final output: ${output} (deduped)`);
+    // A raw-basis row has no deduplicated final; never print its raw count as one.
+    if (finalOutput !== null) parts.push(`Final output: ${finalOutput} (deduped)`);
   }
   const durationMs = Number(row?.durationMs || 0);
   if (durationMs > 0) parts.push(`Duration: ${formatDuration(durationMs)}`);

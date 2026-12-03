@@ -1,9 +1,10 @@
 import {
+  formatCompletedFetchProgressLabel,
   formatFetchOutputLabel,
   formatScrapyStaticSourcesTailBadge,
   formatTaskProgressCounts,
   formatTaskProgressDetail,
-  normalizeTaskProgressPayload
+  normalizeTaskProgressPayload,
 } from "./task-progress.js";
 import { formatDuration, truncateText as trimDiagnosticText } from "./format-utils.js";
 
@@ -52,6 +53,7 @@ const TASK_RUN_SUMMARY_COUNT_KEYS = [
   "baselineOutputCount",
   "jobsPageLoadedCount",
   "finalOutputCount",
+  "uniqueOutputCount",
   "updatesFound",
   "stage",
   "error"
@@ -385,14 +387,15 @@ function fallbackProgressLabel(taskType, summary, progress) {
   return "";
 }
 
-function derivePrimaryLabel(taskType, summary, _progress) {
+function derivePrimaryLabel(taskType, summary, progress) {
   if (taskType === "fetch") {
-    const basis = String(summary?.outputBasis || "").trim().toLowerCase();
-    if (basis === "raw_kept") {
-      const rawKept = summary?.rawKeptCount ?? summary?.sourceKeptCount ?? summary?.outputCount;
-      return `raw kept ${compactNumber(rawKept)} rows (pre-dedup)`;
-    }
-    return `final output ${compactNumber(summary?.outputCount)} jobs`;
+    // One formatter owns the completed-fetch label for the drawer, history and
+    // primary surfaces, including the seeded share and the final fallback.
+    return formatCompletedFetchProgressLabel(
+      summary,
+      progress?.counts,
+      { finalSuffix: " jobs" }
+    );
   }
   if (taskType === "discovery") return `${compactNumber(summary?.queuedCandidateCount)} queued`;
   if (taskType === "sync") {
@@ -689,6 +692,21 @@ export function buildTaskRunLogLabel(row, {
   };
 }
 
+function getProgressCounts(row) {
+  const counts = row?.taskProgress?.counts;
+  return counts && typeof counts === "object" && !Array.isArray(counts) ? counts : {};
+}
+
+function compactSummaryCounts(row) {
+  return compactPrimitiveMap(
+    // The terminal summary owns every count it carries; live progress only
+    // fills fields the summary omitted. Reversing this makes a stale live
+    // final overwrite the completed run's resolved final.
+    { ...getProgressCounts(row), ...getSummary(row) },
+    TASK_RUN_SUMMARY_COUNT_KEYS
+  );
+}
+
 function buildRelatedRunDiagnostics(row, nowMs) {
   const children = Array.isArray(row?.pipelineChildren) ? row.pipelineChildren : [];
   return children
@@ -702,7 +720,7 @@ function buildRelatedRunDiagnostics(row, nowMs) {
         statusLabel: view.statusLabel || String(child.displayStatus || child.status || "unknown"),
         startedAt: String(child.startedAt || "").trim(),
         finishedAt: String(child.finishedAt || "").trim(),
-        summaryCounts: compactPrimitiveMap(getSummary(child), TASK_RUN_SUMMARY_COUNT_KEYS),
+        summaryCounts: compactSummaryCounts(child),
         diagnosticHints: Array.isArray(view.diagnosticHints)
           ? view.diagnosticHints.map(hint => trimDiagnosticText(hint, 160)).filter(Boolean).slice(0, 3)
           : []
@@ -722,7 +740,7 @@ export function buildTaskRunDiagnostics(row, {
   const view = runView && typeof runView === "object" && !Array.isArray(runView)
     ? runView
     : buildTaskRunView(safeRow, { nowMs });
-  const summaryCounts = compactPrimitiveMap(safeRow.summary, TASK_RUN_SUMMARY_COUNT_KEYS);
+  const summaryCounts = compactSummaryCounts(safeRow);
   const timing = {
     startedAt: String(safeRow.startedAt || "").trim(),
     finishedAt: String(safeRow.finishedAt || "").trim(),
@@ -779,7 +797,7 @@ export function buildTaskRunAnalysis(row, {
     ? runView
     : buildTaskRunView(safeRow, { nowMs });
   const summary = getSummary(safeRow);
-  const summaryCounts = compactPrimitiveMap(summary, TASK_RUN_SUMMARY_COUNT_KEYS);
+  const summaryCounts = compactSummaryCounts(safeRow);
   const diagnosticHints = Array.isArray(view.diagnosticHints)
     ? view.diagnosticHints.map(hint => trimDiagnosticText(hint, 160)).filter(Boolean).slice(0, DIAGNOSTIC_LIST_LIMIT)
     : [];

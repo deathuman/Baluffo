@@ -5,9 +5,12 @@ import {
   buildTaskRunView
 } from "../../shared/task-run-view-model.js";
 import {
+  formatCompletedFetchProgressLabel,
   formatDiscoverySubtaskProgress,
   formatScrapyStaticSourcesTailBadge,
-  formatTaskProgressDetail
+  formatTaskProgressDetail,
+  normalizeTaskProgressPayload,
+  resolveFinalOutputCount
 } from "../../shared/task-progress.js";
 import {
   buildRunStatusTooltip,
@@ -85,36 +88,36 @@ export function renderAdminOpsTrends(trendsEl, runs) {
     trendsEl.textContent = "Trends: not enough fetch history yet.";
     return;
   }
-  const latestOutput = Number(latest?.summary?.outputCount || 0);
-  const prevOutput = Number(prev?.summary?.outputCount || 0);
+  const latestOutput = resolveFinalOutputCount(latest?.summary);
+  const prevOutput = resolveFinalOutputCount(prev?.summary);
   const latestFailed = Number(latest?.summary?.failedSources || 0);
   const prevFailed = Number(prev?.summary?.failedSources || 0);
+  const outputTrend = latestOutput !== null && prevOutput !== null
+    ? `final output Δ ${formatSignedInt(latestOutput - prevOutput)} (latest ${latestOutput.toLocaleString()}, deduped)`
+    : "final output comparison unavailable (raw pre-dedup totals excluded)";
   const summaryText =
-    `Trends: final output Δ ${formatSignedInt(latestOutput - prevOutput)} (latest ${latestOutput.toLocaleString()}, deduped); failed sources Δ ${formatSignedInt(latestFailed - prevFailed)}.`;
+    `Trends: ${outputTrend}; failed sources Δ ${formatSignedInt(latestFailed - prevFailed)}.`;
 
   const successfulRuns = fetchRuns
-    .filter(row => {
-      const status = String(row?.status || row?.displayStatus || "ok").toLowerCase();
-      const output = Number(row?.summary?.outputCount || 0);
-      return status !== "error" && Number.isFinite(output) && output > 0;
-    })
+    .filter(row => String(row?.status || row?.displayStatus || "ok").toLowerCase() !== "error")
     .map(row => {
       const stamp = Date.parse(String(row?.finishedAt || row?.startedAt || ""));
       return {
-        output: Number(row?.summary?.outputCount || 0),
+        output: resolveFinalOutputCount(row?.summary),
         ts: Number.isFinite(stamp) ? stamp : 0
       };
     })
+    .filter(item => item.output !== null && item.output > 0)
     .sort((a, b) => a.ts - b.ts)
     .slice(-20);
 
   if (!successfulRuns.length) {
     if (canPatchInPlace && trendsEl.dataset.opsTrendSig === "empty") return;
     if (canPatchInPlace) trendsEl.dataset.opsTrendSig = "empty";
-    trendsEl.textContent = "Trends: no successful fetch history yet.";
+    trendsEl.textContent = "Trends: no deduplicated fetch history yet.";
     return;
   }
-  const signature = successfulRuns.map(item => `${item.ts}:${item.output}`).join("|");
+  const signature = `${latestFailed}:${prevFailed}|${successfulRuns.map(item => `${item.ts}:${item.output}`).join("|")}`;
   if (canPatchInPlace && trendsEl.dataset.opsTrendSig === signature) return;
   if (canPatchInPlace) trendsEl.dataset.opsTrendSig = signature;
 
@@ -317,7 +320,12 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
         ? liveRunDetail
         : row?.type === "discovery"
           ? `Review queue: ${Number(summary?.queuedCandidateCount || 0).toLocaleString()}`
-          : `final output ${Number(summary?.outputCount || 0).toLocaleString()}`;
+          // Normalized like the drawer and tooltip, so a top-level count in
+          // taskProgress reaches the same label everywhere.
+          : formatCompletedFetchProgressLabel(
+            summary,
+            normalizeTaskProgressPayload(row?.taskProgress)?.counts
+          );
     const rawProgressTitle = runView.progressStale
       ? runView.progressStaleLabel || runView.progressLabel || ""
       : (runView.progressLabel || runView.secondaryLabel || progressText);

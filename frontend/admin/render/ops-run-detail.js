@@ -12,14 +12,19 @@
 // side as two names for one number. Sections are therefore de-duplicated and
 // hidden when empty rather than filled with "nothing recorded" placeholders.
 import { escapeHtml } from "../../shared/ui/index.js";
+import {
+  hasKeptMeasures,
+  isFetchCountAlias,
+  resolveFinalOutputCount,
+  resolveRawKeptCount,
+  resolveSeededCanonicalCount
+} from "../../shared/task-progress.js";
 import { formatDateTime } from "./ops-shared.js";
 
 const SUMMARY_STAT_LABELS = new Map([
-  ["outputCount", "Final output"],
-  ["rawKeptCount", "Raw kept (pre-dedup)"],
-  ["sourceKeptCount", "Raw kept (pre-dedup)"],
-  ["canonicalKept", "Canonical kept (pre-dedup)"],
-  ["seededCanonicalCount", "Seeded into canonical pool"],
+  ["__finalOutput", "Final output (deduped)"],
+  ["__rawKept", "Raw kept (pre-dedup)"],
+  ["__seededCanonical", "Seeded into canonical pool"],
   ["sourceCount", "Sources"],
   ["successfulSources", "Sources resolved"],
   ["failedSources", "Failed"],
@@ -39,8 +44,6 @@ const SUMMARY_STAT_LABELS = new Map([
   ["stage", "Stage"],
   ["baselineOutputCount", "Baseline output"],
   ["jobsPageLoadedCount", "Jobs page loaded"],
-  ["finalOutputCount", "Final output (deduped)"],
-  ["finalOutput", "Final output (deduped)"],
   ["updatesFound", "Updates found"],
   ["action", "Action"],
   ["activeCount", "Active"],
@@ -52,15 +55,6 @@ const SUMMARY_STAT_LABELS = new Map([
 // A stat grid that grows without bound stops being readable, and the widest real
 // payloads carry a handful of keys at most.
 const STAT_LIMIT = 8;
-// These fields alias one concept. Rendering every key put two identical
-// "Raw kept (pre-dedup)" rows in the drawer when a terminal payload carried
-// both names, so keep the first present alias of each pair.
-const SUMMARY_ALIAS_KEYS = new Set([
-  "sourceKeptCount",
-  "finalOutputCount",
-  "finalOutput",
-  "outputBasis"
-]);
 const TIMELINE_LIMIT = 5;
 const HINT_LIMIT = 5;
 
@@ -74,10 +68,7 @@ const ECHO_NOISE_TOKENS = new Set([
   "vs", "base", "comparison", "source", "sources", "output"
 ]);
 
-function humanizeKey(key, source = {}) {
-  if (key === "outputCount" && String(source?.outputBasis || "").trim().toLowerCase() === "raw_kept") {
-    return "Raw kept (pre-dedup)";
-  }
+function humanizeKey(key) {
   const mapped = SUMMARY_STAT_LABELS.get(key);
   if (mapped) return mapped;
   const spaced = String(key || "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim();
@@ -141,18 +132,26 @@ function hasSummaryValue(source, key) {
 }
 
 function summaryStatEntries(source) {
+  const finalOutput = resolveFinalOutputCount(source);
+  const measured = hasKeptMeasures(source);
+  const rawBasis = String(source?.outputBasis || "").trim().toLowerCase() === "raw_kept";
+  const rawKept = measured
+    ? resolveRawKeptCount(source)
+    : (rawBasis && hasSummaryValue(source, "outputCount") ? Number(source.outputCount) : null);
+  const seeded = measured ? resolveSeededCanonicalCount(source) : 0;
   const entries = [];
+  // One resolved final owns the precedence; the raw pool and its seeded rows
+  // stay as separate evidence. The source's aliases are skipped so a conflict
+  // cannot render as two or three different "final" numbers.
+  if (finalOutput !== null) entries.push(["__finalOutput", finalOutput]);
+  if (rawKept !== null && (rawKept > 0 || seeded > 0 || finalOutput === null)) {
+    entries.push(["__rawKept", rawKept]);
+  }
+  if (seeded > 0) entries.push(["__seededCanonical", seeded]);
   for (const [key, value] of Object.entries(source)) {
     if (value === "" || value === null || value === undefined) continue;
-    if (SUMMARY_ALIAS_KEYS.has(key)) {
-      if (key === "sourceKeptCount" && hasSummaryValue(source, "rawKeptCount")) continue;
-      if (key === "finalOutputCount" && hasSummaryValue(source, "outputCount")) continue;
-      if (
-        key === "finalOutput"
-        && (hasSummaryValue(source, "outputCount") || hasSummaryValue(source, "finalOutputCount"))
-      ) continue;
-      if (key === "outputBasis") continue;
-    }
+    if (key === "outputBasis") continue;
+    if (isFetchCountAlias(key)) continue;
     entries.push([key, value]);
   }
   return entries;
@@ -165,7 +164,7 @@ function renderStatGrid(summaryCounts, progressText) {
   const stats = summaryStatEntries(source).slice(0, STAT_LIMIT);
   const cells = stats.map(([key, value]) => `
     <div class="admin-ops-run-detail-stat">
-      <span class="admin-ops-run-detail-stat-label">${escapeHtml(humanizeKey(key, source))}</span>
+      <span class="admin-ops-run-detail-stat-label">${escapeHtml(humanizeKey(key))}</span>
       <span class="admin-ops-run-detail-stat-value">${escapeHtml(formatStatValue(value))}</span>
     </div>
   `).join("");

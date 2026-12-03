@@ -192,3 +192,100 @@ test("admin ops history: current discovery rows show active audit URL progress",
   assert.match(historyEl.innerHTML, /2[,.]000\/7[,.]524 URLs/);
   assert.match(historyEl.innerHTML, /batch start 2[,.]000\/7[,.]524/);
 });
+
+test("admin ops history: raw-basis completed fetches keep their total pre-dedup", () => {
+  const historyEl = makeEl();
+  renderAdminOpsHistory(historyEl, {
+    currentRows: [],
+    visibleCompletedRows: [
+      {
+        type: "fetch",
+        status: "ok",
+        runId: "fetch_seeded_raw_1",
+        startedAt: "2026-03-08T10:00:00.000Z",
+        finishedAt: "2026-03-08T10:02:00.000Z",
+        summary: {
+          outputCount: 87,
+          rawKeptCount: 0,
+          sourceKeptCount: 0,
+          canonicalKept: 87,
+          seededCanonicalCount: 87,
+          outputBasis: "raw_kept"
+        }
+      },
+      {
+        type: "fetch",
+        status: "ok",
+        runId: "fetch_raw_1",
+        startedAt: "2026-03-08T09:00:00.000Z",
+        finishedAt: "2026-03-08T09:02:00.000Z",
+        summary: { outputCount: 12, outputBasis: "raw_kept" }
+      },
+      {
+        type: "fetch",
+        status: "ok",
+        runId: "fetch_canonical_1",
+        startedAt: "2026-03-08T08:00:00.000Z",
+        finishedAt: "2026-03-08T08:02:00.000Z",
+        summary: {
+          outputCount: 87,
+          canonicalKept: 108,
+          seededCanonicalCount: 88,
+          outputBasis: "raw_kept"
+        }
+      }
+    ],
+    olderCompletedRows: []
+  });
+
+  assert.match(historyEl.innerHTML, /raw kept 0 from sources \+ 87 seeded \(pre-dedup\)/i);
+  assert.match(historyEl.innerHTML, /raw kept 20 from sources \+ 88 seeded \(pre-dedup\)/i);
+  assert.match(historyEl.innerHTML, /raw kept 12 \(pre-dedup\)/i);
+  assert.doesNotMatch(historyEl.innerHTML, /final output 87/i);
+  assert.doesNotMatch(historyEl.innerHTML, /final output 12/i);
+});
+
+test("admin ops history: a top-level taskProgress final reaches the completed label", () => {
+  const historyEl = makeEl();
+  renderAdminOpsHistory(historyEl, {
+    currentRows: [],
+    visibleCompletedRows: [
+      {
+        type: "fetch",
+        status: "ok",
+        runId: "fetch_top_level_progress_1",
+        startedAt: "2026-03-08T10:00:00.000Z",
+        finishedAt: "2026-03-08T10:02:00.000Z",
+        summary: { outputCount: 0 },
+        taskProgress: { finalOutputCount: 87 }
+      }
+    ],
+    olderCompletedRows: []
+  });
+
+  assert.match(historyEl.innerHTML, /final output 87/i);
+  assert.doesNotMatch(historyEl.innerHTML, /final output 0/i);
+});
+
+test("admin ops history: a terminal summary final wins over live counts", () => {
+  const historyEl = makeEl();
+  renderAdminOpsHistory(historyEl, {
+    currentRows: [],
+    visibleCompletedRows: [
+      {
+        type: "fetch",
+        status: "ok",
+        runId: "fetch_live_final_1",
+        startedAt: "2026-03-08T10:00:00.000Z",
+        finishedAt: "2026-03-08T10:02:00.000Z",
+        summary: { outputCount: 12, finalOutputCount: 87 },
+        taskProgress: { counts: { finalOutputCount: 9 } }
+      }
+    ],
+    olderCompletedRows: []
+  });
+
+  assert.match(historyEl.innerHTML, /final output 87/i);
+  assert.doesNotMatch(historyEl.innerHTML, />final output 9</i);
+  assert.doesNotMatch(historyEl.innerHTML, /final output 12/i);
+});

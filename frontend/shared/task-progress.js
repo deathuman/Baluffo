@@ -137,8 +137,12 @@ export function formatScrapyStaticSourcesTailBadge(workItems) {
   return `Browser fallback ${compactCount(completedSources)}/${compactCount(totalSources)}`;
 }
 
+function countPayload(source) {
+  return source && typeof source === "object" && !Array.isArray(source) ? source : {};
+}
+
 function firstCount(source, keys) {
-  const value = source && typeof source === "object" && !Array.isArray(source) ? source : {};
+  const value = countPayload(source);
   for (const key of keys) {
     if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
     const count = Number(value[key]);
@@ -147,34 +151,142 @@ function firstCount(source, keys) {
   return null;
 }
 
+const FINAL_OUTPUT_KEYS = ["finalOutputCount", "finalOutput", "uniqueOutputCount"];
+const KEPT_MEASURE_KEYS = ["rawKeptCount", "sourceKeptCount", "canonicalKept", "seededCanonicalCount"];
+const POSITIVE_COUNT_KEYS = [
+  "outputCount",
+  ...FINAL_OUTPUT_KEYS,
+  ...KEPT_MEASURE_KEYS,
+  "failedSources",
+  "sourceCount",
+];
+
+export function hasKeptMeasures(payload) {
+  const value = countPayload(payload);
+  return KEPT_MEASURE_KEYS.some(key => Object.prototype.hasOwnProperty.call(value, key));
+}
+
+// The final and kept aliases name numbers the resolved labels already own, so
+// every surface that renders counts skips them by this one predicate. The legacy
+// `outputCount` is the deduped alias beside the explicit final names.
+const FETCH_COUNT_ALIAS_KEYS = ["outputCount", ...FINAL_OUTPUT_KEYS, ...KEPT_MEASURE_KEYS];
+
+export function isFetchCountAlias(key) {
+  return FETCH_COUNT_ALIAS_KEYS.includes(key);
+}
+
+// Summary and live counts can arrive from different artifacts, and an active
+// payload defaults the fields it does not know to zero. Merge them with counts
+// winning, except that a defaulted zero must not hide a positive final or
+// output count the other artifact already published.
+function mergeFetchCounts(summary, counts) {
+  const summaryCounts = countPayload(summary);
+  const liveCounts = countPayload(counts);
+  const merged = { ...summaryCounts, ...liveCounts };
+  for (const key of POSITIVE_COUNT_KEYS) {
+    const summaryCount = Number(summaryCounts[key]);
+    const liveCount = Number(liveCounts[key]);
+    if (summaryCount > 0 && !(liveCount > 0)) merged[key] = summaryCount;
+  }
+  return merged;
+}
+
+export function resolveFinalOutputCount(payload, basisOverride = "") {
+  const value = countPayload(payload);
+  const basis = String(basisOverride || value.outputBasis || "").trim().toLowerCase();
+  const alias = firstPositiveFinalAlias(value);
+  if (alias !== null) return alias;
+  if (basis === "raw_kept") return null;
+  // Match the Python resolver: a defaulted zero alias is not an answer when a
+  // positive output count exists, but it is the answer when nothing else is.
+  return firstCount(value, ["outputCount"]) || firstCount(value, FINAL_OUTPUT_KEYS);
+}
+
+function firstPositiveFinalAlias(source) {
+  const value = countPayload(source);
+  for (const key of FINAL_OUTPUT_KEYS) {
+    const count = firstCount(value, [key]);
+    if (count === null || count <= 0) continue;
+    return count;
+  }
+  return null;
+}
+
+// Python parity: the explicit source-kept count wins by presence, otherwise the
+// canonical pool is reduced by its seeded rows. An explicit zero is a real
+// answer, so it must not fall through to the canonical pool.
+export function resolveRawKeptCount(payload) {
+  const value = countPayload(payload);
+  const explicit = firstCount(value, ["rawKeptCount", "sourceKeptCount"]);
+  if (explicit !== null) return explicit;
+  const canonical = firstCount(value, ["canonicalKept"]);
+  if (canonical === null) return 0;
+  const seeded = firstCount(value, ["seededCanonicalCount"]);
+  return Math.max(0, canonical - (seeded ?? 0));
+}
+
+export function resolveSeededCanonicalCount(payload) {
+  const value = countPayload(payload);
+  const explicit = firstCount(value, ["seededCanonicalCount"]);
+  if (explicit !== null) return explicit;
+  const canonical = firstCount(value, ["canonicalKept"]);
+  if (canonical === null) return 0;
+  return Math.max(0, canonical - resolveRawKeptCount(value));
+}
+
+function formatRawKeptLabel(rawKept, seeded = 0) {
+  if (rawKept === null || rawKept === undefined) return "";
+  const sourceCount = Number(rawKept);
+  const seededCount = Number(seeded || 0);
+  if (!Number.isFinite(sourceCount)) return "";
+  return seededCount > 0
+    ? `raw kept ${compactCount(sourceCount)} from sources + ${compactCount(seededCount)} seeded (pre-dedup)`
+    : `raw kept ${compactCount(sourceCount)} (pre-dedup)`;
+}
+
+// One completed-fetch row label, shared by the Admin history rows and the task
+// run primary label. The terminal summary owns a completed run's answer; live
+// counts only fill what it does not carry, so a defaulted zero cannot erase the
+// seeded share and a kept split is never replaced by a stray live final.
+export function formatCompletedFetchProgressLabel(summary, counts = {}, { finalSuffix = "" } = {}) {
+  const measures = mergeFetchCounts(summary, counts);
+  const finalOutput = resolveFinalOutputCount(summary)
+    ?? (hasKeptMeasures(summary) ? null : resolveFinalOutputCount(measures));
+  if (finalOutput !== null) {
+    return `final output ${compactCount(finalOutput)}${finalSuffix}`;
+  }
+  if (hasKeptMeasures(measures)) {
+    return formatRawKeptLabel(
+      resolveRawKeptCount(measures),
+      resolveSeededCanonicalCount(measures)
+    );
+  }
+  const basis = String(summary?.outputBasis || measures?.outputBasis || "").trim().toLowerCase();
+  return basis === "raw_kept"
+    ? formatRawKeptLabel(Number(measures.outputCount) || 0)
+    : `final output ${compactCount(measures.outputCount)}${finalSuffix}`;
+}
+
 export function formatFetchOutputLabel(counts, progress, output, summary = {}) {
   const active = Boolean(progress?.active);
   const basis = String(counts?.outputBasis || summary?.outputBasis || "").trim().toLowerCase();
-  const rawKept = firstCount(counts, ["rawKeptCount", "sourceKeptCount"])
-    ?? firstCount(summary, ["rawKeptCount", "sourceKeptCount"])
-    ?? firstCount(counts, ["canonicalKept"])
-    ?? firstCount(summary, ["canonicalKept"])
-    ?? ((active || basis === "raw_kept") ? output : null);
-  const seeded = firstCount(counts, ["seededCanonicalCount"])
-    ?? firstCount(summary, ["seededCanonicalCount"])
-    ?? 0;
-  // An active raw-basis payload can still carry finalOutputCount for legacy
+  const measures = mergeFetchCounts(summary, counts);
+  const measured = hasKeptMeasures(measures);
+  const rawKept = measured
+    ? resolveRawKeptCount(measures)
+    : ((active || basis === "raw_kept") ? output : null);
+  const seeded = measured ? resolveSeededCanonicalCount(measures) : 0;
+  // The merged payload has one owner for precedence: a positive final alias
+  // wins, a raw basis suppresses outputCount, and the label both payloads read
+  // is the same one the drawer and KPI resolve.
+  const rawBasis = basis === "raw_kept";
+  // An active raw-basis payload can still carry a final alias for legacy
   // consumers. Never present that provisional value as deduplicated output.
   const finalAllowed = !active || basis === "deduplicated";
-  const summaryFinal = finalAllowed
-    ? (firstCount(summary, ["finalOutputCount"])
-      ?? firstCount(summary, ["outputCount", "finalOutput"]))
-    : null;
   const finalOutput = finalAllowed
-    ? (firstCount(counts, ["finalOutputCount"])
-      ?? summaryFinal
-      ?? output)
+    ? (resolveFinalOutputCount(measures) ?? (rawBasis ? null : output))
     : null;
-  const rawLabel = rawKept !== null
-    ? (seeded > 0
-      ? `raw kept ${compactCount(rawKept)} from sources + ${compactCount(seeded)} seeded (pre-dedup)`
-      : `raw kept ${compactCount(rawKept)} (pre-dedup)`)
-    : "";
+  const rawLabel = formatRawKeptLabel(rawKept, seeded);
   const finalLabel = finalOutput !== null
     ? `final output ${compactCount(finalOutput)} (deduped)`
     : "";
