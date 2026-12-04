@@ -17,6 +17,9 @@ def test_storage_compaction_hold_status_names_the_run_and_its_growth(
     tmp_path: Path, monkeypatch
 ) -> None:
     try:
+        # A store another test left open on this worker would be baselined
+        # too, consuming an extra read from the two-value size iterator.
+        close_storage_stores()
         get_storage_store(tmp_path)
         monkeypatch.setenv("BALUFFO_STORAGE_HOLD_BUDGET_S", "900")
         monkeypatch.setenv("BALUFFO_STORAGE_HOLD_BUDGET_BYTES", "1024")
