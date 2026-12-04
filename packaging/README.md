@@ -75,6 +75,9 @@ The build helper no longer generates plaintext packaged configs.
 
 - Do not commit production `github-app-sync-config.json`
 - Do not commit generated `github-app-sync-config.localkey.json`
+- The portable release archive, its validation and every cache, mirror and
+  tree copy ignore generated `*.localkey.json` runtime files, so a smoke run's
+  key never ships; the app re-derives it from its config on the next start
 - Generate a unique `keySalt` per distribution target
 - Encrypt the GitHub App private key PEM before bundling
 - Bundle the config next to the app or point `BALUFFO_SYNC_APP_CONFIG_PATH` to the deployed file

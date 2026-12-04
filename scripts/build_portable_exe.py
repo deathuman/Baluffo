@@ -15,6 +15,7 @@ import tempfile
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import IO
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
@@ -40,6 +41,11 @@ PLAYWRIGHT_BROWSER_NAME = "chromium-headless-shell"
 PLAYWRIGHT_BROWSER_CACHE_PREFIX = "chromium_headless_shell"
 PLAYWRIGHT_BROWSER_EXE_NAME = "chrome-headless-shell.exe"
 PLAYWRIGHT_BROWSER_CACHE_IGNORE_PATTERNS = ("debug.log",)
+# Runtime files the app writes into an extracted tree (the wrapped-key cache) must
+# never ship: a smoke run regenerates them inside dist/baluffo-portable, so the
+# release archive, its validation and every copy of the tree ignore the same
+# generated files while the app's own file stays in place for the next run.
+GENERATED_PAYLOAD_EXCLUSIONS = ("*.localkey.json",)
 BUILD_INPUT_FILES = (
     "baluffo.config.json",
     "baluffo.config.local.json",
@@ -682,7 +688,7 @@ def _copy_portable_tree(source: Path, target: Path, *, exe_name: str = DEFAULT_E
     if resolved_source == resolved_target:
         return
     with _staged_publication(resolved_target) as staging:
-        shutil.copytree(resolved_source, staging)
+        shutil.copytree(resolved_source, staging, ignore=_generated_payload_ignore)
         if not _portable_tree_valid(staging, exe_name=exe_name):
             raise RuntimeError(
                 f"Copied portable tree failed validation before publication: {staging}"
@@ -783,7 +789,11 @@ def _store_cache_entry(
     entry = _cache_entry_dir(fingerprint, cache_root)
     with _staged_publication(entry) as staging:
         staging.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(Path(output_dir).expanduser().resolve(), staging / "portable")
+        shutil.copytree(
+            Path(output_dir).expanduser().resolve(),
+            staging / "portable",
+            ignore=_generated_payload_ignore,
+        )
         manifest = {
             "schemaVersion": CACHE_SCHEMA_VERSION,
             "fingerprint": fingerprint,
@@ -1159,12 +1169,30 @@ def run_helper_pyinstaller(output_dir: Path, *, icon_path: Path) -> Path:
     return target
 
 
+def _is_generated_payload_excluded(rel_path: str) -> bool:
+    """Return whether a generated runtime file must stay out of the payload.
+
+    The match is on the file name, so the class of generated runtime files is
+    excluded wherever the app writes it, not only under ``packaging/``.
+    """
+    name = rel_path.rsplit("/", 1)[-1]
+    return any(fnmatchcase(name, pattern) for pattern in GENERATED_PAYLOAD_EXCLUSIONS)
+
+
+def _generated_payload_ignore(_directory: str, names: list[str]) -> set[str]:
+    """Return the generated runtime files a tree copy must leave behind."""
+    return {name for name in names if _is_generated_payload_excluded(name)}
+
+
 def _portable_zip_entries(output_dir: Path) -> set[str]:
     root = Path(output_dir).expanduser().resolve()
     entries: set[str] = set()
     for path in root.rglob("*"):
         rel = path.relative_to(root).as_posix()
-        entries.add(f"{rel}/" if path.is_dir() else rel)
+        if path.is_dir():
+            entries.add(f"{rel}/")
+        elif not _is_generated_payload_excluded(rel):
+            entries.add(rel)
     return entries
 
 
@@ -1209,6 +1237,8 @@ def create_zip(output_dir: Path, *, version: str, exe_name: str = DEFAULT_EXE_NA
         with ZipFile(staging, "w", compression=ZIP_DEFLATED, compresslevel=9) as zip_file:
             for path in sorted(resolved_output.rglob("*")):
                 rel = path.relative_to(resolved_output).as_posix()
+                if _is_generated_payload_excluded(rel):
+                    continue
                 if path.is_dir():
                     zip_file.write(path, f"{rel}/")
                 else:
