@@ -6,8 +6,8 @@ held inside the packaged executable: the shipped Scrapy runner fetched a local
 page, and the shipped Playwright probe launched the bundled Chromium to render it.
 Either proof missing fails the lane, so a bundle whose crawler or browser is
 broken cannot pass a release on the desktop app alone. The loopback proof server
-lives in ``runtime_pins_server`` and the executable's child-script runner in
-``runtime_pins_child``.
+lives in ``runtime_pins_server``, the executable's child-script runner in
+``runtime_pins_child`` and the request it runs in ``runtime_pins_request``.
 """
 
 from __future__ import annotations
@@ -16,6 +16,9 @@ import time
 from pathlib import Path
 from typing import Any
 
+from src.shared.playwright_stats import PLAYWRIGHT_STAT_KEYS
+from src.shared.runtime_bootstrap import SHIPPED_RUNNER_SCRIPT, resolve_runtime_bootstrap_root
+
 from .common import (
     errors_text,
     first_detail,
@@ -23,14 +26,8 @@ from .common import (
     probe_error_text,
     stats_block,
 )
-from .runtime_pins_child import (
-    PROBE_SCRIPT_NAME,
-    SHIPPED_RUNNER_SCRIPT,
-    crawl_payload,
-    parse_child_json,
-    resolve_runtime_bootstrap_root,
-    run_child_script,
-)
+from .runtime_pins_child import parse_child_json, run_child_script
+from .runtime_pins_request import PROBE_SCRIPT_NAME, crawl_payload
 from .runtime_pins_server import (
     JS_PROOF_PATH,
     PROOF_PAGE_PATH,
@@ -40,16 +37,8 @@ from .runtime_pins_server import (
 
 SCRAPY_PIN = "2.20.0"
 PLAYWRIGHT_PIN = "1.65.3"
-# The lane keeps its own list instead of importing the runner's: a counter the
-# runner stopped emitting must fail the lane, not shrink the list it checks.
-PLAYWRIGHT_STAT_KEYS = (
-    "browser_count",
-    "context_count",
-    "download_count",
-    "page_count",
-    "request_count",
-    "response_count",
-)
+# The shared list is pinned by tests/test_playwright_stat_keys.py: a counter the
+# runner stopped emitting fails a test, so it cannot silently shrink this gate.
 
 
 def _crawl_details(
