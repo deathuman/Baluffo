@@ -371,25 +371,21 @@ def test_each_output_file_is_recorded_before_the_next_one_is_written(
 ) -> None:
     """A crash between the two files must still report the one that landed."""
     paths = build_pipeline_paths(tmp_path)
-    attempted: list[str] = []
-    recorded_after: list[tuple[str, int]] = []
+    written: dict[str, bool] = {}
     real_write = finalize_reports.write_streamed_text_if_changed
 
-    def spy(path: Path, stream_fn: Any) -> bool:
-        attempted.append(str(path))
+    def failing_light(path: Path, stream_fn: Any) -> bool:
+        if str(path) == str(paths.light_json_path):
+            raise OSError("light projection failed")
         return real_write(path, stream_fn)
 
-    def record_written(key: str, _written: bool) -> None:
-        recorded_after.append((key, len(attempted)))
+    monkeypatch.setattr(finalize_reports, "write_streamed_text_if_changed", failing_light)
+    with pytest.raises(OSError):
+        pipeline_finalize._write_output_rows(paths, [], written_outputs=written)
 
-    monkeypatch.setattr(finalize_reports, "write_streamed_text_if_changed", spy)
-    pipeline_finalize._write_output_rows(paths, [], record_written=record_written)
-
-    assert attempted == [str(paths.json_path), str(paths.light_json_path)]
-    # jobs.json is recorded as soon as it lands, not after the light
-    # projection too: a recorder that ran after both files would report the
-    # first one after two attempts.
-    assert recorded_after == [("json", 1), ("lightJson", 2)]
+    # jobs.json is recorded as soon as it lands; a recorder that ran after
+    # both files would record nothing at all when the second write dies.
+    assert written == {"json": True}
 
 
 def test_finalize_carries_preserved_run_identity_into_summary_and_sidecar(

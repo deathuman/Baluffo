@@ -750,7 +750,7 @@ def finalize_pipeline_run(
             # what the run actually replaced.
             written_outputs = _runtime_written_outputs(task_runtime)
             wrote_json, wrote_light_json = _write_output_rows(
-                paths, deduped_payload_rows, record_written=written_outputs.__setitem__
+                paths, deduped_payload_rows, written_outputs=written_outputs
             )
             availability = _write_availability_artifacts(
                 paths=paths, lifecycle_rows=lifecycle_rows, finished_at=lifecycle_finished_at

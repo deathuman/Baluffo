@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from typing import Any
 
 from src.jobs.canonicalize import snapshot_sector_quality_audit
@@ -89,7 +89,7 @@ def _write_output_rows(
     paths,
     deduped_payload_rows: list[dict[str, Any]],
     *,
-    record_written: Callable[[str, bool], None],
+    written_outputs: dict[str, bool],
 ) -> tuple[bool, bool]:
     from src.jobs import pipeline_finalize as _pf
 
@@ -117,11 +117,11 @@ def _write_output_rows(
     wrote_json = write_streamed_text_if_changed(paths.json_path, stream_rows(OUTPUT_FIELDS))
     # Report each file as it lands: a failure that replaced jobs.json and died
     # before the light projection must still say the feed changed.
-    record_written("json", wrote_json)
+    written_outputs["json"] = wrote_json
     wrote_light_json = write_streamed_text_if_changed(
         paths.light_json_path, stream_rows(LIGHTWEIGHT_OUTPUT_FIELDS)
     )
-    record_written("lightJson", wrote_light_json)
+    written_outputs["lightJson"] = wrote_light_json
     if hasattr(paths, "startup_json_path"):
         _pf.write_atomic_if_changed(
             paths.startup_json_path,

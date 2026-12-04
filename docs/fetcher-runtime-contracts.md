@@ -5,7 +5,7 @@
 > - **Canonical for:** fetcher runtime options, admin preset wiring, and fetch-run artifacts consumed by admin flows
 > - **Not canonical for:** full jobs pipeline ownership or broad testing strategy
 > - **Then inspect:** `src/jobs_fetcher.py`, `src/jobs/fetcher_compat_{exports,runtime}.py`, `src/jobs/pipeline*.py`, `src/jobs/state*.py`, and [`testing.md`](testing.md)
-> - **Last updated:** 2026-12-02 (loss funnel and preserved run identity)
+> - **Last updated:** 2026-12-04 (failed-report `outputs.changed`, the preserved-run failure line)
 
 ## CLI runtime options
 
@@ -34,7 +34,7 @@
 - `--social-config-path`: path to social source config JSON.
 - `--social-lookback-minutes` (default `30`): recency window used by social source polling.
 - `--quiet`: suppress per-source progress logs.
-- Exit codes and the terminal line: a completed run prints `Jobs fetch completed. ...` and exits `0`; a run that finishes with no output (or an invalid `--only-sources` selection) exits `2`; a run that raises prints one `Jobs fetch failed. Error code: ... Published output preserved: ... Report: ...` line and exits `1` instead of ending in a bare traceback. `Published output preserved: yes (run <id> started <time>)` means the persisted failure report's `summary.publishedOutputUnchanged` is true and names the run whose output it kept; `no` means the run did not leave the feed untouched; `unknown` means no failure report could be written. A failed run that left the feed untouched also names the run whose output it kept (`summary.preservedRunId` with its started/finished times), so the next run can still say whose feed it carried forward.
+- Exit codes and the terminal line: a completed run prints `Jobs fetch completed. ...` and exits `0`; a run that finishes with no output (or an invalid `--only-sources` selection) exits `2`; a run that raises prints one `Jobs fetch failed. Error code: ... Published output preserved: ... Report: ...` line and exits `1` instead of ending in a bare traceback. `Published output preserved: yes (run <id> started <time>)` means the persisted failure report's `summary.publishedOutputUnchanged` is true and names the run whose output it kept; `no` means the run did not prove it left the feed untouched — `summary.publishedOutputUnchanged` stays phase-derived and conservative, so a failure inside `writing_outputs` reports `no` even when no output file had landed and `outputs.changed` is all-false; `unknown` means no failure report could be written. A failed run that left the feed untouched also names the run whose output it kept (`summary.preservedRunId` with its started/finished times), so the next run can still say whose feed it carried forward.
 
 ## Source scheduling
 

@@ -5,7 +5,7 @@
 > - **Canonical for:** data contracts between pipeline, bridge, frontend, and local user data flows
 > - **Not canonical for:** subsystem ownership or route wiring
 > - **Then inspect:** `src/core/schemas.py`, `src/core/contracts.py`, the owning `src/jobs/common/contracts_{runtime,source_reports,task_state,fetch_report}.py` modules, relevant tests, and the owning runtime docs
-> - **Last updated:** 2026-12-02 (completed-fetch task-state heartbeat ordering)
+> - **Last updated:** 2026-12-04 (failed-report `outputs.changed` and the preserved-run failure line)
 > - **Also update when changing contract shape:** `src/core/schemas.py`, `src/core/contracts.py`, the owning `src/jobs/common/contracts_{runtime,source_reports,task_state,fetch_report}.py` modules, relevant tests, and any affected UI/runtime docs
 
 This document serves as the absolute boundary and source of truth for data structures passed between the Python pipeline (`src/jobs/`) and the Vanilla JS frontend (`frontend/`).
@@ -1788,7 +1788,9 @@ A failed report's `outputs.changed` says what the run actually replaced: `json` 
 `lightJson` are recorded as each file lands, so a crash after `jobs.json` was committed
 cannot claim the feed did not change while the same report says the output was not
 preserved. Normalization narrows a failed payload's four emitted flags to those two write
-flags, exactly as it narrows the completed payload.
+flags, exactly as it narrows the completed payload. `summary.publishedOutputUnchanged`
+stays phase-derived and conservative: it is false for any failure inside `writing_outputs`,
+so `outputs.changed` is the per-file truth and the two can differ before a write lands.
 
 | Field | Type | Description |
 |---|---|---|

@@ -322,8 +322,8 @@ So the one situation where a user most needs to know whose feed survived — the
 is the one that does not say.
 
 **Change.** Pass the composed value, not the summary dict: `_failure_summary_from_report`
-already holds the report's `summary`, so it passes `_preserved_output_state(summary)` into
-`_print_failure_summary`, which prints it where the boolean is printed today, and
+already holds the report's `summary`, so it passes `_failure_preserved_output_state(summary)`
+into `_print_failure_summary`, which prints it where the boolean is printed today, and
 `_print_pipeline_failure`'s no-report branch passes `unknown`. Keep the `Published output
 preserved:` prefix.
 
@@ -339,7 +339,7 @@ restoring the boolean value.
 the promise at `docs/fetcher-runtime-contracts.md:37` holds.
 
 **Landed (Batch B).** `_print_failure_summary` prints the composed
-`_preserved_output_state(summary)` text, so a failure names the run and its start exactly as
+`_failure_preserved_output_state(summary)` text, so a failure names the run and its start exactly as
 the completed line does; the no-report branch still prints `unknown`, and
 `_published_output_preserved` is deleted rather than left unused.
 

@@ -62,8 +62,11 @@ def make_pipeline_setup(
         fetched_rows_writer=None,
         previous_run_identity=None,
     )
-    missing = {field.name for field in fields(PipelineRunSetup)} - set(vars(setup))
+    declared = {field.name for field in fields(PipelineRunSetup)}
+    missing = declared - set(vars(setup))
     assert not missing, f"setup double is missing PipelineRunSetup fields: {sorted(missing)}"
+    unknown = set(overrides) - declared
+    assert not unknown, f"setup double got unknown PipelineRunSetup fields: {sorted(unknown)}"
     for key, value in overrides.items():
         setattr(setup, key, value)
     return setup

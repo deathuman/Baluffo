@@ -391,30 +391,6 @@ def test_failed_finalization_persists_lock_holder_and_full_timeout_message(
     ]
 
 
-def test_failed_finalization_during_writing_outputs_reports_output_not_unchanged(
-    tmp_path: Path,
-) -> None:
-    """A failure after the commit started must not claim the feed is untouched."""
-    paths = build_pipeline_paths(tmp_path)
-    task_runtime = PipelineTaskRuntime(
-        run_id="fetch_writing_outputs",
-        started_at="2026-07-17T08:00:00+00:00",
-    )
-    cast(Any, task_runtime).finalization_phase_key = "writing_outputs"
-
-    report = pipeline_finalize.write_pipeline_failure_report(
-        setup=make_pipeline_setup(paths=paths, task_runtime=task_runtime),
-        output_dir=tmp_path,
-        canonical_rows=[],
-        run_id="fetch_writing_outputs",
-        error=RuntimeError("output write boom"),
-        finalization_started=True,
-    )
-
-    assert report is not None
-    assert report["summary"]["publishedOutputUnchanged"] is False
-
-
 def test_failed_finalization_reports_the_outputs_the_run_replaced(tmp_path: Path) -> None:
     """A crash after the writes must not say the feed did not change.
 
@@ -448,7 +424,7 @@ def test_failed_finalization_reports_the_outputs_the_run_replaced(tmp_path: Path
 
 
 def test_failed_finalization_before_the_writes_reports_no_change(tmp_path: Path) -> None:
-    """A crash before any write replaced nothing, so all four flags stay false."""
+    """A crash before any write replaced nothing, so every recorded flag is false."""
     before_writes = PipelineTaskRuntime(
         run_id="fetch_before_output_writes",
         started_at="2026-07-17T08:00:00+00:00",
@@ -465,6 +441,9 @@ def test_failed_finalization_before_the_writes_reports_no_change(tmp_path: Path)
     )
 
     assert report is not None
+    # The phase-derived flag stays conservative: entering `writing_outputs`
+    # means the feed is not proven preserved, whatever was recorded.
+    assert report["summary"]["publishedOutputUnchanged"] is False
     assert report["outputs"]["changed"] == {"json": False, "lightJson": False}
 
 
