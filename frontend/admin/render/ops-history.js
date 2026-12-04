@@ -19,6 +19,7 @@ import {
   formatDateTime,
   formatDuration,
   formatSignedInt,
+  formatPreservedPreviousRun,
   getRunStatusChipClass
 } from "./ops-shared.js";
 import { renderRunDetailHtml } from "./ops-run-detail.js";
@@ -365,6 +366,18 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
       )
     );
     const abortRequested = rowAbortRequested(row);
+    // The derived status and task type, not the raw row fields: a failed
+    // report is stored as `status: "error"` while the view says `failed`.
+    const preservedFailure = formatPreservedPreviousRun(summary, {
+      taskType: runView.taskType,
+      status: runView.status
+    });
+    // The failed cell names the failure, then whose feed survived. With no
+    // failure count it keeps the warning it showed before, rather than trading
+    // that line for the preserved sentence.
+    const failedTitle = runView.failureSummary
+      ? [runView.failureSummary, preservedFailure].filter(Boolean).join(" | ")
+      : [preservedFailure, runView.warningSummary].filter(Boolean).join(" | ");
     return {
       key,
       runId: String(row?.runId || row?.id || ""),
@@ -399,7 +412,7 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
         : row?.type === "sync"
           ? Number(String(summary?.error || "").trim().length > 0 ? 1 : 0)
           : Number(summary?.failedSources || 0)).toLocaleString(),
-      failedTitle: runView.failureSummary || runView.warningSummary || "",
+      failedTitle,
       startedText: formatDateTime(row?.startedAt || ""),
       finishedText: statusToken === "running" || statusToken === "started"
         ? ""
@@ -414,6 +427,7 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
         : (runView.progressLabel || ""),
       warningSummary: runView.warningSummary || "",
       failureSummary: runView.failureSummary || "",
+      preservedFailure,
       progressStale: Boolean(runView.progressStale),
       diagnosticHints: Array.isArray(runView.diagnosticHints)
         ? runView.diagnosticHints
@@ -595,7 +609,8 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
         const view = viewByKey.get(key) || null;
         if (!view) return;
         rowEl.__runDetailHtml = renderRunDetailHtml(view, {
-          canCopyRunDiagnostics: Boolean(onCopyRunDiagnostics)
+          canCopyRunDiagnostics: Boolean(onCopyRunDiagnostics),
+          preservedFailure: view.preservedFailure
         });
       };
       rowEl.onkeydown = event => {

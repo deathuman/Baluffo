@@ -14,6 +14,28 @@ export function formatDateTime(value) {
   return new Date(parsed).toLocaleString();
 }
 
+// A failed fetch records the run whose output it kept, so the next run can still
+// say whose jobs it carried forward. A completed run that kept an earlier feed
+// carries the same keys, so the sentence is built only for a failed fetch; an
+// older or unknown chain leaves the id empty, and naming the empty run would read
+// as a run that is not there.
+export function formatPreservedPreviousRun(summary, { taskType = "", status = "" } = {}) {
+  if (String(status || "").trim().toLowerCase() !== "failed") return "";
+  if (String(taskType || "").trim().toLowerCase() !== "fetch") return "";
+  if (summary?.preservedPreviousOutput !== true) return "";
+  const runId = String(summary?.preservedRunId || "").trim();
+  if (!runId) return "";
+  // A stamp the row cannot parse is dropped rather than printed as "unknown":
+  // the run is still named, and no other run's start time is invented.
+  const startedRaw = String(summary?.preservedRunStartedAt || "").trim();
+  const startedAt = startedRaw && Number.isFinite(Date.parse(startedRaw))
+    ? formatDateTime(startedRaw)
+    : "";
+  return startedAt
+    ? `Preserved previous output: run ${runId} started ${startedAt}`
+    : `Preserved previous output: run ${runId}`;
+}
+
 // The run rows give "Finished" a narrow fixed track, and `toLocaleString()`
 // ("9/21/2026, 9:58:38 AM") cannot fit it — it was being ellipsized to nothing
 // useful. This is the compact form for that one cell; the full localized stamp

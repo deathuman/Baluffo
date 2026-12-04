@@ -287,7 +287,8 @@ function renderWorkItems(items) {
 
 export function renderRunDetailHtml(view, {
   analysis = null,
-  canCopyRunDiagnostics = false
+  canCopyRunDiagnostics = false,
+  preservedFailure = ""
 } = {}) {
   if (!view) return "";
   const detail = analysis && typeof analysis === "object" && !Array.isArray(analysis)
@@ -307,9 +308,14 @@ export function renderRunDetailHtml(view, {
     timing.durationLabel ? `<span><strong>Duration</strong> ${escapeHtml(timing.durationLabel)}</span>` : ""
   ].filter(Boolean).join("");
 
+  // One failure line: what failed, then whose feed survived. The caller composes
+  // the identity from the row's summary (see `formatPreservedPreviousRun`),
+  // because the Admin shell's shared view model is at its hard byte budget and
+  // cannot carry the sentence itself.
+  const failureLine = [detail.failureSummary, preservedFailure].filter(Boolean).join(" | ");
   const messages = [
     detail.warningSummary ? `<div class="admin-ops-run-detail-warning">${escapeHtml(detail.warningSummary)}</div>` : "",
-    detail.failureSummary ? `<div class="admin-ops-run-detail-failure">${escapeHtml(detail.failureSummary)}</div>` : "",
+    failureLine ? `<div class="admin-ops-run-detail-failure">${escapeHtml(failureLine)}</div>` : "",
     detail.remediationHint ? `<div class="admin-ops-run-analysis-hint">${escapeHtml(detail.remediationHint)}</div>` : ""
   ].filter(Boolean).join("");
 
