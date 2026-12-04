@@ -117,6 +117,9 @@ def _reset_storage_compaction_hold_each_test() -> Generator[None]:
     from src.bridge import storage_health, storage_task_rows
 
     storage_health.set_storage_compaction_hold(False)
+    # A store a test leaves open would otherwise be baselined by the next
+    # test's hold, consuming a read a test may have scripted per store.
+    storage_health.close_storage_stores()
     storage_task_rows.set_task_lifecycle(None)
     yield
 

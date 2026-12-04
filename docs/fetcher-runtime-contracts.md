@@ -34,7 +34,7 @@
 - `--social-config-path`: path to social source config JSON.
 - `--social-lookback-minutes` (default `30`): recency window used by social source polling.
 - `--quiet`: suppress per-source progress logs.
-- Exit codes and the terminal line: a completed run prints `Jobs fetch completed. ...` and exits `0`; a run that finishes with no output (or an invalid `--only-sources` selection) exits `2`; a run that raises prints one `Jobs fetch failed. Error code: ... Published output preserved: ... Report: ...` line and exits `1` instead of ending in a bare traceback. `Published output preserved: yes` means the persisted failure report's `summary.publishedOutputUnchanged` is true; `unknown` means the report could not be written.
+- Exit codes and the terminal line: a completed run prints `Jobs fetch completed. ...` and exits `0`; a run that finishes with no output (or an invalid `--only-sources` selection) exits `2`; a run that raises prints one `Jobs fetch failed. Error code: ... Published output preserved: ... Report: ...` line and exits `1` instead of ending in a bare traceback. `Published output preserved: yes` means the persisted failure report's `summary.publishedOutputUnchanged` is true; `unknown` means the report could not be written. A failed run that left the feed untouched also names the run whose output it kept (`summary.preservedRunId` with its started/finished times), so the next run can still say whose feed it carried forward.
 
 ## Source scheduling
 
