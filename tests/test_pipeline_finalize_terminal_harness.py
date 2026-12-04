@@ -303,7 +303,6 @@ def _run_finalize(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    task_runtime: Any | None = None,
     source_reports: list[dict[str, Any]] | None = None,
     source_state_rows: dict[str, Any] | None = None,
     runtime_payload: dict[str, Any] | None = None,
@@ -317,11 +316,11 @@ def _run_finalize(
     )
     paths = build_pipeline_paths(tmp_path)
     progress_phase = {"key": "deduplicating", "label": "Deduplicating"}
-    if task_runtime is None:
-        task_runtime = SimpleNamespace(
-            task_rows=[{"id": "task-1"}],
-            recent_events=[{"event": "source_progress"}],
-        )
+    task_runtime = SimpleNamespace(
+        task_rows=[{"id": "task-1"}],
+        recent_events=[{"event": "source_progress"}],
+    )
+    calls["task_runtime"] = task_runtime
 
     def write_progress_report(*, force: bool = False) -> None:
         calls["progress_reports"].append({"force": force, "phase": dict(progress_phase)})
@@ -393,29 +392,6 @@ def test_each_output_file_is_recorded_before_the_next_one_is_written(
     assert recorded_after == [("json", 1), ("lightJson", 2)]
 
 
-def test_finalize_records_the_outputs_it_actually_wrote(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The failed report reads these flags, so the success path records them.
-
-    Without this the failure payload would read an empty map and report that a
-    failed run replaced nothing, even after jobs.json was committed.
-    """
-    runtime = SimpleNamespace(
-        task_rows=[{"id": "task-1"}],
-        recent_events=[{"event": "source_progress"}],
-    )
-
-    _run_finalize(tmp_path, monkeypatch, task_runtime=runtime)
-
-    assert runtime.written_outputs == {
-        "json": True,
-        "lightJson": True,
-        "availabilityHistory": True,
-        "availabilitySweepPlan": True,
-    }
-
-
 def test_finalize_carries_preserved_run_identity_into_summary_and_sidecar(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -482,6 +458,14 @@ def test_finalize_pipeline_run_writes_terminal_outputs_and_report_shape(
     assert report["outputs"]["json"] == str(paths.json_path)
     assert report["outputs"]["lightJson"] == str(paths.light_json_path)
     assert json.loads(paths.report_path.read_text(encoding="utf-8")) == report
+    # The failed report reads these flags, so the success path records them;
+    # without this it would report that a failed run replaced nothing.
+    assert calls["task_runtime"].written_outputs == {
+        "json": True,
+        "lightJson": True,
+        "availabilityHistory": True,
+        "availabilitySweepPlan": True,
+    }
 
     assert report["schemaVersion"] == pipeline_finalize.SCHEMA_VERSION
     assert report["runId"] == "fetch_1"

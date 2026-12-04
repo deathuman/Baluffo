@@ -1,16 +1,14 @@
 """Freeze the failed payload's own keys, so a reducer cannot drop one quietly.
 
-The failure payload is assembled by hand in
-``build_failed_pipeline_report_payload``: its summary literals and its
-``outputs.changed`` map are written out one key at a time, and a key that
-disappears takes a claim with it — a failed report that stops naming the run
-whose feed it kept, or that stops saying what it replaced, is the defect this
-plan exists to fix. Reading the checked-out writer with ``ast`` catches that
-before a push, without importing the module or building a payload.
+``build_failed_pipeline_report_payload`` writes its summary and its
+``outputs.changed`` map out one key at a time, and a key that disappears takes
+a claim with it — a failed report that stops saying what it replaced, or that
+stops naming the run whose feed it kept. Reading the checked-out writer with
+``ast`` catches that before a push, without importing the module.
 
 A key added on purpose updates the frozen set in the same commit. That is the
-ratchet: the list is the whole check, so a shrinking payload fails until the
-list moves with it.
+ratchet: the frozen sets are the whole check, so a shrinking payload fails
+until they move with it.
 """
 
 from __future__ import annotations
@@ -53,8 +51,18 @@ def build_failed_pipeline_report_payload():
 """
 
 
+def _literal_string_keys(node: ast.AST) -> frozenset[str]:
+    """The literal string keys of a dict display (unpackings are skipped)."""
+    if not isinstance(node, ast.Dict):
+        return frozenset()
+    return frozenset(
+        key.value
+        for key in node.keys
+        if isinstance(key, ast.Constant) and isinstance(key.value, str)
+    )
+
+
 def _dict_items(node: ast.AST) -> dict[str, ast.AST]:
-    """The literal string keys of a dict display, mapped to their values."""
     if not isinstance(node, ast.Dict):
         return {}
     return {
@@ -64,73 +72,51 @@ def _dict_items(node: ast.AST) -> dict[str, ast.AST]:
     }
 
 
-def _builder_function(source: str) -> ast.FunctionDef:
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.FunctionDef) and node.name == (
-            "build_failed_pipeline_report_payload"
-        ):
-            return node
-    raise AssertionError(
-        "src/jobs/finalize_failure_report.py no longer defines "
-        "build_failed_pipeline_report_payload, so this guard cannot read its keys"
+def _payload_key_sets(source: str) -> tuple[frozenset[str], frozenset[str]]:
+    """The summary and ``outputs.changed`` key sets the failed payload ships."""
+    builder = next(
+        (
+            node
+            for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.FunctionDef)
+            and node.name == "build_failed_pipeline_report_payload"
+        ),
+        None,
     )
-
-
-def _payload_call(builder: ast.FunctionDef) -> ast.Call:
+    assert builder is not None, "build_failed_pipeline_report_payload is gone"
+    summary_keys: frozenset[str] = frozenset()
+    payload: dict[str, ast.AST] = {}
     for node in ast.walk(builder):
-        if (
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+            if isinstance(target, ast.Name) and target.id == "summary":
+                summary_keys = _literal_string_keys(node.value)
+        elif (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
             and node.func.attr == "normalize_fetch_report_payload"
         ):
-            return node
-    raise AssertionError(
-        "build_failed_pipeline_report_payload no longer normalizes its payload through "
-        "normalize_fetch_report_payload, so this guard cannot read its keys"
-    )
-
-
-def _summary_literal_keys(builder: ast.FunctionDef) -> frozenset[str]:
-    for node in ast.walk(builder):
-        if not isinstance(node, ast.Assign) or len(node.targets) != 1:
-            continue
-        target = node.targets[0]
-        if isinstance(target, ast.Name) and target.id == "summary":
-            return frozenset(_dict_items(node.value))
-    raise AssertionError(
-        "build_failed_pipeline_report_payload no longer assigns its summary literal, "
-        "so this guard cannot read its keys"
-    )
-
-
-def _payload_key_sets(source: str) -> tuple[frozenset[str], frozenset[str]]:
-    builder = _builder_function(source)
-    call = _payload_call(builder)
-    assert call.args, "the failed payload builder no longer passes its payload positionally"
-    payload = _dict_items(call.args[0])
-    summary_ref = payload["summary"]
+            assert node.args, "the failed payload is no longer passed positionally"
+            payload = _dict_items(node.args[0])
+    summary_ref = payload.get("summary")
     assert isinstance(summary_ref, ast.Name) and summary_ref.id == "summary", (
         "the failed payload no longer ships the summary literal this guard freezes"
     )
-    outputs = _dict_items(payload["outputs"])
-    changed = _dict_items(outputs["changed"])
-    return _summary_literal_keys(builder), frozenset(changed)
+    outputs = _dict_items(payload.get("outputs", ast.Dict(keys=[], values=[])))
+    assert "changed" in outputs, "the failed payload no longer ships outputs.changed"
+    return summary_keys, _literal_string_keys(outputs["changed"])
 
 
 def test_the_failed_payload_keeps_its_frozen_key_sets() -> None:
     summary_keys, changed_keys = _payload_key_sets(WRITER.read_text(encoding="utf-8"))
 
     assert summary_keys == SUMMARY_KEYS, (
-        "the failed payload's summary keys changed: "
-        f"dropped={sorted(SUMMARY_KEYS - summary_keys)} "
-        f"added={sorted(summary_keys - SUMMARY_KEYS)} — restore the key, or move the "
-        "frozen set in the same commit if the change is intended"
+        f"summary dropped={sorted(SUMMARY_KEYS - summary_keys)} "
+        f"added={sorted(summary_keys - SUMMARY_KEYS)}"
     )
     assert changed_keys == CHANGED_KEYS, (
-        "the failed payload's outputs.changed keys changed: "
-        f"dropped={sorted(CHANGED_KEYS - changed_keys)} "
-        f"added={sorted(changed_keys - CHANGED_KEYS)} — the completed payload emits all "
-        "four, so a failed one must too"
+        f"outputs.changed dropped={sorted(CHANGED_KEYS - changed_keys)} "
+        f"added={sorted(changed_keys - CHANGED_KEYS)}"
     )
 
 

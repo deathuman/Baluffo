@@ -85,15 +85,11 @@ def _apply_final_output_loss_counts(
         loss["dedupMerged"] = max(0, canonical_kept - final_output)
 
 
-def _ignore_written_output(_key: str, _written: bool) -> None:
-    """The default per-file sink: a caller that does not record ignores it."""
-
-
 def _write_output_rows(
     paths,
     deduped_payload_rows: list[dict[str, Any]],
     *,
-    record_written: Callable[[str, bool], None] = _ignore_written_output,
+    record_written: Callable[[str, bool], None],
 ) -> tuple[bool, bool]:
     from src.jobs import pipeline_finalize as _pf
 

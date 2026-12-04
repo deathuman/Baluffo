@@ -5,12 +5,12 @@
 > - **Status:** Partly landed. Batch A (§1, §5, §6) and Batch B (§2, §3, §7) are
 >   implemented; §4 and §8 are still planned. Each landed item is recorded under
 >   *Batch A landed* and *Batch B landed* below
-> - **Verified against:** eae6ccbf
+> - **Verified against:** 1baaa711
 > - **Use this when:** picking up any of the eight fetch-failure follow-ups, or deciding whether one is still worth doing
 > - **Canonical for:** the eight items' scope, their sequencing, and the two decisions a reader would otherwise get wrong — §3 is a live-tree guard, not the fixture test, and §8 writes into the untagged `0.3.071` section and regenerates `release-notes.md` from it rather than parking the bullet in `[Unreleased]`
 > - **Not canonical for:** the failed-report payload shape (see [`../fetcher-runtime-contracts.md`](../fetcher-runtime-contracts.md) and [`../DATA_CONTRACT.md`](../DATA_CONTRACT.md)), the Admin route contract (see [`../admin-bridge-api.md`](../admin-bridge-api.md)), or release procedure (see [`../RELEASE.md`](../RELEASE.md))
 > - **Then inspect:** [`../fetcher-runtime-contracts.md`](../fetcher-runtime-contracts.md), [`../DATA_CONTRACT.md`](../DATA_CONTRACT.md), [`../admin-bridge-api.md`](../admin-bridge-api.md), [`../testing.md`](../testing.md)
-> - **Last updated:** 2026-12-04 (Batch B measured on the working tree above `eae6ccbf`: §2's `changed` now comes from the writes the runtime recorded, so the availability pair is recorded and then narrowed with the completed payload's; earlier, Batch A measured on the working tree above `550d3d30`: §6's leak was 12 of 15 tests, not 3, and §5's corrupt report does not raise)
+> - **Last updated:** 2026-12-04 (Batch B measured on the working tree above `1baaa711`: §2 records `json`/`lightJson` per file as each lands and the availability pair per call, and normalization narrows both payloads to the two stored write flags; earlier, Batch A measured on the working tree above `550d3d30`: §6's leak was 12 of 15 tests, not 3, and §5's corrupt report does not raise)
 
 ## Why these eight, and why now
 
@@ -136,13 +136,16 @@ keeps the literal all-false, which is honest there — write that down so nobody
 a `getattr` on `None`. Add one sentence to the failed-payload section of
 `docs/DATA_CONTRACT.md`.
 
-**Gate.** `python -m pytest tests/test_pipeline_failure_report.py tests/test_pipeline_finalize_terminal_harness.py tests/test_fetch_count_semantics.py -q -p no:randomly --basetemp=.tmp/pytest/failure-changed`, plus one case in `tests/test_pipeline_failure_report.py` next to the writing-outputs test at `:350`: a run that fails after the writes reports `changed.json is True`, and one that fails before them still reports all four false.
+**Gate.** `python -m pytest tests/test_pipeline_failure_report.py tests/test_pipeline_finalize_terminal_harness.py tests/test_fetch_count_semantics.py -q -p no:randomly --basetemp=.tmp/pytest/failure-changed`, plus one case in `tests/test_pipeline_failure_report.py` next to the writing-outputs test at `:350`: a run that fails after the writes reports `changed.json is True`, and one that fails before them still reports `changed.json` and `changed.lightJson` false (the
+stored shape; the availability pair never reaches the artifact).
 
 **Risk and rollback.** A test that asserts the failure payload's `changed` is all-false would
-now encode the defect; find it and invert it rather than adding an exception. One bound stays
-honest: each pair of flags is set by one call, so a crash between the two files of a pair
-cannot be attributed and both flip together — a lower bound on precision, not a wrong answer.
-Roll back by returning the literal.
+now encode the defect; find it and invert it rather than adding an exception. `json` and
+`lightJson` are recorded per file, so a crash between them is attributed. One bound stays
+honest: the availability pair is recorded after its own call, so a crash between the two files
+of that pair flips both together — a lower bound on precision, not a wrong answer, and
+normalization drops the pair from both payloads so nothing reads it. Roll back by returning
+the literal.
 
 **Done when.** A failed run's `outputs.changed` has the same four keys as a successful one
 before normalization — both narrow to the same two write flags — and its `json`/`lightJson`

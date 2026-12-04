@@ -291,6 +291,9 @@ def build_failed_pipeline_report_payload(
                 "changed": {
                     "json": bool(written_outputs.get("json")),
                     "lightJson": bool(written_outputs.get("lightJson")),
+                    # Pre-normalization parity with the completed payload only:
+                    # `_normalize_outputs` narrows both payloads to the two
+                    # write flags above, so nothing stores this pair today.
                     "availabilityHistory": bool(written_outputs.get("availabilityHistory")),
                     "availabilitySweepPlan": bool(written_outputs.get("availabilitySweepPlan")),
                 },
