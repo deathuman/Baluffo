@@ -67,6 +67,14 @@ Local listeners now use a 128-deep listen backlog and HTTP/1.1 keep-alive (see
 the backlog. If the banner still appears, capture `acceptMetrics` before
 changing anything else.
 
+A `BrokenPipeError` traceback for a proxied 504 is a departed client, not a
+gateway failure. The perf gate dumps the container logs
+(`docker logs baluffo-perf || true`), and a slow route's last write is the one
+a tab that already navigated away never receives, so that traceback is noise in
+the dump. The bridge, the desktop site, and the container gateway drop that
+write and close the connection quietly (`src/shared/client_disconnect.py`);
+only a traceback for another write is a real failure.
+
 `maxAcceptWaitMs` is a GIL measure, not only a queue measure: the stopwatch
 stops when `accept()` returns to Python, so the recorded wait includes
 reacquiring the GIL. One uninterrupted C call elsewhere in the process raises it
