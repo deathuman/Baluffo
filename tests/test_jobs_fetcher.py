@@ -1,6 +1,7 @@
 # ruff: noqa: F401
 import sys
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 from src import jobs_fetcher as jf
@@ -15,6 +16,7 @@ from src.jobs.adapters.static_detail_heuristics import (
     source_detail_retries_for,
 )
 from src.jobs.common import config as jobs_common_config
+from tests.helpers.pipeline_setup import make_pipeline_setup
 
 
 def test_jobs_fetcher_keeps_parser_compatibility_exports() -> None:
@@ -315,50 +317,13 @@ def test_run_pipeline_resolves_shared_defaults_at_call_time(tmp_path: Path, monk
     assert finalized["circuit_breaker_zero_kept"] == 4
 
 
-def _pipeline_setup_stub(tmp_path: Path, **overrides: object) -> object:
+def _pipeline_setup_stub(tmp_path: Path, **overrides: Any) -> object:
     """Minimal setup object for driving run_pipeline's failure guard.
 
-    The stub stands in for the real ``PipelineRunSetup``; assert it covers every
-    field the dataclass declares, so a new field fails here instead of as a
-    missing attribute inside whichever guard reads it first.
+    The field map and the ``PipelineRunSetup`` coverage guard live in
+    ``tests.helpers.pipeline_setup``, so this name only keeps the local seam.
     """
-    from dataclasses import fields
-    from types import SimpleNamespace
-
-    from src.jobs.pipeline_run_setup import PipelineRunSetup
-
-    setup = SimpleNamespace(
-        progress_phase={},
-        runtime_payload={},
-        paths=SimpleNamespace(output_dir=tmp_path),
-        source_reports=[],
-        started_at="2026-12-01T00:00:00+00:00",
-        seeded_row_count=0,
-        using_default_loaders=True,
-        selected_loaders=[],
-        effective_seed_from_existing_output=False,
-        source_state_rows=[],
-        lifecycle_rows=[],
-        canonical_rows=[],
-        async_fetcher=None,
-        fetch_text_limited=None,
-        fetch_text_static_limited=None,
-        static_listing_async_fetch=None,
-        stage_config=None,
-        fetched_rows_writer=None,
-        redirect_resolver=None,
-        lifecycle_state_fingerprint="",
-        previous_run_identity=None,
-        task_runtime=SimpleNamespace(finalization_phase_key=""),
-        write_task_state=lambda **_kwargs: None,
-        write_progress_report=lambda **_kwargs: None,
-        stop_progress_reporter=lambda: None,
-    )
-    missing = {field.name for field in fields(PipelineRunSetup)} - set(vars(setup))
-    assert not missing, f"setup stub is missing PipelineRunSetup fields: {sorted(missing)}"
-    for key, value in overrides.items():
-        setattr(setup, key, value)
-    return setup
+    return make_pipeline_setup(tmp_path, **overrides)
 
 
 def test_run_pipeline_forwards_the_setup_run_identity_to_finalize(

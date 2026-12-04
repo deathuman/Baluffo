@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -18,28 +17,7 @@ from src.jobs.pipeline_bootstrap import build_pipeline_paths
 from src.jobs.pipeline_runtime_summary import PipelineTaskRuntime
 from src.jobs.preserved_run_identity import read_preserved_run_identity
 from tests.helpers import jobs_reporting
-
-
-def _failure_report_setup(
-    paths: Any,
-    *,
-    task_runtime: Any,
-    source_reports: list[dict[str, Any]] | None = None,
-    runtime_payload: dict[str, Any] | None = None,
-    write_task_state: Any | None = None,
-    started_at: str = "2026-07-17T08:00:00+00:00",
-    previous_run_identity: dict[str, str] | None = None,
-) -> SimpleNamespace:
-    """The attributes the failure writer reads from a prepared run setup."""
-    return SimpleNamespace(
-        paths=paths,
-        source_reports=[] if source_reports is None else source_reports,
-        runtime_payload={} if runtime_payload is None else runtime_payload,
-        task_runtime=task_runtime,
-        write_task_state=write_task_state,
-        started_at=started_at,
-        previous_run_identity=previous_run_identity,
-    )
+from tests.helpers.pipeline_setup import make_pipeline_setup
 
 
 def test_failed_finalization_writes_terminal_report_and_bounded_identity_counts(
@@ -67,8 +45,8 @@ def test_failed_finalization_writes_terminal_report_and_bounded_identity_counts(
     task_state_calls: list[dict[str, Any]] = []
 
     report = pipeline_finalize.write_pipeline_failure_report(
-        setup=_failure_report_setup(
-            paths,
+        setup=make_pipeline_setup(
+            paths=paths,
             task_runtime=task_runtime,
             source_reports=[{"name": "source_1", "status": "ok", "keptCount": 4}],
             runtime_payload={"selectedSourceCount": 1},
@@ -176,8 +154,8 @@ def test_failed_pipeline_report_writer_keeps_terminal_evidence_when_builder_rais
 
     assert (
         pipeline_finalize.write_pipeline_failure_report(
-            setup=_failure_report_setup(
-                paths,
+            setup=make_pipeline_setup(
+                paths=paths,
                 task_runtime=task_runtime,
                 write_task_state=lambda **kwargs: task_state_calls.append(kwargs),
             ),
@@ -223,7 +201,7 @@ def test_failed_pipeline_report_builder_failure_without_writer_still_sets_phase(
 
     assert (
         pipeline_finalize.write_pipeline_failure_report(
-            setup=_failure_report_setup(paths, task_runtime=task_runtime),
+            setup=make_pipeline_setup(paths=paths, task_runtime=task_runtime),
             output_dir=tmp_path,
             canonical_rows=[],
             run_id="fetch_build_error_no_writer",
@@ -268,6 +246,72 @@ def test_pipeline_failure_report_without_setup_writes_report_from_output_dir(
     ]
 
 
+def test_failure_report_without_setup_survives_a_corrupt_previous_report(
+    tmp_path: Path,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """A corrupt previous record must not stop the report that replaces it."""
+    paths = build_pipeline_paths(tmp_path)
+    paths.report_path.write_text("{", encoding="utf-8")
+
+    report = pipeline_finalize.write_pipeline_failure_report(
+        setup=None,
+        output_dir=tmp_path,
+        canonical_rows=[],
+        run_id="fetch_corrupt_previous",
+        error=RuntimeError("setup boom"),
+        finalization_started=False,
+        started_at="2026-07-17T08:00:00+00:00",
+    )
+
+    assert report is not None
+    assert report["status"] == "error"
+    assert report["summary"]["publishedOutputUnchanged"] is True
+    # The reader tolerates the corrupt record, so there is no identity to name;
+    # naming this run's own identity would be a lie about the feed.
+    assert "preservedPreviousOutput" not in report["summary"]
+    assert json.loads(paths.report_path.read_text(encoding="utf-8")) == report
+    # The reader tolerates the record, so this tolerated case must stay quiet.
+    assert capfd.readouterr().err == ""
+
+
+def test_failure_report_warns_when_the_preserved_identity_read_raises(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """An identity read that raises must not stop the report or go silent."""
+    paths = build_pipeline_paths(tmp_path)
+
+    def corrupt_reader(_report_path: Path) -> dict[str, str]:
+        raise json.JSONDecodeError("Expecting property name enclosed in double quotes", "{", 1)
+
+    monkeypatch.setattr(
+        "src.jobs.preserved_run_identity.read_preserved_run_identity", corrupt_reader
+    )
+
+    report = pipeline_finalize.write_pipeline_failure_report(
+        setup=None,
+        output_dir=tmp_path,
+        canonical_rows=[],
+        run_id="fetch_identity_read_failed",
+        error=RuntimeError("setup boom"),
+        finalization_started=False,
+        started_at="2026-07-17T08:00:00+00:00",
+    )
+
+    assert report is not None
+    assert report["status"] == "error"
+    assert report["summary"]["publishedOutputUnchanged"] is True
+    assert "preservedPreviousOutput" not in report["summary"]
+    assert json.loads(paths.report_path.read_text(encoding="utf-8")) == report
+    stderr = capfd.readouterr().err
+    assert "WARN preserved_identity_read_failed type=JSONDecodeError" in stderr
+    bounded_path = " ".join(str(paths.report_path).split())
+    assert f"report={bounded_path}" in stderr
+    assert stderr.count("preserved_identity_read_failed") == 1
+
+
 def test_failed_finalization_persists_lock_holder_and_full_timeout_message(
     tmp_path: Path,
 ) -> None:
@@ -301,8 +345,8 @@ def test_failed_finalization_persists_lock_holder_and_full_timeout_message(
     timeout_error.candidate_count = 3
 
     report = pipeline_finalize.write_pipeline_failure_report(
-        setup=_failure_report_setup(
-            paths,
+        setup=make_pipeline_setup(
+            paths=paths,
             task_runtime=task_runtime,
             write_task_state=lambda **kwargs: task_state_calls.append(kwargs),
         ),
@@ -359,7 +403,7 @@ def test_failed_finalization_during_writing_outputs_reports_output_not_unchanged
     cast(Any, task_runtime).finalization_phase_key = "writing_outputs"
 
     report = pipeline_finalize.write_pipeline_failure_report(
-        setup=_failure_report_setup(paths, task_runtime=task_runtime),
+        setup=make_pipeline_setup(paths=paths, task_runtime=task_runtime),
         output_dir=tmp_path,
         canonical_rows=[],
         run_id="fetch_writing_outputs",
@@ -387,8 +431,8 @@ def test_failed_run_before_writing_outputs_carries_the_preserved_run_identity(
     )
 
     report = pipeline_finalize.write_pipeline_failure_report(
-        setup=_failure_report_setup(
-            paths,
+        setup=make_pipeline_setup(
+            paths=paths,
             task_runtime=task_runtime,
             previous_run_identity={
                 "runId": "fetch_original",
@@ -433,8 +477,8 @@ def test_failed_run_during_writing_outputs_drops_the_preserved_run_identity(
     cast(Any, task_runtime).finalization_phase_key = "writing_outputs"
 
     report = pipeline_finalize.write_pipeline_failure_report(
-        setup=_failure_report_setup(
-            paths,
+        setup=make_pipeline_setup(
+            paths=paths,
             task_runtime=task_runtime,
             previous_run_identity={
                 "runId": "fetch_original",
@@ -457,7 +501,9 @@ def test_failed_run_during_writing_outputs_drops_the_preserved_run_identity(
     assert read_preserved_run_identity(paths.report_path) == {}
 
 
-def test_setup_crash_still_names_the_run_the_feed_preserved(tmp_path: Path) -> None:
+def test_setup_crash_still_names_the_run_the_feed_preserved(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
     """A setup crash has no setup object, but the report still names the run."""
     paths = build_pipeline_paths(tmp_path)
     original = {
@@ -489,6 +535,8 @@ def test_setup_crash_still_names_the_run_the_feed_preserved(tmp_path: Path) -> N
         "startedAt": "2026-07-17T07:00:00+00:00",
         "finishedAt": "2026-07-17T07:05:00+00:00",
     }
+    # A healthy read names the run and prints nothing.
+    assert capfd.readouterr().err == ""
 
 
 def test_success_and_failure_reports_count_source_statuses_alike(tmp_path: Path) -> None:
@@ -595,7 +643,7 @@ def test_failure_writer_resolves_shared_inputs_through_finalize_coordinator(
     monkeypatch.setattr(pipeline_finalize, "normalize_fetch_report_payload", counting_normalize)
 
     report = pipeline_finalize.write_pipeline_failure_report(
-        setup=_failure_report_setup(paths, task_runtime=task_runtime),
+        setup=make_pipeline_setup(paths=paths, task_runtime=task_runtime),
         output_dir=tmp_path,
         canonical_rows=[],
         run_id="fetch_coordinator_seam",

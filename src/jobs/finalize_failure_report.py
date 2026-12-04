@@ -317,7 +317,16 @@ def _read_preserved_identity(report_path: Path) -> dict[str, str] | None:
 
     try:
         return read_preserved_run_identity(report_path) or None
-    except Exception:
+    except Exception as exc:
+        # The identity is the one record of whose feed this report kept, and a
+        # setup crash has no setup object carrying it. Losing it must not stop
+        # the failure report, but it must not go silent either.
+        print(
+            "[jobs_fetcher] WARN preserved_identity_read_failed "
+            f"type={type(exc).__name__} report={_bounded_failure_reason(str(report_path))}",
+            file=sys.stderr,
+            flush=True,
+        )
         return None
 
 

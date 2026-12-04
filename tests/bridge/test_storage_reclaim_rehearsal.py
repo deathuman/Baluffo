@@ -10,7 +10,7 @@ from __future__ import annotations
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -89,6 +89,31 @@ def _wait_for(predicate: Callable[[], bool], timeout: float) -> bool:
 
 def _status(data_dir: Path) -> str:
     return str(storage_reclaim.get_storage_reclaim_payload(data_dir)["storageReclaim"]["status"])
+
+
+def _close_rehearsal_stores() -> None:
+    """Close every store a rehearsal opened, inside that test's own run.
+
+    The rehearsal's own job opens the store: ``_compute_verdict`` calls
+    ``get_storage_store``, which caches it per data dir. ``tests/conftest.py``
+    closes open stores only *before* a test, so without this the store stays
+    open for the rest of its run and the last test of a session leaks.
+    """
+    storage_health.close_storage_stores()
+
+
+# A case hands the store it opened here; the teardown below closes it and
+# asserts it closed what it was handed, so deleting that close cannot pass.
+_HANDED_TO_TEARDOWN: list[BaluffoStore] = []
+
+
+@pytest.fixture(autouse=True)
+def _close_rehearsal_stores_each_test() -> Generator[None]:
+    yield
+    _close_rehearsal_stores()
+    handed = list(_HANDED_TO_TEARDOWN)
+    _HANDED_TO_TEARDOWN.clear()
+    assert all(store._closed for store in handed)
 
 
 def test_a_rehearsal_measures_the_copy_and_installs_nothing(
@@ -610,3 +635,36 @@ def test_operator_failure_text_never_leaks_a_class_name() -> None:
         storage_reclaim._operator_error("the bridge restarted before the run finished")
         == "the bridge restarted before the run finished"
     )
+
+
+def test_a_rehearsal_store_is_closed_by_the_module_teardown(
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """The rehearsal job opens a store, and this module's teardown closes it.
+
+    The store is the one ``_compute_verdict`` opened and cached, so this also
+    pins the caching that makes the close the job's store rather than a new one.
+    """
+    # The fix is the module's autouse close; deleting it must fail this case.
+    assert "_close_rehearsal_stores_each_test" in request.fixturenames
+    with workspace_tmpdir("reclaim-rehearsal-store-close") as data_dir:
+        _seed(data_dir, generations=2)
+        monkeypatch.setattr(
+            storage_reclaim,
+            "_compute_verdict",
+            lambda *_args, **_kwargs: _bloat_verdict(),
+        )
+        try:
+            started = storage_reclaim.start_storage_reclaim(data_dir, rehearsal=True)
+            assert started["started"] is True, started
+            assert _wait_for(lambda: _status(data_dir) in TERMINAL, 60.0)
+            # Whatever store the rehearsal opened is still open here: the
+            # module's autouse teardown is what closes it, so hand it over and
+            # let that teardown's own assertion fail if it stops closing.
+            store = storage_health.get_storage_store(data_dir)
+            assert store._closed is False
+            _HANDED_TO_TEARDOWN.append(store)
+        finally:
+            storage_reclaim.close_storage_reclaim_jobs()
+            close_storage_rebuild_jobs()
