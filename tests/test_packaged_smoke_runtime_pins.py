@@ -12,16 +12,18 @@ import pytest
 
 from src.ship.packaged_smoke import orchestrator as smoke_orchestrator
 from src.ship.packaged_smoke.runtime_pins import (
-    JS_PROOF_PATH,
     PLAYWRIGHT_PIN,
     PLAYWRIGHT_STAT_KEYS,
+    SCRAPY_PIN,
+    evaluate_runtime_pins,
+)
+from src.ship.packaged_smoke.runtime_pins_child import resolve_runtime_bootstrap_root
+from src.ship.packaged_smoke.runtime_pins_server import (
+    JS_PROOF_PATH,
     PROOF_PAGE_PATH,
     ROBOTS_PATH,
-    SCRAPY_PIN,
-    _resolve_runtime_bootstrap_root,
-    _start_proof_server,
-    _stop_proof_server,
-    evaluate_runtime_pins,
+    start_proof_server,
+    stop_proof_server,
 )
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -250,7 +252,7 @@ def test_evaluate_runtime_pins_fails_when_the_browser_crawl_never_requested_the_
 
 
 def test_proof_server_serves_the_job_posting_page_and_records_the_js_proof() -> None:
-    server, thread, requests = _start_proof_server()
+    server, thread, requests = start_proof_server()
     try:
         base_url = f"http://127.0.0.1:{int(server.server_address[1])}"
         with urllib.request.urlopen(base_url + PROOF_PAGE_PATH, timeout=5) as response:
@@ -262,7 +264,7 @@ def test_proof_server_serves_the_job_posting_page_and_records_the_js_proof() -> 
         with urllib.request.urlopen(base_url + ROBOTS_PATH, timeout=5) as response:
             assert "Allow: /" in response.read().decode("utf-8")
     finally:
-        _stop_proof_server(server, thread)
+        stop_proof_server(server, thread)
     assert PROOF_PAGE_PATH in requests
     assert JS_PROOF_PATH in requests
     assert ROBOTS_PATH in requests
@@ -276,17 +278,17 @@ def test_resolve_runtime_bootstrap_prefers_the_bootstrap_tree_then_versions() ->
         bootstrap_runner = bootstrap_root / "src" / "scrapers" / "runner.py"
         bootstrap_runner.parent.mkdir(parents=True)
         bootstrap_runner.write_text("", encoding="utf-8")
-        assert _resolve_runtime_bootstrap_root(exe_path) == bootstrap_root
+        assert resolve_runtime_bootstrap_root(exe_path) == bootstrap_root
 
         bootstrap_runner.unlink()
         version_root = tmp / "ship" / "app" / "versions" / "0.3.071"
         version_runner = version_root / "src" / "scrapers" / "runner.py"
         version_runner.parent.mkdir(parents=True)
         version_runner.write_text("", encoding="utf-8")
-        assert _resolve_runtime_bootstrap_root(exe_path) == version_root
+        assert resolve_runtime_bootstrap_root(exe_path) == version_root
 
         version_runner.unlink()
-        assert _resolve_runtime_bootstrap_root(exe_path) is None
+        assert resolve_runtime_bootstrap_root(exe_path) is None
 
 
 def _fake_smoke_root(

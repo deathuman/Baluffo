@@ -142,3 +142,34 @@ def post_json(
     timeout_s: float = 10.0,
 ) -> tuple[int, dict[str, Any]]:
     return request_json(url, method="POST", payload=payload or {}, timeout_s=timeout_s)
+
+
+def first_detail(envelope: dict[str, Any] | None) -> dict[str, Any]:
+    details = envelope.get("details") if isinstance(envelope, dict) else None
+    if isinstance(details, list) and details and isinstance(details[0], dict):
+        return dict(details[0])
+    return {}
+
+
+def stats_block(envelope: dict[str, Any] | None) -> dict[str, Any]:
+    stats = envelope.get("stats") if isinstance(envelope, dict) else None
+    return dict(stats) if isinstance(stats, dict) else {}
+
+
+def playwright_counters(envelope: dict[str, Any] | None) -> dict[str, Any]:
+    counters = stats_block(envelope).get("playwright")
+    return dict(counters) if isinstance(counters, dict) else {}
+
+
+def errors_text(envelope: dict[str, Any] | None) -> str:
+    if not isinstance(envelope, dict):
+        return "no error recorded"
+    errors = envelope.get("partialErrors")
+    if isinstance(errors, list) and errors:
+        return "; ".join(str(error) for error in errors if str(error or "").strip())
+    return "no error recorded"
+
+
+def probe_error_text(probe: dict[str, Any]) -> str:
+    error = probe.get("error")
+    return str(error or "").strip() or "no error recorded"
