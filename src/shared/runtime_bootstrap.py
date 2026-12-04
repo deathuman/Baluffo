@@ -1,0 +1,64 @@
+"""Locate the shipped runtime-bootstrap tree that installed sources run from.
+
+The desktop app's child-script mode runs a shipped script from
+``<runtime root>/src``. Two callers need that root: the frozen jobs adapter
+starts from an installed ``src`` tree, and the packaged first-run lane starts
+from the executable directory and only *finds* a shipped tree. This leaf owns
+both derivations and the layout they share, so the tree those scripts run from
+is described once. It does not own the directory name itself: the updater
+composes the same ``runtime-bootstrap`` segment from its own constants because
+it must not depend on the tree it repairs.
+"""
+
+from __future__ import annotations
+
+from functools import cmp_to_key
+from pathlib import Path
+
+from src.baluffo_version import compare_baluffo_versions
+
+RUNTIME_BOOTSTRAP_PARTS = ("ship", "app", "runtime-bootstrap")
+SHIPPED_RUNNER_SCRIPT = "scrapers/runner.py"
+
+
+def runtime_root_for_source(src_root: Path) -> Path:
+    """Return the runtime-bootstrap root that contains an installed ``src`` tree."""
+    return Path(src_root).expanduser().resolve().parent
+
+
+def adapter_source_root(module_file: Path) -> Path:
+    """Return the installed ``src`` tree a jobs adapter module file lives under."""
+    return Path(module_file).expanduser().resolve().parents[2]
+
+
+def adapter_runner_path(module_file: Path) -> Path:
+    """Return the shipped Scrapy runner a jobs adapter module file runs."""
+    return adapter_source_root(module_file) / SHIPPED_RUNNER_SCRIPT
+
+
+def resolve_runtime_bootstrap_root(exe_path: Path) -> Path | None:
+    """Find the shipped runtime root the app's child-script mode accepts.
+
+    The executable directory's own ``ship/app/runtime-bootstrap`` tree wins;
+    otherwise the newest ``ship/app/versions/<version>`` tree that ships the
+    runner script is used, ordered by the shipped Baluffo version comparator.
+    ``None`` means the app ships neither.
+    """
+    exe_dir = Path(exe_path).expanduser().resolve().parent
+    bootstrap_root = exe_dir.joinpath(*RUNTIME_BOOTSTRAP_PARTS)
+    if (bootstrap_root / "src" / SHIPPED_RUNNER_SCRIPT).is_file():
+        return bootstrap_root
+    versions_root = bootstrap_root.parent / "versions"
+    if not versions_root.is_dir():
+        return None
+    shipped_versions = sorted(
+        (
+            path.parents[2].name
+            for path in versions_root.glob(f"*/src/{SHIPPED_RUNNER_SCRIPT}")
+            if path.is_file()
+        ),
+        key=cmp_to_key(compare_baluffo_versions),
+    )
+    if not shipped_versions:
+        return None
+    return versions_root / shipped_versions[-1]

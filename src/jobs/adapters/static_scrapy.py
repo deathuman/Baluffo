@@ -36,6 +36,11 @@ from src.jobs.registry import registry_entries
 from src.jobs.text_utils import clean_text, norm_text, normalize_url
 from src.shared.json_shapes import as_json_list as _as_list
 from src.shared.json_shapes import as_json_object as _as_dict
+from src.shared.runtime_bootstrap import (
+    adapter_runner_path,
+    adapter_source_root,
+    runtime_root_for_source,
+)
 from src.shared.utils import coerce_int, env_flag
 
 from ..common import config as common_config
@@ -132,8 +137,8 @@ def _base_detail(
 
 def _runner_command(runner_path: Path) -> list[str]:
     if getattr(sys, "frozen", False):
-        src_root = Path(__file__).resolve().parents[2]
-        runtime_root = src_root.parent
+        src_root = adapter_source_root(Path(__file__))
+        runtime_root = runtime_root_for_source(src_root)
         relative_runner = runner_path.relative_to(src_root).as_posix()
         return [
             sys.executable,
@@ -767,7 +772,7 @@ def run_scrapy_static_source(
     if not sources:
         return _report_no_scrapy_sources()
 
-    runner_path = Path(__file__).resolve().parents[2] / "scrapers" / "runner.py"
+    runner_path = adapter_runner_path(Path(__file__))
     if not runner_path.exists():
         return _report_missing_scrapy_runner(runner_path)
 

@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from src.shared.runtime_bootstrap import resolve_runtime_bootstrap_root
 from src.ship.packaged_smoke import orchestrator as smoke_orchestrator
 from src.ship.packaged_smoke.runtime_pins import (
     PLAYWRIGHT_PIN,
@@ -17,7 +18,6 @@ from src.ship.packaged_smoke.runtime_pins import (
     SCRAPY_PIN,
     evaluate_runtime_pins,
 )
-from src.ship.packaged_smoke.runtime_pins_child import resolve_runtime_bootstrap_root
 from src.ship.packaged_smoke.runtime_pins_server import (
     JS_PROOF_PATH,
     PROOF_PAGE_PATH,
@@ -288,6 +288,21 @@ def test_resolve_runtime_bootstrap_prefers_the_bootstrap_tree_then_versions() ->
         assert resolve_runtime_bootstrap_root(exe_path) == version_root
 
         version_runner.unlink()
+        minor9_root = tmp / "ship" / "app" / "versions" / "0.9.071"
+        minor9_runner = minor9_root / "src" / "scrapers" / "runner.py"
+        minor9_runner.parent.mkdir(parents=True)
+        minor9_runner.write_text("", encoding="utf-8")
+        assert resolve_runtime_bootstrap_root(exe_path) == minor9_root
+
+        # Lexicographic order would pick 0.9.071; the shipped comparator picks 0.10.071.
+        minor10_root = tmp / "ship" / "app" / "versions" / "0.10.071"
+        minor10_runner = minor10_root / "src" / "scrapers" / "runner.py"
+        minor10_runner.parent.mkdir(parents=True)
+        minor10_runner.write_text("", encoding="utf-8")
+        assert resolve_runtime_bootstrap_root(exe_path) == minor10_root
+
+        for runner in (minor9_runner, minor10_runner):
+            runner.unlink()
         assert resolve_runtime_bootstrap_root(exe_path) is None
 
 

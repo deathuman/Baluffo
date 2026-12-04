@@ -27,6 +27,7 @@ from src.scrapers.helpers import to_int as _to_int
 from src.scrapers.providers.jobylon_v1 import extract_jobylon_v1_jobs
 from src.scrapers.settings import SCRAPY_PLAYWRIGHT_SETTINGS, SCRAPY_SETTINGS_DEFAULTS
 from src.scrapers.spiders.generic_careers import GenericCareersSpider
+from src.shared.playwright_stats import PLAYWRIGHT_STAT_KEYS
 
 _EXPECTED_CRAWL_EXCEPTIONS = (OSError, RuntimeError, TimeoutError, ValueError)
 
@@ -62,16 +63,6 @@ def _classify_result(
     ):
         return "blocked_or_challenge"
     return "needs_review"
-
-
-PLAYWRIGHT_STAT_KEYS = (
-    "browser_count",
-    "context_count",
-    "download_count",
-    "page_count",
-    "request_count",
-    "response_count",
-)
 
 
 def _scrapy_version() -> str:
