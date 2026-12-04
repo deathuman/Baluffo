@@ -18,6 +18,11 @@ from typing import Any
 from src.bridge.performance_profile import time_operation
 from src.bridge.registry_sync_summary import derive_registry_sync_summary
 from src.shared.coerce import as_float as _safe_float
+from src.shared.fetch_report_progress import (
+    resolve_final_output_count,
+    resolve_raw_kept_count,
+    resolve_seeded_canonical_count,
+)
 from src.shared.json_shapes import as_json_object, json_object_rows
 from src.shared.utils import coerce_non_negative_int as _safe_int
 
@@ -175,15 +180,19 @@ def median(values: list[float]) -> float:
 
 def summarize_fetch_report(report: dict[str, Any]) -> dict[str, Any]:
     summary = as_json_object(report.get("summary"))
-    output = int(summary.get("outputCount") or summary.get("uniqueOutputCount") or 0)
-    basis = str(summary.get("outputBasis") or "").strip().lower() or "deduplicated"
-    raw_kept = int(
-        summary.get("rawKeptCount")
-        or summary.get("sourceKeptCount")
-        or summary.get("canonicalKept")
-        or 0
+    resolved_final = resolve_final_output_count(summary)
+    output = (
+        resolved_final
+        if resolved_final is not None
+        else int(summary.get("outputCount") or summary.get("uniqueOutputCount") or 0)
     )
-    seeded = int(summary.get("seededCanonicalCount") or 0)
+    basis = str(summary.get("outputBasis") or "").strip().lower() or "deduplicated"
+    if resolved_final is not None:
+        # The published count is the explicit deduplicated answer, even when the
+        # artifact that carried it also recorded a raw basis.
+        basis = "deduplicated"
+    raw_kept = resolve_raw_kept_count(summary)
+    seeded = resolve_seeded_canonical_count(summary)
     failed = int(summary.get("failedSources") or 0)
     source_count = int(summary.get("sourceCount") or 0)
     duration_ms = 0
@@ -195,7 +204,9 @@ def summarize_fetch_report(report: dict[str, Any]) -> dict[str, Any]:
         status = "error"
     elif failed > 0:
         status = "warning"
-    final_output: int | None = output if basis != "raw_kept" else None
+    final_output: int | None = (
+        resolved_final if resolved_final is not None else (output if basis != "raw_kept" else None)
+    )
     return {
         "status": status,
         "outputCount": output,

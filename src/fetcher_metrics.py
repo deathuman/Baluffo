@@ -25,6 +25,11 @@ from src.jobs.common.contracts_source_health import normalize_source_health_payl
 from src.jobs.common.contracts_static_suppression_policy import (
     normalize_static_suppression_policy_payload,
 )
+from src.shared.fetch_report_progress import (
+    resolve_final_output_count,
+    resolve_raw_kept_count,
+    resolve_seeded_canonical_count,
+)
 from src.shared.json_io import read_json
 from src.shared.json_shapes import as_json_list, as_json_object, copy_json_object, json_object_rows
 from src.shared.utils import parse_iso
@@ -386,19 +391,12 @@ def build_metrics(
     sources = json_object_rows(report.get("sources"))
     input_count = int(summary.get("inputCount") or 0)
     output_count = int(summary.get("outputCount") or 0)
-    raw_kept_count = int(
-        summary.get("rawKeptCount")
-        or summary.get("sourceKeptCount")
-        or summary.get("canonicalKept")
-        or 0
-    )
-    seeded_canonical = int(summary.get("seededCanonicalCount") or 0)
+    raw_kept_count = resolve_raw_kept_count(summary)
+    seeded_canonical = resolve_seeded_canonical_count(summary)
     output_basis = str(summary.get("outputBasis") or "deduplicated").strip() or "deduplicated"
-    final_output_count = int(
-        summary.get("finalOutputCount")
-        or summary.get("finalOutput")
-        or (output_count if output_basis == "deduplicated" else 0)
-    )
+    # Explicit final aliases win; a raw-basis summary with no final alias keeps
+    # its running total raw.
+    final_output_count = resolve_final_output_count(summary) or 0
     merged = int(summary.get("mergedCount") or summary.get("dedupMerged") or 0)
     duplicate_rate = round((merged / input_count), 4) if input_count > 0 else 0.0
     output_yield_rate = round((output_count / input_count), 4) if input_count > 0 else 0.0

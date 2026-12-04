@@ -13,6 +13,7 @@ from src.bridge.fetch_report_summary import FETCH_REPORT_SUMMARY_FILE_NAME
 from src.bridge.job_availability_service import refresh_priority_manifest_in_background
 from src.bridge.lifecycle_reaper import start_lifecycle_reaper
 from src.shared.fetch_report_identity import fetch_report_identity
+from src.shared.fetch_report_progress import FINAL_OUTPUT_KEYS, resolve_final_output_count
 from src.source_registry_io import (
     cleanup_runtime_evidence_journals,
     compact_registry_journals,
@@ -498,16 +499,19 @@ def _stat_signature(path: Path) -> tuple[int, int] | None:
 
 
 def _output_count_from_summary(payload: Any) -> int | None:
-    """``None`` means "this payload does not carry a count", not "the count is 0"."""
+    """``None`` means "this payload does not carry a count", not "the count is 0".
+
+    Explicit final aliases outrank ``outputCount``: a legacy terminal artifact
+    keeps the raw pre-dedup total in ``outputCount`` beside the deduplicated
+    ``finalOutputCount``, and a launch baseline must compare like with like. A
+    raw-basis payload with no final alias has no deduplicated count to offer.
+    """
     summary = payload.get("summary") if isinstance(payload, dict) else None
     if not isinstance(summary, dict):
         return None
-    if "outputCount" not in summary and "uniqueOutputCount" not in summary:
+    if not any(key in summary for key in (*FINAL_OUTPUT_KEYS, "outputCount")):
         return None
-    try:
-        return int(summary.get("outputCount") or summary.get("uniqueOutputCount") or 0)
-    except (TypeError, ValueError):
-        return None
+    return resolve_final_output_count(summary)
 
 
 def _summary_sidecar_is_usable(payload: dict[str, Any]) -> bool:
@@ -548,8 +552,10 @@ def clear_fetch_output_count_cache() -> None:
 def current_fetch_output_count(*, root_mod: Any) -> int:
     """Output count of the last fetch report, without normalizing the report.
 
-    The count is ``summary.outputCount`` (falling back to ``uniqueOutputCount``)
-    and report normalization never changes it, so the multi-megabyte normalize
+    The count is the run's deduplicated final output: an explicit
+    ``finalOutputCount``/``finalOutput``/``uniqueOutputCount`` first, then
+    ``summary.outputCount`` for payloads that do not declare a raw basis.
+    Report normalization never changes it, so the multi-megabyte normalize
     pass this used to run contributed nothing but cost. Two cheaper sources are
     tried in order: the finished-run summary sidecar beside the report, then the
     report itself. The sidecar supplies the count only when its ``runId`` and

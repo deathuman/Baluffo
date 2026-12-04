@@ -197,7 +197,10 @@ def derive_source_health(source_rows: Any) -> dict[str, Any]:
     # contracts_fetch_report imports this module for report normalization, so
     # resolve the shared counter lazily; summary and sourceHealth then bucket
     # the same statuses with one implementation.
-    from src.jobs.common.contracts_fetch_report import count_source_statuses
+    from src.jobs.common.contracts_fetch_report import (
+        count_skipped_sources,
+        count_source_statuses,
+    )
 
     rows = [_source_health_row(row) for row in json_object_rows(source_rows)]
     status_counts = count_source_statuses(rows)
@@ -274,7 +277,7 @@ def derive_source_health(source_rows: Any) -> dict[str, Any]:
         "okSources": status_counts["successfulSources"],
         "failedSources": status_counts["failedSources"],
         "excludedSources": status_counts["excludedSources"],
-        "skippedSources": sum(1 for row in excluded_rows if clean_text(row.get("exclusionReason"))),
+        "skippedSources": count_skipped_sources(excluded_rows),
         "dynamicRedundantStaticSources": len(dynamic_redundant_rows),
         "zeroKeptSources": len(zero_kept_rows),
         "zeroKeptNeedsReviewSources": len(zero_review_rows),

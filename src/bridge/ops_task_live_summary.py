@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.shared.fetch_report_progress import strip_active_fetch_final_aliases
 from src.shared.live_task import normalize_live_task_payload
 
 
@@ -21,7 +22,7 @@ def compact_live_task_payload(payload: dict[str, Any], *, task_type: str) -> dic
     recent_events = normalized.get("recentEvents")
     if not isinstance(recent_events, list):
         recent_events = []
-    return {
+    compact = {
         **normalized,
         "summaryView": True,
         "detailLevel": "summary",
@@ -32,3 +33,5 @@ def compact_live_task_payload(payload: dict[str, Any], *, task_type: str) -> dic
         "recentEvents": list(recent_events[-5:]),
         "recentEventsTruncated": len(recent_events) > 5,
     }
+    strip_active_fetch_final_aliases(compact, task_type=task_type)
+    return compact

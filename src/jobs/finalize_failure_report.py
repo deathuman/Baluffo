@@ -119,6 +119,10 @@ class FailureFacts:
     candidate_count: int
 
 
+_FAILURE_FACTS_ATTRIBUTE = "pipeline_failure_facts"
+_FAILURE_REPORT_ATTRIBUTE = "failure_report"
+
+
 def failure_facts_from_error(error: BaseException, *, finalization_started: bool) -> FailureFacts:
     fallback_code = "pipeline_finalization_failed" if finalization_started else "pipeline_failed"
     summary_parts = _bounded_identity_failure_summary(error, fallback_code=fallback_code)
@@ -132,6 +136,35 @@ def failure_facts_from_error(error: BaseException, *, finalization_started: bool
         candidate_artifact=str(getattr(error, "candidate_artifact", "") or ""),
         candidate_count=int(getattr(error, "candidate_count", 0) or 0),
     )
+
+
+def carry_failure_context(
+    error: BaseException,
+    *,
+    facts: FailureFacts,
+    report: dict[str, Any] | None = None,
+) -> None:
+    """Carry the run's failure facts (and persisted report) on its error.
+
+    ``run_cli`` prints the terminal summary after ``run_pipeline`` re-raises.
+    It cannot re-derive whether finalization had started, and re-reading the
+    report would duplicate a multi-megabyte artifact, so the writer carries
+    both on the exception it was given.
+    """
+    setattr(error, _FAILURE_FACTS_ATTRIBUTE, facts)
+    if report is not None:
+        setattr(error, _FAILURE_REPORT_ATTRIBUTE, report)
+
+
+def failure_context_for(error: BaseException) -> tuple[FailureFacts, dict[str, Any] | None]:
+    """Read the context ``write_pipeline_failure_report`` attached, if any."""
+    facts = getattr(error, _FAILURE_FACTS_ATTRIBUTE, None)
+    if not isinstance(facts, FailureFacts):
+        # The failure happened before the writer ran (or it was bypassed):
+        # derive a generic code without claiming a stage we cannot know.
+        facts = failure_facts_from_error(error, finalization_started=False)
+    report = getattr(error, _FAILURE_REPORT_ATTRIBUTE, None)
+    return facts, report if isinstance(report, dict) else None
 
 
 def build_failed_pipeline_report_payload(
@@ -283,6 +316,7 @@ def write_pipeline_failure_report(
 
     try:
         facts = failure_facts_from_error(error, finalization_started=finalization_started)
+        carry_failure_context(error, facts=facts)
         phase_label = "Finalization failed" if finalization_started else "Pipeline failed"
         # Resolve the inputs before stamping finishedAt: a setup failure with no
         # started_at override derives its start from this same clock.
@@ -352,6 +386,9 @@ def write_pipeline_failure_report(
         write_hot_text_if_changed(
             paths.report_path, json.dumps(report_payload, indent=2, ensure_ascii=False)
         )
+        # Attach after the main write (a failed write must report "unknown") but
+        # before the sidecar, so a sidecar failure cannot hide the report path.
+        carry_failure_context(error, facts=facts, report=report_payload)
         write_fetch_report_summary_artifact(
             paths.report_path,
             report_payload,

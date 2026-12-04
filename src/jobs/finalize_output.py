@@ -25,6 +25,11 @@ from src.jobs.common.contracts_source_policy_review_state import (
 from src.jobs.finalize_lifecycle import _runtime_timing_summary
 from src.jobs.pipeline_runtime_summary import build_detailed_source_rows
 from src.jobs.text_utils import clean_text, norm_text
+from src.shared.fetch_report_progress import (
+    resolve_canonical_kept_count,
+    resolve_raw_kept_count,
+    resolve_seeded_canonical_count,
+)
 from src.shared.json_io import existing_json_candidate
 from src.shared.json_shapes import json_object_rows
 
@@ -117,17 +122,9 @@ def _completed_task_progress(summary: dict[str, Any]) -> dict[str, Any]:
     successful_sources = max(0, int(summary.get("successfulSources") or 0))
     resolved_sources = successful_sources + failed_sources + excluded_sources
     output_count = max(0, int(summary.get("outputCount") or 0))
-    raw_kept_count = max(
-        0,
-        int(
-            summary.get("rawKeptCount")
-            or summary.get("sourceKeptCount")
-            or summary.get("canonicalKept")
-            or 0
-        ),
-    )
-    seeded_canonical = max(0, int(summary.get("seededCanonicalCount") or 0))
-    canonical_kept = max(0, int(summary.get("canonicalKept") or raw_kept_count or 0))
+    raw_kept_count = resolve_raw_kept_count(summary)
+    seeded_canonical = resolve_seeded_canonical_count(summary)
+    canonical_kept = resolve_canonical_kept_count(summary)
     return {
         "active": False,
         "phaseKey": "completed",

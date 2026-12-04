@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
 from types import SimpleNamespace
 
 from src.jobs import pipeline_finalize
+from src.jobs.preserved_run_identity import read_preserved_run_identity
 from src.jobs.state_lifecycle import read_job_lifecycle_archive_state
 
 
@@ -120,6 +122,314 @@ def test_finalization_phase_announces_phase_before_its_first_write(capsys) -> No
     assert "phase_enter deduplicating" in "".join(logged_before_write)
     assert "phase_exit deduplicating" in capsys.readouterr().out
     assert timings["deduplicatingMs"] >= 0
+
+
+def test_read_preserved_run_identity_uses_the_report_and_carries_the_sidecar_chain(
+    tmp_path: Path,
+) -> None:
+    report = tmp_path / "jobs-fetch-report.json"
+    report.write_text(
+        json.dumps({"runId": "empty_run", "startedAt": "s1", "finishedAt": "f1"}),
+        encoding="utf-8",
+    )
+
+    assert read_preserved_run_identity(report) == {
+        "runId": "empty_run",
+        "startedAt": "s1",
+        "finishedAt": "f1",
+    }
+
+    (tmp_path / "jobs-fetch-report-summary.json").write_text(
+        json.dumps(
+            {
+                "runId": "empty_run",
+                "summary": {
+                    "preservedPreviousOutput": True,
+                    "preservedRunId": "original_run",
+                    "preservedRunStartedAt": "s0",
+                    "preservedRunFinishedAt": "f0",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert read_preserved_run_identity(report) == {
+        "runId": "original_run",
+        "startedAt": "s0",
+        "finishedAt": "f0",
+    }
+
+
+def test_read_preserved_run_identity_reads_the_report_chain_without_a_sidecar(
+    tmp_path: Path,
+) -> None:
+    report = tmp_path / "jobs-fetch-report.json"
+    report.write_text(
+        json.dumps(
+            {
+                "runId": "empty_run",
+                "startedAt": "s1",
+                "finishedAt": "f1",
+                "status": "ok",
+                "summary": {
+                    "preservedPreviousOutput": True,
+                    "preservedRunId": "fetch_original",
+                    "preservedRunStartedAt": "s0",
+                    "preservedRunFinishedAt": "f0",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert read_preserved_run_identity(report) == {
+        "runId": "fetch_original",
+        "startedAt": "s0",
+        "finishedAt": "f0",
+    }
+
+
+def test_read_preserved_run_identity_report_chain_beats_a_stale_sidecar(
+    tmp_path: Path,
+) -> None:
+    report = tmp_path / "jobs-fetch-report.json"
+    report.write_text(
+        json.dumps(
+            {
+                "runId": "empty_run",
+                "startedAt": "s1",
+                "finishedAt": "f1",
+                "status": "ok",
+                "summary": {
+                    "preservedPreviousOutput": True,
+                    "preservedRunId": "fetch_original",
+                    "preservedRunStartedAt": "s0",
+                    "preservedRunFinishedAt": "f0",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "jobs-fetch-report-summary.json").write_text(
+        json.dumps(
+            {
+                "runId": "stale_run",
+                "status": "ok",
+                "startedAt": "s9",
+                "finishedAt": "f9",
+                "summary": {
+                    "preservedPreviousOutput": True,
+                    "preservedRunId": "stale_original",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert read_preserved_run_identity(report) == {
+        "runId": "fetch_original",
+        "startedAt": "s0",
+        "finishedAt": "f0",
+    }
+
+
+def test_read_preserved_run_identity_ignores_a_sidecar_from_another_run(tmp_path: Path) -> None:
+    report = tmp_path / "jobs-fetch-report.json"
+    report.write_text(
+        json.dumps({"runId": "empty_run", "startedAt": "s1", "finishedAt": "f1"}),
+        encoding="utf-8",
+    )
+    (tmp_path / "jobs-fetch-report-summary.json").write_text(
+        json.dumps(
+            {
+                "runId": "stale_run",
+                "summary": {
+                    "preservedPreviousOutput": True,
+                    "preservedRunId": "original_run",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert read_preserved_run_identity(report) == {
+        "runId": "empty_run",
+        "startedAt": "s1",
+        "finishedAt": "f1",
+    }
+
+
+def test_read_preserved_run_identity_uses_the_success_sidecar_behind_a_bridge_shell(
+    tmp_path: Path,
+) -> None:
+    report = tmp_path / "jobs-fetch-report.json"
+    report.write_text(
+        json.dumps(
+            {"runId": "fetch_new", "startedAt": "s2", "finishedAt": "", "status": "running"}
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "jobs-fetch-report-summary.json").write_text(
+        json.dumps(
+            {
+                "runId": "fetch_prev",
+                "status": "ok",
+                "startedAt": "s1",
+                "finishedAt": "f1",
+                "summary": {"preservedPreviousOutput": False},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert read_preserved_run_identity(report) == {
+        "runId": "fetch_prev",
+        "startedAt": "s1",
+        "finishedAt": "f1",
+    }
+
+
+def test_read_preserved_run_identity_carries_the_sidecar_chain_behind_a_shell(
+    tmp_path: Path,
+) -> None:
+    report = tmp_path / "jobs-fetch-report.json"
+    report.write_text(
+        json.dumps({"runId": "fetch_new", "startedAt": "s2", "finishedAt": ""}),
+        encoding="utf-8",
+    )
+    (tmp_path / "jobs-fetch-report-summary.json").write_text(
+        json.dumps(
+            {
+                "runId": "fetch_prev",
+                "status": "ok",
+                "startedAt": "s1",
+                "finishedAt": "f1",
+                "summary": {
+                    "preservedPreviousOutput": True,
+                    "preservedRunId": "fetch_original",
+                    "preservedRunStartedAt": "s0",
+                    "preservedRunFinishedAt": "f0",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert read_preserved_run_identity(report) == {
+        "runId": "fetch_original",
+        "startedAt": "s0",
+        "finishedAt": "f0",
+    }
+
+
+def test_read_preserved_run_identity_ignores_a_failed_sidecar_behind_a_shell(
+    tmp_path: Path,
+) -> None:
+    report = tmp_path / "jobs-fetch-report.json"
+    report.write_text(
+        json.dumps({"runId": "fetch_new", "startedAt": "s2", "finishedAt": ""}),
+        encoding="utf-8",
+    )
+    (tmp_path / "jobs-fetch-report-summary.json").write_text(
+        json.dumps(
+            {
+                "runId": "fetch_failed",
+                "status": "error",
+                "startedAt": "s1",
+                "finishedAt": "f1",
+                "summary": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert read_preserved_run_identity(report) == {}
+
+
+def test_read_preserved_run_identity_ignores_a_canceled_previous_report(
+    tmp_path: Path,
+) -> None:
+    report = tmp_path / "jobs-fetch-report.json"
+    report.write_text(
+        json.dumps(
+            {
+                "runId": "fetch_canceled",
+                "startedAt": "s1",
+                "finishedAt": "f1",
+                "status": "canceled",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert read_preserved_run_identity(report) == {}
+
+
+def test_read_preserved_run_identity_ignores_a_canceled_sidecar_behind_a_shell(
+    tmp_path: Path,
+) -> None:
+    report = tmp_path / "jobs-fetch-report.json"
+    report.write_text(
+        json.dumps({"runId": "fetch_new", "startedAt": "s2", "finishedAt": ""}),
+        encoding="utf-8",
+    )
+    (tmp_path / "jobs-fetch-report-summary.json").write_text(
+        json.dumps(
+            {
+                "runId": "fetch_cancelled",
+                "status": "cancelled",
+                "startedAt": "s1",
+                "finishedAt": "f1",
+                "summary": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert read_preserved_run_identity(report) == {}
+
+
+def test_read_preserved_run_identity_ignores_a_failed_previous_report(
+    tmp_path: Path,
+) -> None:
+    report = tmp_path / "jobs-fetch-report.json"
+    report.write_text(
+        json.dumps(
+            {"runId": "fetch_failed", "startedAt": "s1", "finishedAt": "f1", "status": "error"}
+        ),
+        encoding="utf-8",
+    )
+
+    assert read_preserved_run_identity(report) == {}
+
+
+def test_read_preserved_run_identity_refuses_an_unfinished_previous_report(
+    tmp_path: Path,
+) -> None:
+    report = tmp_path / "jobs-fetch-report.json"
+    report.write_text(
+        json.dumps({"runId": "crashed_run", "startedAt": "s1", "finishedAt": ""}),
+        encoding="utf-8",
+    )
+
+    assert read_preserved_run_identity(report) == {}
+
+
+def test_read_preserved_run_identity_admits_a_preserve_without_a_named_run(
+    tmp_path: Path,
+) -> None:
+    report = tmp_path / "jobs-fetch-report.json"
+    report.write_text(
+        json.dumps({"runId": "empty_run", "startedAt": "s1", "finishedAt": "f1"}),
+        encoding="utf-8",
+    )
+    (tmp_path / "jobs-fetch-report-summary.json").write_text(
+        json.dumps({"runId": "empty_run", "summary": {"preservedPreviousOutput": True}}),
+        encoding="utf-8",
+    )
+
+    assert read_preserved_run_identity(report) == {}
 
 
 def test_finalization_phase_dumps_thread_stacks_when_it_stalls(monkeypatch, capsys) -> None:

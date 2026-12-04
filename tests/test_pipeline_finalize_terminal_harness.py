@@ -142,6 +142,14 @@ def _install_terminal_harness(
             "jsonBytes": kwargs["json_bytes"],
             "lightJsonBytes": kwargs["light_json_bytes"],
             "preservedPrevious": bool(args[4]),
+            "preservedPreviousOutput": bool(args[4]),
+            "preservedRunId": str((kwargs.get("preserved_run_identity") or {}).get("runId") or ""),
+            "preservedRunStartedAt": str(
+                (kwargs.get("preserved_run_identity") or {}).get("startedAt") or ""
+            ),
+            "preservedRunFinishedAt": str(
+                (kwargs.get("preserved_run_identity") or {}).get("finishedAt") or ""
+            ),
         },
     )
     monkeypatch.setattr(
@@ -299,9 +307,13 @@ def _run_finalize(
     source_state_rows: dict[str, Any] | None = None,
     runtime_payload: dict[str, Any] | None = None,
     lifecycle_rows: dict[str, dict[str, Any]] | None = None,
+    preserved_previous: bool = False,
+    preserved_run_identity: dict[str, str] | None = None,
     **harness_options: Any,
 ) -> tuple[dict[str, Any], dict[str, Any], Any, dict[str, str]]:
-    calls = _install_terminal_harness(monkeypatch, **harness_options)
+    calls = _install_terminal_harness(
+        monkeypatch, preserved_previous=preserved_previous, **harness_options
+    )
     paths = build_pipeline_paths(tmp_path)
     progress_phase = {"key": "deduplicating", "label": "Deduplicating"}
     task_runtime = SimpleNamespace(
@@ -348,8 +360,34 @@ def _run_finalize(
         circuit_breaker_cooldown_minutes=30,
         circuit_breaker_zero_kept=3,
         static_suppression_policy={"existingPolicy": True},
+        preserved_run_identity=preserved_run_identity,
     )
     return report, calls, paths, progress_phase
+
+
+def test_finalize_carries_preserved_run_identity_into_summary_and_sidecar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report, _calls, paths, _phase = _run_finalize(
+        tmp_path,
+        monkeypatch,
+        preserved_previous=True,
+        preserved_run_identity={
+            "runId": "fetch_original",
+            "startedAt": "2026-06-20T09:00:00+00:00",
+            "finishedAt": "2026-06-20T09:05:00+00:00",
+        },
+    )
+
+    summary = report["summary"]
+    assert summary["preservedPreviousOutput"] is True
+    assert summary["preservedRunId"] == "fetch_original"
+    assert summary["preservedRunStartedAt"] == "2026-06-20T09:00:00+00:00"
+    assert summary["preservedRunFinishedAt"] == "2026-06-20T09:05:00+00:00"
+
+    sidecar = json.loads((tmp_path / "jobs-fetch-report-summary.json").read_text(encoding="utf-8"))
+    assert sidecar["summary"]["preservedRunId"] == "fetch_original"
+    assert sidecar["summary"]["preservedPreviousOutput"] is True
 
 
 def test_finalize_publishes_lifecycle_row_count_in_setup_timing(

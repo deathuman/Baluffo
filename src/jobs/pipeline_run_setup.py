@@ -61,6 +61,7 @@ from src.jobs.pipeline_runtime_writers import (
 )
 from src.jobs.pipeline_source_loop import resolve_fetch_browser_fallback_helper
 from src.jobs.pipeline_stage_source_execution import SourceExecutionStageConfig
+from src.jobs.preserved_run_identity import read_preserved_run_identity
 from src.jobs.registry import STUDIO_SOURCE_REGISTRY
 from src.jobs.registry_hygiene import registry_hygiene_audit
 from src.jobs.state_incremental import (
@@ -118,6 +119,7 @@ class PipelineRunSetup:
     effective_seed_from_existing_output: bool
     seeded_row_count: int
     fetched_rows_writer: Any | None = None
+    previous_run_identity: dict[str, str] | None = None
 
 
 from dataclasses import replace as _dc_replace
@@ -314,6 +316,9 @@ def prepare_pipeline_run(
     if build_redirect_resolver_fn is None:
         build_redirect_resolver_fn = transport_build_redirect_resolver
     paths = build_pipeline_paths(output_dir)
+    # The previous terminal report is the only place the preserved run's
+    # identity is recorded; setup's first progress write replaces it.
+    previous_run_identity = read_preserved_run_identity(paths.report_path)
     # ponytail: incremental sidecar for fetched rows — keeps fetch RSS flat when
     # 2 317 sources each emit canonical jobs. Fail-safe: file lives in output_dir
     # so a crash leaves it on disk but the next run truncates it here.
@@ -677,6 +682,7 @@ def prepare_pipeline_run(
     # ponytail: seeded count is streamed (rows themselves deferred to the
     # finalize handoff in run_pipeline).
     task_runtime.current_output_count = max(0, int(seeded_row_count))
+    task_runtime.seeded_output_count = max(0, int(seeded_row_count))
     write_task_state = make_task_state_writer(
         runtime=task_runtime,
         run_id=run_id,
@@ -765,4 +771,5 @@ def prepare_pipeline_run(
         effective_seed_from_existing_output=effective_seed_from_existing_output,
         seeded_row_count=seeded_row_count,
         fetched_rows_writer=fetched_rows_writer,
+        previous_run_identity=previous_run_identity,
     )

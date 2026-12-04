@@ -16,6 +16,15 @@ from src.bridge import run_history_api as _run_history_api
 from src.bridge.fetch_report_summary import (
     load_fetch_report_prefix_summary,
     load_fetch_report_summary_artifact,
+    task_artifact_supersedes_summary,
+)
+from src.shared.fetch_report_progress import (
+    FINAL_OUTPUT_KEYS,
+    has_kept_measures,
+    is_raw_output_basis,
+    resolve_final_output_count,
+    resolve_raw_kept_count,
+    strip_final_output_aliases,
 )
 from src.shared.json_shapes import as_json_object, copy_json_object, json_object_rows
 from src.shared.live_task import (
@@ -108,9 +117,19 @@ def build_fetch_report_recent_events(
         resolved_sources = _ops_live_payload.coerce_non_negative_int(counts.get("resolvedSources"))
         running_tasks = _ops_live_payload.coerce_non_negative_int(counts.get("runningTasks"))
         queued_tasks = _ops_live_payload.coerce_non_negative_int(counts.get("queuedTasks"))
-        output_count = _ops_live_payload.coerce_non_negative_int(
-            counts.get("rawKeptCount")
-        ) or _ops_live_payload.coerce_non_negative_int(counts.get("outputCount"))
+        # ``fetch_progress_counts`` fills absent measures with 0, so presence has to
+        # be read from the payloads themselves: taskProgress first, then the summary.
+        raw_kept = _resolve_raw_kept(
+            (
+                as_json_object(task_progress.get("counts")),
+                as_json_object(report.get("summary")),
+            )
+        )
+        output_count = (
+            raw_kept
+            if raw_kept is not None
+            else _ops_live_payload.coerce_non_negative_int(counts.get("outputCount"))
+        )
         failed_sources = _ops_live_payload.coerce_non_negative_int(counts.get("failedSources"))
         excluded_sources = _ops_live_payload.coerce_non_negative_int(counts.get("excludedSources"))
         resolved_label = (
@@ -178,15 +197,18 @@ def _first_present_count(source: Mapping[str, Any], *keys: str) -> int | None:
 def _resolve_raw_kept(
     candidates: tuple[Mapping[str, Any], ...],
 ) -> int | None:
-    """First explicit source-kept count, then a legacy canonical fallback."""
+    """First explicit source-kept count, then the shared canonical-minus-seeded rule."""
     for candidate in candidates:
         value = _first_present_count(candidate, "rawKeptCount", "sourceKeptCount")
         if value is not None:
             return value
-    for candidate in candidates:
-        value = _first_present_count(candidate, "canonicalKept")
-        if value is not None:
-            return value
+    # The pool and its seeded rows can arrive in different artifacts, so the
+    # fallback reads the candidates as one payload (earlier candidates win).
+    merged: dict[str, Any] = {}
+    for candidate in reversed(candidates):
+        merged.update(candidate)
+    if has_kept_measures(merged):
+        return resolve_raw_kept_count(merged)
     return None
 
 
@@ -200,19 +222,18 @@ def _resolve_seeded_canonical(
     return None
 
 
-_FINAL_OUTPUT_KEYS = ("finalOutputCount", "finalOutput", "uniqueOutputCount")
-
-
 def _resolve_final_output(
     candidates: tuple[Mapping[str, Any], ...],
 ) -> int | None:
     """Resolve output without publishing a defaulted zero as a real zero.
 
-    Precedence:
+    Precedence, evaluated per candidate because each artifact carries its own
+    ``outputBasis``:
     1. The first positive final alias in candidate order.
     2. A positive raw ``outputCount`` is a fallback even when the candidate has
-       no final aliases or only defaulted zero final aliases. Keep looking for a
-       positive final alias before using that raw count.
+       no final aliases or only defaulted zero final aliases — unless that
+       candidate declares ``outputBasis: raw_kept``, whose raw count must stay
+       raw.
     3. A zero final alias with no positive raw output is an explicit zero result
        and stops candidate fallback. A later zero-only candidate cannot undo a
        positive raw fallback already supplied by a higher-priority candidate.
@@ -222,15 +243,18 @@ def _resolve_final_output(
     raw_fallback: int | None = None
     saw_raw_output = False
     for candidate in candidates:
+        raw_basis = is_raw_output_basis(candidate)
+        candidate_output = _first_present_count(candidate, "outputCount")
         has_zero_final = False
-        for key in _FINAL_OUTPUT_KEYS:
+        for key in FINAL_OUTPUT_KEYS:
             value = _first_present_count(candidate, key)
             if value is None:
                 continue
             if value > 0:
                 return value
-            has_zero_final = True
-        raw_output = _first_present_count(candidate, "outputCount")
+            if not raw_basis:
+                has_zero_final = True
+        raw_output = None if raw_basis else candidate_output
         saw_raw_output = saw_raw_output or raw_output is not None
         # A higher-priority defaulted zero already supplied a positive raw
         # fallback; keep scanning only for a later positive final alias.
@@ -345,20 +369,42 @@ def _selected_fetch_source_count(
     return _ops_live_payload.coerce_non_negative_int(default)
 
 
+def _terminal_output_basis(summary: Mapping[str, Any], progress: Mapping[str, Any]) -> str:
+    """The merged counts' basis, used only when no artifact supplies a final.
+
+    ``taskProgress.counts`` is the payload being published, so its declared
+    basis leads; the artifact summary covers legacy progress that recorded no
+    basis. Report/snapshot/payload summaries that carry a positive final alias
+    are resolved by ``_resolve_final_output`` on that artifact's own basis.
+    """
+    for candidate in (as_json_object(progress.get("counts")), summary, progress):
+        basis = str(candidate.get("outputBasis") or "").strip().lower()
+        if basis:
+            return basis
+    return "deduplicated"
+
+
 def _apply_summary_output_fields(
     summary: dict[str, Any], counts: dict[str, Any], *, active: bool
 ) -> None:
-    """Keep the summary copy on the same output basis as taskProgress.counts."""
-    if "rawKeptCount" in counts:
-        summary["rawKeptCount"] = counts["rawKeptCount"]
-    summary["outputBasis"] = counts.get("outputBasis", "raw_kept")
+    """Align summary and counts output fields; an active payload keeps no final alias."""
+    for key in ("rawKeptCount", "sourceKeptCount", "canonicalKept", "seededCanonicalCount"):
+        if key in counts:
+            summary[key] = counts[key]
+    basis = str(counts.get("outputBasis") or "raw_kept").strip().lower()
+    summary["outputBasis"] = basis
     output_count = _ops_live_payload.coerce_non_negative_int(counts.get("outputCount"))
     summary["outputCount"] = output_count
-    summary["finalOutput"] = output_count
     if active:
-        summary.pop("finalOutputCount", None)
-        summary.pop("uniqueOutputCount", None)
+        # An active payload publishes only the pre-dedup running total; there
+        # is no deduplicated answer yet, in either the summary or the counts.
+        strip_final_output_aliases(summary)
+        strip_final_output_aliases(counts)
+    elif basis == "raw_kept":
+        # Raw-basis terminal artifact: no deduplicated final to publish.
+        strip_final_output_aliases(summary)
     else:
+        summary["finalOutput"] = output_count
         summary["finalOutputCount"] = _ops_live_payload.coerce_non_negative_int(
             counts.get("finalOutputCount", output_count)
         )
@@ -488,15 +534,27 @@ def _merged_terminal_fetch_counts(
             seeded_candidates if seeded_candidates is not None else (counts, summary)
         ),
     )
+    raw_basis = _terminal_output_basis(summary, progress) == "raw_kept"
     final_output = _resolve_final_output(
         output_candidates if output_candidates is not None else (summary,)
     )
+    if final_output is None and not raw_basis:
+        # No artifact supplied a final alias; the merged counts themselves may
+        # still be deduplicated (for example a completed terminal taskProgress).
+        final_output = resolve_final_output_count(counts)
     if final_output is not None:
         counts["outputCount"] = _ops_live_payload.coerce_non_negative_int(final_output)
-    counts["finalOutputCount"] = _ops_live_payload.coerce_non_negative_int(
-        counts.get("outputCount")
-    )
-    counts["outputBasis"] = "deduplicated"
+        counts["finalOutputCount"] = counts["outputCount"]
+        counts["outputBasis"] = "deduplicated"
+    elif raw_basis:
+        # A raw-basis terminal artifact has no deduplicated final to publish.
+        counts.pop("finalOutputCount", None)
+        counts["outputBasis"] = "raw_kept"
+    else:
+        counts["finalOutputCount"] = _ops_live_payload.coerce_non_negative_int(
+            counts.get("outputCount")
+        )
+        counts["outputBasis"] = "deduplicated"
     _normalize_completed_source_counts(counts, terminal=True)
     return counts
 
@@ -708,9 +766,12 @@ def _synthetic_summary_event(
     resolved_sources = _ops_live_payload.coerce_non_negative_int(counts.get("resolvedSources"))
     running_tasks = _ops_live_payload.coerce_non_negative_int(counts.get("runningTasks"))
     queued_tasks = _ops_live_payload.coerce_non_negative_int(counts.get("queuedTasks"))
-    output_count = _ops_live_payload.coerce_non_negative_int(
-        counts.get("rawKeptCount")
-    ) or _ops_live_payload.coerce_non_negative_int(counts.get("outputCount"))
+    raw_kept = _resolve_raw_kept((counts,))
+    output_count = (
+        raw_kept
+        if raw_kept is not None
+        else _ops_live_payload.coerce_non_negative_int(counts.get("outputCount"))
+    )
     failed_sources = _ops_live_payload.coerce_non_negative_int(counts.get("failedSources"))
     resolved_label = (
         f"{resolved_sources}/{total_sources} sources resolved"
@@ -944,6 +1005,17 @@ def build_fetch_live_payload(
     task_artifact_matches_current = _task_artifact_matches_run(
         cast(dict[str, Any], fetch_tasks), current_run_id=current_run_id
     )
+    # The report file still holds the previous run until this run writes its
+    # own. The view's own identity is the supersession evidence: a newer run
+    # (named by the lifecycle even before its task artifact exists) must not
+    # inherit the old report's counts, work items, events or progress.
+    current_view_identity = {
+        "runId": current_run_id,
+        "startedAt": str(projected.get("startedAt") or "").strip(),
+        "finishedAt": str(projected.get("finishedAt") or "").strip(),
+    }
+    report_superseded = task_artifact_supersedes_summary(current_view_identity, fetch_report)
+    report_view = {} if report_superseded else fetch_report
     terminal_task_artifact = _terminal_task_artifact(
         cast(dict[str, Any], fetch_tasks), current_run_id=current_run_id
     )
@@ -977,7 +1049,7 @@ def build_fetch_live_payload(
         context,
         task_type="fetch",
         live_source=cast(dict[str, Any], fetch_live_source),
-        report_payload=fetch_report,
+        report_payload=report_view,
         task_state_entry=fetch_state,
         snapshot=fetch_snapshot,
     )
@@ -986,7 +1058,7 @@ def build_fetch_live_payload(
         terminal_projection = _terminal_task_projection(
             terminal_task_artifact=terminal_task_artifact,
             snapshot=fetch_snapshot,
-            report_payload=fetch_report,
+            report_payload=report_view,
         )
         terminal_progress = as_json_object(terminal_projection.get("progress"))
         if terminal_progress:
@@ -998,8 +1070,13 @@ def build_fetch_live_payload(
         if terminal_heartbeat_at:
             payload["heartbeatAt"] = terminal_heartbeat_at
     if not payload.get("workItems"):
-        payload["workItems"] = build_fetch_report_work_items(
-            fetch_report,
+        # A terminal run's own task artifact is not a live source, so its work
+        # items are the only current detail once the report is gated out.
+        terminal_work_items = (
+            json_object_rows(terminal_task_artifact.get("workItems")) if report_superseded else []
+        )
+        payload["workItems"] = terminal_work_items or build_fetch_report_work_items(
+            report_view,
             active=active,
             run_id=str(payload.get("runId") or current_run_id),
             started_at=str(payload.get("startedAt") or projected.get("startedAt") or ""),
@@ -1007,10 +1084,17 @@ def build_fetch_live_payload(
         )
     if not payload.get("recentEvents"):
         payload["recentEvents"] = build_fetch_report_recent_events(
-            fetch_report,
+            report_view,
             run_id=str(payload.get("runId") or current_run_id),
             active=active,
         )
+    if report_superseded:
+        terminal_outputs = as_json_object(terminal_task_artifact.get("outputs"))
+        if terminal_outputs:
+            payload["outputs"] = {
+                **as_json_object(payload.get("outputs")),
+                **terminal_outputs,
+            }
     payload_task_progress = as_json_object(payload.get("taskProgress"))
     payload_task_progress_is_meaningful = bool(
         payload_task_progress.get("active")
@@ -1027,7 +1111,7 @@ def build_fetch_live_payload(
         else (
             fetch_snapshot.task_progress
             if fetch_snapshot is not None
-            else as_json_object(fetch_report.get("taskProgress"))
+            else as_json_object(report_view.get("taskProgress"))
         )
     )
     snapshot_counts = _ops_live_payload.fetch_progress_counts(
@@ -1038,10 +1122,6 @@ def build_fetch_live_payload(
         if fetch_snapshot is not None
         else {}
     )
-    report_counts = _ops_live_payload.fetch_progress_counts(fetch_report)
-    report_counts_raw = copy_json_object(
-        as_json_object(fetch_report.get("taskProgress")).get("counts")
-    )
     task_counts = (
         _ops_live_payload.fetch_progress_counts(cast(dict[str, Any], fetch_tasks))
         if task_artifact_matches_current
@@ -1050,7 +1130,11 @@ def build_fetch_live_payload(
     snapshot_summary_raw = (
         as_json_object(fetch_snapshot.summary) if fetch_snapshot is not None else {}
     )
-    report_summary_raw = as_json_object(fetch_report.get("summary"))
+    report_counts = _ops_live_payload.fetch_progress_counts(report_view)
+    report_counts_raw = copy_json_object(
+        as_json_object(report_view.get("taskProgress")).get("counts")
+    )
+    report_summary_raw = as_json_object(report_view.get("summary"))
     payload_summary_raw = as_json_object(payload.get("summary"))
     sources = _FetchCountSources(
         task_counts_raw=task_counts_raw,
@@ -1068,7 +1152,7 @@ def build_fetch_live_payload(
         sources,
         default=_ops_live_payload.coerce_non_negative_int(payload_summary_raw.get("sourceCount")),
         task_matches_current=task_artifact_matches_current,
-        report_runtime=as_json_object(fetch_report.get("runtime")),
+        report_runtime=as_json_object(report_view.get("runtime")),
     )
     if active:
         merged_counts = _merged_active_detail_counts(

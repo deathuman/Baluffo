@@ -11,6 +11,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.shared.fetch_report_progress import (
+    has_kept_measures,
+    resolve_canonical_kept_count,
+    resolve_raw_kept_count,
+    resolve_seeded_canonical_count,
+    strip_final_output_aliases,
+)
+
 ACTIVE_FETCH_STATUSES = {"active", "queued", "starting", "started", "running"}
 
 
@@ -45,6 +53,29 @@ def _prefer_count(
         if key in summary:
             return _int(summary.get(key))
     return 0
+
+
+def _kept_counts(
+    counts: dict[str, Any], summary: dict[str, Any], output_count: int
+) -> dict[str, int]:
+    """Raw-kept, seeded and canonical counts for the projected summary and counts.
+
+    The shared presence-based rule decides, so an explicit ``rawKeptCount: 0`` is
+    never re-read as ``outputCount``. A task-live artifact written before the split
+    carries no kept measure at all; there ``outputCount`` was the raw kept total.
+    """
+    measures = {**summary, **counts}
+    if not has_kept_measures(measures):
+        return {
+            "rawKeptCount": output_count,
+            "seededCanonicalCount": 0,
+            "canonicalKept": output_count,
+        }
+    return {
+        "rawKeptCount": resolve_raw_kept_count(measures),
+        "seededCanonicalCount": resolve_seeded_canonical_count(measures),
+        "canonicalKept": resolve_canonical_kept_count(measures),
+    }
 
 
 def is_active_fetch_payload(payload: Any) -> bool:
@@ -126,14 +157,19 @@ def build_live_fetch_report(live_payload: dict[str, Any]) -> dict[str, Any]:
 
     running_tasks = _prefer_count(counts, summary, "runningTasks", "running")
     queued_tasks = _prefer_count(counts, summary, "queuedTasks", "queued")
+    kept_counts = _kept_counts(counts, summary, output_count)
+    raw_kept = kept_counts["rawKeptCount"]
     live_summary = {
         **summary,
         "outputCount": output_count,
-        "rawKeptCount": output_count,
-        "sourceKeptCount": output_count,
+        "rawKeptCount": raw_kept,
+        "sourceKeptCount": raw_kept,
+        "canonicalKept": kept_counts["canonicalKept"],
+        "seededCanonicalCount": kept_counts["seededCanonicalCount"],
         "outputBasis": "raw_kept",
-        # During an active run ``outputCount`` is the raw per-source kept total;
-        # the terminal report replaces it with the deduplicated final count.
+        # During an active run ``outputCount`` is the running pre-dedup total
+        # (seeded rows included); the terminal report replaces it with the
+        # deduplicated final count.
         "keptCount": output_count,
         "sourceCount": source_count,
         "failedSources": failed_sources,
@@ -150,8 +186,10 @@ def build_live_fetch_report(live_payload: dict[str, Any]) -> dict[str, Any]:
         **counts,
         "sourceCount": source_count,
         "outputCount": output_count,
-        "rawKeptCount": output_count,
-        "sourceKeptCount": output_count,
+        "rawKeptCount": raw_kept,
+        "sourceKeptCount": raw_kept,
+        "canonicalKept": kept_counts["canonicalKept"],
+        "seededCanonicalCount": kept_counts["seededCanonicalCount"],
         "outputBasis": "raw_kept",
         "failedSources": failed_sources,
         "excludedSources": excluded_sources,
@@ -162,6 +200,8 @@ def build_live_fetch_report(live_payload: dict[str, Any]) -> dict[str, Any]:
         live_counts["runningTasks"] = running_tasks
     if queued_tasks or "queuedTasks" in counts or "queued" in counts:
         live_counts["queuedTasks"] = queued_tasks
+    strip_final_output_aliases(live_summary)
+    strip_final_output_aliases(live_counts)
     live_progress["counts"] = live_counts
 
     return {

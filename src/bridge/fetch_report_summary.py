@@ -16,6 +16,7 @@ from typing import Any
 from src.shared.coerce import as_dict as _as_dict
 from src.shared.coerce import as_list as _as_list
 from src.shared.coerce import as_text as _clean_text
+from src.shared.fetch_report_progress import FETCH_CANCELED_STATUSES, strip_final_output_aliases
 from src.shared.partial_json import decode_json_span, read_json_prefix, top_level_json_field_spans
 from src.shared.utils import int_or_default as _safe_int
 from src.shared.utils import parse_iso
@@ -25,17 +26,8 @@ FETCH_REPORT_SUMMARY_FILE_NAME = "jobs-fetch-report-summary.json"
 _FETCH_REPORT_PREFIX_SUMMARY_MAX_BYTES = 1024 * 1024
 _TASK_STATE_FILE_NAME = "jobs-fetch-tasks.json"
 _TASK_IDENTITY_SCAN_MAX_BYTES = 256 * 1024
-_FETCH_ARTIFACT_TERMINAL_STATUSES = frozenset(
-    {
-        "ok",
-        "completed",
-        "complete",
-        "error",
-        "failed",
-        "aborted",
-        "cancelled",
-        "canceled",
-    }
+_FETCH_ARTIFACT_TERMINAL_STATUSES = (
+    frozenset({"ok", "completed", "complete", "error", "failed"}) | FETCH_CANCELED_STATUSES
 )
 DEFAULT_LIVE_SOURCE_LIMIT = 25
 # A history slot is a full report (tens of MiB), so its timings view is capped by
@@ -52,15 +44,25 @@ _SUMMARY_KEYS = (
     "seededCanonicalCount",
     "finalOutput",
     "finalOutputCount",
+    "uniqueOutputCount",
     "dedupMerged",
     "rawFetched",
     "rawFetchedCount",
+    "canonicalDropped",
     "outputBasis",
     "keptCount",
     "fetchedCount",
     "failedSources",
     "successfulSources",
     "excludedSources",
+    "skippedSources",
+    "cacheSkippedCount",
+    "revalidatedCount",
+    "notModifiedCount",
+    "preservedPreviousOutput",
+    "preservedRunId",
+    "preservedRunStartedAt",
+    "preservedRunFinishedAt",
     "durationMs",
     "queued",
     "running",
@@ -438,6 +440,9 @@ def compact_fetch_report_summary_payload(
     report = _as_dict(payload)
     progress_src = _as_dict(report.get("taskProgress"))
     counts = _as_dict(progress_src.get("counts"))
+    active = bool(progress_src.get("active"))
+    if active:
+        counts = dict(counts)
     # The live task-state writer and terminal finalize both publish the source
     # count under taskProgress.counts. Summary, top-level and source-row copies
     # are projections; reading them back could let a stale shape win.
@@ -448,7 +453,7 @@ def compact_fetch_report_summary_payload(
     phase_key = _clean_text(progress_src.get("phaseKey") or progress_src.get("phase"))
     phase_label = _clean_text(progress_src.get("phaseLabel") or progress_src.get("label"))
     task_progress = {
-        "active": bool(progress_src.get("active")),
+        "active": active,
         "phaseKey": phase_key,
         "phaseLabel": phase_label,
         "phase": phase_key,
@@ -459,6 +464,11 @@ def compact_fetch_report_summary_payload(
         "counts": counts,
         "updatedAt": _clean_text(progress_src.get("updatedAt")),
     }
+    if active:
+        # A legacy active artifact may still carry the removed provisional
+        # mirror; the compact projection must not forward it to labels.
+        strip_final_output_aliases(summary)
+        strip_final_output_aliases(counts)
     runtime = _as_dict(report.get("runtime"))
     runtime_payload: dict[str, Any] = {
         key: runtime.get(key)

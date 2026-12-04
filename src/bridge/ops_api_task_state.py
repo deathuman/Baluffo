@@ -20,6 +20,7 @@ from src.bridge.ops_api_core import OpsApiState, _row_active, _run_id, _task_typ
 from src.bridge.ops_api_live import _merge_bounded_fetch_summary_for_task_state_row
 from src.bridge.storage_task_rows import STORAGE_TASK_TYPES
 from src.bridge.task_abort_evidence import row_abort_requested
+from src.shared.fetch_report_progress import strip_active_fetch_final_aliases
 from src.shared.json_shapes import as_json_object
 from src.shared.live_task import (
     LiveTaskProgress,
@@ -235,6 +236,7 @@ def _compact_task_state_row(row: dict[str, Any]) -> TaskStateRow:
         compact["recentEventCount"] = len(recent_events)
         compact["recentEvents"] = list(recent_events[-5:])
         compact["recentEventsTruncated"] = len(recent_events) > 5
+    strip_active_fetch_final_aliases(compact)
     return cast(TaskStateRow, compact)
 
 

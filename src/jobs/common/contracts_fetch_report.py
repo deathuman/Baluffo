@@ -226,6 +226,20 @@ def count_source_statuses(source_rows: Any) -> dict[str, int]:
     return counts
 
 
+def count_skipped_sources(source_rows: Any) -> int:
+    """Excluded source rows that name why they were skipped.
+
+    The success summary, source health, and the terminal/sidecar funnel all use
+    this rule so "skipped" cannot drift between surfaces.
+    """
+    return sum(
+        1
+        for row in json_object_rows(source_rows)
+        if clean_text(row.get("status")).lower() == "excluded"
+        and clean_text(row.get("exclusionReason"))
+    )
+
+
 def _apply_completed_fetch_report_truth(payload: dict[str, Any]) -> dict[str, Any]:
     if not clean_text(payload.get("finishedAt")):
         return payload

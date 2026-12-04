@@ -15,6 +15,7 @@ from src.bridge.storage_health import install_id
 from src.shared.coerce import as_dict as _as_dict
 from src.shared.coerce import as_list as _as_list
 from src.shared.coerce import as_text as _text
+from src.shared.fetch_report_progress import strip_active_fetch_final_aliases
 from src.shared.utils import int_or_default as _int
 
 
@@ -72,7 +73,7 @@ def _compact_task_row(row: dict[str, Any]) -> dict[str, Any]:
     task_type = _text(row.get("taskType") or row.get("type")).lower()
     progress = _as_dict(row.get("taskProgress") or row.get("progress"))
     summary = _as_dict(row.get("summary"))
-    return {
+    compact = {
         "id": run_id,
         "runId": run_id,
         "type": task_type,
@@ -90,6 +91,8 @@ def _compact_task_row(row: dict[str, Any]) -> dict[str, Any]:
         "taskProgress": progress,
         "summary": summary,
     }
+    strip_active_fetch_final_aliases(compact)
+    return compact
 
 
 def _pipeline_task_row(payload: dict[str, Any]) -> dict[str, Any]:

@@ -234,7 +234,7 @@ def test_write_progress_report_uses_incremental_runtime_counts_and_skips_dedup(
     assert payload["summary"]["rawFetchedCount"] == 11
     assert payload["summary"]["outputCount"] == 7
     assert payload["summary"]["rawKeptCount"] == 7
-    assert payload["summary"]["finalOutput"] == 7
+    assert "finalOutput" not in payload["summary"]
     assert payload["summary"]["outputBasis"] == "raw_kept"
     assert payload["summary"]["sourceCount"] == 2
     assert payload["summary"]["successfulSources"] == 1

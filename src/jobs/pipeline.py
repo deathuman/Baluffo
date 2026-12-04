@@ -274,6 +274,7 @@ def run_pipeline(
                 circuit_breaker_zero_kept=circuit_breaker_zero_kept,
                 static_suppression_policy=setup.runtime_payload.get("staticSuppressionPolicy"),
                 lifecycle_state_fingerprint=setup.lifecycle_state_fingerprint,
+                preserved_run_identity=setup.previous_run_identity,
             ),
         )
     except Exception as exc:

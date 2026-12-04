@@ -11,7 +11,11 @@ from typing import Any
 import pytest
 
 from src.bridge import admin_task_runtime
-from src.bridge.fetch_report_summary import FETCH_REPORT_SUMMARY_FILE_NAME
+from src.bridge.fetch_report_summary import (
+    FETCH_REPORT_SUMMARY_FILE_NAME,
+    compact_fetch_report_summary_payload,
+    fetch_report_summary_path,
+)
 
 
 def _report(
@@ -153,6 +157,30 @@ class TestFetchOutputCount:
         _shift_mtime(sidecar_path, 1_000_000_000)
 
         assert admin_task_runtime.current_fetch_output_count(root_mod=_root(report_path)) == 5
+
+    def test_finished_sidecar_keeps_the_final_alias(self, tmp_path: Path) -> None:
+        report_path = tmp_path / "jobs-fetch-report.json"
+        report = _report()
+        report["summary"].update({"outputCount": 12, "uniqueOutputCount": 9})
+        _write(report_path, report)
+        sidecar_path = fetch_report_summary_path(report_path)
+        _write(sidecar_path, compact_fetch_report_summary_payload(report))
+        _shift_mtime(sidecar_path, 1_000_000_000)
+
+        assert admin_task_runtime.current_fetch_output_count(root_mod=_root(report_path)) == 9
+
+    def test_finished_sidecar_keeps_a_legacy_final_output_count(self, tmp_path: Path) -> None:
+        report_path = tmp_path / "jobs-fetch-report.json"
+        report = _report()
+        report["summary"].update({"outputCount": 12, "finalOutputCount": 9})
+        _write(report_path, report)
+        sidecar_path = fetch_report_summary_path(report_path)
+        sidecar = compact_fetch_report_summary_payload(report)
+        _write(sidecar_path, sidecar)
+        _shift_mtime(sidecar_path, 1_000_000_000)
+
+        assert sidecar["summary"]["finalOutputCount"] == 9
+        assert admin_task_runtime.current_fetch_output_count(root_mod=_root(report_path)) == 9
 
     def test_sidecar_without_count_falls_back_to_report(self, tmp_path: Path) -> None:
         report_path = tmp_path / "jobs-fetch-report.json"

@@ -122,3 +122,67 @@ def test_seeded_existing_output_reports_carried_source_bundle_provenance_mismatc
         gate = evidence["dedupAuditGate"]
         assert gate["carriedSourceBundleProvenanceMismatchCount"] == 1
         assert "carried_source_bundle_provenance_mismatch_present" in gate["warnings"]
+
+
+def test_empty_run_names_the_run_that_published_the_preserved_feed() -> None:
+    existing = [
+        {
+            "title": "Senior Engineer",
+            "company": "Studio One",
+            "city": "Remote",
+            "country": "Remote",
+            "workType": "Remote",
+            "contractType": "Full-time",
+            "sector": "Game",
+            "source": "greenhouse:slug:studio-one",
+            "sourceJobId": "gh-1",
+            "jobLink": "https://example.com/jobs/1",
+        }
+    ]
+
+    with workspace_tmpdir("jobs-fetcher-preserved-identity") as tmp:
+        out = Path(tmp)
+        (out / "jobs-unified.json").write_text(json.dumps(existing), encoding="utf-8")
+        write_pipeline_rows_sidecar(out / "jobs-unified.json", existing)
+        (out / "jobs-fetch-report.json").write_text(
+            json.dumps(
+                {
+                    "runId": "fetch_original",
+                    "startedAt": "2026-06-20T09:00:00+00:00",
+                    "finishedAt": "2026-06-20T09:05:00+00:00",
+                    "status": "ok",
+                }
+            ),
+            encoding="utf-8",
+        )
+        (out / "jobs-fetch-report-summary.json").write_text(
+            json.dumps(
+                {
+                    "runId": "fetch_original",
+                    "status": "ok",
+                    "startedAt": "2026-06-20T09:00:00+00:00",
+                    "finishedAt": "2026-06-20T09:05:00+00:00",
+                    "summary": {},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        report = jf.run_pipeline(
+            output_dir=out,
+            source_loaders=[("empty_source", lambda **_: [])],
+            show_progress=False,
+            # Fresh run, not a seeded incremental one: nothing is fetched, so
+            # the previous feed must be preserved and its publisher named.
+            force_refresh_all=True,
+        )
+
+        summary = report["summary"]
+        assert summary["preservedPreviousOutput"] is True
+        assert summary["preservedRunId"] == "fetch_original"
+        assert summary["preservedRunStartedAt"] == "2026-06-20T09:00:00+00:00"
+        assert summary["preservedRunFinishedAt"] == "2026-06-20T09:05:00+00:00"
+
+        sidecar = json.loads((out / "jobs-fetch-report-summary.json").read_text(encoding="utf-8"))
+        assert sidecar["summary"]["preservedPreviousOutput"] is True
+        assert sidecar["summary"]["preservedRunId"] == "fetch_original"

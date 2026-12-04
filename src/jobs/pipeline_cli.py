@@ -11,6 +11,7 @@ from src.jobs import registry as jobs_registry
 from src.jobs.adapters.provider_api import BOARD_SCOPED_ADAPTERS
 from src.jobs.common import config as common_config
 from src.jobs.common import social as common_social
+from src.jobs.finalize_failure_report import failure_context_for
 from src.jobs.interfaces import SourceLoader
 from src.jobs.models import RawJob
 from src.jobs.pipeline_loader_selection import build_excluded_source_report
@@ -22,6 +23,12 @@ from src.jobs.state_source_state import (
 )
 from src.jobs.text_utils import clean_text
 from src.jobs_fetcher_registry import SOURCE_REPORT_META
+from src.shared.fetch_report_progress import (
+    fetch_failure_code,
+    fetch_summary_is_failed,
+    resolve_raw_kept_count,
+    resolve_seeded_canonical_count,
+)
 from src.shared.json_shapes import as_json_list, as_json_object
 
 DEFAULT_SOCIAL_LOOKBACK_MINUTES = common_config.DEFAULT_SOCIAL_LOOKBACK_MINUTES
@@ -30,6 +37,14 @@ load_social_config = common_social.load_social_config
 
 class OnlySourcesSelectionError(ValueError):
     pass
+
+
+# CLI exit codes: a completed run returns 0 (including one that preserved
+# previous output), a failed run returns 1, and a run that produced no result
+# (empty output or a rejected source selection) returns 2.
+EXIT_OK = 0
+EXIT_FAILED = 1
+EXIT_NO_RESULT = 2
 
 
 # A board selection names one registered provider board the way the registry
@@ -340,16 +355,115 @@ def _print_timing_summary(label: str, rows: list[Any], value_key: str = "duratio
         print(f"[jobs_fetcher] TIMING {label} {summary}", flush=True)
 
 
-def _print_pipeline_summary(report: dict[str, Any]) -> int:
-    summary = as_json_object(report.get("summary"))
-    output_count = int(summary.get("outputCount") or 0)
-    raw_kept_count = int(
-        summary.get("rawKeptCount")
-        or summary.get("sourceKeptCount")
-        or summary.get("canonicalKept")
-        or 0
+def _published_output_preserved(value: Any) -> str:
+    if value is True:
+        return "yes"
+    if value is False:
+        return "no"
+    return "unknown"
+
+
+def _print_failure_summary(
+    *,
+    error_code: str,
+    published_output_unchanged: Any,
+    report_path: str,
+) -> int:
+    """Print the terminal failure line: error code, output, report path."""
+    print(
+        "Jobs fetch failed. "
+        f"Error code: {error_code or 'unknown'}. "
+        f"Published output preserved: {_published_output_preserved(published_output_unchanged)}. "
+        f"Report: {report_path or 'unknown'}",
+        flush=True,
     )
-    seeded_canonical = int(summary.get("seededCanonicalCount") or 0)
+    return EXIT_FAILED
+
+
+def _failure_summary_from_report(report: dict[str, Any]) -> int:
+    summary = as_json_object(report.get("summary"))
+    outputs = as_json_object(report.get("outputs"))
+    return _print_failure_summary(
+        error_code=fetch_failure_code(summary),
+        published_output_unchanged=summary.get("publishedOutputUnchanged"),
+        report_path=clean_text(outputs.get("report")),
+    )
+
+
+def _is_failure_report(report: dict[str, Any]) -> bool:
+    """The same rule the bridge uses: explicit failure or an error in summary."""
+    return fetch_summary_is_failed(report) or fetch_summary_is_failed(
+        as_json_object(report.get("summary"))
+    )
+
+
+def _print_pipeline_failure(error: BaseException) -> int:
+    """Summarize a raised run failure instead of letting the traceback be the output."""
+    facts, report = failure_context_for(error)
+    if report is not None:
+        return _failure_summary_from_report(report)
+    # The failure report could not be built: still name the error code and say
+    # plainly that the output state and report path are unknown.
+    return _print_failure_summary(
+        error_code=facts.error_code,
+        published_output_unchanged=None,
+        report_path="",
+    )
+
+
+def _funnel_segments(summary: dict[str, Any]) -> tuple[str, str]:
+    """The row funnel prefix and source-exclusion segment, presence-aware.
+
+    Legacy reports lack these keys; omitting them is honest, printing zeros
+    would claim the run fetched and dropped nothing.
+    """
+    raw_fetched_value = summary.get("rawFetched")
+    if raw_fetched_value is None:
+        raw_fetched_value = summary.get("rawFetchedCount")
+    canonical_dropped_value = summary.get("canonicalDropped")
+    excluded_sources_value = summary.get("excludedSources")
+    skipped_sources_value = summary.get("skippedSources")
+    funnel_bits: list[str] = []
+    if raw_fetched_value is not None:
+        funnel_bits.append(f"{int(raw_fetched_value or 0)} fetched rows")
+    if canonical_dropped_value is not None:
+        funnel_bits.append(f"{int(canonical_dropped_value or 0)} dropped rows")
+    funnel_prefix = f"{', '.join(funnel_bits)}, " if funnel_bits else ""
+    excluded_segment = ""
+    if excluded_sources_value is not None:
+        excluded_segment = f"Excluded sources: {int(excluded_sources_value or 0)}"
+        if skipped_sources_value is not None:
+            excluded_segment += f", of which {int(skipped_sources_value or 0)} skipped"
+        excluded_segment += ". "
+    return funnel_prefix, excluded_segment
+
+
+def _preserved_output_state(summary: dict[str, Any]) -> str:
+    preserved = summary.get("preservedPreviousOutput")
+    if preserved is True:
+        run_id = clean_text(summary.get("preservedRunId"))
+        started_at = clean_text(summary.get("preservedRunStartedAt"))
+        if run_id and started_at:
+            return f"yes (run {run_id} started {started_at})"
+        if run_id:
+            return f"yes (run {run_id})"
+        return "yes (preserved run unknown)"
+    if preserved is False:
+        return "no"
+    return "unknown"
+
+
+def _print_pipeline_summary(report: dict[str, Any]) -> int:
+    if _is_failure_report(report):
+        # A failed run can be handed back as a payload instead of raised; the
+        # success printer must not claim it completed.
+        return _failure_summary_from_report(report)
+    summary = as_json_object(report.get("summary"))
+    outputs = as_json_object(report.get("outputs"))
+    report_path = clean_text(outputs.get("report")) or "unknown"
+    output_count = int(summary.get("outputCount") or 0)
+    raw_kept_count = resolve_raw_kept_count(summary)
+    seeded_canonical = resolve_seeded_canonical_count(summary)
     dedup_merged = int(summary.get("dedupMerged") or summary.get("mergedCount") or 0)
     failed_sources = int(summary.get("failedSources") or 0)
     runtime = as_json_object(report.get("runtime"))
@@ -361,14 +475,17 @@ def _print_pipeline_summary(report: dict[str, Any]) -> int:
         + (f" + {seeded_canonical} seeded" if seeded_canonical > 0 else "")
         + " before dedup"
     )
+    funnel_prefix, excluded_segment = _funnel_segments(summary)
     print(
         f"Jobs fetch completed. Final output: {output_count} deduplicated jobs "
-        f"({raw_label}; {dedup_merged} merged). "
-        f"Failed sources: {failed_sources}. Report: {report['outputs']['report']}"
+        f"({funnel_prefix}{raw_label}; {dedup_merged} merged). "
+        f"{excluded_segment}"
+        f"Preserved previous output: {_preserved_output_state(summary)}. "
+        f"Failed sources: {failed_sources}. Report: {report_path}"
     )
     _print_timing_summary("top-stages", stage_top)
     _print_timing_summary("slowest-sources", slowest_sources)
-    return 0 if output_count > 0 else 2
+    return EXIT_OK if output_count > 0 else EXIT_NO_RESULT
 
 
 def run_cli(
@@ -394,7 +511,7 @@ def run_cli(
             )
         except OnlySourcesSelectionError as exc:
             print(f"[jobs_fetcher] ERROR {exc}", flush=True)
-            return 2
+            return EXIT_NO_RESULT
         skipped_loaders, skipped_seed = _apply_skip_successful_selection(
             args=args,
             source_loaders=source_loaders,
@@ -412,5 +529,9 @@ def run_cli(
             env_started_at=clean_text(os.environ.get("BALUFFO_FETCH_STARTED_AT")),
         )
         return _print_pipeline_summary(report)
+    except Exception as exc:
+        # Includes failures before the pipeline starts (registry, config,
+        # loaders): the user gets the same one-line summary, not a traceback.
+        return _print_pipeline_failure(exc)
     finally:
         jobs_registry.restore_studio_source_registry(previous_studio_source_registry)

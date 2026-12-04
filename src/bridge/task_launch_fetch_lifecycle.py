@@ -27,6 +27,7 @@ from src.bridge.task_admission import (
     build_duplicate_start_payload,
     get_active_lifecycle_task_metadata,
 )
+from src.shared.fetch_report_progress import fetch_summary_is_failed, strip_final_output_aliases
 
 FETCH_LAUNCH_FAILURE_REPORT_NAME = "jobs-fetch-report.launch-failure.json"
 
@@ -59,7 +60,6 @@ _FETCH_LIFECYCLE_COUNT_KEYS = {
     "sourceKeptCount",
     "canonicalKept",
     "seededCanonicalCount",
-    "finalOutputCount",
     "outputBasis",
     "failedSources",
     "excludedSources",
@@ -97,8 +97,6 @@ _FETCH_LIFECYCLE_SUMMARY_KEYS = {
     "sourceKeptCount",
     "canonicalKept",
     "seededCanonicalCount",
-    "finalOutput",
-    "finalOutputCount",
     "dedupMerged",
     "mergedCount",
     "rawFetched",
@@ -152,11 +150,6 @@ class FetchLifecycleContext:
 # ── pure helpers ────────────────────────────────────────────────────
 
 
-def fetch_summary_is_failed(summary: dict[str, Any]) -> bool:
-    status = str(summary.get("status") or "").strip().lower()
-    return bool(status in {"error", "failed", "failure"} or str(summary.get("error") or "").strip())
-
-
 def _compact_fetch_lifecycle_counts(counts: dict[str, Any]) -> dict[str, Any]:
     compact = {key: counts.get(key) for key in _FETCH_LIFECYCLE_COUNT_KEYS if key in counts}
     running_names = counts.get("runningSourceNames")
@@ -168,6 +161,8 @@ def _compact_fetch_lifecycle_counts(counts: dict[str, Any]) -> dict[str, Any]:
                 bool(counts.get("runningSourceNamesTruncated"))
                 or len(names) > FETCH_LIFECYCLE_RUNNING_SOURCE_NAME_LIMIT
             )
+    # This heartbeat is an active surface: never forward a legacy final alias.
+    strip_final_output_aliases(compact)
     return compact
 
 
@@ -196,6 +191,8 @@ def _compact_fetch_lifecycle_summary(summary: dict[str, Any]) -> dict[str, Any]:
                 compact[key] = outputs
             continue
         compact[key] = value
+    # This heartbeat is an active surface: never forward a legacy final alias.
+    strip_final_output_aliases(compact)
     return compact
 
 

@@ -21,6 +21,7 @@ from src.bridge.ops_live_payload import build_pipeline_task_progress
 from src.bridge.ops_task_live_summary import compact_live_task_payload
 from src.shared.coerce import as_dict as _as_dict
 from src.shared.coerce import as_text as _text
+from src.shared.fetch_report_progress import strip_active_fetch_final_aliases
 from src.shared.utils import parse_iso as _shared_parse_iso_from_utils
 from src.source_registry_io import load_runtime_evidence, save_json_atomic
 
@@ -138,6 +139,7 @@ def compact_task_row(row: dict[str, Any]) -> dict[str, Any]:
     compact.pop("sources", None)
     compact.pop("candidates", None)
     compact.pop("failures", None)
+    strip_active_fetch_final_aliases(compact)
     return compact
 
 

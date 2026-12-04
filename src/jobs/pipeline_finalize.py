@@ -537,6 +537,7 @@ def finalize_pipeline_run(
     static_suppression_policy: dict[str, Any] | None = None,
     lifecycle_state_fingerprint: tuple[int, int] | None = None,
     lifecycle_rows_owned: bool = False,
+    preserved_run_identity: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     finalization_timings: dict[str, int] = {}
     if lifecycle_rows is None:
@@ -561,6 +562,9 @@ def finalize_pipeline_run(
             preserve_previous_on_empty=preserve_previous_on_empty,
             started_at=started_at,
         )
+    # Setup captured the previous terminal report's identity before its first
+    # progress write replaced it; only a preserved feed needs that identity.
+    preserved_run_identity = dict(preserved_run_identity or {}) if preserved_previous else {}
     # ponytail: observe the freshly-fetched evidence only (observed_rows is the
     # fetched-only slice from run_pipeline). Re-observing seeded/carried rows
     # would suppress the retirement of jobs whose sources returned nothing.
@@ -789,6 +793,7 @@ def finalize_pipeline_run(
         light_json_bytes=light_json_bytes,
         lifecycle_counts_map=lifecycle_counts_map,
         summary_source_rows=final_source_rows,
+        preserved_run_identity=preserved_run_identity,
     )
     dedup_review_state, dedup_review_state_warning = read_dedup_review_state_artifact(
         paths.dedup_review_state_path

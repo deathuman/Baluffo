@@ -163,6 +163,74 @@ def test_prepare_pipeline_run_cold_seeds_when_sidecar_is_partly_corrupt(tmp_path
         setup.stop_progress_reporter()
 
 
+def test_prepare_pipeline_run_captures_preserved_identity_before_overwriting_report(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "jobs-fetch-report.json").write_text(
+        json.dumps(
+            {
+                "runId": "original_run",
+                "startedAt": "2026-07-01T09:00:00+00:00",
+                "finishedAt": "2026-07-01T09:05:00+00:00",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "jobs-fetch-report-summary.json").write_text(
+        json.dumps({"runId": "original_run", "summary": {"preservedPreviousOutput": False}}),
+        encoding="utf-8",
+    )
+
+    setup = _prepare_pipeline_run(tmp_path)
+    try:
+        assert setup.previous_run_identity == {
+            "runId": "original_run",
+            "startedAt": "2026-07-01T09:00:00+00:00",
+            "finishedAt": "2026-07-01T09:05:00+00:00",
+        }
+        # Setup's progress write replaced that terminal report afterwards.
+        active_report = json.loads(setup.paths.report_path.read_text(encoding="utf-8"))
+        assert active_report["runId"] == "fetch_prep_1"
+        assert active_report["finishedAt"] == ""
+    finally:
+        setup.stop_progress_reporter()
+
+
+def test_prepare_pipeline_run_uses_the_success_sidecar_behind_a_bridge_shell(
+    tmp_path: Path,
+) -> None:
+    # A bridge launch claims the report slot with a new-run shell before the
+    # child starts; the previous terminal success sidecar still names the feed.
+    (tmp_path / "jobs-fetch-report.json").write_text(
+        json.dumps(
+            {"runId": "fetch_new", "startedAt": "s2", "finishedAt": "", "status": "running"}
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "jobs-fetch-report-summary.json").write_text(
+        json.dumps(
+            {
+                "runId": "fetch_prev",
+                "status": "ok",
+                "startedAt": "s1",
+                "finishedAt": "f1",
+                "summary": {"preservedPreviousOutput": False},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    setup = _prepare_pipeline_run(tmp_path)
+    try:
+        assert setup.previous_run_identity == {
+            "runId": "fetch_prev",
+            "startedAt": "s1",
+            "finishedAt": "f1",
+        }
+    finally:
+        setup.stop_progress_reporter()
+
+
 def test_prepare_pipeline_run_does_not_parse_lifecycle_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -7,6 +7,7 @@ from typing import Any, cast
 
 from src.jobs.common.contracts_fetch_report import count_source_statuses
 from src.jobs.text_utils import clean_text, norm_text
+from src.shared.fetch_report_progress import split_running_output_count
 from src.shared.json_shapes import as_json_object
 from src.shared.live_task import (
     append_live_task_event,
@@ -168,6 +169,9 @@ class PipelineTaskRuntime:
     current_phase_key: str = "selecting_sources"
     current_phase_label: str = "Selecting sources"
     current_output_count: int = 0
+    # Running total above is seeded rows plus kept rows; the seed stays separate
+    # so ``rawKeptCount`` never claims carried rows as source-kept.
+    seeded_output_count: int = 0
     current_raw_fetched_count: int = 0
     setup_progress_counts: dict[str, Any] = field(default_factory=dict)
     show_progress: bool = False
@@ -191,6 +195,7 @@ def build_fetch_task_progress_payload(
     phase_label: str,
     task_rows: dict[str, dict[str, Any]],
     output_count: int = 0,
+    seeded_output_count: int = 0,
     finished: bool = False,
     extra_counts: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -222,6 +227,7 @@ def build_fetch_task_progress_payload(
         mode = "determinate"
         ratio = 1.0
 
+    running = split_running_output_count(output_count, seeded_output_count)
     counts = {
         "sourceCount": source_count,
         "totalTasks": total_tasks,
@@ -229,9 +235,11 @@ def build_fetch_task_progress_payload(
         "runningTasks": running_tasks,
         "completedTasks": completed_tasks,
         "resolvedSources": resolved_sources,
-        "outputCount": max(0, int(output_count or 0)),
-        "rawKeptCount": max(0, int(output_count or 0)),
-        "sourceKeptCount": max(0, int(output_count or 0)),
+        "outputCount": running["outputCount"],
+        "rawKeptCount": running["rawKeptCount"],
+        "sourceKeptCount": running["rawKeptCount"],
+        "canonicalKept": running["canonicalKept"],
+        "seededCanonicalCount": running["seededCanonicalCount"],
         "outputBasis": "raw_kept",
         "failedSources": failed_sources,
         "excludedSources": excluded_sources,
@@ -363,18 +371,19 @@ def build_active_pipeline_summary(
     runtime: PipelineTaskRuntime,
     rows_snapshot: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    output_count = max(0, int(runtime.current_output_count or 0))
+    running = split_running_output_count(
+        runtime.current_output_count,
+        getattr(runtime, "seeded_output_count", 0),
+    )
     raw_fetched = max(0, int(runtime.current_raw_fetched_count or 0))
     return {
         "rawFetched": raw_fetched,
         "rawFetchedCount": raw_fetched,
-        "canonicalKept": output_count,
-        "rawKeptCount": output_count,
-        "sourceKeptCount": output_count,
-        "outputCount": output_count,
-        # This is the pre-dedup running total. ``finalOutput`` is provisional
-        # here and becomes authoritative only in the terminal report.
-        "finalOutput": output_count,
+        "canonicalKept": running["canonicalKept"],
+        "rawKeptCount": running["rawKeptCount"],
+        "sourceKeptCount": running["rawKeptCount"],
+        "seededCanonicalCount": running["seededCanonicalCount"],
+        "outputCount": running["outputCount"],
         "outputBasis": "raw_kept",
         **count_source_statuses(rows_snapshot),
     }
@@ -421,15 +430,21 @@ def build_fetch_live_task_payload(
     terminal_progress: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     rows_snapshot = snapshot_task_rows(runtime.task_rows)
+    running = split_running_output_count(
+        runtime.current_output_count,
+        getattr(runtime, "seeded_output_count", 0),
+    )
     summary = {
         "queued": sum(1 for row in rows_snapshot if row.get("status") == "queued"),
         "running": sum(1 for row in rows_snapshot if row.get("status") == "running"),
         "ok": sum(1 for row in rows_snapshot if row.get("status") == "ok"),
         "error": sum(1 for row in rows_snapshot if row.get("status") == "error"),
         "excluded": sum(1 for row in rows_snapshot if row.get("status") == "excluded"),
-        "outputCount": max(0, int(runtime.current_output_count or 0)),
-        "rawKeptCount": max(0, int(runtime.current_output_count or 0)),
-        "sourceKeptCount": max(0, int(runtime.current_output_count or 0)),
+        "outputCount": running["outputCount"],
+        "rawKeptCount": running["rawKeptCount"],
+        "sourceKeptCount": running["rawKeptCount"],
+        "canonicalKept": running["canonicalKept"],
+        "seededCanonicalCount": running["seededCanonicalCount"],
         "outputBasis": "raw_kept",
     }
     if terminal_summary:
@@ -448,6 +463,7 @@ def build_fetch_live_task_payload(
                 if str(row.get("name") or "").strip()
             },
             output_count=runtime.current_output_count,
+            seeded_output_count=getattr(runtime, "seeded_output_count", 0),
             finished=bool(finished_at),
             extra_counts=dict(setup_progress_counts) if setup_progress_counts else None,
         )

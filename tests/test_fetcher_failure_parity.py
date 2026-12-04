@@ -46,6 +46,9 @@ def _panel_summaries() -> list[dict[str, Any]]:
         if _running_in_ci():
             pytest.fail(f"{reason}; CI must provide node for this parity guard")
         pytest.skip(f"{reason}; skipping the cross-language check on this machine")
+    # Narrow explicitly: the Lint job's mypy does not always see pytest's
+    # NoReturn annotations, so the guard above alone leaves `node` optional.
+    assert node, "node must be on PATH once the skip guard has run"
     result = subprocess.run(
         [node, str(NODE_HELPER), str(FIXTURE)],
         cwd=ROOT,

@@ -603,6 +603,7 @@ def write_progress_report(
                     phase_label=phase_label,
                     task_rows=runtime.task_rows,
                     output_count=max(0, int(runtime.current_output_count or 0)),
+                    seeded_output_count=getattr(runtime, "seeded_output_count", 0),
                     finished=False,
                     extra_counts=runtime.setup_progress_counts,
                 ),

@@ -11,10 +11,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from src.jobs.common.contracts_fetch_report import count_source_statuses
+from src.jobs.common.contracts_fetch_report import count_skipped_sources, count_source_statuses
 from src.jobs.models import CanonicalJob
 from src.jobs.row_payload import row_payload
 from src.jobs.text_utils import clean_text, norm_text
+from src.shared.fetch_report_progress import split_source_kept_counts
 from src.shared.json_shapes import as_json_list, json_object_rows
 
 from .common import config as common_config
@@ -83,6 +84,7 @@ def build_pipeline_summary(
     light_json_bytes: int,
     lifecycle_counts_map: dict[str, int] | None = None,
     summary_source_rows: Sequence[dict[str, Any]] | None = None,
+    preserved_run_identity: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     deduped_payload = [row_payload(row) for row in deduped_rows]
     lifecycle = lifecycle_counts_map or {}
@@ -102,18 +104,13 @@ def build_pipeline_summary(
         )
     )
     canonical_kept = int(canonical_count)
-    source_kept = sum(
-        int(row.get("keptCount") or 0)
-        for row in source_count_rows
-        if norm_text(row.get("status")) == "ok"
-    )
-    has_source_kept_counts = any(
-        "keptCount" in row for row in source_count_rows if norm_text(row.get("status")) == "ok"
-    )
-    raw_kept = source_kept if has_source_kept_counts else canonical_kept
-    seeded_canonical = max(0, canonical_kept - raw_kept) if has_source_kept_counts else 0
-    canonical_dropped = max(0, raw_fetched - canonical_kept)
+    raw_kept, seeded_canonical = split_source_kept_counts(source_count_rows, canonical_kept)
+    # Seeded rows are carried output, not rows this run fetched; subtracting
+    # them would hide the rows the run's own sources dropped.
+    canonical_dropped = max(0, raw_fetched - raw_kept)
     dedup_merged = int(dedup_stats.get("mergedCount") or 0)
+    skipped_sources = count_skipped_sources(source_count_rows)
+    preserved_identity = preserved_run_identity or {}
     final_output = len(deduped_payload)
     ok_source_count = status_counts["successfulSources"]
     ok_with_warning_count = sum(1 for row in source_count_rows if _has_ok_warning(row))
@@ -161,12 +158,16 @@ def build_pipeline_summary(
             and norm_text(row.get("workType")) == "remote"
         ),
         "preservedPreviousOutput": preserved_previous,
+        "preservedRunId": clean_text(preserved_identity.get("runId")),
+        "preservedRunStartedAt": clean_text(preserved_identity.get("startedAt")),
+        "preservedRunFinishedAt": clean_text(preserved_identity.get("finishedAt")),
         "sourceCount": status_counts["sourceCount"],
         "successfulSources": ok_source_count,
         "okCleanSources": max(0, ok_source_count - ok_with_warning_count),
         "okWithWarningSources": ok_with_warning_count,
         "failedSources": status_counts["failedSources"],
         "excludedSources": status_counts["excludedSources"],
+        "skippedSources": skipped_sources,
         "cacheSkippedCount": sum(
             1
             for row in cache_rows
