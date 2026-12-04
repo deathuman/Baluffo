@@ -400,11 +400,10 @@ def _failure_preserved_output_state(summary: dict[str, Any]) -> str:
     if "preservedPreviousOutput" in summary:
         return _preserved_output_state(summary)
     published_unchanged = summary.get("publishedOutputUnchanged")
-    if published_unchanged is True:
-        return "yes (preserved run unknown)"
-    if published_unchanged is False:
-        return "no"
-    return "unknown"
+    if not isinstance(published_unchanged, bool):
+        return "unknown"
+    # One owner of the printed text: the same function formats both shapes.
+    return _preserved_output_state({"preservedPreviousOutput": published_unchanged})
 
 
 def _is_failure_report(report: dict[str, Any]) -> bool:

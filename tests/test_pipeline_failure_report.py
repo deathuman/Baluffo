@@ -445,10 +445,6 @@ def test_failed_finalization_reports_the_outputs_the_run_replaced(tmp_path: Path
     # bridge view reads; the availability pair is recorded on the runtime and
     # the completed payload emits it too.
     assert report["outputs"]["changed"] == {"json": True, "lightJson": False}
-    assert after_writes.written_outputs == {
-        "json": True,
-        "lightJson": False,
-    }
 
 
 def test_failed_finalization_before_the_writes_reports_no_change(tmp_path: Path) -> None:
@@ -470,7 +466,6 @@ def test_failed_finalization_before_the_writes_reports_no_change(tmp_path: Path)
 
     assert report is not None
     assert report["outputs"]["changed"] == {"json": False, "lightJson": False}
-    assert before_writes.written_outputs == {}
 
 
 def test_failed_run_before_writing_outputs_carries_the_preserved_run_identity(

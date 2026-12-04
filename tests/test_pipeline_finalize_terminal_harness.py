@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from src.jobs import pipeline_finalize
+from src.jobs import finalize_reports, pipeline_finalize
 from src.jobs.finalize_availability import _previous_availability_health
 from src.jobs.pipeline_bootstrap import build_pipeline_paths
 
@@ -365,6 +365,32 @@ def _run_finalize(
         preserved_run_identity=preserved_run_identity,
     )
     return report, calls, paths, progress_phase
+
+
+def test_each_output_file_is_recorded_before_the_next_one_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A crash between the two files must still report the one that landed."""
+    paths = build_pipeline_paths(tmp_path)
+    attempted: list[str] = []
+    recorded_after: list[tuple[str, int]] = []
+    real_write = finalize_reports.write_streamed_text_if_changed
+
+    def spy(path: Path, stream_fn: Any) -> bool:
+        attempted.append(str(path))
+        return real_write(path, stream_fn)
+
+    def record_written(key: str, _written: bool) -> None:
+        recorded_after.append((key, len(attempted)))
+
+    monkeypatch.setattr(finalize_reports, "write_streamed_text_if_changed", spy)
+    pipeline_finalize._write_output_rows(paths, [], record_written=record_written)
+
+    assert attempted == [str(paths.json_path), str(paths.light_json_path)]
+    # jobs.json is recorded as soon as it lands, not after the light
+    # projection too: a recorder that ran after both files would report the
+    # first one after two attempts.
+    assert recorded_after == [("json", 1), ("lightJson", 2)]
 
 
 def test_finalize_records_the_outputs_it_actually_wrote(

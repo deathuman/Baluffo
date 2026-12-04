@@ -1784,9 +1784,11 @@ because the run failed before `writing_outputs`) also names the run whose output
 `summary.preservedPreviousOutput=true` with `summary.preservedRunId`,
 `summary.preservedRunStartedAt`, and `summary.preservedRunFinishedAt`, so the next run can still
 say whose feed it carried forward after the failure report replaced the earlier success.
-A failed report's `outputs.changed` carries the same four flags as a completed one and
-says what the run actually replaced, so a crash after `jobs.json` was committed does not
-claim the feed did not change while the same report says the output was not preserved.
+A failed report's `outputs.changed` says what the run actually replaced: `json` and
+`lightJson` are recorded as each file lands, so a crash after `jobs.json` was committed
+cannot claim the feed did not change while the same report says the output was not
+preserved. Normalization narrows a failed payload's four emitted flags to those two write
+flags, exactly as it narrows the completed payload.
 
 | Field | Type | Description |
 |---|---|---|

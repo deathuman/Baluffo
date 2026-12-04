@@ -13,8 +13,8 @@ them executes a test. So the int-coercion ratchet named three handlers that let
 three pushes while every local gate was green.
 
 Why a list and not the whole suite: the developer lane is four minutes. This selection
-is 98 tests in roughly 16 seconds of pytest (about 22 s in the hook), which keeps the
-push under two minutes.
+is around a hundred tests in roughly 16 seconds of pytest (about 22 s in the hook), which
+keeps the push under two minutes.
 
 Deliberately absent, with the reason each is already covered or unsafe here:
 

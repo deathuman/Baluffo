@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from src.jobs.canonicalize import snapshot_sector_quality_audit
@@ -85,7 +85,16 @@ def _apply_final_output_loss_counts(
         loss["dedupMerged"] = max(0, canonical_kept - final_output)
 
 
-def _write_output_rows(paths, deduped_payload_rows: list[dict[str, Any]]) -> tuple[bool, bool]:
+def _ignore_written_output(_key: str, _written: bool) -> None:
+    """The default per-file sink: a caller that does not record ignores it."""
+
+
+def _write_output_rows(
+    paths,
+    deduped_payload_rows: list[dict[str, Any]],
+    *,
+    record_written: Callable[[str, bool], None] = _ignore_written_output,
+) -> tuple[bool, bool]:
     from src.jobs import pipeline_finalize as _pf
 
     if deduped_payload_rows:
@@ -110,9 +119,13 @@ def _write_output_rows(paths, deduped_payload_rows: list[dict[str, Any]]) -> tup
     # ponytail: stream instead of serialize_rows_for_json — the full-string +
     # filtered-list peak was ~355 MiB at 40k rows and OOM'd the 1.5 GiB seat.
     wrote_json = write_streamed_text_if_changed(paths.json_path, stream_rows(OUTPUT_FIELDS))
+    # Report each file as it lands: a failure that replaced jobs.json and died
+    # before the light projection must still say the feed changed.
+    record_written("json", wrote_json)
     wrote_light_json = write_streamed_text_if_changed(
         paths.light_json_path, stream_rows(LIGHTWEIGHT_OUTPUT_FIELDS)
     )
+    record_written("lightJson", wrote_light_json)
     if hasattr(paths, "startup_json_path"):
         _pf.write_atomic_if_changed(
             paths.startup_json_path,

@@ -53,7 +53,7 @@ describes what §1–§7 actually shipped.
 
 | # | Where it landed | Pinned by |
 |---|---|---|
-| 2 | `PipelineTaskRuntime.written_outputs`; `pipeline_finalize.py` records each write as it lands and `build_failed_pipeline_report_payload` emits the completed payload's four `outputs.changed` flags | the two failure-report cases below and the completed-payload shape in `tests/test_pipeline_finalize_terminal_harness.py` |
+| 2 | `PipelineTaskRuntime.written_outputs`; `_write_output_rows` records each file as it lands and `build_failed_pipeline_report_payload` emits the completed payload's four `outputs.changed` flags | the recording case and the completed-payload shape in `tests/test_pipeline_finalize_terminal_harness.py`, and the two failure-report cases below |
 | 3 | `tests/test_failure_report_contract_guardrail.py`, registered in `RATCHET_MODULES`; the active progress report keeps its all-false literal with a comment saying why | that module's frozen key sets plus its dropped-key case, and `tests/test_static_ratchet_gate.py` |
 | 7 | `_print_failure_summary` prints the composed `_preserved_output_state(...)` text; `_published_output_preserved` is gone | `tests/test_pipeline_cli_failure_summary.py` (the preserved-run line and both `unknown` cases) |
 
@@ -119,15 +119,16 @@ claim it did. Leave it alone and record why in a comment there, so a later reade
 
 **Change.** Record the writes on the runtime object both paths already share: add
 `written_outputs: dict[str, bool]` to `PipelineTaskRuntime`
-(`src/jobs/pipeline_runtime_summary.py`), set json/lightJson in `pipeline_finalize.py`
-immediately after `_write_output_rows` and the two availability flags after
-`_write_availability_artifacts`, then read it in `build_failed_pipeline_report_payload` with
-`getattr(task_runtime, "written_outputs", {})` and emit the same four keys the success payload
-emits.
+(`src/jobs/pipeline_runtime_summary.py`), record json/lightJson **inside**
+`_write_output_rows` as each file lands (the `record_written` sink it accepts) and the two
+availability flags after `_write_availability_artifacts`, then read it in
+`build_failed_pipeline_report_payload` with `getattr(task_runtime, "written_outputs", {})` and
+emit the same four keys the success payload emits.
 
 Returning the flags from `_write_output_rows` and passing them forward is not an option: the
 writer is called from the pipeline's failure handler with `setup` only, so the runtime object is
-the one handle both paths share. `_normalize_outputs`
+the one handle both paths share — which is why the writer takes a per-file sink instead of
+returning a pair once both files are written. `_normalize_outputs`
 (`src/jobs/common/contracts_fetch_report.py:149`) keeps two keys for **both** payloads and
 stays unchanged on purpose — the two payloads agree with each other and the bridge view narrows
 both equally, so §4's sentence does not depend on the availability flags. The setup-crash path (`setup=None`) has no runtime and no writes by construction: it
@@ -143,16 +144,20 @@ honest: each pair of flags is set by one call, so a crash between the two files 
 cannot be attributed and both flip together — a lower bound on precision, not a wrong answer.
 Roll back by returning the literal.
 
-**Done when.** A failed run's `outputs.changed` has the same four keys as a successful one and
-matches what the run actually replaced, the active progress report still says false, and the
+**Done when.** A failed run's `outputs.changed` has the same four keys as a successful one
+before normalization — both narrow to the same two write flags — and its `json`/`lightJson`
+match what the run actually replaced, the active progress report still says false, and the
 new tests fail against the old literal.
 
-**Landed (Batch B).** `PipelineTaskRuntime.written_outputs` records each write as it lands,
-`build_failed_pipeline_report_payload` reads it, and `tests/test_pipeline_failure_report.py`
-pins both directions: a failure after `jobs.json` was replaced reports `changed.json` true
-and one before the writes reports false. Normalization narrows both terminal payloads to the
-two write flags the bridge view reads, so the availability pair is recorded on the runtime
-and emitted by both payloads, then narrowed equally.
+**Landed (Batch B).** `PipelineTaskRuntime.written_outputs` is recorded per file inside
+`_write_output_rows`, `build_failed_pipeline_report_payload` reads it, and
+`tests/test_pipeline_failure_report.py` pins both directions: a failure after `jobs.json`
+was replaced reports `changed.json` true and one before the writes reports false.
+`tests/test_pipeline_finalize_terminal_harness.py` pins the recording itself, so a writer
+that stops reporting (or reports after the pair instead of per file) fails. Normalization
+narrows both terminal payloads to the two write flags the bridge view reads, so the
+availability pair is recorded after its own call and emitted by both payloads, then narrowed
+equally.
 
 ## 3. A live-tree guard for the failure report
 
