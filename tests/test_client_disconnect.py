@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+from typing import Any
 
 import pytest
 
@@ -24,9 +25,11 @@ def test_connection_errors_are_expected_client_disconnects(exc: BaseException) -
 
 
 def test_windows_socket_errors_are_expected_client_disconnects() -> None:
-    reset = OSError("forcibly closed by the remote host")
+    # ``winerror`` exists only in Windows typeshed. The classifier reads it with
+    # ``getattr``, so an Any fixture keeps the Linux mypy hook honest.
+    reset: Any = OSError("forcibly closed by the remote host")
     reset.winerror = 10054
-    aborted = OSError("software caused connection abort")
+    aborted: Any = OSError("software caused connection abort")
     aborted.winerror = 10053
 
     assert is_expected_client_disconnect(reset) is True
