@@ -19,6 +19,7 @@ from src.bridge.container_mode import is_container_runtime
 from src.bridge.performance_profile import record_route_duration
 from src.bridge.request_utils import read_json_from_request
 from src.bridge.routes.error_boundary import run_route_boundary
+from src.shared.client_disconnect import is_expected_client_disconnect
 from src.shared.timing_counters import normalize_counter_category, time_block
 
 # HTTP/1.0 closed the socket after every response, so every bridge request cost
@@ -59,21 +60,6 @@ _EXPECTED_HANDLER_BOOKKEEPING_EXCEPTIONS = (
 )
 
 
-def _is_expected_client_disconnect(exc: BaseException) -> bool:
-    current: BaseException | None = exc
-    while current is not None:
-        if isinstance(current, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
-            return True
-        winerror = getattr(current, "winerror", None)
-        if isinstance(winerror, int) and winerror in {10053, 10054}:
-            return True
-        errno = getattr(current, "errno", None)
-        if isinstance(errno, int) and errno in {32, 104}:
-            return True
-        current = current.__cause__ or current.__context__
-    return False
-
-
 def _request_timing_category(handler: Any, method: str, path: str = "") -> str:
     route_path = path or ""
     if not route_path:
@@ -92,7 +78,7 @@ def _handle_response_write_exception(
     *,
     status: int,
 ) -> bool:
-    if _is_expected_client_disconnect(exc):
+    if is_expected_client_disconnect(exc):
         handler.close_connection = True
         return True
     route_path = ""
@@ -423,7 +409,7 @@ def _serve_one_request(handler: Any) -> None:
     except TimeoutError:
         handler.close_connection = True
     except OSError as exc:
-        if _is_expected_client_disconnect(exc):
+        if is_expected_client_disconnect(exc):
             handler.close_connection = True
             return
         raise

@@ -33,6 +33,7 @@ from typing import Any
 
 from src.app_version import get_app_version
 from src.baluffo_config import get_bridge_defaults, get_desktop_defaults
+from src.shared.client_disconnect import is_expected_client_disconnect
 from src.shared.http_server_capacity import CapacityThreadingHTTPServer
 from src.shared.json_io import PIPELINE_GZIP_JSON_NAMES, existing_json_candidate
 from src.ship.jobs_first_run_state import (
@@ -105,21 +106,6 @@ update_manager = SimpleNamespace(
 )
 
 
-def _is_expected_client_disconnect(exc: BaseException) -> bool:
-    current: BaseException | None = exc
-    while current is not None:
-        if isinstance(current, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
-            return True
-        winerror = getattr(current, "winerror", None)
-        if isinstance(winerror, int) and winerror in {10053, 10054}:
-            return True
-        errno = getattr(current, "errno", None)
-        if isinstance(errno, int) and errno in {32, 104}:
-            return True
-        current = current.__cause__ or current.__context__
-    return False
-
-
 @dataclass(frozen=True)
 class RuntimeLayout:
     root: Path
@@ -142,7 +128,7 @@ class QuietSimpleHTTPRequestHandler(SimpleHTTPRequestHandler):
         try:
             return super().handle_one_request()
         except OSError as exc:
-            if _is_expected_client_disconnect(exc):
+            if is_expected_client_disconnect(exc):
                 self.close_connection = True
                 return
             raise

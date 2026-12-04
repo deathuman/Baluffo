@@ -35,6 +35,7 @@ from src.bridge.pipeline_control_files import (
 )
 from src.bridge.server.static_files import StaticFileService
 from src.runtime_seed import seed_runtime_data
+from src.shared.client_disconnect import is_expected_client_disconnect
 from src.shared.http_server_capacity import CapacityThreadingHTTPServer
 
 DEFAULT_INTERNAL_BRIDGE_PORT = 18080
@@ -779,6 +780,22 @@ class _GatewayHandler(BaseHTTPRequestHandler):
         if self.gateway_state is None:
             raise RuntimeError("container gateway state is not configured")
         return self.gateway_state
+
+    def handle_one_request(self) -> None:
+        """Drop a response whose client already left instead of logging it.
+
+        A proxied 504 is the last write of a slow route, so the tab is often
+        gone before it lands. The bridge and the desktop site already swallow
+        that write; the perf gate dumps the container logs, where the
+        socketserver traceback is only noise, so this closes quietly too.
+        """
+        try:
+            return super().handle_one_request()
+        except OSError as exc:
+            if is_expected_client_disconnect(exc):
+                self.close_connection = True
+                return
+            raise
 
     def log_message(self, format: str, *args: Any) -> None:
         if str(os.environ.get("BALUFFO_GATEWAY_QUIET_REQUESTS") or "").lower() in {
