@@ -85,6 +85,39 @@ def test_package_acceptance_suppresses_only_id_less_chain_records() -> None:
     assert findings == ["picomatch [high] advisories: GHSA-fc5q-39xc-vjpf fixAvailable: no"]
 
 
+def test_unused_acceptances_flags_a_clean_payload() -> None:
+    assert js_security_audit.unused_acceptances({"vulnerabilities": {}}, {"GHSA-1"}, {"fdir"}) == [
+        "allowlist advisory GHSA-1",
+        "package_allowlist entry fdir",
+    ]
+
+
+def test_unused_acceptances_keeps_only_what_the_audit_still_reports() -> None:
+    payload = {
+        "vulnerabilities": {
+            "picomatch": {"severity": "high", "via": [{"id": "GHSA-live"}]},
+            "fdir": {"severity": "high", "via": ["picomatch"]},
+        }
+    }
+    assert js_security_audit.unused_acceptances(
+        payload, {"GHSA-live", "GHSA-dead"}, {"fdir", "knip"}
+    ) == ["allowlist advisory GHSA-dead", "package_allowlist entry knip"]
+
+
+def test_unused_acceptances_keeps_a_below_floor_advisory_that_still_exists() -> None:
+    """Liveness is about the advisory existing, not the run's severity floor."""
+    payload = {"vulnerabilities": {"low-pkg": {"severity": "low", "via": [{"id": "GHSA-low"}]}}}
+    assert js_security_audit.unused_acceptances(payload, {"GHSA-low"}) == []
+
+
+def test_package_acceptance_is_not_live_for_a_named_advisory() -> None:
+    """A package acceptance covers only id-less chain records, so it is stale here."""
+    payload = {"vulnerabilities": {"picomatch": {"severity": "high", "via": [{"id": "GHSA-1"}]}}}
+    assert js_security_audit.unused_acceptances(payload, set(), {"picomatch"}) == [
+        "package_allowlist entry picomatch"
+    ]
+
+
 def test_fix_available_rendering_variants() -> None:
     payload = {
         "vulnerabilities": {
@@ -222,6 +255,68 @@ def test_run_audit_reads_package_acceptances(tmp_path: Path, monkeypatch) -> Non
     assert js_security_audit.run_audit() == 0
 
 
+def _dead_acceptances() -> dict[str, object]:
+    """An allowlist whose advisory and chain package the audit no longer reports."""
+    return {
+        "allowlist": [
+            {
+                "id": "GHSA-dead",
+                "package": "picomatch",
+                "reason": "No longer reported.",
+                "owner": "@deathuman",
+                "review_by": "2099-01-01",
+            }
+        ],
+        "package_allowlist": [
+            {
+                "package": "fdir",
+                "reason": "No longer reported.",
+                "owner": "@deathuman",
+                "review_by": "2099-01-01",
+            }
+        ],
+    }
+
+
+def _run_audit_with(
+    tmp_path: Path, monkeypatch, allowlist_body: dict[str, object], audit_stdout: str
+) -> int:
+    """Run the gate against a fake npm payload and an isolated allowlist."""
+    report = tmp_path / ".tmp" / "security" / "npm-audit.json"
+    allowlist = _allowlist(tmp_path, json.dumps(allowlist_body))
+    monkeypatch.setattr(js_security_audit, "LOCKFILE", tmp_path / "package-lock.json")
+    monkeypatch.setattr(js_security_audit, "REPORT_PATH", report)
+    monkeypatch.setattr(js_security_audit, "ALLOWLIST_PATH", allowlist)
+    monkeypatch.setattr(js_security_audit, "npm_executable", lambda: "npm-fake")
+    (tmp_path / "package-lock.json").write_text("{}", encoding="utf-8")
+
+    def fake_run(command, cwd, capture_output, check, text, encoding):  # noqa: ANN001
+        return subprocess.CompletedProcess(command, 1, stdout=audit_stdout, stderr="")
+
+    monkeypatch.setattr(js_security_audit.subprocess, "run", fake_run)
+    return js_security_audit.run_audit()
+
+
+def test_run_audit_fails_when_an_acceptance_is_stale(tmp_path: Path, monkeypatch, capsys) -> None:
+    assert _run_audit_with(tmp_path, monkeypatch, _dead_acceptances(), _payload({})) == 1
+    output = capsys.readouterr().out
+    assert "2 allowlist acceptance(s) no longer appear" in output
+    assert "allowlist advisory GHSA-dead" in output
+    assert "package_allowlist entry fdir" in output
+
+
+def test_run_audit_reports_findings_and_stale_acceptances_together(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    findings = _payload({"pkg": {"severity": "high", "via": [{"id": "GHSA-live"}]}})
+
+    assert _run_audit_with(tmp_path, monkeypatch, _dead_acceptances(), findings) == 1
+    output = capsys.readouterr().out
+    # One run can carry both problems; neither may mask the other.
+    assert "1 finding(s) at or above moderate" in output
+    assert "2 allowlist acceptance(s) no longer appear" in output
+
+
 def test_run_audit_non_json_output_fails_closed(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(js_security_audit, "LOCKFILE", tmp_path / "package-lock.json")
     monkeypatch.setattr(js_security_audit, "ALLOWLIST_PATH", _allowlist(tmp_path))
@@ -249,16 +344,12 @@ def test_committed_security_inputs_close_the_js_lane(repo_root: Path) -> None:
     lint_workflow = (repo_root / ".github" / "workflows" / "lint.yml").read_text(encoding="utf-8")
 
     assert package["scripts"]["security:js"] == "python scripts/js_security_audit.py"
-    # The gate has to stay closed: the only committed acceptance is the known
-    # dev-only knip chain, and both loaders fail on expiry (30-day review date).
-    assert js_security_audit.load_allowlist(js_security_audit.ALLOWLIST_PATH) == [
-        "GHSA-fc5q-39xc-vjpf"
-    ]
-    assert js_security_audit.load_package_allowlist(js_security_audit.ALLOWLIST_PATH) == [
-        "fdir",
-        "knip",
-        "tinyglobby",
-    ]
+    # Do not pin the committed acceptance list here: the gate owns liveness and
+    # fails an acceptance whose advisory or chain package the audit no longer
+    # reports, so pruning is a one-file change. Loading both lists still proves
+    # every committed entry is well-formed, owned, and unexpired.
+    js_security_audit.load_allowlist(js_security_audit.ALLOWLIST_PATH)
+    js_security_audit.load_package_allowlist(js_security_audit.ALLOWLIST_PATH)
     assert 'package-ecosystem: "npm"' in dependabot
     assert "npm run security:js" in lint_workflow
     # npm audit exits nonzero on findings; the gate must read the JSON payload

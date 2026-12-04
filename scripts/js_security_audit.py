@@ -13,9 +13,15 @@ package names), so those are accepted by package name in the same file's
 array is consulted only for records with no advisory id, so it cannot hide a
 named advisory.
 
+An acceptance whose advisory or chain package no longer appears anywhere in the
+live payload fails the lane too, so the file cannot accumulate dead entries
+between review dates: a pruned advisory is removed, not left to sit until
+``review_by``.
+
 The gate fails closed: a missing npm, an unparsable report, or malformed
-advisory data exits 2 rather than passing the lane. Findings exit 1; a clean
-tree exits 0. Wired into CI on PRs and main pushes via ``lint.yml``
+advisory data exits 2 rather than passing the lane. Findings, or a stale
+acceptance, exit 1; a clean tree with no acceptances exits 0. Wired into CI
+on PRs and main pushes via ``lint.yml``
 (``npm run security:js``), and the ``.github/dependabot.yml`` ecosystem
 registration makes Dependabot scan PR manifests and open update PRs so new
 advisories surface at review time instead of only on release pushes.
@@ -101,6 +107,35 @@ def _fix_text(fix_available: object) -> str:
     return str(fix_available)
 
 
+def _vulnerability_records(payload: object) -> list[tuple[str, dict[str, object], list[str]]]:
+    """Every vulnerability record with its advisory ids, validating the payload."""
+    if not isinstance(payload, dict):
+        raise SecurityAuditConfigError("npm audit JSON output was not an object.")
+    vulnerabilities = payload.get("vulnerabilities")
+    if vulnerabilities is None:
+        raise SecurityAuditConfigError("npm audit JSON output is missing `vulnerabilities`.")
+
+    records: list[tuple[str, dict[str, object], list[str]]] = []
+    for name, record in sorted(vulnerabilities.items()):
+        if not isinstance(record, dict):
+            raise SecurityAuditConfigError(f"Vulnerability record for {name!r} is malformed.")
+        records.append((name, record, _advisory_ids(record.get("via"))))
+    return records
+
+
+def _active_records(
+    payload: object, audit_level: str
+) -> list[tuple[str, dict[str, object], list[str]]]:
+    """Vulnerability records at or above the severity floor, with their advisory ids."""
+    floor_rank = _SEVERITY_ORDER[audit_level]
+    return [
+        entry
+        for entry in _vulnerability_records(payload)
+        if (rank := _SEVERITY_ORDER.get(str(entry[1].get("severity") or ""))) is None
+        or rank >= floor_rank
+    ]
+
+
 def assess_audit_payload(
     payload: object,
     allowlisted: set[str],
@@ -112,28 +147,15 @@ def assess_audit_payload(
     ``accepted_packages`` suppresses only records whose ``via`` yields no advisory
     id (chain effects); a named advisory still has to be accepted by its id.
     """
-    if not isinstance(payload, dict):
-        raise SecurityAuditConfigError("npm audit JSON output was not an object.")
-    vulnerabilities = payload.get("vulnerabilities")
-    if vulnerabilities is None:
-        raise SecurityAuditConfigError("npm audit JSON output is missing `vulnerabilities`.")
-
-    floor_rank = _SEVERITY_ORDER[audit_level]
     accepted = accepted_packages or set()
     findings: list[str] = []
-    for name, record in sorted(vulnerabilities.items()):
-        if not isinstance(record, dict):
-            raise SecurityAuditConfigError(f"Vulnerability record for {name!r} is malformed.")
-        severity = str(record.get("severity") or "")
-        rank = _SEVERITY_ORDER.get(severity)
-        if rank is not None and rank < floor_rank:
-            continue
-        advisory_ids = _advisory_ids(record.get("via"))
+    for name, record, advisory_ids in _active_records(payload, audit_level):
         if advisory_ids:
             if not [advisory for advisory in advisory_ids if advisory not in allowlisted]:
                 continue
         elif name in accepted:
             continue
+        severity = str(record.get("severity") or "")
         severity_label = severity if severity in _SEVERITY_ORDER else "unknown"
         advisories_label = (
             ", ".join(advisory_ids) if advisory_ids else "(transitive effect — no advisory id)"
@@ -143,6 +165,62 @@ def assess_audit_payload(
             f"fixAvailable: {_fix_text(record.get('fixAvailable'))}"
         )
     return findings
+
+
+def unused_acceptances(
+    payload: object,
+    allowlisted: set[str],
+    accepted_packages: set[str] | None = None,
+) -> list[str]:
+    """Return acceptances whose advisory or chain package the audit no longer reports.
+
+    An advisory id is live while any record still carries it; a package acceptance
+    is live while any record has no advisory id and names that package. Liveness is
+    judged against the whole payload, not the run's severity floor: an entry is
+    dead only once the audit stopped reporting what it names, so raising or
+    lowering the floor never demands pruning a still-valid acceptance. The caller
+    fails the lane so the file gets pruned instead of waiting for the review date.
+    """
+    accepted = accepted_packages or set()
+    live_ids: set[str] = set()
+    live_packages: set[str] = set()
+    for name, _record, advisory_ids in _vulnerability_records(payload):
+        if advisory_ids:
+            live_ids.update(advisory_ids)
+        else:
+            live_packages.add(name)
+    return [
+        *(f"allowlist advisory {advisory_id}" for advisory_id in sorted(allowlisted - live_ids)),
+        *(f"package_allowlist entry {package}" for package in sorted(accepted - live_packages)),
+    ]
+
+
+def _report_failures(findings: list[str], stale: list[str], audit_level: str) -> None:
+    """Print every failure and its one remedy, grouped by kind."""
+    if findings:
+        print(
+            f"npm dependency security audit FAILED: {len(findings)} finding(s) "
+            f"at or above {audit_level}:"
+        )
+        for finding in findings:
+            print(f"  - {finding}")
+        print(
+            "Accept knowingly via tools/security/npm-audit-allowlist.json: "
+            "`allowlist` (id/package/reason/owner/review_by) for named advisories, "
+            "`package_allowlist` (package/reason/owner/review_by) for id-less chain records."
+        )
+    if stale:
+        print(
+            f"npm dependency security audit FAILED: {len(stale)} allowlist "
+            "acceptance(s) no longer appear in the npm audit payload:"
+        )
+        for entry in stale:
+            print(f"  - {entry}")
+        print(
+            "Prune them from tools/security/npm-audit-allowlist.json: a clean "
+            "audit needs no acceptances, and an entry that matches nothing only "
+            "hides the next advisory behind a dead line."
+        )
 
 
 def run_audit(audit_level: str = DEFAULT_AUDIT_LEVEL) -> int:
@@ -174,19 +252,10 @@ def run_audit(audit_level: str = DEFAULT_AUDIT_LEVEL) -> int:
 
     REPORT_PATH.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     findings = assess_audit_payload(payload, allowlisted, audit_level, accepted_packages)
-    if findings:
-        print(
-            f"npm dependency security audit FAILED: {len(findings)} finding(s) "
-            f"at or above {audit_level}:"
-        )
-        for finding in findings:
-            print(f"  - {finding}")
+    stale = unused_acceptances(payload, allowlisted, accepted_packages)
+    if findings or stale:
+        _report_failures(findings, stale, audit_level)
         print(f"Full npm audit JSON report: {REPORT_PATH.relative_to(ROOT).as_posix()}")
-        print(
-            "Accept knowingly via tools/security/npm-audit-allowlist.json: "
-            "`allowlist` (id/package/reason/owner/review_by) for named advisories, "
-            "`package_allowlist` (package/reason/owner/review_by) for id-less chain records."
-        )
         return 1
     print(
         f"npm dependency security audit passed (floor {audit_level}, "
