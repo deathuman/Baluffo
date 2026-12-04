@@ -254,7 +254,6 @@ def test_shared_fetch_defaults_propagate_to_cli_and_bridge(monkeypatch) -> None:
 def test_run_pipeline_resolves_shared_defaults_at_call_time(tmp_path: Path, monkeypatch) -> None:
     """run_pipeline must read config when called, not when the module is imported."""
     from types import SimpleNamespace
-    from unittest.mock import MagicMock
 
     from src.jobs import pipeline
 
@@ -263,14 +262,10 @@ def test_run_pipeline_resolves_shared_defaults_at_call_time(tmp_path: Path, monk
 
     def fake_prepare(**kwargs: object) -> object:
         prepared.update(kwargs)
-        setup = MagicMock()
-        setup.effective_seed_from_existing_output = False
-        setup.fetched_rows_writer = None
-        setup.seeded_row_count = 0
-        setup.progress_phase = {}
-        setup.runtime_payload = {}
-        setup.paths = SimpleNamespace(output_dir=tmp_path, json_path=tmp_path / "jobs.json")
-        return setup
+        return _pipeline_setup_stub(
+            tmp_path,
+            paths=SimpleNamespace(output_dir=tmp_path, json_path=tmp_path / "jobs.json"),
+        )
 
     def fake_finalize(**kwargs: object) -> dict[str, object]:
         finalized.update(kwargs)
@@ -321,8 +316,16 @@ def test_run_pipeline_resolves_shared_defaults_at_call_time(tmp_path: Path, monk
 
 
 def _pipeline_setup_stub(tmp_path: Path, **overrides: object) -> object:
-    """Minimal setup object for driving run_pipeline's failure guard."""
+    """Minimal setup object for driving run_pipeline's failure guard.
+
+    The stub stands in for the real ``PipelineRunSetup``; assert it covers every
+    field the dataclass declares, so a new field fails here instead of as a
+    missing attribute inside whichever guard reads it first.
+    """
+    from dataclasses import fields
     from types import SimpleNamespace
+
+    from src.jobs.pipeline_run_setup import PipelineRunSetup
 
     setup = SimpleNamespace(
         progress_phase={},
@@ -336,16 +339,60 @@ def _pipeline_setup_stub(tmp_path: Path, **overrides: object) -> object:
         effective_seed_from_existing_output=False,
         source_state_rows=[],
         lifecycle_rows=[],
+        canonical_rows=[],
+        async_fetcher=None,
+        fetch_text_limited=None,
+        fetch_text_static_limited=None,
+        static_listing_async_fetch=None,
+        stage_config=None,
+        fetched_rows_writer=None,
         redirect_resolver=None,
         lifecycle_state_fingerprint="",
+        previous_run_identity=None,
         task_runtime=SimpleNamespace(finalization_phase_key=""),
         write_task_state=lambda **_kwargs: None,
         write_progress_report=lambda **_kwargs: None,
         stop_progress_reporter=lambda: None,
     )
+    missing = {field.name for field in fields(PipelineRunSetup)} - set(vars(setup))
+    assert not missing, f"setup stub is missing PipelineRunSetup fields: {sorted(missing)}"
     for key, value in overrides.items():
         setattr(setup, key, value)
     return setup
+
+
+def test_run_pipeline_forwards_the_setup_run_identity_to_finalize(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The finalize summary must name the run whose output it preserved."""
+    from src.jobs import pipeline
+
+    preserved = {
+        "runId": "fetch_original",
+        "startedAt": "2026-12-01T00:00:00+00:00",
+        "finishedAt": "2026-12-01T00:05:00+00:00",
+    }
+    finalized: dict[str, object] = {}
+
+    def record_finalize(**kwargs: object) -> dict[str, object]:
+        finalized.update(kwargs)
+        return {}
+
+    monkeypatch.setattr(
+        pipeline.pipeline_run_setup_mod,
+        "prepare_pipeline_run",
+        lambda **_kwargs: _pipeline_setup_stub(tmp_path, previous_run_identity=preserved),
+    )
+    monkeypatch.setattr(
+        pipeline.pipeline_execution_flow_mod, "execute_pipeline_sources", lambda _setup: None
+    )
+    monkeypatch.setattr(
+        pipeline.pipeline_row_segments_mod, "hydrate_row_segments", lambda _setup: []
+    )
+    monkeypatch.setattr(pipeline.pipeline_finalize_pkg, "finalize_pipeline_run", record_finalize)
+
+    assert pipeline.run_pipeline(output_dir=tmp_path) == {}
+    assert finalized["preserved_run_identity"] == preserved
 
 
 def test_run_pipeline_writes_terminal_failure_report_when_source_execution_raises(

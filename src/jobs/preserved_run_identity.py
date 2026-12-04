@@ -85,13 +85,46 @@ def _preserved_chain(summary: dict[str, Any]) -> dict[str, str] | None:
     }
 
 
+def _unpublished_identity(
+    report_summary: dict[str, Any],
+    summary: dict[str, Any],
+    sidecar: dict[str, Any],
+) -> dict[str, str]:
+    """Identity left by a report that did not publish (failed, canceled, shell)."""
+    if report_summary.get("publishedOutputUnchanged") is False:
+        # The merge replaced the published feed, so no earlier run's identity
+        # describes it any more; a stale success sidecar would name the wrong
+        # run.
+        return {}
+    # A failed or canceled run that never reached the commit left the feed
+    # untouched and names the run whose output it preserved; after the failure
+    # report replaced the success, that chain is the only record of the feed's
+    # identity. A shell a bridge wrote instead carries it in the sidecar.
+    for candidate_summary in (report_summary, summary):
+        if candidate_summary.get("publishedOutputUnchanged") is True:
+            chain = _preserved_chain(candidate_summary)
+            if chain is not None:
+                return chain
+    # An unfinished shell (bridge launch or crashed run) did not publish the
+    # feed; trust the last terminal success sidecar as the only remaining
+    # record of the run that did.
+    if _terminal_success(sidecar, summary):
+        chain = _preserved_chain(summary)
+        if chain is not None:
+            return chain
+        return _identity(sidecar)
+    return {}
+
+
 def read_preserved_run_identity(report_path: Path) -> dict[str, str]:
     """Identity of the run whose output an empty run preserved.
 
-    The report on disk may be the previous terminal run, or a fresh shell a
-    bridge wrote before spawning this run. The sidecar is the fallback record:
-    use it when the report is an unfinished shell or a failed run, but only if
-    the sidecar itself names a terminal success. A preserve chain always wins
+    The report on disk may be the previous terminal run, a failed run that kept
+    the feed, or a fresh shell a bridge wrote before spawning this run. A failed
+    record that names the run it preserved answers for the feed itself. The
+    sidecar is the fallback record: use it when the report is an unfinished
+    shell or a failed run, but only if the sidecar names a terminal success or
+    itself a failed record that kept the feed. A preserve chain always wins
     over the run that merely carried the feed forward. Call this before a new
     run's progress writer replaces the terminal report.
     """
@@ -118,12 +151,4 @@ def read_preserved_run_identity(report_path: Path) -> dict[str, str]:
                 return sidecar_chain
         return _identity(report)
 
-    # An unfinished shell (bridge launch or crashed run), a failed run or a
-    # canceled run did not publish the feed; trust the last terminal success
-    # sidecar as the only remaining record of the run that did.
-    if _terminal_success(sidecar, summary):
-        chain = _preserved_chain(summary)
-        if chain is not None:
-            return chain
-        return _identity(sidecar)
-    return {}
+    return _unpublished_identity(report_summary, summary, sidecar)

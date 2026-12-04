@@ -178,6 +178,7 @@ def build_failed_pipeline_report_payload(
     finished_at: str,
     run_id: str,
     facts: FailureFacts,
+    preserved_run_identity: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Build the bounded terminal failure payload without writing or mutating state."""
 
@@ -190,16 +191,21 @@ def build_failed_pipeline_report_payload(
     )
     status_counts = count_source_statuses(source_rows)
     candidate_count = facts.candidate_count or len(canonical_rows)
+    # A lock timeout happens before the authoritative commit starts, so the
+    # published feed is untouched even when the run did complete.
+    published_unchanged = (
+        facts.lock_timeout
+        or clean_text(getattr(task_runtime, "finalization_phase_key", "")) != "writing_outputs"
+    )
+    # A failure that never reached the commit left the published feed in place,
+    # so it still names the run whose output it preserved; without that chain
+    # the next run cannot say whose jobs it carried forward.
+    preserved_identity = dict(preserved_run_identity or {}) if published_unchanged else {}
     summary = {
         **status_counts,
         "candidateCount": candidate_count,
         "outputCount": 0,
-        # A lock timeout happens before the authoritative commit starts, so
-        # the published feed is untouched even when the run did complete.
-        "publishedOutputUnchanged": (
-            facts.lock_timeout
-            or clean_text(getattr(task_runtime, "finalization_phase_key", "")) != "writing_outputs"
-        ),
+        "publishedOutputUnchanged": published_unchanged,
         "error": facts.error_code,
         "errorCode": facts.error_code,
         "errorReason": facts.error_reason,
@@ -213,6 +219,12 @@ def build_failed_pipeline_report_payload(
         ),
         **facts.failure_fields,
     }
+    preserved_run_id = clean_text(preserved_identity.get("runId"))
+    if preserved_run_id:
+        summary["preservedPreviousOutput"] = True
+        summary["preservedRunId"] = preserved_run_id
+        summary["preservedRunStartedAt"] = clean_text(preserved_identity.get("startedAt"))
+        summary["preservedRunFinishedAt"] = clean_text(preserved_identity.get("finishedAt"))
     report_payload = _pf.normalize_fetch_report_payload(
         {
             "schemaVersion": SCHEMA_VERSION,
@@ -294,6 +306,21 @@ def _record_terminal_failure(
         )
 
 
+def _read_preserved_identity(report_path: Path) -> dict[str, str] | None:
+    """The run the previous terminal record preserved, best effort.
+
+    A setup crash happens before any setup object captured the identity, but the
+    report on disk is still the previous terminal record. The failure report
+    matters more than the identity, so a failed read must not stop the write.
+    """
+    from src.jobs.preserved_run_identity import read_preserved_run_identity
+
+    try:
+        return read_preserved_run_identity(report_path) or None
+    except Exception:
+        return None
+
+
 def write_pipeline_failure_report(
     *,
     setup: Any | None,
@@ -330,6 +357,9 @@ def write_pipeline_failure_report(
             runtime_payload: dict[str, Any] = {}
             task_runtime: Any = PipelineTaskRuntime(run_id=run_id, started_at=resolved_started_at)
             write_task_state: Any | None = None
+            # Setup crashed before it captured the identity; the report on disk
+            # is still the previous terminal record.
+            preserved_run_identity = _read_preserved_identity(paths.report_path)
         else:
             paths = setup.paths
             source_reports = setup.source_reports
@@ -337,6 +367,7 @@ def write_pipeline_failure_report(
             task_runtime = setup.task_runtime
             write_task_state = setup.write_task_state
             resolved_started_at = setup.started_at
+            preserved_run_identity = setup.previous_run_identity
         finished_at = _pf.now_iso()
         # The payload snapshots recentEvents, so record the terminal event first. The
         # phase update waits until after the build because the summary derives
@@ -358,6 +389,7 @@ def write_pipeline_failure_report(
                 finished_at=finished_at,
                 run_id=run_id,
                 facts=facts,
+                preserved_run_identity=preserved_run_identity,
             )
         except Exception:
             # The builder owns the summary counts; if it fails, still leave the

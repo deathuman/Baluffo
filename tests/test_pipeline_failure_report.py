@@ -16,6 +16,7 @@ from src.jobs.finalize_failure_report import (
 )
 from src.jobs.pipeline_bootstrap import build_pipeline_paths
 from src.jobs.pipeline_runtime_summary import PipelineTaskRuntime
+from src.jobs.preserved_run_identity import read_preserved_run_identity
 from tests.helpers import jobs_reporting
 
 
@@ -27,6 +28,7 @@ def _failure_report_setup(
     runtime_payload: dict[str, Any] | None = None,
     write_task_state: Any | None = None,
     started_at: str = "2026-07-17T08:00:00+00:00",
+    previous_run_identity: dict[str, str] | None = None,
 ) -> SimpleNamespace:
     """The attributes the failure writer reads from a prepared run setup."""
     return SimpleNamespace(
@@ -36,6 +38,7 @@ def _failure_report_setup(
         task_runtime=task_runtime,
         write_task_state=write_task_state,
         started_at=started_at,
+        previous_run_identity=previous_run_identity,
     )
 
 
@@ -366,6 +369,126 @@ def test_failed_finalization_during_writing_outputs_reports_output_not_unchanged
 
     assert report is not None
     assert report["summary"]["publishedOutputUnchanged"] is False
+
+
+def test_failed_run_before_writing_outputs_carries_the_preserved_run_identity(
+    tmp_path: Path,
+) -> None:
+    """A failure that never touched the feed must still name the run it kept.
+
+    The failed report replaces the terminal success the next setup reads, so
+    without the chain on the failure the next run can no longer say whose
+    output it preserved.
+    """
+    paths = build_pipeline_paths(tmp_path)
+    task_runtime = PipelineTaskRuntime(
+        run_id="fetch_failed_after_success",
+        started_at="2026-07-17T08:00:00+00:00",
+    )
+
+    report = pipeline_finalize.write_pipeline_failure_report(
+        setup=_failure_report_setup(
+            paths,
+            task_runtime=task_runtime,
+            previous_run_identity={
+                "runId": "fetch_original",
+                "startedAt": "2026-07-17T07:00:00+00:00",
+                "finishedAt": "2026-07-17T07:05:00+00:00",
+            },
+        ),
+        output_dir=tmp_path,
+        canonical_rows=[],
+        run_id="fetch_failed_after_success",
+        error=RuntimeError("fetch boom"),
+        finalization_started=False,
+    )
+
+    assert report is not None
+    summary = report["summary"]
+    assert summary["publishedOutputUnchanged"] is True
+    assert summary["preservedPreviousOutput"] is True
+    assert summary["preservedRunId"] == "fetch_original"
+    assert summary["preservedRunStartedAt"] == "2026-07-17T07:00:00+00:00"
+    assert summary["preservedRunFinishedAt"] == "2026-07-17T07:05:00+00:00"
+    sidecar = json.loads(
+        paths.report_path.with_name("jobs-fetch-report-summary.json").read_text(encoding="utf-8")
+    )
+    assert sidecar["summary"]["preservedRunId"] == "fetch_original"
+    assert read_preserved_run_identity(paths.report_path) == {
+        "runId": "fetch_original",
+        "startedAt": "2026-07-17T07:00:00+00:00",
+        "finishedAt": "2026-07-17T07:05:00+00:00",
+    }
+
+
+def test_failed_run_during_writing_outputs_drops_the_preserved_run_identity(
+    tmp_path: Path,
+) -> None:
+    """A failure after the commit started cannot claim the feed was preserved."""
+    paths = build_pipeline_paths(tmp_path)
+    task_runtime = PipelineTaskRuntime(
+        run_id="fetch_failed_writing_outputs",
+        started_at="2026-07-17T08:00:00+00:00",
+    )
+    cast(Any, task_runtime).finalization_phase_key = "writing_outputs"
+
+    report = pipeline_finalize.write_pipeline_failure_report(
+        setup=_failure_report_setup(
+            paths,
+            task_runtime=task_runtime,
+            previous_run_identity={
+                "runId": "fetch_original",
+                "startedAt": "2026-07-17T07:00:00+00:00",
+                "finishedAt": "2026-07-17T07:05:00+00:00",
+            },
+        ),
+        output_dir=tmp_path,
+        canonical_rows=[],
+        run_id="fetch_failed_writing_outputs",
+        error=RuntimeError("output write boom"),
+        finalization_started=True,
+    )
+
+    assert report is not None
+    summary = report["summary"]
+    assert summary["publishedOutputUnchanged"] is False
+    assert "preservedPreviousOutput" not in summary
+    assert "preservedRunId" not in summary
+    assert read_preserved_run_identity(paths.report_path) == {}
+
+
+def test_setup_crash_still_names_the_run_the_feed_preserved(tmp_path: Path) -> None:
+    """A setup crash has no setup object, but the report still names the run."""
+    paths = build_pipeline_paths(tmp_path)
+    original = {
+        "runId": "fetch_original",
+        "startedAt": "2026-07-17T07:00:00+00:00",
+        "finishedAt": "2026-07-17T07:05:00+00:00",
+        "status": "ok",
+    }
+    paths.report_path.write_text(json.dumps(original), encoding="utf-8")
+    paths.report_path.with_name("jobs-fetch-report-summary.json").write_text(
+        json.dumps(original), encoding="utf-8"
+    )
+
+    report = pipeline_finalize.write_pipeline_failure_report(
+        setup=None,
+        output_dir=tmp_path,
+        canonical_rows=[],
+        run_id="fetch_setup_crashed",
+        error=RuntimeError("setup boom"),
+        finalization_started=False,
+        started_at="2026-07-17T08:00:00+00:00",
+    )
+
+    assert report is not None
+    assert report["summary"]["publishedOutputUnchanged"] is True
+    assert report["summary"]["preservedRunId"] == "fetch_original"
+    assert read_preserved_run_identity(paths.report_path) == {
+        "runId": "fetch_original",
+        "startedAt": "2026-07-17T07:00:00+00:00",
+        "finishedAt": "2026-07-17T07:05:00+00:00",
+    }
 
 
 def test_success_and_failure_reports_count_source_statuses_alike(tmp_path: Path) -> None:

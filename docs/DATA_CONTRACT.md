@@ -1779,6 +1779,11 @@ failure caused by the reconciliation lock deadline keeps its attribution: `summa
 (including the holder pid/cmdline and the lock path), and `summary.lockPath`,
 `summary.lockTimeoutSeconds`, `summary.lockHolderPid`, and `summary.lockHolderCommand` carry the
 same facts as scalars so they survive task-row compaction. The holder operation, thread, and acquisition time are additive `summary.lockHolderOperation`, `summary.lockHolderThread`, and `summary.lockHolderAcquiredAt`. Finalization announces a publication-priority marker before waiting for the lock, retries one default 600-second acquisition (the configured lock-timeout env override is honored), and preserves the finished rows in `jobs-fetch-candidate.json` if both attempts lose; that failure adds `summary.candidateArtifact`, `summary.candidateCount`, and `summary.publicationPending=true` instead of silently discarding the run.
+A failure that leaves the published feed untouched (`summary.publishedOutputUnchanged` is true
+because the run failed before `writing_outputs`) also names the run whose output it preserved:
+`summary.preservedPreviousOutput=true` with `summary.preservedRunId`,
+`summary.preservedRunStartedAt`, and `summary.preservedRunFinishedAt`, so the next run can still
+say whose feed it carried forward after the failure report replaced the earlier success.
 
 | Field | Type | Description |
 |---|---|---|

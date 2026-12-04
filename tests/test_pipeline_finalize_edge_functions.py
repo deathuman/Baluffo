@@ -347,6 +347,73 @@ def test_read_preserved_run_identity_ignores_a_failed_sidecar_behind_a_shell(
     assert read_preserved_run_identity(report) == {}
 
 
+def test_read_preserved_run_identity_carries_a_failed_sidecar_chain_behind_a_shell(
+    tmp_path: Path,
+) -> None:
+    report = tmp_path / "jobs-fetch-report.json"
+    report.write_text(
+        json.dumps({"runId": "fetch_new", "startedAt": "s3", "finishedAt": ""}),
+        encoding="utf-8",
+    )
+    (tmp_path / "jobs-fetch-report-summary.json").write_text(
+        json.dumps(
+            {
+                "runId": "fetch_failed",
+                "status": "error",
+                "startedAt": "s2",
+                "finishedAt": "f2",
+                "summary": {
+                    "publishedOutputUnchanged": True,
+                    "preservedPreviousOutput": True,
+                    "preservedRunId": "fetch_original",
+                    "preservedRunStartedAt": "s0",
+                    "preservedRunFinishedAt": "f0",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert read_preserved_run_identity(report) == {
+        "runId": "fetch_original",
+        "startedAt": "s0",
+        "finishedAt": "f0",
+    }
+
+
+def test_read_preserved_run_identity_refuses_a_stale_success_after_output_replaced(
+    tmp_path: Path,
+) -> None:
+    """A failure that replaced the feed leaves its identity unknown."""
+    report = tmp_path / "jobs-fetch-report.json"
+    report.write_text(
+        json.dumps(
+            {
+                "runId": "fetch_failed",
+                "status": "error",
+                "startedAt": "s2",
+                "finishedAt": "f2",
+                "summary": {"publishedOutputUnchanged": False},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "jobs-fetch-report-summary.json").write_text(
+        json.dumps(
+            {
+                "runId": "fetch_original",
+                "status": "ok",
+                "startedAt": "s1",
+                "finishedAt": "f1",
+                "summary": {"preservedPreviousOutput": False},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert read_preserved_run_identity(report) == {}
+
+
 def test_read_preserved_run_identity_ignores_a_canceled_previous_report(
     tmp_path: Path,
 ) -> None:
