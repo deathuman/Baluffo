@@ -811,7 +811,7 @@ Do not read "preflight passed" as "all gates passed"; the tag-push workflows run
 | `npm run check:published-version` | yes | no | `build-container.yml` runs it with `--strict` on branch pushes, before the image is built |
 | Portable prepare (`--skip-zip`) | yes | yes | — |
 | `test:frontend:unit`, `test:py:extended` | yes | yes | `test.yml` also runs both |
-| Packaged smoke + rehearsal lanes (17 commands) | yes | yes | **nowhere else — tag-time only, by decision** |
+| Packaged smoke + rehearsal lanes (15 at tag time, 20 in preflight) | yes | yes | **nowhere else — preflight/tag-time only, by decision** |
 | `npm run probe:desktop:startup:jobs:cold` | yes | yes | — |
 | `npm run lint:deadcode:js` | yes | no | `lint.yml`, plus the pre-push hook on `main` and `v*` tags |
 | `npm run typecheck:py` | no | no | `lint.yml`, plus the commit hook and the pre-push hook on `main` and `v*` tags |
@@ -819,7 +819,8 @@ Do not read "preflight passed" as "all gates passed"; the tag-push workflows run
 Two rows deserve a note:
 
 - **`check:published-version` now has an automated home.** The manual preflight keeps it warn-only, but `build-container.yml` runs it with `--strict` on branch pushes, before QEMU, Buildx or the image build. A container-affecting push under a version GHCR already serves therefore fails the build instead of overwriting the tag: `deathuman-baluffo/umbrel-app.yml` still names the version an existing install already runs, so nothing would tell that install to update. Tag pushes and manual dispatches are exempt because they are the deliberate release and recovery paths, and a registry outage still degrades to a skip rather than blocking every build.
-- **The 17 packaged desktop lanes run only at tag time.** This is a deliberate trade-off, not an oversight: they are the slowest and most environment-sensitive lanes (measured `Run release gates` at 17m26s in CI), and the cost of running them on every push was judged higher than the benefit. The accepted consequence is that a regression in packaged desktop behaviour can reach `main` and is only caught by the next tag's release gate. If a packaged regression ever ships, that is where to look first.
+- **The tag workflow runs 15 packaged desktop lanes; local preflight runs 20.** The tag's `Run release gates` step has 19 commands in total, 15 of them packaged. Preflight adds `admin-reclaim-startup` and the update path/rollback/repair/reextract rehearsals. The tag-time set is a deliberate trade-off, not an oversight: these are the slowest and most environment-sensitive lanes (measured `Run release gates` at 17m26s in CI), and the cost of running them on every push was judged higher than the benefit. The accepted consequence is that a regression in packaged desktop behaviour can reach `main` and is only caught by the next tag's release gate. If a packaged regression ever ships, that is where to look first.
+- **`build-linux` adds two gates the table's tag column omits.** It runs `npm run typecheck:py` (the Linux mypy pass that caught the 0.3.071 `winerror` fixture) and the AppImage update rehearsal; `build-container.yml` runs its own `check:published-version --strict`. A green `build-portable-exe` tag run therefore does not cover the Linux or container channels.
 
 The Windows release runner needs **both** Playwright runtimes installed, because the frontend unit lane imports `@playwright/test` while the portable builder imports Python Playwright, and each resolves a different browser revision. `build-portable-exe.yml` installs both and fails fast naming a missing cache entry; a workflow that installs only one will hang the unit lane rather than fail it.
 
