@@ -109,13 +109,16 @@ export function createRequestTracker(page) {
       atMs: Date.now()
     });
   });
-  // A cross-document commit replaces the document. The outgoing document's
-  // in-flight requests keep arriving until it is discarded, so without this
-  // reset the Admin boot waterfall (/ops/dashboard-health among it) was
-  // attributed to the first Jobs nav leg and failed a check the Jobs page
-  // never broke. Only a commit that followed a main-frame navigation request
-  // clears: the Jobs page's first-render history.replaceState also emits
-  // framenavigated and must keep the boot requests already recorded.
+  // A cross-document commit replaces the document. In-flight requests from the
+  // outgoing document are dropped with the whole recorded boot list, completed
+  // entries included: without this reset the Admin boot waterfall
+  // (/ops/dashboard-health among it) failed a check the Jobs page never
+  // broke. No app code drops or reports them for the discarded document: the
+  // container build never loads the desktop pagehide path (lifecycle-session.js
+  // is rejected as unreachable). Only a commit that followed a main-frame
+  // navigation request clears, and only the top frame's: the Jobs page's
+  // first-render history.replaceState emits framenavigated and keeps the boot
+  // requests, as does a subframe's navigation in this leg.
   page.on("framenavigated", frame => {
     if (!mainFrameNavigationPending || frame !== page.mainFrame()) return;
     mainFrameNavigationPending = false;
@@ -125,9 +128,6 @@ export function createRequestTracker(page) {
     requests,
     setLeg(label) {
       legLabel = label;
-    },
-    inWindow(urls, windowStartMs, windowEndMs) {
-      return urls.filter(item => item.atMs >= windowStartMs && item.atMs <= windowEndMs);
     }
   };
 }
