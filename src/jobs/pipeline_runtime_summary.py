@@ -174,6 +174,11 @@ class PipelineTaskRuntime:
     seeded_output_count: int = 0
     current_raw_fetched_count: int = 0
     setup_progress_counts: dict[str, Any] = field(default_factory=dict)
+    # Artifacts this run actually replaced, recorded per write so a failure
+    # after `jobs.json` was committed cannot claim the feed is untouched. A
+    # missing key means the write did not finish, which is what a setup crash
+    # has by construction.
+    written_outputs: dict[str, bool] = field(default_factory=dict)
     show_progress: bool = False
     report_lock: threading.Lock = field(default_factory=threading.Lock)
     last_report_write_monotonic: float = 0.0

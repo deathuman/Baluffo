@@ -49,6 +49,7 @@ RATCHET_MODULES: tuple[str, ...] = (
     "tests/test_repo_guardrails_markdown_links.py",
     "tests/test_source_suppression_budget_allowed_files.py",
     "tests/test_data_uri_page_guard.py",
+    "tests/test_failure_report_contract_guardrail.py",
 )
 
 DEFAULT_TIMEOUT_SECONDS = 180.0

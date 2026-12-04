@@ -620,6 +620,10 @@ def write_progress_report(
                     "lightJson": str(paths.light_json_path),
                     "report": str(paths.report_path),
                     "lifecycleState": str(paths.lifecycle_state_path),
+                    # Correct for an active run, which has written nothing yet:
+                    # a progress report must never claim it replaced the feed.
+                    # Do not copy this literal into the failure payload — that
+                    # one reports what the run actually wrote.
                     "changed": {"json": False, "lightJson": False},
                 },
             }

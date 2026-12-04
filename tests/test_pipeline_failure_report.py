@@ -415,6 +415,64 @@ def test_failed_finalization_during_writing_outputs_reports_output_not_unchanged
     assert report["summary"]["publishedOutputUnchanged"] is False
 
 
+def test_failed_finalization_reports_the_outputs_the_run_replaced(tmp_path: Path) -> None:
+    """A crash after the writes must not say the feed did not change.
+
+    The completed payload reports what it replaced. A failure in the same
+    `writing_outputs` block used to report a fixed all-false map, which says
+    the feed did not change while the same report says the output was not
+    preserved — and the feed on disk is the new one.
+    """
+    after_writes = PipelineTaskRuntime(
+        run_id="fetch_after_output_writes",
+        started_at="2026-07-17T08:00:00+00:00",
+        written_outputs={"json": True, "lightJson": False},
+    )
+    cast(Any, after_writes).finalization_phase_key = "writing_outputs"
+
+    report = pipeline_finalize.write_pipeline_failure_report(
+        setup=make_pipeline_setup(paths=build_pipeline_paths(tmp_path), task_runtime=after_writes),
+        output_dir=tmp_path,
+        canonical_rows=[],
+        run_id="fetch_after_output_writes",
+        error=RuntimeError("crash after the output writes"),
+        finalization_started=True,
+    )
+
+    assert report is not None
+    assert report["summary"]["publishedOutputUnchanged"] is False
+    # Normalization narrows both terminal payloads to the two write flags the
+    # bridge view reads; the availability pair is recorded on the runtime and
+    # the completed payload emits it too.
+    assert report["outputs"]["changed"] == {"json": True, "lightJson": False}
+    assert after_writes.written_outputs == {
+        "json": True,
+        "lightJson": False,
+    }
+
+
+def test_failed_finalization_before_the_writes_reports_no_change(tmp_path: Path) -> None:
+    """A crash before any write replaced nothing, so all four flags stay false."""
+    before_writes = PipelineTaskRuntime(
+        run_id="fetch_before_output_writes",
+        started_at="2026-07-17T08:00:00+00:00",
+    )
+    cast(Any, before_writes).finalization_phase_key = "writing_outputs"
+
+    report = pipeline_finalize.write_pipeline_failure_report(
+        setup=make_pipeline_setup(paths=build_pipeline_paths(tmp_path), task_runtime=before_writes),
+        output_dir=tmp_path,
+        canonical_rows=[],
+        run_id="fetch_before_output_writes",
+        error=RuntimeError("crash before the output writes"),
+        finalization_started=True,
+    )
+
+    assert report is not None
+    assert report["outputs"]["changed"] == {"json": False, "lightJson": False}
+    assert before_writes.written_outputs == {}
+
+
 def test_failed_run_before_writing_outputs_carries_the_preserved_run_identity(
     tmp_path: Path,
 ) -> None:

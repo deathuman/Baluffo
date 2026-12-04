@@ -185,6 +185,9 @@ def build_failed_pipeline_report_payload(
     from src.jobs import pipeline_finalize as _pf
 
     finalization_timings = dict(getattr(task_runtime, "finalization_timings", {}) or {})
+    written_outputs = getattr(task_runtime, "written_outputs", None)
+    if not isinstance(written_outputs, dict):
+        written_outputs = {}
     source_rows = _final_source_rows(
         build_detailed_source_rows(task_runtime.task_rows, source_reports),
         source_reports,
@@ -279,7 +282,18 @@ def build_failed_pipeline_report_payload(
                 "lightJson": str(paths.light_json_path),
                 "report": str(paths.report_path),
                 "lifecycleState": str(paths.lifecycle_state_path),
-                "changed": {"json": False, "lightJson": False},
+                # The same four flags the completed payload emits, read from
+                # the writes this run recorded: a crash after jobs.json was
+                # replaced must not claim the feed did not change while also
+                # reporting the output was not preserved. A setup crash has
+                # no runtime and no writes by construction, so it keeps the
+                # literal all-false, which is honest there.
+                "changed": {
+                    "json": bool(written_outputs.get("json")),
+                    "lightJson": bool(written_outputs.get("lightJson")),
+                    "availabilityHistory": bool(written_outputs.get("availabilityHistory")),
+                    "availabilitySweepPlan": bool(written_outputs.get("availabilitySweepPlan")),
+                },
             },
         }
     )

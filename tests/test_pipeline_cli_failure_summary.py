@@ -74,6 +74,9 @@ def test_run_cli_prints_the_failure_summary_and_returns_the_failed_exit(
         "summary": {
             "errorCode": "reconciliation_lock_timeout",
             "publishedOutputUnchanged": True,
+            "preservedPreviousOutput": True,
+            "preservedRunId": "fetch_original",
+            "preservedRunStartedAt": "2026-12-01T09:00:00+00:00",
         },
         "outputs": {"report": str(report_path)},
     }
@@ -94,7 +97,10 @@ def test_run_cli_prints_the_failure_summary_and_returns_the_failed_exit(
     assert code not in {EXIT_OK, EXIT_NO_RESULT}
     assert "Jobs fetch failed." in out
     assert "Error code: reconciliation_lock_timeout." in out
-    assert "Published output preserved: yes." in out
+    assert (
+        "Published output preserved: yes "
+        "(run fetch_original started 2026-12-01T09:00:00+00:00)." in out
+    )
     assert f"Report: {report_path}" in out
     assert "Jobs fetch completed" not in out
 
@@ -115,6 +121,8 @@ def test_run_cli_summarizes_a_failure_before_the_pipeline_starts(
     assert code == EXIT_FAILED
     assert "Jobs fetch failed." in out
     assert "Error code: pipeline_failed." in out
+    # A report that could not be written names nothing, and says so.
+    assert "Published output preserved: unknown." in out
     assert "Report: unknown" in out
 
 

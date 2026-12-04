@@ -2,14 +2,15 @@
 
 > - **Class:** shipped-defect
 > - **Trigger:** the eight follow-ups named when the preserved-run-identity work landed (`9e952c05`) are being picked up; `0.3.071` is the current, still-untagged version (the newest tag is `v0.3.070`), so the code they describe ships in that version and §8's notes are still editable
-> - **Status:** Partly landed. Batch A (§1, §5, §6) is implemented; §2, §3, §4, §7 and §8 are
->   still planned. Each landed item is recorded under *Batch A landed* below
-> - **Verified against:** 550d3d30
+> - **Status:** Partly landed. Batch A (§1, §5, §6) and Batch B (§2, §3, §7) are
+>   implemented; §4 and §8 are still planned. Each landed item is recorded under
+>   *Batch A landed* and *Batch B landed* below
+> - **Verified against:** eae6ccbf
 > - **Use this when:** picking up any of the eight fetch-failure follow-ups, or deciding whether one is still worth doing
 > - **Canonical for:** the eight items' scope, their sequencing, and the two decisions a reader would otherwise get wrong — §3 is a live-tree guard, not the fixture test, and §8 writes into the untagged `0.3.071` section and regenerates `release-notes.md` from it rather than parking the bullet in `[Unreleased]`
 > - **Not canonical for:** the failed-report payload shape (see [`../fetcher-runtime-contracts.md`](../fetcher-runtime-contracts.md) and [`../DATA_CONTRACT.md`](../DATA_CONTRACT.md)), the Admin route contract (see [`../admin-bridge-api.md`](../admin-bridge-api.md)), or release procedure (see [`../RELEASE.md`](../RELEASE.md))
 > - **Then inspect:** [`../fetcher-runtime-contracts.md`](../fetcher-runtime-contracts.md), [`../DATA_CONTRACT.md`](../DATA_CONTRACT.md), [`../admin-bridge-api.md`](../admin-bridge-api.md), [`../testing.md`](../testing.md)
-> - **Last updated:** 2026-12-04 (Batch A measured on the working tree above `550d3d30`: §6's leak was 12 of 15 tests, not 3, and §5's corrupt report does not raise)
+> - **Last updated:** 2026-12-04 (Batch B measured on the working tree above `eae6ccbf`: §2's `changed` now comes from the writes the runtime recorded, so the availability pair is recorded and then narrowed with the completed payload's; earlier, Batch A measured on the working tree above `550d3d30`: §6's leak was 12 of 15 tests, not 3, and §5's corrupt report does not raise)
 
 ## Why these eight, and why now
 
@@ -47,6 +48,14 @@ describes what §1–§7 actually shipped.
 | 1 | `tests/helpers/pipeline_setup.py` `make_pipeline_setup`; `_pipeline_setup_stub` delegates to it and `_failure_report_setup` is gone | `tests/test_jobs_fetcher.py`, `tests/test_pipeline_failure_report.py`, `tests/test_pipeline_finalize_terminal_harness.py` |
 | 5 | `_read_preserved_identity` prints a bounded `preserved_identity_read_failed` warning to stderr and still writes the report | the raising-reader and corrupt-record (prints-nothing) cases in `tests/test_pipeline_failure_report.py` |
 | 6 | an autouse `_close_rehearsal_stores_each_test` fixture in `tests/bridge/test_storage_reclaim_rehearsal.py` closes after every test in the module | that suite, plus the case that hands its store to the teardown, whose own assertion fails if that close is dropped |
+
+### Batch B landed
+
+| # | Where it landed | Pinned by |
+|---|---|---|
+| 2 | `PipelineTaskRuntime.written_outputs`; `pipeline_finalize.py` records each write as it lands and `build_failed_pipeline_report_payload` emits the completed payload's four `outputs.changed` flags | the two failure-report cases below and the completed-payload shape in `tests/test_pipeline_finalize_terminal_harness.py` |
+| 3 | `tests/test_failure_report_contract_guardrail.py`, registered in `RATCHET_MODULES`; the active progress report keeps its all-false literal with a comment saying why | that module's frozen key sets plus its dropped-key case, and `tests/test_static_ratchet_gate.py` |
+| 7 | `_print_failure_summary` prints the composed `_preserved_output_state(...)` text; `_published_output_preserved` is gone | `tests/test_pipeline_cli_failure_summary.py` (the preserved-run line and both `unknown` cases) |
 
 ## 1. One shared pipeline-setup double
 
@@ -138,6 +147,13 @@ Roll back by returning the literal.
 matches what the run actually replaced, the active progress report still says false, and the
 new tests fail against the old literal.
 
+**Landed (Batch B).** `PipelineTaskRuntime.written_outputs` records each write as it lands,
+`build_failed_pipeline_report_payload` reads it, and `tests/test_pipeline_failure_report.py`
+pins both directions: a failure after `jobs.json` was replaced reports `changed.json` true
+and one before the writes reports false. Normalization narrows both terminal payloads to the
+two write flags the bridge view reads, so the availability pair is recorded on the runtime
+and emitted by both payloads, then narrowed equally.
+
 ## 3. A live-tree guard for the failure report
 
 **Today.** `scripts/static_ratchet_gate.py:43` lists the modules the pre-push hook runs when
@@ -174,6 +190,11 @@ brittle, delete it rather than weakening it to a substring of the whole file.
 **Done when.** The ratchet gate runs the new module, the module fails when a frozen key
 disappears from the writer, and `test:py` (full-CI mode) still selects it as part of the
 suite.
+
+**Landed (Batch B).** `tests/test_failure_report_contract_guardrail.py` reads the writer
+with `ast`, freezes the failed payload's summary and `outputs.changed` literal key sets, and
+is registered in `RATCHET_MODULES`; its dropped-key case proves a shrinking payload fails
+the comparison rather than being absorbed by it.
 
 ## 4. Admin shows the preserved run
 
@@ -308,6 +329,11 @@ restoring the boolean value.
 
 **Done when.** The failure line names the preserved run, the unknown case is unchanged, and
 the promise at `docs/fetcher-runtime-contracts.md:37` holds.
+
+**Landed (Batch B).** `_print_failure_summary` prints the composed
+`_preserved_output_state(summary)` text, so a failure names the run and its start exactly as
+the completed line does; the no-report branch still prints `unknown`, and
+`_published_output_preserved` is deleted rather than left unused.
 
 ## 8. The `0.3.071` note for what shipped
 

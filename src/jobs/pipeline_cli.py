@@ -355,25 +355,23 @@ def _print_timing_summary(label: str, rows: list[Any], value_key: str = "duratio
         print(f"[jobs_fetcher] TIMING {label} {summary}", flush=True)
 
 
-def _published_output_preserved(value: Any) -> str:
-    if value is True:
-        return "yes"
-    if value is False:
-        return "no"
-    return "unknown"
-
-
 def _print_failure_summary(
     *,
     error_code: str,
-    published_output_unchanged: Any,
+    published_output_state: str,
     report_path: str,
 ) -> int:
-    """Print the terminal failure line: error code, output, report path."""
+    """Print the terminal failure line: error code, output, report path.
+
+    The preserved-output state is composed by the caller from the report's
+    summary, so a failure names the run whose feed it kept exactly as the
+    completed line does. ``unknown`` means the state could not be read at
+    all — a report that could not be written, or a garbled payload.
+    """
     print(
         "Jobs fetch failed. "
         f"Error code: {error_code or 'unknown'}. "
-        f"Published output preserved: {_published_output_preserved(published_output_unchanged)}. "
+        f"Published output preserved: {published_output_state or 'unknown'}. "
         f"Report: {report_path or 'unknown'}",
         flush=True,
     )
@@ -385,9 +383,28 @@ def _failure_summary_from_report(report: dict[str, Any]) -> int:
     outputs = as_json_object(report.get("outputs"))
     return _print_failure_summary(
         error_code=fetch_failure_code(summary),
-        published_output_unchanged=summary.get("publishedOutputUnchanged"),
+        published_output_state=_failure_preserved_output_state(summary),
         report_path=clean_text(outputs.get("report")),
     )
+
+
+def _failure_preserved_output_state(summary: dict[str, Any]) -> str:
+    """The preserved-output state a failed run's summary carries.
+
+    The failure writer records ``preservedPreviousOutput`` only when the run
+    kept the feed, so its absence means the run may have replaced it — the
+    same fact ``publishedOutputUnchanged`` states from the other side. Reading
+    both makes the line say ``no`` instead of going silent, and name the run
+    when the report carries one.
+    """
+    if "preservedPreviousOutput" in summary:
+        return _preserved_output_state(summary)
+    published_unchanged = summary.get("publishedOutputUnchanged")
+    if published_unchanged is True:
+        return "yes (preserved run unknown)"
+    if published_unchanged is False:
+        return "no"
+    return "unknown"
 
 
 def _is_failure_report(report: dict[str, Any]) -> bool:
@@ -406,7 +423,7 @@ def _print_pipeline_failure(error: BaseException) -> int:
     # plainly that the output state and report path are unknown.
     return _print_failure_summary(
         error_code=facts.error_code,
-        published_output_unchanged=None,
+        published_output_state="unknown",
         report_path="",
     )
 

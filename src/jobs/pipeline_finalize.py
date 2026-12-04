@@ -497,6 +497,25 @@ def _finalize_lock_with_priority(
                 pass
 
 
+def _record_written_outputs(
+    task_runtime: Any, *, wrote_json: bool, wrote_light_json: bool
+) -> dict[str, bool]:
+    """Record the writes this run finished on the runtime both paths share.
+
+    The failure report reads these flags, so a crash in the tail after
+    ``jobs.json`` was replaced cannot claim the feed is untouched. A crash
+    between the two files of a pair cannot be attributed, so that pair flips
+    together — a lower bound on precision, never a claim that more shipped.
+    """
+    written_outputs = getattr(task_runtime, "written_outputs", None)
+    if not isinstance(written_outputs, dict):
+        written_outputs = {}
+        task_runtime.written_outputs = written_outputs
+    written_outputs["json"] = bool(wrote_json)
+    written_outputs["lightJson"] = bool(wrote_light_json)
+    return written_outputs
+
+
 def _record_lifecycle_row_count(
     runtime_payload: dict[str, Any], task_runtime: Any, row_count: int
 ) -> None:
@@ -732,9 +751,16 @@ def finalize_pipeline_run(
                 truncated_count=int(quarantine_stats.get("quarantineTruncatedCount") or 0),
             )
             wrote_json, wrote_light_json = _write_output_rows(paths, deduped_payload_rows)
+            # Record each write as it lands: a failure in this tail must report
+            # what the run actually replaced.
+            written_outputs = _record_written_outputs(
+                task_runtime, wrote_json=wrote_json, wrote_light_json=wrote_light_json
+            )
             availability = _write_availability_artifacts(
                 paths=paths, lifecycle_rows=lifecycle_rows, finished_at=lifecycle_finished_at
             )
+            written_outputs["availabilityHistory"] = bool(availability["wroteHistory"])
+            written_outputs["availabilitySweepPlan"] = bool(availability["wroteSweep"])
             write_job_lifecycle_state(paths.lifecycle_state_path, lifecycle_rows)
             _write_lifecycle_archive_rows(
                 lifecycle_state_path=paths.lifecycle_state_path,
