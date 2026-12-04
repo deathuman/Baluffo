@@ -16,24 +16,44 @@ export function formatDateTime(value) {
 
 // A failed fetch records the run whose output it kept, so the next run can still
 // say whose jobs it carried forward. A completed run that kept an earlier feed
-// carries the same keys, so the sentence is built only for a failed fetch; an
-// older or unknown chain leaves the id empty, and naming the empty run would read
-// as a run that is not there.
-export function formatPreservedPreviousRun(summary, { taskType = "", status = "" } = {}) {
-  if (String(status || "").trim().toLowerCase() !== "failed") return "";
-  if (String(taskType || "").trim().toLowerCase() !== "fetch") return "";
-  if (summary?.preservedPreviousOutput !== true) return "";
+// carries the same keys, so the identity is read only for a failed fetch; an older
+// or unknown chain leaves the id empty, and naming the empty run would read as a
+// run that is not there.
+//
+// This is the one gate owner: the drawer's sentence and the copied diagnostics
+// payload both read this result, so they cannot name different runs.
+export function preservedRunIdentity(summary, { taskType = "", status = "" } = {}) {
+  if (String(status || "").trim().toLowerCase() !== "failed") return null;
+  if (String(taskType || "").trim().toLowerCase() !== "fetch") return null;
+  if (summary?.preservedPreviousOutput !== true) return null;
   const runId = String(summary?.preservedRunId || "").trim();
-  if (!runId) return "";
-  // A stamp the row cannot parse is dropped rather than printed as "unknown":
-  // the run is still named, and no other run's start time is invented.
-  const startedRaw = String(summary?.preservedRunStartedAt || "").trim();
-  const startedAt = startedRaw && Number.isFinite(Date.parse(startedRaw))
-    ? formatDateTime(startedRaw)
-    : "";
-  return startedAt
-    ? `Preserved previous output: run ${runId} started ${startedAt}`
-    : `Preserved previous output: run ${runId}`;
+  if (!runId) return null;
+  return {
+    runId,
+    startedAt: normalizeRunStamp(summary?.preservedRunStartedAt),
+    finishedAt: normalizeRunStamp(summary?.preservedRunFinishedAt)
+  };
+}
+
+// A stamp the report cannot parse never reaches a consumer: it becomes "" rather
+// than printing as "unknown" or as a localized date, and a parseable stamp is
+// normalized to ISO-8601 UTC so the payload's promise holds for every input.
+function normalizeRunStamp(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : "";
+}
+
+export function formatPreservedRunIdentity(identity) {
+  if (!identity) return "";
+  return identity.startedAt
+    ? `Preserved previous output: run ${identity.runId} started ${formatDateTime(identity.startedAt)}`
+    : `Preserved previous output: run ${identity.runId}`;
+}
+
+export function formatPreservedPreviousRun(summary, options = {}) {
+  return formatPreservedRunIdentity(preservedRunIdentity(summary, options));
 }
 
 // The run rows give "Finished" a narrow fixed track, and `toLocaleString()`

@@ -67,6 +67,7 @@ Five rules the guardrail enforces so this cannot quietly regress:
 - A fetch that fails after it already replaced the feed no longer reports that the feed was untouched. The failed report's changed-output flags now follow the files that actually landed, so a crash between the full report and its light copy is attributed instead of hidden, and a failure before any write still reports both as unchanged.
 - Admin's drawer failure line and the run row's failed cell for a failed fetch now name the earlier run whose feed survived, beside the failed-source count they already showed, so a failed run no longer leaves you guessing whose jobs are still on screen. Only a failed fetch gets the sentence, so a completed run that carried an earlier feed forward gains no failure line.
 - A fetch that fails now prints the preserved run and its start time on its terminal line, matching what its report already recorded, instead of a bare yes or no. A failure whose report cannot be written still prints unknown, and one that kept nothing still prints no.
+- Copying a failed fetch's diagnostics now includes the earlier run whose feed survived, not only the failure line. The copied report names that run with its start and finish times, drops a timestamp it cannot read instead of printing unknown, and carries no run for a completed fetch, a failed pipeline run or a failed discovery run.
 
 ### Changed
 

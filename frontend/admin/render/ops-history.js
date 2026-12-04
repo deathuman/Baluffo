@@ -19,8 +19,9 @@ import {
   formatDateTime,
   formatDuration,
   formatSignedInt,
-  formatPreservedPreviousRun,
-  getRunStatusChipClass
+  formatPreservedRunIdentity,
+  getRunStatusChipClass,
+  preservedRunIdentity
 } from "./ops-shared.js";
 import { renderRunDetailHtml } from "./ops-run-detail.js";
 
@@ -368,10 +369,14 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
     const abortRequested = rowAbortRequested(row);
     // The derived status and task type, not the raw row fields: a failed
     // report is stored as `status: "error"` while the view says `failed`.
-    const preservedFailure = formatPreservedPreviousRun(summary, {
+    const preservedRun = preservedRunIdentity(summary, {
       taskType: runView.taskType,
       status: runView.status
     });
+    // Composed here, in the lazy chunk, not in the shell's shared view model:
+    // the admin shell has no bytes left for the field's code. The sentence and
+    // the payload are the same evaluation, so they cannot name different runs.
+    const preservedFailure = formatPreservedRunIdentity(preservedRun);
     // The failed cell names the failure, then whose feed survived. With no
     // failure count it keeps the warning it showed before, rather than trading
     // that line for the preserved sentence.
@@ -435,7 +440,12 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
             .filter(hint => hint && !(type === "pipeline" && isZeroPipelineProgressLabel(hint)))
             .slice(0, 5)
         : [],
-      diagnosticsPayload: buildTaskRunDiagnostics(row, { rowArea, runView }),
+      // The copied payload names the run the drawer line names. `null`, not an
+      // absent key, on every run that has no preserved run to report.
+      diagnosticsPayload: {
+        ...buildTaskRunDiagnostics(row, { rowArea, runView }),
+        preservedRun
+      },
       analysisPayload: buildTaskRunAnalysis(row, { rowArea, runView })
     };
   };

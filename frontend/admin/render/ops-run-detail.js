@@ -309,9 +309,9 @@ export function renderRunDetailHtml(view, {
   ].filter(Boolean).join("");
 
   // One failure line: what failed, then whose feed survived. The caller composes
-  // the identity from the row's summary (see `formatPreservedPreviousRun`),
-  // because the Admin shell's shared view model is at its hard byte budget and
-  // cannot carry the sentence itself.
+  // the identity from the row's summary (see `preservedRunIdentity`) in the lazy
+  // Ops chunk, because the Admin shell's shared view model is at its hard byte
+  // budget and cannot carry the sentence itself.
   const failureLine = [detail.failureSummary, preservedFailure].filter(Boolean).join(" | ");
   const messages = [
     detail.warningSummary ? `<div class="admin-ops-run-detail-warning">${escapeHtml(detail.warningSummary)}</div>` : "",
