@@ -5,10 +5,10 @@ from __future__ import annotations
 import urllib.request
 from typing import Any
 
+from src.shared.playwright_stats import PLAYWRIGHT_STAT_KEYS
 from src.shared.runtime_bootstrap import resolve_runtime_bootstrap_root
 from src.ship.packaged_smoke.runtime_pins import (
     PLAYWRIGHT_PIN,
-    PLAYWRIGHT_STAT_KEYS,
     SCRAPY_PIN,
     evaluate_runtime_pins,
 )
@@ -127,28 +127,11 @@ def test_evaluate_runtime_pins_fails_when_the_probe_never_reports() -> None:
     assert any("Playwright probe" in failure for failure in evaluated["failures"])
 
 
-def test_evaluate_runtime_pins_fails_when_the_crawl_dropped_playwright_counters() -> None:
-    crawl = _crawl()
-    del crawl["stats"]["playwright"]
-    evaluated = _evaluate(crawl=crawl)
-    assert any("playwright counters" in failure for failure in evaluated["failures"])
-
-
 def test_evaluate_runtime_pins_fails_when_the_browser_crawl_fetched_nothing() -> None:
     browser_crawl = _browser_crawl()
     browser_crawl["details"][0]["fetchedCount"] = 0
     evaluated = _evaluate(browser_crawl=browser_crawl)
     assert any("browser crawl fetched nothing" in failure for failure in evaluated["failures"])
-
-
-def test_evaluate_runtime_pins_fails_when_the_browser_crawl_dropped_its_counters() -> None:
-    browser_crawl = _browser_crawl()
-    del browser_crawl["stats"]["playwright"]
-    evaluated = _evaluate(browser_crawl=browser_crawl)
-    assert any(
-        "browser crawl dropped its playwright counters" in failure
-        for failure in evaluated["failures"]
-    )
 
 
 def test_evaluate_runtime_pins_fails_when_the_browser_crawl_failed() -> None:

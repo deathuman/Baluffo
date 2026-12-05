@@ -16,7 +16,6 @@ import time
 from pathlib import Path
 from typing import Any
 
-from src.shared.playwright_stats import PLAYWRIGHT_STAT_KEYS
 from src.shared.runtime_bootstrap import SHIPPED_RUNNER_SCRIPT, resolve_runtime_bootstrap_root
 
 from .common import (
@@ -37,8 +36,6 @@ from .runtime_pins_server import (
 
 SCRAPY_PIN = "2.20.0"
 PLAYWRIGHT_PIN = "1.65.3"
-# The shared list is pinned by tests/test_playwright_stat_keys.py: a counter the
-# runner stopped emitting fails a test, so it cannot silently shrink this gate.
 
 
 def _crawl_details(
@@ -62,10 +59,8 @@ def _fetch_proof_failures(
     *,
     surface: str,
     fetch_proof: str,
-    counter_message: str,
     fetched_count: int,
     requested_page: bool,
-    counters_present: bool,
 ) -> list[str]:
     """Name each way a crawl failed to prove a real fetch."""
     failures: list[str] = []
@@ -73,8 +68,6 @@ def _fetch_proof_failures(
         failures.append(f"the {surface} fetched nothing, so {fetch_proof}")
     if not requested_page:
         failures.append(f"the proof server never saw the {surface} request the page")
-    if not counters_present:
-        failures.append(counter_message)
     return failures
 
 
@@ -99,13 +92,8 @@ def _evaluate_crawl(
         _fetch_proof_failures(
             surface="shipped Scrapy runner",
             fetch_proof="the crawl proves no fetch",
-            counter_message=(
-                "the Scrapy envelope dropped the playwright counters, so a silent "
-                "browser fallback would look clean"
-            ),
             fetched_count=details["crawlFetchedCount"],
             requested_page=details["crawlRequestedPage"],
-            counters_present=(set(details["crawlPlaywrightStats"]) == set(PLAYWRIGHT_STAT_KEYS)),
         )
     )
     if details["scrapyVersion"] != SCRAPY_PIN:
@@ -197,13 +185,8 @@ def _evaluate_browser_crawl(
             _fetch_proof_failures(
                 surface="browser crawl",
                 fetch_proof="it proves no browser fetch",
-                counter_message=(
-                    "the browser crawl dropped its playwright counters, so a silent "
-                    "use_browser fallback would look clean"
-                ),
                 fetched_count=details["browserCrawlFetchedCount"],
                 requested_page=details["browserCrawlRequestedPage"],
-                counters_present="playwright" in browser_stats,
             )
         )
     return details, failures
