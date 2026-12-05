@@ -1324,13 +1324,17 @@ def test_release_publication_is_a_draft_until_every_asset_is_confirmed(repo_root
             f"{channel_workflow} must name the artifacts it uploads from the resolver, "
             "not from a copied release asset name."
         )
-        copied = re.search(
-            r"name:\s*[\"']?(?:baluffo-portable-|baluffo-ship-"
-            r"|baluffo-desktop-update-manifest|Baluffo-)",
-            text,
-        )
+        for literal in (
+            "baluffo-portable-",
+            "baluffo-ship-",
+            "baluffo-desktop-update-manifest",
+        ):
+            assert literal not in text, (
+                f"{channel_workflow} must not hardcode the release asset name {literal}."
+            )
+        copied = re.search(r"name:\s*[\"']?Baluffo-", text)
         assert copied is None, (
-            f"{channel_workflow} must not hardcode a release asset name: {copied.group(0)}"
+            f"{channel_workflow} must not hardcode the AppImage name: {copied.group(0)}"
         )
 
 
