@@ -222,7 +222,13 @@ def build(
     # 1. Build Ship Bundle
     ship_out = build_dir / "ship"
     ok, log = run_proc(
-        [sys.executable, "scripts/build_ship_bundle.py", "--output-dir", str(ship_out)],
+        [
+            sys.executable,
+            "scripts/build_ship_bundle.py",
+            "--output-dir",
+            str(ship_out),
+            "--skip-zip",
+        ],
         "ShipBundle",
     )
     if not ok:

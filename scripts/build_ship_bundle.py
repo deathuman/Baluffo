@@ -800,9 +800,9 @@ def create_zip(output_dir: Path, *, version: str) -> Path:
     """Write the ship recovery archive under the name the release contract declares.
 
     The workflow used to wrap ``dist/baluffo-ship`` with ``Compress-Archive``, so the
-    archive root is the bundle directory itself and only files are listed, exactly
-    as that cmdlet wrote them; the publish step then uploads what this build writes
-    instead of naming the archive a second time.
+    archive root is the bundle directory itself and it lists files plus the empty
+    directories, exactly as that cmdlet wrote them; the publish step then uploads what
+    this build writes instead of naming the archive a second time.
     """
     resolved_output = Path(output_dir).expanduser().resolve()
     if not resolved_output.is_dir():
@@ -810,14 +810,19 @@ def create_zip(output_dir: Path, *, version: str) -> Path:
             f"Ship bundle is missing; refusing to create an archive: {resolved_output}"
         )
     archive_path = resolved_output.parent / channel_assets("windows", version)[1]
+    files = sorted(path for path in resolved_output.rglob("*") if path.is_file())
+    populated = {parent for path in files for parent in path.parents}
     staging = archive_path.with_name(f".{archive_path.name}.tmp-{os.getpid()}")
     try:
         with ZipFile(staging, "w", compression=ZIP_DEFLATED, compresslevel=9) as zip_file:
-            for path in sorted(resolved_output.rglob("*")):
-                if not path.is_file():
-                    continue
+            for path in files:
                 rel = path.relative_to(resolved_output).as_posix()
                 zip_file.write(path, f"{resolved_output.name}/{rel}")
+            for path in sorted(path for path in resolved_output.rglob("*") if path.is_dir()):
+                if path in populated:
+                    continue
+                rel = path.relative_to(resolved_output).as_posix()
+                zip_file.write(path, f"{resolved_output.name}/{rel}/")
         os.replace(staging, archive_path)
     finally:
         staging.unlink(missing_ok=True)
@@ -851,9 +856,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", default=str(DIST_DIR))
     parser.add_argument("--bundle-version", default=DEFAULT_BUNDLE_VERSION)
     parser.add_argument(
-        "--zip",
+        "--skip-zip",
         action="store_true",
-        help="Also write the ship recovery ZIP named by the release contract",
+        help="Skip the ship recovery ZIP (builds that never read the archive)",
     )
     return parser.parse_args()
 
@@ -866,7 +871,7 @@ def main() -> int:
     _launcher_ext = ".sh" if sys.platform != "win32" else ".ps1"
     _launcher_names = [f"{n}{_launcher_ext}" for n in ("run-bridge", "run-site", "run-all")]
     print(f"Ship bundle ready: {out}")
-    if args.zip:
+    if not args.skip_zip:
         print(f"Ship bundle archive: {create_zip(out, version=version)}")
     print("Launchers: " + " | ".join(str(out / n) for n in _launcher_names))
     return 0

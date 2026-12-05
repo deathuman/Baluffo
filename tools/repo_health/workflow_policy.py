@@ -478,6 +478,12 @@ def test_release_workflow_passes_ship_zip_to_update_manifest(repo_root: Path) ->
         f"{workflow_path.name} should rely on the builder's versioned default portable ZIP rather "
         "than hardcoding a path."
     )
+    ship_builds = [line for line in workflow_text.splitlines() if "build_ship_bundle.py" in line]
+    assert ship_builds, f"{workflow_path.name} should build the ship bundle."
+    assert all("--skip-zip" not in line for line in ship_builds), (
+        f"{workflow_path.name} publishes the ship recovery ZIP, so its ship bundle build must not "
+        "skip writing it -- the upload would otherwise attach nothing and the confirmation fail."
+    )
 
 
 def test_release_workflow_bounds_release_gate_runtime(repo_root: Path) -> None:
