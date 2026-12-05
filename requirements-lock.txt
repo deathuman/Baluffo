@@ -56,7 +56,7 @@ cssselect==1.4.0
     #   scrapy
 defusedxml==0.7.1
     # via scrapy
-filelock==4.2.4
+filelock==4.3.0
     # via tldextract
 formerly==0.1.0
     # via scrapy
