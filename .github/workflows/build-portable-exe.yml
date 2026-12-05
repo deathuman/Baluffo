@@ -55,29 +55,13 @@ jobs:
 
       # A recovery builds `main`'s fixed code for an already published tag, so
       # the tree has to declare that tag's version: the portable build, its
-      # manifest and the packaged smoke all compare against `APP_VERSION`, and a
-      # tree still declaring a newer version would build assets for the wrong
-      # release.
-      - name: Apply the recovery bundle version
+      # manifest, the packaged smoke and the release-notes guardrail all compare
+      # against `APP_VERSION`, and a tree still declaring a newer version would
+      # build assets for the wrong release.
+      - name: Pin the recovery version
         if: ${{ inputs.bundle_version != '' }}
         shell: pwsh
-        run: |
-          $pin = @'
-          import re
-          from pathlib import Path
-
-          path = Path("src/app_version.py")
-          path.write_text(
-              re.sub(
-                  r'APP_VERSION = "[^"]+"',
-                  'APP_VERSION = "${{ inputs.bundle_version }}"',
-                  path.read_text(encoding="utf-8"),
-                  count=1,
-              ),
-              encoding="utf-8",
-          )
-          '@
-          $pin | python -
+        run: python scripts/pin_recovery_version.py "${{ inputs.bundle_version }}"
 
       - uses: actions/setup-node@v6
         with:
@@ -134,11 +118,6 @@ jobs:
           }
           "BALUFFO_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "BALUFFO_PORTABLE_BUILD_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          if (-not [string]::IsNullOrWhiteSpace($releaseTag)) {
-            "BALUFFO_RELEASE_TAG=$releaseTag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          } elseif ("${{ github.ref_type }}" -eq "tag") {
-            "BALUFFO_RELEASE_TAG=${{ github.ref_name }}" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          }
 
       - name: Check tagged build secrets
         shell: pwsh

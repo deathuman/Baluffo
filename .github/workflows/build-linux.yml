@@ -56,29 +56,13 @@ jobs:
           python-version: "3.13"
 
       # A recovery builds `main`'s fixed code for an already published tag, so
-      # the tree has to declare that tag's version: the AppImage, its manifest
-      # and the update rehearsal all compare against `APP_VERSION`, and a tree
-      # still declaring a newer version would build assets for the wrong release.
-      - name: Apply the recovery bundle version
+      # the tree has to declare that tag's version: the AppImage, its manifest,
+      # the update rehearsal and the release-notes guardrail all compare against
+      # `APP_VERSION`, and a tree still declaring a newer version would build
+      # assets for the wrong release.
+      - name: Pin the recovery version
         if: ${{ inputs.bundle_version != '' }}
-        run: |
-          python - "${{ inputs.bundle_version }}" <<'PY'
-          import re
-          import sys
-          from pathlib import Path
-
-          version = sys.argv[1]
-          path = Path("src/app_version.py")
-          path.write_text(
-              re.sub(
-                  r'APP_VERSION = "[^"]+"',
-                  f'APP_VERSION = "{version}"',
-                  path.read_text(encoding="utf-8"),
-                  count=1,
-              ),
-              encoding="utf-8",
-          )
-          PY
+        run: python scripts/pin_recovery_version.py "${{ inputs.bundle_version }}"
 
       - uses: actions/setup-node@v6
         with:
@@ -110,11 +94,6 @@ jobs:
             fi
           fi
           echo "BALUFFO_VERSION=$version" >> "$GITHUB_ENV"
-          if [ -n "$release_tag" ]; then
-            echo "BALUFFO_RELEASE_TAG=$release_tag" >> "$GITHUB_ENV"
-          elif [ "${{ github.ref_type }}" = "tag" ]; then
-            echo "BALUFFO_RELEASE_TAG=${{ github.ref_name }}" >> "$GITHUB_ENV"
-          fi
 
       - name: Check tagged build secrets
         run: |

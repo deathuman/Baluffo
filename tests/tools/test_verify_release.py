@@ -257,6 +257,7 @@ def _run(
     commit: str = _COMMIT,
     drafts: list[dict[str, Any]] | None = None,
     can_read_drafts: bool = True,
+    skip_image: bool = False,
 ) -> Any:
     payloads = dict(_PAYLOADS)
     resolved_manifests = manifests or _manifests(payloads)
@@ -274,7 +275,7 @@ def _run(
             drafts=drafts,
             can_read_drafts=can_read_drafts,
         ),
-        registry=_FakeRegistry(**(image or _image())),
+        registry=None if skip_image else _FakeRegistry(**(image or _image())),
         public_keys=public_keys or _PUBLIC_KEYS,
         local_tag_commit=local_tag_commit,
         local_head=_COMMIT,
@@ -395,3 +396,17 @@ def test_linux_manifest_needs_no_ship_recovery_artifact() -> None:
     labels = {check.label for check in report.checks}
     assert "baluffo-desktop-update-manifest-linux.json ship_recovery_artifact asset" not in labels
     assert "baluffo-desktop-update-manifest-linux.json portable_artifact sha256" in labels
+
+
+def test_a_recovered_release_can_verify_without_the_image() -> None:
+    """A recovery does not rebuild the image, so that check must be optional.
+
+    Container fixes ship as a new patch version, so a recovered tag's image can
+    never be rebuilt for it. Without this mode a correct recovery was designed
+    to end red on an image tag that does not exist.
+    """
+    report = _run(skip_image=True)
+
+    assert not report.failures, report.render()
+    assert "image not checked" in report.render()
+    assert "image index digest" not in report.render()

@@ -617,7 +617,13 @@ def verify_release(
             public_keys=public_keys,
         )
 
-    _check_image(report, version=version, tag=tag, registry=registry, commit=commit)
+    if registry is None:
+        report.note(
+            "image not checked: a recovered release does not rebuild the container "
+            "image, because container fixes ship as a new patch version"
+        )
+    else:
+        _check_image(report, version=version, tag=tag, registry=registry, commit=commit)
     return report
 
 
@@ -649,6 +655,11 @@ def main(argv: list[str] | None = None) -> int:
         help="GHCR repository (default: ghcr.io/<repo>, lowercased)",
     )
     parser.add_argument("--timeout", type=float, default=60.0, help="HTTPS timeout in seconds")
+    parser.add_argument(
+        "--skip-image",
+        action="store_true",
+        help="skip the GHCR image check, for verifying a recovery that does not rebuild it",
+    )
     args = parser.parse_args(argv)
 
     version = get_app_version()
@@ -664,7 +675,7 @@ def main(argv: list[str] | None = None) -> int:
             tag=tag,
             version=version,
             github=GitHubClient(repo, transport=transport),
-            registry=RegistryClient(image, transport=transport),
+            registry=None if args.skip_image else RegistryClient(image, transport=transport),
             public_keys=load_public_keys(),
             local_tag_commit=_git("rev-parse", f"{tag}^{{commit}}"),
             local_head=_git("rev-parse", "HEAD"),

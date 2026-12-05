@@ -61,15 +61,15 @@ jobs:
     if: ${{ github.event_name == 'push' || inputs.channels == 'all' }}
     uses: ./.github/workflows/build-portable-exe.yml
     with:
-      bundle_version: ${{ inputs.bundle_version }}
-      release_tag: ${{ inputs.release_tag }}
+      bundle_version: ${{ inputs.bundle_version || '' }}
+      release_tag: ${{ inputs.release_tag || '' }}
     secrets: inherit
 
   linux:
     uses: ./.github/workflows/build-linux.yml
     with:
-      bundle_version: ${{ inputs.bundle_version }}
-      release_tag: ${{ inputs.release_tag }}
+      bundle_version: ${{ inputs.bundle_version || '' }}
+      release_tag: ${{ inputs.release_tag || '' }}
     secrets: inherit
 
   container:

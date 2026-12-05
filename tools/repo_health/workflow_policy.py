@@ -1093,6 +1093,18 @@ def test_release_publication_waits_for_every_channel(repo_root: Path) -> None:
         "release.yml's dispatch must offer a linux-only recovery that skips the "
         "Windows rebuild and the container image."
     )
+    publish_if = str(jobs["publish"].get("if", ""))
+    assert "always()" in publish_if, (
+        "the publish job must still evaluate when a channel was skipped (a "
+        "linux-only recovery), and its result checks are the real gate."
+    )
+    assert "needs.linux.result == 'success'" in publish_if, (
+        "the publish job must fail closed on a failed Linux channel."
+    )
+    container_if = str(jobs["container"].get("if", ""))
+    assert "inputs.channels" not in container_if, (
+        "a recovery must never rebuild the container image under a published tag."
+    )
 
 
 def test_a_tag_publishes_only_through_the_release_workflow(repo_root: Path) -> None:
@@ -1123,9 +1135,10 @@ def test_a_tag_publishes_only_through_the_release_workflow(repo_root: Path) -> N
         triggers = _workflow_triggers(yaml.safe_load(text))
         assert "workflow_call" in triggers, f"{channel_workflow} must be callable from release.yml."
         if channel_workflow != "build-container.yml":
-            assert "Apply the recovery bundle version" in text, (
-                f"{channel_workflow} must pin the recovery's bundle version, so "
-                "its assets carry the version of the release they rebuild."
+            assert "python scripts/pin_recovery_version.py" in text, (
+                f"{channel_workflow} must pin the recovery's version, so its "
+                "assets and release notes carry the version of the release they "
+                "rebuild."
             )
 
 
