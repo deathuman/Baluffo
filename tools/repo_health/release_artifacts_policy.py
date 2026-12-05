@@ -14,6 +14,10 @@ import zipfile
 from pathlib import Path
 
 from src.app_version import APP_VERSION
+from src.ship.desktop_update_manifest import (
+    DESKTOP_UPDATE_MANIFEST_ASSET,
+    DESKTOP_UPDATE_MANIFEST_ASSET_LINUX,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -40,8 +44,7 @@ def check_ship_bundle_embedded_version() -> list[str]:
 
 def check_portable_zip_embedded_version() -> list[str]:
     """Require the current-version portable ZIP to embed a matching current.txt when present."""
-    names = channel_assets("windows", APP_VERSION)
-    zip_path = ROOT / "dist" / next(name for name in names if "portable" in name)
+    zip_path = ROOT / "dist" / channel_assets("windows", APP_VERSION)[0]
     if not zip_path.is_file():
         return []
     try:
@@ -67,13 +70,29 @@ PRODUCER_ASSET_CONSUMERS = (
         ('channel_assets("windows"', 'channel_assets("linux"'),
     ),
 )
+
+
+def check_runtime_manifest_names_match_the_contract() -> list[str]:
+    """The app looks the manifests up by the names compiled into it.
+
+    ``src`` cannot import ``tools``, so the published names and the runtime
+    constants are two copies: a contract rename that left them behind would publish
+    a manifest the updater never searches for.
+    """
+    published = (channel_assets("windows", APP_VERSION)[2], channel_assets("linux", APP_VERSION)[1])
+    runtime = (DESKTOP_UPDATE_MANIFEST_ASSET, DESKTOP_UPDATE_MANIFEST_ASSET_LINUX)
+    if published != runtime:
+        return [f"the release contract names {published} but the app looks up {runtime}."]
+    return []
+
+
 # Versioned asset names only: a producer may keep a marker such as
 # `.baluffo-portable-build.json` beside the tree without naming a release file.
 PRODUCER_ASSET_LITERALS = (
-    "baluffo-portable-{version}",
-    "baluffo-ship-{version}",
+    "baluffo-portable-{",
+    "baluffo-ship-{",
     "baluffo-desktop-update-manifest",
-    "Baluffo-{version}",
+    "Baluffo-{",
 )
 
 
@@ -129,8 +148,7 @@ def check_build_linux_update_rehearsal_uses_the_contract() -> list[str]:
 
 def check_desktop_update_manifest_version() -> list[str]:
     """Require the desktop update manifest to declare the current version when present."""
-    names = channel_assets("windows", APP_VERSION)
-    manifest_path = ROOT / "dist" / next(name for name in names if "manifest" in name)
+    manifest_path = ROOT / "dist" / channel_assets("windows", APP_VERSION)[2]
     if not manifest_path.is_file():
         return []
     try:

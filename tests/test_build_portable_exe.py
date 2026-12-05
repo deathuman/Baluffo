@@ -138,6 +138,16 @@ def test_create_zip_packages_portable_folder() -> None:
         assert "ship/" in names
 
 
+def test_create_zip_names_the_archive_from_the_contract_not_the_directory() -> None:
+    with workspace_tmpdir("build-portable-exe") as tmp:
+        output = Path(tmp) / "dist" / "portable-output"
+        _write_portable_tree(output)
+
+        archive = create_zip(output, version="1.0.0-test")
+
+        assert archive == output.parent / "baluffo-portable-1.0.0-test.zip"
+
+
 def test_mirror_latest_portable_replaces_stale_latest_artifact() -> None:
     with workspace_tmpdir("build-portable-exe") as tmp:
         root = Path(tmp)

@@ -29,6 +29,24 @@ def test_helper_build_targets_the_appimage_swap_entrypoint() -> None:
         assert helper.is_file()
 
 
+def test_build_appimage_names_the_artifact_from_the_contract() -> None:
+    with workspace_tmpdir("linux-appimage-name") as tmp:
+        output_dir = Path(tmp) / "dist"
+        output_dir.mkdir(parents=True)
+        appdir = Path(tmp) / "AppDir"
+        appdir.mkdir()
+
+        with (
+            mock.patch.object(
+                linux_build, "_ensure_appimagetool", return_value=Path(tmp) / "appimagetool"
+            ),
+            mock.patch.object(linux_build.subprocess, "run"),
+        ):
+            appimage = linux_build.build_appimage(appdir, output_dir, "1.0.0-test")
+
+        assert appimage == output_dir / "Baluffo-1.0.0-test-x86_64.AppImage"
+
+
 def test_helper_is_copied_next_to_the_payload_binary() -> None:
     with workspace_tmpdir("linux-helper-copy") as tmp:
         built_dir = Path(tmp) / "baluffo"

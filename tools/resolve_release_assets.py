@@ -16,7 +16,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-CONTRACT = Path(".github/release-assets.json")
+ROOT = Path(__file__).resolve().parents[1]
+CONTRACT = ROOT / ".github" / "release-assets.json"
 CHANNELS = {"windows": 3, "linux": 2}
 
 

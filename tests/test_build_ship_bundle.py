@@ -175,24 +175,25 @@ def test_parse_args_defaults_to_shared_app_version() -> None:
 
         args = build_ship_bundle.parse_args()
     assert args.bundle_version == APP_VERSION
+    assert args.skip_zip is False
 
 
 def test_create_zip_publishes_the_contract_ship_archive() -> None:
     with workspace_tmpdir("build-ship-bundle") as tmp:
-        output = Path(tmp) / "dist" / "baluffo-ship"
+        # The directory name differs from the contract's asset stem, so an archive
+        # named after the directory instead of the contract fails this test.
+        output = Path(tmp) / "dist" / "ship-tree"
         (output / "app").mkdir(parents=True)
         (output / "run-site.ps1").write_text("launcher", encoding="utf-8")
         (output / "app" / "current.txt").write_text("1.0.0-test", encoding="utf-8")
 
         archive = create_zip(output, version="1.0.0-test")
 
-        assert archive.name == "baluffo-ship-1.0.0-test.zip"
+        assert archive == output.parent / "baluffo-ship-1.0.0-test.zip"
         with zipfile.ZipFile(archive) as handle:
             assert set(handle.namelist()) == {
-                "baluffo-ship/",
-                "baluffo-ship/app/",
-                "baluffo-ship/app/current.txt",
-                "baluffo-ship/run-site.ps1",
+                "ship-tree/app/current.txt",
+                "ship-tree/run-site.ps1",
             }
         assert not list(archive.parent.glob(f".{archive.name}.tmp-*"))
 

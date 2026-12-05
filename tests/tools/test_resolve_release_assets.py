@@ -14,6 +14,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
@@ -61,6 +63,24 @@ def test_a_complete_contract_resolves_each_channel(tmp_path: Path) -> None:
         "manifest.json",
         "manifest-linux.json",
     )
+
+
+def test_the_default_contract_does_not_depend_on_the_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The producers call channel_assets() with no path from any directory, so the
+    # default must resolve against the repository rather than the caller's cwd.
+    monkeypatch.chdir(tmp_path)
+
+    assert resolve_release_assets.channel_assets("windows", "1.2.3") == [
+        "baluffo-portable-1.2.3.zip",
+        "baluffo-ship-1.2.3.zip",
+        "baluffo-desktop-update-manifest.json",
+    ]
+    assert resolve_release_assets.channel_assets("linux", "1.2.3") == [
+        "Baluffo-1.2.3-x86_64.AppImage",
+        "baluffo-desktop-update-manifest-linux.json",
+    ]
 
 
 def test_a_duplicate_window_asset_fails(tmp_path: Path) -> None:
