@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from ..child_module_block import install_hidden_modules
 from ._compat import desktop_api
 from .config import DEFAULT_OPEN_PATH, ROOT, WINDOW_TITLE
 from .launcher_diagnostics import (
@@ -115,6 +116,9 @@ def main(argv: list[str] | None = None) -> int:
         script_argv = list(args.script_args or [])
         if script_argv and script_argv[0] == "--":
             script_argv = script_argv[1:]
+        # A lane that rehearses a missing crawler library names it here; an
+        # empty value installs nothing and a normal child is unaffected.
+        install_hidden_modules()
         original_argv = list(api.sys.argv)
         try:
             api.sys.argv = [str(script_path), *script_argv]

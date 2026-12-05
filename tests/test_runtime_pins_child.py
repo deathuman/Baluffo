@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from src.shared.runtime_bootstrap import SHIPPED_RUNNER_SCRIPT, resolve_runtime_bootstrap_root
+from src.ship.child_module_block import CHILD_HIDE_MODULES_ENV
 from src.ship.packaged_smoke import runtime_pins
 from src.ship.packaged_smoke.runtime_pins_child import parse_child_json, run_child_script
 from src.ship.packaged_smoke.runtime_pins_request import PROBE_SCRIPT_NAME, crawl_payload
@@ -60,6 +61,48 @@ def test_run_child_script_uses_the_child_script_mode_and_the_lane_timeout_floor(
         "stderr": "",
         "timedOut": False,
     }
+
+
+def test_run_child_script_hides_the_requested_modules_from_the_child() -> None:
+    completed = subprocess.CompletedProcess(
+        args=[], returncode=0, stdout='{"ok": false}\n', stderr=""
+    )
+    with workspace_tmpdir("runtime-pins-child") as tmp:
+        with mock.patch(
+            "src.ship.packaged_smoke.runtime_pins_child.subprocess.run",
+            return_value=completed,
+        ) as run:
+            run_child_script(
+                Path(tmp) / "Baluffo.exe",
+                Path(tmp) / "runtime",
+                PROBE_SCRIPT_NAME,
+                stdin_payload="{}",
+                hide_modules=("scrapy_playwright",),
+                timeout_s=5.0,
+            )
+
+    env = run.call_args.kwargs["env"]
+    assert env[CHILD_HIDE_MODULES_ENV] == "scrapy_playwright"
+
+
+def test_run_child_script_hands_no_hide_switch_to_a_normal_child() -> None:
+    completed = subprocess.CompletedProcess(
+        args=[], returncode=0, stdout='{"ok": true}\n', stderr=""
+    )
+    with workspace_tmpdir("runtime-pins-child") as tmp:
+        with mock.patch(
+            "src.ship.packaged_smoke.runtime_pins_child.subprocess.run",
+            return_value=completed,
+        ) as run:
+            run_child_script(
+                Path(tmp) / "Baluffo.exe",
+                Path(tmp) / "runtime",
+                PROBE_SCRIPT_NAME,
+                stdin_payload="{}",
+                timeout_s=5.0,
+            )
+
+    assert run.call_args.kwargs["env"] is None
 
 
 def test_run_child_script_reports_a_timeout() -> None:

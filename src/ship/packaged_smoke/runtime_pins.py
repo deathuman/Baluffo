@@ -3,11 +3,13 @@
 The first-run lane exercises the desktop app, so its pass says nothing about the
 crawler libraries the bundle carries. This module decides whether both proofs
 held inside the packaged executable: the shipped Scrapy runner fetched a local
-page, and the shipped Playwright probe launched the bundled Chromium to render it.
-Either proof missing fails the lane, so a bundle whose crawler or browser is
-broken cannot pass a release on the desktop app alone. The loopback proof server
-lives in ``runtime_pins_server``, the executable's child-script runner in
-``runtime_pins_child`` and the request it runs in ``runtime_pins_request``.
+page without the browser, the shipped Playwright probe launched the bundled
+Chromium to render it, and a browser request with ``scrapy_playwright`` hidden
+was refused instead of served over plain HTTP. Either proof missing fails the
+lane, so a bundle whose crawler or browser is broken cannot pass a release on the
+desktop app alone. The loopback proof server lives in ``runtime_pins_server``,
+the executable's child-script runner in ``runtime_pins_child``, the request it
+runs in ``runtime_pins_request`` and the refusal arm in ``runtime_pins_refusal``.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from .common import (
     stats_block,
 )
 from .runtime_pins_child import parse_child_json, run_child_script
+from .runtime_pins_refusal import SHIPPED_BROWSER_MODULE, evaluate_browser_unavailable
 from .runtime_pins_request import PROBE_SCRIPT_NAME, crawl_payload
 from .runtime_pins_server import (
     JS_PROOF_PATH,
@@ -50,6 +53,8 @@ def _crawl_details(
         "crawlFetchedCount": int(crawl_detail.get("fetchedCount") or 0),
         "scrapyVersion": str(crawl_stats.get("scrapy_version") or ""),
         "crawlPlaywrightStats": playwright_counters(crawl),
+        "plainCrawlBrowserRequested": bool(crawl_stats.get("browser_requested")),
+        "plainCrawlBrowserEnabled": bool(crawl_stats.get("browser_enabled")),
         "plainCrawlJsExecuted": JS_PROOF_PATH in plain_requests,
         "crawlRequestedPage": PROOF_PAGE_PATH in plain_requests,
     }
@@ -88,6 +93,15 @@ def _evaluate_crawl(
             "the shipped Scrapy runner used adapter "
             f"{details['crawlAdapter'] or 'none'} instead of scrapy_static"
         )
+    if details["plainCrawlBrowserRequested"] or details["plainCrawlBrowserEnabled"]:
+        failures.append(
+            "the plain crawl requested or enabled the browser, so a static source "
+            "was served by Playwright instead of the plain loader"
+        )
+    if details["plainCrawlJsExecuted"]:
+        failures.append("the plain crawl executed the page's JavaScript, so it used the browser")
+    if any(int(value or 0) > 0 for value in details["crawlPlaywrightStats"].values()):
+        failures.append("the plain crawl reported Playwright counters, so it used the browser")
     failures.extend(
         _fetch_proof_failures(
             surface="shipped Scrapy runner",
@@ -247,17 +261,22 @@ def evaluate_runtime_pins(
     *,
     crawl: dict[str, Any] | None,
     browser_crawl: dict[str, Any] | None,
+    browser_unavailable: dict[str, Any] | None,
     probe: dict[str, Any] | None,
     plain_requests: list[str],
     browser_requests: list[str],
+    refusal_requests: list[str],
     probe_requests: list[str],
 ) -> dict[str, Any]:
     """Decide whether the packaged bundle's pins proved out at runtime."""
     crawl_details, crawl_failures = _evaluate_crawl(crawl, plain_requests)
     browser_details, browser_failures = _evaluate_browser_crawl(browser_crawl, browser_requests)
+    refusal_details, refusal_failures = evaluate_browser_unavailable(
+        browser_unavailable, refusal_requests
+    )
     probe_details, probe_failures = _evaluate_probe(probe, probe_requests)
-    details = {**crawl_details, **browser_details, **probe_details}
-    failures = crawl_failures + browser_failures + probe_failures
+    details = {**crawl_details, **browser_details, **refusal_details, **probe_details}
+    failures = crawl_failures + browser_failures + refusal_failures + probe_failures
     return {"ok": not failures, "failures": failures, "details": details}
 
 
@@ -306,6 +325,17 @@ def run_runtime_pins_check(
             )
             browser_requests = list(requests[browser_mark:])
             browser_crawl = parse_child_json(browser_run["stdout"])
+            refusal_mark = len(requests)
+            refusal_run = run_child_script(
+                resolved_exe,
+                runtime_root,
+                SHIPPED_RUNNER_SCRIPT,
+                stdin_payload=crawl_payload(page_url, use_browser=True),
+                hide_modules=(SHIPPED_BROWSER_MODULE,),
+                timeout_s=timeout_s,
+            )
+            refusal_requests = list(requests[refusal_mark:])
+            browser_unavailable = parse_child_json(refusal_run["stdout"])
             probe_path = runtime_root / "src" / PROBE_SCRIPT_NAME
             probe_run: dict[str, Any] | None = None
             probe_requests: list[str] = []
@@ -330,9 +360,11 @@ def run_runtime_pins_check(
             evaluated = evaluate_runtime_pins(
                 crawl=crawl,
                 browser_crawl=browser_crawl,
+                browser_unavailable=browser_unavailable,
                 probe=probe,
                 plain_requests=plain_requests,
                 browser_requests=browser_requests,
+                refusal_requests=refusal_requests,
                 probe_requests=probe_requests,
             )
             details.update(evaluated["details"])
@@ -340,6 +372,7 @@ def run_runtime_pins_check(
             for name, log_key, run in (
                 ("plain-crawl", "plainCrawlLog", plain_run),
                 ("browser-crawl", "browserCrawlLog", browser_run),
+                ("browser-unavailable", "browserUnavailableLog", refusal_run),
                 ("probe", "probeLog", probe_run),
             ):
                 if run is None:

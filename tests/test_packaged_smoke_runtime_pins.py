@@ -58,6 +58,42 @@ def _browser_crawl(*, requested: bool = True, enabled: bool = True) -> dict[str,
     return crawl
 
 
+def _browser_unavailable(
+    *,
+    status: str = "error",
+    classification: str = "browser_unavailable",
+    fetched_count: int = 0,
+    response_count: int = 0,
+    fallback: bool = False,
+    error: str = (
+        "Runtime Pins Proof: browser requested but scrapy_playwright is not installed; "
+        "refusing to fetch its pages over plain HTTP"
+    ),
+) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "jobs": [],
+        "details": [
+            {
+                "adapter": "scrapy_static",
+                "status": status,
+                "fetchedCount": fetched_count,
+                "keptCount": 0,
+                "error": error,
+                "classification": classification,
+                "browserFallbackRecommended": fallback,
+            }
+        ],
+        "partialErrors": [error],
+        "stats": {
+            "finish_reason": "browser_unavailable",
+            "browser_requested": True,
+            "browser_enabled": False,
+            "downloader/response_count": response_count,
+        },
+    }
+
+
 def _probe(
     *,
     playwright_version: str = PLAYWRIGHT_PIN,
@@ -84,9 +120,11 @@ def _evaluate(**overrides: Any) -> dict[str, Any]:
     inputs: dict[str, Any] = {
         "crawl": _crawl(),
         "browser_crawl": _browser_crawl(),
+        "browser_unavailable": _browser_unavailable(),
         "probe": _probe(),
         "plain_requests": [PROOF_PAGE_PATH, ROBOTS_PATH],
         "browser_requests": [PROOF_PAGE_PATH],
+        "refusal_requests": [],
         "probe_requests": [PROOF_PAGE_PATH, JS_PROOF_PATH],
     }
     inputs.update(overrides)
@@ -101,8 +139,16 @@ def test_evaluate_runtime_pins_passes_when_both_pins_and_javascript_prove_out() 
     assert details["playwrightVersion"] == PLAYWRIGHT_PIN
     assert details["probeJsExecuted"] is True
     assert details["plainCrawlJsExecuted"] is False
+    assert details["plainCrawlBrowserRequested"] is False
+    assert details["plainCrawlBrowserEnabled"] is False
+    assert not any(details["crawlPlaywrightStats"].values())
     assert details["crawlRequestedPage"] is True
     assert set(details["crawlPlaywrightStats"]) == set(PLAYWRIGHT_STAT_KEYS)
+    assert details["browserUnavailableClassification"] == "browser_unavailable"
+    assert details["browserUnavailableFetchedCount"] == 0
+    assert details["browserUnavailableResponseCount"] == 0
+    assert details["browserUnavailableFallbackRecommended"] is False
+    assert details["browserUnavailableRequestedPage"] is False
 
 
 def test_evaluate_runtime_pins_fails_on_a_different_scrapy_pin() -> None:
@@ -180,6 +226,24 @@ def test_evaluate_runtime_pins_fails_when_the_crawl_never_requested_the_page() -
     assert any(
         "never saw the shipped Scrapy runner" in failure for failure in evaluated["failures"]
     )
+
+
+def test_evaluate_runtime_pins_fails_when_the_plain_crawl_requests_the_browser() -> None:
+    crawl = _crawl()
+    crawl["stats"]["browser_requested"] = True
+    evaluated = _evaluate(crawl=crawl)
+    assert any("served by Playwright" in failure for failure in evaluated["failures"])
+
+
+def test_evaluate_runtime_pins_fails_when_the_plain_crawl_reports_playwright_counters() -> None:
+    counters = {**dict.fromkeys(PLAYWRIGHT_STAT_KEYS, 0), "page_count": 1}
+    evaluated = _evaluate(crawl=_crawl(playwright_stats=counters))
+    assert any("reported Playwright counters" in failure for failure in evaluated["failures"])
+
+
+def test_evaluate_runtime_pins_fails_when_the_plain_crawl_executes_javascript() -> None:
+    evaluated = _evaluate(plain_requests=[PROOF_PAGE_PATH, ROBOTS_PATH, JS_PROOF_PATH])
+    assert any("executed the page's JavaScript" in failure for failure in evaluated["failures"])
 
 
 def test_evaluate_runtime_pins_fails_when_the_browser_is_not_chromium() -> None:

@@ -8,9 +8,12 @@ the checkout's. The request it runs is built in ``runtime_pins_request``.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
+
+from src.ship.child_module_block import CHILD_HIDE_MODULES_ENV
 
 
 def run_child_script(
@@ -20,6 +23,7 @@ def run_child_script(
     *,
     stdin_payload: str,
     script_args: tuple[str, ...] = (),
+    hide_modules: tuple[str, ...] = (),
     timeout_s: float,
 ) -> dict[str, Any]:
     command = [
@@ -32,6 +36,9 @@ def run_child_script(
         "--",
         *script_args,
     ]
+    env: dict[str, str] | None = None
+    if hide_modules:
+        env = {**os.environ, CHILD_HIDE_MODULES_ENV: ",".join(hide_modules)}
     try:
         completed = subprocess.run(
             command,
@@ -41,6 +48,7 @@ def run_child_script(
             check=False,
             capture_output=True,
             text=True,
+            env=env,
         )
     except subprocess.TimeoutExpired as exc:
         return {

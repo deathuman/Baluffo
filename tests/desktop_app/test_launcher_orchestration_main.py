@@ -43,6 +43,27 @@ def test_main_surfaces_native_error_without_installer_prompt() -> None:
     open_mock.assert_not_called()
 
 
+def test_main_child_script_mode_installs_the_module_blocker() -> None:
+    with (
+        mock.patch.object(desktop_app, "runpy") as runpy_mock,
+        mock.patch.object(desktop_app.Path, "exists", return_value=True),
+        mock.patch("src.ship.desktop_app.launcher.install_hidden_modules") as install_mock,
+    ):
+        exit_code = desktop_app.main(
+            [
+                "__child_script__",
+                "--root",
+                str(Path.cwd()),
+                "--script",
+                "scrapers/runner.py",
+            ]
+        )
+
+    assert exit_code == 0
+    install_mock.assert_called_once_with()
+    runpy_mock.run_path.assert_called_once()
+
+
 def test_main_child_script_mode_runs_script_with_forwarded_args() -> None:
     with (
         mock.patch.object(desktop_app, "runpy") as runpy_mock,
