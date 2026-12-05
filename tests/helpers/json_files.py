@@ -5,6 +5,8 @@ from pathlib import Path
 from textwrap import dedent
 from typing import Any
 
+from src.ship.update_manager_paths import VERSION_TREE_REQUIRED_FILES
+
 
 def write_json(path: Path, payload: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -39,3 +41,12 @@ def load_json_object(path: Path, default: dict[str, Any]) -> dict[str, Any]:
 def write_required_root_html(version_root: Path) -> None:
     for name in ("index.html", "jobs.html", "saved.html", "admin.html"):
         (version_root / name).write_text("<html></html>\n", encoding="utf-8")
+
+
+def write_required_version_tree(version_root: Path) -> None:
+    """Seed every file a version tree must carry to count as healthy."""
+    for rel in VERSION_TREE_REQUIRED_FILES:
+        path = version_root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists():
+            path.write_text("", encoding="utf-8")

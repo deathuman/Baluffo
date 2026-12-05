@@ -8,11 +8,12 @@ from unittest import mock
 from src.ship import desktop_update_state as update_state
 from tests.helpers.desktop_update_leaf_namespace import du
 from tests.helpers.handoff_files import write_credible_handoff_request
-from tests.helpers.json_files import write_required_root_html
+from tests.helpers.json_files import write_required_root_html, write_required_version_tree
 from tests.helpers.temp_paths import workspace_tmpdir
 
 _write_credible_handoff_request = write_credible_handoff_request
 _write_required_root_html = write_required_root_html
+_write_required_version_tree = write_required_version_tree
 
 
 def test_updater_install_requested_clears_stale_persisted_handoff_state() -> None:
@@ -129,7 +130,7 @@ def test_load_desktop_update_public_keys_repairs_missing_current_pointer():
         (version_root / "src").mkdir(parents=True, exist_ok=True)
         packaging_dir.mkdir(parents=True, exist_ok=True)
         (version_root / "src" / "admin_bridge.py").write_text("print('ok')\n", encoding="utf-8")
-        _write_required_root_html(version_root)
+        _write_required_version_tree(version_root)
         (app_dir / "update-state.json").write_text(
             json.dumps(
                 {
