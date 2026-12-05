@@ -246,9 +246,10 @@ def test_large_exact_identity_preflight_has_no_cross_url_collisions() -> None:
 # population and gives that check the 4x span the timing helper documents.
 _PARTITION_POPULATION_ROWS = 20_000
 # Per-row cost is flat across these sizes, so four times the rows should cost about four
-# times the CPU. A 2x span with a 1.5 tolerance set the limit at 3.0x, which a loaded
-# preflight host cleared at 3.1x on constant-factor overhead alone; the 4x span and 2x
-# tolerance put the limit at 8x, still far below the 16x a rows-with-rows pass reads.
+# times the CPU. A 2x span with a 1.5 tolerance set the limit at 3.0x, and the loaded
+# preflight lane measured 3.1x there three times; in isolation the same preflight
+# measures ~2.1x at 2x and ~4.2x from 10k to 40k rows. The 4x span and 2x tolerance put
+# the limit at 8x, still far below the 16x a rows-with-rows pass reads.
 _COST_GROWTH_PROBE_ROWS = 5_000
 _COST_GROWTH_TOLERANCE = 2.0
 
@@ -307,10 +308,8 @@ def _identity_preflight_workload(population: int) -> AvailabilityIdentityPrepara
 
 @pytest.mark.slow
 def test_large_population_identity_preflight_partitions_one_unresolvable_candidate() -> None:
-    # Four times the rows must not cost more than twice the linear 4x: a pass that
-    # compared rows with rows (the shape that made the 79k live preflight expensive)
-    # reads ~16x, while the 8x limit leaves a loaded host's overhead room to move
-    # without hiding a rows-with-rows pass.
+    # The constants above carry the ratio rationale; the rows-with-rows shape this guards
+    # against is the one that made the 79k live preflight expensive.
     prepared = assert_sublinear_growth(
         _identity_preflight_workload,
         probe_size=_COST_GROWTH_PROBE_ROWS,
