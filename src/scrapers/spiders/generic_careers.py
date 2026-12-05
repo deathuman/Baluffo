@@ -21,11 +21,15 @@ class GenericCareersSpider(scrapy.Spider):
 
     name = "generic_careers"
 
-    def start_requests(self) -> Any:
+    async def start(self) -> Any:
+        # Scrapy 2.13+ calls ``start()`` and yields ``start_urls`` directly; it
+        # never calls ``start_requests``, so browser metadata attached there was
+        # dead and a browser-requested start page was always fetched over plain
+        # HTTP. This override is where the browser has to be attached.
         for url in self.start_urls:
             if not url:
                 continue
-            req = scrapy.Request(url, callback=self.parse)
+            req = scrapy.Request(url, callback=self.parse, dont_filter=True)
             if self._use_browser:
                 req.meta["playwright"] = True
                 req.meta["playwright_page_goto_kwargs"] = {"wait_until": "load", "timeout": 15000}

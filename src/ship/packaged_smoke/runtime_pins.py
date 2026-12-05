@@ -124,10 +124,11 @@ def _browser_fallback_reason(
 ) -> str:
     """Return why the browser path fell back, recording every gap it names.
 
-    A browser request that never renders the page is a standing limit rather
-    than a lane failure: the reason keeps the fallback visible, and a missing
-    or incomplete browser report is named as itself instead of letting it
-    read as "never requested".
+    The reason keeps the fallback visible for a crawl that failed or never
+    asked for the browser, and a missing or incomplete browser report is named
+    as itself instead of letting it read as "never requested". A requested
+    crawl whose page never rendered fails in ``_evaluate_browser_crawl``
+    instead of passing on this reason alone.
     """
     if not browser_crawl:
         failures.append("the browser crawl returned no JSON envelope")
@@ -156,11 +157,14 @@ def _evaluate_browser_crawl(
 ) -> tuple[dict[str, Any], list[str]]:
     """Check that the browser crawl reported whether its handler ran."""
     browser_stats = stats_block(browser_crawl)
+    browser_counters = playwright_counters(browser_crawl)
+    browser_pages = int(browser_counters.get("page_count") or 0)
     failures: list[str] = []
     details: dict[str, Any] = {
         "browserCrawlRequestedPage": PROOF_PAGE_PATH in browser_requests,
         "browserCrawlStatus": str(first_detail(browser_crawl).get("status") or ""),
-        "browserCrawlPlaywrightStats": playwright_counters(browser_crawl),
+        "browserCrawlPlaywrightStats": browser_counters,
+        "browserCrawlPlaywrightPageCount": browser_pages,
         "browserCrawlFetchedCount": int(first_detail(browser_crawl).get("fetchedCount") or 0),
         "browserCrawlJsExecuted": JS_PROOF_PATH in browser_requests,
         "browserRequested": bool(browser_stats.get("browser_requested")),
@@ -172,6 +176,22 @@ def _evaluate_browser_crawl(
         bool(details["browserCrawlJsExecuted"]),
         failures,
     )
+    # A browser-requested crawl must prove it rendered the page: with no
+    # Playwright page it was served over plain HTTP, and a page that never runs
+    # its JavaScript was not rendered either. Recording that as a fallback reason
+    # alone let the lane pass a crawl that exercised the exact path the release
+    # claim denies.
+    if bool(browser_stats.get("browser_requested")):
+        if browser_pages == 0:
+            failures.append(
+                "the browser crawl requested the browser but fetched the page over plain "
+                "HTTP: Playwright created no page, so every browser counter stayed at zero"
+            )
+        elif not details["browserCrawlJsExecuted"]:
+            failures.append(
+                "the browser crawl created a Playwright page but the page never "
+                "executed its JavaScript, so the rendered proof is missing"
+            )
     if browser_crawl:
         failures.extend(
             _fetch_proof_failures(

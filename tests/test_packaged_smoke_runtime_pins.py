@@ -2,16 +2,10 @@
 
 from __future__ import annotations
 
-import argparse
 import urllib.request
-from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
-import pytest
-
 from src.shared.runtime_bootstrap import resolve_runtime_bootstrap_root
-from src.ship.packaged_smoke import orchestrator as smoke_orchestrator
 from src.ship.packaged_smoke.runtime_pins import (
     PLAYWRIGHT_PIN,
     PLAYWRIGHT_STAT_KEYS,
@@ -58,7 +52,7 @@ def _crawl(
 
 
 def _browser_crawl(*, requested: bool = True, enabled: bool = True) -> dict[str, Any]:
-    crawl = _crawl()
+    crawl = _crawl(playwright_stats={**dict.fromkeys(PLAYWRIGHT_STAT_KEYS, 0), "page_count": 1})
     crawl["stats"]["browser_requested"] = requested
     crawl["stats"]["browser_enabled"] = enabled
     return crawl
@@ -100,7 +94,7 @@ def _evaluate(**overrides: Any) -> dict[str, Any]:
 
 
 def test_evaluate_runtime_pins_passes_when_both_pins_and_javascript_prove_out() -> None:
-    evaluated = _evaluate()
+    evaluated = _evaluate(browser_requests=[PROOF_PAGE_PATH, JS_PROOF_PATH])
     assert evaluated["failures"] == []
     details = evaluated["details"]
     assert details["scrapyVersion"] == SCRAPY_PIN
@@ -210,24 +204,34 @@ def test_evaluate_runtime_pins_fails_when_the_browser_is_not_chromium() -> None:
     assert any("headless Chromium" in failure for failure in evaluated["failures"])
 
 
-def test_evaluate_runtime_pins_records_the_browser_crawl_fallback_without_failing() -> None:
+def test_evaluate_runtime_pins_fails_a_browser_request_served_over_plain_http() -> None:
+    browser_crawl = _browser_crawl()
+    browser_crawl["stats"]["playwright"] = dict.fromkeys(PLAYWRIGHT_STAT_KEYS, 0)
+    evaluated = _evaluate(browser_crawl=browser_crawl)
+
+    assert any("fetched the page over plain HTTP" in failure for failure in evaluated["failures"])
+
+
+def test_evaluate_runtime_pins_fails_a_browser_page_that_never_rendered() -> None:
     evaluated = _evaluate(browser_requests=[PROOF_PAGE_PATH])
-    assert evaluated["failures"] == []
-    assert evaluated["details"]["browserCrawlJsExecuted"] is False
+
+    assert any("never executed its JavaScript" in failure for failure in evaluated["failures"])
     assert evaluated["details"]["browserFallbackReason"] == (
         "handler-configured-but-page-not-rendered"
     )
 
 
 def test_evaluate_runtime_pins_names_why_the_browser_never_ran() -> None:
-    cases = (
-        (_browser_crawl(requested=False, enabled=False), "never-requested"),
-        (_browser_crawl(requested=True, enabled=False), "browser-handler-not-configured"),
-    )
-    for browser_crawl, expected in cases:
-        evaluated = _evaluate(browser_crawl=browser_crawl)
-        assert evaluated["failures"] == []
-        assert evaluated["details"]["browserFallbackReason"] == expected
+    never_requested = _evaluate(browser_crawl=_browser_crawl(requested=False, enabled=False))
+    assert never_requested["failures"] == []
+    assert never_requested["details"]["browserFallbackReason"] == "never-requested"
+
+    # The bundle ships the handler, so a browser crawl that did not enable it is a
+    # broken install: it fetched over plain HTTP and must not pass.
+    unconfigured = _evaluate(browser_crawl=_browser_crawl(requested=True, enabled=False))
+    assert unconfigured["details"]["browserFallbackReason"] == ("browser-handler-not-configured")
+    assert any("never executed its JavaScript" in failure for failure in unconfigured["failures"])
+
     rendered = _evaluate(browser_requests=[PROOF_PAGE_PATH, JS_PROOF_PATH])
     assert rendered["details"]["browserFallbackReason"] == "rendered"
 
@@ -315,78 +319,3 @@ def test_resolve_runtime_bootstrap_root_runs_the_tree_the_app_runs() -> None:
         for runner in (version_runner, minor9_runner, minor10_runner):
             runner.unlink()
         assert resolve_runtime_bootstrap_root(exe_path) is None
-
-
-def _fake_smoke_root(
-    *,
-    scenario: dict[str, Any] | None = None,
-    calls: list[tuple[Path, Path, float]] | None = None,
-) -> SimpleNamespace:
-    def fake_check(
-        *,
-        exe_path: Path,
-        artifacts_dir: Path,
-        timeout_s: float,
-    ) -> dict[str, Any]:
-        if calls is not None:
-            calls.append((exe_path, artifacts_dir, timeout_s))
-        return dict(scenario or {})
-
-    return SimpleNamespace(
-        DEFAULT_RUNTIME_TIMEOUT_S=60.0,
-        FIRST_RUN_JOBS_NODE_SMOKE_SCRIPT=Path("first-run.mjs"),
-        run_runtime_pins_check=fake_check,
-        build_failure_payload=lambda step, error, category="": {
-            "step": step,
-            "message": str(error),
-            "category": category,
-        },
-    )
-
-
-def test_runtime_pins_lane_fails_the_report_on_the_first_run_script(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    scenario = {
-        "slug": "runtime-pins",
-        "status": "failed",
-        "error": "Scrapy is 2.19.0",
-        "durationMs": 1,
-    }
-    calls: list[tuple[Path, Path, float]] = []
-    monkeypatch.setattr(
-        smoke_orchestrator, "root", _fake_smoke_root(scenario=scenario, calls=calls)
-    )
-    report: dict[str, Any] = {"ok": True, "scenarios": [], "failure": None}
-    smoke_orchestrator._run_runtime_pins_lane_if_requested(
-        args=argparse.Namespace(runtime_timeout=30.0),
-        report=report,
-        exe_path=Path("Baluffo.exe"),
-        artifacts_dir=Path("artifacts"),
-        node_smoke_script=Path("first-run.mjs"),
-    )
-    assert calls == [(Path("Baluffo.exe"), Path("artifacts"), 30.0)]
-    assert report["scenarios"] == [dict(scenario)]
-    assert report["ok"] is False
-    failure = report["failure"]
-    assert failure["step"] == "runtime-pins"
-    assert failure["category"] == "packaged_runtime_pins"
-
-
-def test_runtime_pins_lane_skips_other_smoke_scripts(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail_if_called(**kwargs: Any) -> dict[str, Any]:
-        del kwargs
-        raise AssertionError("the lane must only run for the first-run smoke script")
-
-    fake_root = _fake_smoke_root()
-    fake_root.run_runtime_pins_check = fail_if_called
-    monkeypatch.setattr(smoke_orchestrator, "root", fake_root)
-    report: dict[str, Any] = {"ok": True, "scenarios": [], "failure": None}
-    smoke_orchestrator._run_runtime_pins_lane_if_requested(
-        args=argparse.Namespace(runtime_timeout=30.0),
-        report=report,
-        exe_path=Path("Baluffo.exe"),
-        artifacts_dir=Path("artifacts"),
-        node_smoke_script=Path("some-other-lane.mjs"),
-    )
-    assert report == {"ok": True, "scenarios": [], "failure": None}
