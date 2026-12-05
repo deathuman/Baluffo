@@ -165,12 +165,13 @@ jobs:
               for name in (dist / "expected-assets.txt").read_text(encoding="utf-8").splitlines()
               if name
           ]
-          contract_names = asset_names("contract")
+          version = (dist / "release-version.txt").read_text(encoding="utf-8").strip()
+          contract_names = asset_names(version)
           if len(expected) != len(contract_names):
               print(f"expected all {len(contract_names)} release assets, found {len(expected)}", file=sys.stderr)
               raise SystemExit(1)
-          if len(set(expected)) != len(expected):
-              print("expected the release assets to be distinct", file=sys.stderr)
+          if set(expected) != set(contract_names):
+              print("the expected asset names do not match the shared contract", file=sys.stderr)
               raise SystemExit(1)
           uploaded = {
               name
@@ -236,6 +237,7 @@ jobs:
           ]
           dist = Path("dist")
           dist.mkdir(exist_ok=True)
+          (dist / "release-version.txt").write_text(version, encoding="utf-8")
           (dist / "expected-assets.txt").write_text(
               "\n".join(expected) + "\n", encoding="utf-8", newline="\n"
           )

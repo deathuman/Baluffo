@@ -13,6 +13,11 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tools.resolve_release_assets import channel_assets as _channel_assets  # noqa: E402
+
 
 def test_release_workflow_uses_canonical_test_entrypoints() -> None:
     root = ROOT
@@ -1152,10 +1157,11 @@ def test_a_tag_publishes_only_through_the_release_workflow(repo_root: Path) -> N
 
 def _release_asset_contract(repo_root: Path) -> tuple[str, ...]:
     """The five release assets, from the one contract every publisher reads."""
-    contract = json.loads(
-        (repo_root / ".github" / "release-assets.json").read_text(encoding="utf-8")
+    path = repo_root / ".github" / "release-assets.json"
+    return (
+        *_channel_assets("windows", "0.0.0", path),
+        *_channel_assets("linux", "0.0.0", path),
     )
-    return tuple(name for assets in contract.values() for name in assets)
 
 
 def release_workflow(repo_root: Path) -> dict[str, Any]:
@@ -1318,15 +1324,14 @@ def test_release_publication_is_a_draft_until_every_asset_is_confirmed(repo_root
             f"{channel_workflow} must name the artifacts it uploads from the resolver, "
             "not from a copied release asset name."
         )
-        for literal in (
-            "name: baluffo-portable-",
-            "name: baluffo-ship-",
-            "name: baluffo-desktop-update-manifest",
-            "name: Baluffo-",
-        ):
-            assert literal not in text, (
-                f"{channel_workflow} must not hardcode a release asset name: {literal}"
-            )
+        copied = re.search(
+            r"name:\s*[\"']?(?:baluffo-portable-|baluffo-ship-"
+            r"|baluffo-desktop-update-manifest|Baluffo-)",
+            text,
+        )
+        assert copied is None, (
+            f"{channel_workflow} must not hardcode a release asset name: {copied.group(0)}"
+        )
 
 
 def test_release_asset_confirmation_rejects_a_partial_release(repo_root: Path) -> None:
@@ -1350,6 +1355,7 @@ def test_release_asset_confirmation_rejects_a_partial_release(repo_root: Path) -
         (dist / "expected-assets.txt").write_text("\n".join(expected) + "\n", encoding="utf-8")
         (dist / "upload-assets.txt").write_text("\n".join(expected) + "\n", encoding="utf-8")
         (dist / "confirm_release_assets.py").write_text(script, encoding="utf-8")
+        (dist / "release-version.txt").write_text("0.0.0\n", encoding="utf-8")
         for name in expected:
             (dist / name).write_bytes(b"asset")
         asset_rows = [{"name": name, "state": "uploaded", "size": 5} for name in expected]
