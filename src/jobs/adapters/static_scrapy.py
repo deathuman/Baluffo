@@ -36,6 +36,7 @@ from src.jobs.registry import registry_entries
 from src.jobs.text_utils import clean_text, norm_text, normalize_url
 from src.shared.json_shapes import as_json_list as _as_list
 from src.shared.json_shapes import as_json_object as _as_dict
+from src.shared.playwright_stats import BROWSER_UNAVAILABLE_CLASSIFICATION
 from src.shared.runtime_bootstrap import (
     adapter_runner_path,
     adapter_source_root,
@@ -379,11 +380,19 @@ def _merge_envelope_jobs(
 ) -> tuple[list[RawJob], list[str]]:
     jobs = _as_list(envelope_dict.get("jobs"))
     if not (bool(envelope_dict.get("ok")) and jobs):
-        source_detail["status"] = "error"
         if not clean_text(source_detail.get("error")):
             source_detail["error"] = "crawl failed"
-        source_detail["classification"] = "parse_error"
-        return [], [f"{source_name}: crawl failed"]
+        # Keep the runner's browser-refusal classification: rewriting it to a parse
+        # error erased the only field that says the source was never fetched. Every
+        # other failed envelope keeps the parse error it had.
+        refused = (
+            clean_text(source_detail.get("classification")) == BROWSER_UNAVAILABLE_CLASSIFICATION
+        )
+        source_detail["classification"] = (
+            BROWSER_UNAVAILABLE_CLASSIFICATION if refused else "parse_error"
+        )
+        source_detail["status"] = "error"
+        return ([], []) if refused else ([], [f"{source_name}: crawl failed"])
 
     source_rows, parent_invalid_payload, job_errors, non_game_dropped = _collect_normalized_jobs(
         jobs, source, source_name=source_name

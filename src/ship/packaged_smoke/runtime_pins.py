@@ -279,8 +279,8 @@ def run_runtime_pins_check(
         details["runtimeBootstrapRoot"] = str(runtime_root or "")
         if runtime_root is None:
             failures.append(
-                "the portable build ships no ship/app/runtime-bootstrap runner, so the "
-                "package's pins cannot be proven"
+                "the portable build ships no active version tree with a Scrapy runner, "
+                "so the package's pins cannot be proven"
             )
         else:
             plain_mark = len(requests)

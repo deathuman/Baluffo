@@ -16,6 +16,7 @@ from src.ship import runtime_launcher as rl
 from src.ship import startup_telemetry as telemetry
 from tests.helpers.json_files import write_text_file_plain
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
+from tests.helpers.ship_updates import seed_ship_root
 from tests.helpers.temp_paths import workspace_tmpdir
 
 _write = write_text_file_plain
@@ -189,26 +190,7 @@ def test_startup_metric_category_classifies_support_events() -> None:
 
 
 def _seed_ship_root(root: Path, version: str = "1.2.3") -> None:
-    _write(root / "app" / "current.txt", f"{version}\n")
-    _write(
-        root / "app" / "update-state.json",
-        json.dumps(
-            {
-                "current_version": version,
-                "previous_version": "",
-                "last_update_status": "ready",
-                "last_error_code": "",
-                "updated_at": "2026-03-09T00:00:00+00:00",
-            }
-        ),
-    )
-    (root / "app" / "versions" / version / "src").mkdir(parents=True, exist_ok=True)
-    _write(root / "app" / "versions" / version / "index.html", "<html></html>\n")
-    _write(root / "app" / "versions" / version / "jobs.html", "<html></html>\n")
-    _write(root / "app" / "versions" / version / "saved.html", "<html></html>\n")
-    _write(root / "app" / "versions" / version / "admin.html", "<html></html>\n")
-    _write(root / "app" / "versions" / version / "src" / "admin_bridge.py", "print('ok')\n")
-    (root / "data").mkdir(parents=True, exist_ok=True)
+    seed_ship_root(root, version=version)
 
 
 class _ReadyHandler(BaseHTTPRequestHandler):

@@ -10,7 +10,11 @@ from typing import Any
 from src.baluffo_version import compare_baluffo_versions, parse_baluffo_version
 from src.shared.hashing import sha256_file
 
-from .update_manager_paths import REQUIRED_VERSION_FILES, UPDATER_VERSION, ShipPaths
+from .update_manager_paths import (
+    UPDATER_VERSION,
+    VERSION_TREE_REQUIRED_FILES,
+    ShipPaths,
+)
 
 
 def compute_sha256(path: Path) -> str:
@@ -67,7 +71,7 @@ def verify_artifact(bundle_zip: Path, manifest: dict[str, Any], signing_key: str
 
 def health_check_version(version_dir: Path) -> tuple[bool, str]:
     resolved = version_dir.expanduser().resolve()
-    for rel in REQUIRED_VERSION_FILES:
+    for rel in VERSION_TREE_REQUIRED_FILES:
         candidate = resolved / rel
         if not candidate.exists():
             return False, f"missing_required_file:{rel} (expected {candidate})"

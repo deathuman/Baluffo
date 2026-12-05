@@ -4,6 +4,7 @@ import sys
 import types
 from collections.abc import Iterator
 from contextlib import contextmanager
+from importlib.machinery import ModuleSpec
 from typing import Any, cast
 
 import pytest
@@ -99,3 +100,82 @@ def test_scrapy_runner_does_not_swallow_unexpected_crawl_bug() -> None:
     with _fake_scrapy(AssertionError("unexpected crawler bug")):
         with pytest.raises(AssertionError, match="unexpected crawler bug"):
             runner._run_scrapy(_validated_source())
+
+
+def test_scrapy_runner_refuses_a_browser_request_without_the_browser_module(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    validated = _validated_source()
+    validated["runtime"]["use_browser"] = True
+    real_find_spec = runner.importlib.util.find_spec
+
+    def find_spec_without_the_browser(name: str, package: str | None = None) -> ModuleSpec | None:
+        if name == "scrapy_playwright":
+            return None
+        return real_find_spec(name, package)
+
+    def forbid_crawl(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("a browser-requested source must not crawl over plain HTTP")
+
+    monkeypatch.setattr(runner.importlib.util, "find_spec", find_spec_without_the_browser)
+    monkeypatch.setattr("scrapy.crawler.CrawlerProcess.crawl", forbid_crawl)
+
+    envelope = runner._run_scrapy(validated)
+
+    assert envelope["ok"] is False
+    detail = envelope["details"][0]
+    assert detail["status"] == "error"
+    assert detail["classification"] == "browser_unavailable"
+    assert detail["fetchedCount"] == 0
+    assert detail["browserFallbackRecommended"] is False
+    assert "scrapy_playwright is not installed" in detail["error"]
+    stats = envelope["stats"]
+    assert stats["browser_requested"] is True
+    assert stats["browser_enabled"] is False
+    assert stats["finish_reason"] == "browser_unavailable"
+    assert stats["downloader/response_count"] == 0
+
+
+def test_scrapy_runner_keeps_a_providers_jobs_when_the_browser_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    validated = _validated_source()
+    validated["runtime"]["use_browser"] = True
+    job = {
+        "title": "Level Designer",
+        "company": "Provider Studio",
+        "jobLink": "https://provider.example/jobs/1",
+        "sourceJobId": "1",
+    }
+    real_find_spec = runner.importlib.util.find_spec
+    monkeypatch.setattr(
+        runner.domain_profiles,
+        "domain_profile_for_url",
+        lambda _url: {"job_provider": "jobylon_v1"},
+    )
+    monkeypatch.setattr(
+        runner.domain_profiles,
+        "is_probable_job_detail_url",
+        lambda _url, _profile: True,
+    )
+    monkeypatch.setattr(
+        runner,
+        "extract_jobylon_v1_jobs",
+        lambda **_kwargs: ([job], {"jobs_emitted": 1}, [], {}),
+    )
+    monkeypatch.setattr(
+        runner.importlib.util,
+        "find_spec",
+        lambda name, *args, **kwargs: (
+            None if name == "scrapy_playwright" else real_find_spec(name, *args, **kwargs)
+        ),
+    )
+
+    envelope = runner._run_scrapy(validated)
+
+    assert envelope["ok"] is True
+    assert [item["title"] for item in envelope["jobs"]] == ["Level Designer"]
+    detail = envelope["details"][0]
+    assert detail["classification"] == "browser_unavailable"
+    assert detail["keptCount"] == 1
+    assert detail["browserFallbackRecommended"] is False

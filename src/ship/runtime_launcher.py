@@ -66,6 +66,9 @@ from src.ship.update_manager_paths import (
     REQUIRED_VERSION_FILES as _REQUIRED_VERSION_FILES,
 )
 from src.ship.update_manager_paths import (
+    VERSION_TREE_REQUIRED_FILES as _VERSION_TREE_REQUIRED_FILES,
+)
+from src.ship.update_manager_paths import (
     ShipPaths as _ShipPaths,
 )
 from src.ship.update_manager_recovery import startup_check as _startup_check
@@ -99,6 +102,7 @@ _EXPECTED_RUNTIME_LAUNCHER_CLI_EXCEPTIONS = (OSError, RuntimeError, ValueError)
 update_manager = SimpleNamespace(
     ShipPaths=_ShipPaths,
     REQUIRED_VERSION_FILES=_REQUIRED_VERSION_FILES,
+    VERSION_TREE_REQUIRED_FILES=_VERSION_TREE_REQUIRED_FILES,
     ensure_state=_ensure_state,
     startup_check=_startup_check,
     repair_version_from_runtime_bootstrap=_repair_version_from_runtime_bootstrap,
@@ -839,7 +843,7 @@ def _try_heal_required_files_from_repo(layout: RuntimeLayout) -> int:
         return 0
     repo = Path(__file__).resolve().parents[2]
     copied = 0
-    for rel in update_manager.REQUIRED_VERSION_FILES:
+    for rel in update_manager.VERSION_TREE_REQUIRED_FILES:
         dest = layout.active_root / rel
         if dest.exists():
             continue
@@ -866,13 +870,16 @@ def _try_heal_required_files_from_meipass(layout: RuntimeLayout) -> int:
     if not base.is_dir():
         return 0
     copied = 0
-    for rel in update_manager.REQUIRED_VERSION_FILES:
+    for rel in update_manager.VERSION_TREE_REQUIRED_FILES:
         dest = layout.active_root / rel
         if dest.exists():
             continue
         name = Path(rel).name
-        src = (base / "src" / name) if rel.startswith("src/") else (base / name)
-        if not src.is_file():
+        sources: tuple[Path, ...] = (base / name,)
+        if rel.startswith("src/"):
+            sources = (base / rel, base / "src" / name)
+        src = next((candidate for candidate in sources if candidate.is_file()), None)
+        if src is None:
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dest)

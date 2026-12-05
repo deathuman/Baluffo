@@ -27,7 +27,10 @@ from src.scrapers.helpers import to_int as _to_int
 from src.scrapers.providers.jobylon_v1 import extract_jobylon_v1_jobs
 from src.scrapers.settings import SCRAPY_PLAYWRIGHT_SETTINGS, SCRAPY_SETTINGS_DEFAULTS
 from src.scrapers.spiders.generic_careers import GenericCareersSpider
-from src.shared.playwright_stats import PLAYWRIGHT_STAT_KEYS
+from src.shared.playwright_stats import (
+    BROWSER_UNAVAILABLE_CLASSIFICATION,
+    PLAYWRIGHT_STAT_KEYS,
+)
 
 _EXPECTED_CRAWL_EXCEPTIONS = (OSError, RuntimeError, TimeoutError, ValueError)
 
@@ -104,6 +107,61 @@ def _stats_subset(stats: dict[str, Any]) -> dict[str, Any]:
         "browser_requested": bool(stats.get("browser_requested")),
         "browser_enabled": bool(stats.get("browser_enabled")),
         "playwright": _playwright_stats(stats),
+    }
+
+
+def _browser_unavailable_envelope(
+    *,
+    source_name: str,
+    studio: str,
+    pages: list[str],
+    source_id_value: str,
+    jobs: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Refuse the browser-driven crawl instead of downloading it over plain HTTP.
+
+    ``scrapy_playwright`` ships with the app, so its absence means this install is
+    broken. The plain HTTP downloader would then hand back an unrendered shell that
+    looks like a real fetch, and a page it cannot reach would be read as an anti-bot
+    signal that re-queues the source for the browser it never got. No Scrapy process
+    starts and no page request is made. Jobs a structured provider already served
+    before this point are kept: that work never needed the browser, and discarding it
+    would lose rows the source really published.
+    """
+    error = (
+        f"{source_name}: browser requested but scrapy_playwright is not installed; "
+        "refusing to fetch its pages over plain HTTP"
+    )
+    kept_count = len(jobs)
+    return {
+        "ok": bool(jobs),
+        "jobs": jobs,
+        "details": [
+            {
+                "adapter": "scrapy_static",
+                "studio": studio,
+                "name": source_name,
+                "status": "ok" if jobs else "error",
+                "fetchedCount": 0,
+                "keptCount": kept_count,
+                "error": error,
+                "classification": BROWSER_UNAVAILABLE_CLASSIFICATION,
+                "browserFallbackRecommended": False,
+                "top_reject_reasons": [],
+                "deadListingPageCount": 0,
+                "deadListingPageExamples": [],
+                "sourceId": source_id_value,
+                "pages": list(pages),
+            }
+        ],
+        "partialErrors": [error],
+        "stats": _stats_subset(
+            {
+                "finish_reason": "browser_unavailable",
+                "browser_requested": True,
+                "browser_enabled": False,
+            }
+        ),
     }
 
 
@@ -350,14 +408,18 @@ def _run_scrapy(validated: dict[str, Any]) -> dict[str, Any]:
 
     browser_requested = bool(runtime.get("use_browser", False))
     browser_enabled = False
-    use_browser = browser_requested
-    if use_browser:
-        if importlib.util.find_spec("scrapy_playwright") is not None:
-            for setting_key, setting_value in SCRAPY_PLAYWRIGHT_SETTINGS.items():
-                settings_dict[setting_key] = setting_value
-            browser_enabled = True
-        else:
-            use_browser = False
+    if browser_requested:
+        if importlib.util.find_spec("scrapy_playwright") is None:
+            return _browser_unavailable_envelope(
+                source_name=source_name,
+                studio=studio,
+                pages=pages,
+                source_id_value=source_id_value,
+                jobs=jobs,
+            )
+        for setting_key, setting_value in SCRAPY_PLAYWRIGHT_SETTINGS.items():
+            settings_dict[setting_key] = setting_value
+        browser_enabled = True
 
     settings = Settings(settings_dict)
     crawler_process = CrawlerProcess(settings=settings)
@@ -373,7 +435,7 @@ def _run_scrapy(validated: dict[str, Any]) -> dict[str, Any]:
             source_name_value=source_name,
             profile=domain_profile,
             container=container,
-            use_browser=use_browser,
+            use_browser=browser_enabled,
         )
         crawler_process.start(stop_after_crawl=True)
     except _EXPECTED_CRAWL_EXCEPTIONS as exc:

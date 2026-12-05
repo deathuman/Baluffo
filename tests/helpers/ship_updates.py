@@ -28,6 +28,7 @@ def seed_ship_root(root: Path, version: str = "1.0.0") -> None:
     )
     version_dir = root / "app" / "versions" / version
     _write(version_dir / "src" / "admin_bridge.py", "print('ok')\n")
+    _write(version_dir / "src" / "scrapers" / "runner.py", "print('crawl')\n")
     for name in ("index.html", "jobs.html", "saved.html", "admin.html"):
         _write(version_dir / name, "<html></html>\n")
     (root / "app" / "staging").mkdir(parents=True, exist_ok=True)
@@ -39,6 +40,7 @@ def seed_ship_root(root: Path, version: str = "1.0.0") -> None:
 def build_update_bundle(work: Path, version: str) -> Path:
     source = work / "payload" / "app" / "versions" / version
     _write(source / "src" / "admin_bridge.py", "print('updated')\n")
+    _write(source / "src" / "scrapers" / "runner.py", "print('crawl')\n")
     for name in ("index.html", "jobs.html", "saved.html", "admin.html"):
         _write(source / name, "<html>new</html>\n")
     bundle = work / f"baluffo-{version}.zip"

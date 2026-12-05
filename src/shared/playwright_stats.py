@@ -6,6 +6,11 @@ pins its contents, so a counter quietly dropped from the list fails a test
 instead of silently shrinking the lane's check.
 """
 
+# The classification a browser-requested source carries when the browser cannot
+# run: the source is refused, never downloaded over plain HTTP. The runner emits
+# it and the adapter keeps it, so the literal lives here once.
+BROWSER_UNAVAILABLE_CLASSIFICATION = "browser_unavailable"
+
 PLAYWRIGHT_STAT_KEYS = (
     "browser_count",
     "context_count",

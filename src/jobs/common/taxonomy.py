@@ -5,6 +5,7 @@ from enum import StrEnum
 
 from src.jobs.text_utils import clean_text
 from src.shared.json_shapes import as_json_list, as_json_object
+from src.shared.playwright_stats import BROWSER_UNAVAILABLE_CLASSIFICATION
 
 
 class FailureBucket(StrEnum):
@@ -273,6 +274,10 @@ def _classification_failure_bucket(classification: str) -> FailureBucket | None:
         return FailureBucket.ANTI_BOT_OR_CHALLENGE
     if classification == "browser_timeout":
         return FailureBucket.TIMEOUT
+    if classification == BROWSER_UNAVAILABLE_CLASSIFICATION:
+        # The browser is missing, not the site: no source bucket claims it, and
+        # `unknown` would read as "nobody knows" when the cause is named.
+        return FailureBucket.NEEDS_REVIEW
     return None
 
 

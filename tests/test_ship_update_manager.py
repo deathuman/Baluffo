@@ -166,6 +166,16 @@ def test_ensure_state_raises_when_missing_current_has_no_healthy_recovery() -> N
             update_state.ensure_state(paths)
 
 
+def test_health_check_rejects_a_version_tree_without_the_crawler() -> None:
+    with workspace_tmpdir("ship-update") as tmp:
+        version_dir = Path(tmp) / "app" / "versions" / "1.0.0"
+        _seed_full_version(Path(tmp), "1.0.0")
+        (version_dir / "src" / "scrapers" / "runner.py").unlink()
+        healthy, reason = update_validation.health_check_version(version_dir)
+        assert healthy is False
+        assert "src/scrapers/runner.py" in reason
+
+
 def test_startup_check_rejects_data_dir_inside_versions() -> None:
     with workspace_tmpdir("ship-update") as tmp:
         root = Path(tmp) / "ship"
@@ -180,6 +190,7 @@ def _seed_full_version(root: Path, version: str) -> None:
     base = root / "app" / "versions" / version
     (base / "src").mkdir(parents=True, exist_ok=True)
     _write(base / "src" / "admin_bridge.py", f"print('{version}')\n")
+    _write(base / "src" / "scrapers" / "runner.py", f"print('{version}')\n")
     for name in ("index.html", "jobs.html", "saved.html", "admin.html"):
         _write(base / name, "<html></html>\n")
 
@@ -315,6 +326,27 @@ def test_startup_check_repairs_current_from_runtime_bootstrap() -> None:
         assert (canon / "admin.html").exists()
 
 
+def test_runtime_bootstrap_mirror_never_carries_crawler_sources() -> None:
+    """A repair restores what a health check owns, never another build's crawler."""
+    with workspace_tmpdir("ship-update") as tmp:
+        root = Path(tmp) / "ship"
+        _seed_root(root, version="1.0.0")
+        paths = ShipPaths.from_root(root)
+        canon = root / "app" / "versions" / "1.0.0"
+        runner = canon / "src" / "scrapers" / "runner.py"
+        runner.parent.mkdir(parents=True, exist_ok=True)
+        runner.write_text("", encoding="utf-8")
+        refresh_runtime_bootstrap(paths, canon, version_name="1.0.0")
+        mirror_src = root / "app" / "runtime-bootstrap" / "src"
+
+        assert (mirror_src / "admin_bridge.py").is_file()
+        assert not (mirror_src / "scrapers").exists()
+
+        runner.unlink()
+        assert repair_version_from_runtime_bootstrap(paths, canon, "1.0.0") == 0
+        assert not runner.exists()
+
+
 def test_apply_update_success_switches_current_version_and_keeps_data() -> None:
     with workspace_tmpdir("ship-update") as tmp:
         root = Path(tmp) / "ship"
@@ -373,6 +405,10 @@ def test_recover_previous_swaps_versions() -> None:
         _seed_root(root, version="1.1.0")
         (root / "app" / "versions" / "1.0.0" / "src").mkdir(parents=True, exist_ok=True)
         _write(root / "app" / "versions" / "1.0.0" / "src" / "admin_bridge.py", "print('ok')\n")
+        _write(
+            root / "app" / "versions" / "1.0.0" / "src" / "scrapers" / "runner.py",
+            "print('crawl')\n",
+        )
         for name in ("index.html", "jobs.html", "saved.html", "admin.html"):
             _write(root / "app" / "versions" / "1.0.0" / name, "<html></html>\n")
         state = json.loads((root / "app" / "update-state.json").read_text(encoding="utf-8"))

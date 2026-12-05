@@ -5,7 +5,7 @@
 > - **Canonical for:** test commands, targeted test routing, and fixture references
 > - **Not canonical for:** runtime architecture or data contracts
 > - **Then inspect:** the nearest `tests/` module for the subsystem you changed
-> - **Last updated:** 2026-12-03
+> - **Last updated:** 2026-12-04
 
 This document owns the verification matrix for Baluffo. Keep build, test, and fixture guidance here instead of repeating command tables in routing docs.
 
@@ -591,8 +591,98 @@ A retention manifest names the trees and delete paths explicitly:
   - sheet-limited first-run coverage messaging remains visible after the feed renders,
   - light and dark first-run/local-auth popup screenshots are captured at desktop and mobile widths,
   - computed popup style assertions cover overlay opacity, panel bounds, light surfaces, readable text, controls, inputs, and selects,
-  - the packaged bundle proves its crawler and browser at the versions it ships: the lane runs the executable's child-script mode against the portable's own `ship/app/runtime-bootstrap` runner, launches the bundled Chromium through the shipped `ship/runtime_pins_probe.py`, waits for the page's `/js-proof` response (status included) before closing the browser, and fails unless Scrapy is 2.20.0, Playwright is 1.65.3, the rendered page executes its JavaScript, and the fetch report carries the `playwright/*` counters with `browserRequested`/`browserEnabled`/`browserFallbackReason`.
+  - the packaged bundle proves its crawler and browser at the versions it ships: the lane runs the executable's child-script mode against the portable's own active version tree runner, launches the bundled Chromium through the shipped `ship/runtime_pins_probe.py`, waits for the page's `/js-proof` response (status included) before closing the browser, and fails unless Scrapy is 2.20.0, Playwright is 1.65.3, the rendered page executes its JavaScript, and the fetch report carries the `playwright/*` counters with `browserRequested`/`browserEnabled`/`browserFallbackReason`.
 - The smoke writes screenshots and `first-run-style-report.json` under the packaged smoke output directory. These are artifacts, not checked-in pixel baselines.
+
+### Runtime tree and browser-refusal reproduction
+
+Two released limits are pinned by tests, and both reproduce on an old checkout with no
+network and no packaged build. Each block writes only to a temp dir or `_out/`; see
+[`CHANGELOG.md`](CHANGELOG.md) for the fix that landed.
+
+A browser request served over plain HTTP — on an old checkout the envelope reports
+`blocked_or_challenge` with `browserFallbackRecommended: true` and the plain HTTP
+`downloader/*` counters; it now reports `browser_unavailable`, `fetchedCount: 0`, and
+`finish_reason: browser_unavailable` with `downloader/response_count: 0`:
+
+```bash
+python - <<'PY'
+import importlib.util, json, sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path.cwd()))
+real_find_spec = importlib.util.find_spec
+importlib.util.find_spec = (
+    lambda name, *a, **k: None if name == "scrapy_playwright" else real_find_spec(name, *a, **k)
+)
+from src.scrapers import runner
+
+payload = {
+    "source": {"name": "Repro Board", "studio": "Repro", "pages": ["http://127.0.0.1:9/jobs"]},
+    "runtime": {
+        "timeout_s": 5, "retries": 0, "backoff_s": 0, "download_delay": 0, "use_browser": True,
+    },
+}
+validated, error = runner._validate_input(payload)
+assert validated, error
+envelope = runner._run_scrapy(validated)
+print(json.dumps(envelope["details"][0], indent=2))
+print("stats:", json.dumps(envelope["stats"], sort_keys=True))
+PY
+```
+
+`tests/test_scrapy_runner_exception_ratchet.py` asserts the same by forbidding
+`CrawlerProcess.crawl`, also covers a provider source keeping its jobs, and
+`tests/jobs_static/test_scrapy_static_browser_refusal.py` pins that the adapter keeps the
+classification instead of rewriting it.
+
+A lane proving the wrong Scrapy tree — on an old checkout the lane resolves the
+`runtime-bootstrap` copy while the app runs `versions/0.3.072`; it now resolves
+`versions/0.3.072`, the mirror carries only `admin_bridge.py`, and the repair restores no
+crawler file:
+
+```bash
+python - <<'PY'
+import sys, tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path.cwd()))
+from src.shared.runtime_bootstrap import resolve_runtime_bootstrap_root
+from src.ship.update_manager_bootstrap import (
+    refresh_runtime_bootstrap,
+    repair_version_from_runtime_bootstrap,
+)
+from src.ship.update_manager_paths import ShipPaths
+
+root = Path(tempfile.mkdtemp())
+exe = root / "Baluffo.exe"
+exe.write_bytes(b"")
+app = root / "ship" / "app"
+for version in ("0.3.071", "0.3.072"):
+    runner = app / "versions" / version / "src" / "scrapers" / "runner.py"
+    runner.parent.mkdir(parents=True)
+    runner.write_text(version, encoding="utf-8")
+(app / "current.txt").write_text("0.3.072\n", encoding="utf-8")
+mirror = app / "runtime-bootstrap" / "src" / "scrapers" / "runner.py"
+mirror.parent.mkdir(parents=True)
+mirror.write_text("0.3.071", encoding="utf-8")
+print("the lane runs:", resolve_runtime_bootstrap_root(exe))
+
+version_dir = app / "versions" / "0.3.072"
+(version_dir / "src" / "admin_bridge.py").write_text("new", encoding="utf-8")
+for name in ("index.html", "jobs.html", "saved.html", "admin.html"):
+    (version_dir / name).write_text("", encoding="utf-8")
+paths = ShipPaths.from_root(root / "ship")
+refresh_runtime_bootstrap(paths, version_dir, version_name="0.3.072")
+mirror_src = app / "runtime-bootstrap" / "src"
+print("mirrored src files:", sorted(p.name for p in mirror_src.rglob("*.py")))
+(version_dir / "src" / "scrapers" / "runner.py").unlink()
+print("crawler files restored:", repair_version_from_runtime_bootstrap(paths, version_dir, "0.3.072"))
+PY
+```
+
+`tests/test_packaged_smoke_runtime_pins.py` and `tests/test_ship_update_manager.py` pin
+both halves.
 
 ## Jobs Feed Recovery Packaged Smoke Contract
 

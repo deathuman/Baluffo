@@ -270,38 +270,49 @@ def test_proof_server_serves_the_job_posting_page_and_records_the_js_proof() -> 
     assert ROBOTS_PATH in requests
 
 
-def test_resolve_runtime_bootstrap_prefers_the_bootstrap_tree_then_versions() -> None:
+def test_resolve_runtime_bootstrap_root_runs_the_tree_the_app_runs() -> None:
     with workspace_tmpdir("runtime-pins") as tmp:
         exe_path = tmp / "Baluffo.exe"
         exe_path.write_bytes(b"")
-        bootstrap_root = tmp / "ship" / "app" / "runtime-bootstrap"
-        bootstrap_runner = bootstrap_root / "src" / "scrapers" / "runner.py"
-        bootstrap_runner.parent.mkdir(parents=True)
-        bootstrap_runner.write_text("", encoding="utf-8")
-        assert resolve_runtime_bootstrap_root(exe_path) == bootstrap_root
+        app_root = tmp / "ship" / "app"
+        mirror_runner = app_root / "runtime-bootstrap" / "src" / "scrapers" / "runner.py"
+        mirror_runner.parent.mkdir(parents=True)
+        mirror_runner.write_text("mirror", encoding="utf-8")
+        # The mirror is a repair source for required files, not a tree to run.
+        assert resolve_runtime_bootstrap_root(exe_path) is None
 
-        bootstrap_runner.unlink()
-        version_root = tmp / "ship" / "app" / "versions" / "0.3.071"
+        version_root = app_root / "versions" / "0.3.071"
         version_runner = version_root / "src" / "scrapers" / "runner.py"
         version_runner.parent.mkdir(parents=True)
         version_runner.write_text("", encoding="utf-8")
         assert resolve_runtime_bootstrap_root(exe_path) == version_root
 
-        version_runner.unlink()
-        minor9_root = tmp / "ship" / "app" / "versions" / "0.9.071"
+        # The pointer wins over a newer tree, so the lane proves what the app spawns.
+        current_root = app_root / "versions" / "0.3.072"
+        current_runner = current_root / "src" / "scrapers" / "runner.py"
+        current_runner.parent.mkdir(parents=True)
+        current_runner.write_text("", encoding="utf-8")
+        (app_root / "current.txt").write_text("0.3.072\n", encoding="utf-8")
+        assert resolve_runtime_bootstrap_root(exe_path) == current_root
+
+        # A pointer that names no runner falls back to the newest shipped tree.
+        current_runner.unlink()
+        assert resolve_runtime_bootstrap_root(exe_path) == version_root
+
+        # Lexicographic order would pick 0.9.071; the shipped comparator picks 0.10.071.
+        minor9_root = app_root / "versions" / "0.9.071"
         minor9_runner = minor9_root / "src" / "scrapers" / "runner.py"
         minor9_runner.parent.mkdir(parents=True)
         minor9_runner.write_text("", encoding="utf-8")
         assert resolve_runtime_bootstrap_root(exe_path) == minor9_root
 
-        # Lexicographic order would pick 0.9.071; the shipped comparator picks 0.10.071.
-        minor10_root = tmp / "ship" / "app" / "versions" / "0.10.071"
+        minor10_root = app_root / "versions" / "0.10.071"
         minor10_runner = minor10_root / "src" / "scrapers" / "runner.py"
         minor10_runner.parent.mkdir(parents=True)
         minor10_runner.write_text("", encoding="utf-8")
         assert resolve_runtime_bootstrap_root(exe_path) == minor10_root
 
-        for runner in (minor9_runner, minor10_runner):
+        for runner in (version_runner, minor9_runner, minor10_runner):
             runner.unlink()
         assert resolve_runtime_bootstrap_root(exe_path) is None
 

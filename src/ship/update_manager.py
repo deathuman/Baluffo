@@ -26,6 +26,7 @@ from .update_manager_paths import (
     ROOT,
     STATE_NAME,
     UPDATER_VERSION,
+    VERSION_TREE_REQUIRED_FILES,
     ShipPaths,
 )
 from .update_manager_recovery import create_support_bundle, recover_previous, startup_check
@@ -61,6 +62,7 @@ __all__ = [
     "ROOT",
     "STATE_NAME",
     "UPDATER_VERSION",
+    "VERSION_TREE_REQUIRED_FILES",
     "ShipPaths",
     "_BOOTSTRAP_ROOT_HTML",
     "_BOOTSTRAP_VERSION_TAG",
