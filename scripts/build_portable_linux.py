@@ -13,6 +13,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+from tools.resolve_release_assets import channel_assets
+
 DIST_DIR = ROOT / "dist"
 APPIMAGE_TOOL_DIR = ROOT / "_out" / "appimagetool"
 APPIMAGE_TOOL_URL = (
@@ -266,7 +269,7 @@ def build_appdir(output_dir: Path, built_dir: Path, exe_name: str) -> Path:
 
 def build_appimage(appdir: Path, output_dir: Path, version: str) -> Path:
     appimagetool = _ensure_appimagetool()
-    appimage_name = f"Baluffo-{version}-x86_64.AppImage"
+    appimage_name = channel_assets("linux", version)[0]
     output_path = output_dir / appimage_name
 
     subprocess.run(

@@ -204,8 +204,9 @@ jobs:
           target_version="$(python -c 'from src.app_version import APP_VERSION; print(APP_VERSION)')"
           after_version="${BALUFFO_VERSION}-rehearsal-target"
           npm run build:linux -- --bundle-version "$after_version"
+          after_appimage="$(python tools/resolve_release_assets.py --channel linux --version "$after_version" | sed -n 1p)"
           BALUFFO_UPDATE_APPIMAGE_BEFORE="dist/${{ steps.release_assets.outputs.appimage }}" \
-          BALUFFO_UPDATE_APPIMAGE_AFTER="dist/Baluffo-${after_version}-x86_64.AppImage" \
+          BALUFFO_UPDATE_APPIMAGE_AFTER="dist/${after_appimage}" \
           BALUFFO_UPDATE_TARGET_VERSION="$target_version" \
           BALUFFO_UPDATE_BEFORE_VERSION="0.0.0-ci.0" \
             npm run test:frontend:packaged:update-rehearsal:appimage

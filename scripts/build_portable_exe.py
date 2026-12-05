@@ -285,6 +285,7 @@ from scripts.build_ship_bundle import DEFAULT_BUNDLE_VERSION, build_bundle
 from src.python_version_guard import ensure_required_python
 from src.shared.hashing import sha256_bytes, sha256_file
 from src.ship.update_manager_paths import REQUIRED_VERSION_FILES
+from tools.resolve_release_assets import channel_assets
 
 
 def _sha256_bytes(payload: bytes) -> str:
@@ -1231,8 +1232,7 @@ def create_zip(output_dir: Path, *, version: str, exe_name: str = DEFAULT_EXE_NA
         raise RuntimeError(
             f"Portable build is incomplete; refusing to create an archive: {resolved_output}"
         )
-    archive_base = resolved_output.parent / f"{resolved_output.name}-{version}"
-    archive_path = archive_base.parent / f"{archive_base.name}.zip"
+    archive_path = resolved_output.parent / channel_assets("windows", version)[0]
     with _staged_publication(archive_path) as staging:
         with ZipFile(staging, "w", compression=ZIP_DEFLATED, compresslevel=9) as zip_file:
             for path in sorted(resolved_output.rglob("*")):

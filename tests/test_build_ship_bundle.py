@@ -1,6 +1,7 @@
 import json
 import marshal
 import sys
+import zipfile
 from collections.abc import Iterator
 from importlib.util import cache_from_source
 from pathlib import Path
@@ -9,7 +10,7 @@ from unittest import mock
 import pytest
 
 from scripts import build_ship_bundle
-from scripts.build_ship_bundle import build_bundle
+from scripts.build_ship_bundle import build_bundle, create_zip
 from src import source_sync
 from src.app_version import APP_VERSION
 from src.shared.json_io import read_json
@@ -174,6 +175,26 @@ def test_parse_args_defaults_to_shared_app_version() -> None:
 
         args = build_ship_bundle.parse_args()
     assert args.bundle_version == APP_VERSION
+
+
+def test_create_zip_publishes_the_contract_ship_archive() -> None:
+    with workspace_tmpdir("build-ship-bundle") as tmp:
+        output = Path(tmp) / "dist" / "baluffo-ship"
+        (output / "app").mkdir(parents=True)
+        (output / "run-site.ps1").write_text("launcher", encoding="utf-8")
+        (output / "app" / "current.txt").write_text("1.0.0-test", encoding="utf-8")
+
+        archive = create_zip(output, version="1.0.0-test")
+
+        assert archive.name == "baluffo-ship-1.0.0-test.zip"
+        with zipfile.ZipFile(archive) as handle:
+            assert set(handle.namelist()) == {
+                "baluffo-ship/",
+                "baluffo-ship/app/",
+                "baluffo-ship/app/current.txt",
+                "baluffo-ship/run-site.ps1",
+            }
+        assert not list(archive.parent.glob(f".{archive.name}.tmp-*"))
 
 
 def test_bundle_does_not_generate_startup_preview_from_local_jobs_rows(

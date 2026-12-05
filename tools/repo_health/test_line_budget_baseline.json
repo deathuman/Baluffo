@@ -66,7 +66,7 @@
     "tests/source_discovery/test_coverage_targets.py": 404,
     "tests/source_discovery/test_active_audit_runtime.py": 966,
     "tests/source_discovery/test_directory_sources.py": 800,
-    "tests/test_build_ship_bundle.py": 611,
+    "tests/test_build_ship_bundle.py": 614,
     "tests/test_build_portable_exe.py": 897,
     "tests/test_build_portable_exe_cache.py": 469,
     "tests/test_desktop_updater.py": 618,

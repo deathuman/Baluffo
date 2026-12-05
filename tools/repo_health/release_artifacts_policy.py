@@ -58,6 +58,75 @@ def check_portable_zip_embedded_version() -> list[str]:
     ]
 
 
+PRODUCER_ASSET_CONSUMERS = (
+    ("scripts/build_portable_exe.py", ('channel_assets("windows"',)),
+    ("scripts/build_ship_bundle.py", ('channel_assets("windows"',)),
+    ("scripts/build_portable_linux.py", ('channel_assets("linux"',)),
+    (
+        "scripts/build_desktop_update_release.py",
+        ('channel_assets("windows"', 'channel_assets("linux"'),
+    ),
+)
+# Versioned asset names only: a producer may keep a marker such as
+# `.baluffo-portable-build.json` beside the tree without naming a release file.
+PRODUCER_ASSET_LITERALS = (
+    "baluffo-portable-{version}",
+    "baluffo-ship-{version}",
+    "baluffo-desktop-update-manifest",
+    "Baluffo-{version}",
+)
+
+
+def check_release_asset_producers_use_the_contract() -> list[str]:
+    """Every producer must name its release asset from the shared contract.
+
+    The publish workflows, the confirmation and `verify_release` already read the
+    contract; a producer that keeps its own copy would still build the old name
+    after a rename, so the workflow would upload a different file than it names.
+    """
+    messages: list[str] = []
+    for relative_path, consumers in PRODUCER_ASSET_CONSUMERS:
+        path = ROOT / relative_path
+        if not path.is_file():
+            messages.append(f"{relative_path} is missing; it must name a release asset.")
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "from tools.resolve_release_assets import channel_assets" not in text:
+            messages.append(
+                f"{relative_path} does not resolve its asset from the release contract."
+            )
+        for consumer in consumers:
+            if consumer not in text:
+                messages.append(f"{relative_path} does not name its asset with {consumer}.")
+        for literal in PRODUCER_ASSET_LITERALS:
+            if literal in text:
+                messages.append(
+                    f"{relative_path} still hardcodes the release asset name {literal}."
+                )
+    return messages
+
+
+def check_build_linux_update_rehearsal_uses_the_contract() -> list[str]:
+    """The AppImage rehearsal must name its second build from the contract.
+
+    It hardcoded the AppImage name it builds and hands to the updater, so after a
+    contract rename the rehearsal would update to a file the build never wrote.
+    """
+    workflow_path = ROOT / ".github" / "workflows" / "build-linux.yml"
+    text = workflow_path.read_text(encoding="utf-8")
+    messages: list[str] = []
+    if (
+        'python tools/resolve_release_assets.py --channel linux --version "$after_version"'
+        not in text
+    ):
+        messages.append(
+            "build-linux.yml resolves the rehearsal AppImage without the release contract."
+        )
+    if "Baluffo-${after_version}" in text:
+        messages.append("build-linux.yml still hardcodes the rehearsal AppImage name.")
+    return messages
+
+
 def check_desktop_update_manifest_version() -> list[str]:
     """Require the desktop update manifest to declare the current version when present."""
     names = channel_assets("windows", APP_VERSION)

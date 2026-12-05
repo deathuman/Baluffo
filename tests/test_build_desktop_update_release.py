@@ -23,8 +23,9 @@ def test_parse_args_defaults_to_current_app_version() -> None:
     assert str(args.ship_zip) == ""
     assert str(args.artifact) == ""
     assert str(args.artifact_kind) == "zip"
-    assert resolve_manifest_name(args) == "baluffo-desktop-update-manifest.json"
-    assert resolve_output_path(args).name == "baluffo-desktop-update-manifest.json"
+    version = str(args.version).strip()
+    assert resolve_manifest_name(args, version) == "baluffo-desktop-update-manifest.json"
+    assert resolve_output_path(args, version).name == "baluffo-desktop-update-manifest.json"
 
 
 def test_appimage_manifest_uses_the_linux_asset_and_the_appimage_artifact() -> None:
@@ -53,8 +54,11 @@ def test_appimage_manifest_uses_the_linux_asset_and_the_appimage_artifact() -> N
         ):
             manifest = build_manifest(args)
 
-        assert resolve_manifest_name(args) == "baluffo-desktop-update-manifest-linux.json"
-        assert resolve_output_path(args).name == "baluffo-desktop-update-manifest-linux.json"
+        version = str(args.version).strip()
+        assert resolve_manifest_name(args, version) == "baluffo-desktop-update-manifest-linux.json"
+        assert (
+            resolve_output_path(args, version).name == "baluffo-desktop-update-manifest-linux.json"
+        )
         assert manifest["portable_artifact"]["url"] == (
             "https://github.com/owner/repo/releases/download/v1.2.3/Baluffo-1.2.3-x86_64.AppImage"
         )

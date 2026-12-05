@@ -18,8 +18,6 @@ if str(ROOT) not in sys.path:
 from src.app_version import APP_VERSION
 from src.python_version_guard import ensure_required_python
 from src.ship.desktop_update_manifest import (
-    DESKTOP_UPDATE_MANIFEST_ASSET,
-    DESKTOP_UPDATE_MANIFEST_ASSET_LINUX,
     DESKTOP_UPDATE_SCHEMA_VERSION,
     DESKTOP_UPDATER_VERSION,
     sign_manifest,
@@ -28,11 +26,16 @@ from src.ship.desktop_update_shared import (
     compute_sha256,
     iso_now,
 )
+from tools.resolve_release_assets import channel_assets
 
 DEFAULT_PRIVATE_KEY_ENV = "BALUFFO_DESKTOP_UPDATE_PRIVATE_KEY_B64"
 DEFAULT_KEY_ID_ENV = "BALUFFO_DESKTOP_UPDATE_KEY_ID"
 DEFAULT_GITHUB_REPO_ENV = "BALUFFO_DESKTOP_UPDATE_REPO"
 DEFAULT_DATA_SCHEMA_VERSION = "2"
+
+
+def _resolve_version(args: argparse.Namespace) -> str:
+    return str(args.version or APP_VERSION).strip() or APP_VERSION
 
 
 def _default_release_tag(version: str) -> str:
@@ -91,7 +94,7 @@ def load_private_key_bytes(args: argparse.Namespace) -> bytes:
 
 
 def build_manifest(args: argparse.Namespace) -> dict[str, Any]:
-    version = str(args.version or APP_VERSION).strip() or APP_VERSION
+    version = _resolve_version(args)
     release_tag = str(args.release_tag or _default_release_tag(version)).strip()
     repo = str(args.github_repo or "").strip()
     key_id = str(args.key_id or "").strip()
@@ -109,7 +112,7 @@ def build_manifest(args: argparse.Namespace) -> dict[str, Any]:
     portable_zip = (
         Path(portable_zip_arg).expanduser().resolve()
         if portable_zip_arg
-        else (ROOT / "dist" / f"baluffo-portable-{version}.zip").resolve()
+        else (ROOT / "dist" / channel_assets("windows", version)[0]).resolve()
     )
     if not portable_zip.is_file():
         raise RuntimeError(f"Desktop update artifact not found: {portable_zip}")
@@ -194,27 +197,28 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def resolve_manifest_name(args: argparse.Namespace) -> str:
+def resolve_manifest_name(args: argparse.Namespace, version: str) -> str:
     explicit = str(getattr(args, "manifest_name", "") or "").strip()
     if explicit:
         return explicit
     if str(getattr(args, "artifact_kind", "") or "").strip().lower() == "appimage":
-        return DESKTOP_UPDATE_MANIFEST_ASSET_LINUX
-    return DESKTOP_UPDATE_MANIFEST_ASSET
+        return channel_assets("linux", version)[1]
+    return channel_assets("windows", version)[2]
 
 
-def resolve_output_path(args: argparse.Namespace) -> Path:
+def resolve_output_path(args: argparse.Namespace, version: str) -> Path:
     explicit = str(getattr(args, "output", "") or "").strip()
     if explicit:
         return Path(explicit).expanduser().resolve()
-    return (ROOT / "dist" / resolve_manifest_name(args)).resolve()
+    return (ROOT / "dist" / resolve_manifest_name(args, version)).resolve()
 
 
 def main(argv: list[str] | None = None) -> int:
     ensure_required_python()
     args = parse_args(argv)
+    version = _resolve_version(args)
     manifest = build_manifest(args)
-    output_path = resolve_output_path(args)
+    output_path = resolve_output_path(args, version)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"

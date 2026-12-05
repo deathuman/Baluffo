@@ -259,15 +259,6 @@ jobs:
       - name: Build ship bundle
         run: python scripts/build_ship_bundle.py --bundle-version ${{ env.BALUFFO_VERSION }}
 
-      - name: Create ship bundle zip
-        shell: pwsh
-        run: |
-          $shipZip = "dist/${{ steps.release_assets.outputs.ship }}"
-          if (Test-Path $shipZip) {
-            Remove-Item $shipZip -Force
-          }
-          Compress-Archive -Path dist/baluffo-ship -DestinationPath $shipZip -Force
-
       - name: Build desktop update manifest
         shell: pwsh
         run: |
