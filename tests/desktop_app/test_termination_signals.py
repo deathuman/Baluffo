@@ -102,8 +102,8 @@ def test_termination_handler_turns_a_real_sigterm_into_exit(tmp_path: Path) -> N
         "import time\n"
         "from src.ship.desktop_app import process as process_mod\n"
         "process_mod._install_termination_handlers()\n"
-        "print('ready', flush=True)\n"
         "try:\n"
+        "    print('ready', flush=True)\n"
         "    time.sleep(60)\n"
         "finally:\n"
         "    print('cleanup', flush=True)\n",
