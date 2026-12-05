@@ -11,8 +11,9 @@ name: Release
 # Windows channel finished last. Publication now happens here, in one job that
 # `needs` all three channels. It stages the five assets on a draft release,
 # confirms the full asset set (and the rebuilt assets' sizes), and only then
-# undrafts, so a failed channel or a failed second upload leaves the release a
-# draft instead of a public release with 3 of 5 assets.
+# undrafts, so a failed second upload inside this job leaves the release a draft
+# instead of a public release with 3 of 5 assets; a failed channel skips this
+# job, so no release exists.
 #
 # Recovering an already published tag without moving it runs this same workflow
 # with `channels=linux-only` (only the missing Linux assets are rebuilt) or
@@ -49,12 +50,12 @@ permissions:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
-# One run per ref: two recovery dispatches from `main` queue instead of
-# publishing at once, and a cancelled half-published release is worse than a
-# queued one, so the second run waits instead of cancelling. A `v*` tag is its
-# own ref, so its run is a separate identity from a dispatch on `main`.
+# One run per release tag: a `v*` tag push and a recovery dispatch for that
+# tag share the group, so they queue instead of creating, uploading and
+# undrafting the same draft concurrently. A cancelled half-published release
+# is worse than a queued one, so the second run waits instead of cancelling.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.release_tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -158,6 +159,9 @@ jobs:
               for name in (dist / "expected-assets.txt").read_text(encoding="utf-8").splitlines()
               if name
           ]
+          if len(expected) != 5:
+              print(f"expected the five release assets, found {len(expected)}", file=sys.stderr)
+              raise SystemExit(1)
           uploaded = {
               name
               for name in (dist / "upload-assets.txt").read_text(encoding="utf-8").splitlines()

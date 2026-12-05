@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -6,6 +7,7 @@ import sys
 import tempfile
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -1235,6 +1237,30 @@ def test_release_publication_is_a_draft_until_every_asset_is_confirmed(repo_root
         "share the tag."
     )
 
+    assert "gh release create" in stage and "--verify-tag" in stage, (
+        "the stage step must create the draft with --verify-tag, so it never creates the "
+        "release's tag from the default branch."
+    )
+    assert "--draft" in stage and "--draft=false" not in stage, (
+        "the stage step must create the release as a draft, never publish it directly."
+    )
+    assert "python dist/confirm_release_assets.py --draft" in scripts[confirm], (
+        "the pre-undraft confirmation must run the generated confirmation against the draft."
+    )
+    assert "python dist/confirm_release_assets.py --published" in scripts[published], (
+        "the published confirmation must run the generated confirmation."
+    )
+    for index, step in enumerate(steps):
+        assert not step.get("continue-on-error"), (
+            f"release.yml's publish step {names[index]!r} must not continue on error: a "
+            "failed confirmation would otherwise let the undraft run."
+        )
+    undrafts = [index for index, script in enumerate(scripts) if "draft=false" in script]
+    assert undrafts == [undraft], (
+        "release.yml must contain exactly one `draft=false`, on the undraft step, so no "
+        "other step can publish the release."
+    )
+
     confirmation = _release_confirmation_script(repo_root)
     assert 'asset.get("state") != "uploaded"' in confirmation, (
         "the confirmation must reject an asset that is not fully uploaded."
@@ -1247,13 +1273,7 @@ def test_release_publication_is_a_draft_until_every_asset_is_confirmed(repo_root
 def test_release_asset_confirmation_rejects_a_partial_release(repo_root: Path) -> None:
     """Exercise the shipped confirmation: a full draft passes, a partial one fails."""
     script = _release_confirmation_script(repo_root)
-    expected = [
-        "baluffo-portable-0.0.0.zip",
-        "baluffo-ship-0.0.0.zip",
-        "baluffo-desktop-update-manifest.json",
-        "Baluffo-0.0.0-x86_64.AppImage",
-        "baluffo-desktop-update-manifest-linux.json",
-    ]
+    expected = [asset.replace("${RELEASE_VERSION}", "0.0.0") for asset in _RELEASE_ASSET_CONTRACT]
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         dist = root / "dist"
@@ -1279,6 +1299,12 @@ def test_release_asset_confirmation_rejects_a_partial_release(repo_root: Path) -
         complete = invoke("--draft")
         assert complete.returncode == 0, complete.stderr
 
+        (dist / "expected-assets.txt").write_text("\n", encoding="utf-8")
+        empty = invoke("--draft")
+        assert empty.returncode == 1, empty.stderr
+        assert "five" in empty.stderr
+
+        (dist / "expected-assets.txt").write_text("\n".join(expected) + "\n", encoding="utf-8")
         release["assets"] = asset_rows[:-1]
         missing = invoke("--draft")
         assert missing.returncode == 1, missing.stderr
@@ -1291,6 +1317,12 @@ def test_release_asset_confirmation_rejects_a_partial_release(repo_root: Path) -
         assert "bytes" in wrong_size.stderr
 
         (dist / expected[0]).write_bytes(b"asset")
+        release["assets"] = [{"name": name, "state": "starter", "size": 5} for name in expected]
+        starter = invoke("--draft")
+        assert starter.returncode == 1, starter.stderr
+        assert "starter" in starter.stderr
+
+        release["assets"] = [{"name": name, "state": "uploaded", "size": 5} for name in expected]
         still_draft = invoke("--published")
         assert still_draft.returncode == 1, still_draft.stderr
         assert "still a draft" in still_draft.stderr
@@ -1298,6 +1330,280 @@ def test_release_asset_confirmation_rejects_a_partial_release(repo_root: Path) -
         release["draft"] = False
         published = invoke("--published")
         assert published.returncode == 0, published.stderr
+
+
+_FAKE_GH = """\
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+state_path = Path(os.environ["FAKE_GH_STATE"])
+state = json.loads(state_path.read_text(encoding="utf-8"))
+tag = state["tag"]
+fail_upload = os.environ.get("FAKE_GH_FAIL_UPLOAD", "")
+drop_asset = os.environ.get("FAKE_GH_DROP_ASSET", "")
+
+
+def save() -> None:
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+
+
+def release() -> dict[str, object] | None:
+    return state["releases"].get(tag)
+
+
+def fail(message: str) -> None:
+    print(f"fake gh: {message}", file=sys.stderr)
+    raise SystemExit(1)
+
+
+def parse(arguments: list[str]) -> tuple[str, str | None, dict[str, str]]:
+    method, url, fields = "GET", None, {}
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == "-X":
+            method = arguments[index + 1]
+            index += 2
+        elif argument in ("-F", "--field", "-f", "--raw-field"):
+            key, value = arguments[index + 1].split("=", 1)
+            fields[key] = value
+            index += 2
+        else:
+            url = url or argument
+            index += 1
+    return method, url, fields
+
+
+command = sys.argv[1:]
+if command[:2] == ["release", "create"]:
+    if release() is not None:
+        fail(f"release {tag} already exists")
+    state["releases"][tag] = {
+        "id": state["next_id"],
+        "tag": tag,
+        "draft": True,
+        "body": "",
+        "assets": [],
+        "undrafted": 0,
+    }
+    state["next_id"] += 1
+    save()
+    raise SystemExit(0)
+
+if command[:2] == ["release", "upload"]:
+    found = release()
+    if found is None or command[2:3] != [tag]:
+        fail("upload target is missing")
+    for file in command[3:]:
+        if file == "--clobber":
+            continue
+        name = Path(file).name
+        if name == fail_upload:
+            fail(f"upload failed for {name}")
+        if name == drop_asset:
+            continue
+        found["assets"] = [asset for asset in found["assets"] if asset["name"] != name]
+        found["assets"].append(
+            {"name": name, "state": "uploaded", "size": Path(file).stat().st_size}
+        )
+    save()
+    raise SystemExit(0)
+
+if command[:1] != ["api"]:
+    fail(f"unsupported command {' '.join(command)}")
+
+method, url, fields = parse(command[1:])
+if "--paginate" in command:
+    expression = command[command.index("--jq") + 1]
+    wanted = re.search(r'tag_name == "([^"]+)"', expression).group(1)
+    found = release()
+    if found is not None and wanted == tag:
+        print(f"{found['id']}\\t{'true' if found['draft'] else 'false'}")
+    raise SystemExit(0)
+
+match = re.search(r"/releases/(\\d+)$", url or "")
+if match is None:
+    fail(f"unsupported URL {url}")
+found = release()
+if found is None or found["id"] != int(match.group(1)):
+    fail(f"no release at {url}")
+
+if method == "PATCH":
+    for key, value in fields.items():
+        if key == "body":
+            found["body"] = Path(value.removeprefix("@")).read_text(encoding="utf-8")
+        elif key == "draft":
+            found["draft"] = value == "true"
+            found["undrafted"] += value == "false"
+        else:
+            fail(f"unsupported field {key}")
+    save()
+    raise SystemExit(0)
+
+print(json.dumps(found))
+"""
+
+
+def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Path) -> None:
+    """Run the shipped publish steps against a stub gh, so their order is exercised.
+
+    The confirmation script is tested directly, but a run that undrafted before the
+    confirmation, or that created a public release, would still pass that test. The
+    stub implements only the calls release.yml makes and records the release object
+    every step produces.
+    """
+    shell = _bash_executable()
+    if not shell:
+        return
+
+    steps = _release_publish_steps(repo_root)
+    step_by_name = {str(step.get("name", "")): step for step in steps}
+    expected = [asset.replace("${RELEASE_VERSION}", "0.0.0") for asset in _RELEASE_ASSET_CONTRACT]
+    tag = "v0.0.0"
+
+    def prepare(root: Path) -> dict[str, Any]:
+        (root / "dist").mkdir()
+        for name in expected:
+            (root / "dist" / name).write_bytes(b"asset")
+        (root / "release-notes.md").write_text("notes\n", encoding="utf-8")
+        (root / "fake_gh.py").write_text(_FAKE_GH, encoding="utf-8")
+        state: dict[str, Any] = {"tag": tag, "next_id": 101, "releases": {}}
+        (root / "fake-state.json").write_text(json.dumps(state), encoding="utf-8")
+        return state
+
+    def template(text: str, release_id: str) -> str:
+        return (
+            text.replace("${{ steps.release.outputs.tag }}", tag)
+            .replace("${{ steps.release.outputs.version }}", "0.0.0")
+            .replace("${{ needs.windows.result }}", "success")
+            .replace("${{ needs.linux.result }}", "success")
+            .replace("${{ steps.stage.outputs.release_id }}", release_id)
+        )
+
+    def environment(**knobs: str) -> dict[str, str]:
+        return {
+            **os.environ,
+            **knobs,
+            "GITHUB_REPOSITORY": "owner/repo",
+            "RELEASE_TAG": tag,
+            "RELEASE_VERSION": "0.0.0",
+            "FAKE_GH_STATE": "fake-state.json",
+            "GITHUB_OUTPUT": "stage-output.txt",
+        }
+
+    def run(
+        root: Path, variables: dict[str, str], name: str, release_id: str = ""
+    ) -> subprocess.CompletedProcess[str]:
+        step = step_by_name[name]
+        script = template(str(step.get("run", "")), release_id)
+        step_env = {
+            str(key): template(str(value), release_id)
+            for key, value in (step.get("env") or {}).items()
+        }
+        (root / "step.sh").write_text(script, encoding="utf-8")
+        return subprocess.run(
+            [shell, "-c", 'gh() { python ./fake_gh.py "$@"; }; source ./step.sh'],
+            cwd=root,
+            env={**variables, **step_env},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def outputs(root: Path) -> dict[str, str]:
+        return dict(
+            line.split("=", 1)
+            for line in (root / "stage-output.txt").read_text(encoding="utf-8").splitlines()
+            if "=" in line
+        )
+
+    def staged(root: Path) -> dict[str, Any]:
+        state: dict[str, Any] = json.loads((root / "fake-state.json").read_text(encoding="utf-8"))
+        return state["releases"][tag]
+
+    def staged_outputs(root: Path, variables: dict[str, str]) -> dict[str, str]:
+        prepared = run(root, variables, "Prepare the release asset confirmation")
+        assert prepared.returncode == 0, prepared.stderr
+        stage = run(root, variables, "Stage the release as a draft")
+        assert stage.returncode == 0, stage.stderr
+        return outputs(root)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        prepare(root)
+        variables = environment()
+        assert staged_outputs(root, variables) == {"release_id": "101", "draft": "true"}
+        variables["GITHUB_OUTPUT"] = "unused-output.txt"
+        upload = run(root, variables, "Upload this run's assets to the staged release", "101")
+        assert upload.returncode == 0, upload.stderr
+        confirm = run(root, variables, "Confirm the staged release holds every asset", "101")
+        assert confirm.returncode == 0, confirm.stderr
+        release = staged(root)
+        assert release["draft"] is True
+        assert release["undrafted"] == 0
+        undraft = run(root, variables, "Undraft the confirmed release", "101")
+        assert undraft.returncode == 0, undraft.stderr
+        published = run(root, variables, "Confirm the published release holds every asset", "101")
+        assert published.returncode == 0, published.stderr
+        release = staged(root)
+        assert release["draft"] is False
+        assert release["undrafted"] == 1
+        assert sorted(str(asset["name"]) for asset in release["assets"]) == sorted(expected)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        prepare(root)
+        variables = environment(FAKE_GH_FAIL_UPLOAD=expected[-1])
+        staged_outputs(root, variables)
+        variables["GITHUB_OUTPUT"] = "unused-output.txt"
+        upload = run(root, variables, "Upload this run's assets to the staged release", "101")
+        assert upload.returncode != 0
+        release = staged(root)
+        assert release["draft"] is True, "a failed upload must not publish a partial release"
+        assert release["undrafted"] == 0
+        assert len(release["assets"]) < len(expected)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        prepare(root)
+        variables = environment(FAKE_GH_DROP_ASSET=expected[2])
+        release_id = staged_outputs(root, variables)["release_id"]
+        variables["GITHUB_OUTPUT"] = "unused-output.txt"
+        upload = run(root, variables, "Upload this run's assets to the staged release", release_id)
+        assert upload.returncode == 0, upload.stderr
+        confirm = run(root, variables, "Confirm the staged release holds every asset", release_id)
+        assert confirm.returncode != 0, "a missing asset must fail the confirmation"
+        release = staged(root)
+        assert release["draft"] is True
+        assert release["undrafted"] == 0
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        state = prepare(root)
+        state["releases"][tag] = {
+            "id": 101,
+            "tag": tag,
+            "draft": False,
+            "body": "",
+            "assets": [{"name": name, "state": "uploaded", "size": 5} for name in expected],
+            "undrafted": 0,
+        }
+        (root / "fake-state.json").write_text(json.dumps(state), encoding="utf-8")
+        variables = environment()
+        assert staged_outputs(root, variables) == {"release_id": "101", "draft": "false"}
+        variables["GITHUB_OUTPUT"] = "unused-output.txt"
+        upload = run(root, variables, "Upload this run's assets to the staged release", "101")
+        assert upload.returncode == 0, upload.stderr
+        confirm = run(root, variables, "Confirm the staged release holds every asset", "101")
+        assert confirm.returncode == 0, confirm.stderr
+        published = run(root, variables, "Confirm the published release holds every asset", "101")
+        assert published.returncode == 0, published.stderr
+        release = staged(root)
+        assert release["draft"] is False
+        assert release["undrafted"] == 0
 
 
 def test_container_image_installs_the_playwright_driver_runtime(repo_root: Path) -> None:

@@ -1129,6 +1129,7 @@ def run_workflow_group() -> list[GuardFailure]:
             "test_release_publication_waits_for_every_channel",
             "test_release_publication_is_a_draft_until_every_asset_is_confirmed",
             "test_release_asset_confirmation_rejects_a_partial_release",
+            "test_release_publish_sequence_undrafts_only_after_confirmation",
             "test_a_tag_publishes_only_through_the_release_workflow",
             "test_container_image_installs_the_playwright_driver_runtime",
         )
