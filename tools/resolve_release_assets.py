@@ -60,7 +60,10 @@ def asset_names(version: str, contract_path: Path = CONTRACT) -> list[str]:
 
 def manifest_asset_names(contract_path: Path = CONTRACT) -> tuple[str, ...]:
     contract = _contract(contract_path)
-    return tuple(name for names in contract.values() for name in names if "{version}" not in name)
+    names = tuple(name for names in contract.values() for name in names if name.endswith(".json"))
+    if not names:
+        raise SystemExit("the release contract must declare the update manifests")
+    return names
 
 
 def main() -> int:

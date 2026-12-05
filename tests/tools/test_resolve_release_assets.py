@@ -57,6 +57,10 @@ def test_a_complete_contract_resolves_each_channel(tmp_path: Path) -> None:
         "three-1.2.3.AppImage",
         "manifest-linux.json",
     ]
+    assert resolve_release_assets.manifest_asset_names(contract) == (
+        "manifest.json",
+        "manifest-linux.json",
+    )
 
 
 def test_a_duplicate_window_asset_fails(tmp_path: Path) -> None:
