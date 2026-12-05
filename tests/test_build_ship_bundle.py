@@ -175,7 +175,7 @@ def test_parse_args_defaults_to_shared_app_version() -> None:
 
         args = build_ship_bundle.parse_args()
     assert args.bundle_version == APP_VERSION
-    assert args.skip_zip is False
+    assert args.zip is False
 
 
 def test_create_zip_publishes_the_contract_ship_archive() -> None:
@@ -196,6 +196,12 @@ def test_create_zip_publishes_the_contract_ship_archive() -> None:
                 "ship-tree/run-site.ps1",
             }
         assert not list(archive.parent.glob(f".{archive.name}.tmp-*"))
+
+
+def test_create_zip_refuses_a_missing_ship_bundle() -> None:
+    with workspace_tmpdir("build-ship-bundle") as tmp:
+        with pytest.raises(RuntimeError, match="Ship bundle is missing"):
+            create_zip(Path(tmp) / "dist" / "baluffo-ship", version="1.0.0-test")
 
 
 def test_bundle_does_not_generate_startup_preview_from_local_jobs_rows(

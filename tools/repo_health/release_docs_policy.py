@@ -1425,7 +1425,7 @@ def test_package_json_build_aliases_use_leaf_builders(repo_root: Path) -> None:
     scripts = package["scripts"]
 
     assert scripts["build:ship-bundle"] == (
-        "npm run check:python-version && python scripts/build_ship_bundle.py"
+        "npm run check:python-version && python scripts/build_ship_bundle.py --zip"
     )
     assert scripts["build:portable-exe"] == (
         "npm run check:python-version && python scripts/build_portable_exe.py"

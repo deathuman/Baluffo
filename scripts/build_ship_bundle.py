@@ -805,6 +805,10 @@ def create_zip(output_dir: Path, *, version: str) -> Path:
     instead of naming the archive a second time.
     """
     resolved_output = Path(output_dir).expanduser().resolve()
+    if not resolved_output.is_dir():
+        raise RuntimeError(
+            f"Ship bundle is missing; refusing to create an archive: {resolved_output}"
+        )
     archive_path = resolved_output.parent / channel_assets("windows", version)[1]
     staging = archive_path.with_name(f".{archive_path.name}.tmp-{os.getpid()}")
     try:
@@ -847,9 +851,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", default=str(DIST_DIR))
     parser.add_argument("--bundle-version", default=DEFAULT_BUNDLE_VERSION)
     parser.add_argument(
-        "--skip-zip",
+        "--zip",
         action="store_true",
-        help="Skip the ship recovery ZIP (release gates build the tree only)",
+        help="Also write the ship recovery ZIP named by the release contract",
     )
     return parser.parse_args()
 
@@ -862,7 +866,7 @@ def main() -> int:
     _launcher_ext = ".sh" if sys.platform != "win32" else ".ps1"
     _launcher_names = [f"{n}{_launcher_ext}" for n in ("run-bridge", "run-site", "run-all")]
     print(f"Ship bundle ready: {out}")
-    if not args.skip_zip:
+    if args.zip:
         print(f"Ship bundle archive: {create_zip(out, version=version)}")
     print("Launchers: " + " | ".join(str(out / n) for n in _launcher_names))
     return 0
