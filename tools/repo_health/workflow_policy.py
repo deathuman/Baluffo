@@ -1118,8 +1118,8 @@ def test_a_tag_publishes_only_through_the_release_workflow(repo_root: Path) -> N
     workflows = repo_root / ".github" / "workflows"
     release_text = (workflows / "release.yml").read_text(encoding="utf-8")
 
-    assert "softprops/action-gh-release" in release_text, (
-        "release.yml must publish the release assets."
+    assert "gh release create" in release_text and "gh release upload" in release_text, (
+        "release.yml must be the one place that creates the draft and uploads the release assets."
     )
     for channel_workflow in (
         "build-portable-exe.yml",
@@ -1127,11 +1127,17 @@ def test_a_tag_publishes_only_through_the_release_workflow(repo_root: Path) -> N
         "build-container.yml",
     ):
         text = (workflows / channel_workflow).read_text(encoding="utf-8")
-        assert "softprops/action-gh-release" not in text, (
-            f"{channel_workflow} must not publish the release itself: two "
-            "publishers race and the first one to finish publishes a release "
-            "whose other channel failed."
-        )
+        for forbidden_publisher in (
+            "softprops/action-gh-release",
+            "gh release create",
+            "gh release upload",
+            "gh release edit",
+        ):
+            assert forbidden_publisher not in text, (
+                f"{channel_workflow} must not create, upload or publish the release: "
+                "release.yml owns publication, and a second publisher can leave a "
+                "public release with only the channels that finished."
+            )
         triggers = _workflow_triggers(yaml.safe_load(text))
         assert "workflow_call" in triggers, f"{channel_workflow} must be callable from release.yml."
         if channel_workflow != "build-container.yml":
@@ -1140,6 +1146,158 @@ def test_a_tag_publishes_only_through_the_release_workflow(repo_root: Path) -> N
                 "assets and release notes carry the version of the release they "
                 "rebuild."
             )
+
+
+_RELEASE_ASSET_CONTRACT = (
+    "baluffo-portable-${RELEASE_VERSION}.zip",
+    "baluffo-ship-${RELEASE_VERSION}.zip",
+    "baluffo-desktop-update-manifest.json",
+    "Baluffo-${RELEASE_VERSION}-x86_64.AppImage",
+    "baluffo-desktop-update-manifest-linux.json",
+)
+
+
+def _release_publish_steps(repo_root: Path) -> list[dict[str, object]]:
+    release = yaml.safe_load(
+        (repo_root / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    )
+    steps = release["jobs"]["publish"]["steps"]
+    assert isinstance(steps, list) and steps, "release.yml's publish job should declare steps."
+    return steps
+
+
+def _release_confirmation_script(repo_root: Path) -> str:
+    """The confirmation script the publish job writes, extracted from the shipped YAML."""
+    for step in _release_publish_steps(repo_root):
+        script = str(step.get("run", ""))
+        if "cat > dist/confirm_release_assets.py <<'PY'" not in script:
+            continue
+        match = re.search(
+            r"cat > dist/confirm_release_assets\.py <<'PY'\n(.*?)\nPY(?:\n|$)",
+            script,
+            re.DOTALL,
+        )
+        assert match, "the confirmation script heredoc must end on a line containing only PY."
+        return match.group(1)
+    raise AssertionError("release.yml must write dist/confirm_release_assets.py.")
+
+
+def test_release_publication_is_a_draft_until_every_asset_is_confirmed(repo_root: Path) -> None:
+    """A failed upload must leave a draft, never a public release with 3 of 5 assets.
+
+    v0.3.071 went public at 2026-12-04T20:47:54Z holding only the Windows files because
+    publication was two direct uploads to an already-public release: the Windows step
+    created it, and the Linux step failed after it was visible. The publish job now
+    stages a draft, uploads every channel asset, confirms all five with their uploaded
+    state and size, and only then undrafts.
+    """
+    steps = _release_publish_steps(repo_root)
+    names = [str(step.get("name", "")) for step in steps]
+    scripts = [str(step.get("run", "")) for step in steps]
+
+    for step in steps:
+        assert not str(step.get("uses", "")).startswith("softprops/action-gh-release"), (
+            "release.yml must stage a draft release instead of uploading straight to an "
+            "already-public release, where a later upload failure leaves it partial."
+        )
+
+    def step_index(name: str) -> int:
+        for index, step_name in enumerate(names):
+            if step_name == name:
+                return index
+        raise AssertionError(f"release.yml's publish job is missing the {name!r} step.")
+
+    create = step_index("Stage the release as a draft")
+    upload = step_index("Upload this run's assets to the staged release")
+    confirm = step_index("Confirm the staged release holds every asset")
+    undraft = step_index("Undraft the confirmed release")
+    published = step_index("Confirm the published release holds every asset")
+    assert "--draft" in scripts[confirm] and "--published" in scripts[published]
+    assert create < upload < confirm < undraft < published, (
+        "release.yml must create the draft, upload the assets, confirm all five, and only "
+        "then undraft; the published confirmation must follow the undraft."
+    )
+    assert "steps.stage.outputs.draft == 'true'" in str(steps[undraft].get("if", "")), (
+        "the undraft step must run only when the staged release is still a draft; a "
+        "recovery of an already-published release must not try to undraft it."
+    )
+
+    stage = scripts[create]
+    for asset in _RELEASE_ASSET_CONTRACT:
+        assert asset in stage, f"the draft stage must expect the release asset {asset!r}."
+    assert "upload-assets.txt" in stage and "expected-assets.txt" in stage
+    assert "gh api --paginate" in stage and "select(.tag_name ==" in stage, (
+        "the stage step must look up every release object at the tag, not only the one "
+        "the tag endpoint happens to return."
+    )
+    assert "refusing to pick one" in stage, (
+        "the stage step must fail closed when a duplicate draft and a published release "
+        "share the tag."
+    )
+
+    confirmation = _release_confirmation_script(repo_root)
+    assert 'asset.get("state") != "uploaded"' in confirmation, (
+        "the confirmation must reject an asset that is not fully uploaded."
+    )
+    assert 'asset.get("size") != local.stat().st_size' in confirmation, (
+        "the confirmation must reject an upload whose size disagrees with the local artifact."
+    )
+
+
+def test_release_asset_confirmation_rejects_a_partial_release(repo_root: Path) -> None:
+    """Exercise the shipped confirmation: a full draft passes, a partial one fails."""
+    script = _release_confirmation_script(repo_root)
+    expected = [
+        "baluffo-portable-0.0.0.zip",
+        "baluffo-ship-0.0.0.zip",
+        "baluffo-desktop-update-manifest.json",
+        "Baluffo-0.0.0-x86_64.AppImage",
+        "baluffo-desktop-update-manifest-linux.json",
+    ]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        dist = root / "dist"
+        dist.mkdir()
+        (dist / "expected-assets.txt").write_text("\n".join(expected) + "\n", encoding="utf-8")
+        (dist / "upload-assets.txt").write_text("\n".join(expected) + "\n", encoding="utf-8")
+        (dist / "confirm_release_assets.py").write_text(script, encoding="utf-8")
+        for name in expected:
+            (dist / name).write_bytes(b"asset")
+        asset_rows = [{"name": name, "state": "uploaded", "size": 5} for name in expected]
+        release = {"tag_name": "v0.0.0", "draft": True, "assets": asset_rows}
+
+        def invoke(*args: str) -> subprocess.CompletedProcess[str]:
+            (dist / "release.json").write_text(json.dumps(release), encoding="utf-8")
+            return subprocess.run(
+                [sys.executable, str(dist / "confirm_release_assets.py"), *args],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        complete = invoke("--draft")
+        assert complete.returncode == 0, complete.stderr
+
+        release["assets"] = asset_rows[:-1]
+        missing = invoke("--draft")
+        assert missing.returncode == 1, missing.stderr
+        assert "not attached" in missing.stderr
+
+        release["assets"] = [{"name": name, "state": "uploaded", "size": 5} for name in expected]
+        (dist / expected[0]).write_bytes(b"asset-too-long")
+        wrong_size = invoke("--draft")
+        assert wrong_size.returncode == 1, wrong_size.stderr
+        assert "bytes" in wrong_size.stderr
+
+        (dist / expected[0]).write_bytes(b"asset")
+        still_draft = invoke("--published")
+        assert still_draft.returncode == 1, still_draft.stderr
+        assert "still a draft" in still_draft.stderr
+
+        release["draft"] = False
+        published = invoke("--published")
+        assert published.returncode == 0, published.stderr
 
 
 def test_container_image_installs_the_playwright_driver_runtime(repo_root: Path) -> None:

@@ -9,8 +9,10 @@ name: Release
 # AppImage and no Linux manifest. `Build Container` had failed at 20:33:47Z and
 # `build-linux` at 20:35:26Z, and the release shipped anyway because the
 # Windows channel finished last. Publication now happens here, in one job that
-# `needs` all three channels, so a release cannot go public with a channel
-# missing.
+# `needs` all three channels. It stages the five assets on a draft release,
+# confirms the full asset set (and the rebuilt assets' sizes), and only then
+# undrafts, so a failed channel or a failed second upload leaves the release a
+# draft instead of a public release with 3 of 5 assets.
 #
 # Recovering an already published tag without moving it runs this same workflow
 # with `channels=linux-only` (only the missing Linux assets are rebuilt) or
@@ -141,44 +143,160 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Publish the Windows assets
-        if: needs.windows.result == 'success'
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ steps.release.outputs.tag }}
-          name: Baluffo ${{ steps.release.outputs.tag }}
-          body_path: release-notes.md
-          fail_on_unmatched_files: true
-          files: |
-            dist/baluffo-portable-${{ steps.release.outputs.version }}.zip
-            dist/baluffo-ship-${{ steps.release.outputs.version }}.zip
-            dist/baluffo-desktop-update-manifest.json
-
-      - name: Publish the Linux assets
-        if: needs.linux.result == 'success'
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ steps.release.outputs.tag }}
-          name: Baluffo ${{ steps.release.outputs.tag }}
-          body_path: release-notes.md
-          fail_on_unmatched_files: true
-          files: |
-            dist/Baluffo-${{ steps.release.outputs.version }}-x86_64.AppImage
-            dist/baluffo-desktop-update-manifest-linux.json
-
-      - name: Confirm the release holds every asset
+      - name: Prepare the release asset confirmation
         run: |
-          missing=0
-          for asset in \
-            "baluffo-portable-${{ steps.release.outputs.version }}.zip" \
-            "baluffo-ship-${{ steps.release.outputs.version }}.zip" \
-            "baluffo-desktop-update-manifest.json" \
-            "Baluffo-${{ steps.release.outputs.version }}-x86_64.AppImage" \
-            "baluffo-desktop-update-manifest-linux.json"; do
-            if ! gh release view "${{ steps.release.outputs.tag }}" --json assets \
-              --jq '.assets[].name' | grep -qxF "$asset"; then
-              echo "missing release asset: $asset" >&2
-              missing=1
+          mkdir -p dist
+          cat > dist/confirm_release_assets.py <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          dist = Path("dist")
+          release = json.loads((dist / "release.json").read_text(encoding="utf-8"))
+          expected = [
+              name
+              for name in (dist / "expected-assets.txt").read_text(encoding="utf-8").splitlines()
+              if name
+          ]
+          uploaded = {
+              name
+              for name in (dist / "upload-assets.txt").read_text(encoding="utf-8").splitlines()
+              if name
+          }
+          assets = {asset.get("name"): asset for asset in release.get("assets") or []}
+          problems = []
+          for name in expected:
+              asset = assets.get(name)
+              if asset is None:
+                  problems.append(f"{name}: not attached")
+                  continue
+              if asset.get("state") != "uploaded":
+                  problems.append(f"{name}: state={asset.get('state')!r}")
+                  continue
+              if name not in uploaded:
+                  continue
+              local = dist / name
+              if not local.is_file():
+                  problems.append(f"{name}: local file is missing")
+              elif asset.get("size") != local.stat().st_size:
+                  problems.append(
+                      f"{name}: uploaded {asset.get('size')} bytes, local {local.stat().st_size}"
+                  )
+          if "--published" in sys.argv and release.get("draft"):
+              problems.append("the release is still a draft")
+          if problems:
+              print("the release is not ready: " + "; ".join(problems), file=sys.stderr)
+              raise SystemExit(1)
+          print(
+              f"release {release.get('tag_name')} holds all {len(expected)} assets "
+              f"(draft={release.get('draft')})"
+          )
+          PY
+
+      - name: Stage the release as a draft
+        id: stage
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          windows_assets=(
+            "baluffo-portable-${RELEASE_VERSION}.zip"
+            "baluffo-ship-${RELEASE_VERSION}.zip"
+            "baluffo-desktop-update-manifest.json"
+          )
+          linux_assets=(
+            "Baluffo-${RELEASE_VERSION}-x86_64.AppImage"
+            "baluffo-desktop-update-manifest-linux.json"
+          )
+          upload_assets=()
+          if [ "${{ needs.windows.result }}" = "success" ]; then
+            upload_assets+=("${windows_assets[@]}")
+          fi
+          if [ "${{ needs.linux.result }}" = "success" ]; then
+            upload_assets+=("${linux_assets[@]}")
+          fi
+          if [ "${#upload_assets[@]}" -eq 0 ]; then
+            echo "this run built no release assets" >&2
+            exit 1
+          fi
+          printf '%s\n' "${windows_assets[@]}" "${linux_assets[@]}" > dist/expected-assets.txt
+          printf '%s\n' "${upload_assets[@]}" > dist/upload-assets.txt
+          for asset in "${upload_assets[@]}"; do
+            if [ ! -f "dist/${asset}" ]; then
+              echo "this run's artifact is missing: ${asset}" >&2
+              exit 1
             fi
           done
-          exit "$missing"
+
+          list_releases() {
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+              --jq ".[] | select(.tag_name == \"${RELEASE_TAG}\") | \"\(.id)\t\(.draft)\""
+          }
+          read_releases() {
+            local output
+            if ! output="$(list_releases)"; then
+              echo "cannot list releases at ${RELEASE_TAG}" >&2
+              exit 1
+            fi
+            releases=()
+            if [ -n "${output}" ]; then
+              mapfile -t releases <<< "${output}"
+            fi
+          }
+
+          read_releases
+          if [ "${#releases[@]}" -gt 1 ]; then
+            echo "more than one release object exists at ${RELEASE_TAG}; refusing to pick one" >&2
+            exit 1
+          fi
+          if [ "${#releases[@]}" -eq 0 ]; then
+            gh release create "$RELEASE_TAG" --draft --verify-tag \
+              --title "Baluffo ${RELEASE_TAG}" --notes-file release-notes.md
+            read_releases
+            if [ "${#releases[@]}" -ne 1 ]; then
+              echo "created a draft at ${RELEASE_TAG} but cannot find it back" >&2
+              exit 1
+            fi
+          fi
+          IFS=$'\t' read -r release_id is_draft <<< "${releases[0]}"
+          echo "release_id=${release_id}" >> "$GITHUB_OUTPUT"
+          echo "draft=${is_draft}" >> "$GITHUB_OUTPUT"
+
+          # Keep the body on this checkout's changelog section: a recovery checks out
+          # the tag, and a rerun of a failed publish reuses the same draft.
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${release_id}" \
+            -F body=@release-notes.md > /dev/null
+
+      - name: Upload this run's assets to the staged release
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mapfile -t assets < dist/upload-assets.txt
+          gh release upload "$RELEASE_TAG" "${assets[@]/#/dist/}" --clobber
+
+      - name: Confirm the staged release holds every asset
+        env:
+          RELEASE_ID: ${{ steps.stage.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" > dist/release.json
+          python dist/confirm_release_assets.py --draft
+
+      - name: Undraft the confirmed release
+        if: steps.stage.outputs.draft == 'true'
+        env:
+          RELEASE_ID: ${{ steps.stage.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
+            -F draft=false > /dev/null
+
+      - name: Confirm the published release holds every asset
+        env:
+          RELEASE_ID: ${{ steps.stage.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" > dist/release.json
+          python dist/confirm_release_assets.py --published

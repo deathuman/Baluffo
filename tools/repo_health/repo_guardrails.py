@@ -1127,6 +1127,8 @@ def run_workflow_group() -> list[GuardFailure]:
             "test_package_json_packaged_smoke_scripts_use_direct_dist_by_default",
             "test_package_json_perf_scripts_reuse_existing_perf_entrypoints",
             "test_release_publication_waits_for_every_channel",
+            "test_release_publication_is_a_draft_until_every_asset_is_confirmed",
+            "test_release_asset_confirmation_rejects_a_partial_release",
             "test_a_tag_publishes_only_through_the_release_workflow",
             "test_container_image_installs_the_playwright_driver_runtime",
         )
