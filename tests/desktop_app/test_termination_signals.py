@@ -11,6 +11,7 @@ Two failures are pinned here because both left the app unusable in a different w
 from __future__ import annotations
 
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -118,6 +119,9 @@ def test_termination_handler_turns_a_real_sigterm_into_exit(tmp_path: Path) -> N
     )
     try:
         assert process.stdout is not None
+        # A child that hangs before printing must fail fast instead of stalling the lane.
+        readable, _, _ = select.select([process.stdout], [], [], 30)
+        assert readable, "child did not print 'ready' within 30s"
         assert process.stdout.readline().strip() == "ready"
         process.send_signal(signal.SIGTERM)
         remaining, _ = process.communicate(timeout=30)
