@@ -1159,10 +1159,15 @@ _RELEASE_ASSET_CONTRACT = (
 )
 
 
-def _release_publish_steps(repo_root: Path) -> list[dict[str, object]]:
-    release = yaml.safe_load(
+def release_workflow(repo_root: Path) -> dict[str, Any]:
+    workflow: dict[str, Any] = yaml.safe_load(
         (repo_root / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     )
+    return workflow
+
+
+def _release_publish_steps(repo_root: Path) -> list[dict[str, object]]:
+    release = release_workflow(repo_root)
     steps = release["jobs"]["publish"]["steps"]
     assert isinstance(steps, list) and steps, "release.yml's publish job should declare steps."
     return steps
@@ -1223,6 +1228,12 @@ def test_release_publication_is_a_draft_until_every_asset_is_confirmed(repo_root
         "the undraft step must run only when the staged release is still a draft; a "
         "recovery of an already-published release must not try to undraft it."
     )
+    concurrency = str(release_workflow(repo_root).get("concurrency", {}).get("group", ""))
+    assert "release_tag" in concurrency and "github.ref_name" in concurrency, (
+        "release.yml must key publication by the release tag through the dispatch "
+        "input, so a tag push and a recovery dispatch for that tag serialize instead "
+        "of staging one draft twice."
+    )
 
     stage = scripts[create]
     for asset in _RELEASE_ASSET_CONTRACT:
@@ -1249,6 +1260,10 @@ def test_release_publication_is_a_draft_until_every_asset_is_confirmed(repo_root
     )
     assert "python dist/confirm_release_assets.py --published" in scripts[published], (
         "the published confirmation must run the generated confirmation."
+    )
+    assert "--clobber" in scripts[upload], (
+        "the upload step must pass --clobber, so a rerun replaces an asset a failed "
+        "upload already attached instead of failing on it."
     )
     for index, step in enumerate(steps):
         assert not step.get("continue-on-error"), (
@@ -1397,6 +1412,7 @@ if command[:2] == ["release", "upload"]:
     found = release()
     if found is None or command[2:3] != [tag]:
         fail("upload target is missing")
+    clobber = "--clobber" in command
     for file in command[3:]:
         if file == "--clobber":
             continue
@@ -1405,6 +1421,8 @@ if command[:2] == ["release", "upload"]:
             fail(f"upload failed for {name}")
         if name == drop_asset:
             continue
+        if not clobber and any(asset["name"] == name for asset in found["assets"]):
+            fail(f"{name} already exists; pass --clobber to replace it")
         found["assets"] = [asset for asset in found["assets"] if asset["name"] != name]
         found["assets"].append(
             {"name": name, "state": "uploaded", "size": Path(file).stat().st_size}
@@ -1499,10 +1517,12 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
     ) -> subprocess.CompletedProcess[str]:
         step = step_by_name[name]
         script = template(str(step.get("run", "")), release_id)
-        step_env = {
-            str(key): template(str(value), release_id)
-            for key, value in (step.get("env") or {}).items()
-        }
+        env = step.get("env")
+        step_env = (
+            {str(key): template(str(value), release_id) for key, value in env.items()}
+            if isinstance(env, dict)
+            else {}
+        )
         (root / "step.sh").write_text(script, encoding="utf-8")
         return subprocess.run(
             [shell, "-c", 'gh() { python ./fake_gh.py "$@"; }; source ./step.sh'],
@@ -1522,7 +1542,8 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
 
     def staged(root: Path) -> dict[str, Any]:
         state: dict[str, Any] = json.loads((root / "fake-state.json").read_text(encoding="utf-8"))
-        return state["releases"][tag]
+        release: dict[str, Any] = state["releases"][tag]
+        return release
 
     def staged_outputs(root: Path, variables: dict[str, str]) -> dict[str, str]:
         prepared = run(root, variables, "Prepare the release asset confirmation")
