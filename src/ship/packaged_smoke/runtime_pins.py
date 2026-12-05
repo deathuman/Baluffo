@@ -305,7 +305,10 @@ def run_runtime_pins_check(
                 "so the package's pins cannot be proven"
             )
         else:
-            plain_mark = len(requests)
+            # Every child runs to completion before the next one starts, so
+            # clearing between arms attributes each request to the right child
+            # and keeps a late keep-alive out of another arm's verdict.
+            requests.clear()
             plain_run = run_child_script(
                 resolved_exe,
                 runtime_root,
@@ -313,9 +316,9 @@ def run_runtime_pins_check(
                 stdin_payload=crawl_payload(page_url, use_browser=False),
                 timeout_s=timeout_s,
             )
-            plain_requests = list(requests[plain_mark:])
+            plain_requests = list(requests)
             crawl = parse_child_json(plain_run["stdout"])
-            browser_mark = len(requests)
+            requests.clear()
             browser_run = run_child_script(
                 resolved_exe,
                 runtime_root,
@@ -323,9 +326,9 @@ def run_runtime_pins_check(
                 stdin_payload=crawl_payload(page_url, use_browser=True),
                 timeout_s=timeout_s,
             )
-            browser_requests = list(requests[browser_mark:])
+            browser_requests = list(requests)
             browser_crawl = parse_child_json(browser_run["stdout"])
-            refusal_mark = len(requests)
+            requests.clear()
             refusal_run = run_child_script(
                 resolved_exe,
                 runtime_root,
@@ -334,7 +337,7 @@ def run_runtime_pins_check(
                 hide_modules=(SHIPPED_BROWSER_MODULE,),
                 timeout_s=timeout_s,
             )
-            refusal_requests = list(requests[refusal_mark:])
+            refusal_requests = list(requests)
             browser_unavailable = parse_child_json(refusal_run["stdout"])
             probe_path = runtime_root / "src" / PROBE_SCRIPT_NAME
             probe_run: dict[str, Any] | None = None
@@ -346,7 +349,7 @@ def run_runtime_pins_check(
                     "bundle's Playwright pin cannot be proven"
                 )
             else:
-                probe_mark = len(requests)
+                requests.clear()
                 probe_run = run_child_script(
                     resolved_exe,
                     runtime_root,
@@ -355,7 +358,7 @@ def run_runtime_pins_check(
                     script_args=(page_url,),
                     timeout_s=timeout_s,
                 )
-                probe_requests = list(requests[probe_mark:])
+                probe_requests = list(requests)
                 probe = parse_child_json(probe_run["stdout"])
             evaluated = evaluate_runtime_pins(
                 crawl=crawl,

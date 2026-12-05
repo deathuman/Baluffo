@@ -62,6 +62,8 @@ def _browser_unavailable(
     *,
     status: str = "error",
     classification: str = "browser_unavailable",
+    finish_reason: str = "browser_unavailable",
+    browser_requested: bool = True,
     fetched_count: int = 0,
     response_count: int = 0,
     fallback: bool = False,
@@ -86,8 +88,8 @@ def _browser_unavailable(
         ],
         "partialErrors": [error],
         "stats": {
-            "finish_reason": "browser_unavailable",
-            "browser_requested": True,
+            "finish_reason": finish_reason,
+            "browser_requested": browser_requested,
             "browser_enabled": False,
             "downloader/response_count": response_count,
         },
@@ -145,6 +147,8 @@ def test_evaluate_runtime_pins_passes_when_both_pins_and_javascript_prove_out() 
     assert details["crawlRequestedPage"] is True
     assert set(details["crawlPlaywrightStats"]) == set(PLAYWRIGHT_STAT_KEYS)
     assert details["browserUnavailableClassification"] == "browser_unavailable"
+    assert details["browserUnavailableFinishReason"] == "browser_unavailable"
+    assert details["browserUnavailableRequestedBrowser"] is True
     assert details["browserUnavailableFetchedCount"] == 0
     assert details["browserUnavailableResponseCount"] == 0
     assert details["browserUnavailableFallbackRecommended"] is False

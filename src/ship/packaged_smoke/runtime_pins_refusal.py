@@ -33,6 +33,8 @@ def evaluate_browser_unavailable(
     details: dict[str, Any] = {
         "browserUnavailableStatus": str(refusal_detail.get("status") or ""),
         "browserUnavailableClassification": str(refusal_detail.get("classification") or ""),
+        "browserUnavailableFinishReason": str(refusal_stats.get("finish_reason") or ""),
+        "browserUnavailableRequestedBrowser": bool(refusal_stats.get("browser_requested")),
         "browserUnavailableFetchedCount": int(refusal_detail.get("fetchedCount") or 0),
         "browserUnavailableKeptCount": int(refusal_detail.get("keptCount") or 0),
         "browserUnavailableFallbackRecommended": bool(
@@ -59,6 +61,14 @@ def evaluate_browser_unavailable(
         failures.append("the refused browser request still recommended a browser fallback")
     if details["browserUnavailableRequestedPage"]:
         failures.append("the refused browser request still requested its start page")
-    if "not installed" not in details["browserUnavailableError"]:
+    if details["browserUnavailableFinishReason"] != "browser_unavailable":
+        failures.append(
+            "the browser refusal reported finish reason "
+            f"{details['browserUnavailableFinishReason'] or 'none'} instead of "
+            "browser_unavailable"
+        )
+    if not details["browserUnavailableRequestedBrowser"]:
+        failures.append("the browser refusal was not a browser request at all")
+    if f"{SHIPPED_BROWSER_MODULE}" not in details["browserUnavailableError"]:
         failures.append("the browser refusal did not name scrapy_playwright as not installed")
     return details, failures

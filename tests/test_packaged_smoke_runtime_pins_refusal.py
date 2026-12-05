@@ -39,8 +39,21 @@ def test_evaluate_runtime_pins_fails_when_the_refusal_still_requests_the_page() 
 
 
 def test_evaluate_runtime_pins_fails_when_the_refusal_names_no_missing_module() -> None:
-    evaluated = _evaluate(browser_unavailable=_browser_unavailable(error="browser refused"))
+    refused = _browser_unavailable(
+        error="browser refused: some other crawler library is not installed"
+    )
+    evaluated = _evaluate(browser_unavailable=refused)
     assert any("did not name scrapy_playwright" in failure for failure in evaluated["failures"])
+
+
+def test_evaluate_runtime_pins_fails_when_the_refusal_reports_another_finish_reason() -> None:
+    evaluated = _evaluate(browser_unavailable=_browser_unavailable(finish_reason="browser_error"))
+    assert any("instead of browser_unavailable" in failure for failure in evaluated["failures"])
+
+
+def test_evaluate_runtime_pins_fails_when_the_refusal_was_not_a_browser_request() -> None:
+    evaluated = _evaluate(browser_unavailable=_browser_unavailable(browser_requested=False))
+    assert any("was not a browser request" in failure for failure in evaluated["failures"])
 
 
 def test_evaluate_runtime_pins_fails_when_the_refusal_child_never_reports() -> None:
