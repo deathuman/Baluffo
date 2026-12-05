@@ -1283,6 +1283,17 @@ def test_release_publication_is_a_draft_until_every_asset_is_confirmed(repo_root
     assert 'asset.get("size") != local.stat().st_size' in confirmation, (
         "the confirmation must reject an upload whose size disagrees with the local artifact."
     )
+    verify = (repo_root / "tools" / "verify_release.py").read_text(encoding="utf-8")
+    for pattern in (
+        "baluffo-portable-{version}.zip",
+        "baluffo-ship-{version}.zip",
+        "Baluffo-{version}-x86_64.AppImage",
+        "MANIFEST_ASSETS",
+    ):
+        assert pattern in verify, (
+            f"tools/verify_release.py must check the release asset {pattern!r}: a rename "
+            "that only updates the workflow would publish and then fail the check."
+        )
 
 
 def test_release_asset_confirmation_rejects_a_partial_release(repo_root: Path) -> None:
@@ -1359,6 +1370,7 @@ state = json.loads(state_path.read_text(encoding="utf-8"))
 tag = state["tag"]
 fail_upload = os.environ.get("FAKE_GH_FAIL_UPLOAD", "")
 drop_asset = os.environ.get("FAKE_GH_DROP_ASSET", "")
+fail_list = os.environ.get("FAKE_GH_FAIL_LIST", "")
 
 
 def save() -> None:
@@ -1435,6 +1447,8 @@ if command[:1] != ["api"]:
 
 method, url, fields = parse(command[1:])
 if "--paginate" in command:
+    if fail_list:
+        fail("cannot list releases")
     expression = command[command.index("--jq") + 1]
     wanted = re.search(r'tag_name == "([^"]+)"', expression).group(1)
     found = release()
@@ -1625,6 +1639,17 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         release = staged(root)
         assert release["draft"] is False
         assert release["undrafted"] == 0
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        prepare(root)
+        variables = environment(FAKE_GH_FAIL_LIST="1")
+        prepared = run(root, variables, "Prepare the release asset confirmation")
+        assert prepared.returncode == 0, prepared.stderr
+        stage = run(root, variables, "Stage the release as a draft")
+        assert stage.returncode != 0, "a failed release lookup must fail the stage"
+        state: dict[str, Any] = json.loads((root / "fake-state.json").read_text(encoding="utf-8"))
+        assert tag not in state["releases"], "a failed lookup must not create a release"
 
 
 def test_container_image_installs_the_playwright_driver_runtime(repo_root: Path) -> None:

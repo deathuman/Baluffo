@@ -13,7 +13,7 @@ name: Release
 # confirms the full asset set (and the rebuilt assets' sizes), and only then
 # undrafts, so a failed second upload inside this job leaves the release a draft
 # instead of a public release with 3 of 5 assets; a failed channel skips this
-# job, so no release exists.
+# job, so a fresh tag has no release and a recovery leaves the existing one.
 #
 # Recovering an already published tag without moving it runs this same workflow
 # with `channels=linux-only` (only the missing Linux assets are rebuilt) or
