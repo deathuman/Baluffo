@@ -1,0 +1,180 @@
+name: Release
+
+# The one workflow that publishes a release, and the only path a `v*` tag takes.
+#
+# Before this workflow existed, `build-portable-exe` and `build-linux` each ended
+# in their own `softprops/action-gh-release` step, so the first channel to finish
+# created the release and a later one appended to it. v0.3.071 went public at
+# 2026-12-04T20:47:54Z holding 3 of its 5 assets: the Windows files, but no
+# AppImage and no Linux manifest. `Build Container` had failed at 20:33:47Z and
+# `build-linux` at 20:35:26Z, and the release shipped anyway because the
+# Windows channel finished last. Publication now happens here, in one job that
+# `needs` all three channels, so a release cannot go public with a channel
+# missing.
+#
+# Recovering an already published tag without moving it runs this same workflow
+# with `channels=linux-only` (only the missing Linux assets are rebuilt) or
+# `channels=all` (every channel is rebuilt). The tag, its commit and its
+# existing assets are never deleted, moved or recreated.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to rebuild and publish (for example v0.3.071)
+        required: true
+      bundle_version:
+        description: Bundle version override; defaults to the tag without its leading v
+        required: false
+        default: ""
+      channels:
+        description: Rebuild every channel, or only the Linux assets a failed release is missing
+        type: choice
+        options:
+          - all
+          - linux-only
+        default: all
+
+permissions:
+  contents: write
+  packages: write
+  actions: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+# One release identity at a time: a recovery dispatch must not publish while the
+# tag push's own run still uploads, and a cancelled half-published release is
+# worse than a queued one, so the second run waits instead of cancelling.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    # A tag push rebuilds every channel; a recovery dispatch rebuilds Windows
+    # only when it asks for every channel.
+    if: ${{ github.event_name == 'push' || inputs.channels == 'all' }}
+    uses: ./.github/workflows/build-portable-exe.yml
+    with:
+      bundle_version: ${{ inputs.bundle_version }}
+      release_tag: ${{ inputs.release_tag }}
+    secrets: inherit
+
+  linux:
+    uses: ./.github/workflows/build-linux.yml
+    with:
+      bundle_version: ${{ inputs.bundle_version }}
+      release_tag: ${{ inputs.release_tag }}
+    secrets: inherit
+
+  container:
+    if: ${{ github.event_name == 'push' || inputs.channels == 'all' }}
+    uses: ./.github/workflows/build-container.yml
+    with:
+      release_tag: ${{ inputs.release_tag }}
+    secrets: inherit
+
+  publish:
+    needs: [windows, linux, container]
+    # `always()` keeps this job from being skipped when a need was skipped (a
+    # linux-only recovery skips windows and container); the explicit result
+    # checks are the real gate, so a failed or cancelled channel leaves the
+    # release unpublished instead of shipping the assets that did finish.
+    if: >-
+      always()
+      && needs.linux.result == 'success'
+      && (needs.windows.result == 'success' || needs.windows.result == 'skipped')
+      && (needs.container.result == 'success' || needs.container.result == 'skipped')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # A recovery dispatch checks out the tag whose assets are missing, so
+          # the notes and identity checks describe that tag, not `main`.
+          ref: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Resolve the release tag and version
+        id: release
+        run: |
+          release_tag="${{ inputs.release_tag }}"
+          if [ -n "$release_tag" ]; then
+            version="${{ inputs.bundle_version }}"
+            if [ -z "$version" ]; then
+              version="${release_tag#v}"
+            fi
+          else
+            release_tag="${{ github.ref_name }}"
+            version="${release_tag#v}"
+          fi
+          echo "tag=$release_tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # The notes come from the changelog section for this version, not from the
+      # tag annotation: the release used to be created with a missing `body_path`
+      # and rendered the tag annotation instead, and extracting here keeps the
+      # notes current when a recovery republishes.
+      - name: Extract release notes
+        run: |
+          python scripts/extract_release_notes.py \
+            --version "${{ steps.release.outputs.version }}" \
+            --changelog docs/CHANGELOG.md \
+            --output release-notes.md
+
+      - name: Download every channel artifact
+        uses: actions/download-artifact@v8
+        with:
+          pattern: "*"
+          path: dist
+          merge-multiple: true
+
+      - name: Publish the Windows assets
+        if: needs.windows.result == 'success'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: Baluffo ${{ steps.release.outputs.tag }}
+          body_path: release-notes.md
+          fail_on_unmatched_files: true
+          files: |
+            dist/baluffo-portable-${{ steps.release.outputs.version }}.zip
+            dist/baluffo-ship-${{ steps.release.outputs.version }}.zip
+            dist/baluffo-desktop-update-manifest.json
+
+      - name: Publish the Linux assets
+        if: needs.linux.result == 'success'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: Baluffo ${{ steps.release.outputs.tag }}
+          body_path: release-notes.md
+          fail_on_unmatched_files: true
+          files: |
+            dist/Baluffo-${{ steps.release.outputs.version }}-x86_64.AppImage
+            dist/baluffo-desktop-update-manifest-linux.json
+
+      - name: Confirm the release holds every asset
+        run: |
+          missing=0
+          for asset in \
+            "baluffo-portable-${{ steps.release.outputs.version }}.zip" \
+            "baluffo-ship-${{ steps.release.outputs.version }}.zip" \
+            "baluffo-desktop-update-manifest.json" \
+            "Baluffo-${{ steps.release.outputs.version }}-x86_64.AppImage" \
+            "baluffo-desktop-update-manifest-linux.json"; do
+            if ! gh release view "${{ steps.release.outputs.tag }}" --json assets \
+              --jq '.assets[].name' | grep -qxF "$asset"; then
+              echo "missing release asset: $asset" >&2
+              missing=1
+            fi
+          done
+          exit "$missing"

@@ -49,11 +49,16 @@ def test_ghcr_workflow_builds_multi_arch_image_without_pr_push() -> None:
 
     assert "push:" in content
     assert "branches: [main]" in content
-    assert 'tags: ["v*"]' in content
+    assert "workflow_call:" in content
     assert "workflow_dispatch:" in content
+    # A v* tag builds the image through release.yml, which publishes only once
+    # all three channels have succeeded, so this workflow must not trigger on a tag.
+    assert 'tags: ["v*"]' not in content
     assert content.count("paths-ignore:") == 2
     assert (
-        "# Branch path filters do not apply to tag pushes. Version tags still publish." in content
+        "# Branch path filters do not apply to tag pushes, and a `v*` tag no longer\n"
+        "    # triggers this workflow directly: `release.yml` calls it as its `container`"
+        in content
     )
     for ignored_path in (
         "docs/**",

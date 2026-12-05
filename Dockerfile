@@ -21,8 +21,13 @@ FROM python:3.13-slim
 # purger returns dirty/muzzy pages after a 1 s decay, keeping RSS close to
 # the live heap. MMAP_THRESHOLD forces large transient buffers (HTML bodies,
 # parse trees) through mmap for immediate OS reclamation on free.
+# Playwright's bundled driver links libatomic.so.1 from Playwright 1.65 on, and
+# `playwright install --with-deps` starts that driver before it can install its
+# own dependencies. Without the library the layer exits 127 ("libatomic.so.1:
+# cannot open shared object file") and no image is built, which is why every
+# container build since the 2026-12-03 dependency bump failed.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libjemalloc2 \
+    && apt-get install -y --no-install-recommends libatomic1 libjemalloc2 \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

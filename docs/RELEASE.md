@@ -246,7 +246,7 @@ Portable desktop in-app update flow:
 - The jobs-page desktop UI must surface `Check for updates`, `Download`, `Install and restart`, install-progress, and failure/retry states.
 - Background download failures must remain visible in the Jobs-page updater panel, using the persisted updater `lastError` and a retry download action instead of reverting to the generic available-update CTA.
 - The updater downloads the artifact its platform installs from the selected GitHub release -- the portable ZIP on Windows, the AppImage on Linux -- and never overwrites the resolved data root from the downloaded artifact.
-- Each platform is described by one signed manifest asset: `baluffo-desktop-update-manifest.json` (Windows, built and published by `build-portable-exe`) and `baluffo-desktop-update-manifest-linux.json` (Linux, built and published by `build-linux`). Both use the same schema and signing key; only `portable_artifact` differs, and a client only ever reads its own platform's asset. Publishing them separately keeps the two release workflows from having to agree on one file.
+- Each platform is described by one signed manifest asset: `baluffo-desktop-update-manifest.json` (Windows, built by the `windows` job of the `Release` workflow) and `baluffo-desktop-update-manifest-linux.json` (Linux, built by its `linux` job). Both use the same schema and signing key; only `portable_artifact` differs, and a client only ever reads its own platform's asset. Each channel builds its own platform's file and one job publishes both, so the two channel jobs never have to agree on one.
 - Install handoff writes `install-plan.json`, copies the updater helper to a temp path outside the install root, and closes the running app before the helper mutates the runtime. On Windows that helper is `BaluffoUpdater.exe`; on Linux it is the `baluffo-updater` binary shipped in the AppImage, copied out of the read-only mount before the swap.
 - The install plan carries `artifactKind`, `targetArtifactPath`, and `relaunchArgs` so the helper knows a Windows install replaces a directory tree while a Linux install replaces the running AppImage file and relaunches it with the same launch mode (`--appimage-extract-and-run` when that is how it was started).
 - A Linux AppImage update needs a writable folder: the helper stages the new build beside the current one, renames it into place, and keeps the previous file as a rollback until the new build reports readiness. The preflight refuses, with a clear message, an AppImage in a folder the user cannot write to.
@@ -500,7 +500,7 @@ When one version is intended to be both the public desktop release and the conta
 1. Confirm `main`, `origin/main`, `src/app_version.py`, `docs/CHANGELOG.md`, and release metadata all name the same version, and confirm the target tag/release does not already exist.
 2. Run `npm run release:preflight` on the exact commit to tag, then confirm the repo is still clean. If a packaged lane fails after the fast half passed, fix it and rerun `npm run release:preflight:packaged`.
 3. Build local desktop artifacts for the same version: `npm run build:portable-exe -- --bundle-version <version>` and `npm run build:ship-bundle -- --bundle-version <version>`, then verify the portable ZIP and ship ZIP embed `app/current.txt == <version>` and `APP_VERSION = "<version>"`.
-4. Create an annotated `v<version>` tag only after local gates and artifact checks pass, push only that tag, and watch every tag-triggered workflow that can publish artifacts: `build-portable-exe`, `Build Container`, and `build-linux`. Pushing the tag now runs the same pre-push gate as `main` (`lint:precommit:ci` plus `lint:deadcode:js`), so a green local run is still the only thing standing between you and a published release — the tag push is not a bypass.
+4. Create an annotated `v<version>` tag only after local gates and artifact checks pass, push only that tag, and watch the one `Release` workflow it starts: its `windows`, `linux`, and `container` jobs build in parallel and its `publish` job runs only after all three have succeeded, so a failed channel leaves the release unpublished instead of shipping the channels that finished. Pushing the tag now runs the same pre-push gate as `main` (`lint:precommit:ci` plus `lint:deadcode:js`), so a green local run is still the only thing standing between you and a published release — the tag push is not a bypass.
 
 Steps 5–8 are one command once the tag workflows have finished: `python tools/verify_release.py --tag v<version>`. It fails on a draft or prerelease, a stale draft release at the same tag, a missing asset, a manifest whose signature does not verify against the committed public key, an artifact URL, digest or size that disagrees with the uploaded asset, a tag that is not annotated or that disagrees with the local tag, and a `v<version>` image that is not a `linux/amd64` plus `linux/arm64` OCI index labelled with the tagged commit. It prints the final index digest and the per-platform digests for step 10. Run the checks below by hand only to explain a failure.
 
@@ -539,13 +539,14 @@ When a release commit must be built from a clean tree, preserve local runtime st
 Release tags are immutable. When a tagged workflow fails and the fix belongs on `main`, rebuild the release assets from `main` while keeping the original tag and commit:
 
 ```powershell
-gh workflow run build-portable-exe.yml --ref main `
-  -f release_tag=v<version> -f bundle_version=<version>
+gh workflow run release.yml --ref main `
+  -f release_tag=v<version> -f bundle_version=<version> -f channels=linux-only
 ```
 
 - `--ref main` dispatches from the **fixed** `main`, not the tag, so the recovery run uses current workflow code. Dispatching without it checks out the tag's original commit and reproduces the same failure.
 - `release_tag` targets the existing release; nothing is deleted, moved, or recreated.
 - `bundle_version` must match the tag's version or the published asset names will disagree with the release.
+- `channels=linux-only` rebuilds the Linux AppImage and Linux manifest and skips the Windows and container rebuilds; use `channels=all` when the Windows assets also need rebuilding.
 
 After the run completes, re-verify the published assets against the refreshed desktop update manifest: version, channel, schema, key id, signature, `portable_artifact` and `ship_recovery_artifact` URLs, checksums, and sizes.
 
@@ -804,7 +805,7 @@ Do not read "preflight passed" as "all gates passed"; the tag-push workflows run
 
 `release:preflight` and the tag workflow's `Run release gates` step are **not** the same command set, and a green preflight does not predict a green tag run. The concrete differences:
 
-| Lane | `release:preflight` | `build-portable-exe.yml` release gates | Enforced elsewhere |
+| Lane | `release:preflight` | `release.yml` `windows` job's release gates | Enforced elsewhere |
 | --- | --- | --- | --- |
 | `npm run lint:precommit` (all-files gate) | yes | no | `lint.yml` runs `lint:precommit:ci`; the pre-push hook runs it on `main` and `v*` tags |
 | `npm run security:js` | yes | no | `lint.yml` |
@@ -820,7 +821,7 @@ Two rows deserve a note:
 
 - **`check:published-version` now has an automated home.** The manual preflight keeps it warn-only, but `build-container.yml` runs it with `--strict` on branch pushes, before QEMU, Buildx or the image build. A container-affecting push under a version GHCR already serves therefore fails the build instead of overwriting the tag: `deathuman-baluffo/umbrel-app.yml` still names the version an existing install already runs, so nothing would tell that install to update. Tag pushes and manual dispatches are exempt because they are the deliberate release and recovery paths, and a registry outage still degrades to a skip rather than blocking every build.
 - **The tag workflow runs 15 packaged desktop lanes; local preflight runs 20.** The tag's `Run release gates` step has 19 commands in total, 15 of them packaged. Preflight adds `admin-reclaim-startup` and the update path/rollback/repair/reextract rehearsals. The tag-time set is a deliberate trade-off, not an oversight: these are the slowest and most environment-sensitive lanes (measured `Run release gates` at 17m26s in CI), and the cost of running them on every push was judged higher than the benefit. The accepted consequence is that a regression in packaged desktop behaviour can reach `main` and is only caught by the next tag's release gate. If a packaged regression ever ships, that is where to look first.
-- **`build-linux` adds two gates the table's tag column omits.** It runs `npm run typecheck:py` (the Linux mypy pass that caught the 0.3.071 `winerror` fixture) and the AppImage update rehearsal; `build-container.yml` runs its own `check:published-version --strict`. A green `build-portable-exe` tag run therefore does not cover the Linux or container channels.
+- **`build-linux` adds two gates the table's Windows lane omits.** It runs `npm run typecheck:py` (the Linux mypy pass that caught the 0.3.071 `winerror` fixture) and the AppImage update rehearsal; `build-container.yml` runs its own `check:published-version --strict`. A green `windows` job in `Release` therefore does not cover the Linux or container channels.
 
 The Windows release runner needs **both** Playwright runtimes installed, because the frontend unit lane imports `@playwright/test` while the portable builder imports Python Playwright, and each resolves a different browser revision. `build-portable-exe.yml` installs both and fails fast naming a missing cache entry; a workflow that installs only one will hang the unit lane rather than fail it.
 
@@ -858,7 +859,7 @@ The public image target is:
 ghcr.io/deathuman/baluffo
 ```
 
-The GHCR workflow builds `linux/amd64` and `linux/arm64` using Docker buildx and QEMU. Pull request builds validate the image without pushing; default-branch and tag builds publish to GHCR when the workflow runs. Docs, tests, and repo-process-only branch/PR changes are path-filtered out so they do not republish the current app-version or `latest` tags. Tag pushes and manual `workflow_dispatch` publishes are not skipped by those path filters.
+The GHCR workflow builds `linux/amd64` and `linux/arm64` using Docker buildx and QEMU. Pull request builds validate the image without pushing; default-branch pushes and the `Release` workflow's `container` job publish to GHCR. Docs, tests, and repo-process-only branch/PR changes are path-filtered out so they do not republish the current app-version or `latest` tags. A `v*` tag builds the image through `release.yml`, which publishes only once the Windows and Linux channels have also succeeded, and manual `workflow_dispatch` publishes are not skipped by those path filters.
 
 ### Umbrel Community App Store
 

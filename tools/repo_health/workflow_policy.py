@@ -37,7 +37,6 @@ def test_release_workflow_uses_canonical_test_entrypoints() -> None:
         "npm run test:frontend:packaged:jobs-pipeline",
         "npm run probe:desktop:startup:jobs:cold",
         "python scripts/build_ship_bundle.py",
-        "python scripts/extract_release_notes.py",
         "python scripts/build_desktop_update_release.py",
     ):
         assert expected_command in workflow_text, (
@@ -1039,3 +1038,102 @@ def test_package_json_perf_scripts_reuse_existing_perf_entrypoints(repo_root: Pa
     assert scripts["perf:startup:cold"] == "npm run probe:desktop:startup:cold"
     assert scripts["perf:startup:pair"] == "npm run probe:desktop:startup:pair"
     assert scripts["perf:startup:warm"] == "npm run probe:desktop:startup:warm"
+
+
+def _workflow_triggers(workflow: object) -> dict[str, object]:
+    """The trigger mapping of a parsed workflow (PyYAML reads `on` as True)."""
+    assert isinstance(workflow, dict)
+    triggers = workflow.get("on") or workflow.get(True) or {}
+    assert isinstance(triggers, dict)
+    return triggers
+
+
+def test_release_publication_waits_for_every_channel(repo_root: Path) -> None:
+    """A release must not publish before every channel has built.
+
+    v0.3.071 went public at 2026-12-04T20:47:54Z with 3 of its 5 assets: the
+    Windows files, but no AppImage and no Linux manifest. ``Build Container`` had
+    failed at 20:33:47Z and ``build-linux`` at 20:35:26Z, yet the release went
+    public because each channel workflow ended in its own
+    ``softprops/action-gh-release`` step, so the channel that finished last
+    published a release the other two never finished building. Publication now
+    happens in one job that ``needs`` all three channels.
+    """
+    workflows = repo_root / ".github" / "workflows"
+    release_path = workflows / "release.yml"
+    assert release_path.is_file(), "release.yml must be the single release workflow."
+    release = yaml.safe_load(release_path.read_text(encoding="utf-8"))
+    jobs = release["jobs"]
+
+    assert set(jobs["publish"]["needs"]) == {"windows", "linux", "container"}, (
+        "release.yml's publish job must need every channel, so it cannot run "
+        "before the AppImage and the Linux manifest exist."
+    )
+    for channel in ("windows", "linux", "container"):
+        assert channel in jobs, f"release.yml is missing the {channel} job."
+        assert "uses" in jobs[channel], f"the {channel} job must call its channel workflow."
+        assert "secrets" in jobs[channel], f"the {channel} job must inherit its secrets."
+
+    triggers = _workflow_triggers(release)
+    assert set(triggers) == {"push", "workflow_dispatch"}, (
+        "release.yml must run on a v* tag and on the manual recovery dispatch."
+    )
+    assert "python scripts/extract_release_notes.py" in release_path.read_text(encoding="utf-8"), (
+        "release.yml must extract the release notes from the changelog section."
+    )
+
+    dispatch = yaml.dump(triggers["workflow_dispatch"])
+    assert "linux-only" in dispatch, (
+        "release.yml's dispatch must offer a linux-only recovery that skips the "
+        "Windows and container rebuilds."
+    )
+
+
+def test_a_tag_publishes_only_through_the_release_workflow(repo_root: Path) -> None:
+    """A v* tag must reach publication only through release.yml.
+
+    Each channel workflow builds and uploads its own artifacts but must never
+    create or update the release: two publishers race, and the channel that
+    finishes first publishes a release whose other channels failed. It must also
+    stay callable, because release.yml is the only thing that runs it for a tag.
+    """
+    workflows = repo_root / ".github" / "workflows"
+    release_text = (workflows / "release.yml").read_text(encoding="utf-8")
+
+    assert "softprops/action-gh-release" in release_text, (
+        "release.yml must publish the release assets."
+    )
+    for channel_workflow in (
+        "build-portable-exe.yml",
+        "build-linux.yml",
+        "build-container.yml",
+    ):
+        text = (workflows / channel_workflow).read_text(encoding="utf-8")
+        assert "softprops/action-gh-release" not in text, (
+            f"{channel_workflow} must not publish the release itself: two "
+            "publishers race and the first one to finish publishes a release "
+            "whose other channel failed."
+        )
+        triggers = _workflow_triggers(yaml.safe_load(text))
+        assert "workflow_call" in triggers, f"{channel_workflow} must be callable from release.yml."
+
+
+def test_container_image_installs_the_playwright_driver_runtime(repo_root: Path) -> None:
+    """The image must install the library Playwright's bundled driver links.
+
+    The driver shipped with Playwright 1.65.3 links ``libatomic.so.1``, and
+    ``python -m playwright install --with-deps chromium`` runs that driver
+    before it can install its own dependencies. Without the library the layer
+    exits 127 and no image is built, so ``Build Container`` failed on every run
+    from the 2026-12-03 dependency bump until v0.3.071 shipped without one.
+    """
+    dockerfile = (repo_root / "Dockerfile").read_text(encoding="utf-8")
+
+    assert "libatomic1" in dockerfile, (
+        "the Dockerfile must install libatomic1: Playwright's bundled Node "
+        "driver links libatomic.so.1 before --with-deps can install anything."
+    )
+    assert dockerfile.index("libatomic1") < dockerfile.index("python -m playwright install"), (
+        "libatomic1 must be installed on an earlier line than "
+        "`python -m playwright install`, because the driver needs it to start."
+    )

@@ -1126,6 +1126,9 @@ def run_workflow_group() -> list[GuardFailure]:
             "test_package_json_dev_pipeline_uses_module_entrypoint",
             "test_package_json_packaged_smoke_scripts_use_direct_dist_by_default",
             "test_package_json_perf_scripts_reuse_existing_perf_entrypoints",
+            "test_release_publication_waits_for_every_channel",
+            "test_a_tag_publishes_only_through_the_release_workflow",
+            "test_container_image_installs_the_playwright_driver_runtime",
         )
     ]
     # Q7: a test_* in a policy module is not a test until a group names it. Three

@@ -1,6 +1,23 @@
 name: build-linux
 
+# This is the Linux channel of a release, not a publisher. `release.yml` calls it
+# as its `linux` job and publishes the assets itself once all three channel jobs
+# have succeeded, so a Linux failure can no longer be published over by the
+# Windows channel finishing first. The standalone dispatch can still rebuild the
+# assets alone.
 on:
+  workflow_call:
+    inputs:
+      bundle_version:
+        description: Bundle version override
+        required: false
+        type: string
+        default: ""
+      release_tag:
+        description: Existing release tag to build
+        required: false
+        type: string
+        default: ""
   workflow_dispatch:
     inputs:
       bundle_version:
@@ -8,15 +25,12 @@ on:
         required: false
         default: ""
       release_tag:
-        description: Existing release tag to publish
+        description: Existing release tag to build
         required: false
         default: ""
-  push:
-    tags:
-      - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -46,7 +60,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq chromium-browser curl libfuse2 xvfb
+          sudo apt-get install -y -qq chromium-browser curl libatomic1 libfuse2 xvfb
 
       - name: Install Python dependencies
         # Test tooling is pinned in requirements-test.txt, not the runtime lock.
@@ -182,30 +196,3 @@ jobs:
           name: baluffo-desktop-update-manifest-linux-${{ env.BALUFFO_VERSION }}
           path: dist/baluffo-desktop-update-manifest-linux.json
           retention-days: 30
-
-      # Publish the notes from the changelog, not from the tag message. This
-      # workflow usually finishes before build-portable-exe, so whichever one runs
-      # first creates the release. Without a body_path the release shipped with an
-      # empty body and rendered the tag annotation until the Windows workflow
-      # updated it -- and had that workflow failed, it would have shipped with no
-      # notes at all and nothing would have noticed. Extracting here rather than
-      # reading the tracked release-notes.md means the notes can never be stale.
-      # Same condition as the publish step it feeds. A branch dispatch builds a
-      # CI version (0.0.0-ci.N) that no changelog names, so extracting notes for
-      # a release that will not be published failed the lane after a rehearsal
-      # that had passed.
-      - name: Extract release notes
-        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
-        run: |
-          python scripts/extract_release_notes.py --version ${{ env.BALUFFO_VERSION }} --changelog docs/CHANGELOG.md --output release-notes.md
-
-      - name: Publish GitHub release
-        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ env.BALUFFO_RELEASE_TAG }}
-          name: Baluffo ${{ env.BALUFFO_RELEASE_TAG }}
-          body_path: release-notes.md
-          files: |
-            dist/Baluffo-${{ env.BALUFFO_VERSION }}-x86_64.AppImage
-            dist/baluffo-desktop-update-manifest-linux.json
