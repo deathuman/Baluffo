@@ -546,7 +546,8 @@ gh workflow run release.yml --ref main `
 - `--ref main` dispatches from the **fixed** `main`, not the tag, so the recovery run uses current workflow code. Dispatching without it checks out the tag's original commit and reproduces the same failure.
 - `release_tag` targets the existing release; nothing is deleted, moved, or recreated.
 - `bundle_version` must match the tag's version or the published asset names will disagree with the release.
-- `channels=linux-only` rebuilds the Linux AppImage and Linux manifest and skips the Windows and container rebuilds; use `channels=all` when the Windows assets also need rebuilding.
+- `channels=linux-only` rebuilds the Linux AppImage and Linux manifest and skips the Windows rebuild; use `channels=all` when the Windows assets also need rebuilding. Neither rebuilds the container image: it belongs to the tag, and container-side fixes ship as a new patch version.
+- The rebuilt assets carry `main`'s fixed code at the tag's version: each channel pins `APP_VERSION` to `bundle_version`, so the AppImage, its manifest and the update rehearsal all agree with the release they are attached to.
 
 After the run completes, re-verify the published assets against the refreshed desktop update manifest: version, channel, schema, key id, signature, `portable_artifact` and `ship_recovery_artifact` URLs, checksums, and sizes.
 

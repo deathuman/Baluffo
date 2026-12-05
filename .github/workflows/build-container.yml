@@ -2,12 +2,6 @@ name: Build Container
 
 on:
   workflow_call:
-    inputs:
-      release_tag:
-        description: Existing release tag to build the image for
-        required: false
-        type: string
-        default: ""
   push:
     branches: [main]
     # Branch path filters do not apply to tag pushes, and a `v*` tag no longer
@@ -100,10 +94,6 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
-        with:
-          # A recovery builds the version whose image is missing, so it checks
-          # out that tag rather than `main`'s newer version.
-          ref: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref }}
 
       - name: Resolve app version
         id: version

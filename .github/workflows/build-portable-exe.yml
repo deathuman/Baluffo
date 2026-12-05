@@ -53,6 +53,32 @@ jobs:
         with:
           python-version: "3.13"
 
+      # A recovery builds `main`'s fixed code for an already published tag, so
+      # the tree has to declare that tag's version: the portable build, its
+      # manifest and the packaged smoke all compare against `APP_VERSION`, and a
+      # tree still declaring a newer version would build assets for the wrong
+      # release.
+      - name: Apply the recovery bundle version
+        if: ${{ inputs.bundle_version != '' }}
+        shell: pwsh
+        run: |
+          $pin = @'
+          import re
+          from pathlib import Path
+
+          path = Path("src/app_version.py")
+          path.write_text(
+              re.sub(
+                  r'APP_VERSION = "[^"]+"',
+                  'APP_VERSION = "${{ inputs.bundle_version }}"',
+                  path.read_text(encoding="utf-8"),
+                  count=1,
+              ),
+              encoding="utf-8",
+          )
+          '@
+          $pin | python -
+
       - uses: actions/setup-node@v6
         with:
           node-version: "25.8.0"

@@ -14,8 +14,9 @@ name: Release
 #
 # Recovering an already published tag without moving it runs this same workflow
 # with `channels=linux-only` (only the missing Linux assets are rebuilt) or
-# `channels=all` (every channel is rebuilt). The tag, its commit and its
-# existing assets are never deleted, moved or recreated.
+# `channels=all` (the Windows and Linux assets are rebuilt; the container image
+# is tag-only because container fixes ship as a new patch version). The tag, its
+# commit and its existing assets are never deleted, moved or recreated.
 
 on:
   push:
@@ -72,10 +73,12 @@ jobs:
     secrets: inherit
 
   container:
-    if: ${{ github.event_name == 'push' || inputs.channels == 'all' }}
+    # The container image is a shipped-channel artifact, so only a tag builds
+    # it. A recovery of an already published tag never rebuilds the image under
+    # that tag: container-side fixes ship as a new patch version instead, and a
+    # `channels=all` dispatch rebuilds only the desktop channels.
+    if: ${{ github.event_name == 'push' }}
     uses: ./.github/workflows/build-container.yml
-    with:
-      release_tag: ${{ inputs.release_tag }}
     secrets: inherit
 
   publish:

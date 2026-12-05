@@ -1078,14 +1078,20 @@ def test_release_publication_waits_for_every_channel(repo_root: Path) -> None:
     assert set(triggers) == {"push", "workflow_dispatch"}, (
         "release.yml must run on a v* tag and on the manual recovery dispatch."
     )
-    assert "python scripts/extract_release_notes.py" in release_path.read_text(encoding="utf-8"), (
+    release_text = release_path.read_text(encoding="utf-8")
+    assert "python scripts/extract_release_notes.py" in release_text, (
         "release.yml must extract the release notes from the changelog section."
+    )
+    publish = yaml.dump(jobs["publish"])
+    assert "inputs.release_tag" in publish, (
+        "the publish job must check out the recovered tag, so its notes describe "
+        "the release being repaired."
     )
 
     dispatch = yaml.dump(triggers["workflow_dispatch"])
     assert "linux-only" in dispatch, (
         "release.yml's dispatch must offer a linux-only recovery that skips the "
-        "Windows and container rebuilds."
+        "Windows rebuild and the container image."
     )
 
 
@@ -1116,6 +1122,11 @@ def test_a_tag_publishes_only_through_the_release_workflow(repo_root: Path) -> N
         )
         triggers = _workflow_triggers(yaml.safe_load(text))
         assert "workflow_call" in triggers, f"{channel_workflow} must be callable from release.yml."
+        if channel_workflow != "build-container.yml":
+            assert "Apply the recovery bundle version" in text, (
+                f"{channel_workflow} must pin the recovery's bundle version, so "
+                "its assets carry the version of the release they rebuild."
+            )
 
 
 def test_container_image_installs_the_playwright_driver_runtime(repo_root: Path) -> None:
