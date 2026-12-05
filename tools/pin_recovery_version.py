@@ -7,8 +7,12 @@ packaged smoke and the release-notes guardrail all compare against
 ``APP_VERSION``. This rewrites both the version and the tracked release-notes
 artifact, in one place, so the two channel workflows cannot drift apart.
 
+This is CI-only tooling, so it lives under ``tools/`` rather than ``scripts/``:
+``scripts/`` is shipped in the container image and would trip the republish gate
+on a version that is already published.
+
 Usage:
-  python scripts/pin_recovery_version.py 0.3.071
+  python tools/pin_recovery_version.py 0.3.071
 """
 
 from __future__ import annotations
@@ -37,10 +41,15 @@ def pin_recovery_version(
     changelog_path: Path = CHANGELOG_PATH,
     release_notes_path: Path = RELEASE_NOTES_PATH,
 ) -> None:
-    """Rewrite ``APP_VERSION`` and the tracked release notes to ``version``."""
-    text = app_version_path.read_text(encoding="utf-8")
-    app_version_path.write_text(bump_app_version(text, version), encoding="utf-8")
+    """Rewrite the tracked release notes and ``APP_VERSION`` to ``version``.
+
+    The notes are extracted first: a version that has left the changelog fails
+    there, before the tree has been half-rewritten. ``newline="\\n"`` keeps the
+    repo's LF-only contract on a Windows runner.
+    """
     build_release_notes(changelog_path, version, release_notes_path)
+    text = app_version_path.read_text(encoding="utf-8")
+    app_version_path.write_text(bump_app_version(text, version), encoding="utf-8", newline="\n")
 
 
 def main(argv: list[str] | None = None) -> int:

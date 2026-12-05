@@ -781,7 +781,7 @@ both halves.
 
 ## Packaged AppImage Update Rehearsal Contract
 
-- `npm run test:frontend:packaged:update-rehearsal:appimage` is the packaged `N -> N+1` updater gate for the Linux AppImage. `build-linux` runs it against the AppImage it is about to publish.
+- `npm run test:frontend:packaged:update-rehearsal:appimage` is the packaged `N -> N+1` updater gate for the Linux AppImage. `build-linux` runs it against the AppImage it builds, before `Release` publishes it.
 - It must prove all of the following:
   - the running AppImage reads `baluffo-desktop-update-manifest-linux.json` and offers the release it names,
   - the download verifies against the manifest digest,

@@ -47,9 +47,10 @@ permissions:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
-# One release identity at a time: a recovery dispatch must not publish while the
-# tag push's own run still uploads, and a cancelled half-published release is
-# worse than a queued one, so the second run waits instead of cancelling.
+# One run per ref: two recovery dispatches from `main` queue instead of
+# publishing at once, and a cancelled half-published release is worse than a
+# queued one, so the second run waits instead of cancelling. A `v*` tag is its
+# own ref, so its run is a separate identity from a dispatch on `main`.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false

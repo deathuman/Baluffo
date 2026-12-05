@@ -1135,7 +1135,7 @@ def test_a_tag_publishes_only_through_the_release_workflow(repo_root: Path) -> N
         triggers = _workflow_triggers(yaml.safe_load(text))
         assert "workflow_call" in triggers, f"{channel_workflow} must be callable from release.yml."
         if channel_workflow != "build-container.yml":
-            assert "python scripts/pin_recovery_version.py" in text, (
+            assert "python tools/pin_recovery_version.py" in text, (
                 f"{channel_workflow} must pin the recovery's version, so its "
                 "assets and release notes carry the version of the release they "
                 "rebuild."

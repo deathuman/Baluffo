@@ -62,7 +62,7 @@ jobs:
       # assets for the wrong release.
       - name: Pin the recovery version
         if: ${{ inputs.bundle_version != '' }}
-        run: python scripts/pin_recovery_version.py "${{ inputs.bundle_version }}"
+        run: python tools/pin_recovery_version.py "${{ inputs.bundle_version }}"
 
       - uses: actions/setup-node@v6
         with:

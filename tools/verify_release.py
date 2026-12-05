@@ -669,7 +669,10 @@ def main(argv: list[str] | None = None) -> int:
     image = args.image or f"ghcr.io/{repo.lower()}"
     transport = Transport(args.timeout)
 
-    print(f"verifying {repo} release {tag} and image {image}")
+    if args.skip_image:
+        print(f"verifying {repo} release {tag} (image checks skipped)")
+    else:
+        print(f"verifying {repo} release {tag} and image {image}")
     try:
         report = verify_release(
             tag=tag,

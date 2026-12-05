@@ -4,10 +4,10 @@
     "<root>": 2065,
     "frontend": 55771,
     "probes": 758,
-    "scripts": 27939,
+    "scripts": 27877,
     "src": 228781,
     "styles": 11783,
-    "tests": 330559,
-    "tools": 47830
+    "tests": 330583,
+    "tools": 47904
   }
 }
