@@ -30,6 +30,7 @@ from src.scrapers.spiders.generic_careers import GenericCareersSpider
 from src.shared.playwright_stats import (
     BROWSER_UNAVAILABLE_CLASSIFICATION,
     PLAYWRIGHT_STAT_KEYS,
+    SCRAPY_PLAYWRIGHT_MODULE,
 )
 
 _EXPECTED_CRAWL_EXCEPTIONS = (OSError, RuntimeError, TimeoutError, ValueError)
@@ -409,7 +410,7 @@ def _run_scrapy(validated: dict[str, Any]) -> dict[str, Any]:
     browser_requested = bool(runtime.get("use_browser", False))
     browser_enabled = False
     if browser_requested:
-        if importlib.util.find_spec("scrapy_playwright") is None:
+        if importlib.util.find_spec(SCRAPY_PLAYWRIGHT_MODULE) is None:
             return _browser_unavailable_envelope(
                 source_name=source_name,
                 studio=studio,

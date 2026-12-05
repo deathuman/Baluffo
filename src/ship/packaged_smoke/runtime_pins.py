@@ -280,6 +280,36 @@ def evaluate_runtime_pins(
     return {"ok": not failures, "failures": failures, "details": details}
 
 
+def _run_child_arm(
+    requests: list[str],
+    *,
+    exe_path: Path,
+    runtime_root: Path,
+    script_name: str,
+    stdin_payload: str,
+    timeout_s: float,
+    hide_modules: tuple[str, ...] = (),
+    script_args: tuple[str, ...] = (),
+) -> tuple[dict[str, Any], list[str]]:
+    """Run one child and return its output with only its own requests.
+
+    The child runs to completion before this returns, so clearing first gives
+    each arm exactly the requests its own process made instead of a slice a
+    late connection could land in the wrong arm's window.
+    """
+    requests.clear()
+    run = run_child_script(
+        exe_path,
+        runtime_root,
+        script_name,
+        stdin_payload=stdin_payload,
+        script_args=script_args,
+        hide_modules=hide_modules,
+        timeout_s=timeout_s,
+    )
+    return run, list(requests)
+
+
 def run_runtime_pins_check(
     deps: Any,
     *,
@@ -305,39 +335,33 @@ def run_runtime_pins_check(
                 "so the package's pins cannot be proven"
             )
         else:
-            # Every child runs to completion before the next one starts, so
-            # clearing between arms attributes each request to the right child
-            # and keeps a late keep-alive out of another arm's verdict.
-            requests.clear()
-            plain_run = run_child_script(
-                resolved_exe,
-                runtime_root,
-                SHIPPED_RUNNER_SCRIPT,
+            plain_run, plain_requests = _run_child_arm(
+                requests,
+                exe_path=resolved_exe,
+                runtime_root=runtime_root,
+                script_name=SHIPPED_RUNNER_SCRIPT,
                 stdin_payload=crawl_payload(page_url, use_browser=False),
                 timeout_s=timeout_s,
             )
-            plain_requests = list(requests)
             crawl = parse_child_json(plain_run["stdout"])
-            requests.clear()
-            browser_run = run_child_script(
-                resolved_exe,
-                runtime_root,
-                SHIPPED_RUNNER_SCRIPT,
+            browser_run, browser_requests = _run_child_arm(
+                requests,
+                exe_path=resolved_exe,
+                runtime_root=runtime_root,
+                script_name=SHIPPED_RUNNER_SCRIPT,
                 stdin_payload=crawl_payload(page_url, use_browser=True),
                 timeout_s=timeout_s,
             )
-            browser_requests = list(requests)
             browser_crawl = parse_child_json(browser_run["stdout"])
-            requests.clear()
-            refusal_run = run_child_script(
-                resolved_exe,
-                runtime_root,
-                SHIPPED_RUNNER_SCRIPT,
+            refusal_run, refusal_requests = _run_child_arm(
+                requests,
+                exe_path=resolved_exe,
+                runtime_root=runtime_root,
+                script_name=SHIPPED_RUNNER_SCRIPT,
                 stdin_payload=crawl_payload(page_url, use_browser=True),
                 hide_modules=(SHIPPED_BROWSER_MODULE,),
                 timeout_s=timeout_s,
             )
-            refusal_requests = list(requests)
             browser_unavailable = parse_child_json(refusal_run["stdout"])
             probe_path = runtime_root / "src" / PROBE_SCRIPT_NAME
             probe_run: dict[str, Any] | None = None
@@ -349,16 +373,15 @@ def run_runtime_pins_check(
                     "bundle's Playwright pin cannot be proven"
                 )
             else:
-                requests.clear()
-                probe_run = run_child_script(
-                    resolved_exe,
-                    runtime_root,
-                    PROBE_SCRIPT_NAME,
+                probe_run, probe_requests = _run_child_arm(
+                    requests,
+                    exe_path=resolved_exe,
+                    runtime_root=runtime_root,
+                    script_name=PROBE_SCRIPT_NAME,
                     stdin_payload="",
                     script_args=(page_url,),
                     timeout_s=timeout_s,
                 )
-                probe_requests = list(requests)
                 probe = parse_child_json(probe_run["stdout"])
             evaluated = evaluate_runtime_pins(
                 crawl=crawl,

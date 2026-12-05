@@ -18,6 +18,16 @@ def test_evaluate_runtime_pins_fails_when_the_refusal_fetched_a_page() -> None:
     assert any("still fetched a page" in failure for failure in evaluated["failures"])
 
 
+def test_evaluate_runtime_pins_fails_when_the_refusal_kept_a_job() -> None:
+    evaluated = _evaluate(browser_unavailable=_browser_unavailable(kept_count=1))
+    assert any("still kept a job" in failure for failure in evaluated["failures"])
+
+
+def test_evaluate_runtime_pins_fails_when_the_refusal_reports_an_ok_status() -> None:
+    evaluated = _evaluate(browser_unavailable=_browser_unavailable(status="ok"))
+    assert any("instead of error" in failure for failure in evaluated["failures"])
+
+
 def test_evaluate_runtime_pins_fails_when_the_refusal_downloaded_over_plain_http() -> None:
     evaluated = _evaluate(browser_unavailable=_browser_unavailable(response_count=2))
     assert any(

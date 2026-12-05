@@ -8,7 +8,6 @@ from pathlib import Path
 from unittest import mock
 
 from src.shared.runtime_bootstrap import SHIPPED_RUNNER_SCRIPT, resolve_runtime_bootstrap_root
-from src.ship.child_module_block import CHILD_HIDE_MODULES_ENV
 from src.ship.packaged_smoke import runtime_pins
 from src.ship.packaged_smoke.runtime_pins_child import parse_child_json, run_child_script
 from src.ship.packaged_smoke.runtime_pins_request import PROBE_SCRIPT_NAME, crawl_payload
@@ -81,8 +80,10 @@ def test_run_child_script_hides_the_requested_modules_from_the_child() -> None:
                 timeout_s=5.0,
             )
 
-    env = run.call_args.kwargs["env"]
-    assert env[CHILD_HIDE_MODULES_ENV] == "scrapy_playwright"
+    command = run.call_args.args[0]
+    assert f"--hide-modules={'scrapy_playwright'}" in command
+    assert command.index("--") == len(command) - 1
+    assert "env" not in run.call_args.kwargs
 
 
 def test_run_child_script_hands_no_hide_switch_to_a_normal_child() -> None:
@@ -102,7 +103,9 @@ def test_run_child_script_hands_no_hide_switch_to_a_normal_child() -> None:
                 timeout_s=5.0,
             )
 
-    assert run.call_args.kwargs["env"] is None
+    command = run.call_args.args[0]
+    assert not any(argument.startswith("--hide-modules") for argument in command)
+    assert command[-1] == "--"
 
 
 def test_run_child_script_reports_a_timeout() -> None:

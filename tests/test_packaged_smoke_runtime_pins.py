@@ -65,6 +65,7 @@ def _browser_unavailable(
     finish_reason: str = "browser_unavailable",
     browser_requested: bool = True,
     fetched_count: int = 0,
+    kept_count: int = 0,
     response_count: int = 0,
     fallback: bool = False,
     error: str = (
@@ -80,7 +81,7 @@ def _browser_unavailable(
                 "adapter": "scrapy_static",
                 "status": status,
                 "fetchedCount": fetched_count,
-                "keptCount": 0,
+                "keptCount": kept_count,
                 "error": error,
                 "classification": classification,
                 "browserFallbackRecommended": fallback,
@@ -150,6 +151,8 @@ def test_evaluate_runtime_pins_passes_when_both_pins_and_javascript_prove_out() 
     assert details["browserUnavailableFinishReason"] == "browser_unavailable"
     assert details["browserUnavailableRequestedBrowser"] is True
     assert details["browserUnavailableFetchedCount"] == 0
+    assert details["browserUnavailableKeptCount"] == 0
+    assert details["browserUnavailableStatus"] == "error"
     assert details["browserUnavailableResponseCount"] == 0
     assert details["browserUnavailableFallbackRecommended"] is False
     assert details["browserUnavailableRequestedPage"] is False

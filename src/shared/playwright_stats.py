@@ -11,6 +11,11 @@ instead of silently shrinking the lane's check.
 # it and the adapter keeps it, so the literal lives here once.
 BROWSER_UNAVAILABLE_CLASSIFICATION = "browser_unavailable"
 
+# The Scrapy handler module a browser fallback needs. The runner probes for it,
+# and the packaged lane hides it to prove the refusal, so both name the same
+# module from here.
+SCRAPY_PLAYWRIGHT_MODULE = "scrapy_playwright"
+
 PLAYWRIGHT_STAT_KEYS = (
     "browser_count",
     "context_count",

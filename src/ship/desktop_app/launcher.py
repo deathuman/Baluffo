@@ -58,6 +58,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--started-by", default="")
     parser.add_argument("--owner-idle-timeout-s", type=float, default=0.0)
     parser.add_argument("--script", default="")
+    parser.add_argument(
+        "--hide-modules",
+        action="append",
+        default=[],
+        help=(
+            "Name a module the child script must see as not installed. Repeatable; "
+            "only read in __child_script__ mode."
+        ),
+    )
     parser.add_argument("--desktop-runtime", action="store_true")
     parser.add_argument("--startup-probe", action="store_true")
     args, extra = parser.parse_known_args(argv)
@@ -118,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
             script_argv = script_argv[1:]
         # A lane that rehearses a missing crawler library names it here; an
         # empty value installs nothing and a normal child is unaffected.
-        install_hidden_modules()
+        install_hidden_modules(tuple(args.hide_modules or ()))
         original_argv = list(api.sys.argv)
         try:
             api.sys.argv = [str(script_path), *script_argv]

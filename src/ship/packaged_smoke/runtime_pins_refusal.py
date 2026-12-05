@@ -10,10 +10,20 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.shared.playwright_stats import SCRAPY_PLAYWRIGHT_MODULE
+
 from .common import first_detail, stats_block
 from .runtime_pins_server import PROOF_PAGE_PATH
 
-SHIPPED_BROWSER_MODULE = "scrapy_playwright"
+SHIPPED_BROWSER_MODULE = SCRAPY_PLAYWRIGHT_MODULE
+
+_MUST_BE_ZERO = {
+    "browserUnavailableFetchedCount": "the refused browser request still fetched a page",
+    "browserUnavailableKeptCount": "the refused browser request still kept a job",
+    "browserUnavailableResponseCount": (
+        "the refused browser request still downloaded a response over plain HTTP"
+    ),
+}
 
 
 def evaluate_browser_unavailable(
@@ -22,10 +32,11 @@ def evaluate_browser_unavailable(
 ) -> tuple[dict[str, Any], list[str]]:
     """Check that a browser request without scrapy_playwright was refused.
 
-    The refusal must report ``browser_unavailable``, fetch nothing, recommend
-    no browser fallback and request no page: a plain HTTP download would
-    otherwise be read as a site failure that re-queues the source for the
-    browser it never got.
+    The refusal must report ``browser_unavailable`` as its finish reason for a
+    browser request, fetch nothing, keep no job, recommend no browser
+    fallback and request no page: a plain HTTP download would otherwise be
+    read as a site failure that re-queues the source for the browser it
+    never got.
     """
     refusal_detail = first_detail(refusal)
     refusal_stats = stats_block(refusal)
@@ -53,10 +64,12 @@ def evaluate_browser_unavailable(
             f"{details['browserUnavailableClassification'] or 'none'} instead of "
             "browser_unavailable"
         )
-    if details["browserUnavailableFetchedCount"] > 0:
-        failures.append("the refused browser request still fetched a page")
-    if details["browserUnavailableResponseCount"] > 0:
-        failures.append("the refused browser request still downloaded a response over plain HTTP")
+    failures.extend(failure for key, failure in _MUST_BE_ZERO.items() if details[key] > 0)
+    if details["browserUnavailableStatus"] != "error":
+        failures.append(
+            "the browser refusal reported status "
+            f"{details['browserUnavailableStatus'] or 'none'} instead of error"
+        )
     if details["browserUnavailableFallbackRecommended"]:
         failures.append("the refused browser request still recommended a browser fallback")
     if details["browserUnavailableRequestedPage"]:
