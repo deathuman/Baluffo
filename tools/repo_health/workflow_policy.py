@@ -1302,10 +1302,21 @@ def test_release_publication_is_a_draft_until_every_asset_is_confirmed(repo_root
     assert len(contract["windows"]) == 3 and len(contract["linux"]) == 2, (
         "the contract must keep three Windows and two Linux release assets."
     )
-    for channel_workflow in ("build-portable-exe.yml", "build-linux.yml"):
+    assert len(set(contract["windows"])) == 3 and len(set(contract["linux"])) == 2, (
+        "the contract must keep three distinct Windows and two distinct Linux assets."
+    )
+    for channel_workflow, channel in (
+        ("build-portable-exe.yml", "windows"),
+        ("build-linux.yml", "linux"),
+    ):
         text = (repo_root / ".github" / "workflows" / channel_workflow).read_text(encoding="utf-8")
-        assert ".github/release-assets.json" in text, (
-            f"{channel_workflow} must resolve the release asset names from the shared contract."
+        assert f"python tools/resolve_release_assets.py --channel {channel}" in text, (
+            f"{channel_workflow} must resolve its release asset names through the shared "
+            "resolver, which fails closed on a malformed contract."
+        )
+        assert "name: ${{ steps.release_assets.outputs." in text, (
+            f"{channel_workflow} must name the artifacts it uploads from the resolver, "
+            "not from a copied release asset name."
         )
 
 
@@ -1347,6 +1358,21 @@ def test_release_asset_confirmation_rejects_a_partial_release(repo_root: Path) -
         empty = invoke("--draft")
         assert empty.returncode == 1, empty.stderr
         assert "expected all 5" in empty.stderr
+
+        contract = json.loads(
+            (root / ".github" / "release-assets.json").read_text(encoding="utf-8")
+        )
+        contract["linux"] = contract["linux"][:1]
+        (root / ".github" / "release-assets.json").write_text(
+            json.dumps(contract), encoding="utf-8"
+        )
+        short_contract = invoke("--draft")
+        assert short_contract.returncode == 1, short_contract.stderr
+        assert "three Windows and two Linux" in short_contract.stderr
+        shutil.copy2(
+            repo_root / ".github" / "release-assets.json",
+            root / ".github" / "release-assets.json",
+        )
 
         (dist / "expected-assets.txt").write_text("\n".join(expected) + "\n", encoding="utf-8")
         release["assets"] = asset_rows[:-1]
@@ -1673,6 +1699,24 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         assert stage.returncode != 0, "a failed release lookup must fail the stage"
         state: dict[str, Any] = json.loads((root / "fake-state.json").read_text(encoding="utf-8"))
         assert tag not in state["releases"], "a failed lookup must not create a release"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        prepare(root)
+        variables = environment()
+        contract = json.loads(
+            (root / ".github" / "release-assets.json").read_text(encoding="utf-8")
+        )
+        contract["linux"] = contract["linux"][:1]
+        (root / ".github" / "release-assets.json").write_text(
+            json.dumps(contract), encoding="utf-8"
+        )
+        prepared = run(root, variables, "Prepare the release asset confirmation")
+        assert prepared.returncode == 0, prepared.stderr
+        stage = run(root, variables, "Stage the release as a draft")
+        assert stage.returncode != 0, "a short contract must fail the stage"
+        state: dict[str, Any] = json.loads((root / "fake-state.json").read_text(encoding="utf-8"))
+        assert tag not in state["releases"], "a short contract must not create a release"
 
 
 def test_container_image_installs_the_playwright_driver_runtime(repo_root: Path) -> None:

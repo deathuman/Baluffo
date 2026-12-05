@@ -103,17 +103,17 @@ jobs:
       - name: Resolve release asset names
         id: release_assets
         run: |
-          python - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          contract = json.loads(Path(".github/release-assets.json").read_text(encoding="utf-8"))
-          names = [name.format(version=os.environ["BALUFFO_VERSION"]) for name in contract["linux"]]
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"appimage={names[0]}\n")
-              output.write(f"manifest={names[1]}\n")
-          PY
+          set -euo pipefail
+          list="$(python tools/resolve_release_assets.py --channel linux --version "$BALUFFO_VERSION")"
+          mapfile -t names <<< "$list"
+          if [ "${#names[@]}" -ne 2 ]; then
+            echo "the release asset contract must resolve two Linux assets" >&2
+            exit 1
+          fi
+          {
+            echo "appimage=${names[0]}"
+            echo "manifest=${names[1]}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Check tagged build secrets
         run: |
@@ -213,13 +213,13 @@ jobs:
       - name: Upload AppImage artifact
         uses: actions/upload-artifact@v7
         with:
-          name: Baluffo-${{ env.BALUFFO_VERSION }}-x86_64.AppImage
+          name: ${{ steps.release_assets.outputs.appimage }}
           path: dist/${{ steps.release_assets.outputs.appimage }}
           retention-days: 30
 
       - name: Upload desktop update manifest artifact
         uses: actions/upload-artifact@v7
         with:
-          name: baluffo-desktop-update-manifest-linux-${{ env.BALUFFO_VERSION }}
+          name: ${{ steps.release_assets.outputs.manifest }}
           path: dist/${{ steps.release_assets.outputs.manifest }}
           retention-days: 30

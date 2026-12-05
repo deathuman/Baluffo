@@ -160,9 +160,24 @@ jobs:
               if name
           ]
           contract = json.loads(Path(".github/release-assets.json").read_text(encoding="utf-8"))
+          if set(contract) != {"windows", "linux"}:
+              print("the release contract must declare exactly windows and linux", file=sys.stderr)
+              raise SystemExit(1)
+          if len(contract["windows"]) != 3 or len(contract["linux"]) != 2:
+              print(
+                  "the contract must keep three Windows and two Linux release assets",
+                  file=sys.stderr,
+              )
+              raise SystemExit(1)
+          if len(set(contract["windows"])) != 3 or len(set(contract["linux"])) != 2:
+              print("the release assets must be distinct", file=sys.stderr)
+              raise SystemExit(1)
           expected_count = sum(len(assets) for assets in contract.values())
           if len(expected) != expected_count:
               print(f"expected all {expected_count} release assets, found {len(expected)}", file=sys.stderr)
+              raise SystemExit(1)
+          if len(set(expected)) != len(expected):
+              print("expected the release assets to be distinct", file=sys.stderr)
               raise SystemExit(1)
           uploaded = {
               name
@@ -215,6 +230,13 @@ jobs:
 
           contract = json.loads(Path(".github/release-assets.json").read_text(encoding="utf-8"))
           version = os.environ["RELEASE_VERSION"]
+          if set(contract) != {"windows", "linux"}:
+              raise SystemExit("the release contract must declare exactly windows and linux")
+          for channel, count in {"windows": 3, "linux": 2}.items():
+              if len(contract[channel]) != count:
+                  raise SystemExit(f"the contract must keep {count} {channel} release assets")
+              if len(set(contract[channel])) != count:
+                  raise SystemExit(f"the {channel} release assets must be distinct")
           succeeded = {
               "windows": os.environ["WINDOWS_RESULT"] == "success",
               "linux": os.environ["LINUX_RESULT"] == "success",
@@ -222,6 +244,8 @@ jobs:
           expected = [
               name.format(version=version) for assets in contract.values() for name in assets
           ]
+          if len(set(expected)) != len(expected):
+              raise SystemExit("the release assets must be distinct")
           upload = [
               name.format(version=version)
               for channel, assets in contract.items()
@@ -242,12 +266,6 @@ jobs:
           if not upload:
               raise SystemExit("this run built no release assets")
           PY
-          for asset in "${upload_assets[@]}"; do
-            if [ ! -f "dist/${asset}" ]; then
-              echo "this run's artifact is missing: ${asset}" >&2
-              exit 1
-            fi
-          done
 
           list_releases() {
             gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \

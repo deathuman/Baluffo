@@ -128,18 +128,16 @@ jobs:
         id: release_assets
         shell: pwsh
         run: |
-          @'
-          import json
-          import os
-          from pathlib import Path
-
-          contract = json.loads(Path(".github/release-assets.json").read_text(encoding="utf-8"))
-          names = [name.format(version=os.environ["BALUFFO_VERSION"]) for name in contract["windows"]]
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"portable={names[0]}\n")
-              output.write(f"ship={names[1]}\n")
-              output.write(f"manifest={names[2]}\n")
-          '@ | python -
+          $names = python tools/resolve_release_assets.py --channel windows --version ${{ env.BALUFFO_VERSION }}
+          if ($LASTEXITCODE -ne 0) {
+            throw "the release asset contract could not be resolved"
+          }
+          if ($names.Count -ne 3) {
+            throw "the release asset contract must resolve three Windows assets"
+          }
+          "portable=$($names[0])" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "ship=$($names[1])" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "manifest=$($names[2])" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Check tagged build secrets
         shell: pwsh
@@ -278,17 +276,17 @@ jobs:
       - name: Upload portable artifact
         uses: actions/upload-artifact@v7
         with:
-          name: baluffo-portable-${{ env.BALUFFO_VERSION }}
+          name: ${{ steps.release_assets.outputs.portable }}
           path: dist/${{ steps.release_assets.outputs.portable }}
 
       - name: Upload ship artifact
         uses: actions/upload-artifact@v7
         with:
-          name: baluffo-ship-${{ env.BALUFFO_VERSION }}
+          name: ${{ steps.release_assets.outputs.ship }}
           path: dist/${{ steps.release_assets.outputs.ship }}
 
       - name: Upload desktop update manifest artifact
         uses: actions/upload-artifact@v7
         with:
-          name: baluffo-desktop-update-manifest-${{ env.BALUFFO_VERSION }}
+          name: ${{ steps.release_assets.outputs.manifest }}
           path: dist/${{ steps.release_assets.outputs.manifest }}
