@@ -159,8 +159,10 @@ jobs:
               for name in (dist / "expected-assets.txt").read_text(encoding="utf-8").splitlines()
               if name
           ]
-          if len(expected) != 5:
-              print(f"expected the five release assets, found {len(expected)}", file=sys.stderr)
+          contract = json.loads(Path(".github/release-assets.json").read_text(encoding="utf-8"))
+          expected_count = sum(len(assets) for assets in contract.values())
+          if len(expected) != expected_count:
+              print(f"expected all {expected_count} release assets, found {len(expected)}", file=sys.stderr)
               raise SystemExit(1)
           uploaded = {
               name
@@ -202,30 +204,44 @@ jobs:
         env:
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
+          LINUX_RESULT: ${{ needs.linux.result }}
         run: |
           set -euo pipefail
-          windows_assets=(
-            "baluffo-portable-${RELEASE_VERSION}.zip"
-            "baluffo-ship-${RELEASE_VERSION}.zip"
-            "baluffo-desktop-update-manifest.json"
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          contract = json.loads(Path(".github/release-assets.json").read_text(encoding="utf-8"))
+          version = os.environ["RELEASE_VERSION"]
+          succeeded = {
+              "windows": os.environ["WINDOWS_RESULT"] == "success",
+              "linux": os.environ["LINUX_RESULT"] == "success",
+          }
+          expected = [
+              name.format(version=version) for assets in contract.values() for name in assets
+          ]
+          upload = [
+              name.format(version=version)
+              for channel, assets in contract.items()
+              if succeeded[channel]
+              for name in assets
+          ]
+          dist = Path("dist")
+          dist.mkdir(exist_ok=True)
+          (dist / "expected-assets.txt").write_text(
+              "\n".join(expected) + "\n", encoding="utf-8", newline="\n"
           )
-          linux_assets=(
-            "Baluffo-${RELEASE_VERSION}-x86_64.AppImage"
-            "baluffo-desktop-update-manifest-linux.json"
+          (dist / "upload-assets.txt").write_text(
+              "\n".join(upload) + "\n", encoding="utf-8", newline="\n"
           )
-          upload_assets=()
-          if [ "${{ needs.windows.result }}" = "success" ]; then
-            upload_assets+=("${windows_assets[@]}")
-          fi
-          if [ "${{ needs.linux.result }}" = "success" ]; then
-            upload_assets+=("${linux_assets[@]}")
-          fi
-          if [ "${#upload_assets[@]}" -eq 0 ]; then
-            echo "this run built no release assets" >&2
-            exit 1
-          fi
-          printf '%s\n' "${windows_assets[@]}" "${linux_assets[@]}" > dist/expected-assets.txt
-          printf '%s\n' "${upload_assets[@]}" > dist/upload-assets.txt
+          for name in upload:
+              if not (dist / name).is_file():
+                  raise SystemExit(f"this run's artifact is missing: {name}")
+          if not upload:
+              raise SystemExit("this run built no release assets")
+          PY
           for asset in "${upload_assets[@]}"; do
             if [ ! -f "dist/${asset}" ]; then
               echo "this run's artifact is missing: ${asset}" >&2

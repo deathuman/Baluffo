@@ -1150,13 +1150,12 @@ def test_a_tag_publishes_only_through_the_release_workflow(repo_root: Path) -> N
             )
 
 
-_RELEASE_ASSET_CONTRACT = (
-    "baluffo-portable-${RELEASE_VERSION}.zip",
-    "baluffo-ship-${RELEASE_VERSION}.zip",
-    "baluffo-desktop-update-manifest.json",
-    "Baluffo-${RELEASE_VERSION}-x86_64.AppImage",
-    "baluffo-desktop-update-manifest-linux.json",
-)
+def _release_asset_contract(repo_root: Path) -> tuple[str, ...]:
+    """The five release assets, from the one contract every publisher reads."""
+    contract = json.loads(
+        (repo_root / ".github" / "release-assets.json").read_text(encoding="utf-8")
+    )
+    return tuple(name for assets in contract.values() for name in assets)
 
 
 def release_workflow(repo_root: Path) -> dict[str, Any]:
@@ -1236,8 +1235,12 @@ def test_release_publication_is_a_draft_until_every_asset_is_confirmed(repo_root
     )
 
     stage = scripts[create]
-    for asset in _RELEASE_ASSET_CONTRACT:
-        assert asset in stage, f"the draft stage must expect the release asset {asset!r}."
+    assert ".github/release-assets.json" in stage, (
+        "the stage step must read the one release asset contract instead of a copy."
+    )
+    assert "baluffo-portable-" not in stage and "baluffo-ship-" not in stage, (
+        "the stage step must not carry its own copy of the release asset names."
+    )
     assert "upload-assets.txt" in stage and "expected-assets.txt" in stage
     assert "gh api --paginate" in stage and "select(.tag_name ==" in stage, (
         "the stage step must look up every release object at the tag, not only the one "
@@ -1283,25 +1286,40 @@ def test_release_publication_is_a_draft_until_every_asset_is_confirmed(repo_root
     assert 'asset.get("size") != local.stat().st_size' in confirmation, (
         "the confirmation must reject an upload whose size disagrees with the local artifact."
     )
+    assert ".github/release-assets.json" in confirmation, (
+        "the confirmation must take the expected count from the shared contract."
+    )
     verify = (repo_root / "tools" / "verify_release.py").read_text(encoding="utf-8")
-    for pattern in (
-        "baluffo-portable-{version}.zip",
-        "baluffo-ship-{version}.zip",
-        "Baluffo-{version}-x86_64.AppImage",
-        "MANIFEST_ASSETS",
-    ):
-        assert pattern in verify, (
-            f"tools/verify_release.py must check the release asset {pattern!r}: a rename "
-            "that only updates the workflow would publish and then fail the check."
+    assert 'ROOT / ".github" / "release-assets.json"' in verify, (
+        "tools/verify_release.py must read the shared release asset contract."
+    )
+    contract = json.loads(
+        (repo_root / ".github" / "release-assets.json").read_text(encoding="utf-8")
+    )
+    assert set(contract) == {"windows", "linux"}, (
+        "the release asset contract must declare the Windows and Linux channels."
+    )
+    assert len(contract["windows"]) == 3 and len(contract["linux"]) == 2, (
+        "the contract must keep three Windows and two Linux release assets."
+    )
+    for channel_workflow in ("build-portable-exe.yml", "build-linux.yml"):
+        text = (repo_root / ".github" / "workflows" / channel_workflow).read_text(encoding="utf-8")
+        assert ".github/release-assets.json" in text, (
+            f"{channel_workflow} must resolve the release asset names from the shared contract."
         )
 
 
 def test_release_asset_confirmation_rejects_a_partial_release(repo_root: Path) -> None:
     """Exercise the shipped confirmation: a full draft passes, a partial one fails."""
     script = _release_confirmation_script(repo_root)
-    expected = [asset.replace("${RELEASE_VERSION}", "0.0.0") for asset in _RELEASE_ASSET_CONTRACT]
+    expected = [name.format(version="0.0.0") for name in _release_asset_contract(repo_root)]
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
+        (root / ".github").mkdir()
+        shutil.copy2(
+            repo_root / ".github" / "release-assets.json",
+            root / ".github" / "release-assets.json",
+        )
         dist = root / "dist"
         dist.mkdir()
         (dist / "expected-assets.txt").write_text("\n".join(expected) + "\n", encoding="utf-8")
@@ -1328,7 +1346,7 @@ def test_release_asset_confirmation_rejects_a_partial_release(repo_root: Path) -
         (dist / "expected-assets.txt").write_text("\n", encoding="utf-8")
         empty = invoke("--draft")
         assert empty.returncode == 1, empty.stderr
-        assert "five" in empty.stderr
+        assert "expected all 5" in empty.stderr
 
         (dist / "expected-assets.txt").write_text("\n".join(expected) + "\n", encoding="utf-8")
         release["assets"] = asset_rows[:-1]
@@ -1493,10 +1511,15 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
 
     steps = _release_publish_steps(repo_root)
     step_by_name = {str(step.get("name", "")): step for step in steps}
-    expected = [asset.replace("${RELEASE_VERSION}", "0.0.0") for asset in _RELEASE_ASSET_CONTRACT]
+    expected = [name.format(version="0.0.0") for name in _release_asset_contract(repo_root)]
     tag = "v0.0.0"
 
     def prepare(root: Path) -> dict[str, Any]:
+        (root / ".github").mkdir()
+        shutil.copy2(
+            repo_root / ".github" / "release-assets.json",
+            root / ".github" / "release-assets.json",
+        )
         (root / "dist").mkdir()
         for name in expected:
             (root / "dist" / name).write_bytes(b"asset")

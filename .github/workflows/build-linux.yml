@@ -100,6 +100,21 @@ jobs:
           fi
           echo "BALUFFO_VERSION=$version" >> "$GITHUB_ENV"
 
+      - name: Resolve release asset names
+        id: release_assets
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          contract = json.loads(Path(".github/release-assets.json").read_text(encoding="utf-8"))
+          names = [name.format(version=os.environ["BALUFFO_VERSION"]) for name in contract["linux"]]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"appimage={names[0]}\n")
+              output.write(f"manifest={names[1]}\n")
+          PY
+
       - name: Check tagged build secrets
         run: |
           release_tag="${{ inputs.release_tag }}"
@@ -126,8 +141,9 @@ jobs:
         run: |
           python scripts/build_desktop_update_release.py \
             --version "${{ env.BALUFFO_VERSION }}" \
-            --artifact "dist/Baluffo-${BALUFFO_VERSION}-x86_64.AppImage" \
+            --artifact "dist/${{ steps.release_assets.outputs.appimage }}" \
             --artifact-kind appimage \
+            --output "dist/${{ steps.release_assets.outputs.manifest }}" \
             --github-repo "${{ github.repository }}"
 
       # Bounded: the launcher binds its ports before its accept loop runs, and a
@@ -156,7 +172,7 @@ jobs:
             BALUFFO_DESKTOP_BROWSER_PATH="$chrome" \
             BALUFFO_PACKAGED_SMOKE_RUNTIME=1 \
             python tools/measurements/desktop/spawn_startup.py \
-              --exe "dist/Baluffo-${BALUFFO_VERSION}-x86_64.AppImage" \
+              --exe "dist/${{ steps.release_assets.outputs.appimage }}" \
               --runs 1 --modes cold --probe \
               --output-dir .tmp/spawn-startup-appimage
 
@@ -188,7 +204,7 @@ jobs:
           target_version="$(python -c 'from src.app_version import APP_VERSION; print(APP_VERSION)')"
           after_version="${BALUFFO_VERSION}-rehearsal-target"
           npm run build:linux -- --bundle-version "$after_version"
-          BALUFFO_UPDATE_APPIMAGE_BEFORE="dist/Baluffo-${BALUFFO_VERSION}-x86_64.AppImage" \
+          BALUFFO_UPDATE_APPIMAGE_BEFORE="dist/${{ steps.release_assets.outputs.appimage }}" \
           BALUFFO_UPDATE_APPIMAGE_AFTER="dist/Baluffo-${after_version}-x86_64.AppImage" \
           BALUFFO_UPDATE_TARGET_VERSION="$target_version" \
           BALUFFO_UPDATE_BEFORE_VERSION="0.0.0-ci.0" \
@@ -198,12 +214,12 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: Baluffo-${{ env.BALUFFO_VERSION }}-x86_64.AppImage
-          path: dist/Baluffo-${{ env.BALUFFO_VERSION }}-x86_64.AppImage
+          path: dist/${{ steps.release_assets.outputs.appimage }}
           retention-days: 30
 
       - name: Upload desktop update manifest artifact
         uses: actions/upload-artifact@v7
         with:
           name: baluffo-desktop-update-manifest-linux-${{ env.BALUFFO_VERSION }}
-          path: dist/baluffo-desktop-update-manifest-linux.json
+          path: dist/${{ steps.release_assets.outputs.manifest }}
           retention-days: 30

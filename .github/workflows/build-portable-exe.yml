@@ -124,6 +124,23 @@ jobs:
           "BALUFFO_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "BALUFFO_PORTABLE_BUILD_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
+      - name: Resolve release asset names
+        id: release_assets
+        shell: pwsh
+        run: |
+          @'
+          import json
+          import os
+          from pathlib import Path
+
+          contract = json.loads(Path(".github/release-assets.json").read_text(encoding="utf-8"))
+          names = [name.format(version=os.environ["BALUFFO_VERSION"]) for name in contract["windows"]]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"portable={names[0]}\n")
+              output.write(f"ship={names[1]}\n")
+              output.write(f"manifest={names[2]}\n")
+          '@ | python -
+
       - name: Check tagged build secrets
         shell: pwsh
         run: |
@@ -247,7 +264,7 @@ jobs:
       - name: Create ship bundle zip
         shell: pwsh
         run: |
-          $shipZip = "dist/baluffo-ship-${{ env.BALUFFO_VERSION }}.zip"
+          $shipZip = "dist/${{ steps.release_assets.outputs.ship }}"
           if (Test-Path $shipZip) {
             Remove-Item $shipZip -Force
           }
@@ -256,22 +273,22 @@ jobs:
       - name: Build desktop update manifest
         shell: pwsh
         run: |
-          python scripts/build_desktop_update_release.py --version ${{ env.BALUFFO_VERSION }} --github-repo ${{ github.repository }} --key-id ${{ env.BALUFFO_DESKTOP_UPDATE_KEY_ID }} --ship-zip "dist/baluffo-ship-${{ env.BALUFFO_VERSION }}.zip"
+          python scripts/build_desktop_update_release.py --version ${{ env.BALUFFO_VERSION }} --github-repo ${{ github.repository }} --key-id ${{ env.BALUFFO_DESKTOP_UPDATE_KEY_ID }} --ship-zip "dist/${{ steps.release_assets.outputs.ship }}" --output "dist/${{ steps.release_assets.outputs.manifest }}"
 
       - name: Upload portable artifact
         uses: actions/upload-artifact@v7
         with:
           name: baluffo-portable-${{ env.BALUFFO_VERSION }}
-          path: dist/baluffo-portable-${{ env.BALUFFO_VERSION }}.zip
+          path: dist/${{ steps.release_assets.outputs.portable }}
 
       - name: Upload ship artifact
         uses: actions/upload-artifact@v7
         with:
           name: baluffo-ship-${{ env.BALUFFO_VERSION }}
-          path: dist/baluffo-ship-${{ env.BALUFFO_VERSION }}.zip
+          path: dist/${{ steps.release_assets.outputs.ship }}
 
       - name: Upload desktop update manifest artifact
         uses: actions/upload-artifact@v7
         with:
           name: baluffo-desktop-update-manifest-${{ env.BALUFFO_VERSION }}
-          path: dist/baluffo-desktop-update-manifest.json
+          path: dist/${{ steps.release_assets.outputs.manifest }}

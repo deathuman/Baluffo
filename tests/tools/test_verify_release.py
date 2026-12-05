@@ -319,11 +319,9 @@ def test_classification_helpers_cover_remotes_and_tags() -> None:
     assert verify_release.repo_from_remote("https://gitlab.com/example/baluffo") is None
     assert verify_release.normalize_tag("9.9.9") == "v9.9.9"
     assert verify_release.normalize_tag("v9.9.9") == "v9.9.9"
-    assert verify_release.expected_asset_names(_VERSION) == {
-        *_PAYLOADS,
-        "baluffo-desktop-update-manifest.json",
-        "baluffo-desktop-update-manifest-linux.json",
-    }
+    contract = json.loads((_ROOT / ".github" / "release-assets.json").read_text(encoding="utf-8"))
+    expected = {name.format(version=_VERSION) for assets in contract.values() for name in assets}
+    assert verify_release.expected_asset_names(_VERSION) == expected
     assert verify_release.next_link('/v2/x/tags/list?n=1&last=abc; rel="next"') == (
         "https://ghcr.io/v2/x/tags/list?n=1&last=abc"
     )

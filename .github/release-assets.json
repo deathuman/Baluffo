@@ -1,0 +1,11 @@
+{
+  "windows": [
+    "baluffo-portable-{version}.zip",
+    "baluffo-ship-{version}.zip",
+    "baluffo-desktop-update-manifest.json"
+  ],
+  "linux": [
+    "Baluffo-{version}-x86_64.AppImage",
+    "baluffo-desktop-update-manifest-linux.json"
+  ]
+}

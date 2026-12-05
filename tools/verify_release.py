@@ -55,11 +55,7 @@ DEFAULT_REPO = "deathuman/Baluffo"
 GITHUB_API = "https://api.github.com"
 GHCR_ROOT = "https://ghcr.io"
 PUBLIC_KEYS_PATH = ROOT / "packaging" / PUBLIC_KEYS_FILE
-
-MANIFEST_ASSETS = (
-    "baluffo-desktop-update-manifest.json",
-    "baluffo-desktop-update-manifest-linux.json",
-)
+RELEASE_ASSETS_PATH = ROOT / ".github" / "release-assets.json"
 ARTIFACT_FIELDS = ("portable_artifact", "ship_recovery_artifact")
 INDEX_MEDIA_TYPES = frozenset(
     {
@@ -150,14 +146,19 @@ def repo_from_remote(url: str | None) -> str | None:
     return None
 
 
+def release_asset_patterns() -> tuple[str, ...]:
+    """The five asset patterns the publishers stage, from their one contract."""
+    contract = json.loads(RELEASE_ASSETS_PATH.read_text(encoding="utf-8"))
+    return tuple(name for assets in contract.values() for name in assets)
+
+
+def manifest_asset_names() -> tuple[str, ...]:
+    return tuple(name for name in release_asset_patterns() if "{version}" not in name)
+
+
 def expected_asset_names(version: str) -> set[str]:
     """Every asset the release contract requires for a current release."""
-    return {
-        *MANIFEST_ASSETS,
-        f"Baluffo-{version}-x86_64.AppImage",
-        f"baluffo-portable-{version}.zip",
-        f"baluffo-ship-{version}.zip",
-    }
+    return {name.format(version=version) for name in release_asset_patterns()}
 
 
 def load_public_keys(path: Path = PUBLIC_KEYS_PATH) -> dict[str, bytes]:
@@ -602,7 +603,7 @@ def verify_release(
         local_head=local_head,
     )
 
-    for name in MANIFEST_ASSETS:
+    for name in manifest_asset_names():
         asset = assets.get(name)
         if asset is None:
             continue
