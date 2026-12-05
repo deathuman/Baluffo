@@ -242,13 +242,15 @@ def test_large_exact_identity_preflight_has_no_cross_url_collisions() -> None:
 # distinct link), so the live count bought ~30 s of wall clock without changing the
 # partition outcome: the unresolvable group is 3 rows whatever the population, and
 # every conflict, rejection and identity-count assertion below is scale-independent.
-# 10k keeps the same shape as a live run for the cost-growth check at a tenth of the
-# population.
-_PARTITION_POPULATION_ROWS = 10_000
-# Per-row cost is flat across these sizes, so twice the rows should cost about twice the
-# CPU; the tolerance allows half again as much before the ratio reads as superlinear.
+# 20k keeps the same shape as a live run for the cost-growth check at a quarter of the
+# population and gives that check the 4x span the timing helper documents.
+_PARTITION_POPULATION_ROWS = 20_000
+# Per-row cost is flat across these sizes, so four times the rows should cost about four
+# times the CPU. A 2x span with a 1.5 tolerance set the limit at 3.0x, which a loaded
+# preflight host cleared at 3.1x on constant-factor overhead alone; the 4x span and 2x
+# tolerance put the limit at 8x, still far below the 16x a rows-with-rows pass reads.
 _COST_GROWTH_PROBE_ROWS = 5_000
-_COST_GROWTH_TOLERANCE = 1.5
+_COST_GROWTH_TOLERANCE = 2.0
 
 
 def _identity_rows(population: int) -> list[CanonicalJob]:
@@ -305,8 +307,10 @@ def _identity_preflight_workload(population: int) -> AvailabilityIdentityPrepara
 
 @pytest.mark.slow
 def test_large_population_identity_preflight_partitions_one_unresolvable_candidate() -> None:
-    # Twice the rows must not cost more than 1.5x twice the CPU: a pass that compared
-    # rows with rows (the shape that made the 79k live preflight expensive) reads ~4x.
+    # Four times the rows must not cost more than twice the linear 4x: a pass that
+    # compared rows with rows (the shape that made the 79k live preflight expensive)
+    # reads ~16x, while the 8x limit leaves a loaded host's overhead room to move
+    # without hiding a rows-with-rows pass.
     prepared = assert_sublinear_growth(
         _identity_preflight_workload,
         probe_size=_COST_GROWTH_PROBE_ROWS,
