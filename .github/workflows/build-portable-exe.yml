@@ -59,9 +59,14 @@ jobs:
       # against `APP_VERSION`, and a tree still declaring a newer version would
       # build assets for the wrong release.
       - name: Pin the recovery version
-        if: ${{ inputs.bundle_version != '' }}
+        if: ${{ inputs.bundle_version != '' || inputs.release_tag != '' }}
         shell: pwsh
-        run: python tools/pin_recovery_version.py "${{ inputs.bundle_version }}"
+        run: |
+          $version = "${{ inputs.bundle_version }}"
+          if ([string]::IsNullOrWhiteSpace($version)) {
+            $version = "${{ inputs.release_tag }}"
+          }
+          python tools/pin_recovery_version.py "$version"
 
       - uses: actions/setup-node@v6
         with:

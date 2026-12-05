@@ -29,7 +29,7 @@ def test_pin_recovery_version_rewrites_the_version_and_its_notes(tmp_path: Path)
     release_notes = tmp_path / "release-notes.md"
 
     pin_recovery_version(
-        "0.3.071",
+        "v0.3.071",
         app_version_path=app_version,
         changelog_path=changelog,
         release_notes_path=release_notes,

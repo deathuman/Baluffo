@@ -45,8 +45,10 @@ def pin_recovery_version(
 
     The notes are extracted first: a version that has left the changelog fails
     there, before the tree has been half-rewritten. ``newline="\\n"`` keeps the
-    repo's LF-only contract on a Windows runner.
+    repo's LF-only contract on a Windows runner. A leading ``v`` is accepted so
+    a ``release_tag`` input can be passed directly.
     """
+    version = version.strip().removeprefix("v")
     build_release_notes(changelog_path, version, release_notes_path)
     text = app_version_path.read_text(encoding="utf-8")
     app_version_path.write_text(bump_app_version(text, version), encoding="utf-8", newline="\n")

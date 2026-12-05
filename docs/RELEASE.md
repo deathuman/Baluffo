@@ -413,7 +413,7 @@ Key differences from the Windows portable EXE build:
 | Launcher scripts | `.ps1` in `ship/` | `.sh` in `ship/` |
 | Distribution format | `.zip` | `.AppImage` |
 | CI runner | `windows-2022` | `ubuntu-latest` |
-| CI workflow | `.github/workflows/build-portable-exe.yml` | `.github/workflows/build-linux.yml` |
+| Channel workflow | `.github/workflows/build-portable-exe.yml`, called by `Release` | `.github/workflows/build-linux.yml`, called by `Release` |
 
 Runtime notes:
 
