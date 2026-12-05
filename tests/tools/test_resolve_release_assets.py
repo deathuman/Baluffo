@@ -1,9 +1,9 @@
-"""What `tools/resolve_release_assets.py` must do for both channel publishers.
+"""What `tools/resolve_release_assets.py` must do for every publish reader.
 
-The resolver is the one source the two channel publish steps read. These tests
-pin the fail-closed cases: a complete contract resolves each channel, while a
-duplicate asset or a two-asset channel stops the release instead of letting the
-publish step upload fewer than five assets.
+The resolver is the one validator the stage, both channel publish steps, the
+confirmation and `verify_release` read. These tests pin the fail-closed cases:
+a complete contract resolves each channel, while a string, duplicate or short
+contract stops the release instead of letting fewer than five assets publish.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
@@ -26,7 +27,7 @@ sys.modules["resolve_release_assets"] = resolve_release_assets
 _spec.loader.exec_module(resolve_release_assets)
 
 
-def _use(tmp_path: Path, contract: dict[str, list[str]]) -> Path:
+def _use(tmp_path: Path, contract: dict[str, Any]) -> Path:
     path = tmp_path / "release-assets.json"
     path.write_text(json.dumps(contract), encoding="utf-8")
     return path
@@ -46,6 +47,13 @@ def test_a_complete_contract_resolves_each_channel(tmp_path: Path) -> None:
         "manifest.json",
     ]
     assert resolve_release_assets.channel_assets("linux", "1.2.3", contract) == [
+        "three-1.2.3.AppImage",
+        "manifest-linux.json",
+    ]
+    assert resolve_release_assets.asset_names("1.2.3", contract) == [
+        "one-1.2.3.zip",
+        "two-1.2.3.zip",
+        "manifest.json",
         "three-1.2.3.AppImage",
         "manifest-linux.json",
     ]
@@ -81,3 +89,13 @@ def test_a_two_and_two_contract_fails(tmp_path: Path) -> None:
         assert "3" in str(exc)
     else:
         raise AssertionError("a short channel must fail closed")
+
+
+def test_a_string_contract_fails(tmp_path: Path) -> None:
+    contract = _use(tmp_path, {"windows": "abc", "linux": "de"})
+    try:
+        resolve_release_assets.asset_names("1.2.3", contract)
+    except SystemExit as exc:
+        assert "list of names" in str(exc)
+    else:
+        raise AssertionError("a string contract must fail closed")

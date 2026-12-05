@@ -50,6 +50,8 @@ from src.ship.desktop_update_manifest import (  # noqa: E402
     PUBLIC_KEYS_FILE,
     verify_manifest_signature,
 )
+from tools.resolve_release_assets import asset_names as release_asset_names  # noqa: E402
+from tools.resolve_release_assets import manifest_asset_names  # noqa: E402
 
 DEFAULT_REPO = "deathuman/Baluffo"
 GITHUB_API = "https://api.github.com"
@@ -146,19 +148,9 @@ def repo_from_remote(url: str | None) -> str | None:
     return None
 
 
-def release_asset_patterns() -> tuple[str, ...]:
-    """The five asset patterns the publishers stage, from their one contract."""
-    contract = json.loads(RELEASE_ASSETS_PATH.read_text(encoding="utf-8"))
-    return tuple(name for assets in contract.values() for name in assets)
-
-
-def manifest_asset_names() -> tuple[str, ...]:
-    return tuple(name for name in release_asset_patterns() if "{version}" not in name)
-
-
 def expected_asset_names(version: str) -> set[str]:
     """Every asset the release contract requires for a current release."""
-    return {name.format(version=version) for name in release_asset_patterns()}
+    return set(release_asset_names(version, RELEASE_ASSETS_PATH))
 
 
 def load_public_keys(path: Path = PUBLIC_KEYS_PATH) -> dict[str, bytes]:
@@ -603,7 +595,7 @@ def verify_release(
         local_head=local_head,
     )
 
-    for name in manifest_asset_names():
+    for name in manifest_asset_names(RELEASE_ASSETS_PATH):
         asset = assets.get(name)
         if asset is None:
             continue

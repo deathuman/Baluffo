@@ -1235,7 +1235,7 @@ def test_release_publication_is_a_draft_until_every_asset_is_confirmed(repo_root
     )
 
     stage = scripts[create]
-    assert ".github/release-assets.json" in stage, (
+    assert "from tools.resolve_release_assets import channel_assets" in stage, (
         "the stage step must read the one release asset contract instead of a copy."
     )
     assert "baluffo-portable-" not in stage and "baluffo-ship-" not in stage, (
@@ -1286,7 +1286,7 @@ def test_release_publication_is_a_draft_until_every_asset_is_confirmed(repo_root
     assert 'asset.get("size") != local.stat().st_size' in confirmation, (
         "the confirmation must reject an upload whose size disagrees with the local artifact."
     )
-    assert ".github/release-assets.json" in confirmation, (
+    assert "from tools.resolve_release_assets import asset_names" in confirmation, (
         "the confirmation must take the expected count from the shared contract."
     )
     verify = (repo_root / "tools" / "verify_release.py").read_text(encoding="utf-8")
@@ -1318,6 +1318,15 @@ def test_release_publication_is_a_draft_until_every_asset_is_confirmed(repo_root
             f"{channel_workflow} must name the artifacts it uploads from the resolver, "
             "not from a copied release asset name."
         )
+        for literal in (
+            "name: baluffo-portable-",
+            "name: baluffo-ship-",
+            "name: baluffo-desktop-update-manifest",
+            "name: Baluffo-",
+        ):
+            assert literal not in text, (
+                f"{channel_workflow} must not hardcode a release asset name: {literal}"
+            )
 
 
 def test_release_asset_confirmation_rejects_a_partial_release(repo_root: Path) -> None:
@@ -1327,6 +1336,11 @@ def test_release_asset_confirmation_rejects_a_partial_release(repo_root: Path) -
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / ".github").mkdir()
+        (root / "tools").mkdir()
+        shutil.copy2(
+            repo_root / "tools" / "resolve_release_assets.py",
+            root / "tools" / "resolve_release_assets.py",
+        )
         shutil.copy2(
             repo_root / ".github" / "release-assets.json",
             root / ".github" / "release-assets.json",
@@ -1368,7 +1382,7 @@ def test_release_asset_confirmation_rejects_a_partial_release(repo_root: Path) -
         )
         short_contract = invoke("--draft")
         assert short_contract.returncode == 1, short_contract.stderr
-        assert "three Windows and two Linux" in short_contract.stderr
+        assert "3 Windows and 2 Linux" in short_contract.stderr
         shutil.copy2(
             repo_root / ".github" / "release-assets.json",
             root / ".github" / "release-assets.json",
@@ -1542,6 +1556,11 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
 
     def prepare(root: Path) -> dict[str, Any]:
         (root / ".github").mkdir()
+        (root / "tools").mkdir()
+        shutil.copy2(
+            repo_root / "tools" / "resolve_release_assets.py",
+            root / "tools" / "resolve_release_assets.py",
+        )
         shutil.copy2(
             repo_root / ".github" / "release-assets.json",
             root / ".github" / "release-assets.json",
