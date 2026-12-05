@@ -66,6 +66,11 @@ def test_evaluate_runtime_pins_fails_when_the_refusal_was_not_a_browser_request(
     assert any("was not a browser request" in failure for failure in evaluated["failures"])
 
 
+def test_evaluate_runtime_pins_fails_when_the_refusal_reported_ok() -> None:
+    evaluated = _evaluate(browser_unavailable=_browser_unavailable(ok=True))
+    assert any("still reported ok" in failure for failure in evaluated["failures"])
+
+
 def test_evaluate_runtime_pins_fails_when_the_refusal_child_never_reports() -> None:
     evaluated = _evaluate(browser_unavailable=None)
     assert any("returned no JSON envelope" in failure for failure in evaluated["failures"])

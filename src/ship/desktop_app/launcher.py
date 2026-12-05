@@ -11,8 +11,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..child_module_block import install_hidden_modules
 from ._compat import desktop_api
+from .child_module_block import install_hidden_modules
 from .config import DEFAULT_OPEN_PATH, ROOT, WINDOW_TITLE
 from .launcher_diagnostics import (
     _recoverable_browser_launch_result,
@@ -70,6 +70,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--desktop-runtime", action="store_true")
     parser.add_argument("--startup-probe", action="store_true")
     args, extra = parser.parse_known_args(argv)
+    if args.hide_modules and str(args.child_mode or "") != "__child_script__":
+        parser.error("--hide-modules only applies to __child_script__ mode")
     if str(getattr(args, "child_mode", "") or "") == "__child_script__":
         args.script_args = list(extra)
         return args

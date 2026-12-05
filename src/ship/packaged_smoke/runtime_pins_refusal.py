@@ -58,6 +58,8 @@ def evaluate_browser_unavailable(
     if not refusal:
         failures.append("the browser-unavailable child returned no JSON envelope")
         return details, failures
+    if refusal.get("ok") is not False:
+        failures.append("the browser refusal envelope still reported ok")
     if details["browserUnavailableClassification"] != "browser_unavailable":
         failures.append(
             "a browser request without scrapy_playwright was classified "

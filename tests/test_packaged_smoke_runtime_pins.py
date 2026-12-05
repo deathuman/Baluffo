@@ -64,6 +64,7 @@ def _browser_unavailable(
     classification: str = "browser_unavailable",
     finish_reason: str = "browser_unavailable",
     browser_requested: bool = True,
+    ok: bool = False,
     fetched_count: int = 0,
     kept_count: int = 0,
     response_count: int = 0,
@@ -74,7 +75,7 @@ def _browser_unavailable(
     ),
 ) -> dict[str, Any]:
     return {
-        "ok": False,
+        "ok": ok,
         "jobs": [],
         "details": [
             {

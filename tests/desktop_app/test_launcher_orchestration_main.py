@@ -43,6 +43,11 @@ def test_main_surfaces_native_error_without_installer_prompt() -> None:
     open_mock.assert_not_called()
 
 
+def test_main_rejects_the_hide_switch_outside_child_script_mode() -> None:
+    with pytest.raises(SystemExit):
+        desktop_app.main(["--hide-modules", "scrapy_playwright"])
+
+
 def test_main_child_script_mode_installs_the_module_blocker() -> None:
     with (
         mock.patch.object(desktop_app, "runpy") as runpy_mock,

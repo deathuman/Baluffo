@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib.util
 
 from src.shared.playwright_stats import SCRAPY_PLAYWRIGHT_MODULE
-from src.ship.child_module_block import install_hidden_modules
+from src.ship.desktop_app.child_module_block import install_hidden_modules
 
 BROWSER_HANDLER_MODULE = SCRAPY_PLAYWRIGHT_MODULE
 
