@@ -8,7 +8,6 @@ remaining HTTP-server-adjacent mutable state that should not live in
 
 from __future__ import annotations
 
-import json
 import threading
 from collections.abc import Callable
 from datetime import datetime
@@ -18,7 +17,7 @@ from typing import Any, Protocol, cast
 from src.bridge.pipeline_service import PipelineRuntime
 from src.bridge.task_process_registry import TaskProcessRegistry
 from src.shared.json_io import read_jsonl_rows_tail
-from src.ship.startup_telemetry import build_startup_metric_row
+from src.ship.startup_telemetry import append_startup_metric_row, build_startup_metric_row
 
 
 class LocalDataStoreLike(Protocol):
@@ -50,7 +49,6 @@ PIPELINE_STATUS: dict[str, Any] = {
 }
 
 DESKTOP_LOCAL_DATA_STORE: Any = None
-STARTUP_METRICS_LOCK = threading.RLock()
 STARTUP_METRICS_PATH = (
     Path(__file__).resolve().parents[3] / "data" / "desktop-startup-metrics.jsonl"
 )
@@ -133,13 +131,7 @@ def append_startup_metric(event: str, payload: dict[str, Any] | None, *, now_iso
         ts=str(now_iso() or ""),
         value_container="payload",
     )
-    with STARTUP_METRICS_LOCK:
-        try:
-            STARTUP_METRICS_PATH.parent.mkdir(parents=True, exist_ok=True)
-            with STARTUP_METRICS_PATH.open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps(row, ensure_ascii=False) + "\n")
-        except OSError:
-            return
+    append_startup_metric_row(STARTUP_METRICS_PATH, row)
 
 
 def read_startup_metrics(limit: int = 200) -> list[dict[str, Any]]:
@@ -460,7 +452,6 @@ __all__ = [
     "REGULAR_DESKTOP_CLOSE_REASONS",
     "DESKTOP_SESSION_ACTIVITY_AT",
     "OWNER_STATE",
-    "STARTUP_METRICS_LOCK",
     "STARTUP_METRICS_PATH",
     "append_startup_metric",
     "configure_runtime_paths",

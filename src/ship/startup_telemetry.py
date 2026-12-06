@@ -10,16 +10,17 @@ URL to become reachable.
 from __future__ import annotations
 
 import contextlib
+import errno
 import http.client
 import json
 import os
 import socket
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
@@ -27,6 +28,10 @@ from urllib.request import ProxyHandler, Request, build_opener
 from src.shared.json_io import read_jsonl_rows_tail
 
 _STARTUP_TRACE_LOCK = threading.Lock()
+_STARTUP_TRACE_LOCK_SUFFIX = ".lock"
+_STARTUP_TRACE_LOCK_TIMEOUT_S = 2.0
+_STARTUP_TRACE_LOCK_RETRY_S = 0.02
+_CONTENDED_LOCK_ERRNOS = {errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, errno.EDEADLK}
 STARTUP_TRACE_ENV = "BALUFFO_DESKTOP_STARTUP_TRACE"
 STARTUP_TRACE_DISABLED_ENV = "BALUFFO_DESKTOP_STARTUP_TRACE_DISABLED"
 STARTUP_TRACE_METRICS_NAME = "desktop-startup-metrics.jsonl"
@@ -203,6 +208,84 @@ def _rotate_startup_metrics_if_needed(path: Path) -> None:
         return
 
 
+@contextlib.contextmanager
+def _startup_trace_journal_lock(path: Path) -> Iterator[None]:
+    """Serialize journal appends across the launcher, bridge and site processes.
+
+    ``_STARTUP_TRACE_LOCK`` only guards threads in one process, but these
+    processes share the journal: Windows append is a seek plus a write, so two
+    concurrent appenders can overwrite part of each other's row and silently
+    drop a startup event the packaged readiness gate requires. The lock file
+    stays empty (byte 0 is lockable past EOF), and the OS releases it when a
+    holder exits.
+    """
+    lock_path = path.with_name(f"{path.name}{_STARTUP_TRACE_LOCK_SUFFIX}")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as handle:
+        deadline = time.monotonic() + _STARTUP_TRACE_LOCK_TIMEOUT_S
+        while True:
+            try:
+                handle.seek(0)
+                if os.name == "nt":
+                    import msvcrt
+
+                    msvcrt_mod = cast(Any, msvcrt)
+                    msvcrt_mod.locking(handle.fileno(), msvcrt_mod.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl_mod = cast(Any, fcntl)
+                    fcntl_mod.flock(handle.fileno(), fcntl_mod.LOCK_EX | fcntl_mod.LOCK_NB)
+                break
+            except OSError as exc:
+                if exc.errno not in _CONTENDED_LOCK_ERRNOS:
+                    raise
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("startup trace journal lock stayed held") from exc
+                time.sleep(_STARTUP_TRACE_LOCK_RETRY_S)
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt_mod = cast(Any, msvcrt)
+                msvcrt_mod.locking(handle.fileno(), msvcrt_mod.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl_mod = cast(Any, fcntl)
+                fcntl_mod.flock(handle.fileno(), fcntl_mod.LOCK_UN)
+
+
+def append_startup_metric_row(path: Path, row: dict[str, object]) -> None:
+    """Append one already-built metric row under the journal's process lock.
+
+    Callers own the row's schema and container (``fields`` for runtime traces,
+    ``payload`` for browser batches); this owns rotation, the write and the
+    best-effort failure behavior every writer of the journal must share.
+    """
+    payload = json.dumps(row, ensure_ascii=False) + "\n"
+    with _STARTUP_TRACE_LOCK:
+        try:
+            with _startup_trace_journal_lock(path):
+                _rotate_startup_metrics_if_needed(path)
+                for attempt in range(5):
+                    try:
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        with path.open("a", encoding="utf-8") as handle:
+                            handle.write(payload)
+                        return
+                    except OSError:
+                        if attempt >= 4:
+                            return
+                        time.sleep(0.02 * (attempt + 1))
+        except OSError:
+            # Telemetry is best effort: a lock timeout must never fail startup.
+            return
+
+
 def append_startup_trace(data_dir: Path, event: str, **fields: object) -> None:
     row = build_startup_metric_row(
         event,
@@ -210,20 +293,7 @@ def append_startup_trace(data_dir: Path, event: str, **fields: object) -> None:
         ts=datetime.now(UTC).isoformat(),
         value_container="fields",
     )
-    path = Path(data_dir) / STARTUP_TRACE_METRICS_NAME
-    payload = json.dumps(row, ensure_ascii=False) + "\n"
-    with _STARTUP_TRACE_LOCK:
-        _rotate_startup_metrics_if_needed(path)
-        for attempt in range(5):
-            try:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                with path.open("a", encoding="utf-8") as handle:
-                    handle.write(payload)
-                return
-            except OSError:
-                if attempt >= 4:
-                    return
-                time.sleep(0.02 * (attempt + 1))
+    append_startup_metric_row(Path(data_dir) / STARTUP_TRACE_METRICS_NAME, row)
 
 
 def append_runtime_startup_trace(event: str, **fields: object) -> None:

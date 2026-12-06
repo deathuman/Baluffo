@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 from unittest import mock
 
@@ -95,3 +97,63 @@ def test_run_bridge_server_emits_child_boot_phases(monkeypatch) -> None:
     assert isinstance(boot_ms, int)
     assert boot_ms >= 0
     assert str(entrypoint_fields["bridgeScript"]).endswith("admin_bridge.py")
+
+
+def test_startup_metric_append_skips_row_when_journal_lock_stays_held(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    metrics_path = tmp_path / "desktop-startup-metrics.jsonl"
+    monkeypatch.setattr(telemetry, "_STARTUP_TRACE_LOCK_TIMEOUT_S", 0.05)
+
+    with telemetry._startup_trace_journal_lock(metrics_path):
+        telemetry.append_startup_metric_row(metrics_path, {"schemaVersion": 1, "event": "dropped"})
+
+    assert not metrics_path.exists()
+
+
+def test_startup_metric_appends_serialize_concurrent_writer_processes() -> None:
+    with workspace_tmpdir("runtime-launcher-trace-processes") as tmp:
+        data_dir = Path(tmp) / "data"
+        script = "\n".join(
+            [
+                "import sys",
+                "from datetime import UTC, datetime",
+                "from pathlib import Path",
+                "mode = sys.argv[1]",
+                "data_dir = Path(sys.argv[2])",
+                "worker = int(sys.argv[3])",
+                "if mode == 'bridge':",
+                "    from src.bridge.server import runtime_state",
+                "    runtime_state.STARTUP_METRICS_PATH = data_dir / 'desktop-startup-metrics.jsonl'",
+                "    for index in range(120):",
+                "        runtime_state.append_startup_metric(",
+                "            f'bridge_{worker}', {'index': index},",
+                "            now_iso=lambda: datetime.now(UTC).isoformat(),",
+                "        )",
+                "else:",
+                "    from src.ship.startup_telemetry import append_startup_trace",
+                "    for index in range(120):",
+                "        append_startup_trace(data_dir, f'trace_{worker}', index=index)",
+            ]
+        )
+        writers = [("trace", 0), ("trace", 1), ("bridge", 0), ("bridge", 1)]
+        processes: list[subprocess.Popen[bytes]] = [
+            subprocess.Popen(
+                [sys.executable, "-c", script, mode, str(data_dir), str(worker)],
+                cwd=Path(__file__).resolve().parents[1],
+            )
+            for mode, worker in writers
+        ]
+        exit_codes = [process.wait(timeout=60) for process in processes]
+        rows = [
+            json.loads(line)
+            for line in (data_dir / telemetry.STARTUP_TRACE_METRICS_NAME)
+            .read_text(encoding="utf-8")
+            .splitlines()
+        ]
+
+    events = [row["event"] for row in rows]
+    assert exit_codes == [0, 0, 0, 0]
+    assert len(events) == 480
+    for event in ("trace_0", "trace_1", "bridge_0", "bridge_1"):
+        assert events.count(event) == 120
