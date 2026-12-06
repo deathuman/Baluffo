@@ -2,7 +2,7 @@
 
 ### Changed
 
-- The Windows ship recovery ZIP is written by the release workflow again, as it was before 0.3.073. A local desktop build produces the portable ZIP and leaves the recovery ZIP to the publish step, which still uploads and verifies all five assets together.
+- The Windows ship recovery ZIP is written by the Windows channel workflow again, as it was before 0.3.073. A local desktop build produces the portable ZIP, the Windows channel workflow compresses the recovery ZIP under the release contract's name, and the release workflow still uploads and verifies all five assets together.
 
 ### Notes
 
