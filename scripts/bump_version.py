@@ -40,8 +40,15 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS_DIR = ROOT / "scripts"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+# The Umbrel listing and release-notes.md read the same changelog section, so
+# the extraction is shared rather than duplicated here.
+from extract_release_notes import extract_release_notes
 
 from src.python_version_guard import ensure_required_python
 
@@ -202,13 +209,6 @@ _UMBREL_RELEASE_NOTES_BLOCK_RE = re.compile(
     r"(?=[^ \t\n]|\Z)",
     re.MULTILINE,
 )
-_UMBREL_RELEASE_NOTES_INLINE_RE = re.compile(
-    # The lookahead owns the optional spaces before the block indicator: the
-    # key's own `[ \t]*` can otherwise backtrack past them and let the fallback
-    # rewrite a folded header while its indented body stays behind.
-    r"^(releaseNotes:[ \t]*)(?![ \t]*(?:>[+-]?|\|[-+]?)[ \t]*$)[^\n]*\n",
-    re.MULTILINE,
-)
 _CHANGELOG_CATEGORY_RE = re.compile(r"^### (.+)$")
 
 
@@ -217,14 +217,11 @@ def render_umbrel_release_notes(changelog_text: str, version: str) -> str:
 
     The listing is prose, not a changelog page: the `## [version] - date` heading
     becomes a plain `Release <version>` line, each `### Category` heading becomes
-    a bold line, and the bullets stay as they are. The store renders the result
-    as markdown, so an install is told what the update on offer changes.
+    a bold line, and the bullets stay as they are. A bullet the changelog wraps
+    is joined back into one line, because a store reader would otherwise meet
+    the rest of the sentence as a separate paragraph. The store renders the
+    result as markdown, so an install is told what the update on offer changes.
     """
-    scripts_dir = Path(__file__).resolve().parent
-    if str(scripts_dir) not in sys.path:
-        sys.path.insert(0, str(scripts_dir))
-    from extract_release_notes import extract_release_notes
-
     lines = extract_release_notes(changelog_text, version).splitlines()
     body: list[str] = [f"Release {version}"]
     for line in lines[1:]:
@@ -234,28 +231,35 @@ def render_umbrel_release_notes(changelog_text: str, version: str) -> str:
         category = _CHANGELOG_CATEGORY_RE.match(stripped)
         if category:
             body.extend(("", f"**{category.group(1).strip()}**"))
+        elif (
+            line[:1].isspace()
+            and not stripped.startswith(("- ", "* ", "+ "))
+            and body[-1].startswith("- ")
+        ):
+            body[-1] = f"{body[-1]} {stripped}"
         else:
             body.append(stripped)
     return "\n".join(body)
 
 
 def bump_umbrel_release_notes(text: str, notes_body: str) -> str:
-    """Replace the Umbrel listing's `releaseNotes` with `notes_body`.
+    """Replace the Umbrel listing's folded `releaseNotes` with `notes_body`.
 
     The store's packaging guidance asks for a folded scalar (`>-`), where one
     blank source line becomes one newline in the value: give each newline run
     one extra source line, so a paragraph break stays a paragraph break and
     the bullets keep their own lines instead of folding into one paragraph.
+    An inline `releaseNotes:` field is refused rather than half-rewritten: the
+    store never writes one, and rewriting only the header would leave the next
+    indented line to merge into the new notes.
     """
     folded = re.sub(r"\n+", lambda run: "\n" * (len(run.group()) + 1), notes_body)
     indented = "\n".join(f"  {line}".rstrip() if line else "" for line in folded.split("\n"))
     block = f"releaseNotes: >-\n{indented}\n"
     updated, count = _UMBREL_RELEASE_NOTES_BLOCK_RE.subn(block, text, count=1)
     if count != 1:
-        updated, count = _UMBREL_RELEASE_NOTES_INLINE_RE.subn(block, text, count=1)
-    if count != 1:
         raise ValueError(
-            "deathuman-baluffo/umbrel-app.yml has no releaseNotes field the bump can replace."
+            "deathuman-baluffo/umbrel-app.yml has no releaseNotes block the bump can replace."
         )
     return updated
 

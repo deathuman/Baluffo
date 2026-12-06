@@ -316,8 +316,8 @@ def test_umbrel_listing_notes_name_the_current_release(repo_root: Path) -> None:
     assert title == f"Release {app_version}", (
         "deathuman-baluffo/umbrel-app.yml's releaseNotes do not open on the current "
         f"release {app_version!r} (found {title!r}): the private app store still "
-        "describes an older release. Regenerate both with "
-        "`python scripts/bump_version.py <next>`."
+        "describes an older release. Hand-fix the notes now, or cut the next release "
+        "with `python scripts/bump_version.py <next>`, which regenerates both."
     )
 
 

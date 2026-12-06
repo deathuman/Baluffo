@@ -228,18 +228,27 @@ def test_bump_version_rewrites_the_umbrel_listing_notes(
     assert manifest["storage"] == {"dataRoot": "data"}
 
 
-def test_bump_umbrel_release_notes_replaces_a_single_line_field(repo_root: Path) -> None:
-    """A one-line `releaseNotes:` value is replaced, not left beside the new block."""
+def test_bump_umbrel_release_notes_refuses_an_inline_field(repo_root: Path) -> None:
+    """An inline field is refused, never half-rewritten beside its old body."""
     bump_version = _load_bump_version(repo_root)
 
-    updated = bump_version.bump_umbrel_release_notes(
-        'version: "0.3.019"\nreleaseNotes: old\nstorage:\n  dataRoot: data\n',
-        "Release 0.9.900\n\n**Fixed**\n\n- new",
+    with pytest.raises(ValueError, match="no releaseNotes block"):
+        bump_version.bump_umbrel_release_notes(
+            'version: "0.3.019"\nreleaseNotes: old\n', "Release 0.9.900"
+        )
+
+
+def test_render_umbrel_release_notes_joins_a_wrapped_bullet(repo_root: Path) -> None:
+    """A bullet the changelog wraps stays one sentence in the store copy."""
+    bump_version = _load_bump_version(repo_root)
+    changelog = (
+        "# Changelog\n\n## [0.9.900] - 2026-01-02\n\n### Fixed\n\n"
+        "- A bullet that wraps\n  onto the next line.\n"
     )
 
-    assert yaml.safe_load(updated)["releaseNotes"] == ("Release 0.9.900\n\n**Fixed**\n\n- new")
-    assert "releaseNotes: >-" in updated
-    assert "|-\n" not in updated
+    assert bump_version.render_umbrel_release_notes(changelog, "0.9.900") == (
+        "Release 0.9.900\n\n**Fixed**\n- A bullet that wraps onto the next line."
+    )
 
 
 def test_bump_umbrel_release_notes_refuses_a_manifest_without_the_field(
