@@ -118,10 +118,27 @@ def test_umbrel_listing_notes_guardrail_rejects_stale_listings(
             manifest_path.write_text(
                 f'version: "{app_version}"\nreleaseNotes: {title}\n', encoding="utf-8"
             )
-            with pytest.raises(AssertionError, match="do not open"):
+            with pytest.raises(AssertionError, match="do not name"):
                 test_umbrel_listing_notes_name_the_current_release(repo_root)
     finally:
         manifest_path.write_bytes(original)
+
+
+def test_umbrel_listing_notes_guardrail_reads_the_tree_it_judges(tmp_path: Path) -> None:
+    """A throwaway tree is judged by its own app version, not the imported one."""
+    manifest = tmp_path / "deathuman-baluffo" / "umbrel-app.yml"
+    test_umbrel_listing_notes_name_the_current_release(tmp_path)  # no manifest: skipped
+    manifest.parent.mkdir()
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app_version.py").write_text('APP_VERSION = "0.9.899"\n')
+    manifest.write_text('version: "0.9.899"\nreleaseNotes: Release 0.9.899\n')
+    test_umbrel_listing_notes_name_the_current_release(tmp_path)  # noqa: S101 - raises on drift
+    manifest.write_text('version: "0.9.898"\nreleaseNotes: Release 0.9.899\n')
+    with pytest.raises(AssertionError, match="declares '0.9.898'"):
+        test_umbrel_listing_notes_name_the_current_release(tmp_path)
+    manifest.write_text('version: "0.9.899"\nreleaseNotes: Release 0.9.898\n')
+    with pytest.raises(AssertionError, match="do not name"):
+        test_umbrel_listing_notes_name_the_current_release(tmp_path)
 
 
 def test_tracked_docs_restore_is_byte_identical(repo_root: Path) -> None:

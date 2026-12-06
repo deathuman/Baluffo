@@ -272,13 +272,13 @@ def test_bump_umbrel_release_notes_refuses_an_unterminated_block(repo_root: Path
 
 
 def test_render_umbrel_release_notes_keeps_every_bullet(repo_root: Path) -> None:
-    """A section's bullets each keep their own line in the store copy."""
+    """A section's bullets keep their lines; the compatibility notes are dropped."""
     bump_version = _load_bump_version(repo_root)
     changelog = (
         "# Changelog\n\n## [Unreleased]\n\n## [0.9.900] - 2026-01-02\n\n"
-        "### Changed\n\n- first\n- second\n\n### Notes\n\n- note\n"
+        "### Changed\n\n- first\n- second\n\n### Notes\n\n- compatibility\n"
     )
 
     assert bump_version.render_umbrel_release_notes(changelog, "0.9.900") == (
-        "Release 0.9.900\n\n**Changed**\n- first\n- second\n\n**Notes**\n- note"
+        "Release 0.9.900\n\n**Changed**\n- first\n- second"
     )

@@ -310,14 +310,17 @@ def test_umbrel_listing_notes_name_the_current_release(repo_root: Path) -> None:
         f"src/app_version.py declares {app_version!r}; run "
         "`python scripts/bump_version.py <next>` so the store entry matches the release."
     )
-    # Exact, not a substring: `Release 0.3.0751` must not pass for 0.3.075, and a
-    # hand-rewritten title is where a stale listing would start.
-    title = notes.split("\n", 1)[0].strip()
-    assert title == f"Release {app_version}", (
-        "deathuman-baluffo/umbrel-app.yml's releaseNotes do not open on the current "
-        f"release {app_version!r} (found {title!r}): the private app store still "
-        "describes an older release. Hand-fix the notes now, or cut the next release "
-        "with `python scripts/bump_version.py <next>`, which regenerates both."
+    # The first line names the release: the generated title (`Release 0.3.075`)
+    # and the older prose (`Release 0.3.074 has no user-facing changes...`) both
+    # do. The token after `Release` must be exactly the version, so
+    # `Release 0.3.0751` does not pass for 0.3.075.
+    first = notes.split("\n", 1)[0].strip()
+    assert first.split()[:2] == ["Release", app_version], (
+        "deathuman-baluffo/umbrel-app.yml's releaseNotes do not name the current "
+        f"release {app_version!r} on their first line (found {first!r}): the private "
+        "app store still describes an older release. Hand-fix the notes now, or cut "
+        "the next release with `python scripts/bump_version.py <next>`, which "
+        "regenerates both."
     )
 
 

@@ -19,8 +19,8 @@ reported and stop the bump; `--allow-drift` proceeds and rewrites them all.
 
 It also regenerates release-notes.md from the new changelog section via
 scripts/extract_release_notes.py so the package artifact matches, and renders
-the same section into the Umbrel listing's `releaseNotes`, so the private app
-store describes the release it serves. The 0.3.074 bump kept the listing on
+the user-facing categories of the same section into the Umbrel listing's
+`releaseNotes`, so the private app store describes the release it serves. The 0.3.074 bump kept the listing on
 0.3.063's notes until they were fixed by hand, so an install was told about a
 release it already had.
 
@@ -55,9 +55,9 @@ from src.python_version_guard import ensure_required_python
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 APP_VERSION_RE = re.compile(r'APP_VERSION = "([^"]+)"')
 
-# Every present artifact that declares the version, in the order a bump touches
-# them. Umbrel metadata is optional in release fixtures and non-store checkouts.
-# Used only to detect drift: the bump helpers below own the rewriting.
+# Every present artifact that declares the version. Umbrel metadata is optional
+# in release fixtures and non-store checkouts. Used only to detect drift: the
+# bump helpers below own the rewriting.
 _RELEASE_ARTIFACTS: tuple[tuple[str, str], ...] = (
     ("src/app_version.py", r'APP_VERSION = "([^"]+)"'),
     ("deathuman-baluffo/umbrel-app.yml", r"^version:\s*[\"']?(\d+\.\d+\.\d+)[\"']?\s*$"),
@@ -210,6 +210,9 @@ _UMBREL_RELEASE_NOTES_BLOCK_RE = re.compile(
     re.MULTILINE,
 )
 _CHANGELOG_CATEGORY_RE = re.compile(r"^### (.+)$")
+# The changelog's `### Notes` carries the compatibility statement its guardrail
+# requires; an app-store reader has no use for it, so the store copy drops it.
+_UMBREL_SKIPPED_CATEGORIES = frozenset({"notes"})
 
 
 def render_umbrel_release_notes(changelog_text: str, version: str) -> str:
@@ -219,19 +222,28 @@ def render_umbrel_release_notes(changelog_text: str, version: str) -> str:
     becomes a plain `Release <version>` line, each `### Category` heading becomes
     a bold line, and the bullets stay as they are. A bullet the changelog wraps
     is joined back into one line, because a store reader would otherwise meet
-    the rest of the sentence as a separate paragraph. The store renders the
-    result as markdown, so an install is told what the update on offer changes.
+    the rest of the sentence as a separate paragraph. The changelog's `### Notes`
+    category is left out: it carries the compatibility statement its guardrail
+    requires, which no store reader needs. The store renders the result as
+    markdown, so an install is told what the update on offer changes.
     """
     lines = extract_release_notes(changelog_text, version).splitlines()
     body: list[str] = [f"Release {version}"]
+    skipping = False
     for line in lines[1:]:
         stripped = line.strip()
         if not stripped:
             continue
         category = _CHANGELOG_CATEGORY_RE.match(stripped)
         if category:
-            body.extend(("", f"**{category.group(1).strip()}**"))
-        elif (
+            name = category.group(1).strip()
+            skipping = name.lower() in _UMBREL_SKIPPED_CATEGORIES
+            if not skipping:
+                body.extend(("", f"**{name}**"))
+            continue
+        if skipping:
+            continue
+        if (
             line[:1].isspace()
             and not stripped.startswith(("- ", "* ", "+ "))
             and body[-1].startswith("- ")
