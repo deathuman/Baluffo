@@ -19,14 +19,9 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Release 0.3.063 makes the one-time delete of the retained pre-rebuild database
-  a background storage-rebuild job. Admin starts the delete, can leave the page
-  open, and polls the existing storage-rebuild status while the old file is
-  validated and freed; a duplicate start reuses the active run. Validation
-  failure keeps the rollback copy. Existing feeds, saved jobs, notes, and
-  compatibility exports are preserved; rollback remains available until you
-  confirm deletion. If an earlier delete already removed the file but lost its
-  response, the bridge records that completed deletion without touching the live
-  database or any other file.
+  Release 0.3.074 has no user-facing changes for the container. Feeds, saved
+  jobs, notes, reminders, sync and the one-time storage rebuild behave exactly
+  as in 0.3.073, so an existing install updates in place with nothing to
+  reconfigure.
 storage:
   dataRoot: data
