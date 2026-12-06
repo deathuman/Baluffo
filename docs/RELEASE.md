@@ -124,7 +124,6 @@ python scripts/build_ship_bundle.py --bundle-version <version>
 Default output:
 
 - `dist\baluffo-ship`
-- `dist\baluffo-ship-<version>.zip`
 
 Bundle layout:
 
