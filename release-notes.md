@@ -1,5 +1,9 @@
-## [0.3.073] - 2026-12-05
+## [0.3.074] - 2026-12-06
 
 ### Changed
 
-- Every file in a release is now named from one checked-in list. The Windows portable ZIP, the ship recovery ZIP, the Windows and Linux update manifests and the Linux AppImage all take their names from that list, so a rename moves every build and publish step together instead of leaving one of them writing or uploading an older name. The ship recovery ZIP is now written by the ship bundle build itself rather than by the publish workflow afterwards, and the Linux update rehearsal names its second AppImage the same way.
+- The Windows ship recovery ZIP is written by the release workflow again, as it was before 0.3.073. A local desktop build produces the portable ZIP and leaves the recovery ZIP to the publish step, which still uploads and verifies all five assets together.
+
+### Notes
+
+- Beyond the ship recovery ZIP, no user-facing surface changes: the same-origin Linux container, GHCR multi-arch image publishing, wildcard browser CORS allow headers and desktop localhost bridge compatibility behave exactly as in 0.3.073.

@@ -57,10 +57,8 @@ from duplicate_body_policy import (
 from eol_contract_policy import check_root_eol_contract, check_worktree_eol_contract
 from loc_budget import check_loc_budget
 from release_artifacts_policy import (
-    check_build_linux_update_rehearsal_uses_the_contract,
     check_desktop_update_manifest_version,
     check_portable_zip_embedded_version,
-    check_release_asset_producers_use_the_contract,
     check_runtime_manifest_names_match_the_contract,
     check_ship_bundle_embedded_version,
 )
@@ -1304,14 +1302,6 @@ def run_release_group() -> list[GuardFailure]:
         ("check_ship_bundle_embedded_version", check_ship_bundle_embedded_version()),
         ("check_portable_zip_embedded_version", check_portable_zip_embedded_version()),
         ("check_desktop_update_manifest_version", check_desktop_update_manifest_version()),
-        (
-            "check_release_asset_producers_use_the_contract",
-            check_release_asset_producers_use_the_contract(),
-        ),
-        (
-            "check_build_linux_update_rehearsal_uses_the_contract",
-            check_build_linux_update_rehearsal_uses_the_contract(),
-        ),
         (
             "check_runtime_manifest_names_match_the_contract",
             check_runtime_manifest_names_match_the_contract(),

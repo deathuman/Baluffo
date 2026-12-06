@@ -227,7 +227,6 @@ def build(
             "scripts/build_ship_bundle.py",
             "--output-dir",
             str(ship_out),
-            "--skip-zip",
         ],
         "ShipBundle",
     )
