@@ -1,8 +1,8 @@
 """Guardrail: every ``.github/workflows/*.yml`` must pass actionlint validation.
 
-The container workflow's ``paths-ignore`` deliberately excludes ``.github/**``
+The container workflow's ``paths`` filter deliberately excludes ``.github/**``
 and ``tools/**`` so pure-tooling commits stop triggering no-op container
-republishes. The cost of that alignment is that a push which only touches
+republishes, and re-includes the one tooling leaf the app imports. The cost of that alignment is that a push which only touches
 workflow files no longer triggers *any* build that would validate the YAML —
 a syntax error in a workflow could land on ``main`` silently and only surface
 on the next real run. This guardrail closes that gap by running actionlint over

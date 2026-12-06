@@ -18,8 +18,13 @@ tests
 tests/**
 memory
 memory/**
-tools/mcp
-tools/mcp/**
+# Repo tooling: dev measurement, coverage and release helpers. The tree is
+# excluded except the one rule file the running app imports, which
+# container_version_policy.py declares in SHIPPED_OVERRIDES. Keep the exclusion
+# and that tuple equal -- tests/test_container_image_exclusions.py pins both
+# sides, including the trigger in .github/workflows/build-container.yml.
+tools/**
+!tools/coverage_board_identity.py
 node_modules
 .venv
 .venv/

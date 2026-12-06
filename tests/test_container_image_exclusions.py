@@ -4,45 +4,51 @@ The three `data/` audit reports were gated as shipped container code while
 `.dockerignore` kept them out of the image, so editing one burned a version and
 republished a tag whose content had not changed. This file owns that invariant;
 the window/version logic stays in test_container_version_policy.py.
+
+`tools/` had the same problem the other way round: the policy called it
+non-shipped while the image copied almost all of it into the build context. The
+tree is now excluded except the one rule file the running app reads, and the
+guards here keep that carve-out exact in both directions: the image side, the
+trigger side, and the imports that make the leaf necessary.
 """
 
 from __future__ import annotations
 
+import ast
 import fnmatch
 import pathlib
 import subprocess
 
 from tools.repo_health.container_version_policy import (
     IMAGE_EXCLUDED_BUT_SHIPPED,
+    SHIPPED_OVERRIDES,
     is_shipped_path,
 )
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
-def _tracked_paths_under_data() -> list[str]:
+def _tracked_paths(prefix: str) -> list[str]:
     out = subprocess.run(
-        ["git", "ls-files", "data/"], capture_output=True, text=True, check=True, cwd=str(ROOT)
+        ["git", "ls-files", prefix], capture_output=True, text=True, check=True, cwd=str(ROOT)
     )
     return [line for line in out.stdout.splitlines() if line.strip()]
 
 
-def _image_included_data_paths() -> set[str]:
-    """Replay .dockerignore's `data/*` plus its `!data/...` re-inclusions."""
-    included: set[str] = set()
+def _image_included_paths(prefix: str) -> set[str]:
+    """Replay `.dockerignore` for ``prefix``: the last matching pattern wins."""
+    tracked = _tracked_paths(prefix)
+    included = set(tracked)
     for raw in (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines():
         line = raw.strip()
-        if not line or line.startswith("#"):
+        if not line or line.startswith("#") or not line.lstrip("!").startswith(prefix):
             continue
-        if line == "data/*":
-            included = set()
-        elif line.startswith("!data/"):
-            pattern = line[1:]
-            included |= {
-                tracked
-                for tracked in _tracked_paths_under_data()
-                if fnmatch.fnmatch(tracked, pattern)
-            }
+        pattern = line[1:] if line.startswith("!") else line
+        matches = {candidate for candidate in tracked if fnmatch.fnmatch(candidate, pattern)}
+        if line.startswith("!"):
+            included |= matches
+        else:
+            included -= matches
     return included
 
 
@@ -55,8 +61,8 @@ def test_every_image_excluded_data_file_is_classified() -> None:
     and are listed in IMAGE_EXCLUDED_BUT_SHIPPED. Anything else excluded from the
     image has to be non-shipped.
     """
-    in_image = _image_included_data_paths()
-    excluded = [p for p in _tracked_paths_under_data() if p not in in_image]
+    in_image = _image_included_paths("data/")
+    excluded = [p for p in _tracked_paths("data/") if p not in in_image]
     assert excluded, "expected some tracked data/ files to be excluded from the image"
 
     unclassified = [
@@ -72,9 +78,67 @@ def test_every_image_excluded_data_file_is_classified() -> None:
 
 def test_image_excluded_but_shipped_entries_are_still_valid() -> None:
     """The allowlist cannot rot: each entry must stay tracked, excluded, and shipped."""
-    in_image = _image_included_data_paths()
-    tracked = set(_tracked_paths_under_data())
+    in_image = _image_included_paths("data/")
+    tracked = set(_tracked_paths("data/"))
     for path in IMAGE_EXCLUDED_BUT_SHIPPED:
         assert path in tracked, f"{path} is listed but no longer tracked"
         assert path not in in_image, f"{path} is listed but is now in the image"
         assert is_shipped_path(path), f"{path} is listed but is no longer gated shipped"
+
+
+def test_image_included_tools_files_are_the_declared_runtime_leaves() -> None:
+    """The image may copy a `tools/` file only when the app reads it at runtime.
+
+    `provider_migration_advisory` imports one rule file from `tools/` while
+    normalizing registry rows, and that rule cannot be mirrored exactly (the
+    fallback skips host aliases and tenant positions), so the leaf has to stay
+    in the image. Every other tooling file is dev-only and must leave it, or a
+    tooling edit changes the image digest without the policy calling it shipped.
+    Both sides are pinned to SHIPPED_OVERRIDES here.
+    """
+    in_image = _image_included_paths("tools/")
+    assert in_image == set(SHIPPED_OVERRIDES), (
+        ".dockerignore and SHIPPED_OVERRIDES must name the same runtime tooling "
+        f"leaves: image keeps {sorted(in_image)}, policy ships {sorted(SHIPPED_OVERRIDES)}"
+    )
+
+
+def _tooling_modules(source: str) -> list[str]:
+    """Names of the `tools.*` modules imported by ``source``."""
+    modules: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            modules.append(node.module)
+        elif isinstance(node, ast.Import):
+            modules.extend(alias.name for alias in node.names)
+    return [name for name in modules if name == "tools" or name.startswith("tools.")]
+
+
+def test_tooling_import_guard_reads_both_import_forms() -> None:
+    """Pin the guard's own rule, including the guarded form the app uses."""
+    assert _tooling_modules("from tools.a.b import c\n") == ["tools.a.b"]
+    assert _tooling_modules("import tools.a\n") == ["tools.a"]
+    assert _tooling_modules("from src.x import y\n") == []
+    assert _tooling_modules(
+        "try:\n    from tools.a import b\nexcept ImportError:\n    b = None\n"
+    ) == ["tools.a"]
+
+
+def test_runtime_tooling_imports_are_carried_by_the_image() -> None:
+    """Every `tools.*` import in src/ must name a file the image carries.
+
+    The container only keeps SHIPPED_OVERRIDES, so an import of any other
+    tooling module is a startup failure in the container that nothing else in
+    this file would notice.
+    """
+    imported = {
+        module.replace(".", "/") + ".py"
+        for path in sorted((ROOT / "src").rglob("*.py"))
+        for module in _tooling_modules(path.read_text(encoding="utf-8"))
+    }
+    assert imported == set(SHIPPED_OVERRIDES), (
+        "SHIPPED_OVERRIDES must name exactly the tooling files src/ imports, so an "
+        "import the image does not carry and a leaf left in after its reader stopped "
+        "importing it both fail: "
+        f"imported {sorted(imported)}, declared {sorted(SHIPPED_OVERRIDES)}"
+    )

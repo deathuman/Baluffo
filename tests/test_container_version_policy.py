@@ -11,6 +11,7 @@ from tools.repo_health.container_version_policy import (
     _WINDOW_REMEDY_RULE,
     NON_SHIPPED_PATTERNS,
     ROOT,
+    SHIPPED_OVERRIDES,
     VERSION_FILES,
     WindowCommit,
     _declared_release_tag_versions,
@@ -150,8 +151,9 @@ def test_dockerignore_and_nonshipped_agree_on_dev_tooling() -> None:
 
     Not a blanket cross-check: the two lists are deliberately not 1:1.
     `package-lock.json` is excluded from neither (the Dockerfile copies it and it
-    changes the build), and `tools/**` is non-shipped for edits while most of it
-    still enters the image. Dev/agent tooling must be absent from both.
+    changes the build), and `tools/**` is non-shipped for edits while the image
+    keeps only the runtime leaf that `SHIPPED_OVERRIDES` names. Dev/agent
+    tooling must be absent from both.
     """
     patterns = _dockerignore_patterns()
     non_shipped = set(NON_SHIPPED_PATTERNS)
@@ -187,8 +189,19 @@ def test_package_json_declares_no_runtime_dependencies() -> None:
     assert not manifest.get("dependencies"), (
         "package.json is non-shipped because it declares no runtime dependencies; "
         "adding some makes it shipped code and it must leave NON_SHIPPED_PATTERNS "
-        "and the build-container paths-ignore lists"
+        "and the build-container path filters"
     )
+
+
+def test_shipped_override_beats_the_broad_tooling_rule() -> None:
+    """The one tools/ runtime leaf is shipped; the rest of the tree is not.
+
+    Excluding most of `tools/` from the image is only consistent while the
+    leaf the app imports is still gated as shipped code, and an ordinary
+    tooling edit still cannot republish a container tag.
+    """
+    assert is_shipped_path("tools/coverage_board_identity.py")
+    assert not is_shipped_path("tools/repo_health/container_version_policy.py")
 
 
 def test_declared_release_tag_versions_parses_intent_forms() -> None:
@@ -239,7 +252,7 @@ def test_window_failure_names_the_shipped_commit_requirement() -> None:
     failures = evaluate_window(commits, "0.2.141")
     assert len(failures) == 1
     assert "commit in this window that itself touches a shipped path" in failures[0]
-    assert "docs, tests, or tools commit does not count" in failures[0]
+    assert "tools commit outside the runtime leaf" in failures[0]
     assert "Release-tag: v0.2.141" in failures[0]
 
 
@@ -359,7 +372,7 @@ def test_both_window_failures_teach_the_same_remedy_placement() -> None:
     released = evaluate_window(commits, "0.2.141", current_released=True)[0]
     assert _WINDOW_REMEDY_RULE in untagged
     assert _WINDOW_REMEDY_RULE in released
-    assert "docs, tests, or tools commit does not count" in released
+    assert "tools commit outside the runtime leaf" in released
 
 
 def test_bump_before_the_shipped_commit_does_not_close_the_window(tmp_path: Path) -> None:
@@ -506,7 +519,7 @@ def test_bump_first_window_message_names_the_shipped_commit_requirement(tmp_path
     assert len(failures) == 1
     failure = failures[0]
     assert "commit in this window that itself touches a shipped path" in failure
-    assert "docs, tests, or tools commit does not count" in failure
+    assert "tools commit outside the runtime leaf" in failure
     assert "Release-tag: v0.2.141" in failure
     assert f"- {shipped_sha[:8]} feat: adapter for a new board" in failure
     assert bump_sha[:8] not in failure, "the bump is the anchor, not offending code"
@@ -566,22 +579,26 @@ def test_gate_ignores_docs_only_window(tmp_path: Path) -> None:
     assert check_container_shipped_code_version_gate(repo) == []
 
 
-def _workflow_paths_ignore_blocks() -> list[tuple[str, ...]]:
-    """Return the ``paths-ignore`` lists from the container workflow, per trigger."""
+def _workflow_paths_blocks() -> list[tuple[str, ...]]:
+    """Return the ``paths`` lists from the container workflow, per trigger."""
     workflow = ROOT / ".github" / "workflows" / "build-container.yml"
     data = yaml.safe_load(workflow.read_text(encoding="utf-8"))
     # PyYAML parses the YAML 1.1 ``on:`` key as boolean True, not the string "on".
     triggers = data.get("on") or data.get(True)
-    return [tuple(triggers[event]["paths-ignore"]) for event in ("push", "pull_request")]
+    return [tuple(triggers[event]["paths"]) for event in ("push", "pull_request")]
 
 
-def test_container_workflow_paths_ignore_stays_aligned_with_guardrail() -> None:
-    """The workflow republish trigger and the guardrail shipped-path list must not drift."""
-    blocks = _workflow_paths_ignore_blocks()
-    assert blocks, "expected push + pull_request paths-ignore blocks in build-container.yml"
-    expected = tuple(NON_SHIPPED_PATTERNS)
+def test_container_workflow_paths_stay_aligned_with_guardrail() -> None:
+    """The republish trigger must include exactly what the policy calls shipped.
+
+    `paths-ignore` can only exclude, so it cannot express the one `tools/` leaf
+    the app imports and the image carries: a branch push touching only that leaf
+    would never rebuild. The `paths` form composes the same two tuples, excludes
+    the non-shipped paths, and re-includes the leaf last.
+    """
+    blocks = _workflow_paths_blocks()
+    assert blocks, "expected push + pull_request paths blocks in build-container.yml"
+    expected = ("**", *(f"!{pattern}" for pattern in NON_SHIPPED_PATTERNS), *SHIPPED_OVERRIDES)
     for block in blocks:
-        assert len(block) == len(expected), "duplicate/missing pattern in paths-ignore"
-        assert set(block) == set(expected)
         # Preserve order so reviewers can diff the two lists at a glance.
         assert block == expected

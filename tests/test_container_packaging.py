@@ -24,7 +24,9 @@ def test_dockerignore_excludes_local_runtime_and_secret_artifacts() -> None:
         "dist",
         "docs/**",
         "tests/**",
-        "tools/mcp/**",
+        "tools",
+        "tools/**",
+        "!tools/coverage_board_identity.py",
         "node_modules",
         ".venv/",
         ".venv/**",
@@ -54,7 +56,11 @@ def test_ghcr_workflow_builds_multi_arch_image_without_pr_push() -> None:
     # A v* tag builds the image through release.yml, which publishes only once
     # all three channels have succeeded, so this workflow must not trigger on a tag.
     assert 'tags: ["v*"]' not in content
-    assert content.count("paths-ignore:") == 2
+    # `paths-ignore` cannot re-include a path, and the one tools/ leaf the app
+    # imports is shipped code: the trigger has to be a `paths` composition.
+    assert "paths-ignore:" not in content
+    assert content.count("    paths:") == 2
+    assert '- "**"' in content
     for ignored_path in (
         "docs/**",
         "tests/**",
@@ -66,7 +72,8 @@ def test_ghcr_workflow_builds_multi_arch_image_without_pr_push() -> None:
         "AGENTS.md",
         "LICENSE",
     ):
-        assert f'- "{ignored_path}"' in content
+        assert f'- "!{ignored_path}"' in content
+    assert '- "tools/coverage_board_identity.py"' in content
     assert "IMAGE_NAME: ghcr.io/deathuman/baluffo" in content
     assert "docker/setup-qemu-action@v4" in content
     assert "docker/setup-buildx-action@v4" in content

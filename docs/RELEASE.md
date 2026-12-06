@@ -294,9 +294,10 @@ Runtime notes:
 - Persistent runtime state belongs under `/data`, including `baluffo-runtime.db`.
 - Desktop-only routes, updater behavior, owner-session lifecycle, and host-browser open behavior are disabled in container mode.
 - Playwright Chromium is baked into the image for deterministic first run.
+- The image excludes the repository's development tooling (`tools/`) except the one rule file the running app imports; the release guards keep the exclusion and that carve-out equal.
 - Official GHCR publishes generate `packaging/github-app-sync-config.json` inside the image from GitHub Actions BuildKit secrets, using the same portable encrypted `embedded` sync config model as desktop packages.
 - Pull request and local container builds without sync build secrets still build, but `/sync/status` remains misconfigured until a publish build embeds the packaged GitHub App config.
-- The `.dockerignore` file must keep local secrets, sync config, local profiles, DBs, logs, `_out`, fetched artifacts, docs, and tests out of the image context.
+- The `.dockerignore` file must keep local secrets, sync config, local profiles, DBs, logs, `_out`, fetched artifacts, docs, tests, and repo tooling (apart from the one rule file the app imports) out of the image context.
 
 The GitHub workflow `.github/workflows/build-container.yml` publishes the public multi-arch image `ghcr.io/deathuman/baluffo` for `linux/amd64` and `linux/arm64`.
 Docs, tests, repo-process-only changes, and Umbrel store metadata are path-filtered out of the container workflow, so they should not republish the current app-version or `latest` GHCR tags. The release-only version bump helper is filtered out too. Bumping `src/app_version.py` still triggers the image build for a release. A `v*` tag builds the image through the `Release` workflow's `container` job, so it publishes only after the desktop channels have also succeeded; a manual `workflow_dispatch` run of the container workflow still publishes normally.
@@ -349,11 +350,11 @@ How to satisfy the gate:
 - Bump the version in the same commit batch as the container-affecting code (`python scripts/bump_version.py <next>`), or
 - Declare release-tag intent in a commit message with a `Release-tag: vX.Y.Z` line (or a `release(vX.Y.Z):` / `chore(release):` subject) naming a version strictly newer than the current one — or naming the current version itself while it is still untagged.
 
-Intent is read from **shipped commits only**. A `Release-tag:` line on a `docs/`, `tests/`, or `tools/` commit does not discharge the window, because that is exactly the message-only authorization the gate exists to refuse. When the bump lands first and the shipped work follows it, close the window by putting the line on a commit that itself touches a shipped path — while the version is untagged, `Release-tag: v<current>` is valid intent and republishing that tag is inert. Nothing needs to be rewritten: the window is discharged by any shipped commit in it, not only the last one. Once the version is tagged the line stops counting; from then on the version has to move. Enable the commented trailer with `git config commit.template "$(git rev-parse --show-toplevel)/docs/COMMIT_TEMPLATE.md"`; the template lives at [`COMMIT_TEMPLATE.md`](COMMIT_TEMPLATE.md).
+Intent is read from **shipped commits only**. A `Release-tag:` line on a `docs/` or `tests/` commit, or on a `tools/` commit outside the runtime leaf, does not discharge the window, because that is exactly the message-only authorization the gate exists to refuse. When the bump lands first and the shipped work follows it, close the window by putting the line on a commit that itself touches a shipped path — while the version is untagged, `Release-tag: v<current>` is valid intent and republishing that tag is inert. Nothing needs to be rewritten: the window is discharged by any shipped commit in it, not only the last one. Once the version is tagged the line stops counting; from then on the version has to move. Enable the commented trailer with `git config commit.template "$(git rev-parse --show-toplevel)/docs/COMMIT_TEMPLATE.md"`; the template lives at [`COMMIT_TEMPLATE.md`](COMMIT_TEMPLATE.md).
 
 The same placement rule applies to the bump that replaces intent once the version is tagged, and so does the ordering: a bump only closes a window it **comes after**. Bumping first moves the anchor to the new bump, the shipped commits land in that fresh window, and the gate fails again against the new version — so commit the bump together with the shipped code, or after it.
 
-The window the gate evaluates is the commits after the last commit that changed `src/app_version.py`. Any shipped commit (everything except `docs/`, `tests/`, `tools/`, `.github/`, and root docs/identity files) in that window triggers the failure unless the window carries a bump or an explicit intent declaration. The lint CI checkout fetches full history (`fetch-depth: 0`) so the gate evaluates the real window on every push/PR. CI coverage is split: `lint.yml` runs this offline window gate, while `build-container.yml` runs the online `check_published_version.py --strict` registry check and not the window gate.
+The window the gate evaluates is the commits after the last commit that changed `src/app_version.py`. Any shipped commit (everything except `docs/`, `tests/`, `.github/`, root docs/identity files, and `tools/` other than the runtime leaf `SHIPPED_OVERRIDES` names) in that window triggers the failure unless the window carries a bump or an explicit intent declaration. The lint CI checkout fetches full history (`fetch-depth: 0`) so the gate evaluates the real window on every push/PR. CI coverage is split: `lint.yml` runs this offline window gate, while `build-container.yml` runs the online `check_published_version.py --strict` registry check and not the window gate.
 
 **Tag the tip, not an intermediate commit.** A tag is what flips the gate from intent to ancestry: once `vX.Y.Z` exists, every shipped commit *after* it counts as an overwrite of a published image and `Release-tag:` intent stops counting. So `v0.3.069` must sit on the commit that carries all of the window's shipped work — `HEAD` at release time — not on an earlier commit such as `19db1f42`, which would leave the shipped commits that follow it failing the gate.
 
@@ -659,7 +660,7 @@ told an existing install to update. That gate is fixed; see below.
 
 - **Shipped code is not landable on `main` while the current version tag is published**, unless the same
   commit bumps the version. Either bump `src/app_version.py` in that commit, or keep the change on a branch
-  and release it by tagging. Non-shipped work (`.github/`, `tools/`, `tests/`, `docs/`) is always safe.
+  and release it by tagging. Non-shipped work (`.github/`, `tests/`, `docs/`, and `tools/` outside the runtime leaf) is always safe.
 - **The build itself refuses an already-published version.** `build-container.yml` runs
   `python scripts/check_published_version.py --strict` on branch pushes before QEMU/Buildx, so a shipped
   push under an unchanged, already-published version fails instead of overwriting the tag — including a
@@ -711,7 +712,7 @@ The exclusion is path-level and therefore only as sound as the manifest it cover
 `dependencies` section. Dev deps install into the image's build stage only — `Dockerfile` runs `npm ci` in
 a frontend stage and copies forward just the built `.container-frontend` bundle — so the file can change the
 image digest (`.dockerignore` keeps it in the image) without changing what the app does. If a runtime
-dependency is ever added, both files must leave `NON_SHIPPED_PATTERNS` and the `paths-ignore` lists in
+dependency is ever added, both files must leave `NON_SHIPPED_PATTERNS` and the `paths` filter in
 `.github/workflows/build-container.yml` together, which
 `test_container_workflow_paths_ignore_stays_aligned_with_guardrail` then enforces.
 

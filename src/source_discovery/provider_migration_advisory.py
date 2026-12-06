@@ -537,8 +537,11 @@ def _id_host_tenant(registry_id: str) -> tuple[str, str]:
 def _fallback_registry_identity(registry_id: str) -> tuple[str, str, str] | None:
     """``(adapter, host, tenant)`` for a registry id, without the tools package.
 
-    The tools module owns the canonical rule for splitting an id; this mirrors it closely
-    enough for a host/tenant comparison and is only reached when it cannot be imported.
+    The tools module owns the canonical rule for splitting an id. Only an install
+    without that package reaches this fallback (the container keeps the one leaf,
+    so it takes the canonical path), and the fallback approximates: it does not
+    apply the canonical host aliases or the platform tenant position, so a row
+    whose id needs either can differ from the desktop result.
     """
     parts = str(registry_id or "").split(":", 2)
     if len(parts) < 3:

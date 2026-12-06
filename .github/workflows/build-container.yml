@@ -7,76 +7,88 @@ on:
     # Branch path filters do not apply to tag pushes, and a `v*` tag no longer
     # triggers this workflow directly: `release.yml` calls it as its `container`
     # job, and publishes only once the Windows and Linux channel jobs have also
-    # succeeded. Keep this list equal to NON_SHIPPED_PATTERNS in
-    # tools/repo_health/container_version_policy.py so the repo-guardrail gate
-    # and the republish trigger stay aligned (see tests/test_container_version_policy.py).
-    paths-ignore:
-      - "docs/**"
-      - "tests/**"
-      - "tools/**"
-      - "memory/**"
+    # succeeded.
+    #
+    # Keep this composition equal to NON_SHIPPED_PATTERNS plus SHIPPED_OVERRIDES
+    # in tools/repo_health/container_version_policy.py so the repo-guardrail
+    # gate and the republish trigger stay aligned (see
+    # tests/test_container_version_policy.py). `paths-ignore` cannot express the
+    # final line: GitHub only re-includes a path when a positive `paths` pattern
+    # follows the negative one ("A matching positive pattern after a negative
+    # match will include the path again").
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!tests/**"
+      - "!tools/**"
+      - "!memory/**"
       # `.agents/` holds agent skills and MCP config. Nothing in `src/`, `frontend/`,
       # or `scripts/` reads it, so a skill edit cannot change what the app does.
       # Rebuilding here republished the version tag with no behavioural change.
-      - ".agents/**"
-      - ".github/**"
-      - "README.md"
-      - "CONTRIBUTING.md"
-      - "SECURITY.md"
-      - "AGENTS.md"
-      - "opencode.json"
-      - "LICENSE"
-      - "release-notes.md"
-      - "umbrel-app-store.yml"
-      - "deathuman-baluffo/**"
-      - "scripts/bump_version.py"
+      - "!.agents/**"
+      - "!.github/**"
+      - "!README.md"
+      - "!CONTRIBUTING.md"
+      - "!SECURITY.md"
+      - "!AGENTS.md"
+      - "!opencode.json"
+      - "!LICENSE"
+      - "!release-notes.md"
+      - "!umbrel-app-store.yml"
+      - "!deathuman-baluffo/**"
+      - "!scripts/bump_version.py"
       # A manifest or lockfile edit is usually a dev-dependency edit, and dev
       # deps install into the image's build stage only -- `Dockerfile` copies
       # forward just the built `.container-frontend` bundle. Rebuilding here
       # republished the version tag with no content change. Every release bumps
       # `src/app_version.py`, a shipped path, so a wanted rebuild still happens.
-      # Keep this list equal to NON_SHIPPED_PATTERNS in
-      # tools/repo_health/container_version_policy.py.
-      - "package.json"
-      - "package-lock.json"
+      - "!package.json"
+      - "!package-lock.json"
       # `data/*` is excluded from the image then re-included path by path; these
       # three audit reports are tracked but not re-included, so they were treated
       # as shipped code while absent from the image. The two runtime data files in
-      # `data/` stay shipped on purpose. Keep equal to NON_SHIPPED_PATTERNS.
-      - "data/adapter-audit-report.md"
-      - "data/pipeline-audit-report.md"
-      - "data/release-repeatability-report.md"
+      # `data/` stay shipped on purpose.
+      - "!data/adapter-audit-report.md"
+      - "!data/pipeline-audit-report.md"
+      - "!data/release-repeatability-report.md"
+      # The one tools/ file the running app imports is shipped code and stays in
+      # the image, so a branch push that edits it must rebuild. Keep this line
+      # equal to SHIPPED_OVERRIDES.
+      - "tools/coverage_board_identity.py"
   pull_request:
     branches: [main]
-    # Keep this list equal to NON_SHIPPED_PATTERNS in
-    # tools/repo_health/container_version_policy.py so the repo-guardrail gate
-    # and the republish trigger stay aligned (see tests/test_container_version_policy.py).
-    paths-ignore:
-      - "docs/**"
-      - "tests/**"
-      - "tools/**"
-      - "memory/**"
-      - ".agents/**"
-      - ".github/**"
-      - "README.md"
-      - "CONTRIBUTING.md"
-      - "SECURITY.md"
-      - "AGENTS.md"
-      - "opencode.json"
-      - "LICENSE"
-      - "release-notes.md"
-      - "umbrel-app-store.yml"
-      - "deathuman-baluffo/**"
-      - "scripts/bump_version.py"
-      - "package.json"
-      - "package-lock.json"
+    # Keep this composition equal to NON_SHIPPED_PATTERNS plus SHIPPED_OVERRIDES
+    # in tools/repo_health/container_version_policy.py so the repo-guardrail
+    # gate and the republish trigger stay aligned (see
+    # tests/test_container_version_policy.py).
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!tests/**"
+      - "!tools/**"
+      - "!memory/**"
+      - "!.agents/**"
+      - "!.github/**"
+      - "!README.md"
+      - "!CONTRIBUTING.md"
+      - "!SECURITY.md"
+      - "!AGENTS.md"
+      - "!opencode.json"
+      - "!LICENSE"
+      - "!release-notes.md"
+      - "!umbrel-app-store.yml"
+      - "!deathuman-baluffo/**"
+      - "!scripts/bump_version.py"
+      - "!package.json"
+      - "!package-lock.json"
       # `data/*` is excluded from the image then re-included path by path; these
       # three audit reports are tracked but not re-included, so they were treated
       # as shipped code while absent from the image. The two runtime data files in
-      # `data/` stay shipped on purpose. Keep equal to NON_SHIPPED_PATTERNS.
-      - "data/adapter-audit-report.md"
-      - "data/pipeline-audit-report.md"
-      - "data/release-repeatability-report.md"
+      # `data/` stay shipped on purpose.
+      - "!data/adapter-audit-report.md"
+      - "!data/pipeline-audit-report.md"
+      - "!data/release-repeatability-report.md"
+      - "tools/coverage_board_identity.py"
   workflow_dispatch:
 
 env:

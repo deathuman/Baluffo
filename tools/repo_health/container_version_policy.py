@@ -52,8 +52,8 @@ VERSION_FILES = ("src/app_version.py",)
 # config, AI continuity notes, and deployment metadata consumed outside the
 # container. Everything else (src/, frontend/, runtime scripts, Dockerfile,
 # requirements, data/contracts, data/defaults, ...) is shipped code.
-# Keep this superset of the container workflow's `paths-ignore` list so the
-# gate and the republish trigger stay aligned.
+# Keep this superset of the container workflow's `paths` filter so the gate and
+# the republish trigger stay aligned.
 #
 # `memory/**` is here because continuity notes are not runtime inputs: nothing
 # under src/ or scripts/ reads them. While it was shipped, committing a note
@@ -67,6 +67,11 @@ VERSION_FILES = ("src/app_version.py",)
 NON_SHIPPED_PATTERNS = (
     "docs/**",
     "tests/**",
+    # Repo tooling: dev measurement and release helpers, not runtime inputs,
+    # so an edit must not republish a container tag. `.dockerignore` excludes
+    # the same tree except the one rule file the app imports; that leaf is
+    # declared in SHIPPED_OVERRIDES below, and
+    # `tests/test_container_image_exclusions.py` pins the two sides together.
     "tools/**",
     "memory/**",
     ".agents/**",
@@ -129,15 +134,22 @@ IMAGE_EXCLUDED_BUT_SHIPPED = (
     "data/source-registry-tombstones.json.gz",
 )
 
+# Paths inside a non-shipped tree that still count as shipped code because the
+# running app reads them, and that `.dockerignore` therefore keeps in the image.
+# Checked before NON_SHIPPED_PATTERNS so the broad tree rule cannot downgrade
+# them, and pinned against the image side by
+# `test_image_included_tools_files_are_the_declared_runtime_leaves`.
+SHIPPED_OVERRIDES = ("tools/coverage_board_identity.py",)
+
 # Shared tail of both window failures. One string, so the released branch cannot
 # drift back into advising a bare bump that an operator then commits *before* the
 # shipped code -- which reopens the window instead of closing it, because the
 # anchor moves to that bump.
 _WINDOW_REMEDY_RULE = (
     "in a commit in this window that itself touches a shipped path, so the published "
-    "tag keeps describing the code it was built from. A docs, tests, or tools commit "
-    "does not count -- the gate reads the window from shipped commits only, so the "
-    "remedy has to be part of one."
+    "tag keeps describing the code it was built from. A docs or tests commit, or a "
+    "tools commit outside the runtime leaf, does not count -- the gate reads the "
+    "window from shipped commits only, so the remedy has to be part of one."
 )
 
 _APP_VERSION_RE = re.compile(r'APP_VERSION\s*=\s*"([^"]+)"')
@@ -213,6 +225,8 @@ def _window_commits(repo_root: Path, anchor: str, head: str = "HEAD") -> list[Wi
 
 def is_shipped_path(rel_path: str) -> bool:
     """True when ``rel_path`` changes shipped container code."""
+    if any(fnmatch.fnmatch(rel_path, pattern) for pattern in SHIPPED_OVERRIDES):
+        return True
     return not any(fnmatch.fnmatch(rel_path, pattern) for pattern in NON_SHIPPED_PATTERNS)
 
 
