@@ -310,10 +310,10 @@ def test_umbrel_listing_notes_name_the_current_release(repo_root: Path) -> None:
         f"src/app_version.py declares {app_version!r}; run "
         "`python scripts/bump_version.py <next>` so the store entry matches the release."
     )
-    # The first line names the release: the generated title (`Release 0.3.075`)
-    # and the older prose (`Release 0.3.074 has no user-facing changes...`) both
+    # The first line names the release: the generated title (`Release 1.2.3`)
+    # and the older prose (`Release 1.2.2 has no user-facing changes...`) both
     # do. The token after `Release` must be exactly the version, so
-    # `Release 0.3.0751` does not pass for 0.3.075.
+    # `Release 1.2.31` does not pass for 1.2.3.
     first = notes.split("\n", 1)[0].strip()
     assert first.split()[:2] == ["Release", app_version], (
         "deathuman-baluffo/umbrel-app.yml's releaseNotes do not name the current "
