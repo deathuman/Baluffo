@@ -107,19 +107,19 @@ def test_umbrel_listing_notes_guardrail_accepts_current_tree(repo_root: Path) ->
     test_umbrel_listing_notes_name_the_current_release(repo_root)  # noqa: S101 - raises on drift
 
 
-def test_umbrel_listing_notes_guardrail_rejects_an_older_release(
+def test_umbrel_listing_notes_guardrail_rejects_stale_listings(
     repo_root: Path,
 ) -> None:
-    """Notes naming an older release must fail: the store would describe it."""
+    """An older release, or a version the current one only prefixes, must fail."""
     manifest_path = repo_root / "deathuman-baluffo" / "umbrel-app.yml"
-    original = manifest_path.read_bytes()
-    app_version = get_app_version()
+    original, app_version = manifest_path.read_bytes(), get_app_version()
     try:
-        manifest_path.write_text(
-            f'version: "{app_version}"\nreleaseNotes: Release 0.0.1\n', encoding="utf-8"
-        )
-        with pytest.raises(AssertionError, match="releaseNotes do not name"):
-            test_umbrel_listing_notes_name_the_current_release(repo_root)
+        for title in ("Release 0.0.1", f"Release {app_version}1"):
+            manifest_path.write_text(
+                f'version: "{app_version}"\nreleaseNotes: {title}\n', encoding="utf-8"
+            )
+            with pytest.raises(AssertionError, match="do not open"):
+                test_umbrel_listing_notes_name_the_current_release(repo_root)
     finally:
         manifest_path.write_bytes(original)
 

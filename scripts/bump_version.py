@@ -10,7 +10,6 @@ mismatch):
   - deathuman-baluffo/docker-compose.yml
   - docs/CHANGELOG.md  (moves the [Unreleased] section into a dated release)
   - dist/baluffo-ship/app/current.txt (when present)
-  - Umbrel app manifest and compose image tag (when present)
 
 Before writing anything it compares the version every present artifact declares.
 A half-applied earlier bump (app version moved but the changelog or the packaged
@@ -21,8 +20,9 @@ reported and stop the bump; `--allow-drift` proceeds and rewrites them all.
 It also regenerates release-notes.md from the new changelog section via
 scripts/extract_release_notes.py so the package artifact matches, and renders
 the same section into the Umbrel listing's `releaseNotes`, so the private app
-store describes the release it serves. 0.3.074 moved `version` but kept notes
-that opened on 0.3.073, so an install was told about a release it already had.
+store describes the release it serves. The 0.3.074 bump kept the listing on
+0.3.063's notes until they were fixed by hand, so an install was told about a
+release it already had.
 
 Usage:
   python scripts/bump_version.py 0.2.140
@@ -53,21 +53,13 @@ APP_VERSION_RE = re.compile(r'APP_VERSION = "([^"]+)"')
 # Used only to detect drift: the bump helpers below own the rewriting.
 _RELEASE_ARTIFACTS: tuple[tuple[str, str], ...] = (
     ("src/app_version.py", r'APP_VERSION = "([^"]+)"'),
-    ("deathuman-baluffo/umbrel-app.yml", r'^version:\s*"(\d+\.\d+\.\d+)"'),
-    (
-        "deathuman-baluffo/docker-compose.yml",
-        r"ghcr\.io/deathuman/baluffo:(\d+\.\d+\.\d+)",
-    ),
-    ("docs/CHANGELOG.md", r"^## \[(\d+\.\d+\.\d+)\]"),
-    ("dist/baluffo-ship/app/current.txt", r"^(\d+\.\d+\.\d+)\s*$"),
-    (
-        "deathuman-baluffo/umbrel-app.yml",
-        r"^version:\s*[\"']?(\d+\.\d+\.\d+)[\"']?\s*$",
-    ),
+    ("deathuman-baluffo/umbrel-app.yml", r"^version:\s*[\"']?(\d+\.\d+\.\d+)[\"']?\s*$"),
     (
         "deathuman-baluffo/docker-compose.yml",
         r"^[ \t]*image:\s*[\"']?ghcr\.io/deathuman/baluffo:(\d+\.\d+\.\d+)[\"']?\s*$",
     ),
+    ("docs/CHANGELOG.md", r"^## \[(\d+\.\d+\.\d+)\]"),
+    ("dist/baluffo-ship/app/current.txt", r"^(\d+\.\d+\.\d+)\s*$"),
 )
 
 
@@ -128,25 +120,6 @@ def bump_app_version(text: str, version: str) -> str:
     if f'APP_VERSION = "{version}"' in text:
         return text
     return re.sub(r'APP_VERSION = "\d+\.\d+\.\d+"', f'APP_VERSION = "{version}"', text, count=1)
-
-
-def bump_umbrel_app(text: str, version: str) -> str:
-    return re.sub(
-        r'^(version:\s*)"\d+\.\d+\.\d+"',
-        rf'\g<1>"{version}"',
-        text,
-        count=1,
-        flags=re.MULTILINE,
-    )
-
-
-def bump_docker_compose(text: str, version: str) -> str:
-    return re.sub(
-        r"(ghcr\.io/deathuman/baluffo:)\d+\.\d+\.\d+",
-        rf"\g<1>{version}",
-        text,
-        count=1,
-    )
 
 
 CHANGELOG_MAX_RELEASED_SECTIONS = 5
@@ -221,11 +194,20 @@ def bump_umbrel_manifest(text: str, version: str) -> str:
 
 
 _UMBREL_RELEASE_NOTES_BLOCK_RE = re.compile(
-    r"^(releaseNotes:[ \t]*)(?:>[+-]?|\|[-+]?)[ \t]*\n((?:[ \t]+[^\n]*\n|[ \t]*\n)*)",
+    r"^(releaseNotes:[ \t]*)(?:>[+-]?|\|[-+]?)[ \t]*\n"
+    r"((?:[ \t]+[^\n]*\n|[ \t]*\n)*)"
+    # The block ends at the next top-level line. Without this, an indented last
+    # line with no trailing newline would match only the header and merge into
+    # the new notes, silently carrying the previous release's text along.
+    r"(?=[^ \t\n]|\Z)",
     re.MULTILINE,
 )
 _UMBREL_RELEASE_NOTES_INLINE_RE = re.compile(
-    r"^(releaseNotes:[ \t]*)(?![>|][+-]?[ \t]*$)[^\n]*\n", re.MULTILINE
+    # The lookahead owns the optional spaces before the block indicator: the
+    # key's own `[ \t]*` can otherwise backtrack past them and let the fallback
+    # rewrite a folded header while its indented body stays behind.
+    r"^(releaseNotes:[ \t]*)(?![ \t]*(?:>[+-]?|\|[-+]?)[ \t]*$)[^\n]*\n",
+    re.MULTILINE,
 )
 _CHANGELOG_CATEGORY_RE = re.compile(r"^### (.+)$")
 
@@ -272,7 +254,9 @@ def bump_umbrel_release_notes(text: str, notes_body: str) -> str:
     if count != 1:
         updated, count = _UMBREL_RELEASE_NOTES_INLINE_RE.subn(block, text, count=1)
     if count != 1:
-        raise ValueError("deathuman-baluffo/umbrel-app.yml has no releaseNotes field.")
+        raise ValueError(
+            "deathuman-baluffo/umbrel-app.yml has no releaseNotes field the bump can replace."
+        )
     return updated
 
 
@@ -315,8 +299,6 @@ def main(argv: list[str] | None = None) -> int:
     compose_path = ROOT / "deathuman-baluffo" / "docker-compose.yml"
     changelog_path = ROOT / "docs" / "CHANGELOG.md"
     current_txt_path = ROOT / "dist" / "baluffo-ship" / "app" / "current.txt"
-    umbrel_manifest_path = ROOT / "deathuman-baluffo" / "umbrel-app.yml"
-    umbrel_compose_path = ROOT / "deathuman-baluffo" / "docker-compose.yml"
 
     current = APP_VERSION_RE.search(_read(app_version_path))
     current_version = current.group(1) if current else None
@@ -343,24 +325,20 @@ def main(argv: list[str] | None = None) -> int:
         archive_text = _read(archive_path) if archive_path.is_file() else _ARCHIVE_HEADER
         targets.append((archive_path, append_evicted_sections(archive_text, evicted_sections)))
     if umbrel_app_path.is_file():
-        targets.insert(1, (umbrel_app_path, bump_umbrel_app(_read(umbrel_app_path), version)))
+        # One target owns the manifest, so an interrupted bump cannot leave the
+        # new version beside the previous release's notes.
+        umbrel_text = bump_umbrel_manifest(_read(umbrel_app_path), version)
+        umbrel_text = bump_umbrel_release_notes(
+            umbrel_text, render_umbrel_release_notes(new_changelog, version)
+        )
+        targets.append((umbrel_app_path, umbrel_text))
     if compose_path.is_file():
-        targets.insert(2, (compose_path, bump_docker_compose(_read(compose_path), version)))
+        targets.append((compose_path, bump_umbrel_compose(_read(compose_path), version)))
     if current_txt_path.is_file():
         # A clean checkout has not been packaged, so it has no `current.txt` to
         # move. Creating one would invent an artifact that
         # `read_declared_versions` deliberately ignores when it is absent.
         targets.append((current_txt_path, bump_current_txt(version)))
-    if umbrel_manifest_path.is_file():
-        umbrel_text = bump_umbrel_manifest(_read(umbrel_manifest_path), version)
-        umbrel_text = bump_umbrel_release_notes(
-            umbrel_text, render_umbrel_release_notes(new_changelog, version)
-        )
-        targets.append((umbrel_manifest_path, umbrel_text))
-    if umbrel_compose_path.is_file():
-        targets.append(
-            (umbrel_compose_path, bump_umbrel_compose(_read(umbrel_compose_path), version))
-        )
 
     # An evicted section can create docs/CHANGELOG-ARCHIVE.md, which has no
     # previous content to compare against.

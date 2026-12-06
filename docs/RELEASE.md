@@ -869,10 +869,7 @@ The GHCR workflow builds `linux/amd64` and `linux/arm64` using Docker buildx and
 
 ### Umbrel Community App Store
 
-The repository also serves as a community app store. Add `https://github.com/deathuman/Baluffo` in Umbrel's app-store interface, then install the `deathuman-baluffo` package. Its manifest version and container image tag must match the released Baluffo version.
-Its `releaseNotes` are regenerated from the newest `docs/CHANGELOG.md` section by
-`python scripts/bump_version.py <next>`; do not hand-edit them, because a store
-entry written by hand leaves the listing describing a release the install already has. The compose service routes through Umbrel's `app_proxy` to the web service on port `8080` with proxy authentication disabled, mounts `${APP_DATA_DIR}/data` at `/data`, and declares host-facing port `8877` in the manifest.
+The repository also serves as a community app store. Add `https://github.com/deathuman/Baluffo` in Umbrel's app-store interface, then install the `deathuman-baluffo` package. Its manifest version and container image tag must match the released Baluffo version. The compose service routes through Umbrel's `app_proxy` to the web service on port `8080` with proxy authentication disabled, mounts `${APP_DATA_DIR}/data` at `/data`, and declares host-facing port `8877` in the manifest. Its `releaseNotes` are regenerated from the newest `docs/CHANGELOG.md` section by `python scripts/bump_version.py <next>`; do not hand-edit them, because a store entry written by hand leaves the listing describing a release the install already has.
 
 The normal push and pull-request container workflow filters `umbrel-app-store.yml`, `deathuman-baluffo/**`, and `scripts/bump_version.py`, so store metadata-only edits do not start an image build. A release version bump also changes `src/app_version.py`, which remains a shipped path and triggers the required image build. Tag pushes and manual workflow dispatch remain explicit build paths.
 

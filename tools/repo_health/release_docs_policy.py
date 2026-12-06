@@ -292,26 +292,32 @@ def test_umbrel_listing_notes_name_the_current_release(repo_root: Path) -> None:
     """Require the Umbrel listing's `releaseNotes` to describe the current release.
 
     `python scripts/bump_version.py <next>` rewrites the version and the notes
-    together, but a hand-edited app version or a bump from an older checkout can
-    still ship the previous release's blurb: 0.3.074 shipped notes that opened
-    on 0.3.073, so the private app store told an install about a release it
-    already had.
+    together, but a hand-edited app version can still ship the previous
+    release's blurb: 0.3.074 shipped notes that opened on 0.3.063 until they
+    were fixed by hand, so the private app store told an install about a
+    release it already had. This pins the release the listing names, not every
+    bullet: the bump is the only writer of the body, and comparing it to the
+    changelog would make this check a changelog reader.
     """
     manifest_path = repo_root / "deathuman-baluffo" / "umbrel-app.yml"
     if not manifest_path.is_file():
         return
     manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
-    app_version = get_app_version()
+    app_version = _repo_declared_version(repo_root)
     notes = str(manifest.get("releaseNotes") or "")
     assert manifest.get("version") == app_version, (
         f"deathuman-baluffo/umbrel-app.yml declares {manifest.get('version')!r} but "
         f"src/app_version.py declares {app_version!r}; run "
         "`python scripts/bump_version.py <next>` so the store entry matches the release."
     )
-    assert f"Release {app_version}" in notes, (
-        "deathuman-baluffo/umbrel-app.yml's releaseNotes do not name the current "
-        f"release {app_version!r}: the private app store still describes an older "
-        "release. Regenerate both with `python scripts/bump_version.py <next>`."
+    # Exact, not a substring: `Release 0.3.0751` must not pass for 0.3.075, and a
+    # hand-rewritten title is where a stale listing would start.
+    title = notes.split("\n", 1)[0].strip()
+    assert title == f"Release {app_version}", (
+        "deathuman-baluffo/umbrel-app.yml's releaseNotes do not open on the current "
+        f"release {app_version!r} (found {title!r}): the private app store still "
+        "describes an older release. Regenerate both with "
+        "`python scripts/bump_version.py <next>`."
     )
 
 

@@ -213,16 +213,18 @@ def test_bump_version_rewrites_the_umbrel_listing_notes(
     exit_code = bump_version.main(["0.9.900", "--date", "2026-01-02"])
 
     assert exit_code == 0
-    manifest = yaml.safe_load(
-        (tmp_path / "deathuman-baluffo" / "umbrel-app.yml").read_text(encoding="utf-8")
-    )
+    manifest_text = (tmp_path / "deathuman-baluffo" / "umbrel-app.yml").read_text(encoding="utf-8")
+    manifest = yaml.safe_load(manifest_text)
     notes = manifest["releaseNotes"]
+    # The store's packaging guidance asks for a folded scalar; this pins the
+    # emission style, which the parsed value alone cannot.
     assert manifest["version"] == "0.9.900"
     # Exact value: the folded source has to parse back to these line breaks.
     assert notes == "Release 0.9.900\n\n**Fixed**\n- pending work"
     assert "shipped work" not in notes
     assert "Release 0.3.019" not in notes
     assert "## [" not in notes
+    assert "releaseNotes: >-" in manifest_text
     assert manifest["storage"] == {"dataRoot": "data"}
 
 
@@ -248,3 +250,26 @@ def test_bump_umbrel_release_notes_refuses_a_manifest_without_the_field(
 
     with pytest.raises(ValueError, match="no releaseNotes"):
         bump_version.bump_umbrel_release_notes('version: "0.3.019"\n', "Release 0.9.900")
+
+
+def test_bump_umbrel_release_notes_refuses_an_unterminated_block(repo_root: Path) -> None:
+    """A block whose last line has no newline is replaced, never merged into."""
+    bump_version = _load_bump_version(repo_root)
+
+    with pytest.raises(ValueError, match="no releaseNotes"):
+        bump_version.bump_umbrel_release_notes(
+            'version: "0.3.019"\nreleaseNotes: >-\n  old', "Release 0.9.900"
+        )
+
+
+def test_render_umbrel_release_notes_keeps_every_bullet(repo_root: Path) -> None:
+    """A section's bullets each keep their own line in the store copy."""
+    bump_version = _load_bump_version(repo_root)
+    changelog = (
+        "# Changelog\n\n## [Unreleased]\n\n## [0.9.900] - 2026-01-02\n\n"
+        "### Changed\n\n- first\n- second\n\n### Notes\n\n- note\n"
+    )
+
+    assert bump_version.render_umbrel_release_notes(changelog, "0.9.900") == (
+        "Release 0.9.900\n\n**Changed**\n- first\n- second\n\n**Notes**\n- note"
+    )
