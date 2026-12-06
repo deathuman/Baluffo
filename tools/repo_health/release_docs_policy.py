@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+import yaml
+
 from src.app_version import get_app_version
 from tools.repo_health.policy_wiring_policy import registered_policy_checks
 
@@ -283,6 +285,33 @@ def test_release_notes_artifact_matches_current_version(repo_root: Path) -> None
     assert "## [Unreleased]" not in release_notes_text, (
         "release-notes.md must hold a versioned section, not the Unreleased block; regenerate "
         "it with `python scripts/extract_release_notes.py`."
+    )
+
+
+def test_umbrel_listing_notes_name_the_current_release(repo_root: Path) -> None:
+    """Require the Umbrel listing's `releaseNotes` to describe the current release.
+
+    `python scripts/bump_version.py <next>` rewrites the version and the notes
+    together, but a hand-edited app version or a bump from an older checkout can
+    still ship the previous release's blurb: 0.3.074 shipped notes that opened
+    on 0.3.073, so the private app store told an install about a release it
+    already had.
+    """
+    manifest_path = repo_root / "deathuman-baluffo" / "umbrel-app.yml"
+    if not manifest_path.is_file():
+        return
+    manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    app_version = get_app_version()
+    notes = str(manifest.get("releaseNotes") or "")
+    assert manifest.get("version") == app_version, (
+        f"deathuman-baluffo/umbrel-app.yml declares {manifest.get('version')!r} but "
+        f"src/app_version.py declares {app_version!r}; run "
+        "`python scripts/bump_version.py <next>` so the store entry matches the release."
+    )
+    assert f"Release {app_version}" in notes, (
+        "deathuman-baluffo/umbrel-app.yml's releaseNotes do not name the current "
+        f"release {app_version!r}: the private app store still describes an older "
+        "release. Regenerate both with `python scripts/bump_version.py <next>`."
     )
 
 

@@ -1052,6 +1052,7 @@ def run_docs_group() -> list[GuardFailure]:
             "test_no_change_is_claimed_by_two_release_sections",
             "test_top_release_notes_stay_user_readable",
             "test_release_notes_artifact_matches_current_version",
+            "test_umbrel_listing_notes_name_the_current_release",
             "test_local_setup_points_to_canonical_commands_and_docs",
             "test_ai_bootstrap_sequence_is_single_path",
             "test_docs_workflow_is_indexed_and_linked_for_contributors",

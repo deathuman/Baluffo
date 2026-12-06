@@ -48,6 +48,16 @@ Five rules the guardrail enforces so this cannot quietly regress:
 
 ## [Unreleased]
 
+## [0.3.075] - 2026-12-06
+
+### Changed
+
+- The Umbrel app-store entry for an update now describes the update being installed instead of the previous release, so installing Baluffo through the private app store shows what changed in the version on offer.
+
+### Notes
+
+- No app changes beyond the app-store entry: the same-origin Linux container, GHCR multi-arch image publishing, wildcard browser CORS allow headers and desktop localhost bridge compatibility behave exactly as in 0.3.074.
+
 ## [0.3.074] - 2026-12-06
 
 ### Changed
@@ -115,13 +125,3 @@ Five rules the guardrail enforces so this cannot quietly regress:
 - The same window carries maintainer tooling work: Ruff 0.17.6 for linting, coverage 7.18.0 pinned beside pytest, and one pinned test-tool list every CI lane installs instead of resolving whatever is latest. Structural tests now refuse to delete local build output that tracked docs still cite, the checkpoint log is written with LF endings, and a few documentation corrections landed. None of it changes app behaviour.
 - Two limits stand, and this release does not fix them: the portable app runs Scrapy sources from its own `ship/app/runtime-bootstrap` layout, not from the outer `_internal` layout the launcher defaults to, and turning on browser fetching still serves the page over plain HTTP, though the fetch report now exposes the `playwright/*` counters and whether the browser was requested and enabled, which makes the fallback visible. Treat a source that needs a rendered page as static until a fix lands.
 - The same-origin Linux container, GHCR multi-arch image publishing, wildcard browser CORS allow headers, and desktop localhost bridge compatibility all stay as they are. No feed, saved job, note, or synced row changes format.
-
-## [0.3.070] - 2026-11-26
-
-### Fixed
-
-- A maintenance pass started from Admin no longer reports the previous pass's start time. The task row was seeded from the last retention result, so a pass requested hours after the previous one showed a duration of hours and sorted below newer rows instead of appearing as the few seconds it took.
-
-### Notes
-
-- Alongside the maintenance-status fix, this release carries the provider-coverage, Admin diagnostics, storage, and support-bundle work merged since 0.3.069. The same-origin Linux container, GHCR multi-arch image publishing, wildcard browser CORS allow headers, and desktop localhost bridge compatibility stay as they are. No feed, saved job, note, or synced row changes format.

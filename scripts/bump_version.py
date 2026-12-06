@@ -19,7 +19,10 @@ release whose notes describe a version the app never declared. Mismatches are
 reported and stop the bump; `--allow-drift` proceeds and rewrites them all.
 
 It also regenerates release-notes.md from the new changelog section via
-scripts/extract_release_notes.py so the package artifact matches.
+scripts/extract_release_notes.py so the package artifact matches, and renders
+the same section into the Umbrel listing's `releaseNotes`, so the private app
+store describes the release it serves. 0.3.074 moved `version` but kept notes
+that opened on 0.3.073, so an install was told about a release it already had.
 
 Usage:
   python scripts/bump_version.py 0.2.140
@@ -217,6 +220,62 @@ def bump_umbrel_manifest(text: str, version: str) -> str:
     return updated
 
 
+_UMBREL_RELEASE_NOTES_BLOCK_RE = re.compile(
+    r"^(releaseNotes:[ \t]*)(?:>[+-]?|\|[-+]?)[ \t]*\n((?:[ \t]+[^\n]*\n|[ \t]*\n)*)",
+    re.MULTILINE,
+)
+_UMBREL_RELEASE_NOTES_INLINE_RE = re.compile(
+    r"^(releaseNotes:[ \t]*)(?![>|][+-]?[ \t]*$)[^\n]*\n", re.MULTILINE
+)
+_CHANGELOG_CATEGORY_RE = re.compile(r"^### (.+)$")
+
+
+def render_umbrel_release_notes(changelog_text: str, version: str) -> str:
+    """Render the Umbrel listing's `releaseNotes` body from the new section.
+
+    The listing is prose, not a changelog page: the `## [version] - date` heading
+    becomes a plain `Release <version>` line, each `### Category` heading becomes
+    a bold line, and the bullets stay as they are. The store renders the result
+    as markdown, so an install is told what the update on offer changes.
+    """
+    scripts_dir = Path(__file__).resolve().parent
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    from extract_release_notes import extract_release_notes
+
+    lines = extract_release_notes(changelog_text, version).splitlines()
+    body: list[str] = [f"Release {version}"]
+    for line in lines[1:]:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        category = _CHANGELOG_CATEGORY_RE.match(stripped)
+        if category:
+            body.extend(("", f"**{category.group(1).strip()}**"))
+        else:
+            body.append(stripped)
+    return "\n".join(body)
+
+
+def bump_umbrel_release_notes(text: str, notes_body: str) -> str:
+    """Replace the Umbrel listing's `releaseNotes` with `notes_body`.
+
+    The store's packaging guidance asks for a folded scalar (`>-`), where one
+    blank source line becomes one newline in the value: give each newline run
+    one extra source line, so a paragraph break stays a paragraph break and
+    the bullets keep their own lines instead of folding into one paragraph.
+    """
+    folded = re.sub(r"\n+", lambda run: "\n" * (len(run.group()) + 1), notes_body)
+    indented = "\n".join(f"  {line}".rstrip() if line else "" for line in folded.split("\n"))
+    block = f"releaseNotes: >-\n{indented}\n"
+    updated, count = _UMBREL_RELEASE_NOTES_BLOCK_RE.subn(block, text, count=1)
+    if count != 1:
+        updated, count = _UMBREL_RELEASE_NOTES_INLINE_RE.subn(block, text, count=1)
+    if count != 1:
+        raise ValueError("deathuman-baluffo/umbrel-app.yml has no releaseNotes field.")
+    return updated
+
+
 def bump_umbrel_compose(text: str, version: str) -> str:
     pattern = re.compile(
         r"(^[ \t]*image:[ \t]*[\"']?ghcr\.io/deathuman/baluffo:)"
@@ -293,9 +352,11 @@ def main(argv: list[str] | None = None) -> int:
         # `read_declared_versions` deliberately ignores when it is absent.
         targets.append((current_txt_path, bump_current_txt(version)))
     if umbrel_manifest_path.is_file():
-        targets.append(
-            (umbrel_manifest_path, bump_umbrel_manifest(_read(umbrel_manifest_path), version))
+        umbrel_text = bump_umbrel_manifest(_read(umbrel_manifest_path), version)
+        umbrel_text = bump_umbrel_release_notes(
+            umbrel_text, render_umbrel_release_notes(new_changelog, version)
         )
+        targets.append((umbrel_manifest_path, umbrel_text))
     if umbrel_compose_path.is_file():
         targets.append(
             (umbrel_compose_path, bump_umbrel_compose(_read(umbrel_compose_path), version))

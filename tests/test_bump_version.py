@@ -1,14 +1,16 @@
 """Bump-helper behaviour: the core release artifacts, plus drift detection.
 
 The small fixture omits optional Umbrel app-store artifacts; when present, the
-bump synchronizes them with `src/app_version.py`. A half-applied bump must still
-be reported instead of carried forward.
+bump synchronizes them with `src/app_version.py`, including the private app
+store's `releaseNotes`. A half-applied bump must still be reported instead of
+carried forward.
 """
 
 import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 # --- Release artifacts ----------------------------------------------------
 
@@ -181,3 +183,68 @@ def test_bump_version_allow_drift_rewrites_every_present_artifact(
     assert (tmp_path / "dist" / "baluffo-ship" / "app" / "current.txt").read_text(
         encoding="utf-8"
     ) == "0.9.900\n"
+
+
+def _write_umbrel_listing(root: Path) -> None:
+    """An Umbrel manifest still carrying the previous release's folded notes."""
+    (root / "deathuman-baluffo").mkdir()
+    (root / "deathuman-baluffo" / "umbrel-app.yml").write_text(
+        "manifestVersion: 1.1\n"
+        'version: "0.3.019"\n'
+        "releaseNotes: >-\n"
+        "  Release 0.3.019 has nothing new for the container.\n"
+        "storage:\n"
+        "  dataRoot: data\n",
+        encoding="utf-8",
+    )
+
+
+def test_bump_version_rewrites_the_umbrel_listing_notes(
+    repo_root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Umbrel listing describes the release being cut, not the previous one."""
+    bump_version = _load_bump_version(repo_root)
+    _write_bump_fixture(tmp_path)
+    _write_umbrel_listing(tmp_path)
+    monkeypatch.setattr(bump_version, "ROOT", tmp_path)
+
+    exit_code = bump_version.main(["0.9.900", "--date", "2026-01-02"])
+
+    assert exit_code == 0
+    manifest = yaml.safe_load(
+        (tmp_path / "deathuman-baluffo" / "umbrel-app.yml").read_text(encoding="utf-8")
+    )
+    notes = manifest["releaseNotes"]
+    assert manifest["version"] == "0.9.900"
+    # Exact value: the folded source has to parse back to these line breaks.
+    assert notes == "Release 0.9.900\n\n**Fixed**\n- pending work"
+    assert "shipped work" not in notes
+    assert "Release 0.3.019" not in notes
+    assert "## [" not in notes
+    assert manifest["storage"] == {"dataRoot": "data"}
+
+
+def test_bump_umbrel_release_notes_replaces_a_single_line_field(repo_root: Path) -> None:
+    """A one-line `releaseNotes:` value is replaced, not left beside the new block."""
+    bump_version = _load_bump_version(repo_root)
+
+    updated = bump_version.bump_umbrel_release_notes(
+        'version: "0.3.019"\nreleaseNotes: old\nstorage:\n  dataRoot: data\n',
+        "Release 0.9.900\n\n**Fixed**\n\n- new",
+    )
+
+    assert yaml.safe_load(updated)["releaseNotes"] == ("Release 0.9.900\n\n**Fixed**\n\n- new")
+    assert "releaseNotes: >-" in updated
+    assert "|-\n" not in updated
+
+
+def test_bump_umbrel_release_notes_refuses_a_manifest_without_the_field(
+    repo_root: Path,
+) -> None:
+    """A manifest with no `releaseNotes` fails instead of shipping stale prose."""
+    bump_version = _load_bump_version(repo_root)
+
+    with pytest.raises(ValueError, match="no releaseNotes"):
+        bump_version.bump_umbrel_release_notes('version: "0.3.019"\n', "Release 0.9.900")

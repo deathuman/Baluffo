@@ -317,7 +317,10 @@ Container ship checklist:
    version. Before writing, the command compares the version every present
    artifact declares and refuses to run when they disagree — a half-applied
    earlier bump would otherwise leave release notes or the store entry on an
-   older version; pass `--allow-drift` to rewrite them all deliberately.
+   older version; pass `--allow-drift` to rewrite them all deliberately. The
+   same command renders the new changelog section into
+   `deathuman-baluffo/umbrel-app.yml`'s `releaseNotes`, so the private app store
+   describes the release it serves instead of the previous one.
 2. Run the focused tests for the changed runtime surface, then the broader frontend/refactor/lint gates requested by the release plan.
 3. Build locally with `docker build -t ghcr.io/deathuman/baluffo:local .`; on Windows context-transfer failures, commit first and use `python scripts/docker_build_clean_context.py --tag ghcr.io/deathuman/baluffo:local`. A plain local build carries no build stamp, so `/ops/health.build` reports empty strings; add `--build-arg BALUFFO_BUILD_COMMIT=$(git rev-parse HEAD) --build-arg BALUFFO_BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)` when the smoke has to prove the commit.
 4. Smoke the local image with a fresh `/data` mount: `/ops/health`, UI load, same-origin runtime config, no wildcard CORS, disabled desktop-only routes, profile/job persistence, and source-sync status expectations for the build type.
@@ -866,7 +869,10 @@ The GHCR workflow builds `linux/amd64` and `linux/arm64` using Docker buildx and
 
 ### Umbrel Community App Store
 
-The repository also serves as a community app store. Add `https://github.com/deathuman/Baluffo` in Umbrel's app-store interface, then install the `deathuman-baluffo` package. Its manifest version and container image tag must match the released Baluffo version. The compose service routes through Umbrel's `app_proxy` to the web service on port `8080` with proxy authentication disabled, mounts `${APP_DATA_DIR}/data` at `/data`, and declares host-facing port `8877` in the manifest.
+The repository also serves as a community app store. Add `https://github.com/deathuman/Baluffo` in Umbrel's app-store interface, then install the `deathuman-baluffo` package. Its manifest version and container image tag must match the released Baluffo version.
+Its `releaseNotes` are regenerated from the newest `docs/CHANGELOG.md` section by
+`python scripts/bump_version.py <next>`; do not hand-edit them, because a store
+entry written by hand leaves the listing describing a release the install already has. The compose service routes through Umbrel's `app_proxy` to the web service on port `8080` with proxy authentication disabled, mounts `${APP_DATA_DIR}/data` at `/data`, and declares host-facing port `8877` in the manifest.
 
 The normal push and pull-request container workflow filters `umbrel-app-store.yml`, `deathuman-baluffo/**`, and `scripts/bump_version.py`, so store metadata-only edits do not start an image build. A release version bump also changes `src/app_version.py`, which remains a shipped path and triggers the required image build. Tag pushes and manual workflow dispatch remain explicit build paths.
 

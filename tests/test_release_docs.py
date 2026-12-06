@@ -9,6 +9,7 @@ from tools.repo_health.release_docs_policy import (
     test_changelog_holds_no_unpublished_section_above_the_last_release_tag,
     test_changelog_keeps_unreleased_above_versioned_rollup,
     test_release_notes_artifact_matches_current_version,
+    test_umbrel_listing_notes_name_the_current_release,
 )
 
 
@@ -97,6 +98,30 @@ def test_release_notes_guardrail_rejects_stale_version(repo_root: Path, tmp_path
             test_release_notes_artifact_matches_current_version(repo_root)
     finally:
         release_notes_path.write_bytes(original)
+
+
+def test_umbrel_listing_notes_guardrail_accepts_current_tree(repo_root: Path) -> None:
+    """The tracked Umbrel listing must name the current app version's release."""
+    manifest_path = repo_root / "deathuman-baluffo" / "umbrel-app.yml"
+    assert manifest_path.is_file(), "test precondition: the Umbrel manifest is tracked"
+    test_umbrel_listing_notes_name_the_current_release(repo_root)  # noqa: S101 - raises on drift
+
+
+def test_umbrel_listing_notes_guardrail_rejects_an_older_release(
+    repo_root: Path,
+) -> None:
+    """Notes naming an older release must fail: the store would describe it."""
+    manifest_path = repo_root / "deathuman-baluffo" / "umbrel-app.yml"
+    original = manifest_path.read_bytes()
+    app_version = get_app_version()
+    try:
+        manifest_path.write_text(
+            f'version: "{app_version}"\nreleaseNotes: Release 0.0.1\n', encoding="utf-8"
+        )
+        with pytest.raises(AssertionError, match="releaseNotes do not name"):
+            test_umbrel_listing_notes_name_the_current_release(repo_root)
+    finally:
+        manifest_path.write_bytes(original)
 
 
 def test_tracked_docs_restore_is_byte_identical(repo_root: Path) -> None:
