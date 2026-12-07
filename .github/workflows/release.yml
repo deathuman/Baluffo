@@ -277,14 +277,15 @@ jobs:
               --title "Baluffo ${RELEASE_TAG}" --notes-file release-notes.md
             # A brand-new draft is not always listable the instant the create
             # returns: v0.3.076's publish re-listed once, saw nothing, and failed
-            # holding a draft it had just made. Poll for the ID the later steps
-            # address instead of leaving a stray draft behind.
-            for attempt in 1 2 3 4 5; do
-              read_releases
+            # holding a draft it had just made. Look five times for the ID the
+            # later steps address, then fail instead of leaving a stray draft.
+            read_releases
+            for _ in 1 2 3 4; do
               if [ "${#releases[@]}" -ne 0 ]; then
                 break
               fi
               sleep 2
+              read_releases
             done
             if [ "${#releases[@]}" -ne 1 ]; then
               echo "created a draft at ${RELEASE_TAG} but cannot find it back" >&2

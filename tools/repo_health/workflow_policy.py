@@ -1640,7 +1640,13 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         )
         (root / "step.sh").write_text(script, encoding="utf-8")
         return subprocess.run(
-            [shell, "-c", 'gh() { python ./fake_gh.py "$@"; }; source ./step.sh'],
+            [
+                shell,
+                "-c",
+                # `sleep` is a no-op: the poll's wall clock is not what these steps
+                # assert, only the reads it makes.
+                'gh() { python ./fake_gh.py "$@"; }; sleep() { :; }; source ./step.sh',
+            ],
             cwd=root,
             env={**variables, **step_env},
             capture_output=True,
@@ -1667,6 +1673,30 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         assert stage.returncode == 0, stage.stderr
         return outputs(root)
 
+    def publish(
+        root: Path, variables: dict[str, str], release_id: str, *, undraft: bool = True
+    ) -> None:
+        """Run the steps after staging and assert the release ends up public."""
+        variables = {**variables, "GITHUB_OUTPUT": "unused-output.txt"}
+        upload = run(root, variables, "Upload this run's assets to the staged release", release_id)
+        assert upload.returncode == 0, upload.stderr
+        confirm = run(root, variables, "Confirm the staged release holds every asset", release_id)
+        assert confirm.returncode == 0, confirm.stderr
+        assert staged(root)["undrafted"] == 0, "the confirmation must run before the undraft"
+        if undraft:
+            assert staged(root)["draft"] is True, "the undraft step must start from a draft"
+            step = run(root, variables, "Undraft the confirmed release", release_id)
+            assert step.returncode == 0, step.stderr
+        published = run(
+            root, variables, "Confirm the published release holds every asset", release_id
+        )
+        assert published.returncode == 0, published.stderr
+        release = staged(root)
+        assert release["draft"] is False
+        expected_undrafts = 1 if undraft else 0
+        assert release["undrafted"] == expected_undrafts
+        assert sorted(str(asset["name"]) for asset in release["assets"]) == sorted(expected)
+
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         prepare(root)
@@ -1678,22 +1708,7 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
             "PATCH detached it in v0.3.076, and every later tag lookup then missed."
         )
         assert staged_release["body"] == "notes\n"
-        variables["GITHUB_OUTPUT"] = "unused-output.txt"
-        upload = run(root, variables, "Upload this run's assets to the staged release", "101")
-        assert upload.returncode == 0, upload.stderr
-        confirm = run(root, variables, "Confirm the staged release holds every asset", "101")
-        assert confirm.returncode == 0, confirm.stderr
-        release = staged(root)
-        assert release["draft"] is True
-        assert release["undrafted"] == 0
-        undraft = run(root, variables, "Undraft the confirmed release", "101")
-        assert undraft.returncode == 0, undraft.stderr
-        published = run(root, variables, "Confirm the published release holds every asset", "101")
-        assert published.returncode == 0, published.stderr
-        release = staged(root)
-        assert release["draft"] is False
-        assert release["undrafted"] == 1
-        assert sorted(str(asset["name"]) for asset in release["assets"]) == sorted(expected)
+        publish(root, variables, "101")
 
     with tempfile.TemporaryDirectory() as tmp:
         # GitHub's release list can serve a just-created draft only on a later
@@ -1705,19 +1720,27 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         (root / "fake-state.json").write_text(json.dumps(state), encoding="utf-8")
         variables = environment()
         assert staged_outputs(root, variables) == {"release_id": "101", "draft": "true"}
-        variables["GITHUB_OUTPUT"] = "unused-output.txt"
-        upload = run(root, variables, "Upload this run's assets to the staged release", "101")
-        assert upload.returncode == 0, upload.stderr
-        confirm = run(root, variables, "Confirm the staged release holds every asset", "101")
-        assert confirm.returncode == 0, confirm.stderr
-        undraft = run(root, variables, "Undraft the confirmed release", "101")
-        assert undraft.returncode == 0, undraft.stderr
-        published = run(root, variables, "Confirm the published release holds every asset", "101")
-        assert published.returncode == 0, published.stderr
+        publish(root, variables, "101")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        # The poll is bounded: a draft the API never lists must fail the stage rather
+        # than wait forever or let the run continue without the ID it addresses.
+        root = Path(tmp)
+        state = prepare(root)
+        state["list_misses"] = 9
+        (root / "fake-state.json").write_text(json.dumps(state), encoding="utf-8")
+        variables = environment()
+        prepared = run(root, variables, "Prepare the release asset confirmation")
+        assert prepared.returncode == 0, prepared.stderr
+        stage = run(root, variables, "Stage the release as a draft")
+        assert stage.returncode != 0, "an unlistable draft must fail the stage"
+        assert "cannot find it back" in stage.stderr
+        state = json.loads((root / "fake-state.json").read_text(encoding="utf-8"))
+        assert state["list_misses"] == 4, "the stage must look five times, then fail"
         release = staged(root)
-        assert release["draft"] is False
-        assert release["undrafted"] == 1
-        assert sorted(str(asset["name"]) for asset in release["assets"]) == sorted(expected)
+        assert release["draft"] is True
+        assert release["undrafted"] == 0
+        assert release["assets"] == []
 
     with tempfile.TemporaryDirectory() as tmp:
         # The stage step must fail closed if a PATCH ever detaches the tag anyway: a
@@ -1775,16 +1798,7 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         (root / "fake-state.json").write_text(json.dumps(state), encoding="utf-8")
         variables = environment()
         assert staged_outputs(root, variables) == {"release_id": "101", "draft": "false"}
-        variables["GITHUB_OUTPUT"] = "unused-output.txt"
-        upload = run(root, variables, "Upload this run's assets to the staged release", "101")
-        assert upload.returncode == 0, upload.stderr
-        confirm = run(root, variables, "Confirm the staged release holds every asset", "101")
-        assert confirm.returncode == 0, confirm.stderr
-        published = run(root, variables, "Confirm the published release holds every asset", "101")
-        assert published.returncode == 0, published.stderr
-        release = staged(root)
-        assert release["draft"] is False
-        assert release["undrafted"] == 0
+        publish(root, variables, "101", undraft=False)
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
