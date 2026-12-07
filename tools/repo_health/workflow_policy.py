@@ -1717,9 +1717,21 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         publish(root, variables, "101")
 
     with tempfile.TemporaryDirectory() as tmp:
-        # GitHub's release list can serve a just-created draft only on a later
-        # attempt: v0.3.076's publish re-listed once, saw nothing, and failed. The
-        # stage step must poll, still resolve the ID, and let the run publish.
+        # The read right after the create can come back empty for a draft that does
+        # exist: that is v0.3.076's first half, where the run listed once, saw
+        # nothing and gave up. One retry must be enough to resolve the ID and let
+        # the run publish.
+        root = Path(tmp)
+        state = prepare(root)
+        state["list_misses"] = 1
+        (root / "fake-state.json").write_text(json.dumps(state), encoding="utf-8")
+        variables = environment()
+        assert staged_outputs(root, variables) == {"release_id": "101", "draft": "true"}
+        publish(root, variables, "101")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        # A draft can stay unlisted for more than one read, so the poll must keep
+        # looking instead of stopping after the single retry above.
         root = Path(tmp)
         state = prepare(root)
         state["list_misses"] = 2
