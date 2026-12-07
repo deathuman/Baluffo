@@ -365,6 +365,15 @@ Two constraints are durable regardless of that verdict:
   Scrapy-Playwright browser queue. Never provider APIs, ordinary HTTP fetches, dedup, no-openings
   evidence, saved jobs, or sync.
 
+### JSON-LD blocks parse raw first
+
+`parse_jobpostings_from_html` parses each `ld+json` block as raw text first and only
+falls back to `html.unescape` when the raw block is not valid JSON; string values are
+deep-unescaped once after parsing. Entity-encoded quotes (`&quot;`) in a description
+therefore can no longer invalidate the block and push the row onto the URL-slug fallback,
+which is how `8351271 …` titles once reached the feed. When the fallback is used, a
+leading numeric id is stripped from the slug-derived title.
+
 ### Registry retirement rules
 
 Two rules govern whether a source row may be removed, and both were learned by nearly getting the
@@ -395,6 +404,12 @@ undercounts the available replacement.
 That asymmetry is also why a raw URL comparison misreads twins: a provider row's canonical URL never
 equals the careers page it supersedes, so `www`/apex/`http`/`:443`/trailing-slash normalization is
 necessary but not sufficient.
+
+**A provider row replaces a static fallback only on delivery evidence.** Before an automation
+removes or demotes an active static row, the replacement provider identity must show a real fetch:
+`lastStatus: ok` with `lastKeptCount > 0`. `excluded`, cache skips, HTTP 304, and a zero-kept run are
+no evidence — not disproof — and a probe `jobsFound` count never substitutes. The guard blocks with
+`provider_missing_delivery_evidence` (`_has_delivery_evidence` in `registry_conflicts_row_core.py`).
 
 ### A narrower gate that empties out admits everything
 
@@ -513,6 +528,7 @@ See also: `docs/DATA_CONTRACT.md` for report shapes and `docs/architecture-ai-ma
 - Recommended (full fetcher): From repo root, set `PYTHONPATH` to the repo root and run the jobs fetcher module:
   `python src/jobs_fetcher.py` (optionally with `--ignore-circuit-breaker`). This runs all default source loaders including static and scrapy_static.
 - npm script: `npm run dev:pipeline` runs the current `src/jobs/pipeline.py` entrypoint with `PYTHONPATH` set to the current directory so that `src` resolves; runtime setup, source execution, task-state helpers, and late-stage report assembly are internal jobs-fetcher implementation details that may be collapsed when the replacement keeps the same active fetch behavior.
+- Isolation: every fetch probe writes into `--output-dir _out/coverage/<slice>`, and discovery runs set `BALUFFO_DATA_DIR`; omitting both writes stub state into the checkout's `data/`. The portable install's data root is read-only evidence — inspect its reports and feeds, never aim repo fetch tooling at it. After a test run, `git status data/` must show no `gameprog-*`, `gamesmap-*`, or `*-discovery-audit.json` artifacts.
 - Shipped-artifact gate: after a full run, validate the generated feed with `python scripts/jobs_artifact_quality_gate.py <output-dir> --json`. The gate blocks exact source-category titles such as `Art` and `Design`, blocks high-confidence non-city values that would pollute the City dropdown, warns on structured compound city labels that are display-only and cannot be split into same-country city options, blocks `Unknown company` rows when strong company evidence still exists on the resolved link or same Grackle bundle, and downgrades generic-host survivors to warnings with examples.
 
 ## 5) Runtime evidence soak report

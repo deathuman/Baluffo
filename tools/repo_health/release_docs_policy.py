@@ -23,6 +23,18 @@ RELEASE_NOTE_BULLET_CHAR_BUDGET = 1200
 # history of every bump. `git log` is the source of truth for older entries.
 CHANGELOG_MAX_RELEASED_SECTIONS = 5
 
+# docs/INDEX.md is the first page every task loads, so its header is read far more
+# often than any other doc's. Its `Last updated` marker had grown to 40,894
+# characters -- a ten-entry "earlier, ..." chain rewritten on every edit -- because
+# the header standard named the field without saying a marker is replaced rather
+# than extended. A reader looking for a route paid for a change log; git holds the
+# sequence (DOCS_WORKFLOW.md, Active Doc Header Standard). Only the index is gated.
+INDEX_MARKER_MAX_CHARS = 300
+_INDEX_MARKER_DATE = re.compile(r"^> - \*\*Last updated:\*\* \d{4}-\d{2}-\d{2}\b")
+# Both forms the marker used: `earlier,` and the older `; earlier`. A word match
+# catches either, so the check cannot be satisfied by changing the punctuation.
+_INDEX_MARKER_EARLIER = re.compile(r"\bearlier\b", re.IGNORECASE)
+
 # Versions that shipped by image tag without ever being git-tagged. An archived
 # section normally has to name a tagged release; these are the documented exceptions.
 UNTAGGED_SHIPPED_VERSIONS = frozenset({"0.3.018"})
@@ -1621,6 +1633,52 @@ def test_active_docs_avoid_stale_runtime_and_test_guidance(repo_root: Path) -> N
     assert "## Minimum commands" in local_setup_text
     assert "npm run test:py" in local_setup_text
     assert "Full suite / release lane" in testing_text
+
+
+def test_index_last_updated_marker_stays_a_marker(repo_root: Path) -> None:
+    """docs/INDEX.md's `Last updated` marker is a dated one-liner, not a change log.
+
+    The header standard named the field without saying it is replaced, and this page
+    extended it: a summary per docs edit, then each earlier summary nested under
+    `earlier, ...`, until the line held 40,894 characters and ten entries. Nothing
+    failed because a marker had no shape rule -- the same blindness that let a retired
+    plan hold 172,891 characters on one line. Git already holds the sequence, so the
+    marker is capped and an earlier-entry chain is rejected by name.
+    """
+    index_path = repo_root / "docs" / "INDEX.md"
+    assert index_path.is_file(), "docs/INDEX.md must exist as the docs discovery entry."
+    markers = [
+        line
+        for line in index_path.read_text(encoding="utf-8").splitlines()
+        if "**Last updated:**" in line
+    ]
+    assert markers, (
+        "docs/INDEX.md has no `Last updated` marker. The header block keeps one so a reader "
+        "can tell when the routing table last moved (docs/DOCS_WORKFLOW.md, Active Doc "
+        "Header Standard)."
+    )
+    assert len(markers) == 1, (
+        f"docs/INDEX.md carries {len(markers)} `Last updated` markers; the header block holds "
+        "exactly one. A second one is a change log growing in the body instead of a marker."
+    )
+    marker = markers[0]
+    assert _INDEX_MARKER_DATE.match(marker), (
+        "docs/INDEX.md's `Last updated` marker must open with a YYYY-MM-DD date, as in "
+        "`> - **Last updated:** 2026-12-07 (short clause)`; found "
+        f"{marker[:80]!r}."
+    )
+    assert len(marker) <= INDEX_MARKER_MAX_CHARS, (
+        f"docs/INDEX.md's `Last updated` marker is {len(marker)} characters; the cap is "
+        f"{INDEX_MARKER_MAX_CHARS}. It is a marker, not a log: replace the previous value "
+        "instead of appending to it. Git keeps the edit history, and an `earlier, ...` "
+        "chain makes every reader of the docs entry pay for it (docs/DOCS_WORKFLOW.md, "
+        "Active Doc Header Standard)."
+    )
+    assert not _INDEX_MARKER_EARLIER.search(marker), (
+        "docs/INDEX.md's `Last updated` marker carries an earlier entry (`earlier, ...` or "
+        "`; earlier ...`). Each entry is a docs edit git already records; keep one date and "
+        "one short clause, rewording it if `earlier` is ordinary prose rather than a chain."
+    )
 
 
 def test_index_routes_current_process_docs_only(repo_root: Path) -> None:

@@ -5,7 +5,7 @@
 > - **Canonical for:** target storage authority boundaries, SQLite connection and transaction discipline, migration safety, export and rollback behavior, and hot-path size budgets
 > - **Not canonical for:** current endpoint payload fields, current JSON artifact schemas, source-sync v2 schema details, or Jobs frontend row fields
 > - **Then inspect:** [`sync-contract.md`](sync-contract.md), [`DATA_CONTRACT.md`](DATA_CONTRACT.md), [`admin-bridge-api.md`](admin-bridge-api.md), [`fetcher-runtime-contracts.md`](fetcher-runtime-contracts.md), [`LOCAL_SETUP.md`](LOCAL_SETUP.md), and archived rollout history in [`archive/runtime-storage-and-sync-architecture-plan.md`](archive/runtime-storage-and-sync-architecture-plan.md) only when historical provenance is needed
-> - **Last updated:** 2026-11-27
+> - **Last updated:** 2026-12-07 (cleanup evidence moved to snapshots/generation-cleanup-levers-2026-11-12.md; tuning rules kept)
 
 This document defines the current runtime storage contract. The archived rollout plan records sequencing and closeout evidence; this active contract owns the invariants future code must preserve.
 
@@ -387,102 +387,143 @@ replacement for them.
   worker after a bridge restart — still settles on the next status read.
 - For the approval-gated preflight, independent validation, and rollback
   sequence, see [`plans/current-feed-full-rebuild-plan.md`](plans/current-feed-full-rebuild-plan.md).
-- The automatic form of this window — bloat verdict, rebuild, and verified delete of
-  the retained copy in one operation — is shipped as `/ops/storage-reclaim`
-  (status, start, cancel), which drives the same rebuild phases through
-  `deleting-backup`; its routes are listed in
-  [`admin-bridge-api.md`](admin-bridge-api.md).
+- The automatic form of this window is `/ops/storage-reclaim`; its routes are listed in
+  [`admin-bridge-api.md`](admin-bridge-api.md) and its rules are in the subsection below.
 
-### Measured generation-cleanup levers (2026-11-12)
+### Automatic reclaim
 
-These measurements close the current cache-size, index-drop, delete-policy, and
-checkpoint-scheduling questions. They are **subset** measurements, not a full
-211 GB run: 110 MB / 108 MB current-data copies, 20,000 `job_sources` rows and
-about 40,000 `jobs`, the same delete SQL, a 300-second budget, and live retention
-competing for the same disk. All runs reported `busyErrors=0`.
+One journaled run decides the file is bloated, copies and verifies the current feed, and
+deletes the retained copy, driving the rebuild phases through `deleting-backup`.
 
-| Experiment | Rows deleted | Rows/minute | Maximum write-lock hold | Result |
-|---|---:|---:|---:|---|
-| 32 MiB cache (first subset) | 17,750 | 3,479.3 | 21,130 ms | Baseline; 71 batches |
-| 64 MiB cache (same subset) | 17,750 | 3,392.6 | 20,321 ms | **No improvement; do not tune cache size for cleanup** |
-| Indexed 32 MiB (matched rebuilt subset) | 20,000 | 4,436.6 | 16,238 ms | Baseline; source rows drained |
-| Dropped `idx_job_sources_generation_job` | 14,000 | 2,753.6 | 24,669 ms | **Regression; hit the 300 s cap** |
-| 5 s table-size sampler during cleanup | 14,250 | 2,829.9 | 29,667 ms | 61 samples, 13.7 s sampling |
-| Same cleanup, table-size sampling skipped | 15,000 | 2,936.4 | 20,479 ms | +3.8% rows/minute; max hold noisy |
-| Current 250-row shape, 32 MiB cache | 8,500 | 3,872.1 | 16,282 ms | Baseline for the new experiments; 34 batches |
-| `secure_delete=OFF`, 250-row, auto 1,000 pages | 10,500 | 5,093.5 | 14,463 ms | +31.5%; not enough |
-| `secure_delete=FAST`, 1,000-row, deferred checkpoint | 20,000 | 326,175 | 365 ms | Cleanup 0.76 s + 2.9 s final checkpoint |
-| `secure_delete=FAST`, per-transaction, 1,000-row, deferred | 20,000 | 130,435-417,536 (median 309,516) | 178-1,298 ms (median 465) | 3 confirmation runs; WAL exactly 85,848,472 B each |
-| `secure_delete=OFF`, 1,000-row, deferred checkpoint | 20,000 | 417,827 | 190 ms | Cleanup 0.57 s + 2.3 s final checkpoint |
-| `secure_delete=ON`, 1,000-row, deferred checkpoint | 20,000 | 99,420 | 607 ms | Cleanup 1.03 s + 11.0 s final checkpoint |
-| `secure_delete=OFF`, 1,000-row, 80 MiB auto-checkpoint | 20,000 | 169,276 | 4,180 ms | Bounded WAL; 4.8 s + 2.3 s final checkpoint |
-| `secure_delete=OFF`, 1,000-row, 64 MiB auto-checkpoint | 20,000 | 70,526 | 7,845 ms | WAL held at threshold; one auto + one final checkpoint |
+- **Verdict.** `reclaimable / databaseBytes` must clear `BALUFFO_RECLAIM_MIN_RATIO_PCT`
+  (default 10) *and* the absolute 512 MiB floor. `reclaimable` is a bounded payload
+  sample of every non-current generation plus the exact freelist; it never subtracts
+  payload from `tableSizes`, because allocated pages include the current generation and
+  its indexes. A database with no published generation reports `no-current-generation`
+  instead of a ratio, because every row would otherwise count as history.
+- **Blockers are explicit.** `active-task`, `compaction-running`, `backup-exists`,
+  `free-space`, `store-unavailable`, and `sample-unavailable` refuse every start;
+  `cooldown` and `auto-disabled` refuse only automatic starts. The verdict always reports
+  them, so a skipped automatic run is explainable.
+- **The journal is `<db>.reclaim.json`.** It records the run, its copy digests, and the
+  arming and cooldown source. A restart never resumes a run; the next start settles it,
+  and the rebuild journal is not its recovery path.
+- **Triggers** are the compaction closeout, one check 60 s after startup maintenance
+  resumes, and an idle probe every 3 h; a failed rehearsal is retried after 24 h. They
+  pass `auto: true`, so the verdict, every blocker, and the cooldown still apply; a
+  running retention pass coalesces them into one re-check capped at two hours.
+- **Cooldown** is `BALUFFO_RECLAIM_MIN_INTERVAL_HOURS` (default 168) after a completed
+  reclaim, one hour after a failed, cancelled, interrupted, or superseded one.
+- **It arms itself.** A host with no recorded arm rehearses once and arms from what that
+  rehearsal measured. `BALUFFO_RECLAIM_AUTO_ENABLED` is a kill switch: `0` disables
+  automatic starts and the rehearsal, `1` treats automatic starts as armed (the verdict
+  and every blocker still apply), and any unrecognised value is **off** — a typo must
+  never read as consent. Manual controls work in every state.
+- **Full disk** resolves in a fixed order (orphan staging files, then the measured gate,
+  then giving up the retained copy by click only). The final step stays manual: the
+  panel's **Delete old database** click, under the same byte guard.
+- **Container vs desktop.** A container run takes a bridge hold
+  (`409 storage-reclaim-running` on task starts) and blocks mutations with its modal. The
+  hold is released by the run's terminal phase (`terminal`), at bridge shutdown
+  (`shutdown`), after 60 s without a heartbeat (`watchdog`), or at the 8 h ceiling
+  (`ttl`); a desktop run renders inline and unheld.
+- **Auto-reclaim needs no arming click.** The dialog's `not-armed` line says Baluffo
+  measures the host, rehearses after startup, and arms itself; no operator action is
+  offered or needed.
 
-Rows/minute for the new rows includes the final checkpoint; the raw delete loop
-was faster than the table suggests. The decisive lever is not cache size or the
-index: it is checkpoint scheduling and `secure_delete`. The 250-row shape spends
-much of its time in repeated 4 MiB WAL checkpoints, and `secure_delete=FAST`
-avoids both the per-cell full overwrite and the much slower final checkpoint that
-`secure_delete=ON` causes. A bounded 80 MiB auto-checkpoint (`20,000` pages) keeps
-the WAL from growing without the 64 MiB re-checkpoint loop; suppressing the
-store's separate 64 MiB background scheduler during the bulk delete is required,
-or the two schedulers contend.
+### Generation-cleanup tuning rules (measured 2026-11-12)
 
-The same `BaluffoStore.bulk_delete_mode()` path was exercised on a local copy of
-the subset before the per-transaction secure-delete refinement: it deleted
-**59,433 rows** (39,433 `jobs` plus 20,000 `job_sources`) in **1.646 s** including
-the final TRUNCATE checkpoint; the WAL was zero bytes afterwards. That run is not
-directly
-comparable to the source-only host rows above, and it is not a full 211 GB
-confirmation, but it verifies the actual store/context path rather than only the
-raw SQL harness.
+These rules are the outcome; the subset benchmark table (110/108 MB copies,
+20,000 `job_sources`, about 40,000 `jobs`, 300 s budget, `busyErrors=0`) is
+preserved in
+[`snapshots/generation-cleanup-levers-2026-11-12.md`](snapshots/generation-cleanup-levers-2026-11-12.md).
 
-A follow-up confirmation on a freshly rebuilt subset applied `secure_delete=FAST`
-inside each delete transaction, matching the shipped `BaluffoStore.write()` path,
-instead of for the whole connection. Three transaction-scoped runs kept the WAL
-exactly at **85,848,472 bytes** every time, the same as the earlier connection-wide
-run. Delete-loop throughput ranged from 0.570 s to 1.666 s (720,178-2,105,408
-rows/minute; median 1,398,290), maximum hold ranged from 178 to 1,298 ms (median
-465 ms), and inclusive rows/minute with the final checkpoint ranged from 130,435
-to 417,536 (median 309,516). The earlier single run was 0.756 s, 1,588,118
-rows/minute, 365 ms maximum hold, and 326,175 rows/minute inclusive. The final
-TRUNCATE checkpoint is the noisy component: it took 2.211-8.342 s across these
-runs, and a paired connection-scoped run also took 8.381 s, so the variance is
-host I/O rather than per-transaction scoping. The scoped run does not add a
-measurable regression.
+- **Checkpoint scheduling and `secure_delete` are the levers.** Raising the
+  writer cache from 32 MiB to 64 MiB did not improve cleanup (3,479.3 vs 3,392.6
+  rows/minute), and dropping `idx_job_sources_generation_job` regressed the
+  matched workload (4,436.6 -> 2,753.6 rows/minute) and hit the 300 s cap. Keep
+  the index.
+- **Keep the 1,000-row batch under `BaluffoStore.bulk_delete_mode()`**: 80 MiB
+  WAL auto-checkpoint, no duplicate 64 MiB background checkpoint while deleting,
+  one final TRUNCATE. The measured maximum hold stayed under one second; do not
+  raise the batch without re-measuring the hold.
+- **`secure_delete=FAST` per delete transaction**, restoring the writer's prior
+  policy before releasing the lock. `OFF` measured faster (417,827 rows/minute)
+  but leaves more deleted payload recoverable; keep FAST unless the data
+  classification changes.
+- **Do not force table-size sampling during retention.** The live 211 GB store
+  reports a partial sample of 1.0-1.5 s every 5 s; on the matched subset skipping
+  it improved throughput 3.8% (2,829.9 -> 2,936.4 rows/minute) and cut maximum
+  hold from 29.7 s to 20.5 s. Serve cached or omitted sizes during retention.
+- **The final TRUNCATE checkpoint is the noisy component** (2.2-8.3 s across
+  runs), so inclusive rows/minute varies (130,435-417,536; median 309,516) while
+  the delete loop is faster. Do not read that variance as per-transaction
+  scoping: a paired connection-scoped run took the same 8.381 s.
+- **A full 211 GB confirmation is still required.** The subset and local
+  store-path measurements are evidence, not that confirmation; drain the live
+  retention backlog first.
+- Do not retry the cache-size or index-drop levers unless the delete SQL, batch
+  size, schema, or underlying storage changes.
 
-The post-drop plan still uses an index, but the larger primary-key autoindex
-(`sqlite_autoindex_job_sources_1`), not the narrower generation/job index. The
-earlier `EXPLAIN` claim that the dedicated index was redundant was incomplete:
-the plan shape changed but the ordered delete became materially slower. Do not
-retry the cache-size or index-drop levers unless the delete SQL, batch size,
-schema, or underlying storage changes. The 1,000-row batch is safe here because
-the measured maximum hold stayed under one second; do not raise it further
-without re-measuring the hold.
+Deferral exists because an early rebuild at launch pushed desktop starts into
+the 25 s readiness deadline; the 1.44 GB freelist incident and its measurements
+are in the snapshot.
 
-The table-size sampler is a different result. On the 108 MB subset it completed
-in 224 ms on average (13.7 s across 61 samples); skipping it during retention
-raised throughput **3.8%** and cut the maximum hold from **29.7 s to 20.5 s**,
-while p95 and mean hold moved only about **5%** and **4%**. The live 211 GB store
-currently reports a **partial** sample taking **1.0–1.5 s every 5 s**, so the
-subset pair understates the live read cost, but this was a single pair under
-live disk contention. Serving cached or omitted table sizes while retention runs
-is directionally supported; a full-size confirmation is still needed and needs
-the live retention backlog drained first.
+### Storage health payload
 
-Why this exists: a 1.44 GB runtime database with a 1.16 GB freelist and a 392 MB
-WAL started a VACUUM and a TRUNCATE checkpoint the moment the desktop bridge
-opened the store. Every later startup write waited behind that lock (~14 s
-measured), which pushed desktop launches to the 25 s readiness deadline. Deferring
-the first rebuild until after the bridge serves moved that cost off the launch
-path; the idle gate and the size-aware ratio keep the released rebuild from
-landing on top of a running fetch or sync, which writes continuously and would
-otherwise queue behind tens of seconds of VACUUM on the same multi-gigabyte
-database.
+`GET /ops/storage-health` exposes the storage health payload. It must include migration version, WAL mode, foreign-key state, last write error, busy count/rate, `quick_check` status, and current authority mode per surface. `compaction.running` marks a live rebuild and `compaction.interruptible` is always `false`: a compact-copy rewrite or in-place VACUUM must finish its own terminal path before the store can safely continue.
 
-`GET /ops/storage-health` exposes the storage health payload. It must include migration version, WAL mode, foreign-key state, last write error, busy count/rate, `quick_check` status, and current authority mode per surface. `compaction.running` marks a live rebuild and `compaction.interruptible` is always `false`: a compact-copy rewrite or in-place VACUUM must finish its own terminal path before the store can safely continue. `walMaintenance.passiveCheckpoint` carries process-lifetime counters for successful PASSIVE checkpoints only: `count`, `waitMsTotal`, `holdMsTotal`, `waitMsMax`, `holdMsMax`, `waitMsLast`, and `holdMsLast`. A return with `busy != 0` is a retryable attempt and is excluded, as are TRUNCATE attempts; the counters reset when the bridge process restarts. `walMaintenance.passiveCheckpointBusyRetries` separately counts PASSIVE attempts that were actually retried after a busy result; a terminal busy attempt with no remaining retry is not counted, and this counter does not alter the successful-only timings. The record is current, not a one-way latch: every path that completes a checkpoint writes it (`checkpoint_required` for the bulk-delete/bulk-insert TRUNCATE, a backup and an install), and a `vacuum` that empties the WAL records `status: "not-needed"` with `detail: "wal-cleared"`. `attemptAgeS` carries the age of the record's own `attemptedAt` so a consumer can date it without parsing the timestamp. `integrityCheck` carries the verification a store above the 64 MiB quick-check cap needs, because that cap defers the live check forever at container size: `status` (`ok`, `failed`, `incomplete`, `never`), `checkedAt`, `ageSeconds`, `result`, `error`, and `running`. It runs SQLite's full `PRAGMA integrity_check` on its own connection, once per interval, inside a hard budget, and never on the request path. `quickCheck` and `quickCheckDeferred` keep their existing meaning, so a deferred live check can no longer stand in for "never verified". A `failed` result latches `healthy: false` with `unhealthyReason.code: integrity_check`; an `incomplete` run records the attempt and does not latch.
+`walMaintenance.passiveCheckpoint` carries process-lifetime counters for successful PASSIVE checkpoints only: `count`, `waitMsTotal`, `holdMsTotal`, `waitMsMax`, `holdMsMax`, `waitMsLast`, and `holdMsLast`. A return with `busy != 0` is a retryable attempt and is excluded, as are TRUNCATE attempts; the counters reset when the bridge process restarts. `walMaintenance.passiveCheckpointBusyRetries` separately counts PASSIVE attempts that were actually retried after a busy result; a terminal busy attempt with no remaining retry is not counted, and this counter does not alter the successful-only timings. The record is current, not a one-way latch: every path that completes a checkpoint writes it (`checkpoint_required` for the bulk-delete/bulk-insert TRUNCATE, a backup and an install), and a `vacuum` that empties the WAL records `status: "not-needed"` with `detail: "wal-cleared"`. `attemptAgeS` carries the age of the record's own `attemptedAt` so a consumer can date it without parsing the timestamp.
 
-The read is bounded, because a diagnostic must answer while maintenance holds the write lock: the writer-only pragmas use a short lock timeout and fall back to the values captured while the writer was idle (`walModeSource`/`foreignKeysSource` = `cached-busy`, `healthLockBusy: true`), and the payload is cached per data dir for a few seconds (`healthSource`, `healthCacheAgeMs`) with `healthTiming` reporting the cost. Table-size sampling installs a SQLite progress handler and reads column lengths instead of materializing large payloads, so one oversized row cannot hold the single-flight read past its budget; an interrupted sample with no complete snapshot to fall back to is returned as `tableSizes.status == "partial"` rather than as an unavailable panel. A timed-out refresh never replaces the last complete snapshot: the route keeps returning that snapshot with its original `capturedAt` and retries on the short partial-cache cadence, so a maintenance pass that keeps the sampler over budget does not re-render the panel as partial every poll. A complete sample replaces it immediately. A capped breakdown still reconciles: the tables beyond the cap are pooled into `otherBytes` instead of being dropped from both, so the listed rows plus `otherBytes` account for `allocatedBytes`; a sampled estimate that overshoots the file clamps `otherBytes` to zero rather than going negative. A successful compaction, current-feed rebuild install, or rollback clears the cached breakdown and the retained complete snapshot and bumps the store's database-file generation; the bridge stops serving its short-lived health payload once that generation moves, so the next poll measures the new file rather than reporting pre-reclaim sizes for the rest of the cache window; a payload assembled while a rewrite lands is not cached, so the following poll measures. If that read cannot finish, the route reports stalled rather than reusing the invalidated payload. A read that cannot run at all reports `healthStalled: true` and `healthSource: "unavailable"` while leaving `healthy` at its last known value: a diagnostic that did not run is not evidence of corruption and must not raise the Admin storage alert. It also reports `walMaintenance` and `compaction` status records (including `deferred`, `skipped-busy`, `held-active-task`, and `postServeRun`, plus the gate settings `idleGateS`/`idleMaxWaitS`, `largeDatabaseIdleS`, `heldByActiveTask`, and `lastWriteAgoS`) so skipped, held, or failed maintenance is diagnosable without the bridge log. Admin renders `tableSizes` in a Runtime Database Storage panel beside Stored Profiles Overview; it reads the route once after startup by joining the serial startup bridge lane, so the read waits behind the bootstrap heavy loads instead of racing them or waiting for the Action Center's next poll; it refreshes on an explicit Refresh click and defers while the active-work gate is held. While an explicit maintenance pass is running and the gate is clear, the panel adds one bounded status poll: 3 s for the first two minutes, 15 s after that, stopping when the pass ends or after 30 minutes. It never schedules that poll while active work holds the gate.
+`integrityCheck` carries the verification a store above the 64 MiB quick-check cap needs, because that cap defers the live check forever at container size: `status` (`ok`, `failed`, `incomplete`, `never`), `checkedAt`, `ageSeconds`, `result`, `error`, and `running`. It runs SQLite's full `PRAGMA integrity_check` on its own connection, once per interval, inside a hard budget, and never on the request path. `quickCheck` and `quickCheckDeferred` keep their existing meaning, so a deferred live check can no longer stand in for "never verified". A `failed` result latches `healthy: false` with `unhealthyReason.code: integrity_check`; an `incomplete` run records the attempt and does not latch.
+
+The read is bounded, because a diagnostic must answer while maintenance holds the
+write lock:
+
+- Writer-only pragmas use a short lock timeout and fall back to the values
+  captured while the writer was idle (`walModeSource`/`foreignKeysSource` =
+  `cached-busy`, `healthLockBusy: true`); the payload is cached per data dir for
+  a few seconds (`healthSource`, `healthCacheAgeMs`) and `healthTiming` reports
+  the cost.
+- Table-size sampling installs a SQLite progress handler and reads column lengths
+  instead of materializing payloads, so one oversized row cannot hold the
+  single-flight read past its budget; an interrupted sample with no complete
+  snapshot is returned as `tableSizes.status == "partial"` rather than as an
+  unavailable panel.
+- A timed-out refresh never replaces the last complete snapshot: the route keeps
+  returning it with its original `capturedAt` and retries on the short
+  partial-cache cadence, so a sampler that stays over budget does not re-render
+  the panel as partial every poll. A complete sample replaces it immediately.
+- A capped breakdown still reconciles: tables beyond the cap are pooled into
+  `otherBytes`, so the listed rows plus `otherBytes` account for
+  `allocatedBytes`; a sampled estimate that overshoots the file clamps
+  `otherBytes` to zero rather than going negative.
+- A successful compaction, current-feed rebuild install, or rollback clears the
+  cached breakdown and the retained complete snapshot and bumps the store's
+  database-file generation; the bridge stops serving the short-lived health
+  payload once that generation moves, so the next poll measures the new file
+  rather than reporting pre-reclaim sizes for the rest of the cache window. A
+  payload assembled while a rewrite lands is not cached. If that read cannot
+  finish, the route reports stalled rather than reusing the invalidated payload.
+- A read that cannot run at all reports `healthStalled: true` and
+  `healthSource: "unavailable"` while leaving `healthy` at its last known value:
+  a diagnostic that did not run is not evidence of corruption and must not raise
+  the Admin storage alert.
+- It also reports `walMaintenance` and `compaction` status records (including
+  `deferred`, `skipped-busy`, `held-active-task`, and `postServeRun`, plus the
+  gate settings `idleGateS`/`idleMaxWaitS`, `largeDatabaseIdleS`,
+  `heldByActiveTask`, and `lastWriteAgoS`) so skipped, held, or failed
+  maintenance is diagnosable without the bridge log.
+- Admin renders `tableSizes` in a Runtime Database Storage panel beside Stored
+  Profiles Overview; it reads the route once after startup by joining the serial
+  startup bridge lane, so the read waits behind the bootstrap heavy loads instead
+  of racing them; it refreshes on an explicit Refresh click and defers while the
+  active-work gate is held. While an explicit maintenance pass is running and the
+  gate is clear, the panel adds one bounded status poll: 3 s for the first two
+  minutes, 15 s after that, stopping when the pass ends or after 30 minutes. It
+  never schedules that poll while active work holds the gate.
+
+### Storage diagnostics and maintenance routes
 
 The unbounded exact follow-up is a separate, explicit background job, not part of the health route: `POST /ops/storage-diagnostic` starts one read-only worker per data dir, `GET /ops/storage-diagnostic` reports its phase/progress/result, and `POST /ops/storage-diagnostic/cancel` asks one run to stop through SQLite's progress handler. The cancel body must carry that run's `runId`; a missing or stale token is rejected with `stale: true` and cannot stop a newer diagnostic. When `dbstat` is present it reports exact per-table and per-index allocated bytes; when it is absent the result says `tableSizes.status == "unavailable"` and never substitutes the bounded rowid sample. Independently of allocation support, it groups `job_sources` by `feed_generation` and reports exact row counts, payload JSON bytes (`length(CAST(payload_json AS BLOB))`), and stored-text bytes. The job measures aggregates only; it does not return row payloads or become an arbitrary SQL surface. A completed job is held in process memory for Admin until the bridge restarts or a new run replaces it. Admin can save the completed result as a JSON file for an incident. The export is generated client-side from the completed `storageDiagnostic` payload: it adds only `kind: "baluffo.storage-diagnostic"`, `schemaVersion`, and `exportedAt`, preserves the exact table and generation totals unchanged, and does not trigger another scan or add a bridge route.
 
@@ -499,6 +540,31 @@ the rest is cached or stalled: `held`, `threadName`, `threadId`,
 `threadNativeId`, `operation`, `depth`, `acquiredAt`, and `heldMs`. Admin's
 Runtime Database Storage panel shows the holder, operation, and held duration,
 with explicit fallbacks for "No write lock held" and an unavailable field.
+
+### Admin storage panel shape
+
+The panel is the operator surface for the routes above; its layout is a contract, not
+styling:
+
+- **Closed on every Admin load.** The panel's own health read starts on first open; until
+  any snapshot arrives (Action Center payload or a maintenance poll), the collapsed
+  summary reads `Open to load`. Expansion is never persisted.
+- One card answers "how big is this, and is it healthy": database size, reusable space
+  (the SQLite freelist — disk headroom belongs only to the shrink section), last check,
+  integrity, write lock, the largest tables, and the on-demand quick-check estimate. Raw
+  table names stay on screen so a number can be matched to `sqlite3` or a support thread.
+- Refresh and Quick check are the only primary controls. Every mutating or measuring
+  control sits behind one Advanced disclosure grouped Cleanup, Shrink, Rebuild, Audit,
+  and each control's tooltip states what the click costs.
+- Collapsing Advanced hides no state: the retained copy is announced in the body, and a
+  running maintenance, rebuild, or reclaim shows its own progress line and Stop there.
+- **Run maintenance and Stop stay.** The pass is the store's own post-serve path, so the
+  control's unique value is "now", not "at all" — and its Stop is the only abort for a
+  running compaction short of a bridge restart.
+- One terminal outcome stays in the collapsed summary through a reload until Dismiss or
+  the next finished run; a failed, interrupted, or superseded run also becomes a
+  `storage_run` Action Center row. The outcome is keyed to install id and data directory,
+  so a shared browser origin cannot show another install's result.
 
 ## Migration Safety
 

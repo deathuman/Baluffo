@@ -5,7 +5,7 @@
 > - **Canonical for:** common issue triage steps, quick diagnostics, and known recovery paths
 > - **Not canonical for:** subsystem ownership, API contracts, or release policy
 > - **Then inspect:** [`architecture-ai-map.md`](architecture-ai-map.md), [`DATA_CONTRACT.md`](DATA_CONTRACT.md), [`testing.md`](testing.md), and the owning runtime docs for the affected subsystem
-> - **Last updated:** 2026-11-27
+> - **Last updated:** 2026-12-07 (automatic-reclaim triage added)
 
 ---
 
@@ -170,7 +170,7 @@ subset skipping it improved throughput from 2,829.9 to 2,936.4 rows/minute
 (+3.8%). Serve cached or omitted table sizes during retention. A full 211 GB
 confirmation is still required; the subset and local store-path measurements are
 recorded in
-[`storage-contract.md`](storage-contract.md#measured-generation-cleanup-levers-2026-11-12).
+[`snapshots/generation-cleanup-levers-2026-11-12.md`](snapshots/generation-cleanup-levers-2026-11-12.md#measured-generation-cleanup-levers-2026-11-12).
 
 For a repeatable local attribution run, use
 `python tools/measurements/pipeline/generation_cleanup_profile.py`. It builds a
@@ -179,6 +179,31 @@ profiles the real cleanup path; it never reads a live sample or a prior `_out`
 artifact. The default run writes `.tmp/generation-cleanup-profile/<UTC-stamp>/`
 with `results.json` and `SUMMARY.md`, and removes the disposable databases unless
 `--keep-fixtures` is passed. Use `--job-count` and `--arms` for a smaller check.
+
+### Automatic reclaim does not run, or a run looks stuck
+
+The automatic path is `/ops/storage-reclaim`; its rules are in
+[`storage-contract.md`](storage-contract.md) §Automatic reclaim. Read
+`GET /ops/storage-reclaim` first: the verdict reports the blocker instead of skipping it,
+and `cooldown` / `auto-disabled` refuse only the automatic start, so the panel's manual
+**Run** still works.
+
+- **Nothing starts.** `ok` means the file did not measure as bloat — the ratio is under
+  `BALUFFO_RECLAIM_MIN_RATIO_PCT` (10), the 512 MiB floor is not met, or the store or
+  sample could not be read (the blocker names that case); `no-current-generation` means
+  there is no published feed to define history; an unrecognised
+  `BALUFFO_RECLAIM_AUTO_ENABLED` value is off by design.
+- **`superseded`** means a write landed during the copy. The live database was not
+  replaced; the next trigger re-evaluates the verdict. Two in a row is a stop condition.
+- **`409 storage-reclaim-running`** on task starts is the container hold. A stale hold is
+  released on the next read when its heartbeat has been silent for 60 s (`releasedBy:
+  "watchdog"`) or at the 8 h ceiling (`"ttl"`), and bridge shutdown releases it too; a
+  restart never resumes the run.
+- **Stop and inspect** when the verdict stays `bloat` while a blocker survives two
+  windows, a run fails at any phase or is `superseded` twice, the retained copy is missing
+  where the journal says it exists, a non-feed digest mismatches at either checkpoint, the
+  modal cannot render a live run, or a rehearsal leaves its staging file behind or the two
+  journals disagree about the active rebuild run.
 
 ### Saved jobs not persisting
 

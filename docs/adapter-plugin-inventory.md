@@ -5,7 +5,7 @@
 > - **Canonical for:** adapter plugin inventory, source-loader family routing, and future extraction guidance
 > - **Not canonical for:** data payload contracts, admin API contracts, or live registry contents
 > - **Then inspect:** [`architecture-ai-map.md`](architecture-ai-map.md), [`scraping-pipeline.md`](scraping-pipeline.md), and the owning adapter source files
-> - **Last updated:** 2026-08-29 (WP13 feed-postings plugins added: arsanesia, petprojectgames)
+> - **Last updated:** 2026-12-07 (Dover provider row added; it shipped without an inventory entry)
 
 This note captures the current inventory for the **adapter plugin framework** and the stable loader surfaces that still wrap it.
 
@@ -27,6 +27,7 @@ All registered sources used by the jobs fetcher are listed in `src/jobs_fetcher_
 | epic_games_careers | api | community | adapter: api, studio: epic_games |
 | greenhouse_boards | greenhouse | provider_api dispatch -> Greenhouse plugin | adapter: greenhouse, studio: multiple |
 | teamtailor_sources | teamtailor | provider_api dispatch -> Teamtailor plugin | adapter: teamtailor |
+| dover_sources | dover | provider_api dispatch -> Dover careers-page API plugin ([`dover_runner.py`](../src/jobs/adapters/plugins/provider_api/dover_runner.py)) | adapter: dover, studio: multiple |
 | lever_sources | lever | provider_api dispatch -> JSON-feed plugin | adapter: lever |
 | smartrecruiters_sources | smartrecruiters | provider_api dispatch -> JSON-feed plugin | adapter: smartrecruiters |
 | workable_sources | workable | provider_api dispatch -> JSON-feed plugin | adapter: workable |
