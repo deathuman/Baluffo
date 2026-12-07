@@ -1256,6 +1256,14 @@ def test_release_publication_is_a_draft_until_every_asset_is_confirmed(repo_root
         "the stage step must fail closed when a duplicate draft and a published release "
         "share the tag."
     )
+    assert '-f tag_name="$RELEASE_TAG"' in stage, (
+        "the body PATCH must send the tag name: PATCHing a draft without tag_name detaches "
+        "its tag to untagged-<hash>, which is what failed v0.3.076's rerun upload."
+    )
+    assert "the body update detached" in stage, (
+        "the stage step must re-check that the draft still answers to its tag: a detached "
+        "draft no longer matches the tag lookup, so the next run would create a second one."
+    )
 
     assert "gh release create" in stage and "--verify-tag" in stage, (
         "the stage step must create the draft with --verify-tag, so it never creates the "
@@ -1439,6 +1447,7 @@ tag = state["tag"]
 fail_upload = os.environ.get("FAKE_GH_FAIL_UPLOAD", "")
 drop_asset = os.environ.get("FAKE_GH_DROP_ASSET", "")
 fail_list = os.environ.get("FAKE_GH_FAIL_LIST", "")
+detach_on_patch = os.environ.get("FAKE_GH_DETACH_ON_PATCH", "")
 
 
 def save() -> None:
@@ -1446,7 +1455,10 @@ def save() -> None:
 
 
 def release() -> dict[str, object] | None:
-    return state["releases"].get(tag)
+    for candidate in state["releases"].values():
+        if candidate.get("tag") == tag:
+            return candidate
+    return None
 
 
 def fail(message: str) -> None:
@@ -1457,6 +1469,7 @@ def fail(message: str) -> None:
 def parse(arguments: list[str]) -> tuple[str, str | None, dict[str, str]]:
     method, url, fields = "GET", None, {}
     index = 0
+
     while index < len(arguments):
         argument = arguments[index]
         if argument == "-X":
@@ -1520,7 +1533,11 @@ if "--paginate" in command:
     expression = command[command.index("--jq") + 1]
     wanted = re.search(r'tag_name == "([^"]+)"', expression).group(1)
     found = release()
-    if found is not None and wanted == tag:
+    if found is not None and state.get("list_misses", 0) > 0:
+        # GitHub can serve a just-created draft only on a later listing.
+        state["list_misses"] -= 1
+        save()
+    elif found is not None and wanted == tag:
         print(f"{found['id']}\\t{'true' if found['draft'] else 'false'}")
     raise SystemExit(0)
 
@@ -1535,11 +1552,17 @@ if method == "PATCH":
     for key, value in fields.items():
         if key == "body":
             found["body"] = Path(value.removeprefix("@")).read_text(encoding="utf-8")
+        elif key == "tag_name":
+            found["tag"] = value
         elif key == "draft":
             found["draft"] = value == "true"
             found["undrafted"] += value == "false"
         else:
             fail(f"unsupported field {key}")
+    if found["draft"] and (detach_on_patch or "tag_name" not in fields):
+        # GitHub detaches a draft's tag when a PATCH omits tag_name, which is what
+        # made v0.3.076's rerun upload fail with "release not found".
+        found["tag"] = "untagged-deadbeef"
     save()
     raise SystemExit(0)
 
@@ -1649,6 +1672,12 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         prepare(root)
         variables = environment()
         assert staged_outputs(root, variables) == {"release_id": "101", "draft": "true"}
+        staged_release = staged(root)
+        assert staged_release["tag"] == tag, (
+            "the stage step's body PATCH must send the draft's tag name: a body-only "
+            "PATCH detached it in v0.3.076, and every later tag lookup then missed."
+        )
+        assert staged_release["body"] == "notes\n"
         variables["GITHUB_OUTPUT"] = "unused-output.txt"
         upload = run(root, variables, "Upload this run's assets to the staged release", "101")
         assert upload.returncode == 0, upload.stderr
@@ -1665,6 +1694,45 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         assert release["draft"] is False
         assert release["undrafted"] == 1
         assert sorted(str(asset["name"]) for asset in release["assets"]) == sorted(expected)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        # GitHub's release list can serve a just-created draft only on a later
+        # attempt: v0.3.076's publish re-listed once, saw nothing, and failed. The
+        # stage step must poll, still resolve the ID, and let the run publish.
+        root = Path(tmp)
+        state = prepare(root)
+        state["list_misses"] = 2
+        (root / "fake-state.json").write_text(json.dumps(state), encoding="utf-8")
+        variables = environment()
+        assert staged_outputs(root, variables) == {"release_id": "101", "draft": "true"}
+        variables["GITHUB_OUTPUT"] = "unused-output.txt"
+        upload = run(root, variables, "Upload this run's assets to the staged release", "101")
+        assert upload.returncode == 0, upload.stderr
+        confirm = run(root, variables, "Confirm the staged release holds every asset", "101")
+        assert confirm.returncode == 0, confirm.stderr
+        undraft = run(root, variables, "Undraft the confirmed release", "101")
+        assert undraft.returncode == 0, undraft.stderr
+        published = run(root, variables, "Confirm the published release holds every asset", "101")
+        assert published.returncode == 0, published.stderr
+        release = staged(root)
+        assert release["draft"] is False
+        assert release["undrafted"] == 1
+        assert sorted(str(asset["name"]) for asset in release["assets"]) == sorted(expected)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        # The stage step must fail closed if a PATCH ever detaches the tag anyway: a
+        # detached draft no longer matches the tag lookup, so the next run would
+        # create a second draft at the same tag and the upload would miss the release.
+        root = Path(tmp)
+        prepare(root)
+        variables = environment(FAKE_GH_DETACH_ON_PATCH="1")
+        prepared = run(root, variables, "Prepare the release asset confirmation")
+        assert prepared.returncode == 0, prepared.stderr
+        stage = run(root, variables, "Stage the release as a draft")
+        assert stage.returncode != 0, "a detached tag must fail the stage"
+        assert "detached" in stage.stderr
+        release = staged(root)
+        assert release["undrafted"] == 0
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)

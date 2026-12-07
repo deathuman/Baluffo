@@ -275,7 +275,17 @@ jobs:
           if [ "${#releases[@]}" -eq 0 ]; then
             gh release create "$RELEASE_TAG" --draft --verify-tag \
               --title "Baluffo ${RELEASE_TAG}" --notes-file release-notes.md
-            read_releases
+            # A brand-new draft is not always listable the instant the create
+            # returns: v0.3.076's publish re-listed once, saw nothing, and failed
+            # holding a draft it had just made. Poll for the ID the later steps
+            # address instead of leaving a stray draft behind.
+            for attempt in 1 2 3 4 5; do
+              read_releases
+              if [ "${#releases[@]}" -ne 0 ]; then
+                break
+              fi
+              sleep 2
+            done
             if [ "${#releases[@]}" -ne 1 ]; then
               echo "created a draft at ${RELEASE_TAG} but cannot find it back" >&2
               exit 1
@@ -286,9 +296,22 @@ jobs:
           echo "draft=${is_draft}" >> "$GITHUB_OUTPUT"
 
           # Keep the body on this checkout's changelog section: a recovery checks out
-          # the tag, and a rerun of a failed publish reuses the same draft.
+          # the tag, and a rerun of a failed publish reuses the same draft. Send the
+          # tag name with the body: PATCHing a draft without `tag_name` detaches the
+          # tag (GitHub renames the release to `untagged-<hash>`), which is what made
+          # v0.3.076's rerun fail with "release not found".
           gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${release_id}" \
+            -f tag_name="$RELEASE_TAG" \
             -F body=@release-notes.md > /dev/null
+
+          # The PATCH is the one step that can detach the tag, and a detached draft
+          # stops matching this tag lookup, so the next run would create a second
+          # draft at the same tag. Fail here, while the cause is still one line away.
+          read_releases
+          if [ "${#releases[@]}" -ne 1 ]; then
+            echo "the body update detached ${RELEASE_TAG} from release ${release_id}" >&2
+            exit 1
+          fi
 
       - name: Upload this run's assets to the staged release
         env:
