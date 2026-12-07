@@ -2,10 +2,10 @@
 
 > - **Status:** Active
 > - **Use this when:** locating the correct subsystem, choosing edit boundaries, or mapping task-to-files
-> - **Canonical for:** system boundaries, task routing, compatibility-surface detail, and the expanded verification matrix
+> - **Canonical for:** system boundaries, task routing, and compatibility-surface detail
 > - **Not canonical for:** endpoint payloads or data schema details
 > - **Then inspect:** the minimal source files listed in the task table, plus the matching contract doc if shape changes are involved
-> - **Last updated:** 2026-08-20 (reporting_dedup_evidence 1,133→12 + state_lifecycle 1,121→38 splits: 12/12 and 45/49+4 seam)
+> - **Last updated:** 2026-12-07 (admin-bridge ownership notes moved into §3/§5/§9)
 >
 > Start with [`AI_ASSISTANT_GUIDE.md`](AI_ASSISTANT_GUIDE.md) first. Retired boundary-charter detail now lives in git history; this map is the current routing source.
 > For any file described below as a stable thin surface, compatibility surface, or monkeypatch surface, preserve the root-level exported names that tests or leaf modules patch through that root unless the matching contract tests and docs are updated in the same change.
@@ -114,7 +114,7 @@ src/ship/desktop_updater.py (stable updater helper executable / monkeypatch surf
 | Job availability checks and Saved attention | `src/bridge/job_availability_service.py`, `src/local_data_store_availability.py`, `src/bridge/routes/{get_pipeline_tasks,get_local_data,post_routes_local_data}.py`, `frontend/{jobs,saved}/**`, `frontend/shared/local-data/desktop/api.js` | Keep direct-link enforcement shadow-only until the documented promotion gate passes; do not import the local-data composition root into Jobs helpers. |
 | Jobs domain helpers | `frontend/jobs/domain/{query,feed,view}.js` | `frontend/jobs/domain.js` only for stable export-surface changes |
 | Static adapter behavior | `src/jobs/adapters/static_{runtime,listing,detail,sources}.py`, `src/jobs/adapters/static_{runtime_support,detail_heuristics}.py` | `src/jobs/adapters/static.py` for the current adapter entrypoint. The old `static_helpers.py` facade was deleted; use direct leaf imports. |
-| Local-data backend store | `src/local_data_store_{shared,profiles,saved_jobs,attachments,backup}.py` | `src/local_data_store.py` only for root-surface compatibility work |
+| Local-data backend store | `src/local_data_store_{shared,profiles,saved_jobs,attachments,availability,backup}.py` | `src/local_data_store.py` only for root-surface compatibility work |
 | Desktop/container bridge local-data runtime | `frontend/shared/local-data/{runtime-context,app-client,desktop-client}.js`, `frontend/shared/local-data/desktop/{api,lifecycle,navigation,state}.js`, `frontend/shared/config/admin-config.js`, `frontend/shared/api-client.js` | `frontend/shared/local-data/desktop-client.js` only for root bootstrap or `window.JobAppLocalData` wiring |
 | Local-data page wiring | `frontend/<page>/services.js` | `frontend/local-data/services.js` only when the shared local-data API changes |
 | Desktop runtime | `src/ship/desktop_app/{launcher_flow,launcher_diagnostics,launcher_recovery,startup_ready,startup_watchdog}.py` | `src/ship/desktop_app/{launcher,startup,browser,session,_windows,config}.py`, `src/ship/runtime_launcher.py` |
@@ -160,7 +160,7 @@ src/ship/desktop_updater.py (stable updater helper executable / monkeypatch surf
 - `task_lifecycle.py` - thin persisted admin task lifecycle coordinator: `TaskLifecycleService` mixin composition, `__init__` DI, `__all__` re-exports (status constants); storage/parity + shared state live in `task_lifecycle_core.py` (`TaskLifecycleState` base with cross-mixin stubs), the `_compact_*` chain in `task_lifecycle_compact.py`, route-row projection in `task_lifecycle_rows.py`, run lifecycle in `task_lifecycle_runs.py`, legacy reconciliation in `task_lifecycle_legacy.py`
 - `job_availability_service.py` - bounded direct-link checks, shadow/enforced projections, and sweep orchestration
 - `routes/get_routes.py`, `routes/post_routes.py` - public GET/POST delegators only; route-owned behavior lives in narrow `get_*.py` and `post_routes_*` leaves
-- `routes/get_{admin_bootstrap,admin_ops_tab_counts,app,discovery,fetch_report,local_data,ops_diagnostics,ops_status,pipeline_tasks,registry,registry_conflicts,source_policy,sync}.py` - GET route-family ownership behind the thin public delegator
+- `routes/get_{admin_bootstrap,admin_ops_tab_counts,app,discovery,fetch_report,fetch_report_sources,local_data,ops_diagnostics,ops_status,pipeline_tasks,registry,registry_conflicts,source_policy,sync}.py` - GET route-family ownership behind the thin public delegator
 - `routes/post_routes_{admin,local_data,update}.py` - POST route-family ownership behind the thin registration root
 - `container_mode.py` - container-only desktop route suppression helpers
 - `server/handler.py`, `server/static_files.py` - shared HTTP handler and container static/runtime-data serving
@@ -221,6 +221,7 @@ src/ship/desktop_updater.py (stable updater helper executable / monkeypatch surf
 - `local_data_store_profiles.py` - profile/session ownership and sign-in helpers
 - `local_data_store_saved_jobs.py` - saved-job normalization, merge, activity, and mutation helpers
 - `local_data_store_attachments.py` - attachment metadata and blob persistence helpers
+- `local_data_store_availability.py` - availability projections and Saved-attention helpers
 - `local_data_store_backup.py` - backup import/export plus admin overview/wipe helpers
 
 **Desktop updater helper:**
@@ -302,7 +303,7 @@ See [`testing.md`](testing.md) for more commands.
 - `src/bridge/routes/get_routes.py` - stable GET delegator surface; keep GET route-family logic in `src/bridge/routes/get_*.py`
 - `frontend/jobs/domain.js` - stable Jobs domain export surface; keep query/feed/view ownership in `frontend/jobs/domain/{query,feed,view}.js`
 - `src/source_sync.py` - permanent thin sync integration surface; keep new sync logic in `src/source_sync_{config,runtime,snapshot,crypto}.py`
-- `src/local_data_store.py` - stable local-data store surface; keep implementation in `src/local_data_store_{shared,profiles,saved_jobs,attachments,backup}.py`
+- `src/local_data_store.py` - stable local-data store surface; keep implementation in `src/local_data_store_{shared,profiles,saved_jobs,attachments,availability,backup}.py`
 - `frontend/shared/local-data/desktop-client.js` - stable desktop local-data runtime root; keep implementation in `frontend/shared/local-data/desktop/{api,lifecycle,navigation,state}.js`
 - `src/jobs/common/__init__.py` - package marker only; prefer `src.jobs.common.<leaf>` or package-submodule imports
 - `frontend/local-data/services.js` - transitional local-data boundary; page code should go through slice-local `services.js`
@@ -320,7 +321,7 @@ See [`testing.md`](testing.md) for more commands.
 - `src/ship/desktop_app/launcher_{flow,diagnostics,recovery}.py`
 - `src/ship/desktop_app/startup_{ready,watchdog}.py`
 - `frontend/jobs/domain/{query,feed,view}.js`
-- `src/local_data_store_{shared,profiles,saved_jobs,attachments,backup}.py`
+- `src/local_data_store_{shared,profiles,saved_jobs,attachments,availability,backup}.py`
 - `frontend/shared/local-data/desktop/{api,lifecycle,navigation,state}.js`
 - `frontend/saved/app/runtime/*.js`
 

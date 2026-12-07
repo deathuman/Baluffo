@@ -1,63 +1,26 @@
 # Test Reduction Policy
 
-> - **Status:** Active — standing rules for reducing the test corpus, plus the 2026-09-27 coverage-verified baseline. The 2026-09-28 clone re-sweep found **no further safe test reductions** beyond local-fixture extraction; the methods and per-cluster outcomes are recorded in [`measurement-methods.md`](measurement-methods.md). The rules below remain the gate for any future sweep
+> - **Status:** Active — standing rules for reducing the test corpus. The 2026-09-27 baseline is evidence, not a deletion target.
 > - **Use this when:** deciding whether a test can be deleted or merged, or starting a new coverage-backed reduction sweep
 > - **Canonical for:** the delete/merge safety rules and the retained-test boundaries
 > - **Not canonical for:** verification command ownership (see [`testing.md`](testing.md)), product/runtime contracts, or the history of past campaigns (git history, `docs/archive/`)
 > - **Then inspect:** [`testing.md`](testing.md), the candidate test file, and the owning source or contract doc
-> - **Last updated:** 2026-10-01 (moved out of `plans/`: this is standing policy, not a temporary ledger)
+> - **Last updated:** 2026-12-07 (baseline tables moved to snapshots/test-reduction-baseline-2026-09-27.md)
 
 Coverage data is a **signal only**. Delete or merge a test only when the asserted behavior is
 duplicated, obsolete, or already enforced by a static guardrail. Everything else defaults to
 retained. Do not delete from this document's own authority: start a new sweep with fresh evidence.
 
-## Baseline (2026-09-27, coverage-verified)
+## Baseline conclusions
 
-Measured with `pytest-cov` over the full Python lane (see [`testing.md`](testing.md) for the
-plugin install):
+- **Coverage is a signal only; there is no bulk target.** The three zero-coverage `src/` files are bootstrap shims (`src/ship/desktop_app/__main__.py`, `src/ship/desktop_app/cli.py`, `src/source_discovery.py`), not coverage gaps.
+- **The merge hypothesis is dead.** The `table-heavy` bucket was 5 files / 816 lines (0.5% of test lines); no bulk parameterised-table reduction exists.
+- **Mock-heavy is not restatement.** `mock-bound` is 95 files / 22% of lines, exercising real behaviour through injected doubles; do not use it as a deletion signal.
+- **The corpus is not dominated by restatement.** 212,502 test lines support 5,452 behavioural cases; reduction stays test-by-test against the safety rules below.
+- **The 2026-09-28 clone re-sweep found no further safe reductions** beyond local-fixture extraction; methods are in [`measurement-methods.md`](measurement-methods.md).
 
-| Measure | Value |
-|---|---|
-| Python collection (`-m "not slow and not packaging and not release"`) | 5,450 tests across 685 files |
-| Full-lane run | 5,513 passed, 1 skipped, 134 deselected |
-| Collected Python test lines | 151,524 |
-| Tests area line count (`loc_budget.py`, all tracked languages) | 212,502 |
-| `src/` files measured | 635 |
-| `src/` files with **zero** covered lines | **3** |
-
-The two line totals differ because `loc_budget.py` counts every tracked source file under `tests/`
-(including the `.mjs` frontend units), while the 151,524 figure is the collected Python test files
-only. Neither is wrong; do not compare them directly.
-
-### Bucket distribution — the merge hypothesis is dead
-
-Classified structurally from the collection node ids (a `--cov=src` run only reports `src/**`, so it
-cannot answer "did this test file cover any src line" — do not gate a bucket on it):
-
-| Bucket | Files | Lines | % of lines | Tests |
-|---|---:|---:|---:|---:|
-| `behavior` | 585 | 116,924 | 77% | 4,471 |
-| `mock-bound` | 95 | 33,784 | 22% | 934 |
-| `table-heavy` | **5** | **816** | **0.5%** | 45 |
-
-The `table-heavy` bucket — the merge-candidate class the reduction plan was built around — is
-essentially **empty**: 5 files, 816 lines. The largest is
-`tests/jobs_static/test_static_pagination_follow.py` (600 lines, 29 tests). There is no bulk
-parameterised-table reduction to make.
-
-`mock-bound` at 22% is the only bucket of any size, and mock-heavy is not the same as
-restating-implementation: those files exercise real behaviour through injected doubles, and the
-retained boundaries below cover exactly that class. Do not treat "mock-heavy" as a deletion signal.
-
-The three uncovered `src/` files are `src/ship/desktop_app/__main__.py`,
-`src/ship/desktop_app/cli.py`, and `src/source_discovery.py`. All three are bootstrap shims that
-exist to be importable and delegate to the real module, so their behaviour is covered by the module
-they dispatch into. They are not coverage gaps and need no test.
-
-**The corpus is not dominated by restatement.** A zero-coverage sweep over `src/` finds three
-trivial shims, not a large untested surface. Reduction therefore has to be justified test-by-test
-against the rules below; there is no bulk target. Line count is not the objective — 212k test lines
-supporting 5,452 behavioural cases is not evidence of waste.
+The measured counts, line-total reconciliation, bucket table, and per-file findings are in
+[`snapshots/test-reduction-baseline-2026-09-27.md`](snapshots/test-reduction-baseline-2026-09-27.md).
 
 ## Retained Python Boundaries
 
