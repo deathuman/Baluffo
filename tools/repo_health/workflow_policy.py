@@ -1672,6 +1672,13 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         release: dict[str, Any] = state["releases"][tag]
         return release
 
+    def prepare_missing(root: Path, misses: int) -> dict[str, str]:
+        """Prepare a root whose first `misses` release listings come back empty."""
+        state = prepare(root)
+        state["list_misses"] = misses
+        (root / "fake-state.json").write_text(json.dumps(state), encoding="utf-8")
+        return environment()
+
     def stage_step(root: Path, variables: dict[str, str]) -> subprocess.CompletedProcess[str]:
         """Write the confirmation script and run the staging step, without asserting."""
         prepared = run(root, variables, "Prepare the release asset confirmation")
@@ -1728,10 +1735,7 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         # first two listings here miss, covering that empty first listing and the
         # read after it; the poll must resolve the ID and the run publish.
         root = Path(tmp)
-        state = prepare(root)
-        state["list_misses"] = 2
-        (root / "fake-state.json").write_text(json.dumps(state), encoding="utf-8")
-        variables = environment()
+        variables = prepare_missing(root, 2)
         assert staged_outputs(root, variables) == {"release_id": "101", "draft": "true"}
         publish(root, variables, "101")
 
@@ -1739,10 +1743,7 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         # The poll is bounded: a draft the API never lists must fail the stage rather
         # than wait forever or let the run continue without the ID it addresses.
         root = Path(tmp)
-        state = prepare(root)
-        state["list_misses"] = 9
-        (root / "fake-state.json").write_text(json.dumps(state), encoding="utf-8")
-        variables = environment()
+        variables = prepare_missing(root, 9)
         stage = stage_step(root, variables)
         assert stage.returncode != 0, "an unlistable draft must fail the stage"
         assert "cannot find it back" in stage.stderr
