@@ -1717,21 +1717,10 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         publish(root, variables, "101")
 
     with tempfile.TemporaryDirectory() as tmp:
-        # The read right after the create can come back empty for a draft that does
-        # exist: that is v0.3.076's first half, where the run listed once, saw
-        # nothing and gave up. One retry must be enough to resolve the ID and let
-        # the run publish.
-        root = Path(tmp)
-        state = prepare(root)
-        state["list_misses"] = 1
-        (root / "fake-state.json").write_text(json.dumps(state), encoding="utf-8")
-        variables = environment()
-        assert staged_outputs(root, variables) == {"release_id": "101", "draft": "true"}
-        publish(root, variables, "101")
-
-    with tempfile.TemporaryDirectory() as tmp:
-        # A draft can stay unlisted for more than one read, so the poll must keep
-        # looking instead of stopping after the single retry above.
+        # v0.3.076's first half: the read right after the create came back empty for
+        # a draft that existed, the run listed once, saw nothing and gave up. Both
+        # reads here miss, so this covers the empty first listing and pins that the
+        # poll keeps looking past a retry; the run must still publish.
         root = Path(tmp)
         state = prepare(root)
         state["list_misses"] = 2
