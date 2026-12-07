@@ -278,7 +278,8 @@ jobs:
             # A brand-new draft is not always listable the instant the create
             # returns: v0.3.076's publish re-listed once, saw nothing, and failed
             # holding a draft it had just made. Look five times for the ID the
-            # later steps address, then fail instead of leaving a stray draft.
+            # later steps address; if it never appears, fail with that draft
+            # unpublished rather than continue without an ID.
             read_releases
             for _ in 1 2 3 4; do
               if [ "${#releases[@]}" -ne 0 ]; then
@@ -310,7 +311,7 @@ jobs:
           # draft at the same tag. Fail here, while the cause is still one line away.
           read_releases
           if [ "${#releases[@]}" -ne 1 ]; then
-            echo "the body update detached ${RELEASE_TAG} from release ${release_id}" >&2
+            echo "after the body update ${RELEASE_TAG} resolves to ${#releases[@]} releases, not 1 (release ${release_id})" >&2
             exit 1
           fi
 

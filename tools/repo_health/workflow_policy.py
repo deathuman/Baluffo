@@ -1260,7 +1260,7 @@ def test_release_publication_is_a_draft_until_every_asset_is_confirmed(repo_root
         "the body PATCH must send the tag name: PATCHing a draft without tag_name detaches "
         "its tag to untagged-<hash>, which is what failed v0.3.076's rerun upload."
     )
-    assert "the body update detached" in stage, (
+    assert "resolves to" in stage, (
         "the stage step must re-check that the draft still answers to its tag: a detached "
         "draft no longer matches the tag lookup, so the next run would create a second one."
     )
@@ -1651,6 +1651,8 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
             env={**variables, **step_env},
             capture_output=True,
             text=True,
+            # An unbounded poll must fail this gate, not hang it.
+            timeout=300,
             check=False,
         )
 
@@ -1666,10 +1668,14 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         release: dict[str, Any] = state["releases"][tag]
         return release
 
-    def staged_outputs(root: Path, variables: dict[str, str]) -> dict[str, str]:
+    def stage_step(root: Path, variables: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        """Write the confirmation script and run the staging step, without asserting."""
         prepared = run(root, variables, "Prepare the release asset confirmation")
         assert prepared.returncode == 0, prepared.stderr
-        stage = run(root, variables, "Stage the release as a draft")
+        return run(root, variables, "Stage the release as a draft")
+
+    def staged_outputs(root: Path, variables: dict[str, str]) -> dict[str, str]:
+        stage = stage_step(root, variables)
         assert stage.returncode == 0, stage.stderr
         return outputs(root)
 
@@ -1730,9 +1736,7 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         state["list_misses"] = 9
         (root / "fake-state.json").write_text(json.dumps(state), encoding="utf-8")
         variables = environment()
-        prepared = run(root, variables, "Prepare the release asset confirmation")
-        assert prepared.returncode == 0, prepared.stderr
-        stage = run(root, variables, "Stage the release as a draft")
+        stage = stage_step(root, variables)
         assert stage.returncode != 0, "an unlistable draft must fail the stage"
         assert "cannot find it back" in stage.stderr
         state = json.loads((root / "fake-state.json").read_text(encoding="utf-8"))
@@ -1749,11 +1753,9 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         root = Path(tmp)
         prepare(root)
         variables = environment(FAKE_GH_DETACH_ON_PATCH="1")
-        prepared = run(root, variables, "Prepare the release asset confirmation")
-        assert prepared.returncode == 0, prepared.stderr
-        stage = run(root, variables, "Stage the release as a draft")
+        stage = stage_step(root, variables)
         assert stage.returncode != 0, "a detached tag must fail the stage"
-        assert "detached" in stage.stderr
+        assert "resolves to 0 releases" in stage.stderr
         release = staged(root)
         assert release["undrafted"] == 0
 
@@ -1804,9 +1806,7 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         root = Path(tmp)
         prepare(root)
         variables = environment(FAKE_GH_FAIL_LIST="1")
-        prepared = run(root, variables, "Prepare the release asset confirmation")
-        assert prepared.returncode == 0, prepared.stderr
-        stage = run(root, variables, "Stage the release as a draft")
+        stage = stage_step(root, variables)
         assert stage.returncode != 0, "a failed release lookup must fail the stage"
         state: dict[str, Any] = json.loads((root / "fake-state.json").read_text(encoding="utf-8"))
         assert tag not in state["releases"], "a failed lookup must not create a release"
@@ -1822,9 +1822,7 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         (root / ".github" / "release-assets.json").write_text(
             json.dumps(contract), encoding="utf-8"
         )
-        prepared = run(root, variables, "Prepare the release asset confirmation")
-        assert prepared.returncode == 0, prepared.stderr
-        stage = run(root, variables, "Stage the release as a draft")
+        stage = stage_step(root, variables)
         assert stage.returncode != 0, "a short contract must fail the stage"
         state: dict[str, Any] = json.loads((root / "fake-state.json").read_text(encoding="utf-8"))
         assert tag not in state["releases"], "a short contract must not create a release"
