@@ -1455,6 +1455,10 @@ def save() -> None:
 
 
 def release() -> dict[str, object] | None:
+    # The workflow addresses the release by tag, so this lookup does too: a
+    # detached draft stops answering to it here, as it does to GitHub's
+    # tag-addressed upload. GitHub would still serve that release by ID; no
+    # scenario fetches one that way.
     for candidate in state["releases"].values():
         if candidate.get("tag") == tag:
             return candidate
@@ -1688,7 +1692,9 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         assert upload.returncode == 0, upload.stderr
         confirm = run(root, variables, "Confirm the staged release holds every asset", release_id)
         assert confirm.returncode == 0, confirm.stderr
-        assert staged(root)["undrafted"] == 0, "the confirmation must run before the undraft"
+        assert staged(root)["undrafted"] == 0, (
+            "the upload and the confirmation must not publish the release"
+        )
         if undraft:
             assert staged(root)["draft"] is True, "the undraft step must start from a draft"
             step = run(root, variables, "Undraft the confirmed release", release_id)
@@ -1718,9 +1724,9 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
 
     with tempfile.TemporaryDirectory() as tmp:
         # v0.3.076's first half: the read right after the create came back empty for
-        # a draft that existed, the run listed once, saw nothing and gave up. Both
-        # reads here miss, so this covers the empty first listing and pins that the
-        # poll keeps looking past a retry; the run must still publish.
+        # a draft that existed, the run listed once, saw nothing and gave up. The
+        # first two listings here miss, covering that empty first listing and the
+        # read after it; the poll must resolve the ID and the run publish.
         root = Path(tmp)
         state = prepare(root)
         state["list_misses"] = 2
