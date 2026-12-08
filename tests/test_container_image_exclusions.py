@@ -36,7 +36,7 @@ def _tracked_paths(prefix: str) -> list[str]:
 
 
 def _image_included_paths(prefix: str) -> set[str]:
-    """Replay `.dockerignore` for ``prefix``: the last matching pattern wins."""
+    """Replay the `prefix`-scoped patterns: the last matching pattern wins."""
     tracked = _tracked_paths(prefix)
     included = set(tracked)
     for raw in (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines():
@@ -49,6 +49,36 @@ def _image_included_paths(prefix: str) -> set[str]:
             included |= matches
         else:
             included -= matches
+    return included
+
+
+def _replay_dockerignore(paths: list[str]) -> set[str]:
+    """Replay the ignore file the way Docker does: a directory match covers its children.
+
+    ``fnmatch`` has no notion of directories, so each path is also tested as every
+    parent directory a Docker pattern could match. That is what makes
+    ``.vscode/*`` exclude ``.vscode/debug-brave-profile/Default/Cache/data_0``
+    while an exact ``!.vscode/launch.json`` re-includes the tracked file.
+    """
+    included = set(paths)
+    for raw in (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        negated = line.startswith("!")
+        pattern = line[1:] if negated else line
+        matches = {
+            candidate
+            for candidate in paths
+            if any(
+                fnmatch.fnmatch(part, pattern)
+                for part in (
+                    candidate,
+                    *(str(parent) for parent in pathlib.PurePosixPath(candidate).parents),
+                )
+            )
+        }
+        included = (included | matches) if negated else (included - matches)
     return included
 
 
@@ -67,7 +97,7 @@ def test_local_only_trees_never_reach_the_build_context() -> None:
         ".kilocode",
         ".freebuff",
         ".windsurf",
-        ".vscode/debug-brave-profile/",
+        ".vscode/*",
         ".playwright-mcp",
         ".state",
         ".cloud-attachments",
@@ -77,6 +107,35 @@ def test_local_only_trees_never_reach_the_build_context() -> None:
         ".coverage.*",
     ):
         assert path in patterns, f".dockerignore must exclude {path}"
+    # The two tracked .vscode files are shipped by the container version policy;
+    # a whole-tree exclusion would drop them from the image without saying so.
+    assert "!.vscode/launch.json" in patterns
+    assert "!.vscode/tasks.json" in patterns
+    assert ".vscode" not in patterns
+
+
+def test_the_vscode_recipe_drops_local_state_and_keeps_tracked_files() -> None:
+    """`COPY . .` must not bake settings or the browser profile, but ships the two files."""
+    tracked = [
+        ".vscode/launch.json",
+        ".vscode/tasks.json",
+        ".vscode/settings.json",
+        ".vscode/extensions.json",
+        ".vscode/debug-brave-profile/Default/Cache/data_0",
+    ]
+
+    included = _replay_dockerignore(tracked)
+
+    assert included == {".vscode/launch.json", ".vscode/tasks.json"}
+
+
+def test_every_tracked_vscode_file_is_in_the_image_and_shipped() -> None:
+    """A tracked editor file must stay in the image, or the version policy misses it."""
+    tracked = _tracked_paths(".vscode/")
+    assert tracked
+    assert _image_included_paths(".vscode/") == set(tracked)
+    for path in tracked:
+        assert is_shipped_path(path), f"{path} is in the image but not gated as shipped"
 
 
 def test_every_image_excluded_data_file_is_classified() -> None:

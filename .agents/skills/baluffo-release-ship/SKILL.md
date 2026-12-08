@@ -31,6 +31,7 @@ Use this skill to run Baluffo release work without rediscovering the release pat
 
 4. Publish or recover carefully.
    - Never move, delete, or recreate release tags without explicit user approval.
+   - A `channels=linux-only` recovery of an already-published release only exercises the published-release path: the publish job finds the public release instead of creating a draft, uploads with `--clobber`, and skips `Undraft`. It cannot validate the draft create/poll/undraft fix — the create and its five-read poll need a release that does not exist yet, while a release left as a draft exercises only the PATCH, upload and undraft half.
    - Treat local release preflight as necessary but not sufficient for GitHub secret-backed packaged sync generation.
    - After pushing a tag, watch all tag-triggered workflows that publish release artifacts or images: `build-portable-exe`, `Build Container`, and `build-linux`.
    - Verify the release is published, not draft, not prerelease, with portable ZIP, ship ZIP, desktop update manifest, and Linux AppImage when that workflow publishes it. Also confirm no stale draft release duplicates the tag; `docs/RELEASE.md` step 5 gives the `gh api` listing when no GitHub token is set.

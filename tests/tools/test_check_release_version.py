@@ -22,9 +22,10 @@ def test_a_matching_tag_returns_the_version() -> None:
     assert guard.check_release_version("v0.3.077", app_version="0.3.077") == "0.3.077"
 
 
-def test_the_tag_may_omit_the_leading_v() -> None:
-    assert guard.release_version_from_tag("0.3.077") == "0.3.077"
+def test_the_tag_is_trimmed_but_must_carry_the_leading_v() -> None:
     assert guard.release_version_from_tag(" v0.3.077 ") == "0.3.077"
+    with pytest.raises(ValueError, match="not a release tag"):
+        guard.release_version_from_tag("0.3.077")
 
 
 def test_a_mismatched_tag_names_both_versions() -> None:
@@ -34,7 +35,7 @@ def test_a_mismatched_tag_names_both_versions() -> None:
         guard.check_release_version("v0.3.077", app_version="0.3.076")
 
 
-@pytest.mark.parametrize("tag", ["0.3", "v0.3", "release-0.3.077", "v0.3.077-rc1", ""])
+@pytest.mark.parametrize("tag", ["0.3", "v0.3", "0.3.077", "release-0.3.077", "v0.3.077-rc1", ""])
 def test_a_non_release_tag_is_refused(tag: str) -> None:
     with pytest.raises(ValueError, match="not a release tag"):
         guard.release_version_from_tag(tag)

@@ -37,12 +37,18 @@ if str(ROOT) not in sys.path:
 from src.app_version import APP_VERSION
 from src.python_version_guard import ensure_required_python
 
-_RELEASE_TAG_RE = re.compile(r"^v?(\d+\.\d+\.\d+)$")
+_RELEASE_TAG_RE = re.compile(r"^v(\d+\.\d+\.\d+)$")
 _APP_VERSION_RE = re.compile(r"""^APP_VERSION\s*=\s*["']([^"']+)["']""", re.MULTILINE)
 
 
 def release_version_from_tag(tag: str) -> str:
-    """Return ``0.3.077`` for ``v0.3.077``; anything else is not a release tag."""
+    """Return ``0.3.077`` for ``v0.3.077``; anything else is not a release tag.
+
+    The leading ``v`` is required: release tags are ``v*`` (that is what
+    ``release.yml`` triggers on), so a bare semver is a mistyped input rather
+    than a release tag and is refused here instead of failing later at
+    ``git show``.
+    """
     match = _RELEASE_TAG_RE.match(str(tag or "").strip())
     if match is None:
         raise ValueError(f"not a release tag: {tag!r} (expected v<major>.<minor>.<patch>)")

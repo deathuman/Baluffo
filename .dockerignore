@@ -15,10 +15,13 @@
 .kilocode
 .freebuff
 .windsurf
-# Only the gitignored browser profile: the two tracked .vscode files are shipped
-# by the container version policy, so ignoring the whole tree would put the
-# image and that policy in disagreement.
-.vscode/debug-brave-profile/
+# Local editor state, including the gitignored browser profile. `.vscode/*`
+# (not the directory itself) keeps the two tracked files the container version
+# policy ships re-includable; a whole-tree exclusion would put the image and
+# that policy in disagreement.
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
 .playwright-mcp
 .state
 .cloud-attachments
