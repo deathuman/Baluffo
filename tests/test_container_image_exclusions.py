@@ -35,35 +35,24 @@ def _tracked_paths(prefix: str) -> list[str]:
     return [line for line in out.stdout.splitlines() if line.strip()]
 
 
-def _image_included_paths(prefix: str) -> set[str]:
-    """Replay the `prefix`-scoped patterns: the last matching pattern wins."""
-    tracked = _tracked_paths(prefix)
-    included = set(tracked)
-    for raw in (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or not line.lstrip("!").startswith(prefix):
-            continue
-        pattern = line[1:] if line.startswith("!") else line
-        matches = {candidate for candidate in tracked if fnmatch.fnmatch(candidate, pattern)}
-        if line.startswith("!"):
-            included |= matches
-        else:
-            included -= matches
-    return included
+def _replay_dockerignore(paths: list[str], *, prefix: str | None = None) -> set[str]:
+    """Replay the ignore file with Docker's directory-match semantics.
 
-
-def _replay_dockerignore(paths: list[str]) -> set[str]:
-    """Replay the ignore file the way Docker does: a directory match covers its children.
-
-    ``fnmatch`` has no notion of directories, so each path is also tested as every
-    parent directory a Docker pattern could match. That is what makes
+    ``fnmatch`` has no notion of directories, so each path is also tested as
+    every parent directory a pattern could match. That is what makes
     ``.vscode/*`` exclude ``.vscode/debug-brave-profile/Default/Cache/data_0``
     while an exact ``!.vscode/launch.json`` re-includes the tracked file.
+
+    With ``prefix``, only patterns under that tree are applied: the tracked-file
+    audits read one area of the image without unrelated global rules. Without
+    it every pattern applies, which the local-state recipe test needs.
     """
     included = set(paths)
     for raw in (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
+            continue
+        if prefix is not None and not line.lstrip("!").startswith(prefix):
             continue
         negated = line.startswith("!")
         pattern = line[1:] if negated else line
@@ -80,6 +69,11 @@ def _replay_dockerignore(paths: list[str]) -> set[str]:
         }
         included = (included | matches) if negated else (included - matches)
     return included
+
+
+def _image_included_paths(prefix: str) -> set[str]:
+    """The tracked files under ``prefix`` that survive the ignore recipe."""
+    return _replay_dockerignore(_tracked_paths(prefix), prefix=prefix)
 
 
 def test_local_only_trees_never_reach_the_build_context() -> None:
