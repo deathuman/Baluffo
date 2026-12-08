@@ -117,13 +117,22 @@ jobs:
 
       - name: Check tagged build secrets
         run: |
-          release_tag="${{ inputs.release_tag }}"
           is_release="${{ github.ref_type == 'tag' || inputs.release_tag != '' }}"
-          if [ "$is_release" = "true" ]; then
-            echo "Release build - checking secrets..."
-          else
+          if [ "$is_release" != "true" ]; then
             echo "CI build - skipping secret checks"
+            exit 0
           fi
+          # This lane signs its own update manifest, so an empty key id or key
+          # must fail here rather than build an AppImage whose manifest cannot
+          # be signed (the signing step would fail later, after minutes of work).
+          missing=0
+          for name in BALUFFO_DESKTOP_UPDATE_KEY_ID BALUFFO_DESKTOP_UPDATE_PRIVATE_KEY_B64; do
+            if [ -z "$(printenv "$name")" ]; then
+              echo "::error::release build is missing $name"
+              missing=1
+            fi
+          done
+          exit "$missing"
 
       - name: Lint
         run: npm run lint:py

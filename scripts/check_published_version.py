@@ -17,7 +17,9 @@ This check closes it as an opt-in release lane: it is wired into
 ``release:preflight`` only, never into the always-on guardrail set, so the gate
 stays fast and offline. It warns by default because republishing inside an open
 release window is sometimes intentional; pass ``--strict`` to make a
-already-published version a failure.
+already-published version a failure. A registry that refuses the lookup (401 or
+403) is reported as inconclusive and also fails ``--strict``: an authorization
+problem is not evidence that the tag is free to push.
 """
 
 from __future__ import annotations
@@ -47,6 +49,10 @@ MANIFEST_ACCEPT = ", ".join(
 DEFAULT_TIMEOUT = 20
 
 
+class RegistryAccessDenied(OSError):
+    """The registry refused the manifest lookup (401/403) instead of answering it."""
+
+
 @dataclass(frozen=True)
 class PublishedState:
     """Outcome of a registry lookup for one version tag."""
@@ -55,6 +61,9 @@ class PublishedState:
     published: bool
     digest: str | None
     detail: str
+    # True when the lookup itself failed (the registry refused access), so
+    # `published=False` here means "unknown", not "free to publish".
+    inconclusive: bool = False
 
 
 def _current_version() -> str:
@@ -90,9 +99,37 @@ def _manifest_digest(version: str, token: str, *, timeout: int = DEFAULT_TIMEOUT
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.headers.get("Docker-Content-Digest") or None
     except urllib.error.HTTPError as exc:
-        if exc.code in (404, 403):
+        if exc.code == 404:
             return None
+        if exc.code in (401, 403):
+            # The anonymous pull token only works for a public package. A refusal
+            # is not evidence the tag is absent.
+            raise RegistryAccessDenied(f"HTTP {exc.code}") from exc
         raise
+
+
+def _inconclusive_state(version: str, exc: object) -> PublishedState:
+    """The registry refused the lookup; ``published=False`` here means unknown."""
+    return PublishedState(
+        version=version,
+        published=False,
+        digest=None,
+        detail=(
+            f"registry refused the lookup ({exc}); cannot prove "
+            f"{REGISTRY}/{REPOSITORY}:{version} is unpublished"
+        ),
+        inconclusive=True,
+    )
+
+
+def _skipped_state(version: str, exc: object) -> PublishedState:
+    """An outage-shaped answer: warn, and leave the documented degrade-to-skip path."""
+    return PublishedState(
+        version=version,
+        published=False,
+        digest=None,
+        detail=f"registry lookup skipped ({exc}); verify manually before publishing",
+    )
 
 
 def check_version_published(version: str, *, timeout: int = DEFAULT_TIMEOUT) -> PublishedState:
@@ -100,13 +137,12 @@ def check_version_published(version: str, *, timeout: int = DEFAULT_TIMEOUT) -> 
     try:
         token = _fetch_anonymous_token(timeout=timeout)
         digest = _manifest_digest(version, token, timeout=timeout)
+    except (RegistryAccessDenied, urllib.error.HTTPError) as exc:
+        if isinstance(exc, RegistryAccessDenied) or getattr(exc, "code", None) in (401, 403):
+            return _inconclusive_state(version, exc)
+        return _skipped_state(version, exc)
     except (OSError, urllib.error.URLError, json.JSONDecodeError, ValueError) as exc:
-        return PublishedState(
-            version=version,
-            published=False,
-            digest=None,
-            detail=f"registry lookup skipped ({exc}); verify manually before publishing",
-        )
+        return _skipped_state(version, exc)
     if digest is None:
         return PublishedState(
             version=version,
@@ -150,7 +186,7 @@ def main() -> int:
     else:
         print(f"published-version check: {state.detail}")
 
-    if args.strict and state.published:
+    if args.strict and (state.published or state.inconclusive):
         return 1
     return 0
 

@@ -14,17 +14,36 @@ CAP = 2 * 1024 * 1024
 class _FakeStreamResponse:
     status_code = 200
 
+    def __init__(self) -> None:
+        self.chunks_pulled = 0
+        self.closed = False
+
     def raise_for_status(self) -> None:
         return None
 
     async def aiter_bytes(self):
         for _ in range(16):
+            self.chunks_pulled += 1
             yield b"x" * (1024 * 1024)
+
+    async def __aenter__(self) -> _FakeStreamResponse:
+        return self
+
+    async def __aexit__(self, *_args: Any) -> None:
+        self.closed = True
 
 
 class _FakeStreamClient:
-    async def get(self, url: str, timeout: Any = None, headers: Any = None) -> _FakeStreamResponse:
-        return _FakeStreamResponse()
+    def __init__(self) -> None:
+        self.response = _FakeStreamResponse()
+        self.get_calls = 0
+
+    async def get(self, *_args: Any, **_kwargs: Any) -> Any:
+        self.get_calls += 1
+        raise AssertionError("the capped fetch must not materialise the body with get()")
+
+    def stream(self, *_args: Any, **_kwargs: Any) -> _FakeStreamResponse:
+        return self.response
 
 
 class _FakeHttpxModule:
@@ -34,12 +53,16 @@ class _FakeHttpxModule:
 def test_async_fetch_text_httpx_streams_at_most_max_bytes(monkeypatch) -> None:
     monkeypatch.setenv("BALUFFO_FETCH_MAX_BYTES", str(CAP))
     monkeypatch.setattr(transport, "httpx", _FakeHttpxModule)
+    client = _FakeStreamClient()
 
-    text = asyncio.run(
-        transport.async_fetch_text_httpx(_FakeStreamClient(), "https://example.com/jobs", 10)
-    )
+    text = asyncio.run(transport.async_fetch_text_httpx(client, "https://example.com/jobs", 10))
 
     assert len(text) == CAP
+    # The cap must bound the read, not just the retained copy: no full-body get()
+    # and no chunk pulled past the cap.
+    assert client.get_calls == 0
+    assert client.response.chunks_pulled == CAP // (1024 * 1024)
+    assert client.response.closed is True
 
 
 class _FakeUrlopenResponse:

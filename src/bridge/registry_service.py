@@ -36,14 +36,19 @@ from src.bridge.storage_health import (
 )
 from src.shared.coerce import as_text
 from src.source_registry import (
+    REGISTRY_ABSENT_READ_STATUS,
+    REGISTRY_CORRUPT_READ_STATUSES,
+    SourceRegistryCorruptError,
     canonicalize_registry_row,
     demote_duplicate_active_variants,
     ensure_source_id,
     hide_repeated_zero_job_pending,
     is_hidden_from_default,
     load_json_array,
+    load_json_array_with_status,
     load_json_object,
     normalize_source_url,
+    quarantine_registry_storage,
     save_json_atomic,
     save_registry_state_atomic,
     source_identity,
@@ -51,6 +56,7 @@ from src.source_registry import (
     summarize_json_array_storage,
     unique_sources,
 )
+from src.source_registry_write_lock import source_registry_write_lock
 from src.storage.baluffo_store import BaluffoStoreError
 from src.storage.source_registry_runtime import (
     SourceRegistryRuntimeStore,
@@ -273,7 +279,7 @@ class RegistryService:
             and time.monotonic() - cached[1] <= _JSON_TABLE_STATE_CACHE_TTL_S
         ):
             return {bucket: list(rows) for bucket, rows in cached[2].items()}
-        state = self._load_json_state_normalized(save_on_change=False)
+        state = self._load_json_state_normalized()
         self._table_state_cache = (signature, time.monotonic(), state)
         return {bucket: list(rows) for bucket, rows in state.items()}
 
@@ -376,14 +382,66 @@ class RegistryService:
         }
 
     def ensure_active_registry(self) -> list[dict[str, Any]]:
-        active = load_json_array(self._paths.active, [])
-        if active:
-            return filter_tombstoned_rows(active, self.load_tombstones())
+        rows, status = load_json_array_with_status(self._paths.active, [])
+        if status == REGISTRY_ABSENT_READ_STATUS:
+            return self._seed_default_active_registry()
+        if status not in REGISTRY_CORRUPT_READ_STATUSES:
+            # An empty but readable registry is intentional, not a fresh install.
+            return filter_tombstoned_rows(rows, self.load_tombstones())
+        # A live file that exists but cannot be read is not a fresh install. Take the
+        # writer lock and re-check before touching anything: another process may have
+        # repaired or seeded it while this one decided.
+        with source_registry_write_lock(self._data_dir):
+            rows, status = load_json_array_with_status(self._paths.active, [])
+            if status == REGISTRY_ABSENT_READ_STATUS:
+                return self._seed_default_active_registry_locked()
+            if status not in REGISTRY_CORRUPT_READ_STATUSES:
+                return filter_tombstoned_rows(rows, self.load_tombstones())
+            self._quarantine_corrupt_registry(self._paths.active, status=status)
+            return self._seed_default_active_registry_locked()
+
+    def _seed_default_active_registry(self) -> list[dict[str, Any]]:
+        with source_registry_write_lock(self._data_dir):
+            rows, status = load_json_array_with_status(self._paths.active, [])
+            if status == REGISTRY_ABSENT_READ_STATUS:
+                return self._seed_default_active_registry_locked()
+            if status in REGISTRY_CORRUPT_READ_STATUSES:
+                # The file turned unreadable between the caller's check and this
+                # one. Returning the forgiving loader's fallback ([] here) would
+                # seed nothing and lose the file; quarantine it and seed defaults.
+                self._quarantine_corrupt_registry(self._paths.active, status=status)
+                return self._seed_default_active_registry_locked()
+            return filter_tombstoned_rows(rows, self.load_tombstones())
+
+    def _seed_default_active_registry_locked(self) -> list[dict[str, Any]]:
         active = [
             canonicalize_registry_row(dict(row), bucket="active") for row in self._default_active
         ]
         save_json_atomic(self._paths.active, active)
         return active
+
+    def _quarantine_corrupt_registry(
+        self, path: Any, *, status: str, code: str = "source_registry_active_corrupt"
+    ) -> None:
+        """Move an unreadable registry aside instead of overwriting it.
+
+        The loader's fallback is right for readers and destructive for the writer:
+        without this, an unreadable active file is indistinguishable from a fresh
+        install and is replaced by the compiled defaults. Quarantine preserves the
+        bytes for repair and leaves a storage diagnostic naming them.
+        """
+        try:
+            result = quarantine_registry_storage(path, reason=status)
+        except OSError as exc:
+            raise SourceRegistryCorruptError(
+                f"source registry {Path(path).name} is {status} and could not be quarantined: {exc}"
+            ) from exc
+        self._record_registry_diagnostic(
+            code,
+            ok=False,
+            message=f"{Path(path).name} is {status}; quarantined before rewriting",
+            details={"status": status, **result},
+        )
 
     def load_tombstones(self) -> dict[str, dict[str, Any]]:
         if self._authority_mode() == "sqlite":
@@ -435,7 +493,7 @@ class RegistryService:
         saved = self._save_tombstones_json(normalized)
         if mode == "shadow":
             self._mirror_state_to_sqlite(
-                self._load_json_state_normalized(save_on_change=False),
+                self._load_json_state_normalized(),
                 reason="source_registry_tombstones_shadow_mirror",
             )
         return saved
@@ -530,46 +588,64 @@ class RegistryService:
     def load_state(self) -> dict[str, list[dict[str, Any]]]:
         if self._authority_mode() == "sqlite":
             return self._load_state_from_sqlite()
-        return self._load_json_state_normalized(save_on_change=True)
+        return self._load_json_state_normalized()
 
-    def _load_json_state_normalized(
-        self, *, save_on_change: bool
-    ) -> dict[str, list[dict[str, Any]]]:
+    def _load_json_state_normalized(self) -> dict[str, list[dict[str, Any]]]:
+        """Normalize the JSON registry for readers without writing to it.
+
+        This used to persist normalization whenever a read changed the state. That is
+        a read-modify-write with no lock: a mutation landing between the read and this
+        write was silently replaced by the normalized copy read before it. Normalization
+        is deterministic from the files just read and every consumer uses the returned
+        value, so the next explicit mutation persists it instead.
+        """
         state = {
             "active": self.ensure_active_registry(),
             "pending": load_json_array(self._paths.pending, []),
             "rejected": load_json_array(self._paths.rejected, []),
         }
         normalized = self.normalize_state(state)
-        normalized = self._apply_safe_conflict_demotions(normalized)
-        if save_on_change and normalized != state:
-            self._save_state(normalized)
-        return normalized
+        return self._apply_safe_conflict_demotions(normalized)
+
+    def _seed_sqlite_registry_from_json(
+        self, runtime_store: Any
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Publish the first SQLite generation from the JSON exports, once.
+
+        A read route reaches this path on a fresh install, so it is a locked,
+        re-checked write: two bridge processes starting together used to publish two
+        generations from the same inputs.
+        """
+        with source_registry_write_lock(self._data_dir):
+            if runtime_store.current_generation():
+                # Another process published while this one waited; read its state.
+                return self._load_state_from_sqlite()
+            state = self._load_json_state_normalized()
+            self._publish_state_to_sqlite(
+                state,
+                tombstones=self._load_tombstones_json(),
+                reason="source_registry_seed_from_json",
+            )
+            self._save_state_json(state)
+            self._record_registry_diagnostic(
+                "source_registry_seeded_from_json",
+                ok=True,
+                message="Seeded SQLite source-registry authority from JSON exports",
+                details=runtime_store.current_summary(),
+            )
+            return state
 
     def _load_state_from_sqlite(self) -> dict[str, list[dict[str, Any]]]:
         try:
             runtime_store = self._runtime_store()
             generation = runtime_store.current_generation()
             if not generation:
-                state = self._load_json_state_normalized(save_on_change=False)
-                self._publish_state_to_sqlite(
-                    state,
-                    tombstones=self._load_tombstones_json(),
-                    reason="source_registry_seed_from_json",
-                )
-                self._save_state_json(state)
-                self._record_registry_diagnostic(
-                    "source_registry_seeded_from_json",
-                    ok=True,
-                    message="Seeded SQLite source-registry authority from JSON exports",
-                    details=runtime_store.current_summary(),
-                )
-                return state
+                return self._seed_sqlite_registry_from_json(runtime_store)
             state = runtime_store.current_state()
             normalized = self.normalize_state(state)
             normalized = self._apply_safe_conflict_demotions(normalized)
             if self._has_registry_json_exports():
-                json_state = self._load_json_state_normalized(save_on_change=False)
+                json_state = self._load_json_state_normalized()
                 sqlite_hash = source_registry_state_hash(normalized)
                 json_hash = source_registry_state_hash(json_state)
                 if sqlite_hash != json_hash:
@@ -582,13 +658,14 @@ class RegistryService:
                             "jsonStateHash": json_hash,
                         },
                     )
-                    return self._load_json_state_normalized(save_on_change=True)
-            if normalized != state:
-                self._save_state(normalized)
+                    return self._load_json_state_normalized()
+            # A read returns the normalized view; persisting it belongs to the next
+            # explicit mutation. Saving here was the same unguarded read-modify-write
+            # the JSON path no longer performs.
             return normalized
         except _STORAGE_OPERATION_ERRORS as exc:
             self._rollback_to_json("source_registry_sqlite_read_failed", str(exc))
-            return self._load_json_state_normalized(save_on_change=True)
+            return self._load_json_state_normalized()
 
     @staticmethod
     def summarize_state(state: dict[str, list[dict[str, Any]]]) -> dict[str, int]:
@@ -948,9 +1025,25 @@ class RegistryService:
     def persist_state(
         self, state: dict[str, list[dict[str, Any]]]
     ) -> dict[str, list[dict[str, Any]]]:
-        normalized = self.normalize_state(state)
-        self._save_state(normalized)
+        with source_registry_write_lock(self._data_dir):
+            self._quarantine_corrupt_state_files()
+            normalized = self.normalize_state(state)
+            self._save_state(normalized)
         return normalized
+
+    def _quarantine_corrupt_state_files(self) -> None:
+        """Preserve corrupt pending/rejected files before a mutation rewrites them.
+
+        ``load_state`` is forgiving, so a corrupt bucket reads as empty; persisting that
+        view would overwrite the only copy. The active bucket is repaired by
+        ``ensure_active_registry``; these two have no reader that would notice the loss.
+        """
+        for path in (self._paths.pending, self._paths.rejected):
+            _rows, status = load_json_array_with_status(path, [])
+            if status in REGISTRY_CORRUPT_READ_STATUSES:
+                self._quarantine_corrupt_registry(
+                    path, status=status, code="source_registry_state_corrupt"
+                )
 
     def _save_state(self, state: dict[str, list[dict[str, Any]]]) -> None:
         mode = self._authority_mode()

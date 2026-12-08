@@ -52,9 +52,6 @@ _MIDRUN_BROWSER_PROBE_INTERVAL_SECONDS = 60
 _BROWSER_PREFLIGHT_MAX_ATTEMPTS = 2
 
 
-_EXPECTED_PROFILED_SOURCE_FAILURES = (OSError, TimeoutError, ValueError)
-
-
 class SourceCeilingExceeded(TimeoutError):
     """One source exceeded the fetch stage's last-resort wall-clock ceiling."""
 
@@ -968,7 +965,7 @@ def _execute_loader_started(
             row = task_rows.get(source_name)
             if isinstance(row, dict):
                 row["_sourceCeilingExceeded"] = True
-    except _EXPECTED_PROFILED_SOURCE_FAILURES as exc:
+    except Exception as exc:  # a profiler/task-state failure stays in its slot
         report = fallback_error_report(source_name, exc)
         canonical_batch = []
     mark_task_finished(
@@ -1072,6 +1069,45 @@ def _schedule_loader_indices(selected_loaders, source_state_rows) -> list[int]:
     )
 
 
+def _run_source_slot(
+    execute_loader_started,
+    source_name: str,
+    loader: Any,
+) -> tuple[dict[str, Any], list[CanonicalJob]]:
+    """Run one source slot, converting any escaped failure into its own report row.
+
+    ``_execute_loader_started`` already reports expected and unexpected loader errors,
+    but it is only one function: a failure in the profiler wrapper, the task-state
+    writer, or the executor's own call path would otherwise escape the future and end
+    the run at that source. This is the last line of defence, and it sits after the run
+    has already paid for every other board.
+    """
+    try:
+        result = execute_loader_started(source_name, loader)
+    except Exception as exc:  # one source's failure is not the run's
+        return fallback_error_report(source_name, exc), []
+    return cast(tuple[dict[str, Any], list[CanonicalJob]], result)
+
+
+def _take_loader_result(
+    future: Future,
+    canonical_index: int,
+    selected_loaders: Any,
+) -> tuple[dict[str, Any], list[CanonicalJob]]:
+    """Resolve one slot's future; an executor-level failure still yields its row.
+
+    ``_run_source_slot`` already converts source failures; this catches the cases the
+    future itself raises (a cancelled future, an executor error) so one slot can never
+    end the stage. It is a separate function to keep the drain loop's branching flat.
+    """
+    try:
+        result = future.result()
+    except Exception as exc:
+        source_name = selected_loaders[canonical_index][0]
+        return fallback_error_report(source_name, exc), []
+    return cast(tuple[dict[str, Any], list[CanonicalJob]], result)
+
+
 def _run_selected_loaders(
     *,
     selected_loaders,
@@ -1092,7 +1128,7 @@ def _run_selected_loaders(
 
     if max_workers <= 1 or len(selected_loaders) <= 1:
         for source_name, loader in selected_loaders:
-            append_result(execute_loader_started(source_name, loader))
+            append_result(_run_source_slot(execute_loader_started, source_name, loader))
         return
 
     # ponytail: bound the live future set. Submitting all 2k loaders at once pins
@@ -1132,7 +1168,9 @@ def _run_selected_loaders(
                     exhausted = True
                     break
                 source_name, loader = selected_loaders[canonical_index]
-                future = executor.submit(execute_loader_started, source_name, loader)
+                future = executor.submit(
+                    _run_source_slot, execute_loader_started, source_name, loader
+                )
                 pending.add(future)
                 index_of[future] = canonical_index
             if not pending:
@@ -1140,7 +1178,7 @@ def _run_selected_loaders(
             done, pending = wait(pending, return_when=FIRST_COMPLETED)
             for future in done:
                 canonical_index = index_of.pop(future)
-                result = future.result()
+                result = _take_loader_result(future, canonical_index, selected_loaders)
                 if canonical_index < next_append:
                     append_result(result)
                 else:

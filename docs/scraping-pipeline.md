@@ -130,6 +130,18 @@ artifact-specific one. The per-poll `sha256` this inventory also carried is clos
 `stat` fingerprint ([`admin-bridge-api.md`](admin-bridge-api.md)); below that threshold the digest is
 cheap enough to keep.
 
+## Row-segment rehydration is fail-closed
+
+Fetched rows are streamed to a sidecar instead of held in memory, and a carried seed is streamed
+to `<output>.rows.jsonl.gz`. Rehydration joins those two segments and decides whether the run
+succeeded, so both reads fail the run rather than returning a partial list. A malformed fetched
+line, a fetched count that disagrees with what the writer appended (a truncated file), a damaged
+seed sidecar, or a seed the run counted but the sidecar cannot reproduce all raise
+`RowSegmentRehydrationError`. `run_pipeline` then writes its terminal failure report and
+re-raises, so finalize never publishes a truncated feed and the previously published output stays
+live. The fetched sidecar is deleted only after both segments verify and is retained on failure as
+evidence; the next run truncates it before writing.
+
 ## Static source triage
 
 - Preserve registry rows when a static source is no longer viable. Move unsupported static entries to hidden pending with an explicit `pendingReason` instead of deleting them.

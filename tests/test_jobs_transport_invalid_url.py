@@ -9,7 +9,7 @@ from src.jobs import transport
 
 
 class _FakeInvalidUrlAsyncClient:
-    async def get(self, *_args: object, **_kwargs: object) -> Any:
+    def stream(self, *_args: object, **_kwargs: object) -> Any:
         raise cast(Any, transport.httpx).InvalidURL("URL too long")
 
 

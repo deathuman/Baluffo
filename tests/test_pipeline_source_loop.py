@@ -169,14 +169,14 @@ def test_run_selected_loaders_batches_futures_to_bound_live_set(
         def __exit__(self, *_args: Any) -> None:
             return None
 
-        def submit(self, fn: Any, source_name: str, loader: Any) -> Future:
+        def submit(self, fn: Any, execute: Any, source_name: str, loader: Any) -> Future:
             nonlocal live_peak, live_now
             future: Future = Future()
             with lock:
                 live_now += 1
                 live_peak = max(live_peak, live_now)
             try:
-                result = fn(source_name, loader)
+                result = fn(execute, source_name, loader)
                 future.set_result(result)
             finally:
                 with lock:
@@ -316,7 +316,7 @@ def _resolving_executor(*, newest_first: bool) -> Any:
     class _ResolvingExecutor:
         def __init__(self, max_workers: int = 1) -> None:
             self.max_workers = max_workers
-            self.calls: list[tuple[Any, str, Any]] = []
+            self.calls: list[tuple[Any, Any, str, Any]] = []
             self.futures: list[Future] = []
 
         def __enter__(self) -> _ResolvingExecutor:
@@ -325,9 +325,9 @@ def _resolving_executor(*, newest_first: bool) -> Any:
         def __exit__(self, *_args: Any) -> None:
             return None
 
-        def submit(self, fn: Any, source_name: str, loader: Any) -> Future:
+        def submit(self, fn: Any, execute: Any, source_name: str, loader: Any) -> Future:
             future: Future = Future()
-            self.calls.append((fn, source_name, loader))
+            self.calls.append((fn, execute, source_name, loader))
             self.futures.append(future)
             return future
 
@@ -336,8 +336,8 @@ def _resolving_executor(*, newest_first: bool) -> Any:
             if newest_first:
                 pairs = list(reversed(pairs))
             resolved: list[Future] = []
-            for future, (fn, source_name, loader) in pairs:
-                future.set_result(fn(source_name, loader))
+            for future, (fn, execute, source_name, loader) in pairs:
+                future.set_result(fn(execute, source_name, loader))
                 resolved.append(future)
             self.futures.clear()
             self.calls.clear()
@@ -438,10 +438,10 @@ def test_run_selected_loaders_submits_longest_expected_work_first(
         def __exit__(self, *_args: Any) -> None:
             return None
 
-        def submit(self, fn: Any, source_name: str, loader: Any) -> Future:
+        def submit(self, fn: Any, execute: Any, source_name: str, loader: Any) -> Future:
             submitted.append(source_name)
             future: Future = Future()
-            future.set_result(fn(source_name, loader))
+            future.set_result(fn(execute, source_name, loader))
             return future
 
     monkeypatch.setattr(pipeline_source_loop, "ThreadPoolExecutor", _RecordingExecutor)

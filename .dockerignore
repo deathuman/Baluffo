@@ -6,6 +6,26 @@
 .agents/**
 .codex
 .serena
+# Local tool/agent state, editor config and imported-conversation attachments.
+# Every one is gitignored and per-machine; the attachments tree is conversation
+# context rather than repo content, so `COPY . .` must not bake them into a
+# locally built image.
+.opencode
+.kilo
+.kilocode
+.freebuff
+.windsurf
+# Only the gitignored browser profile: the two tracked .vscode files are shipped
+# by the container version policy, so ignoring the whole tree would put the
+# image and that policy in disagreement.
+.vscode/debug-brave-profile/
+.playwright-mcp
+.state
+.cloud-attachments
+.mypy_cache
+.ruff_cache
+.coverage
+.coverage.*
 .tmp
 .container-frontend
 _out

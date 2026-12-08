@@ -52,6 +52,33 @@ def _image_included_paths(prefix: str) -> set[str]:
     return included
 
 
+def test_local_only_trees_never_reach_the_build_context() -> None:
+    """`COPY . .` bakes every unignored tree into a locally built image.
+
+    These are gitignored per-machine paths -- agent/tool state, editor config and
+    the imported-conversation attachment tree -- so they carry no runtime input
+    and must not be uploaded as image layers.
+    """
+    content = (ROOT / ".dockerignore").read_text(encoding="utf-8")
+    patterns = {line.strip() for line in content.splitlines()}
+    for path in (
+        ".opencode",
+        ".kilo",
+        ".kilocode",
+        ".freebuff",
+        ".windsurf",
+        ".vscode/debug-brave-profile/",
+        ".playwright-mcp",
+        ".state",
+        ".cloud-attachments",
+        ".mypy_cache",
+        ".ruff_cache",
+        ".coverage",
+        ".coverage.*",
+    ):
+        assert path in patterns, f".dockerignore must exclude {path}"
+
+
 def test_every_image_excluded_data_file_is_classified() -> None:
     """No tracked file may sit outside both the shipped and non-shipped buckets.
 

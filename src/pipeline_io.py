@@ -83,6 +83,7 @@ def read_existing_output(
     clean_text: Callable[[Any], str],
     canonical_job_cls: type[Any] | None = None,
     row_predicate: Callable[[dict[str, Any]], bool] | None = None,
+    strict: bool = False,
 ) -> list[Any]:
     # ponytail: sidecar-only read — the legacy json.loads fallback on the
     # 60+ MB feed blob (a ~3x parse peak) is gone; a missing or damaged sidecar
@@ -108,8 +109,15 @@ def read_existing_output(
             return []
     # The reader is the sole sidecar-damage owner. A damaged stream must
     # discard rows parsed before the failure: callers cold-seed rather than
-    # carrying a truncated feed.
-    return [] if reader.damaged else restored
+    # carrying a truncated feed. `strict` is for the finalize handoff, which
+    # cannot cold-seed a feed the fetch stage already promised.
+    if reader.damaged:
+        if strict:
+            raise ValueError(
+                f"pipeline rows sidecar is damaged: {_pipeline_rows_sidecar_path(json_path)}"
+            )
+        return []
+    return restored
 
 
 def _existing_output_row_to_canonical(
@@ -412,27 +420,39 @@ def read_fetched_rows_sidecar(
     *,
     canonical_job_cls: Any | None = None,
 ) -> Iterator[Any]:
-    """Yield CanonicalJob objects from the incremental fetched sidecar."""
+    """Yield CanonicalJob objects from the incremental fetched sidecar.
+
+    A malformed line is an error, not a row to skip: this file is written by this
+    run's own serializer, so a line that no longer parses means the only copy of
+    fetched rows is damaged. Skipping it used to publish a successful-looking feed
+    missing rows the fetch stage counted.
+    """
 
     path = _fetched_rows_sidecar_path(output_dir)
     if not path.exists():
         return
     # codeql[py/path-injection] Sidecar lives beside a trusted pipeline artifact.
     with open(path, encoding="utf-8") as handle:
-        for line in handle:
+        for line_number, line in enumerate(handle, start=1):
             if not line.strip():
                 continue
             try:
                 payload = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    f"fetched rows sidecar line {line_number} is not valid JSON: {path}"
+                ) from exc
             if not isinstance(payload, dict):
-                continue
+                raise ValueError(
+                    f"fetched rows sidecar line {line_number} is not a JSON object: {path}"
+                )
             if canonical_job_cls is not None:
                 try:
                     yield canonical_job_cls.from_mapping(payload)
-                except Exception:
-                    continue
+                except Exception as exc:  # any decode failure is damage
+                    raise ValueError(
+                        f"fetched rows sidecar line {line_number} is not a canonical job: {path}"
+                    ) from exc
             else:
                 yield payload
 

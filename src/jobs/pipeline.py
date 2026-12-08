@@ -240,9 +240,11 @@ def run_pipeline(
         # keeping them out of run_pipeline's frame entirely — no caller-side pin
         # means finalize's dead-ref trim actually frees the objects.
         canonical_rows_for_finalize = pipeline_row_segments_mod.hydrate_row_segments(setup)
+        seeded_count = int(getattr(setup, "seeded_row_count", 0) or 0)
         print(
             f"[jobs_fetcher] INFO hydrated rows={len(canonical_rows_for_finalize)} "
-            f"seeded={int(getattr(setup, 'seeded_row_count', 0) or 0)} "
+            f"seeded={seeded_count} "
+            f"fetched={max(0, len(canonical_rows_for_finalize) - seeded_count)} "
             f"elapsedMs={int((time.perf_counter() - hydrate_started) * 1000)}",
             flush=True,
         )
@@ -297,13 +299,9 @@ def run_pipeline(
         jobs_registry.set_include_pending_provider_migration(previous_include_pending)
         if setup is not None:
             setup.stop_progress_reporter()
-            # ponytail: best-effort cleanup of the incremental fetch sidecar (ephemeral).
-            try:
-                from src.pipeline_io import cleanup_fetched_rows_sidecar as _cleanup_sidecar
-
-                _cleanup_sidecar(setup.paths.output_dir)
-            except Exception:
-                pass
+            # The fetched-rows sidecar is ephemeral and hydration owns deleting it: it
+            # goes only after a verified read. A failed hydration keeps it as evidence,
+            # and the next run's writer truncates it.
 
 
 def parse_args() -> argparse.Namespace:

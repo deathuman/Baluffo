@@ -28,7 +28,7 @@ def test_runtime_and_guardrail_load_identical_committed_baseline(monkeypatch) ->
     assert (defaults / registry_data.KNOWN_TWIN_URLS_FILENAME).exists()
     # Resolve DEFAULTS_DIR to the repo location explicitly so the runtime loader and
     # the guardrail read byte-identical input regardless of the ambient environment.
-    monkeypatch.setattr(registry_data, "DEFAULTS_DIR", defaults)
+    monkeypatch.setattr(registry_data._io, "DEFAULTS_DIR", defaults)
 
     runtime = known_twin_career_urls()
     guardrail = policy._load_known_collisions(ROOT)
@@ -53,7 +53,7 @@ def test_both_consumers_see_identical_data_from_same_file(tmp_path, monkeypatch,
     (defaults / registry_data.KNOWN_TWIN_URLS_FILENAME).write_text(
         json.dumps(payload), encoding="utf-8"
     )
-    monkeypatch.setattr(registry_data, "DEFAULTS_DIR", defaults)
+    monkeypatch.setattr(registry_data._io, "DEFAULTS_DIR", defaults)
 
     runtime = known_twin_career_urls()
     guardrail = policy._load_known_collisions(tmp_path)
@@ -66,7 +66,7 @@ def test_both_consumers_see_identical_data_from_same_file(tmp_path, monkeypatch,
 def test_missing_file_policy_is_none_and_guardrail_empty(tmp_path, monkeypatch) -> None:
     defaults = tmp_path / "data" / "defaults"
     defaults.mkdir(parents=True)
-    monkeypatch.setattr(registry_data, "DEFAULTS_DIR", defaults)
+    monkeypatch.setattr(registry_data._io, "DEFAULTS_DIR", defaults)
 
     assert known_twin_career_urls() is None
     assert policy._load_known_collisions(tmp_path) == set()
@@ -76,10 +76,22 @@ def test_bad_shape_policy_is_none_and_guardrail_empty(tmp_path, monkeypatch) -> 
     defaults = tmp_path / "data" / "defaults"
     defaults.mkdir(parents=True)
     (defaults / registry_data.KNOWN_TWIN_URLS_FILENAME).write_text("42", encoding="utf-8")
-    monkeypatch.setattr(registry_data, "DEFAULTS_DIR", defaults)
+    monkeypatch.setattr(registry_data._io, "DEFAULTS_DIR", defaults)
 
     assert known_twin_career_urls() is None
     assert policy._load_known_collisions(tmp_path) == set()
+
+
+def test_the_loader_reads_the_rebound_storage_root_at_call_time(tmp_path, monkeypatch) -> None:
+    """`_sync_io_paths` rebinds `_io.DEFAULTS_DIR`; a by-value import ignored it."""
+    defaults = tmp_path / "data" / "defaults"
+    defaults.mkdir(parents=True)
+    (defaults / registry_data.KNOWN_TWIN_URLS_FILENAME).write_text(
+        json.dumps(["scopely.com/en/join-us"]), encoding="utf-8"
+    )
+    monkeypatch.setattr(registry_data._io, "DEFAULTS_DIR", defaults)
+
+    assert known_twin_career_urls() == {"scopely.com/en/join-us"}
 
 
 def test_leaf_normalization_matches_shared_entrypoint_shapes() -> None:

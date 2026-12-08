@@ -21,6 +21,40 @@ def _patch_orchestrator_paths(tmp_root: Path) -> None:
     orchestrator.SRC.mkdir(parents=True, exist_ok=True)
 
 
+def test_build_skip_hash_tracks_every_portable_build_input(tmp_path: Path, monkeypatch) -> None:
+    """A bundler or asset-contract edit must invalidate a skipped build."""
+    from scripts import build_portable_exe
+
+    input_file = tmp_path / "input.js"
+    input_file.write_text("one", encoding="utf-8")
+    monkeypatch.setattr(build_portable_exe, "ROOT", tmp_path)
+    monkeypatch.setattr(build_portable_exe, "BUILD_INPUT_FILES", ("input.js",))
+    monkeypatch.setattr(build_portable_exe, "BUILD_INPUT_DIRS", ())
+
+    first = orchestrator.get_src_hash()
+    input_file.write_text("two", encoding="utf-8")
+
+    assert orchestrator.get_src_hash() != first
+
+
+def test_build_skip_hash_tracks_release_only_build_scripts(tmp_path: Path, monkeypatch) -> None:
+    """A build_*.py outside the portable input list still invalidates a skip."""
+    from scripts import build_portable_exe
+
+    monkeypatch.setattr(orchestrator, "ROOT", tmp_path)
+    monkeypatch.setattr(build_portable_exe, "ROOT", tmp_path)
+    monkeypatch.setattr(build_portable_exe, "BUILD_INPUT_FILES", ())
+    monkeypatch.setattr(build_portable_exe, "BUILD_INPUT_DIRS", ())
+    release_helper = tmp_path / "scripts" / "build_release_only.py"
+    release_helper.parent.mkdir()
+    release_helper.write_text("one", encoding="utf-8")
+
+    first = orchestrator.get_src_hash()
+    release_helper.write_text("two", encoding="utf-8")
+
+    assert orchestrator.get_src_hash() != first
+
+
 def test_build_manifest_marks_test_lanes_not_run() -> None:
     with workspace_tmpdir("orchestrator-manifest-build") as tmp:
         tmp_root = Path(tmp)

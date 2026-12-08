@@ -53,18 +53,29 @@ MANIFEST_PATH = OUT / "LATEST_MANIFEST.json"
 
 
 def get_src_hash() -> str:
-    """Calculates a single hash for all files in src/."""
-    hasher = hashlib.sha256()
-    # Also include the build scripts themselves in the hash
-    scripts_dir = ROOT / "scripts"
-    paths = list(SRC.rglob("*")) + list(scripts_dir.glob("build_*.py"))
+    """Hash every input a build consumes, so a skipped build cannot be stale.
 
+    The list is the portable builder's own input set (``_iter_build_input_paths``):
+    src/, the frontend sources and its bundler, the root HTML/JS, the data
+    contracts and the build scripts. This used to hash only ``src/**`` plus
+    ``scripts/build_*.py``, so a frontend, style or bundler edit reused the
+    artifact from the previous run.
+    """
+    from scripts.build_portable_exe import _iter_build_input_paths
+
+    paths = {
+        *_iter_build_input_paths(),
+        # A build helper is an input even before it joins the portable builder's
+        # list; the old hash covered every scripts/build_*.py, and dropping that
+        # glob would let a release-only helper change reuse a skipped build.
+        *sorted((ROOT / "scripts").glob("build_*.py")),
+    }
+    hasher = hashlib.sha256()
     for path in sorted(paths):
-        if path.is_file() and "__pycache__" not in str(path) and ".pytest_cache" not in str(path):
-            try:
-                hasher.update(path.read_bytes())
-            except OSError:
-                pass
+        try:
+            hasher.update(path.read_bytes())
+        except OSError:
+            pass
     return hasher.hexdigest()
 
 

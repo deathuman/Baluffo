@@ -13,7 +13,6 @@ tools/
   repo_health/       # Repository readiness and refactorability analysis
   measurements/      # Pipeline, source and desktop performance measurement
   storage/           # Runtime SQLite maintenance and restart-settlement proof
-  reports/           # Generated outputs (not tracked in git)
 ```
 
 ## Categories
@@ -418,10 +417,6 @@ Use `tools/mcp/INDEX.md` as the MCP tooling entrypoint.
 Use `tools/mcp/SERENA.md` for the required Serena setup used by Codex CLI and OpenCode.
 Use `tools/mcp/BASIC_MEMORY.md` for the required Basic Memory continuity setup used by Codex CLI and OpenCode.
 Use Codex's built-in in-app Browser and Developer mode for Codex browser inspection; do not add Chrome DevTools MCP or `@playwright/mcp` for Baluffo. The local Playwright server entrypoint is retained only as a deprecated non-Codex fallback at `tools/mcp/playwright-server.cjs`, with setup notes in `tools/mcp/PLAYWRIGHT.md`.
-
-### `reports/`
-Generated outputs (JSON reports, measurement results). This directory
-is typically gitignored - do not commit generated files here.
 
 ## Quick Reference
 

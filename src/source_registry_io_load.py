@@ -2,7 +2,7 @@
 
 AI boundary owns: runtime-evidence / array / object loading with journal and gzip dispatch,
 storage summaries, the raw file readers shared with the journal leaf, the array-read
-chain (_load_json_array_rows_from_path / _load_json_array_from_storage /
+chain (_load_json_array_rows_from_path_checked / _load_json_array_from_storage_checked /
 _load_json_journal_latest_payload) that the public loaders dispatch through, and journal
 delta-payload parsing (record payloads / array-object deltas).
 AI boundary implement in: this leaf for loaders; path classification comes from
@@ -37,25 +37,51 @@ from src.source_registry_io_paths import (
     registry_seed_path_for,
 )
 
+_READ_STATUS_OK = "ok"
+_READ_STATUS_JOURNAL = "journal"
+_READ_STATUS_ABSENT = "absent"
+_READ_STATUS_UNREADABLE = "unreadable"
+_READ_STATUS_INVALID = "invalid"
+# A live file that exists but cannot be read as a registry array. ``absent`` is the
+# fresh-install case (safe to seed defaults); these two are not.
+REGISTRY_CORRUPT_READ_STATUSES = frozenset({_READ_STATUS_UNREADABLE, _READ_STATUS_INVALID})
+# The only status that may be replaced by compiled defaults: no live file exists.
+REGISTRY_ABSENT_READ_STATUS = _READ_STATUS_ABSENT
 
-def _load_json_array_from_file(path: Path, fallback: list[dict[str, Any]]) -> list[dict[str, Any]]:
+
+class SourceRegistryCorruptError(RuntimeError):
+    """A live registry file exists but cannot be read as a registry array."""
+
+
+def _load_json_array_from_file_checked(
+    path: Path, fallback: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], str]:
     try:
         if path.suffix == ".gz":
             with gzip.open(path, mode="rt", encoding="utf-8") as handle:
                 payload = json.load(handle)
         else:
             payload = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(payload, list):
-            return [dict(row) for row in fallback]
-        return [row for row in payload if isinstance(row, dict)]
-    except (OSError, json.JSONDecodeError):
-        return [dict(row) for row in fallback]
+    except OSError:
+        return [dict(row) for row in fallback], _READ_STATUS_UNREADABLE
+    except (EOFError, ValueError):
+        # ValueError covers JSONDecodeError and UnicodeDecodeError; EOFError is a
+        # truncated gzip stream. Both are corruption, not an absent file.
+        return [dict(row) for row in fallback], _READ_STATUS_INVALID
+    if not isinstance(payload, list):
+        return [dict(row) for row in fallback], _READ_STATUS_INVALID
+    return [row for row in payload if isinstance(row, dict)], _READ_STATUS_OK
 
 
-def _load_json_object_from_storage(
+def _load_json_array_from_file(path: Path, fallback: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    rows, _status = _load_json_array_from_file_checked(path, fallback)
+    return rows
+
+
+def _load_json_object_from_storage_checked(
     path: Path,
     fallback: dict[str, Any],
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], str]:
     try:
         source_path = Path(path)
         existing = next(
@@ -67,15 +93,27 @@ def _load_json_object_from_storage(
             None,
         )
         if existing is None:
-            return dict(fallback)
+            return dict(fallback), _READ_STATUS_ABSENT
         if existing.suffix == ".gz":
             with gzip.open(existing, mode="rt", encoding="utf-8") as handle:
                 payload = json.load(handle)
         else:
             payload = json.loads(existing.read_text(encoding="utf-8"))
-        return dict(payload) if isinstance(payload, dict) else dict(fallback)
-    except (OSError, json.JSONDecodeError):
-        return dict(fallback)
+    except OSError:
+        return dict(fallback), _READ_STATUS_UNREADABLE
+    except (EOFError, ValueError):
+        return dict(fallback), _READ_STATUS_INVALID
+    if not isinstance(payload, dict):
+        return dict(fallback), _READ_STATUS_INVALID
+    return dict(payload), _READ_STATUS_OK
+
+
+def _load_json_object_from_storage(
+    path: Path,
+    fallback: dict[str, Any],
+) -> dict[str, Any]:
+    payload, _status = _load_json_object_from_storage_checked(path, fallback)
+    return payload
 
 
 def _load_json_payload_from_file(path: Path) -> Any | None:
@@ -84,7 +122,7 @@ def _load_json_payload_from_file(path: Path) -> Any | None:
             with gzip.open(path, mode="rt", encoding="utf-8") as handle:
                 return json.load(handle)
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, EOFError, ValueError):
         return None
 
 
@@ -138,18 +176,25 @@ def load_runtime_evidence_array(
         return fallback
 
 
-def load_json_array(
+def load_json_array_with_status(
     path: Path, default: list[dict[str, Any]] | None = None
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], str]:
+    """Load a registry array and report how it was read.
+
+    ``load_json_array`` is deliberately forgiving, so a corrupt live file resolves to
+    the committed seed. That answer is right for readers and wrong for the writer that
+    decides whether to seed defaults: without the status, a corrupt registry and a
+    never-configured one are the same input, and the corruption is overwritten.
+    """
     fallback = default or []
     path = Path(path)
-    base_name = _storage_base_name(path)
     if _is_runtime_evidence_file(path):
         raise RuntimeError(
-            f"load_json_array must not be used for runtime evidence files. "
-            f'Use load_runtime_evidence or load_runtime_evidence_array for "{base_name}" instead.'
+            "load_json_array must not be used for runtime evidence files. "
+            "Use load_runtime_evidence or load_runtime_evidence_array for "
+            f'"{_storage_base_name(path)}" instead.'
         )
-    rows = _load_json_array_from_storage(path, fallback)
+    rows, status = _load_json_array_from_storage_checked(path, fallback)
     if rows is None:
         rows = [dict(row) for row in fallback]
     # Determine the canonical file that was loaded so we can compare mtimes.
@@ -160,7 +205,17 @@ def load_json_array(
     if _uses_json_journal(path) and _json_journal_should_overlay_base(path, existing):
         journal_rows = _load_json_journal_latest_payload(path, base_payload=rows)
         if isinstance(journal_rows, list):
-            return [dict(row) for row in journal_rows if isinstance(row, dict)]
+            return (
+                [dict(row) for row in journal_rows if isinstance(row, dict)],
+                _READ_STATUS_JOURNAL,
+            )
+    return rows, status
+
+
+def load_json_array(
+    path: Path, default: list[dict[str, Any]] | None = None
+) -> list[dict[str, Any]]:
+    rows, _status = load_json_array_with_status(path, default)
     return rows
 
 
@@ -273,7 +328,7 @@ def load_json_object(path: Path, default: Any = None) -> dict[str, Any]:
             if isinstance(journal_payload, dict):
                 return dict(journal_payload)
         return dict(base_payload)
-    except (OSError, json.JSONDecodeError):
+    except (OSError, EOFError, ValueError):
         source_path = Path(path)
         if _uses_json_journal(source_path):
             journal_payload = _load_json_journal_latest_payload(
@@ -400,29 +455,40 @@ def _load_json_journal_record_payload(
     return None
 
 
-def _load_json_array_rows_from_path(
+def _load_json_array_rows_from_path_checked(
     registry_path: Path, source_path: Path, fallback: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    rows = _load_json_array_from_file(source_path, fallback)
+) -> tuple[list[dict[str, Any]], str]:
+    rows, status = _load_json_array_from_file_checked(source_path, fallback)
     metadata_path = _registry_metadata_path_for(registry_path)
-    if metadata_path is None:
-        return rows
-    metadata_payload = load_json_object(metadata_path, {})
-    if isinstance(metadata_payload, dict) and metadata_payload:
-        return _merge_lean_registry_rows(rows, metadata_payload)
-    return rows
+    if metadata_path is None or status != _READ_STATUS_OK:
+        return rows, status
+    metadata_payload, metadata_status = _load_json_object_from_storage_checked(metadata_path, {})
+    if metadata_status in REGISTRY_CORRUPT_READ_STATUSES:
+        # The lean overlay is part of the registry: a corrupt sidecar taints the read
+        # rather than silently dropping the fields it carries.
+        return rows, metadata_status
+    if metadata_payload:
+        return _merge_lean_registry_rows(rows, metadata_payload), status
+    return rows, status
+
+
+def _load_json_array_from_storage_checked(
+    path: Path, fallback: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]] | None, str]:
+    for candidate in _json_storage_candidates(path):
+        if candidate.exists():
+            return _load_json_array_rows_from_path_checked(path, candidate, fallback)
+    seed_path = registry_seed_path_for(path)
+    if seed_path is not None and seed_path.exists():
+        return _load_json_array_rows_from_path_checked(path, seed_path, fallback)
+    return None, _READ_STATUS_ABSENT
 
 
 def _load_json_array_from_storage(
     path: Path, fallback: list[dict[str, Any]]
 ) -> list[dict[str, Any]] | None:
-    for candidate in _json_storage_candidates(path):
-        if candidate.exists():
-            return _load_json_array_rows_from_path(path, candidate, fallback)
-    seed_path = registry_seed_path_for(path)
-    if seed_path is not None and seed_path.exists():
-        return _load_json_array_rows_from_path(path, seed_path, fallback)
-    return None
+    rows, _status = _load_json_array_from_storage_checked(path, fallback)
+    return rows
 
 
 def _load_json_journal_latest_payload(
@@ -451,6 +517,8 @@ def _load_json_journal_latest_payload(
                 if payload is not None:
                     latest_payload = payload
                     current_base = payload
-    except OSError:
+    except (OSError, EOFError, ValueError):
+        # A corrupt journal is not a reason to fail a read: the base is still the
+        # authority, and the corrupt file is quarantined when the writer repairs it.
         return None
     return latest_payload

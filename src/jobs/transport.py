@@ -619,12 +619,6 @@ async def async_fetch_text_httpx(
     timeout = httpx.Timeout(float(max(1, timeout_s)))
     try:
         headers = build_fetch_headers(url, request or default_request_config(timeout_s=timeout_s))
-        response = await client.get(url, timeout=timeout, headers=headers)
-        response.raise_for_status()
-        if request is not None and request.capture_response_headers is not None:
-            _record_response_validators(
-                request.capture_response_headers, int(response.status_code or 0), response.headers
-            )
         # ponytail: host-specific cap for heavy outlier listings (603 MiB observed).
         try:
             from src.jobs.common.http import fetch_max_bytes_for_url
@@ -632,12 +626,25 @@ async def async_fetch_text_httpx(
             max_bytes = fetch_max_bytes_for_url(url)
         except Exception:
             max_bytes = common_fetch_max_bytes()
+        # The body must never be materialised before the cap. `client.get` read the whole
+        # response into `response.content` first, so the old "streamed" loop only bounded
+        # the retained copy while a 603 MiB outlier host was already fully in memory.
+        # `stream` pulls at most `max_bytes` and the context closes the connection on the
+        # capped break.
         content = bytearray()
-        # ponytail: streamed read-at-most cap; see common.http.fetch_max_bytes.
-        async for chunk in response.aiter_bytes():
-            if len(content) >= max_bytes:
-                break
-            content.extend(chunk[: max(0, max_bytes - len(content))])
+        async with client.stream("GET", url, timeout=timeout, headers=headers) as response:
+            response.raise_for_status()
+            if request is not None and request.capture_response_headers is not None:
+                _record_response_validators(
+                    request.capture_response_headers,
+                    int(response.status_code or 0),
+                    response.headers,
+                )
+            async for chunk in response.aiter_bytes():
+                content.extend(chunk[: max(0, max_bytes - len(content))])
+                # Stop on the chunk that fills the cap so the next one is never pulled.
+                if len(content) >= max_bytes:
+                    break
         return bytes(content).decode("utf-8", errors="replace")
     except httpx.HTTPStatusError as exc:
         code = int(getattr(exc.response, "status_code", 0) or 0)

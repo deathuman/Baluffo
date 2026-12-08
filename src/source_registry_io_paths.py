@@ -289,6 +289,41 @@ def _run_write_with_retries(operation, *, policy: str = _WRITE_POLICY_REQUIRED) 
     return _finish_write_failure(last_error, policy)
 
 
+def _fsync_file(path: Path) -> None:
+    """Flush a written temp file to disk before it is renamed over the target.
+
+    ``os.replace`` is atomic for visibility, not durability: a power loss after the
+    rename can leave the new name pointing at unwritten blocks. The registry exports
+    and its journal are recovery evidence, so their bytes reach the disk first.
+    """
+    try:
+        handle = open(path, "rb")
+    except OSError:
+        return
+    try:
+        os.fsync(handle.fileno())
+    except OSError:
+        return
+    finally:
+        handle.close()
+
+
+def _fsync_parent_dir(path: Path) -> None:
+    """Persist the directory entry the rename created (where the OS supports it)."""
+    if os.name == "nt":
+        return
+    try:
+        fd = os.open(str(Path(path).parent), os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        return
+    finally:
+        os.close(fd)
+
+
 def _replace_path_with_retry(
     tmp: Path,
     target: Path,
@@ -296,6 +331,12 @@ def _replace_path_with_retry(
     policy: str = _WRITE_POLICY_REQUIRED,
     allow_target_unlink: bool = True,
 ) -> bool:
+    """Atomically replace ``target``, with a move-aside fallback on Windows locks.
+
+    ``allow_target_unlink`` keeps its name for its callers, but the fallback no longer
+    unlinks the target: it moves it aside first and restores it if the replacement
+    still fails. The old unlink-then-replace could leave the registry with no file.
+    """
     last_error: OSError | None = None
     for attempt in range(_WRITE_RETRY_ATTEMPTS):
         try:
@@ -310,12 +351,25 @@ def _replace_path_with_retry(
         and target.exists()
         and allow_target_unlink
     ):
+        backup = target.with_name(f"{target.name}.{os.getpid()}.{time.time_ns()}.bak")
         try:
-            target.unlink()
-            os.replace(tmp, target)
-            return True
+            os.replace(target, backup)
         except OSError as exc:
             last_error = exc
+        else:
+            try:
+                os.replace(tmp, target)
+                try:
+                    backup.unlink()
+                except OSError:
+                    pass
+                return True
+            except OSError as exc:
+                last_error = exc
+                try:
+                    os.replace(backup, target)
+                except OSError:
+                    pass
     if last_error is None:
         return True
     return _finish_write_failure(last_error, policy)

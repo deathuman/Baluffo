@@ -59,9 +59,40 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate:
+    # A tag push and a recovery dispatch both have to agree with the tree they
+    # build. The checker comes from the ref this workflow runs on (`main` for a
+    # recovery, the tag for a tag push) and the version is read from the release
+    # tag's own tree: an already-published tag predates this tool, so a tag
+    # checkout would have no checker to run. A mis-tagged push still fails here
+    # before any channel builds an artifact under a version the tree does not
+    # declare.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref }}
+          # The tag may not be reachable from the checked-out branch (`main` for
+          # a recovery dispatch), so fetch the tags with the history.
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Check the tag against src/app_version.py
+        env:
+          # Through env, not expression interpolation into the script: a tag is
+          # input, and this keeps it data even if it contains shell syntax.
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          tag="$RELEASE_TAG"
+          git show "${tag}:src/app_version.py" > "$RUNNER_TEMP/app_version_at_tag.py"
+          python tools/check_release_version.py --tag "$tag" \
+            --declared "$RUNNER_TEMP/app_version_at_tag.py"
+
   windows:
     # A tag push rebuilds every channel; a recovery dispatch rebuilds Windows
     # only when it asks for every channel.
+    needs: validate
     if: ${{ github.event_name == 'push' || inputs.channels == 'all' }}
     uses: ./.github/workflows/build-portable-exe.yml
     with:
@@ -70,6 +101,7 @@ jobs:
     secrets: inherit
 
   linux:
+    needs: validate
     uses: ./.github/workflows/build-linux.yml
     with:
       bundle_version: ${{ inputs.bundle_version || '' }}
@@ -81,6 +113,7 @@ jobs:
     # it. A recovery of an already published tag never rebuilds the image under
     # that tag: container-side fixes ship as a new patch version instead, and a
     # `channels=all` dispatch rebuilds only the desktop channels.
+    needs: validate
     if: ${{ github.event_name == 'push' }}
     uses: ./.github/workflows/build-container.yml
     secrets: inherit

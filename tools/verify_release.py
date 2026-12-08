@@ -25,6 +25,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import ssl
 import subprocess
 import sys
@@ -58,6 +59,12 @@ GITHUB_API = "https://api.github.com"
 GHCR_ROOT = "https://ghcr.io"
 PUBLIC_KEYS_PATH = ROOT / "packaging" / PUBLIC_KEYS_FILE
 RELEASE_ASSETS_PATH = ROOT / ".github" / "release-assets.json"
+STORE_COMPOSE_PATH = ROOT / "deathuman-baluffo" / "docker-compose.yml"
+STORE_MANIFEST_PATH = ROOT / "deathuman-baluffo" / "umbrel-app.yml"
+_STORE_IMAGE_PIN_RE = re.compile(
+    r"^\s*image:\s*ghcr\.io/deathuman/baluffo:['\"]?([^'\"\s]+)['\"]?\s*$", re.MULTILINE
+)
+_STORE_VERSION_RE = re.compile(r"^version:\s*['\"]?([^'\"\s]+)['\"]?\s*$", re.MULTILINE)
 ARTIFACT_FIELDS = ("portable_artifact", "ship_recovery_artifact")
 INDEX_MEDIA_TYPES = frozenset(
     {
@@ -156,6 +163,28 @@ def expected_asset_names(version: str) -> set[str]:
 def load_public_keys(path: Path = PUBLIC_KEYS_PATH) -> dict[str, bytes]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     return {key_id: base64.b64decode(value) for key_id, value in payload.items()}
+
+
+def load_store_pin(
+    compose_path: Path = STORE_COMPOSE_PATH,
+    manifest_path: Path = STORE_MANIFEST_PATH,
+) -> dict[str, str]:
+    """The image tag and listing version the Umbrel store actually serves.
+
+    The store runs the bare ``<version>`` image tag, not the ``v<version>`` tag the
+    release is verified under, so the store pin is what a self-hosted install gets.
+    """
+    image_tag = ""
+    version = ""
+    if compose_path.is_file():
+        match = _STORE_IMAGE_PIN_RE.search(compose_path.read_text(encoding="utf-8"))
+        if match is not None:
+            image_tag = match.group(1).strip()
+    if manifest_path.is_file():
+        match = _STORE_VERSION_RE.search(manifest_path.read_text(encoding="utf-8"))
+        if match is not None:
+            version = match.group(1).strip()
+    return {"imageTag": image_tag, "version": version}
 
 
 def next_link(header: str | None) -> str | None:
@@ -448,6 +477,7 @@ def _check_image(
     tag: str,
     registry: Any,
     commit: str | None,
+    verify_store: bool = True,
 ) -> None:
     tags = registry.tags()
     report.add(
@@ -462,7 +492,29 @@ def _check_image(
         report.add("image index", False, str(exc))
         return
     report.add("image index", media_type in INDEX_MEDIA_TYPES, media_type)
-    report.note(f"image index digest: {digest_of(body)}")
+    index_digest = digest_of(body)
+    report.note(f"image index digest: {index_digest}")
+    try:
+        store_media_type, store_body = registry.manifest(version)
+    except VerifyError as exc:
+        store_ok, store_detail = False, str(exc)
+    else:
+        store_digest = digest_of(store_body)
+        store_ok = store_media_type in INDEX_MEDIA_TYPES and store_digest == index_digest
+        if store_ok:
+            store_detail = f"both {version} and v{version} resolve to {index_digest}"
+        elif store_media_type not in INDEX_MEDIA_TYPES:
+            store_detail = f"{version} is {store_media_type}, not a multi-platform index"
+        else:
+            store_detail = f"{version}={store_digest} v{version}={index_digest}"
+    if verify_store:
+        report.add(
+            "image store tag",
+            store_ok,
+            store_detail if store_ok else f"{store_detail}; the store pulls {version}",
+        )
+    else:
+        report.note(f"image store tag not compared: {store_detail}")
     index = json.loads(body)
     if not index.get("manifests"):
         report.add("image multi-arch", False, "the version tag is not a multi-platform index")
@@ -559,6 +611,8 @@ def verify_release(
     public_keys: dict[str, bytes],
     local_tag_commit: str | None = None,
     local_head: str | None = None,
+    store_pin: dict[str, str] | None = None,
+    verify_store: bool = True,
 ) -> Report:
     """Run every check against the injected clients and return the report."""
     report = Report()
@@ -616,7 +670,31 @@ def verify_release(
             "image, because container fixes ship as a new patch version"
         )
     else:
-        _check_image(report, version=version, tag=tag, registry=registry, commit=commit)
+        _check_image(
+            report,
+            version=version,
+            tag=tag,
+            registry=registry,
+            commit=commit,
+            verify_store=verify_store,
+        )
+
+    if store_pin is not None:
+        if not verify_store:
+            report.note(f"Umbrel store pin not compared: verifying {tag}, not this tree's version")
+        else:
+            pinned_tag = str(store_pin.get("imageTag") or "")
+            pinned_version = str(store_pin.get("version") or "")
+            report.add(
+                "umbrel image pin",
+                pinned_tag == version,
+                f"docker-compose pins {pinned_tag or 'nothing'}; release image is {version}",
+            )
+            report.add(
+                "umbrel listing version",
+                pinned_version == version,
+                f"umbrel-app.yml version={pinned_version or 'missing'}",
+            )
     return report
 
 
@@ -655,7 +733,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    version = get_app_version()
+    tree_version = get_app_version()
+    version = tree_version
     tag = normalize_tag(args.tag) if args.tag else f"v{version}"
     version = tag.lstrip("v")
     repo = args.repo or repo_from_remote(_git("remote", "get-url", "origin")) or DEFAULT_REPO
@@ -675,6 +754,8 @@ def main(argv: list[str] | None = None) -> int:
             public_keys=load_public_keys(),
             local_tag_commit=_git("rev-parse", f"{tag}^{{commit}}"),
             local_head=_git("rev-parse", "HEAD"),
+            store_pin=load_store_pin(),
+            verify_store=version == tree_version,
         )
     except VerifyError as exc:
         print(f"cannot verify: {exc}", file=sys.stderr)

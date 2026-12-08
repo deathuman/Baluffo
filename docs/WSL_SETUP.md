@@ -202,8 +202,8 @@ As of May 2026, the Linux compatibility plan (see [`docs/archive/linux-compatibi
 
 | Command | Status | Notes |
 |---------|--------|-------|
-| `npm run test:py:linux` | Passes (2996 tests) | Excludes `@pytest.mark.windows` tests |
-| `npm run test:py:extended` | Passes (3177 tests) | Full suite, including Windows-marked tests |
+| `npm run test:py:linux` | Passes | Excludes `@pytest.mark.windows` tests |
+| `npm run test:py:extended` | Passes | Full suite, including Windows-marked tests |
 | `npm run test:frontend:linux` | Opt-in | Requires system `chromium-browser`; set `PLAYWRIGHT_SYSTEM_CHROMIUM=1` |
 | `npm run dev:bridge` | Works | No changes needed |
 | `npm run dev:pipeline` | Works | No changes needed |

@@ -25,6 +25,8 @@ from src.source_registry_io_paths import (
     _RUNTIME_EVIDENCE_FILE_NAMES,
     _RUNTIME_EVIDENCE_JOURNAL_QUARANTINE_DIR,
     _WRITE_POLICY_REQUIRED,
+    _fsync_file,
+    _fsync_parent_dir,
     _is_runtime_evidence_file,
     _run_write_with_retries,
     _storage_base_name,
@@ -337,12 +339,15 @@ def _write_text_atomic(
     try:
         write_started_at = time.perf_counter()
         tmp.write_text(text, encoding="utf-8")
+        _fsync_file(tmp)
         replaced = _srio._replace_path_with_retry(
             tmp,
             path,
             policy=policy,
             allow_target_unlink=False,
         )
+        if replaced:
+            _fsync_parent_dir(path)
         record_jsonl_write(
             path=path,
             operation="rewrite",
@@ -392,6 +397,8 @@ def _append_json_journal_record(path: Path, payload: Any) -> None:
     def _append_record() -> None:
         with journal_path.open("a", encoding="utf-8") as handle:
             handle.write(record_text)
+            handle.flush()
+            os.fsync(handle.fileno())
 
     append_started_at = time.perf_counter()
     _run_write_with_retries(_append_record, policy=_WRITE_POLICY_REQUIRED)

@@ -76,7 +76,7 @@ This lane shards with `pytest-xdist` (`-n 4 --dist=loadfile`, measured 9m15s ser
 on one worker, and two hygiene rules keep the sharded run honest: the stale-temp sweep at
 conftest import only removes directories older than 30 minutes (a worker or child pytest
 starting mid-run would otherwise delete another worker's live `pytest-tmp-*` directory), and
-the child pytest in `tests/test_compat_seam_guard.py` runs from a private temp root, because
+the child pytest in `tests/test_global_seam_guard.py` runs from a private temp root, because
 pytest collects the intermediate directories of a file argument.
 
 Every session also records which files each worker ran, under

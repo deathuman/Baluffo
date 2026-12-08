@@ -28,7 +28,7 @@ DEFAULT_EXE_NAME = "Baluffo"
 DEFAULT_ICON_PATH = ROOT / "favicon.ico"
 PORTABLE_BUILD_PROVENANCE_FILE = ".baluffo-portable-build.json"
 CACHE_MANIFEST_FILE = "manifest.json"
-CACHE_SCHEMA_VERSION = 1
+CACHE_SCHEMA_VERSION = 2
 DEFAULT_CACHE_RETAIN_ENTRIES = 5
 PORTABLE_BUILD_LOCK_FILE = ".portable-build.lock"
 DEFAULT_BUILD_LOCK_TIMEOUT_SECONDS = 1800.0
@@ -76,6 +76,13 @@ BUILD_INPUT_FILES = (
     "scripts/build_ship_bundle.py",
     "scripts/build_frontend_runtime_config.py",
     "scripts/build_sync_app_config.py",
+    # The desktop frontend is bundled by these two, and the exe/archive names
+    # come from the release-asset contract. Omitting them let an edit to a
+    # bundler or to the asset names reuse a cached EXE built by the old rule.
+    "scripts/desktop_frontend_bundle.py",
+    "scripts/build_desktop_frontend.mjs",
+    "tools/resolve_release_assets.py",
+    ".github/release-assets.json",
 )
 BUILD_INPUT_DIRS = (
     "src",

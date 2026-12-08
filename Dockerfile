@@ -26,8 +26,16 @@ FROM python:3.13-slim
 # own dependencies. Without the library the layer exits 127 ("libatomic.so.1:
 # cannot open shared object file") and no image is built, which is why every
 # container build since the 2026-12-03 dependency bump failed.
+# The jemalloc library lives under an arch-specific directory
+# (`/usr/lib/x86_64-linux-gnu` vs `/usr/lib/aarch64-linux-gnu`) and the image is
+# built for both, so resolve it from the package and link it at a stable path. A
+# hardcoded path leaves the arm64 image pointing at a file that does not exist,
+# where LD_PRELOAD only warns and the process quietly runs glibc.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libatomic1 libjemalloc2 \
+    && jemalloc="$(dpkg -L libjemalloc2 | grep -E '/libjemalloc\.so\.2$' | head -n1)" \
+    && test -n "$jemalloc" \
+    && ln -sf "$jemalloc" /usr/lib/libjemalloc.so.2 \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -36,7 +44,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     BALUFFO_CONTAINER_HOST=0.0.0.0 \
     BALUFFO_CONTAINER_PORT=8080 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
-    LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libjemalloc.so.2 \
+    LD_PRELOAD=/usr/lib/libjemalloc.so.2 \
     MALLOC_CONF=background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:1000 \
     MALLOC_MMAP_THRESHOLD_=65536 \
     MALLOC_TRIM_THRESHOLD_=65536

@@ -24,7 +24,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from src.source_registry_io import DEFAULTS_DIR
+from src import source_registry_io as _io
 
 KNOWN_TWIN_URLS_FILENAME = "source-registry-known-url-collisions.json"
 KNOWN_TWIN_URLS_DEFAULT_RELATIVE_PATH = Path("data/defaults") / KNOWN_TWIN_URLS_FILENAME
@@ -70,9 +70,11 @@ def known_twin_career_urls() -> set[str] | None:
 
     The path resolves through the storage layer at call time (``DEFAULTS_DIR`` is
     rebound at runtime by ``source_registry._sync_io_paths``), so this works in dev
-    and in the bundled app where the baseline ships under ``data/``.
+    and in the bundled app where the baseline ships under ``data/``. Importing the
+    module (rather than the value) is what makes that true: a `from ... import
+    DEFAULTS_DIR` snapshots the import-time path and ignores the rebinding.
     """
-    path = DEFAULTS_DIR / KNOWN_TWIN_URLS_FILENAME
+    path = _io.DEFAULTS_DIR / KNOWN_TWIN_URLS_FILENAME
     if not path.exists():
         return None
     try:

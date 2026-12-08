@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -450,6 +451,20 @@ def _drop_already_curated(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [row for row in rows if _board_locator_key(row) not in known]
 
 
+def _warn_data_file(path: Path, problem: object) -> None:
+    """One stderr line when a data file degrades, so the fallback is not silent.
+
+    Defined before the module-level `STATIC_DISCOVERY_CANDIDATES +=` call that
+    loads the curated file at import: a warning raised from there needs this
+    name bound, or a malformed file becomes a NameError instead of a fallback.
+    """
+    print(
+        f"[discovery] data file {path} unusable ({problem}); using the built-in fallback",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
 def load_curated_coverage_boards() -> list[dict[str, Any]]:
     """Boards the coverage audit verified would collect, as curated-seed candidates.
 
@@ -463,13 +478,17 @@ def load_curated_coverage_boards() -> list[dict[str, Any]]:
     rows only through the browser path, so a listing that a plain GET cannot read is
     the normal case rather than a warning sign.
 
-    Returns an empty list on a missing or malformed file so discovery still runs.
+    Returns an empty list on a missing or malformed file so discovery still runs,
+    and says so on stderr: a silent fallback looks exactly like a file with no
+    rows, which is how a broken registration file went unnoticed.
     """
     try:
         payload = json.loads(COVERAGE_BOARDS_PATH.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError) as exc:
+        _warn_data_file(COVERAGE_BOARDS_PATH, exc)
         return []
     if not isinstance(payload, list):
+        _warn_data_file(COVERAGE_BOARDS_PATH, "payload is not a list")
         return []
     rows: list[dict[str, Any]] = []
     for raw in payload:
@@ -610,9 +629,14 @@ def load_studio_seeds() -> list[dict[str, Any]]:
     try:
         payload = json.loads(SEED_CATALOG_PATH.read_text(encoding="utf-8"))
         if isinstance(payload, list):
-            return [row for row in payload if isinstance(row, dict)] or list(DEFAULT_STUDIO_SEEDS)
-    except (OSError, json.JSONDecodeError):
-        pass
+            rows = [row for row in payload if isinstance(row, dict)]
+            if rows:
+                return rows
+            _warn_data_file(SEED_CATALOG_PATH, "payload has no seed rows")
+        else:
+            _warn_data_file(SEED_CATALOG_PATH, "payload is not a list")
+    except (OSError, json.JSONDecodeError) as exc:
+        _warn_data_file(SEED_CATALOG_PATH, exc)
     return list(DEFAULT_STUDIO_SEEDS)
 
 

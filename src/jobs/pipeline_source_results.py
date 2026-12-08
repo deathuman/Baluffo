@@ -58,6 +58,10 @@ _GOOGLE_SHEETS_CATEGORY_LINK_STATUS_TIMEOUT_S = 4
 # urllib and raised http.client.InvalidURL, which escaped the worker future and killed a
 # 2,046-source run at source 1,579. A URL that can never be fetched is a per-source failure
 # with a message, exactly like a timeout -- not a reason to abandon the remaining 467 boards.
+#
+# The tuple is no longer the catch set: this boundary catches every Exception, because an
+# adapter's KeyError or AttributeError killed a run the same way. The list now only decides
+# whether the report keeps its old message shape or names the exception class.
 _EXPECTED_SOURCE_OPERATION_EXCEPTIONS = (
     OSError,
     RuntimeError,
@@ -69,6 +73,19 @@ _EXPECTED_SOURCE_OPERATION_EXCEPTIONS = (
 
 class _SourceExecutionFailure(RuntimeError):
     """Expected per-source loader/canonicalizer failure safe to report as source error."""
+
+
+def _source_execution_failure(exc: Exception) -> _SourceExecutionFailure:
+    """Convert any per-source operation failure into the reportable source error.
+
+    The loader and canonicalizer boundaries catch every ``Exception``: one adapter's bug
+    must fail its own source, never the run. Expected transport/parse failures keep their
+    message; anything else carries its type so the report names the bug class instead of
+    reading like a timeout.
+    """
+    if isinstance(exc, _EXPECTED_SOURCE_OPERATION_EXCEPTIONS):
+        return _SourceExecutionFailure(str(exc))
+    return _SourceExecutionFailure(f"unexpected {type(exc).__name__}: {exc}")
 
 
 def _source_counted_fetch_text(fetch_text: Any, source_name: str, counters: Any) -> Any:
@@ -306,8 +323,12 @@ def _run_loader_and_record_fetch(
     )
     try:
         raw_rows = loader(**accepted_kwargs)
-    except _EXPECTED_SOURCE_OPERATION_EXCEPTIONS as exc:
-        raise _SourceExecutionFailure(str(exc)) from exc
+    except MemoryError:
+        # An exhausted heap is a run-level abort, not one source's failure: the
+        # broad handler below would turn it into an error row and keep going.
+        raise
+    except Exception as exc:  # one source's failure is not the run's
+        raise _source_execution_failure(exc) from exc
     fetch_and_parse_ms = int((time.perf_counter() - loader_started) * 1000)
     report["fetchedCount"] = len(raw_rows)
     report_loss["rawFetched"] = int(len(raw_rows))
@@ -361,8 +382,10 @@ def _canonicalize_source_rows(
     )
     try:
         canonical_batch = normalizer.process(raw_rows)
-    except _EXPECTED_SOURCE_OPERATION_EXCEPTIONS as exc:
-        raise _SourceExecutionFailure(str(exc)) from exc
+    except MemoryError:
+        raise
+    except Exception as exc:  # one source's failure is not the run's
+        raise _source_execution_failure(exc) from exc
     kept = len(canonical_batch)
     google_sheet_redirect_stats: dict[str, int] = {}
     if name.startswith("google_sheets"):

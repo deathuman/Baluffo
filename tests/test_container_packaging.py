@@ -81,6 +81,14 @@ def test_ghcr_workflow_builds_multi_arch_image_without_pr_push() -> None:
     assert "docker/build-push-action@v7" in content
     assert "platforms: linux/amd64,linux/arm64" in content
     assert "type=raw,value=latest,enable={{is_default_branch}}" in content
+    # The Umbrel listing pins the bare `<version>` tag, so a tag build must
+    # publish it too; a branch dispatch stays a probe build and must not.
+    assert (
+        "type=raw,value=${{ steps.version.outputs.version }},"
+        "enable=${{ github.ref_type == 'tag' || github.ref == 'refs/heads/main' }}"
+    ) in content
+    assert "type=raw,value=${{ steps.version.outputs.version }}\n" not in content
+    assert "type=ref,event=tag" in content
     assert "Missing BALUFFO_SYNC_BUILD_PRIVATE_KEY_PEM secret for container publish." in content
     assert "secret-files:" in content
     assert (
@@ -157,6 +165,19 @@ def test_dockerfile_prepares_bind_mount_before_non_root_runtime() -> None:
     assert "http://127.0.0.1:8080/ops/health" not in content
     assert "USER baluffo" not in content
     assert "src.container_server" not in content.split("CMD", 1)[-1]
+
+
+def test_dockerfile_resolves_jemalloc_for_every_build_platform() -> None:
+    """The preload path is arch-specific; a hardcoded one silently no-ops on arm64."""
+    content = _read("Dockerfile")
+
+    assert "LD_PRELOAD=/usr/lib/libjemalloc.so.2" in content
+    for arch_dir in ("x86_64-linux-gnu", "aarch64-linux-gnu"):
+        assert f"LD_PRELOAD=/usr/lib/{arch_dir}" not in content
+    assert "dpkg -L libjemalloc2" in content
+    assert "grep -E '/libjemalloc\\.so\\.2$'" in content
+    assert 'test -n "$jemalloc"' in content
+    assert 'ln -sf "$jemalloc" /usr/lib/libjemalloc.so.2' in content
 
 
 def test_dockerfile_generates_container_sync_config_from_buildkit_secrets() -> None:

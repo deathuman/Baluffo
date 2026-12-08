@@ -401,6 +401,51 @@ def test_run_pipeline_writes_terminal_failure_report_when_source_execution_raise
     assert written[0]["canonical_rows"] == []
 
 
+def test_run_pipeline_fails_closed_when_row_hydration_cannot_verify(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A damaged row sidecar fails the run before finalize, so the old feed stays live."""
+    import pytest
+
+    from src.jobs import pipeline
+    from src.jobs.pipeline_row_segments import RowSegmentRehydrationError
+
+    written: list[dict[str, object]] = []
+    finalized: list[bool] = []
+
+    def explode(_setup: object) -> list[object]:
+        raise RowSegmentRehydrationError("fetched", expected=3, read=2)
+
+    def record_failure(**kwargs: object) -> dict[str, object]:
+        written.append(dict(kwargs))
+        return {}
+
+    def record_finalize(**_kwargs: object) -> dict[str, object]:
+        finalized.append(True)
+        return {}
+
+    monkeypatch.setattr(
+        pipeline.pipeline_run_setup_mod,
+        "prepare_pipeline_run",
+        lambda **_kwargs: _pipeline_setup_stub(tmp_path),
+    )
+    monkeypatch.setattr(
+        pipeline.pipeline_execution_flow_mod, "execute_pipeline_sources", lambda _setup: None
+    )
+    monkeypatch.setattr(pipeline.pipeline_row_segments_mod, "hydrate_row_segments", explode)
+    monkeypatch.setattr(pipeline.pipeline_finalize_pkg, "finalize_pipeline_run", record_finalize)
+    monkeypatch.setattr(
+        pipeline.pipeline_finalize_pkg, "write_pipeline_failure_report", record_failure
+    )
+
+    with pytest.raises(RowSegmentRehydrationError, match="fetched rows"):
+        pipeline.run_pipeline(output_dir=tmp_path)
+
+    assert len(written) == 1
+    assert written[0]["finalization_started"] is False
+    assert finalized == []
+
+
 def test_run_pipeline_labels_failure_report_as_finalization_after_hydration(
     tmp_path: Path, monkeypatch
 ) -> None:

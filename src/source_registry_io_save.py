@@ -33,6 +33,8 @@ from src.source_registry_io_load import (
 from src.source_registry_io_paths import (
     _WRITE_POLICY_BEST_EFFORT,
     _WRITE_POLICY_REQUIRED,
+    _fsync_file,
+    _fsync_parent_dir,
     _gzip_path_for,
     _is_lean_registry_entrypoint,
     _is_runtime_evidence_file,
@@ -40,6 +42,7 @@ from src.source_registry_io_paths import (
     _prepare_lean_registry_rows_for_batch_write,
     _prepare_lean_registry_rows_for_write,
     _registry_metadata_path_for,
+    _storage_base_name,
     _storage_metrics_data_dir_for,
     _uses_gzip_storage,
     _uses_json_journal,
@@ -52,6 +55,7 @@ from src.storage_metrics import duration_ms, record_json_write
 # run's terminal evidence. Terminal payloads are snapshotted per-run into
 # data/discovery-report-history/ (shared invariant: src/report_history_slots.py).
 _DISCOVERY_REPORT_HISTORY_NAMES = {"source-discovery-report.json"}
+_REGISTRY_QUARANTINE_DIR_NAME = "source-registry-quarantine"
 
 
 def _snapshot_discovery_report_history(path: Path, payload: Any) -> None:
@@ -109,12 +113,15 @@ def _write_json_payload_atomic(
             # eol=lf`) and git normalizes CRLF away when diffing, so the drift
             # left `git status` clean while the worktree EOL guardrail failed.
             tmp.write_text(serialized, encoding="utf-8", newline="\n")
+        _fsync_file(tmp)
         try:
             compressed_size_bytes = tmp.stat().st_size
         except OSError:
             compressed_size_bytes = uncompressed_size_bytes
         replace_started_at = time.perf_counter()
         replaced = _srio._replace_path_with_retry(tmp, target, policy=policy)
+        if replaced:
+            _fsync_parent_dir(target)
         record_json_write(
             path=path,
             target=target,
@@ -135,6 +142,40 @@ def _write_json_payload_atomic(
                 tmp.unlink()
         except OSError:
             pass
+
+
+def quarantine_registry_storage(path: Path, *, reason: str = "") -> dict[str, Any]:
+    """Move an unreadable registry's files (base + journal) into a quarantine folder.
+
+    Preserves the bytes for repair instead of letting the default-seeding path
+    overwrite them. Raises OSError if a move fails, so the caller can refuse to reseed
+    rather than destroy the only copy.
+    """
+    registry_path = Path(path)
+    quarantine_dir = registry_path.parent / _REGISTRY_QUARANTINE_DIR_NAME
+    stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime()) + f".{os.getpid()}"
+    quarantine_dir.mkdir(parents=True, exist_ok=True)
+    moved: list[dict[str, str]] = []
+    # The lean metadata sidecar describes the *active* bucket, and one file is
+    # shared by both entrypoints. A corrupt pending file must not take it away:
+    # the next save regenerates it, but a save that then fails would leave a
+    # healthy active bucket without its metadata.
+    metadata_path = (
+        _registry_metadata_path_for(registry_path)
+        if _storage_base_name(registry_path) == "source-registry-active.json"
+        else None
+    )
+    for candidate in (
+        *_json_storage_candidates(registry_path),
+        _json_journal_path_for(registry_path),
+        *([metadata_path] if metadata_path is not None else []),
+    ):
+        if not candidate.exists():
+            continue
+        target = quarantine_dir / f"{candidate.name}.{stamp}"
+        os.replace(candidate, target)
+        moved.append({"source": str(candidate), "target": str(target)})
+    return {"reason": reason, "quarantineDir": str(quarantine_dir), "quarantined": moved}
 
 
 def _remove_stale_plain_json_storage_file(path: Path) -> None:

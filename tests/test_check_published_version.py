@@ -91,7 +91,7 @@ def test_token_response_without_token_field_is_a_skip(monkeypatch) -> None:
     assert "registry lookup skipped" in state.detail
 
 
-def test_strict_mode_fails_only_when_published(monkeypatch, capsys) -> None:
+def test_strict_mode_fails_when_published(monkeypatch, capsys) -> None:
     published = cpv.PublishedState("1.2.3", True, "sha256:x", "already there")
     monkeypatch.setattr(cpv, "check_version_published", lambda v: published)
     monkeypatch.setattr(cpv.sys, "argv", ["check_published_version.py", "--strict"])
@@ -129,19 +129,49 @@ def test_version_defaults_to_app_version(monkeypatch) -> None:
     assert captured == [APP_VERSION]
 
 
-@pytest.mark.parametrize("code", [404, 403])
-def test_absent_and_unauthorized_tags_both_read_as_unpublished(monkeypatch, code: int) -> None:
+def test_an_absent_tag_reads_as_unpublished(monkeypatch) -> None:
     def fake_urlopen(request, timeout=None):
         if "token" in getattr(request, "full_url", str(request)):
             return _token_response()
-        raise HTTPError(str(request), code, "nope", {}, None)
+        raise HTTPError(str(request), 404, "nope", {}, None)
 
     monkeypatch.setattr(cpv.urllib.request, "urlopen", fake_urlopen)
 
     state = cpv.check_version_published("1.2.3")
 
     assert state.published is False
+    assert state.inconclusive is False
     assert "not published yet" in state.detail
+
+
+@pytest.mark.parametrize("code", [401, 403])
+def test_a_refused_lookup_is_inconclusive_not_unpublished(monkeypatch, code: int) -> None:
+    """An auth refusal is not evidence the tag is free to push."""
+
+    def fake_urlopen(request, timeout=None):
+        if "token" in getattr(request, "full_url", str(request)):
+            return _token_response()
+        raise HTTPError(str(request), code, "denied", {}, None)
+
+    monkeypatch.setattr(cpv.urllib.request, "urlopen", fake_urlopen)
+
+    state = cpv.check_version_published("1.2.3")
+
+    assert state.published is False
+    assert state.inconclusive is True
+    assert "refused the lookup" in state.detail
+    assert "cannot prove" in state.detail
+
+
+@pytest.mark.parametrize(("argv", "expected"), [(["--strict"], 1), ([], 0)])
+def test_strict_treats_a_refused_lookup_as_a_failure(monkeypatch, argv, expected) -> None:
+    refused = cpv.PublishedState(
+        "1.2.3", False, None, "registry refused the lookup (HTTP 403)", inconclusive=True
+    )
+    monkeypatch.setattr(cpv, "check_version_published", lambda v: refused)
+    monkeypatch.setattr(cpv.sys, "argv", ["check_published_version.py", *argv])
+
+    assert cpv.main() == expected
 
 
 def _build_workflow_steps() -> list[dict[str, object]]:

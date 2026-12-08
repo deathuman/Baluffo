@@ -1,10 +1,8 @@
 """What `tools/verify_release.py` must prove about a published release, without network.
 
-The tool exists because the release closeout checks were mechanical and done by hand. These
-tests pin the checks themselves: a complete release passes; a draft, a tampered digest, a
-foreign signing key, a manifest that points at another release, a missing asset, a local tag
-that disagrees with the remote, a platform-less index, and an image built from another commit
-each fail on their own cause. The clients are faked, so nothing here touches GitHub or GHCR.
+These tests pin the closeout checks: a draft, a tampered digest, a foreign key, a manifest
+pointing elsewhere, a missing asset, a tag disagreement, a platform-less index or a foreign
+commit each fails on its own cause; the clients are faked, so nothing touches GitHub or GHCR.
 """
 
 from __future__ import annotations
@@ -169,6 +167,7 @@ def _image(
             {"schemaVersion": 2, "mediaType": _INDEX, "manifests": entries}
         ).encode()
         manifests[_TAG] = (_INDEX, index_bytes)
+        manifests[_VERSION] = (_INDEX, index_bytes)
         manifests[f"sha-{_COMMIT[:7]}"] = (_INDEX, index_bytes)
     return {
         "tags": [_TAG, _VERSION, f"sha-{_COMMIT[:7]}"],
@@ -258,6 +257,8 @@ def _run(
     drafts: list[dict[str, Any]] | None = None,
     can_read_drafts: bool = True,
     skip_image: bool = False,
+    store_pin: dict[str, str] | None = None,
+    verify_store: bool = True,
 ) -> Any:
     payloads = dict(_PAYLOADS)
     resolved_manifests = manifests or _manifests(payloads)
@@ -279,6 +280,8 @@ def _run(
         public_keys=public_keys or _PUBLIC_KEYS,
         local_tag_commit=local_tag_commit,
         local_head=_COMMIT,
+        store_pin=store_pin,
+        verify_store=verify_store,
     )
 
 
@@ -399,9 +402,8 @@ def test_linux_manifest_needs_no_ship_recovery_artifact() -> None:
 def test_a_recovered_release_can_verify_without_the_image() -> None:
     """A recovery does not rebuild the image, so that check must be optional.
 
-    Container fixes ship as a new patch version, so a recovered tag's image can
-    never be rebuilt for it. Without this mode a correct recovery was designed
-    to end red on an image tag that does not exist.
+    A container fix ships as a new patch version, so a recovered tag's image can
+    never be rebuilt; without this mode a correct recovery ends red instead.
     """
     report = _run(skip_image=True)
 

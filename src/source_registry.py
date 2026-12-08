@@ -32,10 +32,15 @@ PENDING_SEED_PATH = _io.PENDING_SEED_PATH
 REJECTED_PATH = _io.REJECTED_PATH
 TOMBSTONES_PATH = _io.TOMBSTONES_PATH
 URL_PATCH_MANIFEST_PATH = _io.URL_PATCH_MANIFEST_PATH
+REGISTRY_ABSENT_READ_STATUS = _io.REGISTRY_ABSENT_READ_STATUS
+REGISTRY_CORRUPT_READ_STATUSES = _io.REGISTRY_CORRUPT_READ_STATUSES
+SourceRegistryCorruptError = _io.SourceRegistryCorruptError
 load_json_array = _io.load_json_array
+load_json_array_with_status = _io.load_json_array_with_status
 load_json_object = _io.load_json_object
 load_runtime_evidence = _io.load_runtime_evidence
 load_runtime_evidence_array = _io.load_runtime_evidence_array
+quarantine_registry_storage = _io.quarantine_registry_storage
 registry_seed_path_for = _io.registry_seed_path_for
 summarize_json_array_storage = _io.summarize_json_array_storage
 

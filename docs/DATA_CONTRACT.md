@@ -24,7 +24,8 @@ Represents a single job posting retrieved from the external sources.
 | `title` | `string` | The title of the job opening. |
 | `company` | `string` | The studio or employer name. |
 | `city` | `string` | The geographic city or empty if purely remote. |
-| `country` | `string` | The localized or ISO country name; `Unknown` is a missing-country placeholder, not contamination. || `workType` | `string` | One of `Remote`, `Hybrid`, `Onsite`. |
+| `country` | `string` | The localized or ISO country name; `Unknown` is a missing-country placeholder, not contamination. |
+| `workType` | `string` | One of `Remote`, `Hybrid`, `Onsite`. |
 | `contractType` | `string` | One of `Full-time`, `Internship`, `Temporary`, `Unknown`. |
 | `jobLink` | `string` | The canonical URL to apply for the job. |
 | `sector` | `string` | The industry sector, e.g., `Game` or `Tech`. |

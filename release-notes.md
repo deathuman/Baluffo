@@ -1,22 +1,24 @@
-## [0.3.076] - 2026-12-06
-
-> Desktop rollup: this section restates the desktop-facing changes from 0.3.072–0.3.074, which shipped to the container channel without a desktop release, together with the changes in 0.3.076.
+## [0.3.077] - 2026-12-08
 
 ### Fixed
 
-- A source that asks for the browser is no longer fetched over plain HTTP. A browser-requested start page now renders in the bundled browser instead of being downloaded by the plain HTTP downloader with every browser counter at zero, and a crawl whose page never renders fails the packaged lane instead of passing.
-- When the crawler cannot load its browser module, the source is recorded as `browser_unavailable` with no pages fetched and stays out of the browser fallback queue, instead of being downloaded as static HTML and reported as a site failure that re-queues it for the browser it never got.
-- The crawler runs one Scrapy source tree. The packaged runtime-pins lane now runs the same active version tree the app runs instead of the `ship/app/runtime-bootstrap` copy, and startup repair no longer fills a version tree's crawler sources from that copy; the copy keeps only the files the runtime-bootstrap mirror owns, so a repair can no longer mix two builds' crawler code, and a version tree that loses its Scrapy runner now fails its health check and rolls back at startup instead of reporting healthy.
-- Startup events no longer overwrite each other when the launcher, the app and the browser write at the same time. Appends to the startup journal are serialized across those processes, so the readiness row is written whole instead of occasionally containing a partial row.
+- A fetch whose fetched-rows file is damaged no longer publishes a successful-looking feed that is missing rows. The run fails, the previous feed stays published, and the damaged file stays on disk as evidence instead of being deleted.
+- One source's unexpected failure no longer ends a whole fetch. A loader, normalizer, profiler or worker that raises an error now fails only its own source and names the error type in the report, so the remaining boards still run; an out-of-memory condition still stops the run rather than being written down as one source's failure.
+- A very large listing is no longer downloaded into memory before the size cap applies. The cap is now enforced while the response is streamed, so an outlier host can no longer push a fetch run's memory use to the size of its whole page.
+- Loading the source registry no longer writes it back. A page load that normalized the registry could replace a save that landed while it read; normalization now only shapes the returned view, and the next explicit change persists it.
+- A source registry file that exists but cannot be read is moved into a quarantine folder beside it before defaults are written, instead of being taken for a fresh install and overwritten, and the remaining registry files are checked the same way before a change rewrites them.
+- Registry and report writes are flushed to disk before the file is replaced, so a crash or power loss cannot leave the newest save missing.
+- When a discovery data file is missing, malformed, or holds no rows, startup prints one line naming the file before it falls back to the built-in list, so a broken registration file no longer looks the same as an empty one.
+- The known duplicate-URL baseline is read from the data folder in force when it is used, so a packaged install whose data folder is re-rooted at startup reads the folder it is actually using instead of the one from import time.
 
 ### Changed
 
-- Every desktop release file is now named from one checked-in list: the portable ZIP, the ship recovery ZIP, the Windows and Linux update manifests and the Linux AppImage. The Windows channel workflow writes the ship recovery ZIP itself, and the release workflow still uploads and verifies all five assets together, so a rename cannot leave one build step writing or uploading an older name.
-- A release now waits for every kind of build before it appears. The Windows files, the Linux AppImage and the container image all have to finish before the release is published, so a release can no longer go public with only its Windows files when another build failed.
-- The Umbrel app-store entry for an update now describes the update being installed instead of the previous release, so installing Baluffo through the private app store shows what changed in the version on offer.
-- The container image no longer ships the repository's development tooling apart from the one import the running app reads, so only that import can still change it.
+- The container image finds the jemalloc allocator at build time and preloads it from one stable path, so the arm64 image runs the same allocator as amd64 instead of quietly falling back to the system one.
+- A local container build no longer copies editor, agent, attachment and cache folders from the checkout into the image.
+- A release refuses a tag whose version disagrees with the app version before any build starts, so a mistyped tag cannot publish assets and notes that describe a different release.
+- A recovery release of a version that has aged out of the changelog's five-section window now reads that version's notes from the changelog archive, so its assets can still be rebuilt and described from its own notes.
+- The published-version check treats a registry authorization refusal as inconclusive rather than as proof that a version is unpublished, so its strict mode fails instead of letting a lookup the registry would not answer pass as a green check.
 
 ### Notes
 
-- The same-origin Linux container, GHCR multi-arch image publishing, wildcard browser CORS allow headers, and desktop localhost bridge compatibility all stay as they are. A mismatched Scrapy or Playwright install is refused like any other missing browser, and no feed, saved job, note, or synced row changes format.
-- The Linux container image builds again. The browser component used by the packaged browser checks needed a system library the image was not installing; that fix is container-only and does not change desktop behavior.
+- The same-origin Linux container, GHCR multi-arch image publishing, desktop localhost bridge compatibility and the rule against wildcard browser CORS allow headers for arbitrary external origins all stay as they are. No feed, saved job, note or synced row changes format.

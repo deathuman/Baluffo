@@ -20,6 +20,7 @@ from src.python_version_guard import ensure_required_python
 from src.ship.desktop_update_manifest import (
     DESKTOP_UPDATE_SCHEMA_VERSION,
     DESKTOP_UPDATER_VERSION,
+    Ed25519SigningClass,
     sign_manifest,
 )
 from src.ship.desktop_update_shared import (
@@ -32,6 +33,7 @@ DEFAULT_PRIVATE_KEY_ENV = "BALUFFO_DESKTOP_UPDATE_PRIVATE_KEY_B64"
 DEFAULT_KEY_ID_ENV = "BALUFFO_DESKTOP_UPDATE_KEY_ID"
 DEFAULT_GITHUB_REPO_ENV = "BALUFFO_DESKTOP_UPDATE_REPO"
 DEFAULT_DATA_SCHEMA_VERSION = "2"
+DEFAULT_PUBLIC_KEYS_PATH = ROOT / "packaging" / "desktop-update-public-keys.json"
 
 
 def _resolve_version(args: argparse.Namespace) -> str:
@@ -93,6 +95,67 @@ def load_private_key_bytes(args: argparse.Namespace) -> bytes:
         ) from exc
 
 
+def load_committed_public_keys(path: Path | None = None) -> dict[str, bytes]:
+    """The update public keys shipped in the app, keyed by id (raw Ed25519 bytes)."""
+    resolved = Path(path).expanduser().resolve() if path is not None else DEFAULT_PUBLIC_KEYS_PATH
+    try:
+        payload = json.loads(resolved.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise RuntimeError(f"Committed desktop update public keys are missing: {resolved}") from exc
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(
+            f"Committed desktop update public keys are unreadable: {resolved}: {exc}"
+        ) from exc
+    if not isinstance(payload, dict):
+        raise RuntimeError(
+            f"Committed desktop update public keys must be a JSON object: {resolved}"
+        )
+    keys: dict[str, bytes] = {}
+    for key_id, encoded in payload.items():
+        try:
+            keys[str(key_id)] = base64.b64decode(str(encoded))
+        except (binascii.Error, ValueError) as exc:
+            raise RuntimeError(
+                f"Committed desktop update public key {key_id!r} is not valid base64."
+            ) from exc
+    return keys
+
+
+def public_key_bytes_from_private_key(private_key_bytes: bytes) -> bytes:
+    if Ed25519SigningClass is None:
+        raise RuntimeError("Ed25519 signing is unavailable in this runtime.")
+    key = Ed25519SigningClass.from_private_bytes(private_key_bytes)
+    public_bytes: bytes = key.public_key().public_bytes_raw()
+    return public_bytes
+
+
+def check_signing_key_matches_committed(
+    *,
+    key_id: str,
+    private_key_bytes: bytes,
+    public_keys: dict[str, bytes],
+) -> None:
+    """Refuse to sign with a key the shipped app will not verify.
+
+    The release workflow used to cross-check only that the signing secrets were
+    non-empty, while the embedded key set carries exactly one id. A wrong key id
+    therefore produced a manifest no client can verify, and the release only found
+    out after it was public and its tag immutable. Deriving the public half here
+    fails the build before any asset is uploaded.
+    """
+    committed = public_keys.get(key_id)
+    if committed is None:
+        raise RuntimeError(
+            f"Desktop update key id {key_id!r} is not in packaging/"
+            "desktop-update-public-keys.json; a shipped client could not verify it."
+        )
+    if public_key_bytes_from_private_key(private_key_bytes) != committed:
+        raise RuntimeError(
+            "The desktop update private key does not match the committed public key "
+            f"for {key_id!r}."
+        )
+
+
 def build_manifest(args: argparse.Namespace) -> dict[str, Any]:
     version = _resolve_version(args)
     release_tag = str(args.release_tag or _default_release_tag(version)).strip()
@@ -103,6 +166,16 @@ def build_manifest(args: argparse.Namespace) -> dict[str, Any]:
         key_id = str(__import__("os").environ.get(env_name) or "").strip()
     if not key_id:
         raise RuntimeError("Desktop update manifest key id is required.")
+    private_key_bytes = load_private_key_bytes(args)
+    if not bool(getattr(args, "allow_uncommitted_key", False)):
+        public_keys_path = str(getattr(args, "public_keys", "") or "").strip()
+        check_signing_key_matches_committed(
+            key_id=key_id,
+            private_key_bytes=private_key_bytes,
+            public_keys=load_committed_public_keys(
+                Path(public_keys_path).expanduser() if public_keys_path else None
+            ),
+        )
 
     # `portable_artifact` names the artifact this platform replaces: the Windows
     # portable ZIP, or the Linux AppImage. The key stays the same so an older
@@ -152,7 +225,7 @@ def build_manifest(args: argparse.Namespace) -> dict[str, Any]:
     }
     if ship_zip is not None:
         manifest["ship_recovery_artifact"] = _artifact_payload(ship_zip, ship_url)
-    manifest["signature"] = sign_manifest(manifest, load_private_key_bytes(args))
+    manifest["signature"] = sign_manifest(manifest, private_key_bytes)
     return manifest
 
 
@@ -189,6 +262,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--private-key-b64", default="")
     parser.add_argument("--private-key-file", default="")
     parser.add_argument("--private-key-env", default=DEFAULT_PRIVATE_KEY_ENV)
+    parser.add_argument(
+        "--public-keys",
+        default="",
+        help=(
+            "Committed update public-key file (default: packaging/desktop-update-public-keys.json)."
+        ),
+    )
+    parser.add_argument(
+        "--allow-uncommitted-key",
+        action="store_true",
+        help=(
+            "Sign with a key id that is not in the committed public-key file. CI preview "
+            "builds only: a release manifest signed this way cannot be verified by a "
+            "shipped client."
+        ),
+    )
     parser.add_argument("--min-desktop-updater-version", default=DESKTOP_UPDATER_VERSION)
     parser.add_argument("--min-supported-current-version", default="0.0.0")
     parser.add_argument("--data-schema-version", default=DEFAULT_DATA_SCHEMA_VERSION)

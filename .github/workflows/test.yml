@@ -46,7 +46,10 @@ jobs:
         run: python -m pytest tests/jobs_static/test_static_trickle_deadline.py -q --color=no
 
       - name: Run Python tests with coverage
-        run: python -m pytest tests -q -m "not slow" -n auto --dist=loadfile --cov=src --cov-report=term-missing --color=no
+        # The floor is deliberately two points under the measured total (86% on
+        # 2026-12-08, Windows): Linux skips some Windows-marked tests, and a
+        # platform-specific refactor should not turn this into a false red.
+        run: python -m pytest tests -q -m "not slow" -n auto --dist=loadfile --cov=src --cov-report=term-missing --cov-fail-under=84 --color=no
 
   test-frontend:
     name: Frontend Tests

@@ -167,6 +167,10 @@ jobs:
             $payload = $generated | ConvertFrom-Json
             $keyId = $payload.keyId
             $privateKeyB64 = $payload.privateKeyB64
+            # A generated CI key has no committed public half, so the manifest build
+            # must be told explicitly that this is a preview. The tag/recovery path
+            # never sets this: its key must match packaging/desktop-update-public-keys.json.
+            "BALUFFO_DESKTOP_UPDATE_ALLOW_UNCOMMITTED_KEY=1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           }
 
           "BALUFFO_DESKTOP_UPDATE_KEY_ID=$keyId" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
@@ -271,7 +275,14 @@ jobs:
       - name: Build desktop update manifest
         shell: pwsh
         run: |
-          python scripts/build_desktop_update_release.py --version ${{ env.BALUFFO_VERSION }} --github-repo ${{ github.repository }} --key-id ${{ env.BALUFFO_DESKTOP_UPDATE_KEY_ID }} --ship-zip "dist/${{ steps.release_assets.outputs.ship }}" --output "dist/${{ steps.release_assets.outputs.manifest }}"
+          # The script fails closed when the signing key does not match the committed
+          # public key, so a wrong release secret stops here instead of publishing a
+          # manifest no client can verify. Only the throwaway CI key may opt out.
+          $extraArgs = @()
+          if ($env:BALUFFO_DESKTOP_UPDATE_ALLOW_UNCOMMITTED_KEY -eq "1") {
+            $extraArgs += "--allow-uncommitted-key"
+          }
+          python scripts/build_desktop_update_release.py --version ${{ env.BALUFFO_VERSION }} --github-repo ${{ github.repository }} --key-id ${{ env.BALUFFO_DESKTOP_UPDATE_KEY_ID }} --ship-zip "dist/${{ steps.release_assets.outputs.ship }}" --output "dist/${{ steps.release_assets.outputs.manifest }}" @extraArgs
 
       - name: Upload portable artifact
         uses: actions/upload-artifact@v7

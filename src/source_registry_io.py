@@ -46,6 +46,15 @@ from src.source_registry_io_journal import (
     compact_registry_journals as compact_registry_journals,
 )
 from src.source_registry_io_load import (
+    REGISTRY_ABSENT_READ_STATUS as REGISTRY_ABSENT_READ_STATUS,
+)
+from src.source_registry_io_load import (
+    REGISTRY_CORRUPT_READ_STATUSES as REGISTRY_CORRUPT_READ_STATUSES,
+)
+from src.source_registry_io_load import (
+    SourceRegistryCorruptError as SourceRegistryCorruptError,
+)
+from src.source_registry_io_load import (
     _load_json_array_from_file as _load_json_array_from_file,
 )
 from src.source_registry_io_load import (
@@ -59,6 +68,9 @@ from src.source_registry_io_load import (
 )
 from src.source_registry_io_load import (
     load_json_array as load_json_array,
+)
+from src.source_registry_io_load import (
+    load_json_array_with_status as load_json_array_with_status,
 )
 from src.source_registry_io_load import (
     load_json_object as load_json_object,
@@ -140,6 +152,9 @@ from src.source_registry_io_paths import (
 )
 from src.source_registry_io_save import (
     _write_json_payload_atomic as _write_json_payload_atomic,
+)
+from src.source_registry_io_save import (
+    quarantine_registry_storage as quarantine_registry_storage,
 )
 from src.source_registry_io_save import (
     save_json_atomic as save_json_atomic,

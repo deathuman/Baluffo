@@ -43,10 +43,12 @@ def pin_recovery_version(
 ) -> None:
     """Rewrite the tracked release notes and ``APP_VERSION`` to ``version``.
 
-    The notes are extracted first: a version that has left the changelog fails
-    there, before the tree has been half-rewritten. ``newline="\\n"`` keeps the
-    repo's LF-only contract on a Windows runner. A leading ``v`` is accepted so
-    a ``release_tag`` input can be passed directly.
+    The notes are extracted first: a version that is in neither the changelog
+    nor its archive fails there, before the tree has been half-rewritten. An
+    older published tag has usually left the clamped changelog, so the lookup
+    falls back to the sibling ``CHANGELOG-ARCHIVE.md``. ``newline="\\n"`` keeps
+    the repo's LF-only contract on a Windows runner. A leading ``v`` is accepted
+    so a ``release_tag`` input can be passed directly.
     """
     version = version.strip().removeprefix("v")
     build_release_notes(changelog_path, version, release_notes_path)

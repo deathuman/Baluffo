@@ -168,13 +168,18 @@ jobs:
           fi
           echo "BALUFFO_CONTAINER_SYNC_PRIVATE_KEY_FILE=${key_file}" >> "${GITHUB_ENV}"
 
+      # The bare `<version>` tag is what the Umbrel listing pins, so a tag build
+      # has to publish it too: 0.3.076's store tag and its `v0.3.076` release tag
+      # were two different builds because only `main` published the bare one.
+      # It stays scoped to `main` and tags so that a `workflow_dispatch` on a
+      # branch remains a probe publishing only its `sha-` tag, never the store pin.
       - name: Extract Docker metadata
         id: meta
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE_NAME }}
           tags: |
-            type=raw,value=${{ steps.version.outputs.version }},enable={{is_default_branch}}
+            type=raw,value=${{ steps.version.outputs.version }},enable=${{ github.ref_type == 'tag' || github.ref == 'refs/heads/main' }}
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=tag
             type=sha,prefix=sha-

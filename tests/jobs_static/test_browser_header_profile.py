@@ -122,22 +122,23 @@ def test_async_lane_wires_profile(monkeypatch: pytest.MonkeyPatch) -> None:
 
     class _Resp:
         status_code = 200
+        headers: dict[str, str] = {}
 
         def raise_for_status(self) -> None:
             return None
 
-        def headers(self) -> Any:  # pragma: no cover - not used on success path
-            return {}
+        async def __aenter__(self) -> _Resp:
+            return self
 
-        @property
-        def headers_dict(self) -> dict[str, str]:  # pragma: no cover - unused
-            return {}
+        async def __aexit__(self, *_args: Any) -> None:
+            return None
 
         async def aiter_bytes(self) -> Any:  # pragma: no cover - empty body
             yield b""
 
     class _Client:
-        async def get(self, url: str, timeout: Any = None, headers: Any = None) -> Any:
+        def stream(self, method: str, url: str, *, timeout: Any = None, headers: Any = None) -> Any:
+            del method, timeout
             captured["url"] = url
             captured["headers"] = dict(headers or {})
             return _Resp()
