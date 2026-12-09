@@ -16,10 +16,16 @@ name: Release
 # job, so a fresh tag has no release and a recovery leaves the existing one.
 #
 # Recovering an already published tag without moving it runs this same workflow
-# with `channels=linux-only` (only the missing Linux assets are rebuilt) or
+# with `channels=linux-only` (only the Linux assets are rebuilt) or
 # `channels=all` (the Windows and Linux assets are rebuilt; the container image
 # is tag-only because container fixes ship as a new patch version). The tag, its
 # commit and its existing assets are never deleted, moved or recreated.
+#
+# A published release is also never rewritten. `publish` reads the release
+# objects first: a public release holding all five contract assets is verified
+# and skipped, and a public release missing an asset fails instead of being
+# repaired silently. A rerun of a channel re-runs its dependent jobs, so this
+# decision has to live in the job, not in the caller's intent.
 
 on:
   push:
@@ -68,6 +74,7 @@ jobs:
     # before any channel builds an artifact under a version the tree does not
     # declare.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
@@ -130,6 +137,7 @@ jobs:
       && (needs.windows.result == 'success' || needs.windows.result == 'skipped')
       && (needs.container.result == 'success' || needs.container.result == 'skipped')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -138,6 +146,24 @@ jobs:
           # A recovery dispatch checks out the tag whose assets are missing, so
           # the notes and identity checks describe that tag, not `main`.
           ref: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref }}
+
+      # The checkout above is the release tag, but the publish guard lives on the
+      # workflow ref: a recovery dispatch runs `main`'s workflow against an older
+      # tag, and that tag predates this guard (v0.3.077 has no
+      # `tools/release_publish_plan.py`). Overlay the three files the decision and
+      # the confirmation read, or a recovery would fail on a missing module
+      # instead of printing the 5/5 skip. The tag's changelog stays in place.
+      - name: Materialise the publish guard from the workflow ref
+        env:
+          WORKFLOW_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$WORKFLOW_REF"
+          for path in tools/release_publish_plan.py tools/resolve_release_assets.py .github/release-assets.json; do
+            mkdir -p "$(dirname "$path")"
+            git show "FETCH_HEAD:$path" > "$path"
+          done
+          test -s tools/release_publish_plan.py
 
       - uses: actions/setup-python@v6
         with:
@@ -193,22 +219,39 @@ jobs:
 
           dist = Path("dist")
           release = json.loads((dist / "release.json").read_text(encoding="utf-8"))
-          expected = [
-              name
-              for name in (dist / "expected-assets.txt").read_text(encoding="utf-8").splitlines()
-              if name
-          ]
           version = (dist / "release-version.txt").read_text(encoding="utf-8").strip()
           contract_names = asset_names(version)
-          if len(expected) != len(contract_names):
-              print(f"expected all {len(contract_names)} release assets, found {len(expected)}", file=sys.stderr)
-              raise SystemExit(1)
-          if set(expected) != set(contract_names):
-              print("the expected asset names do not match the shared contract", file=sys.stderr)
+          # A skip run makes no writes, so it has no expected list and no upload
+          # list: the contract alone is the expected set, and nothing needs a
+          # size comparison. A staging run writes both and is cross-checked.
+          expected_path = dist / "expected-assets.txt"
+          expected = contract_names
+          if expected_path.is_file():
+              expected = [
+                  name
+                  for name in expected_path.read_text(encoding="utf-8").splitlines()
+                  if name
+              ]
+              if len(expected) != len(contract_names):
+                  print(f"expected all {len(contract_names)} release assets, found {len(expected)}", file=sys.stderr)
+                  raise SystemExit(1)
+              if set(expected) != set(contract_names):
+                  print("the expected asset names do not match the shared contract", file=sys.stderr)
+                  raise SystemExit(1)
+          upload_path = dist / "upload-assets.txt"
+          # Both lists are written together by the stage step. A staging run with
+          # an expected list but no upload list would silently drop the size
+          # check, so treat that state as a failure rather than a read-only run.
+          if expected_path.is_file() and not upload_path.is_file():
+              print("a staging run wrote no upload list", file=sys.stderr)
               raise SystemExit(1)
           uploaded = {
               name
-              for name in (dist / "upload-assets.txt").read_text(encoding="utf-8").splitlines()
+              for name in (
+                  upload_path.read_text(encoding="utf-8").splitlines()
+                  if upload_path.is_file()
+                  else []
+              )
               if name
           }
           assets = {asset.get("name"): asset for asset in release.get("assets") or []}
@@ -241,8 +284,38 @@ jobs:
           )
           PY
 
+      # GitHub re-runs the jobs that depend on a re-run job, so a channel rerun
+      # reaches this job even when nothing about the release changed. Decide from
+      # the release objects, before any write: a public release that already
+      # holds all five assets is verified and left exactly as it is. The old job
+      # uploaded with --clobber and undrafted on every invocation, which replaced
+      # all five v0.3.077 assets when a Linux smoke rerun reached it. A failed
+      # lookup fails here instead of looking like "no release" and creating a
+      # second draft.
+      - name: Decide whether this run may publish
+        id: plan
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          # --slurp turns several pages into one JSON array of pages; the plan
+          # tool flattens them.
+          gh api --paginate --slurp \
+            "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > dist/releases.json
+          printf '%s\n' "$RELEASE_VERSION" > dist/release-version.txt
+          plan="$(python tools/release_publish_plan.py \
+            --tag "$RELEASE_TAG" --version "$RELEASE_VERSION" \
+            --releases dist/releases.json)"
+          printf '%s\n' "$plan"
+          printf '%s\n' "$plan" >> "$GITHUB_OUTPUT"
+
+      # Every writing step is gated by that decision. `--clobber` stays, but it
+      # can only ever replace an asset on a draft this run is completing.
       - name: Stage the release as a draft
         id: stage
+        if: steps.plan.outputs.mode != 'skip'
         env:
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
@@ -349,6 +422,7 @@ jobs:
           fi
 
       - name: Upload this run's assets to the staged release
+        if: steps.plan.outputs.mode != 'skip'
         env:
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
@@ -357,6 +431,7 @@ jobs:
           gh release upload "$RELEASE_TAG" "${assets[@]/#/dist/}" --clobber
 
       - name: Confirm the staged release holds every asset
+        if: steps.plan.outputs.mode != 'skip'
         env:
           RELEASE_ID: ${{ steps.stage.outputs.release_id }}
         run: |
@@ -365,7 +440,7 @@ jobs:
           python dist/confirm_release_assets.py --draft
 
       - name: Undraft the confirmed release
-        if: steps.stage.outputs.draft == 'true'
+        if: steps.plan.outputs.mode != 'skip' && steps.stage.outputs.draft == 'true'
         env:
           RELEASE_ID: ${{ steps.stage.outputs.release_id }}
         run: |
@@ -373,9 +448,12 @@ jobs:
           gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
             -F draft=false > /dev/null
 
+      # Read-only, and it runs in both modes: a skip still prints the 5/5
+      # evidence. The plan carries the ID on a skip (the stage step never ran),
+      # and the stage carries it on create and stage.
       - name: Confirm the published release holds every asset
         env:
-          RELEASE_ID: ${{ steps.stage.outputs.release_id }}
+          RELEASE_ID: ${{ steps.stage.outputs.release_id || steps.plan.outputs.release_id }}
         run: |
           set -euo pipefail
           gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" > dist/release.json

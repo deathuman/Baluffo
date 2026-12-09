@@ -12,6 +12,13 @@ PROCESS_TIMEOUT="${PROCESS_TIMEOUT:-10}"
 CURL_TIMEOUT="${CURL_TIMEOUT:-5}"
 # Steady state after a stop: the launcher, its site and its bridge are gone.
 TEARDOWN_TIMEOUT="${TEARDOWN_TIMEOUT:-10}"
+# A dead child stays visible to `kill -0` as a zombie until it is reaped, and
+# only `wait` can reap it. This bounds the poll that comes before that wait.
+REAP_TIMEOUT="${REAP_TIMEOUT:-5}"
+# The app writes here, never to the step's stdout. A process that survives the
+# runner's timeout kill cannot hold the step log open through this file, and the
+# log becomes the artifact that explains the next failure.
+APP_LOG="${APP_LOG:-.tmp/appimage-smoke/appimage.log}"
 
 if [ -z "$APPIMAGE" ]; then
     APPIMAGE="$(ls dist/Baluffo-*-x86_64.AppImage 2>/dev/null | sort -V | tail -1)"
@@ -23,11 +30,18 @@ if [ -z "$APPIMAGE" ] || [ ! -f "$APPIMAGE" ]; then
     exit 1
 fi
 
+mkdir -p "$(dirname "$APP_LOG")"
+: > "$APP_LOG"
+
 echo "[smoke] AppImage: $APPIMAGE"
+echo "[smoke] App log: $APP_LOG"
 echo "[smoke] Starting..."
 
 # Its own session, so every process the app spawned can be inspected by sid.
-setsid "$APPIMAGE" --appimage-extract-and-run &
+# stdout, stderr and stdin are detached from the step: the AppImage used to
+# inherit them, so one process that escaped the runner's kill kept the step's
+# log pipe open and the step never concluded.
+setsid "$APPIMAGE" --appimage-extract-and-run >"$APP_LOG" 2>&1 < /dev/null &
 APP_PID=$!
 # `setsid` forks only when its own process is already a group leader; read the
 # session back from the kernel instead of assuming it matches the pid.
@@ -67,16 +81,55 @@ dump_session() {
     for pid in $(session_pids); do
         echo "[smoke]     $pid: $(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | head -c 160)"
     done
+    if [ -s "$APP_LOG" ]; then
+        echo "[smoke]   app log (last 100 lines of $APP_LOG):"
+        tail -n 100 "$APP_LOG" | sed 's/^/[smoke]     /' || true
+    else
+        echo "[smoke]   app log is empty: $APP_LOG"
+    fi
+}
+
+CLEANED_UP=0
+
+app_is_zombie() {
+    local stat
+    stat="$(ps -o stat= -p "$APP_PID" 2>/dev/null | tr -d '[:space:]')"
+    [ "${stat#Z}" != "$stat" ]
+}
+
+reap_app() {
+    local deadline
+    deadline=$(($(date +%s) + REAP_TIMEOUT))
+    # Bounded poll. The old cleanup ended in a bare wait on the app pid, the one
+    # wait in this script with no deadline. A zombie answers `kill -0` but is
+    # already dead, so stop polling for it and let `wait` reap it at once.
+    while kill -0 "$APP_PID" 2>/dev/null && ! app_is_zombie; do
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            kill -KILL "$APP_PID" 2>/dev/null || true
+            break
+        fi
+        sleep 0.1
+    done
+    wait "$APP_PID" 2>/dev/null || true
 }
 
 cleanup() {
+    # The INT/TERM trap and the EXIT trap can both fire; the second call must
+    # not signal or wait again.
+    if [ "$CLEANED_UP" -eq 1 ]; then
+        return
+    fi
+    CLEANED_UP=1
     local pid
     for pid in $(session_pids); do
         kill -KILL "$pid" 2>/dev/null || true
     done
-    wait "$APP_PID" 2>/dev/null || true
+    reap_app
 }
 trap cleanup EXIT
+# A cancelled step runs the same bounded cleanup instead of dying mid-teardown
+# and leaving the app alive in its own session.
+trap 'cleanup; exit 143' INT TERM
 
 echo "[smoke] Waiting for bridge health..."
 DEADLINE=$(($(date +%s) + HEALTH_TIMEOUT))

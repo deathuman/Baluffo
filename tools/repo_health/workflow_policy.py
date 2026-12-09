@@ -1534,14 +1534,30 @@ method, url, fields = parse(command[1:])
 if "--paginate" in command:
     if fail_list:
         fail("cannot list releases")
-    expression = command[command.index("--jq") + 1]
-    wanted = re.search(r'tag_name == "([^"]+)"', expression).group(1)
     found = release()
     if found is not None and state.get("list_misses", 0) > 0:
         # GitHub can serve a just-created draft only on a later listing.
         state["list_misses"] -= 1
         save()
-    elif found is not None and wanted == tag:
+        found = None
+    if "--slurp" in command:
+        # The decide step lists every release, not one tag, and `gh --slurp`
+        # returns one JSON array per page.
+        rows = []
+        if found is not None:
+            rows.append(
+                {
+                    "id": found["id"],
+                    "tag_name": found["tag"],
+                    "draft": found["draft"],
+                    "assets": found["assets"],
+                }
+            )
+        print(json.dumps([rows]))
+        raise SystemExit(0)
+    expression = command[command.index("--jq") + 1]
+    wanted = re.search(r'tag_name == "([^"]+)"', expression).group(1)
+    if found is not None and wanted == tag:
         print(f"{found['id']}\\t{'true' if found['draft'] else 'false'}")
     raise SystemExit(0)
 
@@ -1602,6 +1618,10 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
             repo_root / ".github" / "release-assets.json",
             root / ".github" / "release-assets.json",
         )
+        shutil.copy2(
+            repo_root / "tools" / "release_publish_plan.py",
+            root / "tools" / "release_publish_plan.py",
+        )
         (root / "dist").mkdir()
         for name in expected:
             (root / "dist" / name).write_bytes(b"asset")
@@ -1617,6 +1637,10 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
             .replace("${{ steps.release.outputs.version }}", "0.0.0")
             .replace("${{ needs.windows.result }}", "success")
             .replace("${{ needs.linux.result }}", "success")
+            .replace(
+                "${{ steps.stage.outputs.release_id || steps.plan.outputs.release_id }}",
+                release_id,
+            )
             .replace("${{ steps.stage.outputs.release_id }}", release_id)
         )
 
@@ -1684,6 +1708,12 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         prepared = run(root, variables, "Prepare the release asset confirmation")
         assert prepared.returncode == 0, prepared.stderr
         return run(root, variables, "Stage the release as a draft")
+
+    def decide(root: Path, variables: dict[str, str]) -> dict[str, str]:
+        """Run the read-only decide step and return the outputs it derived."""
+        planned = run(root, variables, "Decide whether this run may publish")
+        assert planned.returncode == 0, planned.stderr
+        return outputs(root)
 
     def staged_outputs(root: Path, variables: dict[str, str]) -> dict[str, str]:
         stage = stage_step(root, variables)
@@ -1795,6 +1825,37 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         assert release["undrafted"] == 0
 
     with tempfile.TemporaryDirectory() as tmp:
+        # The v0.3.077 rerun: a channel rerun re-ran publish against a release
+        # that was already public with all five assets, and the old job replaced
+        # every byte. The decide step must make it a no-op that still confirms 5/5.
+        root = Path(tmp)
+        state = prepare(root)
+        state["releases"][tag] = {
+            "id": 101,
+            "tag": tag,
+            "draft": False,
+            "body": "published body\n",
+            "assets": [{"name": name, "state": "uploaded", "size": 5} for name in expected],
+            "undrafted": 0,
+        }
+        (root / "fake-state.json").write_text(json.dumps(state), encoding="utf-8")
+        variables = environment()
+        planned = decide(root, variables)
+        assert planned["mode"] == "skip"
+        assert planned["release_id"] == "101"
+        release = staged(root)
+        assert release["undrafted"] == 0, "a skip must not undraft a published release"
+        assert release["body"] == "published body\n", "a skip must not PATCH the body"
+        assert len(release["assets"]) == len(expected)
+        prepared = run(root, variables, "Prepare the release asset confirmation")
+        assert prepared.returncode == 0, prepared.stderr
+        variables["GITHUB_OUTPUT"] = "unused-output.txt"
+        published = run(root, variables, "Confirm the published release holds every asset", "101")
+        assert published.returncode == 0, published.stderr
+
+    with tempfile.TemporaryDirectory() as tmp:
+        # A public release missing an asset is not repaired silently: its bytes
+        # are already published, so the fix belongs to a new patch version.
         root = Path(tmp)
         state = prepare(root)
         state["releases"][tag] = {
@@ -1802,13 +1863,19 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
             "tag": tag,
             "draft": False,
             "body": "",
-            "assets": [{"name": name, "state": "uploaded", "size": 5} for name in expected],
+            "assets": [{"name": name, "state": "uploaded", "size": 5} for name in expected[:-1]],
             "undrafted": 0,
         }
         (root / "fake-state.json").write_text(json.dumps(state), encoding="utf-8")
         variables = environment()
-        assert staged_outputs(root, variables) == {"release_id": "101", "draft": "false"}
-        publish(root, variables, "101", undraft=False)
+        refusal = run(root, variables, "Decide whether this run may publish")
+        assert refusal.returncode != 0, (
+            "a public release missing an asset must fail the publish plan"
+        )
+        assert "never repaired silently" in refusal.stderr
+        release = staged(root)
+        assert release["undrafted"] == 0
+        assert len(release["assets"]) == len(expected) - 1
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -1834,6 +1901,210 @@ def test_release_publish_sequence_undrafts_only_after_confirmation(repo_root: Pa
         assert stage.returncode != 0, "a short contract must fail the stage"
         state: dict[str, Any] = json.loads((root / "fake-state.json").read_text(encoding="utf-8"))
         assert tag not in state["releases"], "a short contract must not create a release"
+
+
+def _workflow_jobs(repo_root: Path, workflow_name: str) -> dict[str, Any]:
+    """Parsed jobs of one workflow."""
+    path = repo_root / ".github" / "workflows" / workflow_name
+    payload = yaml.safe_load(path.read_text(encoding="utf-8"))
+    jobs = payload.get("jobs") if isinstance(payload, dict) else None
+    assert isinstance(jobs, dict) and jobs, f"{workflow_name} should declare jobs."
+    return jobs
+
+
+def _named_step(jobs: dict[str, Any], job_id: str, step_name: str) -> dict[str, Any]:
+    """One named step of a job."""
+    steps = jobs[job_id]["steps"]
+    for step in steps:
+        if step.get("name") == step_name:
+            return step
+    raise AssertionError(f"{job_id} should declare a {step_name!r} step.")
+
+
+def test_build_linux_smoke_step_cannot_hold_the_job_open(repo_root: Path) -> None:
+    """The AppImage smoke must end even when a process escapes the runner's kill.
+
+    Run 48172443145 attempt 1 started ``Smoke test AppImage`` at 22:17:40Z and
+    never concluded it; the job was cancelled by hand 30 minutes later. The tag
+    carried ``timeout-minutes: 10``, so the limit fired but did not end the step:
+    the app starts under ``setsid``, in its own session, and its stdout/stderr
+    stayed on the step's pipe, so one surviving process held the log open. The
+    script also ended cleanup with a bare ``wait "$APP_PID"``, the one wait in it
+    with no deadline.
+    """
+    jobs = _workflow_jobs(repo_root, "build-linux.yml")
+    job = jobs["linux-appimage"]
+    assert job.get("timeout-minutes"), (
+        "the linux-appimage job must cap its wall time as a backstop."
+    )
+    step = _named_step(jobs, "linux-appimage", "Smoke test AppImage")
+    assert step.get("timeout-minutes"), "the smoke step must keep its own bound."
+    assert step.get("id") == "smoke", (
+        "the smoke step needs an id so the failure upload can read its outcome."
+    )
+    run = str(step.get("run", ""))
+    assert "timeout --signal=TERM --kill-after=" in run, (
+        "the smoke step must run the script under `timeout`, so an unbounded path "
+        "ends the step from the outside."
+    )
+    assert "bash tools/smoke_test_appimage.sh" in run
+    assert "APP_LOG" in (step.get("env") or {}), (
+        "the smoke step must route the app's output to a log file, not the step log."
+    )
+
+    upload = _named_step(
+        jobs, "linux-appimage", "Upload the AppImage smoke log when the smoke fails"
+    )
+    condition = str(upload.get("if", ""))
+    assert "always()" in condition and "steps.smoke.outcome != 'success'" in condition, (
+        "the smoke log upload must be reachable on a cancelled step (failure() is "
+        "false then) and skipped on a green one."
+    )
+    assert ".tmp/appimage-smoke" in str((upload.get("with") or {}).get("path", "")), (
+        "the upload must carry the app log directory the script writes."
+    )
+
+    script = (repo_root / "tools" / "smoke_test_appimage.sh").read_text(encoding="utf-8")
+    assert '>"$APP_LOG" 2>&1 < /dev/null &' in script, (
+        "the app must start with its output and stdin detached from the step."
+    )
+    assert script.count('wait "$APP_PID"') == 1, (
+        "the app must be waited for in exactly one place, the bounded reap helper."
+    )
+    assert 'while kill -0 "$APP_PID" 2>/dev/null && ! app_is_zombie' in script, (
+        "the one wait on the app pid must follow a deadline poll."
+    )
+    assert "trap 'cleanup; exit 143' INT TERM" in script, (
+        "a cancelled step must run the bounded cleanup, not die mid-teardown."
+    )
+    assert 'tail -n 100 "$APP_LOG"' in script, (
+        "a failure must print the app log, so the next hang explains itself."
+    )
+
+
+def test_release_publish_refuses_to_rewrite_a_published_release(repo_root: Path) -> None:
+    """A channel rerun re-runs publish; it must be a no-op on a public release.
+
+    GitHub documents that re-running a job also re-runs the jobs that depend on
+    it. The v0.3.077 Linux rerun therefore re-ran ``publish``, which uploaded all
+    five assets with ``--clobber``, PATCHed the body and undrafted without asking
+    whether the release was already public. The old bytes are gone.
+
+    The guard is structural: the decision is read from the release objects before
+    any write, and every writing step is gated by it.
+    """
+    jobs = _workflow_jobs(repo_root, "release.yml")
+    steps = jobs["publish"]["steps"]
+    names = [str(step.get("name", "")) for step in steps]
+    by_name = {str(step.get("name", "")): step for step in steps}
+
+    # A recovery dispatch checks out the old tag, which predates this guard. The
+    # overlay is what makes the decision possible there at all, so it is part of
+    # the guard and not an implementation detail.
+    overlay = by_name["Materialise the publish guard from the workflow ref"]
+    overlay_run = str(overlay.get("run", ""))
+    assert "github.ref" in str(overlay.get("env", {})), (
+        "the overlay must read the workflow ref, not the tag it checked out."
+    )
+    for path in (
+        "tools/release_publish_plan.py",
+        "tools/resolve_release_assets.py",
+        ".github/release-assets.json",
+    ):
+        assert path in overlay_run, (
+            f"the overlay must materialise {path}; an older tag does not contain it."
+        )
+    assert 'git show "FETCH_HEAD:' in overlay_run
+
+    decide = by_name["Decide whether this run may publish"]
+    assert decide.get("id") == "plan", (
+        "the decide step needs an id so the writing steps can read its mode."
+    )
+    decide_run = str(decide.get("run", ""))
+    assert "tools/release_publish_plan.py" in decide_run, (
+        "the decide step must use the tested decision tool, not inline shell logic."
+    )
+    assert "gh api --paginate" in decide_run and "--slurp" in decide_run, (
+        "the decide step must read every page of the release listing."
+    )
+    assert "$GITHUB_OUTPUT" in decide_run, "the decide step must publish its mode."
+
+    gate = "steps.plan.outputs.mode != 'skip'"
+    gated = (
+        "Stage the release as a draft",
+        "Upload this run's assets to the staged release",
+        "Confirm the staged release holds every asset",
+        "Undraft the confirmed release",
+    )
+    for step_name in gated:
+        assert gate in str(by_name[step_name].get("if", "")), (
+            f"{step_name!r} must not run when the release is already public."
+        )
+
+    published = by_name["Confirm the published release holds every asset"]
+    assert not published.get("if"), (
+        "the published confirmation must still run on a skip, or the run prints no 5/5 evidence."
+    )
+    published_env = published.get("env") or {}
+    assert "steps.plan.outputs.release_id" in str(published_env.get("RELEASE_ID", "")), (
+        "a skip has no stage outputs, so the confirmation must read the plan's id."
+    )
+
+    assert names.index("Materialise the publish guard from the workflow ref") < names.index(
+        "Decide whether this run may publish"
+    ), "the guard must be materialised before it can decide."
+    assert names.index("Decide whether this run may publish") < names.index(
+        "Stage the release as a draft"
+    ), "the decision must come before the first write."
+    upload_run = str(by_name["Upload this run's assets to the staged release"].get("run", ""))
+    assert "--clobber" in upload_run, (
+        "a draft rerun must still replace an asset a failed upload attached."
+    )
+    for step in steps:
+        if step is by_name["Upload this run's assets to the staged release"]:
+            continue
+        assert "--clobber" not in str(step.get("run", "")), (
+            "--clobber belongs to the gated draft upload only; no other step may "
+            "replace a published asset."
+        )
+
+    tool = (repo_root / "tools" / "release_publish_plan.py").read_text(encoding="utf-8")
+    assert "never repaired silently" in tool, (
+        "the plan tool must fail an incomplete public release instead of repairing it."
+    )
+    assert '"skip"' in tool and '"create"' in tool and '"stage"' in tool
+
+
+_TIME_LIMITED_WORKFLOWS = (
+    "release.yml",
+    "build-linux.yml",
+    "build-portable-exe.yml",
+    "build-container.yml",
+    "test.yml",
+    "lint.yml",
+)
+
+
+def test_release_and_required_ci_jobs_cap_their_wall_time(repo_root: Path) -> None:
+    """A job must fail at its own bound, not wait for a hand cancel.
+
+    Run 48172443145 needed a manual cancel after 30 minutes, and that cancel is
+    what let the rerun rewrite the release. A job-level cap is the last backstop
+    above the per-step bounds.
+    """
+    for workflow_name in _TIME_LIMITED_WORKFLOWS:
+        for job_id, job in _workflow_jobs(repo_root, workflow_name).items():
+            if "uses" in job:
+                # `timeout-minutes` is not allowed on a reusable-workflow call;
+                # the cap belongs in the called workflow.
+                continue
+            assert isinstance(job.get("steps"), list) and job["steps"], (
+                f"{workflow_name}:{job_id} should declare steps or call a workflow."
+            )
+            assert job.get("timeout-minutes"), (
+                f"{workflow_name}:{job_id} runs steps but sets no timeout-minutes, "
+                "so a hang can only end with a manual cancel."
+            )
 
 
 def test_container_image_installs_the_playwright_driver_runtime(repo_root: Path) -> None:

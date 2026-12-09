@@ -38,6 +38,9 @@ env:
 jobs:
   linux-appimage:
     runs-on: ubuntu-24.04
+    # A backstop for the whole lane: each long step has its own bound, and this
+    # one stops a wedged runner from holding the release open for hours.
+    timeout-minutes: 60
     env:
       # The Linux channel signs its own manifest: it names the AppImage, so it is
       # built after that artifact exists instead of coordinating with the
@@ -155,13 +158,29 @@ jobs:
             --output "dist/${{ steps.release_assets.outputs.manifest }}" \
             --github-repo "${{ github.repository }}"
 
-      # Bounded: the launcher binds its ports before its accept loop runs, and a
-      # bare probe against a listening-but-silent socket waits forever. The smoke
-      # script times each probe out itself; this stops a wedged app from holding
-      # the lane open for hours.
+      # Bounded twice on purpose. The script times each probe out itself, and
+      # `timeout` ends the script from the outside if one of its own bounds is
+      # ever bypassed. The app writes to APP_LOG instead of the step log, so a
+      # process that escapes the runner's kill cannot keep the step in progress.
+      # Run 48172443145 attempt 1 stayed "in progress" for 30 minutes even with
+      # `timeout-minutes: 10` set, which is what this combination closes.
       - name: Smoke test AppImage
+        id: smoke
         timeout-minutes: 10
-        run: PLAYWRIGHT_SYSTEM_CHROMIUM=1 PACKAGED_SMOKE_SYSTEM_CHROMIUM=1 bash scripts/smoke_test_appimage.sh
+        env:
+          APP_LOG: .tmp/appimage-smoke/appimage.log
+        run: timeout --signal=TERM --kill-after=15 300 env PLAYWRIGHT_SYSTEM_CHROMIUM=1 PACKAGED_SMOKE_SYSTEM_CHROMIUM=1 bash tools/smoke_test_appimage.sh
+
+      # `always()` so a cancelled smoke still uploads its log; the outcome check
+      # keeps green runs from uploading junk.
+      - name: Upload the AppImage smoke log when the smoke fails
+        if: ${{ always() && steps.smoke.outcome != 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: appimage-smoke-${{ github.run_number }}
+          path: .tmp/appimage-smoke
+          retention-days: 7
+          if-no-files-found: ignore
 
       # The Linux launcher cannot enumerate windows, so this lane reports the
       # page's own click-to-interactive clock and an *inferred* window mark

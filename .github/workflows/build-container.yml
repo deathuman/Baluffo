@@ -102,6 +102,9 @@ jobs:
   build:
     name: Build multi-arch container
     runs-on: ubuntu-latest
+    # A backstop for the whole lane: a wedged QEMU build must fail, not hold
+    # the release open until a hand cancel.
+    timeout-minutes: 60
 
     steps:
       - name: Check out repository

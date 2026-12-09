@@ -37,6 +37,8 @@ env:
 jobs:
   windows-portable:
     runs-on: windows-2022
+    # A backstop for the whole lane; the release-gate step keeps its own bound.
+    timeout-minutes: 90
     env:
       BALUFFO_SYNC_BUILD_APP_ID: ${{ secrets.BALUFFO_SYNC_BUILD_APP_ID }}
       BALUFFO_SYNC_BUILD_INSTALLATION_ID: ${{ secrets.BALUFFO_SYNC_BUILD_INSTALLATION_ID }}
