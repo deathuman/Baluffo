@@ -42,7 +42,7 @@ def test_no_release_creates_a_draft() -> None:
 
     assert plan.mode == "create"
     assert plan.release_id is None
-    assert plan.github_outputs() == ["mode=create", "release_id=", "draft=true"]
+    assert plan.github_outputs() == ["mode=create", "release_id="]
 
 
 def test_one_draft_is_staged() -> None:
@@ -50,7 +50,7 @@ def test_one_draft_is_staged() -> None:
 
     assert plan.mode == "stage"
     assert plan.release_id == 101
-    assert plan.github_outputs() == ["mode=stage", "release_id=101", "draft=true"]
+    assert plan.github_outputs() == ["mode=stage", "release_id=101"]
 
 
 def test_a_published_complete_release_is_skipped() -> None:
@@ -58,8 +58,7 @@ def test_a_published_complete_release_is_skipped() -> None:
 
     assert plan.mode == "skip"
     assert plan.release_id == 101
-    assert plan.assets == tuple(ASSETS)
-    assert plan.github_outputs() == ["mode=skip", "release_id=101", "draft=false"]
+    assert plan.github_outputs() == ["mode=skip", "release_id=101"]
 
 
 def test_a_published_release_with_a_missing_asset_fails() -> None:
@@ -116,7 +115,7 @@ def test_cli_prints_github_outputs_and_evidence(
     captured = capsys.readouterr()
 
     assert exit_code == 0
-    assert captured.out.splitlines() == ["mode=skip", "release_id=101", "draft=false"]
+    assert captured.out.splitlines() == ["mode=skip", "release_id=101"]
     assert "will not write to it" in captured.err
     assert f"all {len(ASSETS)} contract assets" in captured.err
 

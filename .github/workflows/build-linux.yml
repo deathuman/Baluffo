@@ -167,8 +167,6 @@ jobs:
       - name: Smoke test AppImage
         id: smoke
         timeout-minutes: 10
-        env:
-          APP_LOG: .tmp/appimage-smoke/appimage.log
         run: timeout --signal=TERM --kill-after=15 300 env PLAYWRIGHT_SYSTEM_CHROMIUM=1 PACKAGED_SMOKE_SYSTEM_CHROMIUM=1 bash tools/smoke_test_appimage.sh
 
       # `always()` so a cancelled smoke still uploads its log; the outcome check

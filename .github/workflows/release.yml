@@ -159,11 +159,10 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags --depth=1 origin "$WORKFLOW_REF"
-          for path in tools/release_publish_plan.py tools/resolve_release_assets.py .github/release-assets.json; do
-            mkdir -p "$(dirname "$path")"
-            git show "FETCH_HEAD:$path" > "$path"
-          done
-          test -s tools/release_publish_plan.py
+          git archive FETCH_HEAD \
+            tools/release_publish_plan.py \
+            tools/resolve_release_assets.py \
+            .github/release-assets.json | tar -x -f -
 
       - uses: actions/setup-python@v6
         with:
@@ -305,11 +304,9 @@ jobs:
           gh api --paginate --slurp \
             "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > dist/releases.json
           printf '%s\n' "$RELEASE_VERSION" > dist/release-version.txt
-          plan="$(python tools/release_publish_plan.py \
+          python tools/release_publish_plan.py \
             --tag "$RELEASE_TAG" --version "$RELEASE_VERSION" \
-            --releases dist/releases.json)"
-          printf '%s\n' "$plan"
-          printf '%s\n' "$plan" >> "$GITHUB_OUTPUT"
+            --releases dist/releases.json | tee -a "$GITHUB_OUTPUT"
 
       # Every writing step is gated by that decision. `--clobber` stays, but it
       # can only ever replace an asset on a draft this run is completing.

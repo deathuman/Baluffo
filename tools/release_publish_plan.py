@@ -2,17 +2,16 @@
 """Decide whether a release run may write to a GitHub release.
 
 GitHub re-runs the jobs that depend on a re-run job. A re-run of one release
-channel therefore re-runs ``publish``, and that job must not rewrite a release
-that is already public: it used to upload with ``--clobber``, PATCH the body and
-undraft without asking. This tool answers the question from the release objects
-alone, before any step writes:
+channel therefore re-runs ``publish``, which must not rewrite a release that is
+already public. The decision comes from the release objects alone, before any
+step writes:
 
 * no release at the tag -> ``create`` a draft
 * exactly one draft -> ``stage`` it (upload with ``--clobber``, confirm, undraft)
 * exactly one public release holding every contract asset in state ``uploaded``
   -> ``skip``; the run makes no writes and still confirms 5/5
-* exactly one public release with a missing or incomplete asset -> fail; a
-  public release is never repaired silently
+* one public release with a missing or incomplete asset -> fail; a public
+  release is never repaired silently
 * more than one release at the tag -> fail
 """
 
@@ -40,29 +39,19 @@ class PublishPlanError(ValueError):
 class PublishPlan:
     mode: str
     release_id: int | None
-    draft: bool
-    assets: tuple[str, ...] = ()
 
     def github_outputs(self) -> list[str]:
         """The ``key=value`` lines the workflow appends to ``$GITHUB_OUTPUT``."""
         release_id = "" if self.release_id is None else str(self.release_id)
-        return [
-            f"mode={self.mode}",
-            f"release_id={release_id}",
-            f"draft={'true' if self.draft else 'false'}",
-        ]
+        return [f"mode={self.mode}", f"release_id={release_id}"]
 
 
 def _release_objects(payload: Any) -> list[dict[str, Any]]:
-    """Flatten one page, ``--slurp`` pages, or a ``{"releases": [...]}`` object."""
-    if isinstance(payload, dict):
-        rows: Any = payload.get("releases")
-    else:
-        rows = payload
-    if not isinstance(rows, list):
+    """Flatten one page or the ``--slurp`` array of pages."""
+    if not isinstance(payload, list):
         raise PublishPlanError("the release listing must be a JSON array")
     releases: list[dict[str, Any]] = []
-    for row in rows:
+    for row in payload:
         if isinstance(row, list):
             releases.extend(_release_objects(row))
         elif isinstance(row, dict):
@@ -72,9 +61,7 @@ def _release_objects(payload: Any) -> list[dict[str, Any]]:
     return releases
 
 
-def plan_publish(
-    releases: Any, *, tag: str, expected_assets: list[str] | tuple[str, ...]
-) -> PublishPlan:
+def plan_publish(releases: Any, *, tag: str, expected_assets: list[str]) -> PublishPlan:
     """The only decision the publish job is allowed to make."""
     matching = [release for release in _release_objects(releases) if release.get("tag_name") == tag]
     if len(matching) > 1:
@@ -82,14 +69,14 @@ def plan_publish(
             f"more than one release object exists at {tag}; refusing to pick one"
         )
     if not matching:
-        return PublishPlan("create", None, True)
+        return PublishPlan("create", None)
 
     release = matching[0]
     release_id = release.get("id")
     if not isinstance(release_id, int) or isinstance(release_id, bool):
         raise PublishPlanError(f"the release at {tag} has no numeric id")
     if release.get("draft"):
-        return PublishPlan("stage", release_id, True)
+        return PublishPlan("stage", release_id)
 
     assets = {
         str(asset.get("name")): asset
@@ -109,7 +96,7 @@ def plan_publish(
             "A public release is never repaired silently: make a new patch release, "
             "or restore the assets by hand."
         )
-    return PublishPlan("skip", release_id, False, tuple(expected_assets))
+    return PublishPlan("skip", release_id)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -123,24 +110,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    expected = asset_names(args.version)
     try:
         payload = json.loads(Path(args.releases).read_text(encoding="utf-8"))
-        plan = plan_publish(payload, tag=args.tag, expected_assets=asset_names(args.version))
+        plan = plan_publish(payload, tag=args.tag, expected_assets=expected)
     except (OSError, json.JSONDecodeError, PublishPlanError) as exc:
         print(f"publish plan failed: {exc}", file=sys.stderr)
         return 1
 
     if plan.mode == "skip":
         print(
-            f"publish plan: {args.tag} is already public with all "
-            f"{len(plan.assets)} contract assets; this run will not write to it",
+            f"publish plan: {args.tag} is already public with all {len(expected)} "
+            "contract assets; this run will not write to it",
             file=sys.stderr,
         )
     elif plan.mode == "stage":
-        print(
-            f"publish plan: {args.tag} is a draft; this run will stage it",
-            file=sys.stderr,
-        )
+        print(f"publish plan: {args.tag} is a draft; this run will stage it", file=sys.stderr)
     else:
         print(
             f"publish plan: no release at {args.tag}; this run will create a draft",

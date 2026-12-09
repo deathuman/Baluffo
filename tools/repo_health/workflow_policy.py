@@ -1933,23 +1933,17 @@ def test_build_linux_smoke_step_cannot_hold_the_job_open(repo_root: Path) -> Non
     with no deadline.
     """
     jobs = _workflow_jobs(repo_root, "build-linux.yml")
-    job = jobs["linux-appimage"]
-    assert job.get("timeout-minutes"), (
-        "the linux-appimage job must cap its wall time as a backstop."
-    )
     step = _named_step(jobs, "linux-appimage", "Smoke test AppImage")
     assert step.get("timeout-minutes"), "the smoke step must keep its own bound."
     assert step.get("id") == "smoke", (
         "the smoke step needs an id so the failure upload can read its outcome."
     )
     run = str(step.get("run", ""))
-    assert "timeout --signal=TERM --kill-after=" in run, (
+    assert "timeout --signal=TERM --kill-after=" in run and (
+        "bash tools/smoke_test_appimage.sh" in run
+    ), (
         "the smoke step must run the script under `timeout`, so an unbounded path "
         "ends the step from the outside."
-    )
-    assert "bash tools/smoke_test_appimage.sh" in run
-    assert "APP_LOG" in (step.get("env") or {}), (
-        "the smoke step must route the app's output to a log file, not the step log."
     )
 
     upload = _named_step(
@@ -1965,20 +1959,16 @@ def test_build_linux_smoke_step_cannot_hold_the_job_open(repo_root: Path) -> Non
     )
 
     script = (repo_root / "tools" / "smoke_test_appimage.sh").read_text(encoding="utf-8")
-    assert '>"$APP_LOG" 2>&1 < /dev/null &' in script, (
-        "the app must start with its output and stdin detached from the step."
-    )
+    for marker, reason in (
+        ('APP_LOG="${APP_LOG:-.tmp/appimage-smoke/appimage.log}"', "output goes to a log"),
+        ('>"$APP_LOG" 2>&1 < /dev/null &', "the app starts detached from the step"),
+        ('while kill -0 "$APP_PID" 2>/dev/null && ! app_is_zombie', "the wait is bounded"),
+        ("trap 'cleanup; exit 143' INT TERM", "a cancel runs the same cleanup"),
+        ('tail -n 100 "$APP_LOG"', "a failure prints the app log"),
+    ):
+        assert marker in script, f"the smoke script must keep this: {reason}."
     assert script.count('wait "$APP_PID"') == 1, (
         "the app must be waited for in exactly one place, the bounded reap helper."
-    )
-    assert 'while kill -0 "$APP_PID" 2>/dev/null && ! app_is_zombie' in script, (
-        "the one wait on the app pid must follow a deadline poll."
-    )
-    assert "trap 'cleanup; exit 143' INT TERM" in script, (
-        "a cancelled step must run the bounded cleanup, not die mid-teardown."
-    )
-    assert 'tail -n 100 "$APP_LOG"' in script, (
-        "a failure must print the app log, so the next hang explains itself."
     )
 
 
@@ -1993,8 +1983,7 @@ def test_release_publish_refuses_to_rewrite_a_published_release(repo_root: Path)
     The guard is structural: the decision is read from the release objects before
     any write, and every writing step is gated by it.
     """
-    jobs = _workflow_jobs(repo_root, "release.yml")
-    steps = jobs["publish"]["steps"]
+    steps = _release_publish_steps(repo_root)
     names = [str(step.get("name", "")) for step in steps]
     by_name = {str(step.get("name", "")): step for step in steps}
 
@@ -2014,7 +2003,7 @@ def test_release_publish_refuses_to_rewrite_a_published_release(repo_root: Path)
         assert path in overlay_run, (
             f"the overlay must materialise {path}; an older tag does not contain it."
         )
-    assert 'git show "FETCH_HEAD:' in overlay_run
+    assert "git archive FETCH_HEAD" in overlay_run
 
     decide = by_name["Decide whether this run may publish"]
     assert decide.get("id") == "plan", (
@@ -2045,10 +2034,9 @@ def test_release_publish_refuses_to_rewrite_a_published_release(repo_root: Path)
     assert not published.get("if"), (
         "the published confirmation must still run on a skip, or the run prints no 5/5 evidence."
     )
-    published_env = published.get("env") or {}
-    assert "steps.plan.outputs.release_id" in str(published_env.get("RELEASE_ID", "")), (
-        "a skip has no stage outputs, so the confirmation must read the plan's id."
-    )
+    assert "steps.plan.outputs.release_id" in str(
+        (published.get("env") or {}).get("RELEASE_ID", "")
+    ), "a skip has no stage outputs, so the confirmation must read the plan's id."
 
     assert names.index("Materialise the publish guard from the workflow ref") < names.index(
         "Decide whether this run may publish"
@@ -2056,23 +2044,14 @@ def test_release_publish_refuses_to_rewrite_a_published_release(repo_root: Path)
     assert names.index("Decide whether this run may publish") < names.index(
         "Stage the release as a draft"
     ), "the decision must come before the first write."
-    upload_run = str(by_name["Upload this run's assets to the staged release"].get("run", ""))
-    assert "--clobber" in upload_run, (
-        "a draft rerun must still replace an asset a failed upload attached."
+    clobber_steps = [
+        step_name for step_name, step in by_name.items() if "--clobber" in str(step.get("run", ""))
+    ]
+    assert clobber_steps == ["Upload this run's assets to the staged release"], (
+        "--clobber belongs to the gated draft upload only; a draft rerun must still "
+        "replace an asset a failed upload attached, and no other step may replace a "
+        "published asset."
     )
-    for step in steps:
-        if step is by_name["Upload this run's assets to the staged release"]:
-            continue
-        assert "--clobber" not in str(step.get("run", "")), (
-            "--clobber belongs to the gated draft upload only; no other step may "
-            "replace a published asset."
-        )
-
-    tool = (repo_root / "tools" / "release_publish_plan.py").read_text(encoding="utf-8")
-    assert "never repaired silently" in tool, (
-        "the plan tool must fail an incomplete public release instead of repairing it."
-    )
-    assert '"skip"' in tool and '"create"' in tool and '"stage"' in tool
 
 
 _TIME_LIMITED_WORKFLOWS = (
@@ -2098,9 +2077,6 @@ def test_release_and_required_ci_jobs_cap_their_wall_time(repo_root: Path) -> No
                 # `timeout-minutes` is not allowed on a reusable-workflow call;
                 # the cap belongs in the called workflow.
                 continue
-            assert isinstance(job.get("steps"), list) and job["steps"], (
-                f"{workflow_name}:{job_id} should declare steps or call a workflow."
-            )
             assert job.get("timeout-minutes"), (
                 f"{workflow_name}:{job_id} runs steps but sets no timeout-minutes, "
                 "so a hang can only end with a manual cancel."
