@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 
 _ESBUILD_CARET_RE = re.compile(r'"esbuild": "\^0\.\d+\.\d+"')
@@ -80,7 +82,6 @@ def test_ghcr_workflow_builds_multi_arch_image_without_pr_push() -> None:
     assert "docker/metadata-action@v6" in content
     assert "docker/build-push-action@v7" in content
     assert "platforms: linux/amd64,linux/arm64" in content
-    assert "type=raw,value=latest,enable={{is_default_branch}}" in content
     # The Umbrel listing pins the bare `<version>` tag, so a tag build must
     # publish it too; a branch dispatch stays a probe build and must not.
     assert (
@@ -95,6 +96,23 @@ def test_ghcr_workflow_builds_multi_arch_image_without_pr_push() -> None:
         "BALUFFO_SYNC_BUILD_PRIVATE_KEY_PEM=${{ env.BALUFFO_CONTAINER_SYNC_PRIVATE_KEY_FILE }}"
         in content
     )
+
+
+def test_latest_tag_is_emitted_only_for_main_branch_pushes() -> None:
+    """A tag build must not move `latest`; docs/RELEASE.md keeps it on main."""
+    workflow = yaml.safe_load(_read(".github/workflows/build-container.yml"))
+    step = next(
+        step
+        for step in workflow["jobs"]["build"]["steps"]
+        if step.get("name") == "Extract Docker metadata"
+    )
+    metadata = step["with"]
+
+    # `type=ref,event=tag` would add latest in the action's default auto mode.
+    assert metadata["flavor"].strip() == "latest=false"
+    tags = metadata["tags"]
+    assert "type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}" in tags
+    assert "is_default_branch" not in tags
 
 
 def test_build_container_workflow_gates_secrets_to_non_pr_events() -> None:

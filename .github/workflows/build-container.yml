@@ -178,9 +178,15 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE_NAME }}
+          # `type=ref,event=tag` makes the action's default `latest=auto` add
+          # `latest` on every tag build, which would move the main-only tag to
+          # the release image. Disable the automatic form and add `latest` only
+          # for a push to main.
+          flavor: |
+            latest=false
           tags: |
             type=raw,value=${{ steps.version.outputs.version }},enable=${{ github.ref_type == 'tag' || github.ref == 'refs/heads/main' }}
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
             type=ref,event=tag
             type=sha,prefix=sha-
 
