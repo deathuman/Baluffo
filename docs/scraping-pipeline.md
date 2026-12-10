@@ -222,9 +222,31 @@ returned adapter, tenant and primary endpoint against the planned route, and onl
 calls `POST /registry/approve`. A mismatch is deleted and never approved. The plan counts
 are gated with `--expect-additions` and `--expect-retirements`; the read-back checks exact
 counts, `stateHash`, the visible route and `--expect-approved`. The plan prints the
-app version and refuses to apply on the known 0.3.077 build, which lacks the Phase 1
-route-truth code. The served `source-registry-*.json` files are a published export, not
-a live backup; take a host-level `/data` backup before `--apply`.
+app version and refuses any build below 0.3.080 when the slice needs route truth.
+0.3.079 still builds `api.lever.co` for an EU Lever board and adds a custom-domain
+Teamtailor URL as `static`; the 0.3.079 route fix covers the static runner's
+`extract_ats_route`, not the `/sources/manual` path this slice uses. The manual-add fix
+must ship in **0.3.080** for this path.
+
+Before `--apply`, run the gate against the image:
+
+```bash
+python tools/phase1_route_truth_check.py \
+  --image ghcr.io/deathuman/baluffo:0.3.080 \
+  --rows _out/fetch_a7225e7489-repoint-proposed.json \
+  --pull
+```
+
+It starts the image on a throwaway data directory and posts the plan's three
+route-truth rows to `/sources/manual`, plus US Lever and canonical Teamtailor controls.
+It checks each response with the same `route_problems` and source-id gates the apply
+uses. It never mounts live `/data`, never approves a row, and never retires one. Exit 0
+is the gate. On the 0.3.079 image the EU Lever probe returned `api.lever.co`, Codewizards
+returned a static row, and Fingersoft returned the existing static row; the controls
+passed. A tool-side or SQLite apply path would need its own route check.
+
+The served `source-registry-*.json` files are a published export,
+not a live backup; take a host-level `/data` backup before `--apply`.
 
 ### A zero-kept board gets a recheck window, not a retry every run
 

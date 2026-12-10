@@ -13,8 +13,9 @@ does not change live: the 2026-12-10 local run below is a functional rehearsal o
 copy, not a live write.
 
 The JSON client review is complete. The 13-row registry apply stays separate: it is
-blocked until a build with Phase 1 route truth is deployed. This plan does not seed
-that apply and does not use `coverage_registry_apply.py` as a bootstrap tool.
+blocked until the manual-add route truth gate passes on `0.3.080` (`0.3.079` fixes the
+static runner, not `/sources/manual`). This plan does not seed that apply and does
+not use `coverage_registry_apply.py` as a bootstrap tool.
 
 ## Preflight snapshot (2026-12-09, read-only)
 
@@ -505,7 +506,8 @@ cutover image, then verify:
 
 Observe one normal fetch/pipeline cycle before closing the window. Do not run the
 13-row apply in this window. Do not delete old generations until the user approves
-a separate cleanup.
+a separate cleanup; see the
+[generation cleanup plan](source-registry-generation-cleanup-plan.md).
 
 ## Risks and controls
 
@@ -519,8 +521,8 @@ a separate cleanup.
 | A fetch writes during the seed | Stop the service; busy gate; offline seed |
 | Version drift changes normalization | One cutover image; re-run the read-only check if its version changes |
 | A read rolls back to JSON after the flip | Rehearsal gate; rollback diagnostics; post-flip checks |
-| Old generations consume space | Leave them; plan a separate cleanup after approval |
-| The 13-row apply is mixed into the cutover | Keep it in a separate, later build with Phase 1 route truth |
+| Old generations consume space | Leave them; the proposed [generation cleanup plan](source-registry-generation-cleanup-plan.md) measures the live need and previews an explicit keep rule after the cutover |
+| The 13-row apply is mixed into the cutover | Keep it in a separate, later build (`0.3.080`) whose manual-add gate passes |
 
 ## Rollback
 
@@ -534,7 +536,8 @@ delete the database, and do not run the 13-row apply as part of a rollback.
 - Load the built `0.3.078` cutover image (`baluffo-cutover:0.3.078`, commit `92a55562`) on the host; it is not released. It is exported to `_out/host-cutover/` with the host scripts (see below). Its own seed and flip passed on a fresh JSON-authority copy; the dirty `0.3.077` check image was removed.
 - The live exact generation pointer is still unknown; the local pointer is `registry_20261210T124355196070000_009cd0ac56ac`.
 - The live window must be re-checked in stage 0; the last local pipeline finished `2026-12-10T10:36:46Z`.
-- The 13-row apply remains blocked on a build with Phase 1 route truth.
+- The old-generation cleanup is proposed in [`source-registry-generation-cleanup-plan.md`](source-registry-generation-cleanup-plan.md). It is blocked until this cutover completes and a live read-only snapshot is recorded; it does not delete anything yet.
+- The 13-row apply remains blocked. `0.3.079` fixes the static runner's route mapper, but `/sources/manual` still builds `api.lever.co` for the EU Lever board and adds the two custom-domain Teamtailor rows as `static` (measured on the `0.3.079` image). The manual-add fix must ship in `0.3.080`; run `tools/phase1_route_truth_check.py` against that image before the apply. The command and the gate's probes are in `docs/scraping-pipeline.md` (The container registry write path). Do not apply on `0.3.078` or `0.3.079`.
 
 ### Moving the clean image to the host without a release
 
