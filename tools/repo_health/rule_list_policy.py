@@ -189,6 +189,13 @@ RULE_LISTS: tuple[RuleList, ...] = (
         enforcement=("tests/tools/test_coverage_board_identity.py",),
     ),
     RuleList(
+        key="coverage_registry_apply_rules",
+        source="tools/coverage_registry_apply.py",
+        anchor="each with a measured reason",
+        items=ITEM_BOLD_LEADS,
+        enforcement=("tests/tools/test_coverage_apply_guards.py",),
+    ),
+    RuleList(
         key="corpus_store_rules",
         source="tests/tools/test_corpus_store.py",
         anchor="carry the weight",

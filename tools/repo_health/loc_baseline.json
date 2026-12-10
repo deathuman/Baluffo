@@ -1,13 +1,13 @@
 {
   "_comment": "Tracked source line budget. An area may not grow above its count, and a reduction must be ratcheted down here in the same change. Regenerate with: python tools/repo_health/loc_budget.py --update",
   "areas": {
-    "<root>": 2065,
+    "<root>": 2067,
     "frontend": 55771,
     "probes": 758,
     "scripts": 28573,
-    "src": 229292,
+    "src": 229520,
     "styles": 11783,
-    "tests": 333087,
-    "tools": 49399
+    "tests": 335397,
+    "tools": 51861
   }
 }

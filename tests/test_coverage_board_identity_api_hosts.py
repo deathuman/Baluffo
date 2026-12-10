@@ -20,6 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 from coverage_board_identity import (  # noqa: E402
     api_path_tenant,
+    candidate_identities,
+    candidate_identity,
     canonical_board_host,
     registry_identity,
 )
@@ -57,6 +59,7 @@ def test_both_spellings_of_a_board_resolve_to_one_identity() -> None:
 
 def test_api_hosts_fold_onto_their_career_page_host() -> None:
     assert canonical_board_host("api.ashbyhq.com") == ("ashby", "jobs.ashbyhq.com")
+    assert canonical_board_host("api.eu.lever.co") == ("lever", "jobs.eu.lever.co")
     assert canonical_board_host("boards-api.greenhouse.io") == (
         "greenhouse",
         "job-boards.greenhouse.io",
@@ -75,10 +78,48 @@ def test_the_tenant_is_read_out_of_each_api_path_shape() -> None:
         ("https://api.ashbyhq.com/posting-api/job-board/moonactive", "moonactive"),
         ("https://boards-api.greenhouse.io/v1/boards/samsung/jobs?content=true", "samsung"),
         ("https://api.lever.co/v0/postings/amanotes?mode=json", "amanotes"),
+        ("https://api.eu.lever.co/v0/postings/quanticdream?mode=json", "quanticdream"),
         ("https://api.smartrecruiters.com/v1/companies/Bet3651/postings", "bet3651"),
         ("https://apply.workable.com/api/accounts/bandai?embed=true", ""),
     ):
         assert api_path_tenant(url) == expected, url
+
+
+def test_a_teamtailor_custom_domain_folds_onto_its_tenant_subdomain() -> None:
+    """`careers.codewizards.io/jobs` is `codewizards.teamtailor.com`, one board."""
+    custom = candidate_identity(
+        {
+            "adapter": "teamtailor",
+            "host": "careers.codewizards.io",
+            "tenant": "codewizards",
+        }
+    )
+    assert custom == ("teamtailor", "codewizards.teamtailor.com", "codewizards")
+    assert custom == registry_identity(
+        "teamtailor:listing_url:https://codewizards.teamtailor.com/jobs"
+    )
+
+
+def test_a_teamtailor_candidate_matches_both_spellings() -> None:
+    identities = candidate_identities(
+        {
+            "adapter": "teamtailor",
+            "host": "careers.codewizards.io",
+            "tenant": "codewizards",
+        }
+    )
+
+    assert ("teamtailor", "careers.codewizards.io", "") in identities
+    assert ("teamtailor", "codewizards.teamtailor.com", "codewizards") in identities
+
+
+def test_an_eu_lever_candidate_also_matches_the_account_spelling() -> None:
+    identities = candidate_identities(
+        {"adapter": "lever", "host": "jobs.eu.lever.co", "tenant": "quanticdream"}
+    )
+
+    assert ("lever", "jobs.eu.lever.co", "quanticdream") in identities
+    assert ("lever", "jobs.lever.co", "quanticdream") in identities
 
 
 def test_static_identities_are_unchanged_by_the_api_folding() -> None:

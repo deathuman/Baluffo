@@ -31,6 +31,12 @@ DEFAULT_INCREMENTAL_EMPTY_SOURCE_MIN_ZERO_RUNS = int(
 )
 DEFAULT_INCREMENTAL_DEAD_SOURCE_MINUTES = common_config.DEFAULT_INCREMENTAL_DEAD_SOURCE_MINUTES
 
+# A board that answered and kept nothing gets a recheck window of its own. It is not a
+# failure, so the failure circuit breaker does not cover it, and returning it every run
+# is the single largest recurring fetch cost: 227 of the 526 failed rows in
+# fetch_a7225e7489 were `no_jobs`.
+NO_JOBS_RECHECK_MINUTES = 7 * 24 * 60
+
 _STATIC_DEAD_SOURCE_TOKENS = (
     "dead_listing_page",
     "parser_stale",
@@ -59,6 +65,7 @@ NON_FETCH_SKIP_REASONS = frozenset(
         "skip_fresh",
         "static_revalidated_fresh",
         "within_freshness_window",
+        "no_jobs_recheck_due_later",
     }
 )
 
@@ -181,6 +188,14 @@ def decision_window_minutes(entry: dict[str, Any], *, adapter: str) -> int:
     return DEFAULT_INCREMENTAL_PROVIDER_STABLE_MINUTES
 
 
+def compute_no_jobs_next_check_at(checked_at: str) -> str:
+    """When a zero-kept board is worth asking again, or ``""`` for an unreadable clock."""
+    checked_dt = parse_datetime(checked_at)
+    if not checked_dt:
+        return ""
+    return (checked_dt + timedelta(minutes=NO_JOBS_RECHECK_MINUTES)).isoformat()
+
+
 def compute_next_eligible_check_at(entry: dict[str, Any], *, adapter: str, checked_at: str) -> str:
     checked_dt = parse_datetime(checked_at)
     if not checked_dt:
@@ -202,8 +217,21 @@ def get_incremental_cache_decision(
     if not isinstance(entry, dict):
         return {"cacheDecision": "run_now", "cacheDecisionReason": "no_cache_state"}
     effective_adapter = adapter_for_cache(source_name, entry, adapter=adapter)
-    next_eligible = parse_datetime(entry.get("nextEligibleCheckAt"))
     now_dt = datetime.now(UTC)
+    no_jobs_recheck = parse_datetime(entry.get("nextCheckAt"))
+    if (
+        no_jobs_recheck
+        and no_jobs_recheck > now_dt
+        and str(entry.get("lastStatus") or "").lower() != "error"
+    ):
+        # A board that answered and kept nothing waits its recheck window instead of
+        # returning every run. The reason keeps the skip visible: the row is reported
+        # as excluded, not hidden.
+        return {
+            "cacheDecision": "skip_fresh",
+            "cacheDecisionReason": "no_jobs_recheck_due_later",
+        }
+    next_eligible = parse_datetime(entry.get("nextEligibleCheckAt"))
     if next_eligible and next_eligible > now_dt:
         if effective_adapter == "static" and not _has_fetch_success_history(entry):
             return {"cacheDecision": "run_now", "cacheDecisionReason": "no_success_history"}

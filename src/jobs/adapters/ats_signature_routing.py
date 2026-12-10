@@ -21,8 +21,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs
 
+from src.jobs.adapters.static_runtime_support import parse_page_url
 from src.jobs.common.greenhouse_identity import greenhouse_board_api_url
 from src.jobs.text_utils import clean_text
 
@@ -139,15 +140,19 @@ def _candidate_urls(html: str, page_url: str) -> list[str]:
     )
     unique: list[str] = []
     seen: set[str] = set()
+    paths: dict[str, str] = {}
     for url in found:
         if not url or url in seen:
             continue
+        parsed = parse_page_url(url)
+        if parsed is None:
+            continue
         seen.add(url)
         unique.append(url)
+        paths[url] = parsed.path or ""
 
     def _sort_key(url: str) -> tuple[int, int, int]:
-        parsed = urlparse(url)
-        segments = [segment for segment in parsed.path.split("/") if segment]
+        segments = [segment for segment in paths.get(url, "").split("/") if segment]
         detail = int(any(segment.lower() in {"job", "jobs"} for segment in segments[1:-1]))
         return (detail, len(segments), len(url))
 
@@ -185,7 +190,27 @@ def _greenhouse_fields(host: str, path: str, query: dict[str, list[str]]) -> dic
     }
 
 
-def _lever_fields(_host: str, path: str) -> dict[str, str] | None:
+# Lever runs two deployments. A board on `jobs.eu.lever.co` is not on the global
+# `api.lever.co`: that endpoint answers 404 "Document not found" for the same account.
+# Quantic Dream is the measured case (EU board, 1 opening, global API 404, EU API 200).
+def lever_api_base_url(host: str) -> str:
+    """Lever's global API base, or its EU base for a board served in the EU region."""
+    lowered = str(host or "").strip().lower().removeprefix("www.")
+    if lowered == "eu.lever.co" or lowered.endswith(".eu.lever.co"):
+        return "https://api.eu.lever.co"
+    return "https://api.lever.co"
+
+
+def lever_api_url(host: str, account: str) -> str:
+    return f"{lever_api_base_url(host)}/v0/postings/{account}?mode=json"
+
+
+def lever_board_url(host: str, account: str) -> str:
+    page_host = "jobs.eu.lever.co" if "eu.lever.co" in str(host or "").lower() else "jobs.lever.co"
+    return f"https://{page_host}/{account}"
+
+
+def _lever_fields(host: str, path: str) -> dict[str, str] | None:
     segments = [piece for piece in path.split("/") if piece]
     if "postings" in segments:
         index = segments.index("postings")
@@ -197,7 +222,8 @@ def _lever_fields(_host: str, path: str) -> dict[str, str] | None:
         return None
     return {
         "account": account,
-        "api_url": f"https://api.lever.co/v0/postings/{account}?mode=json",
+        "api_url": lever_api_url(host, account),
+        "board_url": lever_board_url(host, account),
     }
 
 
@@ -225,16 +251,24 @@ def _workable_fields(host: str, path: str, query: dict[str, list[str]]) -> dict[
     }
 
 
-def _teamtailor_fields(host: str, path: str) -> dict[str, str] | None:
-    if host.endswith(".teamtailor.com"):
+# Path segments a Teamtailor custom domain uses for its board. They are page chrome,
+# never a tenant: `careers.codewizards.io/jobs` has tenant `codewizards`, and reading
+# the first segment gave `jobs` -> `https://jobs.teamtailor.com`, a board nobody owns.
+_TEAMTAILOR_NON_TENANT_SEGMENTS = frozenset(
+    {"jobs", "job", "careers", "career", "karriere", "positions", "openings", "vacancies"}
+)
+
+
+def _teamtailor_fields(host: str, path: str, tenant: str = "") -> dict[str, str] | None:
+    if not tenant and host.endswith(".teamtailor.com"):
         tenant = host.split(".teamtailor.com", 1)[0]
-    else:
-        tenant = _first_segment(path)
+    elif not tenant:
+        tenant = _first_segment(path, set(_TEAMTAILOR_NON_TENANT_SEGMENTS))
     tenant = clean_text(tenant).strip("/").lower()
     if not tenant:
         return None
     board_url = f"https://{tenant}.teamtailor.com"
-    return {"listing_url": f"{board_url}/jobs", "base_url": board_url}
+    return {"tenant": tenant, "listing_url": f"{board_url}/jobs", "base_url": board_url}
 
 
 def _bamboohr_fields(host: str) -> dict[str, str] | None:
@@ -280,8 +314,10 @@ def _smartrecruiters_fields(host: str, path: str) -> dict[str, str] | None:
     }
 
 
-def _route_fields(adapter: str, url: str) -> dict[str, str] | None:
-    parsed = urlparse(url)
+def _route_fields(adapter: str, url: str, tenant: str = "") -> dict[str, str] | None:
+    parsed = parse_page_url(url)
+    if parsed is None:
+        return None
     host = (parsed.hostname or "").strip().lower()
     path = parsed.path or ""
     query = parse_qs(parsed.query)
@@ -292,7 +328,9 @@ def _route_fields(adapter: str, url: str) -> dict[str, str] | None:
     if adapter == "workable":
         return _workable_fields(host, path, query)
     if adapter == "teamtailor":
-        return _teamtailor_fields(host, path)
+        # A custom domain cannot name its tenant in the URL. The caller may know it
+        # from the board itself; without that, the route is not guessed.
+        return _teamtailor_fields(host, path, tenant)
     if adapter == "bamboohr":
         return _bamboohr_fields(host)
     if adapter == "workday":
@@ -306,7 +344,7 @@ def _board_url(adapter: str, host: str, fields: dict[str, str]) -> str:
     if adapter == "greenhouse":
         return f"https://job-boards.greenhouse.io/{fields['slug']}"
     if adapter == "lever":
-        return f"https://jobs.lever.co/{fields['account']}"
+        return fields.get("board_url") or f"https://jobs.lever.co/{fields['account']}"
     if adapter == "workable":
         return f"https://apply.workable.com/{fields['account']}"
     if adapter == "teamtailor":
@@ -328,7 +366,7 @@ def _tenant_for(adapter: str, host: str, fields: dict[str, str]) -> str:
     if adapter == "workable":
         return fields.get("account", "")
     if adapter == "teamtailor":
-        return host.split(".teamtailor.com", 1)[0]
+        return fields.get("tenant") or ""
     if adapter == "bamboohr":
         return host.split(".bamboohr.com", 1)[0]
     if adapter == "workday":
@@ -338,12 +376,57 @@ def _tenant_for(adapter: str, host: str, fields: dict[str, str]) -> str:
     return ""
 
 
+def _route_candidate(
+    candidate: str,
+    *,
+    adapter: str,
+    tenant: str,
+    page_url: str,
+    signature_token: str,
+    evidence: str,
+) -> dict[str, Any] | None:
+    """Turn one candidate URL into a route, or None when it proves nothing."""
+    parsed = parse_page_url(candidate)
+    if parsed is None:
+        return None
+    host = (parsed.hostname or "").strip().lower()
+    candidate_adapter = adapter_for_ats_host(host)
+    if not candidate_adapter:
+        # A custom Teamtailor domain carries no vendor host. When the caller names
+        # the adapter and the tenant, its own page is the route: the board URL is
+        # built from the tenant, so the served page only has to prove which board
+        # this is.
+        if adapter == "teamtailor" and tenant and _clean_url(candidate) == _clean_url(page_url):
+            candidate_adapter = "teamtailor"
+        else:
+            return None
+    if adapter and candidate_adapter != adapter:
+        return None
+    fields = _route_fields(candidate_adapter, candidate, tenant)
+    if not fields:
+        return None
+    board_url = _board_url(candidate_adapter, host, fields)
+    resolved_tenant = _tenant_for(candidate_adapter, host, fields)
+    if not board_url or not resolved_tenant:
+        return None
+    return {
+        "adapter": candidate_adapter,
+        "signature": signature_token,
+        "boardUrl": board_url,
+        "host": host,
+        "tenant": resolved_tenant,
+        "fields": fields,
+        "evidence": evidence or ("page_host" if candidate == page_url else "html_link"),
+    }
+
+
 def extract_ats_route(
     html: str,
     page_url: str,
     *,
     expected_adapter: str = "",
     evidence: str = "",
+    tenant: str = "",
 ) -> dict[str, Any] | None:
     """Derive a provider route from an ATS host or an ATS link in the page.
 
@@ -361,7 +444,8 @@ def extract_ats_route(
     if adapter and adapter not in ROUTABLE_ADAPTERS:
         return None
 
-    page_host = (urlparse(_clean_url(page_url)).hostname or "").strip().lower()
+    page_parsed = parse_page_url(_clean_url(page_url))
+    page_host = (page_parsed.hostname or "").strip().lower() if page_parsed else ""
     page_adapter = adapter_for_ats_host(page_host)
     if not adapter and page_adapter:
         adapter = page_adapter
@@ -370,29 +454,16 @@ def extract_ats_route(
         candidates.insert(0, _clean_url(page_url))
 
     for candidate in candidates:
-        parsed = urlparse(candidate)
-        host = (parsed.hostname or "").strip().lower()
-        candidate_adapter = adapter_for_ats_host(host)
-        if not candidate_adapter:
-            continue
-        if adapter and candidate_adapter != adapter:
-            continue
-        fields = _route_fields(candidate_adapter, candidate)
-        if not fields:
-            continue
-        board_url = _board_url(candidate_adapter, host, fields)
-        tenant = _tenant_for(candidate_adapter, host, fields)
-        if not board_url or not tenant:
-            continue
-        return {
-            "adapter": candidate_adapter,
-            "signature": signature.token if signature else "",
-            "boardUrl": board_url,
-            "host": host,
-            "tenant": tenant,
-            "fields": fields,
-            "evidence": evidence or ("page_host" if candidate == page_url else "html_link"),
-        }
+        route = _route_candidate(
+            candidate,
+            adapter=adapter,
+            tenant=tenant,
+            page_url=page_url,
+            signature_token=signature.token if signature else "",
+            evidence=evidence,
+        )
+        if route is not None:
+            return route
     return None
 
 

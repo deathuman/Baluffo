@@ -1,0 +1,309 @@
+"""Stamp state rows ahead of a run: park static failures, or schedule a no-jobs recheck.
+
+Two state-only backfills share this tool because they share the same discipline: print
+the plan, assert its size with ``--expect-count``, require ``--apply``, back up first,
+read back after writing.
+
+**Park.** The gate lives in ``src/jobs/state_source_records.py``
+(``static_circuit_breaker_policy``): six failures, seven days, reported as ``excluded``
+with ``circuit_breaker_active_until:<iso>``. It only stamps the timestamp when a failure
+is applied, so rows already at 6+ consecutive failures would pay one more full fetch
+before they park. This tool stamps them ahead of the next run.
+
+**No-jobs recheck.** A board that answered and kept nothing is not a failure, so the
+circuit breaker never covers it and it returns on every run. ``--schedule-no-jobs`` stamps
+``nextCheckAt`` so the incremental cache skips it until the window ends, and the skip is
+reported as ``excluded`` with ``no_jobs_recheck_due_later``.
+
+**Due list.** ``--list-due`` prints the parked rows whose recheck window has arrived. It
+is read-only: a due row goes to a probe list, and only a passing adapter fetch revives
+it.
+
+    python tools/park_static_failures.py --state data/jobs-source-state.json
+    python tools/park_static_failures.py --state data/jobs-source-state.json \\
+        --expect-count 541 --apply
+    python tools/park_static_failures.py --state data/jobs-source-state.json \\
+        --schedule-no-jobs --recheck-days 7 --expect-count 227 --apply
+    python tools/park_static_failures.py --state data/jobs-source-state.json \\
+        --list-due --due-after-days 30 --out _out/park-due.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from src.jobs.common.datetime_utils import parse_datetime  # noqa: E402
+from src.jobs.state_source_records import (  # noqa: E402
+    STATIC_CIRCUIT_BREAKER_MIN_COOLDOWN_MINUTES,
+    STATIC_CIRCUIT_BREAKER_MIN_FAILURES,
+    read_source_state,
+    write_source_state,
+)
+
+DEFAULT_DAYS = STATIC_CIRCUIT_BREAKER_MIN_COOLDOWN_MINUTES // (24 * 60)
+DEFAULT_NO_JOBS_RECHECK_DAYS = 7
+DEFAULT_DUE_AFTER_DAYS = 30
+
+
+def select_candidates(
+    state_rows: dict[str, dict[str, Any]],
+    *,
+    min_failures: int = STATIC_CIRCUIT_BREAKER_MIN_FAILURES,
+    days: int = DEFAULT_DAYS,
+    now: datetime | None = None,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Return ({source name: new quarantinedUntilAt}, {source name: skip reason})."""
+    clock = now or datetime.now(UTC)
+    new_until = (clock + timedelta(days=max(1, int(days)))).isoformat()
+    planned: dict[str, str] = {}
+    skipped: dict[str, str] = {}
+    for name, entry in state_rows.items():
+        if not str(name).startswith("static_source::"):
+            skipped[name] = "not_static"
+            continue
+        if not isinstance(entry, dict):
+            skipped[name] = "not_a_row"
+            continue
+        if str(entry.get("lastStatus") or "").lower() != "error":
+            skipped[name] = "not_error"
+            continue
+        if int(entry.get("consecutiveFailures") or 0) < int(min_failures):
+            skipped[name] = "below_threshold"
+            continue
+        existing = str(entry.get("quarantinedUntilAt") or "")
+        if existing:
+            try:
+                if datetime.fromisoformat(existing) >= datetime.fromisoformat(new_until):
+                    skipped[name] = "already_quarantined_longer"
+                    continue
+            except ValueError:
+                pass
+        planned[name] = new_until
+    return planned, skipped
+
+
+def select_no_jobs_recheck(
+    state_rows: dict[str, dict[str, Any]],
+    *,
+    days: int = DEFAULT_NO_JOBS_RECHECK_DAYS,
+    now: datetime | None = None,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Return ({source name: nextCheckAt}, {source name: skip reason}) for zero-kept rows.
+
+    Only a successful fetch with no kept jobs qualifies. A failed row stays on the
+    failure path, and a row that kept jobs is being fetched for its own sake.
+    """
+    clock = now or datetime.now(UTC)
+    new_at = (clock + timedelta(days=max(1, int(days)))).isoformat()
+    planned: dict[str, str] = {}
+    skipped: dict[str, str] = {}
+    for name, entry in state_rows.items():
+        if not isinstance(entry, dict):
+            skipped[name] = "not_a_row"
+            continue
+        if str(entry.get("lastStatus") or "").lower() != "ok":
+            skipped[name] = "not_ok"
+            continue
+        if int(entry.get("lastKeptCount") or 0) > 0:
+            skipped[name] = "kept_jobs"
+            continue
+        if int(entry.get("consecutiveFailures") or 0) > 0:
+            skipped[name] = "has_failures"
+            continue
+        existing = parse_datetime(entry.get("nextCheckAt"))
+        if existing and existing >= parse_datetime(new_at):
+            skipped[name] = "already_scheduled_later"
+            continue
+        planned[name] = new_at
+    return planned, skipped
+
+
+def select_due_for_recheck(
+    state_rows: dict[str, dict[str, Any]],
+    *,
+    due_after_days: int = DEFAULT_DUE_AFTER_DAYS,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Parked rows whose recheck window has arrived, oldest failure first.
+
+    A parked row with no readable failure time is due: it cannot prove it is recent, and
+    the list is a probe queue rather than a revival.
+    """
+    clock = now or datetime.now(UTC)
+    cutoff = clock - timedelta(days=max(1, int(due_after_days)))
+    due: list[dict[str, Any]] = []
+    for name, entry in state_rows.items():
+        if not isinstance(entry, dict):
+            continue
+        quarantined = str(entry.get("quarantinedUntilAt") or "")
+        if not quarantined:
+            continue
+        last_failure = parse_datetime(entry.get("lastFailureAt"))
+        if last_failure and last_failure > cutoff:
+            continue
+        due.append(
+            {
+                "name": name,
+                "lastFailureAt": entry.get("lastFailureAt") or "",
+                "quarantinedUntilAt": quarantined,
+                "consecutiveFailures": int(entry.get("consecutiveFailures") or 0),
+                "lastError": str(entry.get("lastError") or "")[:200],
+            }
+        )
+    due.sort(key=lambda row: str(row.get("lastFailureAt") or ""))
+    return due
+
+
+def _backup_state(state_path: Path, *, backup_dir: Path) -> Path:
+    backup_dir = Path(backup_dir)
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    # The state may live as plain JSON or as its gzip-backed sibling; the writer
+    # picks whichever storage is active, so back up every file that exists.
+    candidates = [state_path, state_path.with_suffix(state_path.suffix + ".gz")]
+    backup_path = backup_dir / f"jobs-source-state.{stamp}.json"
+    for candidate in candidates:
+        if candidate.exists():
+            suffix = ".json.gz" if candidate.suffix == ".gz" else ".json"
+            shutil.copy2(candidate, backup_dir / f"jobs-source-state.{stamp}{suffix}")
+    return backup_path
+
+
+def apply_state_fields(
+    state_path: Path,
+    planned: dict[str, dict[str, Any]],
+    *,
+    backup_dir: Path,
+) -> Path:
+    """Back up, write the planned fields through the state writer, then read back."""
+    rows = read_source_state(Path(state_path))
+    missing = sorted(name for name in planned if name not in rows)
+    if missing:
+        raise SystemExit(f"{len(missing)} planned row(s) missing from the file, e.g. {missing[0]}")
+
+    backup_path = _backup_state(Path(state_path), backup_dir=backup_dir)
+    for name, fields in planned.items():
+        rows[name].update(fields)
+    write_source_state(Path(state_path), rows)
+
+    readback = read_source_state(Path(state_path))
+    applied = sum(
+        1
+        for name, fields in planned.items()
+        if all(readback.get(name, {}).get(key) == value for key, value in fields.items())
+    )
+    if applied != len(planned):
+        raise SystemExit(f"read-back mismatch: applied {applied} of {len(planned)}")
+    return backup_path
+
+
+def apply_backfill(state_path: Path, planned: dict[str, str], *, backup_dir: Path) -> Path:
+    """Back up, stamp ``quarantinedUntilAt``, then read back (the park path)."""
+    return apply_state_fields(
+        state_path,
+        {name: {"quarantinedUntilAt": until} for name, until in planned.items()},
+        backup_dir=backup_dir,
+    )
+
+
+def _print_reasons(skipped: dict[str, str]) -> None:
+    reasons = {
+        reason: list(skipped.values()).count(reason) for reason in sorted(set(skipped.values()))
+    }
+    print("skipped:", reasons)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--state", required=True, type=Path, help="jobs-source-state.json to update"
+    )
+    parser.add_argument("--min-failures", type=int, default=STATIC_CIRCUIT_BREAKER_MIN_FAILURES)
+    parser.add_argument("--days", type=int, default=DEFAULT_DAYS)
+    parser.add_argument("--backup-dir", type=Path, default=Path("_out"))
+    parser.add_argument("--expect-count", type=int, default=None)
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument(
+        "--schedule-no-jobs",
+        action="store_true",
+        help="stamp nextCheckAt on zero-kept rows instead of parking failed ones",
+    )
+    parser.add_argument("--recheck-days", type=int, default=DEFAULT_NO_JOBS_RECHECK_DAYS)
+    parser.add_argument(
+        "--list-due",
+        action="store_true",
+        help="print parked rows due for a recheck; never writes state",
+    )
+    parser.add_argument("--due-after-days", type=int, default=DEFAULT_DUE_AFTER_DAYS)
+    parser.add_argument("--out", type=Path, help="write the due list here (with --list-due)")
+    args = parser.parse_args(argv)
+
+    rows = read_source_state(args.state)
+    print(f"state: {args.state} ({len(rows)} rows)")
+
+    if args.list_due:
+        due = select_due_for_recheck(rows, due_after_days=args.due_after_days)
+        print(f"due: {len(due)} parked row(s) older than {args.due_after_days} days")
+        for row in due[:5]:
+            print(f"  {row['name']}  lastFailure={row['lastFailureAt']}")
+        if args.out:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(
+                json.dumps({"due": due}, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
+            print(f"due list written to {args.out}")
+        return 0
+
+    if args.schedule_no_jobs:
+        planned_values, skipped = select_no_jobs_recheck(
+            rows, days=args.recheck_days, now=datetime.now(UTC)
+        )
+        field = "nextCheckAt"
+        print(
+            f"plan: {len(planned_values)} zero-kept row(s) get a {args.recheck_days}-day "
+            "no-jobs recheck"
+        )
+        _print_reasons(skipped)
+        for name in sorted(planned_values)[:5]:
+            print(f"  {name}  lastKeptCount={rows[name].get('lastKeptCount')}")
+        planned = {name: {field: value} for name, value in planned_values.items()}
+    else:
+        planned_values, skipped = select_candidates(
+            rows, min_failures=args.min_failures, days=args.days
+        )
+        print(
+            f"plan: {len(planned_values)} static row(s) at {args.min_failures}+ failures get a "
+            f"{args.days}-day park"
+        )
+        _print_reasons(skipped)
+        for name in sorted(planned_values)[:5]:
+            print(f"  {name}  failures={rows[name].get('consecutiveFailures')}")
+        planned = {name: {"quarantinedUntilAt": until} for name, until in planned_values.items()}
+
+    if not args.apply:
+        print("dry run: pass --apply --expect-count <n> to write")
+        return 0
+    if args.expect_count is None:
+        raise SystemExit("--apply requires --expect-count <n>")
+    if args.expect_count != len(planned):
+        raise SystemExit(
+            f"plan size {len(planned)} does not match --expect-count {args.expect_count}"
+        )
+
+    backup_path = apply_state_fields(args.state, planned, backup_dir=args.backup_dir)
+    print(f"applied {len(planned)} update(s); backup: {backup_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -31,6 +31,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
@@ -43,6 +44,18 @@ if _TOOLS_DIR not in sys.path:
 # Imported after the path setup above: this tool runs from tools/, where the repo
 # root is not otherwise importable. An earlier version put the insert after the
 # import and every background run died with ModuleNotFoundError on `src`.
+from coverage_board_identity import registry_identities  # noqa: E402
+from coverage_registration_rule import (  # noqa: E402, I001
+    bucket_rows,
+    bucket_total,
+    totals,
+)
+from coverage_registry_apply import (  # noqa: E402
+    load_registry_ids,
+    load_registry_ids_from_db,
+)
+
+from src.jobs.adapters.ats_signature_routing import lever_api_url  # noqa: E402
 from src.jobs.adapters.parsers.personio import parse_personio_feed_xml  # noqa: E402
 from src.jobs.adapters.static_detail_heuristics_filter import (  # noqa: E402, I001
     _DEFAULT_DETAIL_PATH_TOKENS,
@@ -142,9 +155,22 @@ def list_url_for(candidate: Mapping[str, Any]) -> str:
     if adapter == "greenhouse":
         slug = candidate.get("slug") or ""
         return greenhouse_row_api_url(slug, candidate) if slug else ""
+    if adapter == "bamboohr":
+        # The runtime falls back to `/careers/list` when the `/careers` page is a JS
+        # shell, and the shell is what a GET sees. Verifying the shell would file a
+        # working board as JS-rendered when the API can answer directly.
+        return str(candidate.get("api_url") or candidate.get("listing_url") or "")
     if adapter == "lever":
+        # A row that already carries its API URL keeps it: an EU board lives on
+        # api.eu.lever.co, and the global host answers 404 for the same account.
+        api_url = str(candidate.get("api_url") or "")
+        if api_url:
+            return api_url
         account = candidate.get("account") or ""
-        return f"https://api.lever.co/v0/postings/{account}?mode=json" if account else ""
+        if not account:
+            return ""
+        host = urlparse(str(candidate.get("board_url") or candidate.get("listing_url") or ""))
+        return lever_api_url(host.hostname or "", str(account))
     if adapter == "ashby":
         url = str(candidate.get("board_url") or "")
         tenant = url.rstrip("/").rsplit("/", 1)[-1] if url else ""
@@ -443,7 +469,41 @@ def verify_structured_candidate(
     }
 
 
-def verify_candidate(candidate: Mapping[str, Any], *, timeout: float = 40.0) -> dict[str, Any]:
+# SmartRecruiters answers `200 []` for any company id, real or invented. An empty
+# posting list therefore proves nothing about the tenant; only a company lookup does.
+_SR_COMPANY_RE = re.compile(r"v1/companies/([^/?#]+)", re.IGNORECASE)
+
+
+def smartrecruiters_company_id(candidate: Mapping[str, Any]) -> str:
+    company_id = str(candidate.get("company_id") or "").strip()
+    if company_id:
+        return company_id
+    for key in ("api_url", "board_url", "listing_url"):
+        match = _SR_COMPANY_RE.search(str(candidate.get(key) or ""))
+        if match:
+            return match.group(1).strip("/")
+    return ""
+
+
+def smartrecruiters_tenant_status(company_id: str, *, timeout: float = 40.0) -> bool | None:
+    """Whether the company id exists: True, False, or None when it cannot be told.
+
+    A 401/403/timeout is not proof of a missing tenant, so it stays unknown rather
+    than being folded into either answer.
+    """
+    if not company_id:
+        return False
+    status, _payload = probe.http_get(
+        f"https://api.smartrecruiters.com/v1/companies/{company_id}", timeout=timeout
+    )
+    if status == 200:
+        return True
+    if status in (404, 410):
+        return False
+    return None
+
+
+def _verify_candidate(candidate: Mapping[str, Any], *, timeout: float = 40.0) -> dict[str, Any]:
     """Fetch one candidate board and record what came back."""
     adapter = str(candidate.get("adapter") or "")
     if adapter in STRUCTURED_ADAPTERS:
@@ -527,6 +587,27 @@ def verify_candidate(candidate: Mapping[str, Any], *, timeout: float = 40.0) -> 
             VERDICT_UNKNOWN,
             f"list endpoint returned {len(payload)} bytes in an unrecognised shape",
         )
+    tenant_proof = ""
+    if adapter == "smartrecruiters" and verdict == VERDICT_EMPTY:
+        company_id = smartrecruiters_company_id(candidate)
+        tenant_status = smartrecruiters_tenant_status(company_id, timeout=timeout)
+        # Only a confirmed tenant keeps `empty`. A missing tenant and an unreadable
+        # lookup are both "not proved": the API answers 200 [] for any id, so an empty
+        # list is evidence of nothing on its own.
+        if tenant_status is not True:
+            verdict = VERDICT_UNKNOWN
+            if tenant_status is False:
+                reason = (
+                    f"tenant {company_id or '(none)'} does not exist; SmartRecruiters answers "
+                    "200 [] for any company id, so an empty list proves nothing"
+                )
+            else:
+                reason = (
+                    f"tenant {company_id or '(none)'} could not be confirmed "
+                    "(company lookup unreadable); an empty list proves nothing"
+                )
+        else:
+            tenant_proof = "company-endpoint"
     return {
         "id": candidate.get("id"),
         "adapter": adapter,
@@ -536,8 +617,48 @@ def verify_candidate(candidate: Mapping[str, Any], *, timeout: float = 40.0) -> 
         "rows": rows or 0,
         "anchors": anchors,
         "url": url,
+        "tenantProof": tenant_proof,
         "gameRoles": game_role_rows(payload),
     }
+
+
+# Adapters whose empty answer is about a named tenant. An HTML board that returns `{}`
+# names nobody: `{}` is a valid empty listing for a JSON feed factory, not for a page.
+TENANT_KEYED_ENDPOINT_ADAPTERS = frozenset(
+    {
+        "lever",
+        "workable",
+        "bamboohr",
+        "smartrecruiters",
+        "greenhouse",
+        "ashby",
+        "recruitee",
+        "personio",
+        "pinpoint",
+        "breezy",
+        "jazzhr",
+        "workday",
+    }
+)
+
+
+def tenant_proof_for(result: Mapping[str, Any]) -> str:
+    """What proves this board's tenant: rows, a tenant-keyed empty answer, or nothing."""
+    verdict = str(result.get("verdict") or "")
+    if verdict == VERDICT_COLLECTS:
+        return "board-endpoint"
+    adapter = str(result.get("adapter") or "")
+    if verdict == VERDICT_EMPTY and adapter in TENANT_KEYED_ENDPOINT_ADAPTERS:
+        return "board-endpoint-empty"
+    return ""
+
+
+def verify_candidate(candidate: Mapping[str, Any], *, timeout: float = 40.0) -> dict[str, Any]:
+    """`_verify_candidate`, with the tenant-proof field filled in one place."""
+    result = _verify_candidate(candidate, timeout=timeout)
+    if not result.get("tenantProof"):
+        result["tenantProof"] = tenant_proof_for(result)
+    return result
 
 
 def run_adapter_controls(*, timeout: float = 40.0) -> dict[str, dict[str, Any]]:
@@ -584,6 +705,7 @@ def verify_candidates(
                     "reason": f"adapter control failed ({control.get('detail')}), so this proves nothing",
                     "status": 0,
                     "rows": 0,
+                    "tenantProof": "",
                 }
             )
             continue
@@ -646,6 +768,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--adapter", help="only verify this adapter")
     parser.add_argument("--verdict", help="only keep this verdict")
     parser.add_argument("--limit", type=int, help="verify at most this many boards")
+    parser.add_argument(
+        "--registry-db",
+        type=Path,
+        help=(
+            "SQLite registry authority; its rows are deduped out of the register bucket so "
+            "this artifact agrees with coverage_register --apply"
+        ),
+    )
+    parser.add_argument(
+        "--registry",
+        type=Path,
+        help="registry JSON export, for dedupe when the database is not available",
+    )
     parser.add_argument("--timeout", type=float, default=40.0)
     parser.add_argument("--show", type=int, default=40)
     args = parser.parse_args(argv)
@@ -667,14 +802,50 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"adapter controls failed: {', '.join(broken)} -- their boards report 'unknown', not 'empty'"
         )
 
-    results = verify_candidates(candidates, timeout=args.timeout, controls=controls)
+    all_results = verify_candidates(candidates, timeout=args.timeout, controls=controls)
+    results = all_results
     if args.verdict:
         results = [r for r in results if r.get("verdict") == args.verdict]
 
-    out = {"controls": controls, "results": results, "summary": summarise(results, candidates)}
+    # The board list also holds the rows that had no provider route. They belong in the
+    # report: an artifact with 20 rows and no no-route bucket hides a third of the plan.
+    no_route = [r for r in (payload.get("no_route") or []) if isinstance(r, Mapping)]
+    # Dedupe against the same registry the write will use. Without a registry source the
+    # bucket counts every tenant-proved board as new, which disagrees with
+    # `coverage_register --apply` the moment one of them is already registered.
+    known: set[tuple[str, str, str]] = set()
+    if args.registry_db or args.registry:
+        known = registry_identities(
+            load_registry_ids(args.registry) | load_registry_ids_from_db(args.registry_db)
+        )
+        if not known:
+            print(
+                "WARNING: dedupe is inert: the registry source is missing or empty, so "
+                "every tenant-proved board counts as new"
+            )
+    buckets = bucket_rows(candidates, all_results, no_route=no_route, known_identities=known)
+    bucket_totals = totals(buckets)
+    partial = bool(args.adapter or args.limit)
+    out = {
+        "controls": controls,
+        "results": results,
+        "no_route": no_route,
+        "buckets": buckets,
+        "totals": bucket_totals,
+        "totalRows": bucket_total(buckets),
+        "partial": partial,
+        "inputRows": len(payload.get("candidates") or []),
+        "summary": summarise(results, candidates),
+    }
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
+        print(
+            "buckets: "
+            + ", ".join(f"{name} {count}" for name, count in bucket_totals.items())
+            + f"; total rows {bucket_total(buckets)}"
+            + (f" (partial: {len(candidates)} of {out['inputRows']} input rows)" if partial else "")
+        )
     print(render(results, limit=args.show))
     return 0
 

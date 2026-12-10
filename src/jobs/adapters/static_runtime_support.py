@@ -15,7 +15,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urljoin, urlparse
+from urllib.parse import ParseResult, urljoin, urlparse
 
 from src.jobs.common.fetch import fetch_with_retries
 from src.jobs.common.http import (
@@ -48,6 +48,19 @@ _MAX_STATIC_REDIRECT_HOPS = 4
 _INLINE_ASSET_SCHEMES = frozenset({"data", "blob"})
 
 
+def parse_page_url(url: str) -> ParseResult | None:
+    """``urlparse`` for page-controlled URLs that cannot abort a source.
+
+    Careers pages embed unrendered templates such as ``https://[a-zA-Z0-9-]+``;
+    ``urlparse`` raises ``ValueError: Invalid IPv6 URL`` on the bracket host. A
+    caller that parses only to *sort* or *compare* must skip such text, not fail
+    the board (gasketgames.com, 2026-12-09)."""
+    try:
+        return urlparse(url)
+    except ValueError:
+        return None
+
+
 def is_fetchable_http_url(url: str) -> bool:
     """True only for absolute http(s) URLs with a host.
 
@@ -57,9 +70,8 @@ def is_fetchable_http_url(url: str) -> bool:
     text = clean_text(url)
     if not text:
         return False
-    try:
-        parsed = urlparse(text)
-    except ValueError:
+    parsed = parse_page_url(text)
+    if parsed is None:
         return False
     return (parsed.scheme or "").lower() in {"http", "https"} and bool(parsed.hostname)
 

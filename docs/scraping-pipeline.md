@@ -175,6 +175,79 @@ Treat it as a crash-path defect to be fixed at the seam (see `safe_page_urljoin`
 evidence the boards are dead. Do not re-diagnose these boards as genuinely unreachable: spot-checks
 against the live sites are what distinguish the two.
 
+### A dead static row parks; it does not retry every run
+
+Static listing rows use a longer repeated-failure gate than provider loaders
+(`static_circuit_breaker_policy` in `src/jobs/state_source_records.py`): **6
+consecutive failures, 7 days**. The provider values (3 failures, 180 min) suit a
+loader whose failure is usually a throttle, but a static board that 404s or
+redirects off-site is not fixed by a fetch 11 hours later. The 2026-12-09 run
+(`fetch_a7225e7489`) is the measured case: 526 failed static rows, 494 of them at
+6-10 consecutive failures, 23% of source worker time.
+
+A parked row is never hidden. It is reported as `excluded` with
+`circuit_breaker_active_until:<iso>`, exactly like a provider row. The configured
+`--circuit-breaker-failures` / `--circuit-breaker-cooldown-minutes` stay a floor, so
+a stricter policy wins and `0` still disables the gate. Manual recovery uses
+`--ignore-circuit-breaker`.
+
+Rows that already carry the failures before this policy ships can be stamped ahead
+of the next run with `tools/park_static_failures.py` (dry run by default; `--apply`
+requires `--expect-count`, and it backs up the state file first).
+
+### Route truth: the EU Lever host and a custom-domain Teamtailor tenant
+
+Two board routes are not derivable from the URL shape alone, and both were measured on
+the 2026-12-09 repoint set.
+
+- **Lever runs two deployments.** `jobs.eu.lever.co/<account>` is served by
+  `api.eu.lever.co/v0/postings/<account>`, and `api.lever.co` answers 404 "Document not
+  found" for the same account (Quantic Dream). `ats_signature_routing.lever_api_url`
+  picks the host from the board URL, `coverage_verify.list_url_for` keeps a row's
+  explicit `api_url` first, and `api.eu.lever.co` folds onto `jobs.eu.lever.co` in
+  `coverage_board_identity`.
+- **A Teamtailor custom domain does not name its tenant.** `careers.codewizards.io/jobs`
+  is `codewizards.teamtailor.com`; reading the first path segment gave tenant `jobs`.
+  The mapper accepts an explicit tenant and skips chrome segments, and
+  `candidate_identities` folds the custom domain and the board subdomain into one board.
+
+`coverage_verify` also proves a SmartRecruiters tenant exists before it trusts an empty
+board: the API answers `200 []` for any company id, real or invented.
+
+### The container registry write path
+
+`tools/container_registry_slice.py --from-rows <proposed.json>` builds a slice from the
+repoint rows and prints the plan. It adds through `POST /sources/manual`, checks the
+returned adapter, tenant and primary endpoint against the planned route, and only then
+calls `POST /registry/approve`. A mismatch is deleted and never approved. The plan counts
+are gated with `--expect-additions` and `--expect-retirements`; the read-back checks exact
+counts, `stateHash`, the visible route and `--expect-approved`. The plan prints the
+app version and refuses to apply on the known 0.3.077 build, which lacks the Phase 1
+route-truth code. The served `source-registry-*.json` files are a published export, not
+a live backup; take a host-level `/data` backup before `--apply`.
+
+### A zero-kept board gets a recheck window, not a retry every run
+
+`no_jobs` is retryable, so a board that answered and kept nothing returned on every run —
+227 of the 526 failed rows in `fetch_a7225e7489`. `apply_successful_source_state` stamps
+`nextCheckAt` (7 days) on a zero-kept success, `apply_errored_source_state` clears it,
+and the incremental decision returns `skip_fresh` with `no_jobs_recheck_due_later`. The
+pipeline reports that as `excluded`, so the skip stays visible. Backfill existing rows
+with `tools/park_static_failures.py --schedule-no-jobs`; list parked rows due for a
+recheck with `--list-due --due-after-days 30`.
+
+### A failure-class spike is named before 526 rows are read
+
+`tools/fetch_failure_delta.py` counts `failureClass` on the failed rows only. A
+successful zero-kept row carries `no_jobs` too, but it is a coverage result, not a
+failure, so it is not counted. The first run records the baseline in
+`_out/fetch-failure-class-history.json` without alarms. A later run prints `ALARM` when a
+class doubles, or appears with at least 3 rows; `--fail-on-alarm` exits 1 for a gate.
+
+`tools/coverage_scoreboard.py` ranks sources by kept openings across one or more
+reports, names the sources that answered `ok` and kept zero in every report read, and
+rolls the result up by adapter. It is read-only.
+
 ### Do not read `lastStatus: excluded` as "found nothing"
 
 In `static_listing_flow._handle_skip_and_revalidation`, `excluded` means **not fetched this run** —

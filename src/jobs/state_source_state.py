@@ -317,6 +317,7 @@ def _apply_status_state(
             finished_at=finished_at,
             circuit_breaker_failures=circuit_breaker_failures,
             circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
+            source_name=source_name,
         )
     elif entry["lastStatus"] == "excluded":
         skip_reason = excluded_source_skip_reason(report)

@@ -11,22 +11,41 @@ The container has no add/retire endpoint: adding is ``POST /sources/manual``
 
 Read-back uses only live surfaces. The served ``source-registry-*.json`` files
 are a published snapshot a mutation does not refresh, so they are captured as
-the backup pre-image and never used to decide what the live registry holds.
-Counts come from the exact summary, and per-id proof is the idempotent probe
-returning zero. The row surfaces hold 500 rows per bucket, so a row missing
-from them proves nothing: every retirement id goes to the API regardless.
+a served pre-image, not a live backup, and never used to decide what the live
+registry holds. Counts come from the exact summary. Per-id proof is the
+idempotent probe returning zero when the first call moved every named row. The
+row surfaces hold 500 rows per bucket, so a row missing from them proves
+nothing: every retirement id goes to the apply API regardless.
 
 Usage::
 
     python tools/container_registry_slice.py --base-url http://host:8877 \\
         --slice _out/container-slice/slice.json
     # prints the plan; add --apply with the expected counts to write
+
+    python tools/container_registry_slice.py --base-url http://host:8877 \\
+        --from-rows _out/fetch_a7225e7489-repoint-proposed.json \\
+        --expect-additions 13
+    # plan only; add --apply --expect-additions 13 --expect-retirements 0 \\
+    # --expect-approved <count from the plan> to write
+
+A slice built with ``--from-rows`` carries the expected route for each row. The
+client checks the route the container returns from ``/sources/manual``: adapter,
+tenant when present, and the primary endpoint. A mismatch is deleted and refused,
+never approved. A refusal also stops the approval of every other row, so the
+active set stays unchanged. The read-back repeats the route check for rows the
+500-row surface shows. The plan prints the app version and warns when the slice
+needs the Phase 1 route-truth code. It refuses to apply on the known 0.3.077
+build, which lacks those fixes. The served ``source-registry-*.json`` files
+are a published export, not the live store: take a host-level ``/data`` backup
+before ``--apply``.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -35,6 +54,15 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from tools.container_registry_routes import (  # noqa: E402
+    build_slice_from_rows,
+    needs_route_truth,
+    route_problems,
+)
+
 DEFAULT_OUT = REPO_ROOT / "_out" / "container-slice"
 BUCKETS = ("active", "pending", "rejected")
 
@@ -71,50 +99,80 @@ def _request(
         return {"raw": body[:200].decode("utf-8", "replace")}
 
 
-def snapshot(base_url: str, directory: Path) -> dict[str, Any]:
-    """Capture the backup pre-image and the live read surfaces."""
-    directory.mkdir(parents=True, exist_ok=True)
+def fetch_snapshot(base_url: str) -> dict[str, Any]:
+    """Read the served exports and the live read surfaces. No files."""
     summary = _request(base_url, "/registry/summary?view=exact")
-    _dump(directory / "summary.json", summary)
-    # Published snapshot: a restorable pre-image, not a live view. A container
-    # may not serve it; the live surfaces below are what the plan reads.
+    try:
+        ready = _request(base_url, "/app/ready", timeout=30)
+    except SystemExit:
+        ready = {}
+    exports: dict[str, list[dict[str, Any]]] = {}
     for bucket in BUCKETS:
         try:
             rows = _request(base_url, f"/source-registry-{bucket}.json", timeout=120)
         except SystemExit:
             rows = []
-        published = [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
-        _dump(directory / f"published-{bucket}.json", published, indent=1)
+        exports[bucket] = (
+            [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+        )
     table = _request(
         base_url, "/registry/sources?buckets=active,pending,rejected&limitPerBucket=500"
     )
-    _dump(directory / "table-500.json", table)
     conflicts = [
         row
         for row in (_request(base_url, "/registry/conflicts?view=full").get("conflicts") or [])
         if isinstance(row, dict)
     ]
-    _dump(directory / "conflicts.json", conflicts)
     return {
+        "summaryResponse": summary,
         "summary": summary.get("summary") or {},
-        "table": (table.get("sources") or {}) if isinstance(table, dict) else {},
+        "appVersion": str(ready.get("appVersion") or ""),
+        "exports": exports,
+        "table": table,
         "conflicts": conflicts,
     }
 
 
-def _bucket_ids(snap: dict[str, Any], bucket: str) -> set[str]:
-    """Ids the live surfaces show in a bucket (both surfaces are capped)."""
-    ids = {
-        str(row.get("id") or "")
-        for row in (snap.get("table") or {}).get(bucket) or []
-        if isinstance(row, dict)
+def write_preimage(directory: Path, data: dict[str, Any]) -> dict[str, int]:
+    """Write the served pre-image and the live read surfaces to disk."""
+    directory.mkdir(parents=True, exist_ok=True)
+    _dump(directory / "summary.json", data["summaryResponse"])
+    served: dict[str, int] = {}
+    for bucket in BUCKETS:
+        published = data["exports"][bucket]
+        _dump(directory / f"published-{bucket}.json", published, indent=1)
+        served[bucket] = len(published)
+    _dump(directory / "table-500.json", data["table"])
+    _dump(directory / "conflicts.json", data["conflicts"])
+    return served
+
+
+def snapshot(base_url: str, directory: Path) -> dict[str, Any]:
+    """Capture the served pre-image and the live read surfaces."""
+    data = fetch_snapshot(base_url)
+    table = data["table"]
+    return {
+        "summary": data["summary"],
+        "appVersion": data["appVersion"],
+        "served": write_preimage(directory, data),
+        "table": (table.get("sources") or {}) if isinstance(table, dict) else {},
+        "conflicts": data["conflicts"],
     }
+
+
+def _surface_rows(snap: dict[str, Any]) -> dict[str, tuple[str, dict[str, Any]]]:
+    """Rows the live surfaces show, with their bucket. Both surfaces are capped."""
+    rows: dict[str, tuple[str, dict[str, Any]]] = {}
+    for bucket in BUCKETS:
+        for row in (snap.get("table") or {}).get(bucket) or []:
+            if isinstance(row, dict) and row.get("id"):
+                rows[str(row["id"])] = (bucket, row)
     for conflict in snap.get("conflicts") or []:
         for row in conflict.get("rows") or []:
-            if str(row.get("registryState") or "").strip().lower() == bucket:
-                ids.add(str(row.get("id") or ""))
-    ids.discard("")
-    return ids
+            if isinstance(row, dict) and row.get("id"):
+                bucket = str(row.get("registryState") or "").strip().lower()
+                rows[str(row["id"])] = (bucket or "conflict", row)
+    return rows
 
 
 def build_plan(slice_payload: dict[str, Any], snap: dict[str, Any]) -> dict[str, Any]:
@@ -123,35 +181,71 @@ def build_plan(slice_payload: dict[str, Any], snap: dict[str, Any]) -> dict[str,
     ``seen`` marks an addition the live row surfaces show, so the operator sees
     which manual adds will likely come back as duplicates. The surfaces hold 500
     rows per bucket, so this is a hint, not a decision: the apply sends every
-    addition anyway and the duplicate is caught from the response id.
+    addition anyway and the duplicate is caught from the response id. A seen row
+    also gets a route check against the surface, which can catch a wrong route
+    before the write.
     """
-    seen = (
-        _bucket_ids(snap, "active") | _bucket_ids(snap, "pending") | _bucket_ids(snap, "rejected")
-    )
+    summary = snap["summary"]
+    if not bool(summary.get("summaryExact")):
+        raise SystemExit(
+            "refusing: /registry/summary?view=exact returned summaryExact=false; "
+            "the plan needs normalized counts"
+        )
+    surface = _surface_rows(snap)
     additions: list[dict[str, Any]] = []
     for item in slice_payload.get("additions") or []:
         if not (isinstance(item, dict) and item.get("id")):
             continue
         source_id = str(item["id"])
+        route = dict(item.get("route") or {})
+        seen_entry = surface.get(source_id)
+        seen_bucket = seen_entry[0] if seen_entry else ""
+        surface_row = seen_entry[1] if seen_entry else None
+        surface_problems = (
+            route_problems(route, surface_row)
+            if surface_row and surface_row.get("adapter") and route
+            else []
+        )
         additions.append(
             {
                 "id": source_id,
                 "url": str(item.get("boardUrl") or ""),
-                "seen": source_id in seen,
+                "seen": bool(seen_entry),
+                "seenBucket": seen_bucket,
+                "route": route,
+                "routeProblems": surface_problems,
             }
         )
     raw_retirements = list(slice_payload.get("retirements") or [])
     retirements = [item.strip() for item in raw_retirements if isinstance(item, str)]
     if len(retirements) != len(raw_retirements):
         raise SystemExit("slice retirements must be id strings")
+    served = {bucket: int((snap.get("served") or {}).get(bucket) or 0) for bucket in BUCKETS}
+    seen_counts = {
+        bucket: sum(1 for item in additions if item["seenBucket"] == bucket) for bucket in BUCKETS
+    }
     return {
         "additions": additions,
         "retirements": retirements,
+        "appVersion": str(snap.get("appVersion") or ""),
+        "served": served,
+        "servedMatchesLive": served
+        == {
+            "active": int(summary.get("activeCount") or 0),
+            "pending": int(summary.get("pendingCount") or 0),
+            "rejected": int(summary.get("rejectedCount") or 0),
+        },
+        # The 500-row surface is capped, so this is an upper bound: a row it
+        # hides can still be an active or rejected duplicate.
+        "seenCounts": seen_counts,
+        "approvedAtMost": len(additions) - seen_counts["active"] - seen_counts["rejected"],
+        "routeTruthWarning": any(needs_route_truth(item.get("route") or {}) for item in additions),
         "before": {
-            "active": int(snap["summary"].get("activeCount") or 0),
-            "pending": int(snap["summary"].get("pendingCount") or 0),
-            "rejected": int(snap["summary"].get("rejectedCount") or 0),
-            "stateHash": str(snap["summary"].get("stateHash") or ""),
+            "active": int(summary.get("activeCount") or 0),
+            "pending": int(summary.get("pendingCount") or 0),
+            "rejected": int(summary.get("rejectedCount") or 0),
+            "stateHash": str(summary.get("stateHash") or ""),
+            "summaryExact": True,
         },
     }
 
@@ -159,32 +253,79 @@ def build_plan(slice_payload: dict[str, Any], snap: dict[str, Any]) -> dict[str,
 def print_plan(plan: dict[str, Any]) -> None:
     before = plan["before"]
     seen = sum(1 for item in plan["additions"] if item["seen"])
+    print(f"APP version={plan.get('appVersion') or 'unknown'}")
     print(
         f"CONTAINER active={before['active']} pending={before['pending']} "
         f"rejected={before['rejected']} stateHash={before['stateHash'][:12]}"
     )
+    served = plan.get("served") or {}
+    print(
+        f"SERVED active={served.get('active', 0)} pending={served.get('pending', 0)} "
+        f"rejected={served.get('rejected', 0)} (published export; not live)"
+    )
+    if not plan.get("servedMatchesLive"):
+        print(
+            "WARNING: the served export differs from the live registry. "
+            "Do not use it as the backup before apply."
+        )
+    if plan.get("routeTruthWarning"):
+        print("ROUTE TRUTH: the plan includes an EU Lever or custom-domain Teamtailor board.")
+        print(
+            "  The container must run the Phase 1 route-truth code; 0.3.077 infers "
+            "the US Lever host and the `jobs` tenant."
+        )
     print(f"ADD ({len(plan['additions'])}) seen-in-surface={seen}")
+    seen_counts = plan.get("seenCounts") or {}
+    print(
+        f"SEEN active={seen_counts.get('active', 0)} pending={seen_counts.get('pending', 0)} "
+        f"rejected={seen_counts.get('rejected', 0)}"
+    )
+    print(
+        f"APPROVED AT MOST {plan.get('approvedAtMost', len(plan['additions']))} "
+        "(the 500-row surface is capped; the actual can be lower)"
+    )
     for item in plan["additions"]:
-        mark = "seen" if item["seen"] else "not seen"
+        mark = f"seen:{item.get('seenBucket')}" if item["seen"] else "not seen"
         print(f"  [{mark}] {item['id']}  <- {item['url']}")
+        route = item.get("route") or {}
+        if route:
+            detail = " ".join(
+                f"{key}={route.get(key)}"
+                for key in ("adapter", "tenant", "api_url", "listing_url")
+                if route.get(key)
+            )
+            print(f"      route {detail}")
+        for problem in item.get("routeProblems") or []:
+            print(f"      ROUTE CHECK: {problem}")
     print(f"RETIRE ({len(plan['retirements'])})")
     for retirement in plan["retirements"]:
         print(f"  {retirement}")
 
 
 def apply_plan(base_url: str, plan: dict[str, Any], *, out_dir: Path) -> dict[str, Any]:
-    log: dict[str, Any] = {"additions": []}
+    log: dict[str, Any] = {"additions": [], "approvalRefused": False}
 
     resolved: list[str] = []
     for item in plan["additions"]:
         result = _request(base_url, "/sources/manual", payload={"url": item["url"]})
         status = str(result.get("status") or "")
         resolved_id = str(result.get("sourceId") or "")
+        route = item.get("route") or {}
+        problems = route_problems(route, result.get("source")) if route else []
         log["additions"].append(
-            {"expectedId": item["id"], "status": status, "resolvedId": resolved_id}
+            {
+                "expectedId": item["id"],
+                "status": status,
+                "resolvedId": resolved_id,
+                "routeProblems": problems,
+            }
         )
         if status not in {"added", "duplicate"}:
             print(f"  manual {item['id']}: {status} {result.get('message') or ''}")
+            continue
+        if not resolved_id:
+            print(f"  manual {item['id']}: {status} with no sourceId; refusing")
+            log["additions"][-1]["status"] = "missing-id"
             continue
         if resolved_id and resolved_id != item["id"]:
             # Inference produced a different identity (typically a static row
@@ -195,28 +336,112 @@ def apply_plan(base_url: str, plan: dict[str, Any], *, out_dir: Path) -> dict[st
             if status == "added":
                 _request(base_url, "/registry/delete", payload={"ids": [resolved_id]})
             continue
-        resolved.append(resolved_id or item["id"])
-    if resolved:
-        approved = _request(base_url, "/registry/approve", payload={"ids": resolved})
-        log["approved"] = int(approved.get("approved") or 0)
-        print(f"approved {log['approved']} of {len(resolved)}")
+        if problems:
+            # The id is right but the row points somewhere else. This is the
+            # quieter failure: an EU Lever board built against api.lever.co, or a
+            # Teamtailor custom domain whose tenant became `jobs`.
+            print(f"  manual {item['id']}: route check failed: {'; '.join(problems)}; refusing")
+            log["additions"][-1]["status"] = "route-mismatch"
+            if status == "added":
+                _request(base_url, "/registry/delete", payload={"ids": [resolved_id]})
+                log["additions"][-1]["deleted"] = True
+            continue
+        resolved.append(resolved_id)
+    refused = [
+        row
+        for row in log["additions"]
+        if row["status"] not in {"added", "duplicate"} or row.get("routeProblems")
+    ]
+    if refused:
+        # A manual add cannot be rolled back without a tombstone, so the apply
+        # cannot be atomic. It can still keep the active set unchanged: no row
+        # is approved and no retirement runs when any addition is refused.
+        log["approvalRefused"] = True
+        log["refusedIds"] = [row["expectedId"] for row in refused]
+        log["pendingIds"] = resolved
+        print(f"refusing to approve: {len(refused)} row(s) failed; the active set is unchanged")
+        if resolved:
+            print(f"  rows left for review: {', '.join(resolved)}")
+    else:
+        if resolved:
+            approved = _request(base_url, "/registry/approve", payload={"ids": resolved})
+            log["approved"] = int(approved.get("approved") or 0)
+            print(f"approved {log['approved']} of {len(resolved)}")
 
-    if plan["retirements"]:
-        demoted = _request(
-            base_url, "/registry/demote-active", payload={"ids": plan["retirements"]}
-        )
-        log["demoted"] = int(demoted.get("demoted") or 0)
-        print(f"demoted {log['demoted']} of {len(plan['retirements'])}")
-        rejected = _request(base_url, "/registry/reject", payload={"ids": plan["retirements"]})
-        log["rejected"] = int(rejected.get("rejected") or 0)
-        print(f"rejected {log['rejected']} of {len(plan['retirements'])}")
+        if plan["retirements"]:
+            demoted = _request(
+                base_url, "/registry/demote-active", payload={"ids": plan["retirements"]}
+            )
+            log["demoted"] = int(demoted.get("demoted") or 0)
+            print(f"demoted {log['demoted']} of {len(plan['retirements'])}")
+            rejected = _request(base_url, "/registry/reject", payload={"ids": plan["retirements"]})
+            log["rejected"] = int(rejected.get("rejected") or 0)
+            print(f"rejected {log['rejected']} of {len(plan['retirements'])}")
 
     _dump(out_dir / "apply-log.json", log)
     return log
 
 
+def apply_refusal(plan: dict[str, Any], *, apply: bool) -> str:
+    """Refuse the known container build that lacks the route-truth fixes."""
+    if apply and plan.get("routeTruthWarning") and plan.get("appVersion") == "0.3.077":
+        return (
+            "refusing apply: 0.3.077 does not include the Phase 1 route-truth code; deploy it first"
+        )
+    return ""
+
+
+def expected_counts(before: dict[str, Any], log: dict[str, Any]) -> dict[str, int]:
+    """Bucket counts the apply log should produce. A duplicate may move a pending row."""
+    approved = int(log.get("approved") or 0)
+    demoted = int(log.get("demoted") or 0)
+    rejected = int(log.get("rejected") or 0)
+    added = sum(1 for row in log["additions"] if row["status"] == "added")
+    return {
+        "active": int(before["active"]) - demoted + approved,
+        "pending": int(before["pending"]) + demoted + added - approved - rejected,
+        "rejected": int(before["rejected"]) + rejected,
+    }
+
+
+def _probe(base_url: str, path: str, key: str, ids: list[str]) -> list[str]:
+    if not ids:
+        return []
+    again = _request(base_url, path, payload={"ids": ids})
+    moved = int(again.get(key) or 0)
+    return [f"{path} probe moved {moved} rows"] if moved else []
+
+
+def _route_check(
+    plan: dict[str, Any], log: dict[str, Any], after_rows: dict[str, tuple[str, dict[str, Any]]]
+) -> tuple[list[str], list[str]]:
+    """Check the planned route on the manual response and the read-back."""
+    routes = {str(item["id"]): item.get("route") or {} for item in plan["additions"]}
+    problems: list[str] = []
+    checked: list[str] = []
+    for row in log["additions"]:
+        if row["status"] not in {"added", "duplicate"}:
+            problems.append(f"{row['expectedId']}: manual status {row['status']}")
+        for problem in row.get("routeProblems") or []:
+            problems.append(f"{row['expectedId']}: route {problem}")
+        route = routes.get(row["expectedId"]) or {}
+        actual_entry = after_rows.get(row["resolvedId"] or row["expectedId"])
+        actual_row = actual_entry[1] if actual_entry else None
+        if route and actual_row:
+            for problem in route_problems(route, actual_row):
+                problems.append(f"{row['expectedId']}: after route {problem}")
+            checked.append(str(row["expectedId"]))
+    return problems, checked
+
+
 def verify(
-    base_url: str, plan: dict[str, Any], log: dict[str, Any], *, out_dir: Path, out_ts: str
+    base_url: str,
+    plan: dict[str, Any],
+    log: dict[str, Any],
+    *,
+    out_dir: Path,
+    out_ts: str,
+    expect_approved: int | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
     problems: list[str] = []
     after = snapshot(base_url, out_dir / f"after-{out_ts}")
@@ -226,11 +451,7 @@ def verify(
     demoted = int(log.get("demoted") or 0)
     rejected = int(log.get("rejected") or 0)
     added = sum(1 for row in log["additions"] if row["status"] == "added")
-    expected = {
-        "active": before["active"] - demoted + approved,
-        "pending": before["pending"] + demoted + added - approved - rejected,
-        "rejected": before["rejected"] + rejected,
-    }
+    expected = expected_counts(before, log)
     actual = {
         "active": int(after_summary.get("activeCount") or 0),
         "pending": int(after_summary.get("pendingCount") or 0),
@@ -240,39 +461,57 @@ def verify(
         problems.append(f"bucket counts {actual} != expected {expected}")
     if str(after_summary.get("stateHash") or "") == before["stateHash"]:
         problems.append("stateHash unchanged after apply")
+    if expect_approved is not None and approved != expect_approved:
+        problems.append(f"approved {approved} != expected {expect_approved}")
+    if log.get("approvalRefused"):
+        problems.append(f"approval refused: {', '.join(log.get('refusedIds') or ['unknown row'])}")
     # A duplicate may already have been active, so approval can move more rows
     # than this run added; it must never move fewer.
     if approved < added:
         problems.append(f"approved {approved} < {added} rows added by this run")
 
-    # Idempotent, id-scoped probes: each must move nothing.
+    # Idempotent, id-scoped probes: each must move nothing. A probe is only
+    # idempotent when the apply already moved every row it names; otherwise the
+    # "probe" would complete the write it is meant to verify. A refused route is
+    # never named: approving it would activate the row the client just refused.
+    approve_ids = (
+        [
+            row["resolvedId"] or row["expectedId"]
+            for row in log["additions"]
+            if row["status"] in {"added", "duplicate"}
+        ]
+        if approved >= added
+        else []
+    )
+    retirement_ids = (
+        plan["retirements"]
+        if demoted == len(plan["retirements"]) and rejected == len(plan["retirements"])
+        else []
+    )
     probes = (
-        ("/registry/demote-active", "demoted", plan["retirements"]),
-        ("/registry/reject", "rejected", plan["retirements"]),
-        (
-            "/registry/approve",
-            "approved",
-            [row["resolvedId"] or row["expectedId"] for row in log["additions"]],
-        ),
+        ("/registry/demote-active", "demoted", retirement_ids),
+        ("/registry/reject", "rejected", retirement_ids),
+        ("/registry/approve", "approved", approve_ids),
     )
     for path, key, ids in probes:
-        if not ids:
-            continue
-        again = _request(base_url, path, payload={"ids": ids})
-        if int(again.get(key) or 0) != 0:
-            problems.append(f"{path} probe moved {again.get(key)} rows")
-    still_active = [rid for rid in plan["retirements"] if rid in _bucket_ids(after, "active")]
+        problems.extend(_probe(base_url, path, key, ids))
+    after_rows = _surface_rows(after)
+    still_active = [
+        rid for rid in plan["retirements"] if rid in after_rows and after_rows[rid][0] == "active"
+    ]
     if still_active:
         problems.append(f"retired ids still in active surface: {still_active}")
-    for row in log["additions"]:
-        if row["status"] not in {"added", "duplicate"}:
-            problems.append(f"{row['expectedId']}: manual status {row['status']}")
+    route_problems_found, route_checked = _route_check(plan, log, after_rows)
+    problems.extend(route_problems_found)
 
     verification = {
         "expected": expected,
         "actual": actual,
+        "expectApproved": expect_approved,
+        "approvalRefused": bool(log.get("approvalRefused")),
         "stateHashBefore": before["stateHash"],
         "stateHashAfter": str(after_summary.get("stateHash") or ""),
+        "routeChecked": route_checked,
         "problems": problems,
     }
     _dump(out_dir / "verify.json", verification)
@@ -288,18 +527,35 @@ def _write_receipt(
     receipt = {
         "appliedAt": datetime.now(UTC).isoformat(),
         "baseUrl": args.base_url,
-        "slice": str(args.slice),
+        "slice": str(args.slice or args.from_rows or "(verify-only)"),
         "backup": plan["backup"],
+        "appVersion": plan.get("appVersion") or "",
+        "seenCounts": plan.get("seenCounts") or {},
+        "approvedAtMost": plan.get("approvedAtMost"),
+        "routeTruthWarning": bool(plan.get("routeTruthWarning")),
+        "approvalRefused": bool(log.get("approvalRefused")),
+        "pendingIds": log.get("pendingIds") or [],
+        "backupNote": (
+            "The served source-registry-*.json files are a published export, not the "
+            "live store. Take a host-level /data backup before apply."
+        ),
         "before": plan["before"],
+        "served": plan.get("served") or {},
+        "expectApproved": args.expect_approved,
         "after": verification["actual"],
         "stateHashAfter": verification["stateHashAfter"],
         "additions": log["additions"],
+        "routeProblems": [
+            f"{row['expectedId']}: {problem}"
+            for row in log["additions"]
+            for problem in row.get("routeProblems") or []
+        ],
         "retirements": plan["retirements"],
         "readBack": (
-            "counts from /registry/summary?view=exact; per-id proof from the "
+            "counts from /registry/summary?view=exact; route checks from the "
+            "manual response and the 500-row surface; per-id proof from the "
             "idempotent demote/reject/approve probes; the served "
-            "source-registry-*.json is a published snapshot a mutation does not "
-            "refresh, so it is the backup pre-image only"
+            "source-registry-*.json is a published export, not the live store"
         ),
     }
     _dump(args.out / "apply-receipt.json", receipt)
@@ -308,13 +564,57 @@ def _write_receipt(
     print(f"receipt: {args.out / 'apply-receipt.json'}")
 
 
+def _check_plan(plan: dict[str, Any], args: argparse.Namespace) -> None:
+    if args.expect_additions is not None and args.expect_additions != len(plan["additions"]):
+        raise SystemExit(
+            f"refusing: --expect-additions {args.expect_additions} != "
+            f"{len(plan['additions'])} rows in the plan"
+        )
+    if args.expect_retirements is not None and args.expect_retirements != len(plan["retirements"]):
+        raise SystemExit(
+            f"refusing: --expect-retirements {args.expect_retirements} != "
+            f"{len(plan['retirements'])} rows in the plan"
+        )
+    refusal = apply_refusal(plan, apply=args.apply)
+    if refusal:
+        raise SystemExit(refusal)
+
+
+def _apply_and_verify(
+    args: argparse.Namespace, plan: dict[str, Any], out_ts: str, started: float
+) -> int:
+    log = apply_plan(args.base_url, plan, out_dir=args.out)
+    problems, verification = verify(
+        args.base_url,
+        plan,
+        log,
+        out_dir=args.out,
+        out_ts=out_ts,
+        expect_approved=args.expect_approved,
+    )
+    if problems:
+        print("READ-BACK FAILED")
+        for problem in problems:
+            print(f"  {problem}")
+        return 1
+    _write_receipt(args, plan, log, verification)
+    print(f"elapsed {time.monotonic() - started:.1f}s")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--base-url", required=True, help="container admin origin, e.g. http://host:8877"
     )
-    parser.add_argument(
-        "--slice", type=Path, required=True, help="slice plan with additions[].id/boardUrl"
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument(
+        "--slice", type=Path, help="slice plan with additions[].id/boardUrl and optional route"
+    )
+    source.add_argument(
+        "--from-rows",
+        type=Path,
+        help="proposed registry rows; build additions from id, board URL and route fields",
     )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--apply", action="store_true", help="write the plan")
@@ -325,12 +625,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--expect-additions", type=int)
     parser.add_argument("--expect-retirements", type=int)
+    parser.add_argument(
+        "--expect-approved",
+        type=int,
+        help=("assert the approved count in the read-back; the plan prints the at-most count"),
+    )
     args = parser.parse_args(argv)
 
     if args.verify_only:
         plan = json.loads((args.out / "plan.json").read_text(encoding="utf-8"))
         log = json.loads((args.out / "apply-log.json").read_text(encoding="utf-8"))
-        problems, verification = verify(args.base_url, plan, log, out_dir=args.out, out_ts=_now())
+        problems, verification = verify(
+            args.base_url,
+            plan,
+            log,
+            out_dir=args.out,
+            out_ts=_now(),
+            expect_approved=args.expect_approved,
+        )
         if problems:
             print("READ-BACK FAILED")
             for problem in problems:
@@ -339,14 +651,27 @@ def main(argv: list[str] | None = None) -> int:
         _write_receipt(args, plan, log, verification)
         return 0
 
-    slice_payload = json.loads(args.slice.read_text(encoding="utf-8"))
+    if not args.slice and not args.from_rows:
+        parser.error("one of --slice or --from-rows is required")
+    if args.apply and (args.expect_additions is None or args.expect_retirements is None):
+        parser.error("--apply requires --expect-additions and --expect-retirements")
+
+    if args.from_rows:
+        slice_payload = build_slice_from_rows(
+            json.loads(args.from_rows.read_text(encoding="utf-8"))
+        )
+        print(f"repoint rows: {len(slice_payload['additions'])}")
+    else:
+        slice_payload = json.loads(args.slice.read_text(encoding="utf-8"))
     out_ts = _now()
     backup = args.out / f"backup-{out_ts}"
     started = time.monotonic()
     plan = build_plan(slice_payload, snapshot(args.base_url, backup))
     plan["backup"] = str(backup)
     print_plan(plan)
-    print(f"backup: {backup}")
+    print(f"served pre-image (not a live backup): {backup}")
+
+    _check_plan(plan, args)
 
     if not args.apply:
         # plan.json records the plan that was applied; a preview must not
@@ -355,28 +680,7 @@ def main(argv: list[str] | None = None) -> int:
         print("dry run only; re-run with --apply and the expected counts")
         return 0
     _dump(args.out / "plan.json", plan)
-
-    if args.expect_additions != len(plan["additions"]):
-        raise SystemExit(
-            f"refusing apply: --expect-additions {args.expect_additions} != "
-            f"{len(plan['additions'])}"
-        )
-    if args.expect_retirements != len(plan["retirements"]):
-        raise SystemExit(
-            f"refusing apply: --expect-retirements {args.expect_retirements} != "
-            f"{len(plan['retirements'])}"
-        )
-
-    log = apply_plan(args.base_url, plan, out_dir=args.out)
-    problems, verification = verify(args.base_url, plan, log, out_dir=args.out, out_ts=out_ts)
-    if problems:
-        print("READ-BACK FAILED")
-        for problem in problems:
-            print(f"  {problem}")
-        return 1
-    _write_receipt(args, plan, log, verification)
-    print(f"elapsed {time.monotonic() - started:.1f}s")
-    return 0
+    return _apply_and_verify(args, plan, out_ts, started)
 
 
 if __name__ == "__main__":

@@ -25,6 +25,7 @@ from src.jobs.common.contracts_source_health import normalize_source_health_payl
 from src.jobs.common.contracts_static_suppression_policy import (
     normalize_static_suppression_policy_payload,
 )
+from src.shared.failure_class import resolve_failure_class
 from src.shared.fetch_report_progress import (
     resolve_final_output_count,
     resolve_raw_kept_count,
@@ -322,6 +323,77 @@ def summarize_failure_report(report: dict[str, Any]) -> dict[str, Any]:
         "buckets": [buckets[key] for key in _FAILURE_BUCKET_ORDER if key in buckets],
         "deadlineRows": deadline_rows,
     }
+
+
+def failure_class_counts(report: dict[str, Any]) -> dict[str, int]:
+    """Failure class -> failed-row count for one fetch report.
+
+    The report stamps ``failureClass`` on every source row, including a successful
+    zero-kept row (``no_jobs``). That row is a coverage result, not a failure, so it is
+    not counted here. Counting only failed rows keeps the class total equal to the
+    failed-source total, and a class spike then means a code change or a batch of dead
+    boards, not the ordinary zero-kept population.
+    """
+    rows = report.get("sources")
+    if not isinstance(rows, list):
+        rows = []
+    counts: dict[str, int] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("status") or "").lower() not in {"error", "failed"}:
+            continue
+        failure_class = resolve_failure_class(row)
+        if not failure_class:
+            continue
+        counts[failure_class] = counts.get(failure_class, 0) + 1
+    return counts
+
+
+def compare_failure_class_counts(
+    current: dict[str, int],
+    previous: dict[str, int] | None,
+    *,
+    threshold: float = 2.0,
+    minimum: int = 3,
+) -> list[dict[str, Any]]:
+    """Classes that doubled (or appeared) since the previous run.
+
+    ``minimum`` keeps a single new row from raising a report line: one 429 is a fact,
+    twelve are a change. The comparison is per class, so a run that trades 300 dead
+    boards for 300 timeouts raises two alarms instead of one net zero. ``None`` means
+    there is no baseline yet: every class would look new, so no alarm is raised.
+    """
+    if previous is None:
+        return []
+    alarms: list[dict[str, Any]] = []
+    for failure_class, count in sorted(current.items()):
+        count = int(count or 0)
+        if count < max(1, int(minimum)):
+            continue
+        prior = int(previous.get(failure_class, 0) or 0)
+        if prior == 0:
+            alarms.append(
+                {
+                    "class": failure_class,
+                    "current": count,
+                    "previous": 0,
+                    "ratio": None,
+                    "reason": "new",
+                }
+            )
+            continue
+        if count >= prior * float(threshold):
+            alarms.append(
+                {
+                    "class": failure_class,
+                    "current": count,
+                    "previous": prior,
+                    "ratio": round(count / prior, 2),
+                    "reason": "doubled",
+                }
+            )
+    return alarms
 
 
 def percentile(values: list[int], pct: float) -> int:

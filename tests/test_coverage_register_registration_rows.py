@@ -126,6 +126,20 @@ def test_an_existing_name_is_not_overwritten() -> None:
     assert built["name"] == "Voodoo (Greenhouse)"
 
 
+def test_a_repoint_candidate_gets_its_name_from_its_company_list() -> None:
+    """A repoint carries `companies`, not `company`. Without the fallback the row is
+    written with no name and the Admin table shows a blank line for a live board."""
+    built = reg.build_registration_row(_candidate(company=None))
+    assert built["studio"] == "Voodoo"
+    assert built["name"] == "Voodoo (greenhouse)"
+
+
+def test_a_repoint_candidate_falls_back_to_its_tenant() -> None:
+    built = reg.build_registration_row(_candidate(company=None, companies=[], tenant="voodoo"))
+    assert built["studio"] == "voodoo"
+    assert "voodoo" in built["name"]
+
+
 def test_a_provider_row_addressed_only_by_slug_is_still_a_registration() -> None:
     """`greenhouse:slug:bandainamco` has no URL field and is a real collecting row, so the
     guardrail accepts the slug. Building must not break that by dropping it."""

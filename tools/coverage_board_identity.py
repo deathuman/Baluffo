@@ -50,6 +50,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from src.jobs.adapters.ats_signature_routing import lever_api_url  # noqa: E402
 from src.jobs.common.greenhouse_identity import greenhouse_board_api_url  # noqa: E402
 
 # --- URL normalisation -----------------------------------------------------
@@ -143,7 +144,9 @@ HOST_RULES: tuple[tuple[str, str], ...] = (
     # host-root row. The runtime's API serves every one of them.
     (r"(^|\.)job-boards(\.[a-z]{2})?\.greenhouse\.io$", "greenhouse"),
     (r"(^|\.)boards(\.[a-z]{2})?\.greenhouse\.io$", "greenhouse"),
-    (r"^jobs\.lever\.co$", "lever"),
+    # Lever runs a region: jobs.eu.lever.co is the EU board page, and its API is
+    # api.eu.lever.co. Both spellings are one board.
+    (r"^jobs\.(?:eu\.)?lever\.co$", "lever"),
     (r"(^|\.)jobs\.ashbyhq\.com$", "ashby"),
     (r"(^|\.)jobs\.smartrecruiters\.com$", "smartrecruiters"),
     (r"(^|\.)recruitee\.com$", "recruitee"),
@@ -190,6 +193,7 @@ API_HOST_ALIASES = {
     r"(^|\.)api\.ashbyhq\.com$": ("ashby", "jobs.ashbyhq.com"),
     r"(^|\.)boards-api\.greenhouse\.io$": ("greenhouse", "job-boards.greenhouse.io"),
     r"(^|\.)api\.lever\.co$": ("lever", "jobs.lever.co"),
+    r"(^|\.)api\.eu\.lever\.co$": ("lever", "jobs.eu.lever.co"),
     r"(^|\.)api\.smartrecruiters\.com$": ("smartrecruiters", "jobs.smartrecruiters.com"),
     r"(^|\.)feeds\.greenhouse\.io$": ("greenhouse", "job-boards.greenhouse.io"),
     r"(^|\.)api\.workable\.com$": ("workable", "apply.workable.com"),
@@ -253,12 +257,15 @@ TENANT_SOURCE = {
     r"(^|\.)pinpointhq\.com$": "host",
     r"(^|\.)personio\.(com|de)$": "host",
     r"(^|\.)applytojob\.com$": "host",
-    r"^jobs\.lever\.co$": "seg0",
+    r"^jobs\.(?:eu\.)?lever\.co$": "seg0",
     r"(^|\.)job-boards(\.[a-z]{2})?\.greenhouse\.io$": "seg0",
     r"(^|\.)boards(\.[a-z]{2})?\.greenhouse\.io$": "seg0",
     r"(^|\.)jobs\.smartrecruiters\.com$": "seg0",
     r"(^|\.)jobs\.ashbyhq\.com$": "seg0",
-    r"(^|\.)teamtailor\.com$": "seg0",
+    # Teamtailor's tenant is the board subdomain. A custom domain carries no tenant
+    # in its URL, so reading a path segment returned `jobs` for
+    # `careers.codewizards.io/jobs` -- a board nobody owns.
+    r"(^|\.)teamtailor\.com$": "subdomain",
     r"(^|\.)myworkdayjobs\.com$": "seg0",
     r"(^|\.)jobs\.jobvite\.com$": "seg0",
     r"(^|\.)herp\.careers$": "after",
@@ -382,7 +389,7 @@ def describe_board(*, adapter: str, host: str, tenant: str, company: str = "") -
         row.update(
             {
                 "account": tenant,
-                "api_url": f"https://api.lever.co/v0/postings/{tenant.lower()}?mode=json",
+                "api_url": lever_api_url(host, tenant.lower()),
                 "id": f"lever:account:{tenant.lower()}",
             }
         )
@@ -510,7 +517,20 @@ def registry_identity(registry_id: str) -> tuple[str, str, str] | None:
     else:
         host = ADAPTER_CANONICAL_HOST.get(adapter, "")
         tenant = value
+    host, tenant = _fold_teamtailor_host(adapter, host, tenant)
     return (adapter, host, _normalise_tenant(host, tenant))
+
+
+def _fold_teamtailor_host(adapter: str, host: str, tenant: str) -> tuple[str, str]:
+    """Fold a Teamtailor custom domain onto the board subdomain its tenant names.
+
+    `careers.codewizards.io/jobs` and `codewizards.teamtailor.com/jobs` are one board.
+    The custom domain carries no tenant in its URL, so only a caller that holds the
+    tenant -- a probe, a browser check -- can fold it. Without one, the host stands.
+    """
+    if adapter != "teamtailor" or not tenant:
+        return host, tenant
+    return f"{tenant}.teamtailor.com", tenant
 
 
 def candidate_identity(candidate: Mapping[str, Any]) -> tuple[str, str, str]:
@@ -521,10 +541,32 @@ def candidate_identity(candidate: Mapping[str, Any]) -> tuple[str, str, str]:
     Greenhouse host reads as unregistered on another, which is how 151 openings on boards
     already in the curated table were reported as missing.
     """
+    adapter = str(candidate.get("adapter") or "")
     host = str(candidate.get("host") or "").lower()
     tenant = str(candidate.get("tenant") or "")
     _alias_adapter, host = canonical_board_host(host)
-    return (str(candidate.get("adapter") or ""), host, _normalise_tenant(host, tenant))
+    host, tenant = _fold_teamtailor_host(adapter, host, tenant)
+    return (adapter, host, _normalise_tenant(host, tenant))
+
+
+def candidate_identities(candidate: Mapping[str, Any]) -> set[tuple[str, str, str]]:
+    """Every identity this candidate could already be registered under.
+
+    A Teamtailor candidate with a known tenant matches both its board subdomain and a
+    row written on the custom domain, and an EU Lever candidate also matches the
+    global `lever:account:<name>` spelling. Dedupe must see all of them or it writes a
+    second row for a board that is already covered.
+    """
+    primary = candidate_identity(candidate)
+    out = {primary}
+    adapter, host, tenant = primary
+    if adapter == "teamtailor" and tenant:
+        custom_host = str(candidate.get("host") or "").lower()
+        if custom_host and custom_host != host:
+            out.add((adapter, custom_host, _normalise_tenant(custom_host, "")))
+    if adapter == "lever" and host == "jobs.eu.lever.co":
+        out.add((adapter, "jobs.lever.co", tenant))
+    return out
 
 
 def registry_identities(values: Any) -> set[tuple[str, str, str]]:

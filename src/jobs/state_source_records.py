@@ -607,6 +607,29 @@ def circuit_breaker_until(
 
 _STATIC_SOURCE_PREFIX = "static_source::"
 
+# Static rows park longer than provider loaders: a 404 or an off-site redirect is
+# not fixed by the next fetch 11 hours later. Rationale and measurements live in
+# docs/scraping-pipeline.md ("A dead static row parks"). The configured global
+# values stay a floor; 0 still disables the gate.
+STATIC_CIRCUIT_BREAKER_MIN_FAILURES = 6
+STATIC_CIRCUIT_BREAKER_MIN_COOLDOWN_MINUTES = 7 * 24 * 60
+
+
+def static_circuit_breaker_policy(
+    source_name: str, *, failures: int, cooldown_minutes: int
+) -> tuple[int, int]:
+    """The (failure threshold, quarantine minutes) that apply to one source."""
+    threshold = int(failures or 0)
+    cooldown = int(cooldown_minutes or 0)
+    if not str(source_name or "").startswith(_STATIC_SOURCE_PREFIX):
+        return threshold, cooldown
+    if threshold <= 0 or cooldown <= 0:
+        return threshold, cooldown
+    return (
+        max(threshold, STATIC_CIRCUIT_BREAKER_MIN_FAILURES),
+        max(cooldown, STATIC_CIRCUIT_BREAKER_MIN_COOLDOWN_MINUTES),
+    )
+
 
 def build_excluded_source_report(
     source_name: str,
@@ -657,7 +680,12 @@ def apply_circuit_breaker_exclusions(
     excluded_rows: list[dict[str, Any]] = []
     now_dt = datetime.now(UTC)
     for name, loader in selected_loaders:
-        blocked_until = circuit_breaker_until(name, source_state_rows, circuit_breaker_failures)
+        threshold, _cooldown = static_circuit_breaker_policy(
+            name,
+            failures=circuit_breaker_failures,
+            cooldown_minutes=circuit_breaker_cooldown_minutes,
+        )
+        blocked_until = circuit_breaker_until(name, source_state_rows, threshold)
         if blocked_until and blocked_until > now_dt:
             excluded_rows.append(
                 build_excluded_source_report(
@@ -857,6 +885,14 @@ def apply_successful_source_state(
             entry["quarantinedUntilAt"] = (
                 datetime.now(UTC) + timedelta(minutes=circuit_breaker_cooldown_minutes)
             ).isoformat()
+    if entry["lastKeptCount"] > 0:
+        # A board that kept jobs must not stay on the no-jobs recheck clock after it
+        # starts delivering again.
+        entry.pop("nextCheckAt", None)
+    else:
+        next_check = _state_incremental.compute_no_jobs_next_check_at(finished_at)
+        if next_check:
+            entry["nextCheckAt"] = next_check
     reported_fingerprint = clean_text(report.get("sourceFingerprint"))
     if not reported_fingerprint and entry["lastKeptCount"] > 0:
         reported_fingerprint = source_rows_fingerprint(
@@ -882,11 +918,19 @@ def apply_errored_source_state(
     finished_at: str,
     circuit_breaker_failures: int,
     circuit_breaker_cooldown_minutes: int,
+    source_name: str = "",
 ) -> None:
+    circuit_breaker_failures, circuit_breaker_cooldown_minutes = static_circuit_breaker_policy(
+        source_name or clean_text(report.get("name")),
+        failures=circuit_breaker_failures,
+        cooldown_minutes=circuit_breaker_cooldown_minutes,
+    )
     failure_count = int(entry.get("consecutiveFailures") or 0) + 1
     entry["consecutiveFailures"] = failure_count
     entry["lastFailureAt"] = finished_at
     entry["lastError"] = clean_text(report.get("error"))
+    # A failed row is retried on the failure path, not the no-jobs clock.
+    entry.pop("nextCheckAt", None)
     failure_bucket = report.get("failureBucket")
     if failure_bucket:
         entry["lastFailureBucket"] = clean_text(failure_bucket)

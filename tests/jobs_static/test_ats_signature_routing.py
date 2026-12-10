@@ -162,6 +162,29 @@ def test_a_signature_without_a_readable_tenant_is_not_routed() -> None:
     assert extract_ats_route("greenhouse.io workday", "https://acme.example") is None
 
 
+def test_bracket_host_template_url_does_not_fail_route_extraction() -> None:
+    """A page-controlled ``https://[host]`` template must not kill the source.
+
+    gasketgames.com (2026-12-09) embedded ``https://[a-zA-Z0-9-]+`` and the
+    unguarded ``urlparse`` in the candidate sort raised ``Invalid IPv6 URL``,
+    which the pipeline recorded as the board's whole failure.
+    """
+    html = (
+        '<a href="https://[a-zA-Z0-9-]+">template</a>'
+        '<a href="https://job-boards.greenhouse.io/acme">Open roles</a> greenhouse.io'
+    )
+
+    route = extract_ats_route(html, "https://acme.example/careers")
+
+    assert route is not None
+    assert route["adapter"] == "greenhouse"
+    assert route["boardUrl"] == "https://job-boards.greenhouse.io/acme"
+
+
+def test_only_bracket_host_urls_route_nowhere_and_do_not_raise() -> None:
+    assert extract_ats_route('<a href="https://[a-zA-Z0-9-]">x</a>', "https://acme.example") is None
+
+
 def test_report_warning_phrase_names_the_adapter() -> None:
     assert adapter_from_warning("HTML contains workday signature — consider reclassification") == (
         "workday"
@@ -225,3 +248,55 @@ def test_static_runner_stores_the_route_alongside_the_existing_warning(
     assert ctx.entry_report["atsRoute"]["adapter"] == "greenhouse"
     assert "HTML contains greenhouse signature" in ctx.warnings[0]
     assert "native route greenhouse:https://job-boards.greenhouse.io/acme" in ctx.warnings[0]
+
+
+def test_an_eu_lever_board_routes_to_the_eu_api() -> None:
+    """Quantic Dream's board is on jobs.eu.lever.co; api.lever.co answers 404 for it."""
+    route = extract_ats_route(
+        '<a href="https://jobs.eu.lever.co/quanticdream/123">Jobs</a> lever.co',
+        "https://quanticdream.com/careers",
+    )
+
+    assert route is not None
+    assert route["adapter"] == "lever"
+    assert route["boardUrl"] == "https://jobs.eu.lever.co/quanticdream"
+    assert route["fields"]["api_url"] == (
+        "https://api.eu.lever.co/v0/postings/quanticdream?mode=json"
+    )
+
+
+def test_a_global_lever_board_keeps_the_global_api() -> None:
+    route = extract_ats_route(
+        '<a href="https://jobs.lever.co/acme/123">Jobs</a> lever.co',
+        "https://acme.example",
+    )
+
+    assert route is not None
+    assert route["fields"]["api_url"] == "https://api.lever.co/v0/postings/acme?mode=json"
+
+
+def test_a_teamtailor_custom_domain_uses_the_tenant_the_caller_names() -> None:
+    """`/jobs` is page chrome, not a tenant: the old mapper built jobs.teamtailor.com."""
+    route = extract_ats_route(
+        "teamtailor",
+        "https://careers.codewizards.io/jobs",
+        expected_adapter="teamtailor",
+        tenant="codewizards",
+    )
+
+    assert route is not None
+    assert route["adapter"] == "teamtailor"
+    assert route["tenant"] == "codewizards"
+    assert route["boardUrl"] == "https://codewizards.teamtailor.com"
+    assert route["fields"]["listing_url"] == "https://codewizards.teamtailor.com/jobs"
+
+
+def test_a_teamtailor_custom_domain_without_a_tenant_is_not_guessed() -> None:
+    assert (
+        extract_ats_route(
+            "teamtailor",
+            "https://careers.codewizards.io/jobs",
+            expected_adapter="teamtailor",
+        )
+        is None
+    )

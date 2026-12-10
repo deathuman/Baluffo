@@ -14,6 +14,7 @@ the kind, and filing those as empty quietly re-creates the coverage gap.
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -28,6 +29,143 @@ assert _spec and _spec.loader
 verify_mod: ModuleType = importlib.util.module_from_spec(_spec)
 sys.modules["coverage_verify"] = verify_mod
 _spec.loader.exec_module(verify_mod)
+
+
+def test_main_writes_no_route_rows_and_bucket_totals(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The artifact must name the rows the probe never turned into a board."""
+    boards = tmp_path / "boards.json"
+    out = tmp_path / "verified.json"
+    boards.write_text(
+        json.dumps(
+            {
+                "candidates": [
+                    {
+                        "id": "teamtailor:listing_url:https://x.example/jobs",
+                        "adapter": "teamtailor",
+                        "listing_url": "https://x.example/jobs",
+                        "status": "new_candidate",
+                        "missingCount": 0,
+                    }
+                ],
+                "no_route": [{"id": "static:x", "name": "x", "decision": "repoint_static"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(verify_mod, "run_adapter_controls", lambda **kwargs: {})
+    monkeypatch.setattr(
+        verify_mod,
+        "verify_candidates",
+        lambda candidates, **kwargs: [
+            {
+                "id": "teamtailor:listing_url:https://x.example/jobs",
+                "adapter": "teamtailor",
+                "verdict": "unknown",
+                "reason": "listing is JS-rendered",
+                "tenantProof": "",
+            }
+        ],
+    )
+
+    assert verify_mod.main(["--boards", str(boards), "--out", str(out)]) == 0
+
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert payload["totals"] == {
+        "register": 0,
+        "review": 1,
+        "skip": 0,
+        "no_route": 1,
+        "duplicate": 0,
+    }
+    assert payload["totalRows"] == 2
+    assert payload["no_route"] == [{"id": "static:x", "name": "x", "decision": "repoint_static"}]
+
+
+def test_main_dedupes_against_the_sqlite_authority(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A board the registry already holds is a duplicate, not a register."""
+    from src.storage.baluffo_store import BaluffoStore
+    from src.storage.source_registry_runtime import SourceRegistryRuntimeStore
+
+    data_dir = tmp_path / "data"
+    store = BaluffoStore(data_dir, defer_maintenance=True)
+    try:
+        SourceRegistryRuntimeStore(store).replace_state(
+            state={
+                "active": [
+                    {
+                        "id": "greenhouse:slug:example",
+                        "adapter": "greenhouse",
+                        "slug": "example",
+                        "registryState": "active",
+                    }
+                ],
+                "pending": [],
+                "rejected": [],
+            },
+            tombstones={},
+            reason="test_seed",
+        )
+    finally:
+        store.close()
+
+    boards = tmp_path / "boards.json"
+    out = tmp_path / "verified.json"
+    boards.write_text(
+        json.dumps(
+            {
+                "candidates": [
+                    {
+                        "id": "greenhouse:slug:example",
+                        "adapter": "greenhouse",
+                        "slug": "example",
+                        "tenant": "example",
+                        "host": "job-boards.greenhouse.io",
+                        "board_url": "https://job-boards.greenhouse.io/example",
+                        "status": "new_candidate",
+                        "missingCount": 2,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(verify_mod, "run_adapter_controls", lambda **kwargs: {})
+    monkeypatch.setattr(
+        verify_mod,
+        "verify_candidates",
+        lambda candidates, **kwargs: [
+            {
+                "id": "greenhouse:slug:example",
+                "adapter": "greenhouse",
+                "verdict": "collects",
+                "rows": 2,
+                "tenantProof": "board-endpoint",
+            }
+        ],
+    )
+
+    assert (
+        verify_mod.main(
+            [
+                "--boards",
+                str(boards),
+                "--out",
+                str(out),
+                "--registry-db",
+                str(data_dir / "baluffo-runtime.db"),
+            ]
+        )
+        == 0
+    )
+
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert payload["totals"]["register"] == 0
+    assert payload["totals"]["duplicate"] == 1
+    assert payload["totalRows"] == 1
 
 
 def _candidate(**overrides: object) -> dict[str, object]:
@@ -189,6 +327,37 @@ def test_a_row_with_no_usable_field_yields_no_url() -> None:
     assert verify_mod.list_url_for({"adapter": "greenhouse"}) == ""
 
 
+def test_bamboohr_is_verified_through_its_listing_api() -> None:
+    """The `/careers` page is a JS shell; `/careers/list` is the fetch target."""
+    url = verify_mod.list_url_for(
+        {
+            "adapter": "bamboohr",
+            "listing_url": "https://acme.bamboohr.com/careers",
+            "api_url": "https://acme.bamboohr.com/careers/list",
+        }
+    )
+
+    assert url == "https://acme.bamboohr.com/careers/list"
+
+
+def test_lever_follows_the_eu_board_host() -> None:
+    url = verify_mod.list_url_for(
+        {
+            "adapter": "lever",
+            "account": "quanticdream",
+            "board_url": "https://jobs.eu.lever.co/quanticdream",
+        }
+    )
+
+    assert url == "https://api.eu.lever.co/v0/postings/quanticdream?mode=json"
+
+
+def test_a_lever_row_keeps_its_own_api_url() -> None:
+    api_url = "https://api.eu.lever.co/v0/postings/quanticdream?mode=json"
+
+    assert verify_mod.list_url_for({"adapter": "lever", "api_url": api_url}) == api_url
+
+
 def test_workday_is_routed_to_the_structured_path_not_a_get() -> None:
     """A GET cannot reach Workday's POST CXS endpoint."""
     assert "workday" in verify_mod.STRUCTURED_ADAPTERS
@@ -202,6 +371,7 @@ def test_rows_means_collects(monkeypatch: pytest.MonkeyPatch) -> None:
     result = verify_mod.verify_candidate(_candidate())
     assert result["verdict"] == verify_mod.VERDICT_COLLECTS
     assert result["rows"] == 1
+    assert result["tenantProof"] == "board-endpoint"
 
 
 def test_an_unrecognised_shape_is_unknown_not_empty(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -213,9 +383,95 @@ def test_an_unrecognised_shape_is_unknown_not_empty(monkeypatch: pytest.MonkeyPa
     assert verify_mod.verify_candidate(_candidate())["verdict"] == verify_mod.VERDICT_UNKNOWN
 
 
+def test_an_empty_html_board_does_not_get_tenant_proof(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`{}` from a page endpoint names no tenant, whatever its shape."""
+    monkeypatch.setattr(verify_mod.probe, "http_get", lambda *a, **k: (200, "{}"))
+    result = verify_mod.verify_candidate(
+        {
+            "id": "teamtailor:listing_url:https://x.example/jobs",
+            "adapter": "teamtailor",
+            "listing_url": "https://x.example/jobs",
+        }
+    )
+
+    assert result["verdict"] == verify_mod.VERDICT_EMPTY
+    assert result["tenantProof"] == ""
+
+
 def test_a_tiny_empty_body_is_empty(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(verify_mod.probe, "http_get", lambda *a, **k: (200, "{}"))
-    assert verify_mod.verify_candidate(_candidate())["verdict"] == verify_mod.VERDICT_EMPTY
+    result = verify_mod.verify_candidate(_candidate())
+
+    assert result["verdict"] == verify_mod.VERDICT_EMPTY
+    assert result["tenantProof"] == "board-endpoint-empty"
+
+
+# --- SmartRecruiters tenancy ---------------------------------------------
+#
+# `200 []` is the API's answer for any company id, real or invented. An empty posting
+# list is therefore not evidence that the tenant exists, and a repoint must not be
+# written on it.
+
+
+def _sr_candidate(company_id: str) -> dict[str, object]:
+    return {
+        "id": f"smartrecruiters:{company_id}",
+        "adapter": "smartrecruiters",
+        "company_id": company_id,
+        "api_url": f"https://api.smartrecruiters.com/v1/companies/{company_id}/postings",
+    }
+
+
+def test_an_empty_sr_board_with_a_missing_tenant_is_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_get(url: str, **_kwargs: object) -> tuple[int, str]:
+        if "/postings" in url:
+            return 200, '{"content": []}'
+        return 404, ""
+
+    monkeypatch.setattr(verify_mod.probe, "http_get", fake_get)
+
+    result = verify_mod.verify_candidate(_sr_candidate("ghost"))
+
+    assert result["verdict"] == verify_mod.VERDICT_UNKNOWN
+    assert "does not exist" in result["reason"]
+    assert result["tenantProof"] == ""
+
+
+def test_an_empty_sr_board_with_a_live_tenant_stays_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_get(url: str, **_kwargs: object) -> tuple[int, str]:
+        if "/postings" in url:
+            return 200, '{"content": []}'
+        return 200, '{"name": "Live Studio"}'
+
+    monkeypatch.setattr(verify_mod.probe, "http_get", fake_get)
+
+    result = verify_mod.verify_candidate(_sr_candidate("livestudio"))
+
+    assert result["verdict"] == verify_mod.VERDICT_EMPTY
+    assert result["tenantProof"] == "company-endpoint"
+
+
+def test_an_unreadable_sr_company_lookup_is_unknown_not_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 403 company lookup proves nothing, so the empty list is not an answer."""
+
+    def fake_get(url: str, **_kwargs: object) -> tuple[int, str]:
+        if "/postings" in url:
+            return 200, '{"content": []}'
+        return 403, ""
+
+    monkeypatch.setattr(verify_mod.probe, "http_get", fake_get)
+
+    result = verify_mod.verify_candidate(_sr_candidate("protected"))
+
+    assert result["verdict"] == verify_mod.VERDICT_UNKNOWN
+    assert "could not be confirmed" in result["reason"]
+    assert result["tenantProof"] == ""
 
 
 @pytest.mark.parametrize("status", [404, 403, 500, 0])
