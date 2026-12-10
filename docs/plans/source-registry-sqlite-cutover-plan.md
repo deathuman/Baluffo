@@ -2,8 +2,9 @@
 
 > - **Class:** cleanup
 > - **Trigger:** the user approves the cutover and the live fetch/pipeline window is idle
-> - **Verified against:** `92a55562`; the rehearsal ran on `d89ffa7b` plus the tool.
-> - **Status:** Locally rehearsed end to end on 2026-12-10. The tool and this plan are committed at `0.3.078`. The clean `baluffo-cutover:0.3.078` image is built from that commit. It booted on a byte-verified volume copy, and its own `--seed` and `--flip` ran on a fresh JSON-authority copy; the generation advanced and the counts and hashes match (see below). The dirty `0.3.077` check image is removed. No release or live change was made.
+> - **Verified against:** `92a55562` (`0.3.078`, the cutover image and the rehearsal); the pushed tip is `920bdba0` (`0.3.079`).
+> - **Status:** Locally rehearsed end to end on 2026-12-10. The tool is committed at `0.3.078` (`92a55562`), and this plan was committed at that version. The clean `baluffo-cutover:0.3.078` image is built from that commit. It booted on a byte-verified volume copy, and its own `--seed` and `--flip` ran on a fresh JSON-authority copy; the generation advanced and the counts and hashes match (see below). The dirty `0.3.077` check image is removed. No release or live change was made.
+> - **Current state (2026-12-10):** `origin/main` is `920bdba0` at `0.3.079`; `0.3.079` carries later coverage work and is not the cutover image. The `0.3.078` image is exported to `_out/host-cutover/`; the full size and hash are in "Moving the clean image to the host without a release". The host must stay on `0.3.077` until the cutover: the pushed app-store manifest offers `0.3.079`, and installing it would change the live code and fail the version gate.
 
 ## Scope
 
@@ -20,7 +21,7 @@ that apply and does not use `coverage_registry_apply.py` as a bootstrap tool.
 | Item | Value |
 |---|---|
 | Bridge | `http://192.168.50.61:8877`, appVersion `0.3.077` |
-| Cutover image | not built at preflight; `0.3.077` does not contain the seed tool. Built later as `baluffo-cutover:0.3.078` (see below) |
+| Cutover image | not built at preflight; `0.3.077` does not contain the seed tool. Built later as `baluffo-cutover:0.3.078` from `92a55562`, and exported to `_out/host-cutover/` (see below) |
 | Authority | `sourceRegistry=json` (`/registry/summary?view=exact`, `/ops/storage-health`) |
 | Migration | `009` |
 | Exact counts | `3,059` active / `875` pending / `0` rejected |
@@ -278,6 +279,7 @@ byte-verified (86 files, 0 SHA-256 mismatches, `342,917,038` B) and booted with
 `--verify-only` exit `0`; health green; no rollback diagnostic. The dirty
 `baluffo-cutover:local-20261210` image was removed after this check, so the live
 step cannot select it. The clean image is local only; it is not pushed or released.
+It is exported to `_out/host-cutover/` for the host transfer (see below).
 Evidence is `clean-image-summary.json`, `clean-image-health.json`, and
 `clean-image-verify-only.json` in `_out/sqlite-cutover-e2e/`; the build log is
 `image-build-clean.log`.
@@ -323,7 +325,9 @@ open mode when any of these fail.
 2. **Version gate.** Pin one expected version for the step you are running. The
    read-only preflight on the current deployment expects `0.3.077`. The seed and
    flip expect the cutover image recorded in this plan. The build commit must match
-   that image. `0.3.077` does not contain the seed tool. The clean local image
+   that image. `0.3.077` does not contain the seed tool. The host must stay on
+   `0.3.077` until the cutover: the pushed `0.3.079` manifest would replace the live
+   code and invalidate this gate, so do not install that update. The clean local image
    `baluffo-cutover:0.3.078` was built from commit `92a55562`, has the tool, booted
    on a volume copy, and ran its own `--seed` and `--flip` on a fresh
    JSON-authority copy; the generation advanced and the counts and hashes match. It
@@ -368,11 +372,14 @@ open mode when any of these fail.
 
 ### 0. Wait for the window
 
-Wait for `pipeline_6912426560` and `fetch_bc07226a95` to reach a terminal state,
-then repeat every API preflight. The cutover image must already be deployed with
-authority still `json`; re-run the host check on it. See "Moving the clean image to
-the host without a release" for the transfer path. Do not start while storage is
-held.
+Confirm the host still runs `0.3.077` and do not install the `0.3.079` update that
+the pushed manifest offers. Waiting for the window does not need a version change:
+load and check the `0.3.078` image while the app still runs `0.3.077`. Then wait for
+`pipeline_6912426560` and `fetch_bc07226a95` to reach a terminal state, and repeat
+every API preflight. The cutover image must be loaded on the host; the running app
+changes to it only in stage 7, with authority still `json` before the flip. See
+"Moving the clean image to the host without a release" for the transfer path. Do
+not start while storage is held.
 
 ### 1. Run the exact generation check
 
@@ -524,15 +531,24 @@ delete the database, and do not run the 13-row apply as part of a rollback.
 
 ## Open items
 
-- Deploy the built `0.3.078` cutover image (`baluffo-cutover:0.3.078`, commit `92a55562`) to the host; it is not released. Its own seed and flip passed on a fresh JSON-authority copy; the dirty `0.3.077` check image was removed.
+- Load the built `0.3.078` cutover image (`baluffo-cutover:0.3.078`, commit `92a55562`) on the host; it is not released. It is exported to `_out/host-cutover/` with the host scripts (see below). Its own seed and flip passed on a fresh JSON-authority copy; the dirty `0.3.077` check image was removed.
 - The live exact generation pointer is still unknown; the local pointer is `registry_20261210T124355196070000_009cd0ac56ac`.
-- The live idle window is still open; the local pipeline finished `2026-12-10T10:36:46Z`.
+- The live window must be re-checked in stage 0; the last local pipeline finished `2026-12-10T10:36:46Z`.
 - The 13-row apply remains blocked on a build with Phase 1 route truth.
 
 ### Moving the clean image to the host without a release
 
-The image is local only. Export it with `docker save`, copy the archive to the host,
-and load it with `docker load`. Then check the image ID and the build stamp
+The image is local only, and the export is done. `_out/host-cutover/` holds the
+`docker save` archive `baluffo-cutover-0.3.078.tar` (652,471,808 B; SHA-256
+`35e3fdcc9fe6d4ec35c05b7ccd1ffe1261f8d84ee20e28c19fee28ce3bf914ab`), its
+`.sha256`, `host-load-and-check.sh`, `host-read-only-check.py`, and
+`HOST-COMMANDS.md`. The archive re-loaded locally as the same image and version.
+The directory is not tracked by git; keep a copy until the cutover is done.
+
+Copy the archive and scripts to the host, check the archive hash, and load it with
+`docker load`. Then check the image ID and the build stamp
 (`BALUFFO_BUILD_COMMIT=92a55562…`) on the host. No registry push or release tag is
 needed. The loaded image runs the one-off seed and flip commands and the app before
-and after the flip; keep the `0.3.077` image for rollback.
+and after the flip. Loading and checking the image does not change the running app:
+the host stays on `0.3.077` until the cutover. Do not install the `0.3.079` update;
+keep `0.3.077` for rollback.
