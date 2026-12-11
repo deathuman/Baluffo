@@ -20,6 +20,7 @@ from src.jobs.adapters import community
 from src.jobs.common.datetime_utils import parse_datetime
 from src.jobs.common.fetch import fetch_with_retries as common_fetch_with_retries
 from src.jobs.common.http import HttpStatusError
+from src.jobs.common.http import _headers_to_dict as _response_headers_to_dict
 from src.jobs.common.http import default_fetch_text as common_default_fetch_text
 from src.jobs.common.http import (
     default_fetch_text_with_response_headers as common_fetch_text_with_response_headers,
@@ -649,7 +650,19 @@ async def async_fetch_text_httpx(
     except httpx.HTTPStatusError as exc:
         code = int(getattr(exc.response, "status_code", 0) or 0)
         location = str(exc.response.headers.get("Location") or "")
-        raise HttpStatusError(code, url, location=location) from exc
+        # A 429 carries the Retry-After guidance a retry loop needs. Other
+        # statuses keep the original empty error shape.
+        retry_headers = (
+            _response_headers_to_dict(getattr(exc.response, "headers", None))
+            if code == 429
+            else None
+        )
+        raise HttpStatusError(
+            code,
+            url,
+            location=location,
+            headers=retry_headers,
+        ) from exc
     except httpx.InvalidURL as exc:
         raise RuntimeError(f"Network error for {url}: {exc}") from exc
     except httpx.HTTPError as exc:

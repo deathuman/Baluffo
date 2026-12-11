@@ -4,6 +4,7 @@ import time
 
 import pytest
 
+from src.jobs.common import fetch as fetch_mod
 from src.jobs.common.fetch import fetch_with_retries
 from src.jobs.common.http import HttpStatusError
 
@@ -92,6 +93,96 @@ def test_fetch_with_retries_does_not_round_a_deadline_capped_attempt_past_the_cl
     # flooring would fire the request cap before the source clock.
     assert len(seen_timeouts) == 1
     assert 1.5 < seen_timeouts[0] < 2.5
+
+
+def test_fetch_with_retries_uses_a_retry_after_hook(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+    seen: list[Exception] = []
+    attempts = 0
+
+    def fetch_text(url: str, _timeout_s: int) -> str:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise HttpStatusError(429, url)
+        return "ok"
+
+    def retry_after(exc: Exception) -> float:
+        seen.append(exc)
+        return 9.0
+
+    monkeypatch.setattr(fetch_mod.time, "sleep", sleeps.append)
+
+    assert (
+        fetch_with_retries(
+            "https://example.com/jobs",
+            fetch_text,
+            5,
+            retries=1,
+            backoff_s=1.2,
+            retry_after=retry_after,
+        )
+        == "ok"
+    )
+    assert len(seen) == 1
+    assert sleeps == [9.0]
+
+
+def test_fetch_with_retries_keeps_the_8s_floor_without_a_hook(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sleeps: list[float] = []
+    attempts = 0
+
+    def fetch_text(url: str, _timeout_s: int) -> str:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise HttpStatusError(429, url)
+        return "ok"
+
+    monkeypatch.setattr(fetch_mod.time, "sleep", sleeps.append)
+
+    assert (
+        fetch_with_retries("https://example.com/jobs", fetch_text, 5, retries=1, backoff_s=1.2)
+        == "ok"
+    )
+    assert sleeps == [8.0]
+
+
+def test_fetch_with_retries_does_not_consult_retry_after_for_non_429(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sleeps: list[float] = []
+    seen: list[Exception] = []
+    attempts = 0
+
+    def fetch_text(url: str, _timeout_s: int) -> str:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise HttpStatusError(500, url)
+        return "ok"
+
+    monkeypatch.setattr(fetch_mod.time, "sleep", sleeps.append)
+
+    def hook(exc: Exception) -> float:
+        seen.append(exc)
+        return 9.0
+
+    assert (
+        fetch_with_retries(
+            "https://example.com/jobs",
+            fetch_text,
+            5,
+            retries=1,
+            backoff_s=1.2,
+            retry_after=hook,
+        )
+        == "ok"
+    )
+    assert seen == []
+    assert sleeps == [1.2]
 
 
 def test_fetch_with_retries_still_retries_transient_errors() -> None:

@@ -80,7 +80,7 @@
     "src/jobs/adapters/static_zero_kept_guard.py::_refusal_reason": 11,
     "src/jobs/availability_identity.py::prepare_availability_identities": 14,
     "src/jobs/common/contracts_runtime.py::normalize_runtime_payload": 11,
-    "src/jobs/common/fetch.py::fetch_with_retries": 14,
+    "src/jobs/common/fetch.py::fetch_with_retries": 13,
     "src/jobs/common/registry.py::_scrapy_static_registry_from_browser_queue": 11,
     "src/jobs/common/registry.py::registry_entries": 17,
     "src/jobs/pipeline_finalize.py::finalize_pipeline_run": 12,

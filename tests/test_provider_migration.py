@@ -190,6 +190,15 @@ def test_provider_api_dispatch_extracts_registry_backed_jobs(
     deps = _FakeDeps({})
     case.setup(deps)
     _bind_fake_deps(monkeypatch, deps)
+    if case.name == "workday":
+        # The Workday API is the primary path; this case exercises the HTML fallback.
+        monkeypatch.setattr(
+            provider_structured_listing_runner,
+            "_collect_workday_api_rows",
+            lambda **_kwargs: provider_structured_listing_runner._StructuredRowsResult(
+                discovered_candidates=0, emitted_rows=[]
+            ),
+        )
     rows = case.run()
 
     assert len(rows) == case.expected_len

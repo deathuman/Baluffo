@@ -17,6 +17,31 @@ def _is_non_retriable_http_error(exc: Exception) -> bool:
     return any(token in message for token in ("HTTP 404", "HTTP Error 404", "HTTP 410"))
 
 
+def _is_rate_limited_error(exc: Exception) -> bool:
+    """A 429 as the fetchers report it (``HTTP 429 for <url>``)."""
+    return "HTTP 429" in str(exc)
+
+
+def _retry_sleep_s(
+    *,
+    exc: Exception,
+    attempt: int,
+    backoff_s: float,
+    retry_after: Callable[[Exception], float] | None,
+) -> float:
+    """Seconds to wait before the next attempt.
+
+    A 429 backs off harder than other errors: the caller's stated delay when it
+    has one, otherwise the shared 8 s floor, never below the linear backoff.
+    """
+    if not _is_rate_limited_error(exc):
+        return float(backoff_s) * float(2**attempt)
+    stated_s = max(0.0, float(retry_after(exc) or 0.0)) if retry_after is not None else 0.0
+    if stated_s > 0:
+        return max(stated_s, float(backoff_s) * float(attempt + 1))
+    return max(float(backoff_s) * float(2**attempt), 8.0 * float(attempt + 1))
+
+
 def _accepts_request(fetch_text: Callable[..., str]) -> bool:
     """Whether this fetcher can take the ``request`` that carries the capture sink.
 
@@ -62,6 +87,7 @@ def fetch_with_retries(
     capture_headers: dict[str, str] | None = None,
     deadline_monotonic: float | None = None,
     non_retriable: Callable[[Exception], bool] | None = None,
+    retry_after: Callable[[Exception], float] | None = None,
 ) -> str:
     """Fetch with bounded retries, optionally bounded by an absolute deadline.
 
@@ -74,6 +100,9 @@ def fetch_with_retries(
     ``non_retriable`` lets a caller stop retries on an error the shared 404/410 rule does
     not know about — the Google Sheets ladder uses it for 401, which cannot change on a
     repeated identical request.
+
+    ``retry_after`` lets a caller supply the server's stated delay for a 429. A positive
+    value replaces the shared 8 s floor; 0 or no hook keeps the floor.
     """
     attempts = max(0, int(retries or 0)) + 1
     # The public fetch seam is typed with integer timeouts, but a deadline-capped
@@ -106,13 +135,12 @@ def fetch_with_retries(
             if attempt < attempts - 1:
                 if heartbeat_callback:
                     heartbeat_callback()
-                message = str(exc) if exc is not None else ""
-                # Special-case rate limiting. Async fetcher raises RuntimeError("HTTP 429 for <url>").
-                if "HTTP 429" in message:
-                    # Back off more aggressively so we don't hammer the provider.
-                    sleep_s = max(float(backoff_s) * float(2**attempt), 8.0 * float(attempt + 1))
-                else:
-                    sleep_s = float(backoff_s) * float(2**attempt)
+                sleep_s = _retry_sleep_s(
+                    exc=exc,
+                    attempt=attempt,
+                    backoff_s=backoff_s,
+                    retry_after=retry_after,
+                )
                 if deadline_monotonic is not None:
                     remaining_s = float(deadline_monotonic) - float(time.perf_counter())
                     if remaining_s < 1.0:

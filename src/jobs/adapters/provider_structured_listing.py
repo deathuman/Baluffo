@@ -15,6 +15,8 @@ import time
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from types import ModuleType
 from typing import Any
 from urllib.error import HTTPError
@@ -63,6 +65,9 @@ _WORKDAY_TLS_HOST_SUFFIX = ".myworkdayjobs.com"
 # ceiling is now a safety bound on a pathological `total`, not a page budget.
 _WORKDAY_PAGE_LIMIT = 20
 _WORKDAY_MAX_POSTINGS = 5000
+# A Retry-After is honoured up to this many seconds. A wrong header (a typo, a
+# timestamp in the wrong unit) must not stall a fetch run for hours.
+_RETRY_AFTER_CAP_S = 120.0
 
 
 def _is_workday_tls_host(endpoint: str) -> bool:
@@ -107,6 +112,8 @@ def _build_cxs_opener(tls_context: ssl.SSLContext | None) -> urllib.request.Open
 class _StructuredRowsResult:
     discovered_candidates: int
     emitted_rows: list[dict[str, Any]]
+    raw_count: int | None = None
+    drop_reasons: dict[str, int] | None = None
 
 
 def _default_listing_url(source: dict[str, Any]) -> str:
@@ -281,6 +288,53 @@ def _workday_cxs_config(listing_url: str) -> tuple[str, str, str]:
     return endpoint, site_base_url, search_text
 
 
+def _header_value(headers: Any, name: str) -> str:
+    """First value of a header from a urllib Message, dict, or httpx Headers.
+
+    ``HttpStatusError.headers`` lowercases its keys, a urllib ``Message`` is
+    case-insensitive, and httpx keeps the server's case. Try the given name and
+    its lowercase form, and unwrap the first item of a list-valued header.
+    """
+    if headers is None:
+        return ""
+    try:
+        value = headers.get(name)
+    except AttributeError:
+        return ""
+    if not value:
+        try:
+            value = headers.get(name.lower())
+        except AttributeError:
+            return ""
+    if isinstance(value, (list, tuple)):
+        value = value[0] if value else ""
+    return str(value or "").strip()
+
+
+def _retry_after_seconds(headers: Any) -> float:
+    """Seconds to wait from a Retry-After header, or 0 when absent or invalid.
+
+    The wait is capped at ``_RETRY_AFTER_CAP_S`` so a malformed or hostile header
+    cannot hold a fetch run for longer than the cap.
+    """
+    value = _header_value(headers, "Retry-After")
+    if not value:
+        return 0.0
+    try:
+        return min(max(0.0, float(value)), _RETRY_AFTER_CAP_S)
+    except ValueError:
+        pass
+    try:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    if when is None:
+        return 0.0
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return min(max(0.0, (when - datetime.now(UTC)).total_seconds()), _RETRY_AFTER_CAP_S)
+
+
 def _fetch_workday_cxs_page(
     *,
     endpoint: str,
@@ -319,10 +373,11 @@ def _fetch_workday_cxs_page(
             # generic JSON decode failure.
             if "maintenance" in location.lower():
                 raise HttpStatusError(int(exc.code or 0), endpoint, location=location) from exc
+            retry_after_s = _retry_after_seconds(exc.headers) if int(exc.code or 0) == 429 else 0.0
             last_error = exc
             if attempt >= max(0, retries):
                 break
-            sleep_s = max(0.0, float(backoff_s)) * (attempt + 1)
+            sleep_s = max(retry_after_s, max(0.0, float(backoff_s)) * (attempt + 1))
             if sleep_s > 0:
                 time.sleep(sleep_s)
             attempt += 1
@@ -337,6 +392,11 @@ def _fetch_workday_cxs_page(
     if last_error:
         raise last_error
     return {}
+
+
+def _workday_page_retry_after(exc: Exception) -> float:
+    """The board page's stated delay; the shared helper calls this only for a 429."""
+    return _retry_after_seconds(getattr(exc, "headers", None))
 
 
 def _workday_detail_url(site_base_url: str, external_path: str) -> str:
@@ -404,8 +464,8 @@ def _workday_page_new_rows(
     site_base_url: str,
     studio: str,
     seen_external_paths: set[str],
-) -> tuple[list[dict[str, Any]], int]:
-    """New postings on one CXS page: the rows kept by the game filter, identities seen.
+) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
+    """New postings on one CXS page: kept rows, identities seen, and drop reasons.
 
     Workday repeats a posting across pages when facets shift under the offset, so
     identity is the posting's own external path, not its position. A page whose rows
@@ -414,6 +474,7 @@ def _workday_page_new_rows(
     """
     rows: list[dict[str, Any]] = []
     new_identities = 0
+    drop_reasons: dict[str, int] = {}
     for posting in postings:
         if not isinstance(posting, dict):
             continue
@@ -423,13 +484,18 @@ def _workday_page_new_rows(
             fallback_company=studio,
         )
         identity = str(row.get("sourceJobId") or row.get("url") or "") if row else ""
-        if not row or not identity or identity in seen_external_paths:
+        if not row or not identity:
+            drop_reasons["missing_title_or_link"] = drop_reasons.get("missing_title_or_link", 0) + 1
+            continue
+        if identity in seen_external_paths:
             continue
         seen_external_paths.add(identity)
         new_identities += 1
         if looks_like_game_job(row.get("title"), row.get("company")):
             rows.append(row)
-    return rows, new_identities
+        else:
+            drop_reasons["non_game_job"] = drop_reasons.get("non_game_job", 0) + 1
+    return rows, new_identities, drop_reasons
 
 
 def _collect_workday_api_rows(
@@ -439,11 +505,13 @@ def _collect_workday_api_rows(
     timeout_s: int,
     retries: int,
     backoff_s: float,
-) -> list[dict[str, Any]]:
+) -> _StructuredRowsResult:
     endpoint, site_base_url, search_text = _workday_cxs_config(listing_url)
     if not endpoint:
-        return []
+        return _StructuredRowsResult(discovered_candidates=0, emitted_rows=[])
     rows: list[dict[str, Any]] = []
+    raw_count = 0
+    drop_reasons: dict[str, int] = {}
     seen_external_paths: set[str] = set()
     offset = 0
     total: int | None = None
@@ -464,13 +532,19 @@ def _collect_workday_api_rows(
         postings = page.get("jobPostings")
         if not isinstance(postings, list) or not postings:
             break
-        page_rows, new_identities = _workday_page_new_rows(
+        page_rows, new_identities, page_drop_reasons = _workday_page_new_rows(
             postings,
             site_base_url=site_base_url,
             studio=studio,
             seen_external_paths=seen_external_paths,
         )
         rows.extend(page_rows)
+        # The new identities plus the rows too broken to carry one. Keeping both
+        # makes `rawCount - keptCount == sum(dropReasons)` hold; the identity count
+        # alone is what `discovered_candidates` reports, so paging is unchanged.
+        raw_count += new_identities + page_drop_reasons.get("missing_title_or_link", 0)
+        for reason, count in page_drop_reasons.items():
+            drop_reasons[reason] = drop_reasons.get(reason, 0) + count
         offset += _WORKDAY_PAGE_LIMIT
         reported_total = page.get("total")
         if isinstance(reported_total, int) and reported_total > 0:
@@ -482,7 +556,12 @@ def _collect_workday_api_rows(
             break
         if total is not None and offset >= total:
             break
-    return rows
+    return _StructuredRowsResult(
+        discovered_candidates=raw_count,
+        emitted_rows=rows,
+        raw_count=raw_count,
+        drop_reasons=drop_reasons,
+    )
 
 
 def _merge_detail_job(
@@ -670,6 +749,7 @@ def _collect_structured_rows(
     retries: int,
     backoff_s: float,
     errors: list[str],
+    retry_after: Callable[[Exception], float] | None = None,
 ) -> _StructuredRowsResult:
     page_queue = [listing_url]
     seen_pages: set[str] = set()
@@ -683,7 +763,14 @@ def _collect_structured_rows(
         if len(seen_pages) >= 5:
             break
         seen_pages.add(page_url)
-        page_html = fetch_with_retries(page_url, fetch_text, timeout_s, retries, backoff_s)
+        page_html = fetch_with_retries(
+            page_url,
+            fetch_text,
+            timeout_s,
+            retries,
+            backoff_s,
+            retry_after=retry_after,
+        )
         listing_rows, next_pages = parse_listing(page_html, page_url, studio)
         discovered_candidates += len(listing_rows)
         _queue_structured_next_pages(
@@ -737,30 +824,51 @@ def _collect_workday_rows(
     backoff_s: float,
     errors: list[str],
 ) -> _StructuredRowsResult:
-    html_result = _collect_structured_rows(
-        listing_url=listing_url,
-        adapter_name=adapter_name,
-        source_name=source_name,
-        studio=studio,
-        parse_listing=_provider_parsers.parse_workday_jobs_html,
-        fetch_text=fetch_text,
-        timeout_s=timeout_s,
-        retries=retries,
-        backoff_s=backoff_s,
-        errors=errors,
-    )
+    errors_before = len(errors)
+    api_failed = False
+    try:
+        api_result = _collect_workday_api_rows(
+            listing_url=listing_url,
+            studio=studio,
+            timeout_s=timeout_s,
+            retries=retries,
+            backoff_s=backoff_s,
+        )
+    except EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS as exc:
+        reraise_unexpected_provider_api_source_exception(exc)
+        errors.append(str(exc))
+        api_failed = True
+        api_result = _StructuredRowsResult(discovered_candidates=0, emitted_rows=[])
+    # An API that returned postings is authoritative even when the game filter kept
+    # none of them. Falling back to the board page here turned "14 postings, 0 game
+    # jobs" into a page 429 error.
+    if api_result.discovered_candidates > 0:
+        return api_result
+    try:
+        html_result = _collect_structured_rows(
+            listing_url=listing_url,
+            adapter_name=adapter_name,
+            source_name=source_name,
+            studio=studio,
+            parse_listing=_provider_parsers.parse_workday_jobs_html,
+            fetch_text=fetch_text,
+            timeout_s=timeout_s,
+            retries=retries,
+            backoff_s=backoff_s,
+            errors=errors,
+            retry_after=_workday_page_retry_after,
+        )
+    except EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS as exc:
+        reraise_unexpected_provider_api_source_exception(exc)
+        errors.append(str(exc))
+        raise AdapterValidationError.from_errors(errors[errors_before:]) from exc
     if html_result.emitted_rows:
         return html_result
-    api_rows = _collect_workday_api_rows(
-        listing_url=listing_url,
-        studio=studio,
-        timeout_s=timeout_s,
-        retries=retries,
-        backoff_s=backoff_s,
-    )
+    if api_failed:
+        raise AdapterValidationError.from_errors(errors[errors_before:])
     return _StructuredRowsResult(
-        discovered_candidates=html_result.discovered_candidates + len(api_rows),
-        emitted_rows=api_rows,
+        discovered_candidates=html_result.discovered_candidates,
+        emitted_rows=[],
     )
 
 
@@ -769,6 +877,14 @@ def _finalize_structured_entry_report(
 ) -> None:
     entry_report["fetchedCount"] = result.discovered_candidates
     entry_report["keptCount"] = len(result.emitted_rows)
+    if result.raw_count is not None:
+        entry_report["rawCount"] = result.raw_count
+        dropped_count = max(0, result.raw_count - len(result.emitted_rows))
+        if dropped_count:
+            entry_report["droppedCount"] = dropped_count
+        reasons = {key: value for key, value in (result.drop_reasons or {}).items() if value}
+        if reasons:
+            entry_report["dropReasons"] = reasons
     if result.discovered_candidates > 0:
         entry_report["duplicateRate"] = round(
             max(0.0, result.discovered_candidates - len(result.emitted_rows))
@@ -833,7 +949,7 @@ def _run_structured_listing_sources(
         except (AdapterValidationError, OSError, ValueError) as exc:
             entry_report["status"] = "error"
             entry_report["error"] = str(exc)
-            errors.append(f"{adapter_name}:{source_name}: {exc}")
+            errors.append(str(exc))
             result = _StructuredRowsResult(discovered_candidates=0, emitted_rows=[])
         _finalize_structured_entry_report(entry_report, result)
         for row in result.emitted_rows:
@@ -953,7 +1069,6 @@ def run_workday_sources_source(
             reraise_unexpected_provider_api_source_exception(exc)
             entry_report["status"] = "error"
             entry_report["error"] = str(exc)
-            errors.append(f"workday:{source_name}: {exc}")
             result = _StructuredRowsResult(discovered_candidates=0, emitted_rows=[])
         _finalize_structured_entry_report(entry_report, result)
         for row in result.emitted_rows:

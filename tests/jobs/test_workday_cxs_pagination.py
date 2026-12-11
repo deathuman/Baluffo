@@ -57,10 +57,14 @@ def _scripted(monkeypatch: Any, pages: list[dict[str, Any]]) -> dict[str, int]:
     return seen
 
 
-def _collect() -> list[dict[str, Any]]:
+def _collect_result() -> runner._StructuredRowsResult:
     return runner._collect_workday_api_rows(
         listing_url=_LISTING, studio="Example Games", timeout_s=5, retries=0, backoff_s=0.0
     )
+
+
+def _collect() -> list[dict[str, Any]]:
+    return _collect_result().emitted_rows
 
 
 def test_pagination_follows_the_reported_total(monkeypatch: Any) -> None:
@@ -150,7 +154,10 @@ def test_a_board_smaller_than_one_page_costs_one_request(monkeypatch: Any) -> No
 def test_an_empty_board_costs_one_request(monkeypatch: Any) -> None:
     seen = _scripted(monkeypatch, [{"total": 0, "jobPostings": []}])
 
-    assert _collect() == []
+    result = _collect_result()
+
+    assert result.emitted_rows == []
+    assert result.discovered_candidates == 0
     assert seen["requests"] == 1
 
 

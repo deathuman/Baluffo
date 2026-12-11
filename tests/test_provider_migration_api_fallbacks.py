@@ -95,7 +95,7 @@ def test_bamboohr_provider_uses_careers_list_when_html_listing_has_no_jobs(
     assert details["keptCount"] == 1
 
 
-def test_workday_provider_uses_cxs_api_when_html_listing_has_no_jobs(
+def test_workday_provider_uses_cxs_api_before_the_html_listing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     deps = _FakeDeps({})
@@ -154,8 +154,14 @@ def test_workday_provider_uses_cxs_api_when_html_listing_has_no_jobs(
 
     monkeypatch.setattr(provider_structured_listing_runner, "_build_cxs_opener", fake_build_opener)
 
+    page_calls: list[str] = []
+
+    def fake_fetch(url: str, _timeout: int) -> str:
+        page_calls.append(url)
+        return "<html><main id='root'></main></html>"
+
     rows = provider_api.run_workday_sources_source(
-        fetch_text=lambda _url, _timeout: "<html><main id='root'></main></html>",
+        fetch_text=fake_fetch,
         timeout_s=5,
         retries=0,
         backoff_s=0.0,
@@ -181,4 +187,5 @@ def test_workday_provider_uses_cxs_api_when_html_listing_has_no_jobs(
         "https://example.wd5.myworkdayjobs.com/en-US/Company_Careers"
         "/job/Remote/Gameplay-Programmer_JR100"
     )
+    assert page_calls == []
     assert deps.SOURCE_DIAGNOSTICS["workday_sources"]["details"][0]["fetchedCount"] == 1

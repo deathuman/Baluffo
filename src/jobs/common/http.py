@@ -67,8 +67,9 @@ class HttpStatusError(RuntimeError):
         self.code = int(code or 0)
         self.url = str(url or "")
         self.location = str(location or "")
-        # Lowercased multi-valued response headers (3xx responses carry
-        # Location/Set-Cookie). Additive: existing callers never populate it.
+        # Lowercased multi-valued response headers. 3xx responses carry
+        # Location/Set-Cookie; a 429 carries Retry-After for the retry loop.
+        # Empty unless the raising path has a reason to populate it.
         self.headers = headers or {}
         super().__init__(f"HTTP {self.code} for {self.url}")
 
@@ -182,6 +183,14 @@ def default_fetch_text(url: str, timeout_s: int, *, headers: dict[str, str]) -> 
             return str(body.decode(charset, errors="replace"))
     except HTTPError as exc:
         location = str(exc.headers.get("Location") or "") if exc.headers else ""
-        raise HttpStatusError(int(exc.code), url, location=location) from exc
+        # A 429 carries the Retry-After guidance a retry loop needs. Other
+        # statuses keep the original empty error shape.
+        retry_headers = _headers_to_dict(exc.headers) if int(exc.code or 0) == 429 else None
+        raise HttpStatusError(
+            int(exc.code),
+            url,
+            location=location,
+            headers=retry_headers,
+        ) from exc
     except URLError as exc:
         raise RuntimeError(f"Network error for {url}: {exc.reason}") from exc
