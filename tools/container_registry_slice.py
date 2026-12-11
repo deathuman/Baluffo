@@ -35,11 +35,11 @@ tenant when present, and the primary endpoint. A mismatch is deleted and refused
 never approved. A refusal also stops the approval of every other row, so the
 active set stays unchanged. The read-back repeats the route check for rows the
 500-row surface shows. The plan prints the app version and warns when the slice
-needs the manual-add route truth. It refuses any build below 0.3.080 when the
-slice needs that fix; 0.3.077-0.3.079 build the US Lever host or add the custom
-Teamtailor domain as static. The served ``source-registry-*.json`` files
-are a published export, not the live store: take a host-level ``/data`` backup
-before ``--apply``.
+needs the manual-add route truth. It refuses any build below
+``MANUAL_ADD_FIX_VERSION`` when the slice needs that fix; 0.3.077-0.3.079 build
+the US Lever host or add the custom Teamtailor domain as static. The served
+``source-registry-*.json`` files are a published export, not the live store:
+take a host-level ``/data`` backup before ``--apply``.
 """
 
 from __future__ import annotations
@@ -59,9 +59,11 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from tools.container_registry_routes import (  # noqa: E402
+    MANUAL_ADD_FIX_VERSION,
     build_slice_from_rows,
     needs_route_truth,
     route_problems,
+    version_at_least,
 )
 
 DEFAULT_OUT = REPO_ROOT / "_out" / "container-slice"
@@ -272,8 +274,8 @@ def print_plan(plan: dict[str, Any]) -> None:
     if plan.get("routeTruthWarning"):
         print("ROUTE TRUTH: the plan includes an EU Lever or custom-domain Teamtailor board.")
         print(
-            "  The container must run 0.3.080 or later; earlier builds build "
-            "api.lever.co and add the custom Teamtailor domain as static."
+            f"  The container must run {MANUAL_ADD_FIX_VERSION} or later; earlier builds "
+            "build api.lever.co and add the custom Teamtailor domain as static."
         )
     print(f"ADD ({len(plan['additions'])}) seen-in-surface={seen}")
     seen_counts = plan.get("seenCounts") or {}
@@ -383,21 +385,17 @@ def apply_plan(base_url: str, plan: dict[str, Any], *, out_dir: Path) -> dict[st
     return log
 
 
-def _version_tuple(value: str) -> tuple[int, int, int]:
-    try:
-        major, minor, patch = (int(part) for part in str(value or "").split(".")[:3])
-    except ValueError:
-        return (0, 0, 0)
-    return (major, minor, patch)
-
-
 def apply_refusal(plan: dict[str, Any], *, apply: bool) -> str:
     """Refuse a build that lacks the manual-add route fix."""
     version = str(plan.get("appVersion") or "")
-    if apply and plan.get("routeTruthWarning") and _version_tuple(version) < (0, 3, 80):
+    if (
+        apply
+        and plan.get("routeTruthWarning")
+        and not version_at_least(version, MANUAL_ADD_FIX_VERSION)
+    ):
         return (
             f"refusing apply: {version or 'unknown'} does not include the manual-add "
-            "route fix; 0.3.080 or later is required"
+            f"route fix; {MANUAL_ADD_FIX_VERSION} or later is required"
         )
     return ""
 

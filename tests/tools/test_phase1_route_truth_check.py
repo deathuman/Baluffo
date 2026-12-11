@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from tools import container_registry_routes as routes
 from tools import phase1_route_truth_check as check
 
 
@@ -54,22 +55,31 @@ def _write_plan(tmp_path: Path, rows: list[dict[str, str]] | None = None) -> Pat
     return path
 
 
-def test_version_gate_separates_0_3_079_from_0_3_080() -> None:
-    assert check.version_at_least("0.3.080", "0.3.080")
-    assert check.version_at_least("0.3.081", "0.3.080")
-    assert not check.version_at_least("0.3.079", "0.3.080")
+def test_version_gate_reads_the_shared_fix_version() -> None:
+    fix = routes.MANUAL_ADD_FIX_VERSION
+    assert check.DEFAULT_IMAGE.endswith(f":{fix}")
+    assert check.version_at_least is routes.version_at_least
+    assert check.version_at_least(fix, fix)
+    assert not check.version_at_least("0.3.079", fix)
 
 
-def test_check_rows_finds_the_three_route_truth_rows(tmp_path: Path) -> None:
-    result = check.check_rows(_write_plan(tmp_path))
+def test_cli_defaults_read_the_shared_fix_version() -> None:
+    """The default that decides pass or refuse must come from the same constant."""
+    parser = check.build_parser()
+    assert parser.get_default("min_version") == routes.MANUAL_ADD_FIX_VERSION
+    assert parser.get_default("image") == check.DEFAULT_IMAGE
+
+
+def test_load_plan_finds_the_three_route_truth_rows(tmp_path: Path) -> None:
+    result = check.load_plan(_write_plan(tmp_path))[1]
 
     assert result["ok"], result
     assert result["rows"] == 13
     assert set(result["flagged"]) == check.EXPECTED_ROUTE_TRUTH_IDS
 
 
-def test_check_rows_rejects_a_plan_without_thirteen_rows(tmp_path: Path) -> None:
-    result = check.check_rows(_write_plan(tmp_path, _rows()[:12]))
+def test_load_plan_rejects_a_plan_without_thirteen_rows(tmp_path: Path) -> None:
+    result = check.load_plan(_write_plan(tmp_path, _rows()[:12]))[1]
 
     assert not result["ok"]
     assert any("12 register rows" in problem for problem in result["problems"])

@@ -21,10 +21,11 @@ not simply rejecting everything. Each response is checked with the same
 data directory, never calls ``/registry/approve``, and never retires a row. It is
 a gate, not the apply.
 
-The manual-add fix must ship in 0.3.080 or later. Run:
+The build must carry the manual-add fix version (``MANUAL_ADD_FIX_VERSION``
+in ``tools/container_registry_routes.py``); the tool starts that image tag by
+default. Run:
 
     python tools/phase1_route_truth_check.py \
-        --image ghcr.io/deathuman/baluffo:0.3.080 \
         --rows _out/fetch_a7225e7489-repoint-proposed.json
 
 Exit 0 only when the version, every probe, and the 13-row input pass.
@@ -36,7 +37,6 @@ import argparse
 import http.client
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -53,12 +53,17 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-DEFAULT_IMAGE = "ghcr.io/deathuman/baluffo:0.3.080"
-MIN_VERSION = "0.3.080"
+from tools.container_registry_routes import (  # noqa: E402
+    MANUAL_ADD_FIX_VERSION,
+    build_slice_from_rows,
+    needs_route_truth,
+    route_problems,
+    version_at_least,
+)
+
+DEFAULT_IMAGE = f"ghcr.io/deathuman/baluffo:{MANUAL_ADD_FIX_VERSION}"
 DEFAULT_ROWS = Path("_out/fetch_a7225e7489-repoint-proposed.json")
 CONTAINER_PORT = 8080
-
-_VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
 
 
 @dataclass(frozen=True)
@@ -102,17 +107,6 @@ EXPECTED_ROUTE_TRUTH_IDS = frozenset(
 )
 
 
-def version_tuple(value: str) -> tuple[int, int, int]:
-    match = _VERSION_RE.match(str(value or "").strip())
-    if not match:
-        return (0, 0, 0)
-    return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
-
-
-def version_at_least(actual: str, minimum: str) -> bool:
-    return version_tuple(actual) >= version_tuple(minimum)
-
-
 def _row_probe(row: Mapping[str, Any]) -> Probe:
     source_id = str(row.get("id") or "")
     expected = {
@@ -130,8 +124,6 @@ def _row_probe(row: Mapping[str, Any]) -> Probe:
 
 def load_plan(path: Path) -> tuple[list[Probe], dict[str, Any]]:
     """Read the 13-row plan and return one probe per route-truth row."""
-    from tools.container_registry_routes import build_slice_from_rows, needs_route_truth
-
     problems: list[str] = []
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -174,11 +166,6 @@ def load_plan(path: Path) -> tuple[list[Probe], dict[str, Any]]:
     }
 
 
-def check_rows(path: Path) -> dict[str, Any]:
-    _probes, summary = load_plan(path)
-    return summary
-
-
 def _http_json(url: str, *, payload: Mapping[str, Any] | None = None, timeout: int = 180) -> Any:
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
@@ -201,8 +188,6 @@ def _http_json(url: str, *, payload: Mapping[str, Any] | None = None, timeout: i
 
 
 def run_probes(base_url: str, probes: Sequence[Probe]) -> list[dict[str, Any]]:
-    from tools.container_registry_routes import route_problems
-
     results: list[dict[str, Any]] = []
     for probe in probes:
         source: Mapping[str, Any] = {}
@@ -323,16 +308,25 @@ def _wait_ready(base_url: str, timeout: int) -> dict[str, Any]:
     raise RuntimeError(f"app did not become ready in {timeout}s: {last_error}")
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """The CLI, separate from ``main`` so the defaults can be pinned by a test.
+
+    ``--min-version`` is the value that decides pass or refuse, so it must come
+    from the one owner of the fix version like the image tag does.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", default=DEFAULT_IMAGE, help="image to start")
-    parser.add_argument("--min-version", default=MIN_VERSION, help="minimum app version")
+    parser.add_argument("--min-version", default=MANUAL_ADD_FIX_VERSION, help="minimum app version")
     parser.add_argument("--rows", type=Path, default=DEFAULT_ROWS, help="13-row plan JSON")
     parser.add_argument("--timeout", type=int, default=180, help="seconds to wait for ready")
     parser.add_argument("--out", type=Path, help="write the JSON receipt here")
     parser.add_argument("--pull", action="store_true", help="pull the image first")
     parser.add_argument("--keep", action="store_true", help="keep the temp data dir")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
 
     stop: list[str] = []
     route_probes, rows = load_plan(args.rows)

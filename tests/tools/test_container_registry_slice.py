@@ -489,17 +489,18 @@ def test_main_refuses_apply_without_expect_counts(capsys) -> None:
     assert "--expect-retirements" in captured.err
 
 
-def test_apply_refusal_for_builds_below_0_3_080() -> None:
+def test_apply_refusal_for_builds_below_the_fix_version() -> None:
+    major, minor, patch = routes.version_tuple(routes.MANUAL_ADD_FIX_VERSION)
+    above = f"{major}.{minor}.{patch + 1}"
     for version in ("0.3.077", "0.3.078", "0.3.079"):
         assert version in client.apply_refusal(
             {"routeTruthWarning": True, "appVersion": version}, apply=True
         )
-    assert (
-        client.apply_refusal({"routeTruthWarning": True, "appVersion": "0.3.080"}, apply=True) == ""
-    )
-    assert (
-        client.apply_refusal({"routeTruthWarning": True, "appVersion": "0.3.081"}, apply=True) == ""
-    )
+    for version in (routes.MANUAL_ADD_FIX_VERSION, above):
+        assert (
+            client.apply_refusal({"routeTruthWarning": True, "appVersion": version}, apply=True)
+            == ""
+        )
     assert (
         client.apply_refusal({"routeTruthWarning": True, "appVersion": "0.3.079"}, apply=False)
         == ""

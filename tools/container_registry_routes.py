@@ -1,8 +1,9 @@
 """Pure route truth for the container registry client.
 
 These helpers decide whether a row the container inferred from a board URL is
-the row the repoint plan proved. They do not perform I/O, so the client and its
-tests share one small unit.
+the row the repoint plan proved. They also own the fix version the manual-add
+gate and the apply refusal both enforce. They do not perform I/O, so the client,
+the gate and their tests share one small unit.
 
 The two measured routes are an EU Lever board (``jobs.eu.lever.co`` uses
 ``api.eu.lever.co``; the US host answers 404) and a Teamtailor custom domain
@@ -11,9 +12,16 @@ The two measured routes are an EU Lever board (``jobs.eu.lever.co`` uses
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
+
+# The manual-add route fix ships in this build. The gate tool and the apply
+# refusal read this one value, so they cannot disagree if the fix version moves.
+MANUAL_ADD_FIX_VERSION = "0.3.080"
+
+_VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
 
 # The endpoint that must match for each adapter. A board can carry both an API URL
 # and a listing URL; this is the one its runtime reads first.
@@ -28,6 +36,19 @@ _ROUTE_PRIMARY = {
     "bamboohr": "listing_url",
 }
 _ROUTE_URL_FIELDS = ("api_url", "listing_url")
+
+
+def version_tuple(value: str) -> tuple[int, int, int]:
+    """Major, minor, patch. An unreadable version is (0, 0, 0), so it is refused."""
+    match = _VERSION_RE.match(str(value or "").strip())
+    if not match:
+        return (0, 0, 0)
+    return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+
+
+def version_at_least(actual: str, minimum: str) -> bool:
+    """True when ``actual`` is not older than ``minimum``."""
+    return version_tuple(actual) >= version_tuple(minimum)
 
 
 def _normalize_route_url(value: Any) -> str:

@@ -222,17 +222,18 @@ returned adapter, tenant and primary endpoint against the planned route, and onl
 calls `POST /registry/approve`. A mismatch is deleted and never approved. The plan counts
 are gated with `--expect-additions` and `--expect-retirements`; the read-back checks exact
 counts, `stateHash`, the visible route and `--expect-approved`. The plan prints the
-app version and refuses any build below 0.3.080 when the slice needs route truth.
+app version and refuses any build below `MANUAL_ADD_FIX_VERSION`
+(`tools/container_registry_routes.py`) when the slice needs route truth.
 0.3.079 still builds `api.lever.co` for an EU Lever board and adds a custom-domain
 Teamtailor URL as `static`; the 0.3.079 route fix covers the static runner's
 `extract_ats_route`, not the `/sources/manual` path this slice uses. The manual-add fix
-must ship in **0.3.080** for this path.
+must ship in the release named by `MANUAL_ADD_FIX_VERSION` for this path.
 
-Before `--apply`, run the gate against the image:
+Before `--apply`, run the gate. It starts the fix-version image by default; pass
+`--image` to test another build:
 
 ```bash
 python tools/phase1_route_truth_check.py \
-  --image ghcr.io/deathuman/baluffo:0.3.080 \
   --rows _out/fetch_a7225e7489-repoint-proposed.json \
   --pull
 ```
