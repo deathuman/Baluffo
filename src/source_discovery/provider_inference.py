@@ -11,6 +11,7 @@ from src.jobs.common.greenhouse_identity import (
     GREENHOUSE_ENDPOINT_HOSTS,
     greenhouse_board_api_url,
 )
+from src.lever_board_urls import lever_api_url, lever_board_url
 from src.url_hosts import (
     host_matches_domain,
     host_matches_normalized_domain,
@@ -180,9 +181,11 @@ def _lever_candidate(
     path: str,
     _studio: str,
 ) -> dict[str, Any] | None:
+    # Both deployments share `/v0/postings/<account>`; only the host differs. Read the
+    # account from the path, then let the leaf pick the deployment the board is on.
     account = (
         clean_token(path.split("/v0/postings/", 1)[1].split("/", 1)[0])
-        if "api.lever.co" in host and "/v0/postings/" in path
+        if "/v0/postings/" in path
         else clean_token((_path_tokens(path) or [""])[0])
     )
     if not account:
@@ -190,7 +193,8 @@ def _lever_candidate(
     return {
         **base,
         "account": account,
-        "api_url": f"https://api.lever.co/v0/postings/{account}?mode=json",
+        "api_url": lever_api_url(host, account),
+        "board_url": lever_board_url(host, account),
     }
 
 
@@ -297,6 +301,21 @@ def _pinpoint_candidate(
     )
 
 
+# Teamtailor custom domains measured on the 2026-12-09 repoint set. A custom domain
+# names neither its vendor nor its tenant in the URL: the page carries the Teamtailor
+# signature, and the tenant is the board the registrations were proved against. The
+# manual add is where a user names one board, so it uses this table; discovery's
+# URL-shape walk does not, because a corporate domain is not a vendor host.
+_TEAMTAILOR_CUSTOM_DOMAINS = {
+    "careers.codewizards.io": "codewizards",
+    "careers.fingersoft.com": "fingersoft",
+}
+
+
+def _teamtailor_custom_tenant(host: str) -> str:
+    return _TEAMTAILOR_CUSTOM_DOMAINS.get(normalized_host(host).removeprefix("www."), "")
+
+
 def _teamtailor_candidate(
     base: dict[str, Any],
     parsed: ParseResult,
@@ -305,12 +324,16 @@ def _teamtailor_candidate(
     studio: str,
 ) -> dict[str, Any]:
     base_url = f"{parsed.scheme}://{host}" if parsed.scheme else f"https://{host}"
-    return {
+    row = {
         **base,
         "listing_url": f"{base_url}/jobs",
         "base_url": base_url,
         "company": studio,
     }
+    tenant = _teamtailor_custom_tenant(host)
+    if tenant:
+        row["tenant"] = tenant
+    return row
 
 
 def _ashby_candidate(
@@ -530,6 +553,14 @@ def provider_candidate(
     return builder(base, parsed, host, path, studio)
 
 
+def _url_evidence_score(url: str, studio: str) -> int:
+    return (
+        28
+        + (12 if studio_domain_match(studio, url) else 0)
+        + (4 if careers_keyword_count(url) else 0)
+    )
+
+
 def infer_web_candidate(
     url: str,
     studio: str,
@@ -544,11 +575,6 @@ def infer_web_candidate(
     adapter = infer_provider_adapter((parsed.hostname or "").lower(), parsed.path or "")
     if not adapter:
         return None
-    evidence_score = (
-        28
-        + (12 if studio_domain_match(studio, url) else 0)
-        + (4 if careers_keyword_count(url) else 0)
-    )
     return provider_candidate(
         studio=studio,
         adapter=adapter,
@@ -557,5 +583,33 @@ def infer_web_candidate(
         discovery_method=discovery_method,
         evidence_types=["web_provider_url"],
         evidence_source="url",
-        evidence_score=evidence_score,
+        evidence_score=_url_evidence_score(url, studio),
+    )
+
+
+def infer_manual_candidate(url: str, studio: str) -> dict[str, Any] | None:
+    """Infer a provider row for one URL a user adds by hand.
+
+    This is :func:`infer_web_candidate` plus the measured Teamtailor custom domains.
+    Their URL names no vendor, so the URL-shape walk would add the board as
+    ``static``; the table above supplies the vendor and the tenant.
+    """
+    candidate = infer_web_candidate(url, studio, nl_priority=False, discovery_method="manual")
+    if candidate is not None:
+        return candidate
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return None
+    if not _teamtailor_custom_tenant((parsed.hostname or "").lower()):
+        return None
+    return provider_candidate(
+        studio=studio,
+        adapter="teamtailor",
+        url=url,
+        nl_priority=False,
+        discovery_method="manual",
+        evidence_types=["web_provider_url"],
+        evidence_source="url",
+        evidence_score=_url_evidence_score(url, studio),
     )

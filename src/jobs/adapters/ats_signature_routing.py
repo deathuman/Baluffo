@@ -26,6 +26,15 @@ from urllib.parse import parse_qs
 from src.jobs.adapters.static_runtime_support import parse_page_url
 from src.jobs.common.greenhouse_identity import greenhouse_board_api_url
 from src.jobs.text_utils import clean_text
+from src.lever_board_urls import (
+    lever_api_base_url as lever_api_base_url,
+)
+from src.lever_board_urls import (
+    lever_api_url as lever_api_url,
+)
+from src.lever_board_urls import (
+    lever_board_url as lever_board_url,
+)
 
 # (adapter_name, html_substring) pairs.  Kept in the same order the static runner has
 # always used so a page that mentions two vendors continues to report the first one.
@@ -188,26 +197,6 @@ def _greenhouse_fields(host: str, path: str, query: dict[str, list[str]]) -> dic
         "slug": slug,
         "api_url": greenhouse_board_api_url(slug, host),
     }
-
-
-# Lever runs two deployments. A board on `jobs.eu.lever.co` is not on the global
-# `api.lever.co`: that endpoint answers 404 "Document not found" for the same account.
-# Quantic Dream is the measured case (EU board, 1 opening, global API 404, EU API 200).
-def lever_api_base_url(host: str) -> str:
-    """Lever's global API base, or its EU base for a board served in the EU region."""
-    lowered = str(host or "").strip().lower().removeprefix("www.")
-    if lowered == "eu.lever.co" or lowered.endswith(".eu.lever.co"):
-        return "https://api.eu.lever.co"
-    return "https://api.lever.co"
-
-
-def lever_api_url(host: str, account: str) -> str:
-    return f"{lever_api_base_url(host)}/v0/postings/{account}?mode=json"
-
-
-def lever_board_url(host: str, account: str) -> str:
-    page_host = "jobs.eu.lever.co" if "eu.lever.co" in str(host or "").lower() else "jobs.lever.co"
-    return f"https://{page_host}/{account}"
 
 
 def _lever_fields(host: str, path: str) -> dict[str, str] | None:

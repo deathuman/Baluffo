@@ -4,13 +4,14 @@
 The 13-row apply adds provider boards through ``POST /sources/manual``. That
 route does not use ``extract_ats_route``, the static-runner mapper fixed in
 0.3.079. It calls ``src.bridge.admin_registry_api.build_manual_candidate``.
-0.3.079 leaves two measured defects on that path:
+0.3.079 left two measured defects on that path; ``MANUAL_ADD_FIX_VERSION`` fixes
+them:
 
-* ``https://jobs.eu.lever.co/quanticdream`` still builds ``api.lever.co``, which
-  answers 404 for this board.
+* ``https://jobs.eu.lever.co/quanticdream`` built ``api.lever.co``, which answers
+  404 for this board.
 * ``https://careers.codewizards.io/jobs`` and
-  ``https://careers.fingersoft.com/jobs`` infer no provider, so the row is added
-  as ``static`` instead of Teamtailor.
+  ``https://careers.fingersoft.com/jobs`` inferred no provider, so the row was
+  added as ``static`` instead of Teamtailor.
 
 This check starts the image on a throwaway data directory, waits for
 ``/app/ready``, and posts the rows to ``/sources/manual``. The three risky

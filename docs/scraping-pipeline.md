@@ -210,6 +210,9 @@ the 2026-12-09 repoint set.
   is `codewizards.teamtailor.com`; reading the first path segment gave tenant `jobs`.
   The mapper accepts an explicit tenant and skips chrome segments, and
   `candidate_identities` folds the custom domain and the board subdomain into one board.
+  The `/sources/manual` path routes the measured custom domains listed in
+  `src/source_discovery/provider_inference.py`; a new custom domain is added to that
+  measured table after its page proves the Teamtailor signature.
 
 `coverage_verify` also proves a SmartRecruiters tenant exists before it trusts an empty
 board: the API answers `200 []` for any company id, real or invented.
@@ -224,10 +227,12 @@ are gated with `--expect-additions` and `--expect-retirements`; the read-back ch
 counts, `stateHash`, the visible route and `--expect-approved`. The plan prints the
 app version and refuses any build below `MANUAL_ADD_FIX_VERSION`
 (`tools/container_registry_routes.py`) when the slice needs route truth.
-0.3.079 still builds `api.lever.co` for an EU Lever board and adds a custom-domain
+0.3.079 builds `api.lever.co` for an EU Lever board and adds a custom-domain
 Teamtailor URL as `static`; the 0.3.079 route fix covers the static runner's
-`extract_ats_route`, not the `/sources/manual` path this slice uses. The manual-add fix
-must ship in the release named by `MANUAL_ADD_FIX_VERSION` for this path.
+`extract_ats_route`, not the `/sources/manual` path this slice uses. The manual-add path
+now resolves the EU Lever deployment and the measured Teamtailor custom domains, and
+the fix ships in the release named by `MANUAL_ADD_FIX_VERSION`. Run the gate below on
+that image before `--apply`.
 
 Before `--apply`, run the gate. It starts the fix-version image by default; pass
 `--image` to test another build:

@@ -537,7 +537,7 @@ delete the database, and do not run the 13-row apply as part of a rollback.
 - The live exact generation pointer is still unknown; the local pointer is `registry_20261210T124355196070000_009cd0ac56ac`.
 - The live window must be re-checked in stage 0; the last local pipeline finished `2026-12-10T10:36:46Z`.
 - The old-generation cleanup is proposed in [`source-registry-generation-cleanup-plan.md`](source-registry-generation-cleanup-plan.md). It is blocked until this cutover completes and a live read-only snapshot is recorded; it does not delete anything yet.
-- The 13-row apply remains blocked. `0.3.079` fixes the static runner's route mapper, but `/sources/manual` still builds `api.lever.co` for the EU Lever board and adds the two custom-domain Teamtailor rows as `static` (measured on the `0.3.079` image). The manual-add fix must ship in `0.3.080`; run `tools/phase1_route_truth_check.py` against that image before the apply. The command and the gate's probes are in `docs/scraping-pipeline.md` (The container registry write path). Do not apply on `0.3.078` or `0.3.079`.
+- The 13-row apply remains blocked. `0.3.079` fixes the static runner's route mapper, but `/sources/manual` still builds `api.lever.co` for the EU Lever board and adds the two custom-domain Teamtailor rows as `static` (measured on the `0.3.079` image). The manual-add fix ships in `0.3.080`; run `tools/phase1_route_truth_check.py` against that image before the apply. The command and the gate's probes are in `docs/scraping-pipeline.md` (The container registry write path). Do not apply on `0.3.078` or `0.3.079`.
 
 ### Moving the clean image to the host without a release
 

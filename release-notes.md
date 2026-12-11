@@ -1,17 +1,10 @@
-## [0.3.079] - 2026-12-10
+## [0.3.080] - 2026-12-11
 
-### Added
+### Fixed
 
-- A verified registration path for the source registry. A board repoint is published only when the current generation was read whole, a backup was written, and the new generation was read back. The tool refuses a short read, a read error, or a count mismatch before it writes.
-- A registry scoreboard and plan view. Every candidate lands in register, review, skip, no route, or duplicate, so the decisions of a coverage run are visible before a write.
-- Static listing pages that carry an ATS signature now route to the native provider adapter, so their openings come from the provider's own board instead of the listing page.
-- A fetch-report delta report that counts failure classes and prints a line when a class doubles since the previous run.
-
-### Changed
-
-- The static-failure tool can park sources that keep failing and can plan a recheck for parked and no-jobs rows, so a dead board stops using every run.
-- The container registration slice checks the route it inferred against the planned route and the read-back counts before it writes.
+- Adding a source by hand now uses the correct Lever route for an EU board. A board on `jobs.eu.lever.co/<account>` is read from `api.eu.lever.co` instead of the global endpoint that answers 404 for it.
+- Adding a source by hand now recognises the two measured Teamtailor custom domains, `careers.codewizards.io/jobs` and `careers.fingersoft.com/jobs`, as Teamtailor boards instead of generic websites.
 
 ### Notes
 
-- The same-origin Linux container, GHCR multi-arch image publishing, desktop localhost bridge compatibility and the rule against wildcard browser CORS allow headers for arbitrary external origins stay as they are. No feed, saved job, note or synced row changes format.
+- The release keeps its compatibility surfaces: the same-origin Linux container, GHCR multi-arch image publishing, and desktop localhost bridge compatibility. It does not add wildcard browser CORS allow headers for arbitrary external origins, and no feed, saved job, note or synced row changes format.

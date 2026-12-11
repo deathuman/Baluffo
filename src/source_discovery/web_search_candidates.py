@@ -111,6 +111,7 @@ from .web_browser_recovery import (
     _validated_web_browser_recovery_rows as _validated_web_browser_recovery_rows,
 )
 from .web_candidate_inference import _ATS_HTML_SIGNATURES as _ATS_HTML_SIGNATURES
+from .web_candidate_inference import infer_manual_candidate as infer_manual_candidate
 from .web_candidate_inference import (
     infer_provider_candidates_from_html as infer_provider_candidates_from_html,
 )

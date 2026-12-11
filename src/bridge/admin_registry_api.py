@@ -48,6 +48,7 @@ class _RegistrySyncFlowLike(Protocol):
 
 class _DiscoveryLike(Protocol):
     def infer_web_candidate(self, url: str, studio: str, *, nl_priority: bool) -> Any: ...
+    def infer_manual_candidate(self, url: str, studio: str) -> Any: ...
     def fetch_text_with_retry(self, url: str, timeout_s: int, *, adapter: str) -> str: ...
 
     compute_candidate_score: Any
@@ -203,11 +204,7 @@ def build_manual_candidate(normalized_url: str, *, root_mod: Any) -> JsonObject 
     if not normalized_url:
         return None
     studio = root_mod.infer_studio_name_from_host(normalized_url)
-    inferred = root_mod.discovery.infer_web_candidate(
-        normalized_url,
-        studio,
-        nl_priority=False,
-    )
+    inferred = root_mod.discovery.infer_manual_candidate(normalized_url, studio)
     if not isinstance(inferred, dict):
         fallback = {
             "name": f"{studio} (Manual Website)",

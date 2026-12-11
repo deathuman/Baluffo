@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from src.bridge import registry_tombstones
 from src.source_registry import ensure_source_id, source_identity, source_url_fingerprint
 from tests.helpers.bridge_api import build_admin_bridge_api
@@ -46,6 +48,66 @@ def test_add_manual_source_recognises_the_modern_greenhouse_host(
     assert source.get("adapter") == "greenhouse"
     assert source.get("slug") == "examplestudio"
     assert source.get("manualFallback") is None
+
+
+def test_add_manual_source_routes_eu_lever_to_the_eu_api(admin_bridge_entrypoint_root):
+    api = build_admin_bridge_api()
+    added = api.add_manual_source("https://jobs.eu.lever.co/quanticdream")
+
+    assert added["status"] == "added"
+    source = added.get("source") or {}
+    assert source.get("adapter") == "lever"
+    assert source.get("api_url") == "https://api.eu.lever.co/v0/postings/quanticdream?mode=json"
+    assert source.get("board_url") == "https://jobs.eu.lever.co/quanticdream"
+
+
+@pytest.mark.parametrize(
+    ("url", "tenant"),
+    [
+        ("https://careers.codewizards.io/jobs", "codewizards"),
+        ("https://careers.fingersoft.com/jobs", "fingersoft"),
+    ],
+)
+def test_add_manual_source_routes_a_measured_teamtailor_custom_domain(
+    admin_bridge_entrypoint_root,
+    url: str,
+    tenant: str,
+):
+    api = build_admin_bridge_api()
+    added = api.add_manual_source(url)
+
+    assert added["status"] == "added"
+    source = added.get("source") or {}
+    assert source.get("adapter") == "teamtailor"
+    assert source.get("tenant") == tenant
+    assert source.get("listing_url") == url
+    assert added.get("sourceId") == f"teamtailor:listing_url:{url}"
+
+
+def test_add_manual_source_does_not_merge_into_the_static_fingersoft_seed_row(
+    admin_bridge_entrypoint_root,
+):
+    api = build_admin_bridge_api()
+    static_row = ensure_source_id(
+        {
+            "name": "Fingersoft (GameDevMap)",
+            "studio": "Fingersoft",
+            "company": "Fingersoft",
+            "adapter": "static",
+            "pages": ["https://fingersoft.com/jobs/"],
+            "listing_url": "https://fingersoft.com/jobs/",
+            "enabledByDefault": True,
+        }
+    )
+    api.persist_state_and_auto_sync(
+        {"active": [static_row], "pending": [], "rejected": []},
+        reason="unit_test_seed",
+    )
+
+    added = api.add_manual_source("https://careers.fingersoft.com/jobs")
+
+    assert added["status"] == "added"
+    assert added["sourceId"] == "teamtailor:listing_url:https://careers.fingersoft.com/jobs"
 
 
 def test_add_manual_source_static_fallback_deduplicates_by_normalized_url(

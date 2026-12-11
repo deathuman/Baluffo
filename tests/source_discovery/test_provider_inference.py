@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from src.source_discovery import provider_inference
+from src.source_registry import ensure_source_id, source_identity
 from src.url_hosts import host_matches_domain_pattern, normalized_host
 
 
@@ -44,6 +45,12 @@ from src.url_hosts import host_matches_domain_pattern, normalized_host
             "lever",
             "api_url",
             "https://api.lever.co/v0/postings/examplestudio?mode=json",
+        ),
+        (
+            "https://jobs.eu.lever.co/quanticdream",
+            "lever",
+            "api_url",
+            "https://api.eu.lever.co/v0/postings/quanticdream?mode=json",
         ),
         (
             "https://api.smartrecruiters.com/v1/companies/ExampleStudio/postings",
@@ -256,6 +263,49 @@ def test_workable_widget_api_still_reads_the_account_segment() -> None:
     assert row is not None
     assert row["adapter"] == "workable"
     assert row["account"] == "anzu"
+
+
+def test_eu_lever_candidate_names_the_eu_board_and_api() -> None:
+    row = provider_inference.infer_web_candidate(
+        "https://jobs.eu.lever.co/quanticdream",
+        "Quantic Dream",
+        nl_priority=False,
+    )
+
+    assert row is not None
+    assert row["adapter"] == "lever"
+    assert row["account"] == "quanticdream"
+    assert row["board_url"] == "https://jobs.eu.lever.co/quanticdream"
+    assert row["api_url"] == "https://api.eu.lever.co/v0/postings/quanticdream?mode=json"
+
+
+@pytest.mark.parametrize(
+    ("url", "tenant"),
+    [
+        ("https://careers.codewizards.io/jobs", "codewizards"),
+        ("https://careers.fingersoft.com/jobs", "fingersoft"),
+    ],
+)
+def test_manual_inference_routes_a_measured_teamtailor_custom_domain(url: str, tenant: str) -> None:
+    row = provider_inference.infer_manual_candidate(url, "Example Studio")
+
+    assert row is not None
+    assert row["adapter"] == "teamtailor"
+    assert row["tenant"] == tenant
+    assert row["listing_url"] == url
+    assert source_identity(ensure_source_id(row)) == f"teamtailor:listing_url:{url}"
+
+
+def test_url_shape_inference_still_refuses_a_custom_domain() -> None:
+    """The measured manual table must not widen discovery's URL-shape walk."""
+    assert (
+        provider_inference.infer_web_candidate(
+            "https://careers.codewizards.io/jobs",
+            "Code Wizards",
+            nl_priority=False,
+        )
+        is None
+    )
 
 
 def test_shared_provider_inference_rejects_unknown_and_empty_provider_tokens() -> None:

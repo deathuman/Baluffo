@@ -146,6 +146,7 @@ _LAZY_EXPORTS: dict[str, str] = {
     "save_url_patch_manifest": "url_patches",
     "fetch_text": "web_search",
     "fetch_text_with_retry": "web_search",
+    "infer_manual_candidate": "web_search",
     "infer_provider_candidates_from_html": "web_search",
     "infer_web_candidate": "web_search",
     "run_web_search_browser_recovery": "web_search_candidates",

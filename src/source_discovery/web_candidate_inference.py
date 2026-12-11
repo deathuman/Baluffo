@@ -12,6 +12,7 @@ from typing import Any
 from urllib.parse import urlparse as urlparse
 
 from .page_links import PageLinks, page_links_for
+from .provider_inference import infer_manual_candidate as infer_manual_candidate
 from .provider_inference import infer_provider_adapter, provider_candidate
 from .provider_inference import infer_web_candidate as shared_infer_web_candidate
 from .scoring import careers_keyword_count, studio_domain_match, unique_string_list

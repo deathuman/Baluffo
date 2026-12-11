@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .web_search_candidates import (
     build_web_search_queries,
+    infer_manual_candidate,
     infer_provider_candidates_from_html,
     infer_web_candidate,
 )
@@ -29,6 +30,7 @@ __all__ = [
     "extract_links_from_html",
     "fetch_text",
     "fetch_text_with_retry",
+    "infer_manual_candidate",
     "infer_provider_candidates_from_html",
     "infer_web_candidate",
     "is_blocked_generic_static_url",
