@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import time
+from email.message import Message
+from urllib.error import HTTPError
 
 import pytest
 
@@ -139,6 +141,29 @@ def test_fetch_with_retries_keeps_the_8s_floor_without_a_hook(
         attempts += 1
         if attempts == 1:
             raise HttpStatusError(429, url)
+        return "ok"
+
+    monkeypatch.setattr(fetch_mod.time, "sleep", sleeps.append)
+
+    assert (
+        fetch_with_retries("https://example.com/jobs", fetch_text, 5, retries=1, backoff_s=1.2)
+        == "ok"
+    )
+    assert sleeps == [8.0]
+
+
+def test_fetch_with_retries_treats_a_urllib_429_as_rate_limited(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A raw ``HTTPError`` carries a 429 code and must get the same floor as the seam's."""
+    sleeps: list[float] = []
+    attempts = 0
+
+    def fetch_text(url: str, _timeout_s: int) -> str:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise HTTPError(url, 429, "Too Many Requests", Message(), None)
         return "ok"
 
     monkeypatch.setattr(fetch_mod.time, "sleep", sleeps.append)

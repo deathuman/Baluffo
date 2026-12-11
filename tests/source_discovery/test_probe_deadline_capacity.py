@@ -182,3 +182,16 @@ def test_probe_row_timeout_units_are_adapter_aware() -> None:
     assert workday_units > plain_units, (
         f"expected Workday ({workday_units}) to exceed the plain row ({plain_units}) request bound"
     )
+
+
+def test_the_workday_ceiling_covers_the_shared_429_floor() -> None:
+    """A 429 without Retry-After waits 8 s, then 16 s; the row ceiling must include them."""
+    from src.jobs.common.fetch import RATE_LIMIT_RETRY_FLOOR_S
+    from src.source_discovery.probe import probe_row_timeout_units
+
+    workday = {"id": "w0", "adapter": "workday", "listing_url": "https://wd.example/jobs"}
+    timeout_s = 6
+    units = probe_row_timeout_units(workday, timeout_s=timeout_s)
+
+    worst_waits_s = RATE_LIMIT_RETRY_FLOOR_S * (1 + 2)
+    assert units * timeout_s >= 3 * timeout_s + worst_waits_s

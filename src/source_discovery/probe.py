@@ -32,6 +32,7 @@ from src.jobs.adapters.provider_structured_listing import (
     _fetch_workday_cxs_page,
     _workday_cxs_config,
 )
+from src.jobs.common.fetch import RATE_LIMIT_RETRY_FLOOR_S
 from src.jobs.common.no_openings import contains_no_openings_marker, visible_text_from_html
 from src.url_hosts import host_matches_domain_pattern, host_matches_subdomain
 
@@ -916,12 +917,13 @@ def probe_row_timeout_units(candidate: dict[str, Any] | None, timeout_s: int) ->
     listing = str(candidate.get("listing_url") or candidate.get("careersUrl") or "").strip()
     if adapter == "workday" and listing:
         # The structured POST (`structured_api_probe_count`) fires first; when it returns, the
-        # probe is _that_ one POST with `retries=2` and `backoff_s=1.0`, plus the shared timeout
-        # retry — up to 4 attempts at `max(5, timeout_s)` each, then the fixed 2 s backoff. Express
-        # the whole budget in `timeout_s` units as a ceiling.
+        # probe is _that_ one POST with `retries=2` and `backoff_s=1.0`. The shared 429 policy
+        # waits its floor (8 s, then 16 s) when the server states no delay, on top of the shared
+        # timeout retry — up to 4 attempts at `max(5, timeout_s)` each. Express the whole budget
+        # in `timeout_s` units as a ceiling.
         step = max(5, int(timeout_s))
-        backoff_s = 2.0
-        units = (4 * step + backoff_s) / timeout_s
+        wait_s = RATE_LIMIT_RETRY_FLOOR_S * (1 + 2)
+        units = (4 * step + wait_s) / timeout_s
         return max(1, int(units) + 1)
     # Ordinary adapter: tries each URL in `_probe_urls` in turn; a timed-out URL earns
     # `probe_timeout_attempts()` attempts (2 default, the shared ladder otherwise), never fewer than

@@ -9,6 +9,9 @@ from collections.abc import Callable
 from src.jobs.common.http import HttpStatusError
 from src.jobs.models import RequestConfig
 
+# A 429 with no stated delay waits at least this many seconds per attempt.
+RATE_LIMIT_RETRY_FLOOR_S = 8.0
+
 
 def _is_non_retriable_http_error(exc: Exception) -> bool:
     if isinstance(exc, HttpStatusError):
@@ -18,8 +21,8 @@ def _is_non_retriable_http_error(exc: Exception) -> bool:
 
 
 def _is_rate_limited_error(exc: Exception) -> bool:
-    """A 429 as the fetchers report it (``HTTP 429 for <url>``)."""
-    return "HTTP 429" in str(exc)
+    """A 429 as the fetchers raise it: a 429 code or the shared ``HTTP 429`` text."""
+    return getattr(exc, "code", None) == 429 or "HTTP 429" in str(exc)
 
 
 def _retry_sleep_s(
@@ -39,7 +42,10 @@ def _retry_sleep_s(
     stated_s = max(0.0, float(retry_after(exc) or 0.0)) if retry_after is not None else 0.0
     if stated_s > 0:
         return max(stated_s, float(backoff_s) * float(attempt + 1))
-    return max(float(backoff_s) * float(2**attempt), 8.0 * float(attempt + 1))
+    return max(
+        float(backoff_s) * float(2**attempt),
+        RATE_LIMIT_RETRY_FLOOR_S * float(attempt + 1),
+    )
 
 
 def _accepts_request(fetch_text: Callable[..., str]) -> bool:

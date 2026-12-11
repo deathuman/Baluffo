@@ -35,7 +35,7 @@ from src.jobs.adapters.plugins.provider_api.source_errors import (
     reraise_unexpected_provider_api_source_exception,
 )
 from src.jobs.common.diagnostics import set_source_diagnostics
-from src.jobs.common.fetch import fetch_with_retries
+from src.jobs.common.fetch import _retry_sleep_s, fetch_with_retries
 from src.jobs.common.http import HttpStatusError
 from src.jobs.game_detection import looks_like_game_job
 from src.jobs.registry import registry_entries
@@ -365,27 +365,24 @@ def _fetch_workday_cxs_page(
                 text = response.read().decode("utf-8", errors="replace")
             parsed = json.loads(text) if clean_text(text) else {}
             return parsed if isinstance(parsed, dict) else {}
-        except HTTPError as exc:
-            location = str(exc.headers.get("Location") or "") if exc.headers else ""
-            # ponytail (T5): Workday 303s CXS to its maintenance page during tenant
-            # maintenance. urlopen cannot follow it (no body to re-POST) and retries
-            # cannot help; surface it as a classified HTTP status error instead of a
-            # generic JSON decode failure.
-            if "maintenance" in location.lower():
-                raise HttpStatusError(int(exc.code or 0), endpoint, location=location) from exc
-            retry_after_s = _retry_after_seconds(exc.headers) if int(exc.code or 0) == 429 else 0.0
-            last_error = exc
-            if attempt >= max(0, retries):
-                break
-            sleep_s = max(retry_after_s, max(0.0, float(backoff_s)) * (attempt + 1))
-            if sleep_s > 0:
-                time.sleep(sleep_s)
-            attempt += 1
         except (OSError, ValueError) as exc:
+            if isinstance(exc, HTTPError):
+                location = str(exc.headers.get("Location") or "") if exc.headers else ""
+                # ponytail (T5): Workday 303s CXS to its maintenance page during tenant
+                # maintenance. urlopen cannot follow it (no body to re-POST) and retries
+                # cannot help; surface it as a classified HTTP status error instead of a
+                # generic JSON decode failure.
+                if "maintenance" in location.lower():
+                    raise HttpStatusError(int(exc.code or 0), endpoint, location=location) from exc
             last_error = exc
             if attempt >= max(0, retries):
                 break
-            sleep_s = max(0.0, float(backoff_s)) * (attempt + 1)
+            sleep_s = _retry_sleep_s(
+                exc=exc,
+                attempt=attempt,
+                backoff_s=backoff_s,
+                retry_after=_workday_retry_after,
+            )
             if sleep_s > 0:
                 time.sleep(sleep_s)
             attempt += 1
@@ -394,8 +391,8 @@ def _fetch_workday_cxs_page(
     return {}
 
 
-def _workday_page_retry_after(exc: Exception) -> float:
-    """The board page's stated delay; the shared helper calls this only for a 429."""
+def _workday_retry_after(exc: Exception) -> float:
+    """The server's stated delay for a 429; the shared helper calls this only for a 429."""
     return _retry_after_seconds(getattr(exc, "headers", None))
 
 
@@ -856,7 +853,7 @@ def _collect_workday_rows(
             retries=retries,
             backoff_s=backoff_s,
             errors=errors,
-            retry_after=_workday_page_retry_after,
+            retry_after=_workday_retry_after,
         )
     except EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS as exc:
         reraise_unexpected_provider_api_source_exception(exc)

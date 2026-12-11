@@ -1,9 +1,11 @@
-"""Workday 429 responses must honor the Retry-After delay."""
+"""Workday 429 responses must honor the Retry-After delay.
+
+The CXS API's own wait is covered in ``test_workday_cxs_retry.py``.
+"""
 
 from __future__ import annotations
 
 import asyncio
-import json
 from datetime import UTC, datetime, timedelta
 from email.message import Message
 from email.utils import format_datetime
@@ -17,57 +19,7 @@ from src.jobs.adapters import provider_structured_listing as runner
 from src.jobs.common import fetch as fetch_mod
 from src.jobs.common.http import HttpStatusError, default_fetch_text
 
-ENDPOINT = "https://meowwolf.wd1.myworkdayjobs.com/wday/cxs/meowwolf/MeowWolf/jobs"
 BOARD_URL = "https://meowwolf.wd1.myworkdayjobs.com/MeowWolf"
-
-
-class _Response:
-    def __init__(self, payload: dict[str, Any]) -> None:
-        self._payload = json.dumps(payload).encode("utf-8")
-
-    def __enter__(self) -> _Response:
-        return self
-
-    def __exit__(self, *_args: object) -> None:
-        return None
-
-    def read(self) -> bytes:
-        return self._payload
-
-
-def test_a_429_retry_after_delay_is_honored(monkeypatch: pytest.MonkeyPatch) -> None:
-    sleeps: list[float] = []
-    calls: list[str] = []
-
-    class _Opener:
-        def open(self, request: Any, timeout: int) -> _Response:
-            _ = timeout
-            calls.append(request.full_url)
-            if len(calls) == 1:
-                headers = Message()
-                headers["Retry-After"] = "7"
-                raise HTTPError(request.full_url, 429, "Too Many Requests", headers, None)
-            return _Response(
-                {
-                    "total": 1,
-                    "jobPostings": [{"title": "Role", "externalPath": "/job/Role"}],
-                }
-            )
-
-    monkeypatch.setattr(runner, "_build_cxs_opener", lambda _context: _Opener())
-    monkeypatch.setattr(runner.time, "sleep", sleeps.append)
-
-    page = runner._fetch_workday_cxs_page(
-        endpoint=ENDPOINT,
-        payload={"limit": 20, "offset": 0},
-        timeout_s=5,
-        retries=1,
-        backoff_s=0.0,
-    )
-
-    assert page["total"] == 1
-    assert calls == [ENDPOINT, ENDPOINT]
-    assert sleeps == [7.0]
 
 
 @pytest.mark.parametrize(
@@ -112,56 +64,6 @@ def test_a_retry_after_http_date_is_parsed() -> None:
     assert 25 <= delay <= 31
 
 
-def test_a_429_without_retry_after_uses_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
-    sleeps: list[float] = []
-    calls: list[str] = []
-
-    class _Opener:
-        def open(self, request: Any, timeout: int) -> _Response:
-            _ = timeout
-            calls.append(request.full_url)
-            if len(calls) == 1:
-                raise HTTPError(request.full_url, 429, "Too Many Requests", Message(), None)
-            return _Response({"total": 1, "jobPostings": []})
-
-    monkeypatch.setattr(runner, "_build_cxs_opener", lambda _context: _Opener())
-    monkeypatch.setattr(runner.time, "sleep", sleeps.append)
-
-    page = runner._fetch_workday_cxs_page(
-        endpoint=ENDPOINT,
-        payload={"limit": 20, "offset": 0},
-        timeout_s=5,
-        retries=1,
-        backoff_s=2.0,
-    )
-
-    assert page["total"] == 1
-    assert sleeps == [2.0]
-
-
-def test_no_retry_does_not_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
-    sleeps: list[float] = []
-
-    class _Opener:
-        def open(self, request: Any, timeout: int) -> _Response:
-            _ = timeout
-            raise HTTPError(request.full_url, 429, "Too Many Requests", Message(), None)
-
-    monkeypatch.setattr(runner, "_build_cxs_opener", lambda _context: _Opener())
-    monkeypatch.setattr(runner.time, "sleep", sleeps.append)
-
-    with pytest.raises(HTTPError):
-        runner._fetch_workday_cxs_page(
-            endpoint=ENDPOINT,
-            payload={"limit": 20, "offset": 0},
-            timeout_s=5,
-            retries=0,
-            backoff_s=2.0,
-        )
-
-    assert sleeps == []
-
-
 def test_a_board_page_429_retry_after_delay_is_honored(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -188,7 +90,7 @@ def test_a_board_page_429_retry_after_delay_is_honored(
         retries=1,
         backoff_s=0.0,
         errors=[],
-        retry_after=runner._workday_page_retry_after,
+        retry_after=runner._workday_retry_after,
     )
 
     assert calls == [BOARD_URL, BOARD_URL]
@@ -221,7 +123,7 @@ def test_a_board_page_429_without_retry_after_keeps_the_eight_second_floor(
         retries=1,
         backoff_s=0.0,
         errors=[],
-        retry_after=runner._workday_page_retry_after,
+        retry_after=runner._workday_retry_after,
     )
 
     assert sleeps == [8.0]
@@ -250,7 +152,7 @@ def test_a_board_page_404_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> Non
             retries=2,
             backoff_s=1.0,
             errors=[],
-            retry_after=runner._workday_page_retry_after,
+            retry_after=runner._workday_retry_after,
         )
 
     assert calls == [BOARD_URL]
