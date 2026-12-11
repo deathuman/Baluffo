@@ -152,8 +152,13 @@ _PLAN_STATUS_DATE = re.compile(r"(20\d\d)-(\d\d)-(\d\d)")
 # The keyword must be a whole word, not one half of a hyphenated compound:
 # "end-to-end runbook added 2026-10-14" is a deployment note, and reading its
 # "end" as a deadline reported a lapsed deferral on a plan that deferred nothing.
+# The noun "end" is therefore not a keyword at all. It names a moment ("the end
+# of the rehearsal on 2026-10-14") and forms the "end to end" idiom, so a record
+# date after it is not an expiry; the cutover plan was reported as a lapsed
+# deferral for exactly that. The verb "ends" does introduce one: "the window ends
+# 2026-12-01".
 _PLAN_STATUS_DEADLINE = re.compile(
-    r"(?<![\w-])(?:through|until|by|before|ends?|expires?|closes?|deadline)(?![\w-])"
+    r"(?<![\w-])(?:through|until|by|before|ends|expires?|closes?|deadline)(?![\w-])"
     r"[^.;]{0,40}?(20\d\d)-(\d\d)-(\d\d)",
     re.IGNORECASE,
 )
