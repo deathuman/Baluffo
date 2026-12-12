@@ -1,24 +1,26 @@
 # Source-Registry SQLite Cutover Plan
 
 > - **Class:** cleanup
-> - **Trigger:** the user publishes a release that carries the seed tool; the operator then runs one short offline window.
-> - **Verified against:** `79abc23d` (local `main`, `0.3.080`); the published tip is `07d24371` (`0.3.080`).
-> - **Status:** Active -- the local build and the full seed/flip rehearsal passed on `0.3.080` on 2026-12-11 and 2026-12-12. The live apply is a release-window step for the operator. Nothing in this plan needs SSH, host Docker, a copied image, or a remote check.
+> - **Trigger:** the operator opens one offline window on the deployed app. The local work needs no host access.
+> - **Verified against:** `79abc23d` (local `main`, `0.3.080`); the deployed build is `07d24371` (`0.3.080`).
+> - **Status:** Active -- all local work is done: the `0.3.080` image built, and the full seed/flip rehearsal passed on a byte-verified copy (2026-12-11/12). The deployed seed/flip is one offline window for the operator. A release push alone does not run it.
 
 ## Scope
 
 Move the `sourceRegistry` authority from JSON to SQLite on the deployed app.
 
-The work splits by where it runs:
-
 | Part | Where | State |
 |---|---|---|
 | Build the cutover image; rehearse seed, flip, verify, and boot on a copy | This machine | Done for `0.3.080` |
-| Seed and flip the deployed data directory | One offline window after the user's release | Not started; the user owns the window |
+| Seed and flip the deployed data directory | One offline window on the deployed app | Not started; the operator runs it |
 
 Everything that can run locally runs locally. The deployed data directory is the only
 thing this machine does not have, and the plan does not wait on it. The agent does not
 open a host session, load an image on the host, or run a remote check.
+
+The deployed `0.3.080` image already carries
+`scripts/source_registry_sqlite_seed.py`, so the window does not need a new release. A
+release push alone does not run the seed or the flip.
 
 The 13-row registry apply stays separate. `tools/phase1_route_truth_check.py` has not
 run against `0.3.080`.
@@ -27,24 +29,26 @@ run against `0.3.080`.
 
 - Run every check, seed, flip, and boot against a local data directory.
 - Use a byte-verified copy of a real data directory, never a hand-copied database file.
-- Do not open a session to the deployed host for this plan.
+- Do not open a session to the deployed host for the local work.
 - Do not load, retag, or copy the cutover image to the host.
-- The release window uses the released GHCR image. It already carries
-  `scripts/source_registry_sqlite_seed.py` (since `0.3.080`).
 
-## Last observed live snapshot (reference, not a gate)
+The window (stages 6 to 12) does use `docker run` on the deployed host. That is the
+operator's work. The agent does not run it, and no local result depends on it.
 
-These are read-only observations from 2026-12-11 21:24Z and 2026-12-12 01:25Z, made
-before this plan became local-only. They show the expected shape. This plan does not
-re-measure them, and the operator reads the exact summary in the window.
+## Last observed deployed snapshot (reference, not a gate)
+
+Read-only observations from 2026-12-11 21:24Z and 2026-12-12 01:25Z. They show the
+expected shape. This plan does not re-measure them, and the operator reads the exact
+summary in the window. This table is the single owner of these values; the check block
+takes its expected values from the caller.
 
 | Item | Value |
 |---|---|
-| App | `0.3.080`, build `07d24371`, bridge `http://192.168.50.61:8877` |
+| App | `0.3.080`, build `07d24371` |
 | Authority | `sourceRegistry=json`; migration `009` |
 | Exact counts | `3,085` active / `873` pending / `0` rejected |
-| Exact state hash | `b2a3d56e…` |
-| Tombstones | `2`; hash `a017c868…` |
+| Exact state hash | `b2a3d56ef475e855221e4373ad52e614cd999da7aaa30c1d5fc27f9e0441f792` |
+| Tombstones | `2`; hash `a017c86815d904d07f326001fa7698de631a7cbe612c002db502dd0f38b13b47` |
 | Hidden / deferred / duplicate pending | `32` / `122` / `14` |
 | SQLite pointer | `registry_20261207T002236010213000_853606f49805`, `1,879 / 74 / 0 / 0` |
 | Database (at 01:25Z) | `339,615,744` B; WAL `28,872` B; compacted later to `216,190,976` B with WAL `0` |
@@ -67,10 +71,8 @@ Built from a clean `git archive` of `79abc23d` with `BALUFFO_BUILD_COMMIT` and
 `/ops/health?view=ready` reports app version `0.3.080` and build commit `79abc23d…`.
 
 The image also carries the two local Workday commits `205a8395` and `79abc23d`,
-which are not on `origin/main`; they change the Workday fetch wait only. They are
-the whole difference from the published `0.3.080`. A release that contains them
-ships exactly the behavior this rehearsal proved. Do not add other local changes to
-this image.
+which are not on `origin/main`. They change the Workday fetch wait only; the registry
+code is identical to the deployed build. Do not add other local changes to this image.
 
 ### Rehearsal on a byte-verified copy
 
@@ -92,6 +94,11 @@ The check container and the copy volume were removed. Evidence is
 `seed.json`, `verify-post-seed.json`, `flip.json`, `verify-post-flip.json`,
 `boot-before-*.json`, `boot-after-*.json`).
 
+A second local data directory, `_out/sqlite-cutover-e2e`, is a `0.3.077` replica at
+`sqlite`, generation `registry_20261210T090712503924000_d66e6b16a00a`,
+`3,067 / 875 / 0`, state hash `5f20274d6aae…`, empty tombstone hash `4f53cda1…`.
+The example command below runs against it and exits `0`.
+
 ### Historical `0.3.077` run (2026-12-10)
 
 A full local end-to-end ran on `baluffo-live-repro`: seed, flip, boot, a pipeline
@@ -104,23 +111,33 @@ use them. Evidence is in `_out/sqlite-cutover-e2e/`.
 
 Run this against a local data directory. It opens the database `mode=ro`, sets
 `PRAGMA query_only=ON`, reads only, and exits `1` when any of its eleven gates fails.
-It uses no host path and no SSH. The hash recipe matches
-`src/shared/json_io.py:json_dumps` and
-`src/storage/source_registry_runtime.py:source_registry_state_hash`, so the
-recomputed value is comparable to the live exact hash.
+The caller supplies the expected counts and hashes; the block has no live constants of
+its own. The hash recipe matches `src/shared/json_io.py:json_dumps` and
+`src/storage/source_registry_runtime.py:source_registry_state_hash`, so a change to
+either shows up as a gate failure here.
+
+This block checks expected values and space. `--verify-only` checks the write path
+(authority, migration, generation present, declared versus recomputed). Run both.
 
 ```bash
-DATA_DIR=_out/sqlite-cutover-e2e/data   # any local copy
-EXPECTED_AUTHORITY=json python - "$DATA_DIR" <<'PY'
+DATA_DIR=_out/sqlite-cutover-e2e
+EXPECTED_AUTHORITY=sqlite \
+EXPECTED_COUNTS='{"active": 3067, "pending": 875, "rejected": 0, "tombstones": 0}' \
+EXPECTED_STATE_HASH=5f20274d6aaeef0a79b75ff13dbf98f1d06fa291efd7f9f09ceb825d5b971a47 \
+EXPECTED_TOMBSTONE_HASH=4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945 \
+python - "$DATA_DIR" <<'PY'
 import hashlib, json, os, shutil, sqlite3, sys
 from pathlib import Path
 
 DATA = Path(sys.argv[1]).resolve()
 DB = DATA / "baluffo-runtime.db"
 EXPECTED_AUTHORITY = os.environ.get("EXPECTED_AUTHORITY", "json")
-EXPECTED = {"active": 3085, "pending": 873, "rejected": 0, "tombstones": 2}
-EXPECTED_STATE_HASH = "b2a3d56ef475e855221e4373ad52e614cd999da7aaa30c1d5fc27f9e0441f792"
-EXPECTED_TOMBSTONE_HASH = "a017c86815d904d07f326001fa7698de631a7cbe612c002db502dd0f38b13b47"
+try:
+    EXPECTED = json.loads(os.environ["EXPECTED_COUNTS"])
+    EXPECTED_STATE_HASH = os.environ["EXPECTED_STATE_HASH"]
+    EXPECTED_TOMBSTONE_HASH = os.environ["EXPECTED_TOMBSTONE_HASH"]
+except KeyError as exc:
+    raise SystemExit(f"set {exc.args[0]} to the values under test")
 EXPECTED_MIGRATION = "009"
 
 def dumps(value):
@@ -224,11 +241,11 @@ sys.exit(1 if failures else 0)
 PY
 ```
 
-Use `EXPECTED_AUTHORITY=sqlite` after a flip. Set `EXPECTED`, `EXPECTED_STATE_HASH`,
-and `EXPECTED_TOMBSTONE_HASH` to the values of the copy under test: a rehearsal copy
-has its own counts (for example `3,081 / 875 / 0 / 0` with hash `44f1a965…` and the
-empty tombstone hash `4f53cda1…`). Inside the image, add `quickCheckOk` as a twelfth
-gate; the local script reports the other eleven.
+The example passes against `_out/sqlite-cutover-e2e`. For another copy, set
+`EXPECTED_COUNTS`, `EXPECTED_STATE_HASH`, and `EXPECTED_TOMBSTONE_HASH` to that copy's
+values (for the `0.3.080` rehearsal copy: `3,081 / 875 / 0 / 0`, state hash
+`44f1a965df71…`, tombstone hash `4f53cda1…`). The deployed snapshot values are in the
+table above. Inside the image, add `quickCheckOk` as a twelfth gate.
 
 `orphanRowCount` is informational when a generation exists: old generations are
 retained for rollback. It is a stop only when the pointer is empty. If the read-only
@@ -236,9 +253,6 @@ open fails, stop. Do not retry with a writable connection and do not copy the
 database by hand.
 
 ## Gates
-
-Local gates run now against a copy. Window gates belong to the operator's release
-window.
 
 1. **Busy gate (window).** `/ops/storage-health` reports `ok: true`,
    `storage.healthy: true`, `busyCount: 0`, `writeLock.held: false`,
@@ -249,52 +263,50 @@ window.
    and `/sync/status` shows no running sync.
 2. **Version gate (local and window).** The local image is `baluffo-cutover:0.3.080`
    from `79abc23d`; `/ops/health?view=ready` must report `0.3.080` and
-   `build.commit 79abc23d`. In the window, the released image must report its own
-   version and commit, and the seed tool must import from it. A different local build
+   `build.commit 79abc23d`. The deployed image must report `0.3.080` and
+   `build.commit 07d24371`, and the seed tool must import from it. A different build
    commit is a stop. The `0.3.077` and `0.3.078` images are stale; do not use them.
-3. **Authority gate (local and window).** `storage_authority_modes.sourceRegistry`
-   must be `json` before the seed. `sqlite` means a cutover already happened;
-   inspect it, do not seed over it. `shadow` or `disabled` is a stop.
-4. **Schema gate (local and window).** The highest `schema_migrations.version` must
-   be `009`. Lower means pending migrations; higher means the code is older than the
-   schema.
-5. **Integrity gate (local and window).** The storage health integrity result must be
-   `ok` for the current boot, and `PRAGMA quick_check` must return `ok`. A failed
-   check stops the cutover; keep the database for diagnosis.
-6. **Space gate (local and window).** Free bytes must be at least three times the
-   database plus WAL size, plus 256 MiB. On the rehearsal copy this is about 3.1 GiB
-   for the 342 MB copy directory; the check prints the current value. A drop below
-   the gate stops.
-7. **Generation gate (local and window).** With `current_generation` non-empty, the
-   declared counts must equal the rows read for that generation, and the declared
-   state and tombstone hashes must equal the recomputed hashes. An internal mismatch
-   stops the cutover: republish or inspect the generation first. The counts, state
-   hash, and tombstone hash must also equal the live exact summary. The 2026-12-07
-   pointer generation `registry_20261207T002236010213000_853606f49805`
-   (`1,879 / 74 / 0 / 0`) does not, because it is a stale seed. That is the known
-   stale-seed path, not an internal failure: record it, seed, and do not flip before
-   the seed.
-8. **Empty-pointer gate (local and window).** With `current_generation` empty and any
-   row in `source_registry_rows`, stop. Those rows are unpublished generations.
-   Record every `registry_generation` and its counts, then decide to retain or delete
-   them after a backup. Never let the first read auto-seed on top of them.
-9. **Stale-seed gate (local and window).** `1,879 / 74 / 0 / 0` is the stale
-   2026-12-07 generation, and it matches the stale served export.
-   `1,930 / 133 / 0` is the older 2026-05-31 seed. Neither is live truth. Their
-   hashes cannot equal `b2a3d56e…`. Stop and reseed from the journal-aware live
-   state.
+3. **Authority gate (both).** `storage_authority_modes.sourceRegistry` must be `json`
+   before the seed. `sqlite` means a cutover already happened; inspect it, do not seed
+   over it. `shadow` or `disabled` is a stop.
+4. **Schema gate (both).** The highest `schema_migrations.version` must be `009`.
+   Lower means pending migrations; higher means the code is older than the schema.
+5. **Integrity gate (both).** Local: `PRAGMA quick_check` returns `ok`; a fresh boot
+   reports `integrityCheck.status: "never"`, which is not a failure. Window: the
+   storage health integrity result is `ok` for the current boot, and `PRAGMA
+   quick_check` returns `ok`. A failed check stops the cutover; keep the database for
+   diagnosis.
+6. **Space gate (both).** Free bytes must be at least three times the database plus
+   WAL size, plus 256 MiB. For the `342,978,831` B rehearsal copy that is about
+   `1.3` GB (`1.2` GiB); the check prints the current value. A value below the gate
+   stops.
+7. **Generation gate (both).** With `current_generation` non-empty, the declared
+   counts must equal the rows read for that generation, and the declared state and
+   tombstone hashes must equal the recomputed hashes. An internal mismatch stops the
+   cutover: republish or inspect the generation first. Local: the counts and hashes
+   must equal the values passed to the check. Window: they must also equal the exact
+   summary read at the start of the window. The 2026-12-07 generation
+   (`1,879 / 74 / 0 / 0`) is a stale seed, not live truth: record it, seed, and do not
+   flip before the seed.
+8. **Empty-pointer gate (both).** With `current_generation` empty and any row in
+   `source_registry_rows`, stop. Those rows are unpublished generations. Record every
+   `registry_generation` and its counts, then decide to retain or delete them after a
+   backup. Never let the first read auto-seed on top of them.
+9. **Stale-seed gate (both).** `1,879 / 74 / 0 / 0` is the stale 2026-12-07
+   generation, and it matches the stale served export. `1,930 / 133 / 0` is the older
+   2026-05-31 seed. Neither is live truth, and neither hash can equal `b2a3d56e…`.
+   Stop and reseed from the journal-aware live state.
 10. **Live-truth gate (window only).** Immediately before the flip, re-read
-    `/registry/summary?view=exact`. It must still match the counts, tombstone count,
-    tombstone hash, state hash, hidden, deferred, and duplicate values read at the
-    start of the window. A changed count or hash invalidates the window snapshot;
-    stop and restart the window. This plan carries no fixed live constants for the
-    operator: the values must come from the window itself.
-11. **Rehearsal gate (local).** A scratch copy must produce exactly the counts,
-    state hash, and tombstone hash of that copy, and a `sqlite` read that does not
-    roll back to JSON. A mismatch stops before any seed under test.
-12. **Backup gate (window).** A SQLite backup-API copy of the live database, plus
-    copies of the registry JSON exports and sidecars, must exist and open read-only.
-    A missing or unreadable backup stops the cutover.
+    `/registry/summary?view=exact`. It must match the snapshot read at the start of
+    the window: counts, tombstone count and hash, state hash, hidden, deferred, and
+    duplicate. A changed value invalidates the window snapshot; stop and restart the
+    window. This plan fixes no live constants for the operator.
+11. **Rehearsal gate (local).** A scratch copy must produce exactly the counts, state
+    hash, and tombstone hash of that copy, and a `sqlite` read that does not roll back
+    to JSON. A mismatch stops before any seed.
+12. **Backup gate (window).** A SQLite backup-API copy of the deployed database, plus
+    copies of the registry JSON exports and sidecars, must exist and open read-only. A
+    missing or unreadable backup stops the cutover.
 
 ## Ordered stages
 
@@ -305,34 +317,48 @@ window.
    no release tag.
 1. Make a byte-verified copy of a real data directory; record the file count, total
    bytes, and SHA-256 mismatches (must be 0).
-2. Run the exact check against the copy with `EXPECTED_AUTHORITY` set to its current
-   authority, and with the copy's own expected counts and hashes.
-3. Reset the copy to `json` if needed, then run `--seed` with the copy's counts,
-   `--verify-only`, `--flip`, and `--verify-only`, all with `--data-dir` pointing at
+2. Run the exact check against the copy with that copy's expected values.
+3. If the copy is at `sqlite`, reset it to `json` before seeding; `--seed` refuses
+   under `sqlite`. Run this in a local container against the copy:
+
+       docker run --rm -v "$PWD/_out/sqlite-cutover-e2e:/data" baluffo-cutover:0.3.080 \
+         python -c "from src.storage.baluffo_store import BaluffoStore as S; \
+       s = S('/data'); s.set_authority_mode('sourceRegistry', 'json', reason='cutover_check_reset'); s.close()"
+
+4. Run `--seed` with the copy's counts, `--verify-only`, `--flip`, and
+   `--verify-only`, all with `--data-dir` pointing at the copy.
+5. Boot the image on the flipped copy and check `/ops/health?view=ready`, the exact
+   summary, and the logs for rollback lines. Save the evidence in `_out/` and remove
    the copy.
-4. Boot the image on the flipped copy and check `/ops/health?view=ready`, the exact
-   summary, and the logs for rollback lines.
-5. Save the evidence in `_out/` and remove the copy.
 
-Gate 11 must pass before any live seed.
+Gate 11 must pass before any seed.
 
-### Release window (operator; the user's release)
+### Window (operator; one offline window on the deployed app)
 
-6. The user publishes the release. Confirm `/ops/health?view=ready` reports the
-   released version and commit, and that the image carries the tool:
-   `docker run --rm <release-image> python -m scripts.source_registry_sqlite_seed --help`.
-7. Wait for idle: no tasks, pipeline idle, storage rebuild idle, write lock free, and
-   no compaction. Re-read the exact summary and record it as the window snapshot.
-8. Stop the web service. Write a backup with the SQLite backup API to a path outside
-   `/data`; record SHA-256 and sizes; copy the registry JSON exports and their `.gz`
-   and `.jsonl` sidecars; open the backup read-only and confirm `quick_check` is `ok`.
-9. Seed with the counts from step 7:
-   `python -m scripts.source_registry_sqlite_seed --data-dir /data --seed
-   --expect-active <n> --expect-pending <n> --expect-rejected <n>
-   --expect-tombstones <n>`, using the released image.
-10. Run `--verify-only` with authority still `json`; all gates must pass and the
+6. Confirm the deployed image: `/ops/health?view=ready` reports `0.3.080` and
+   `07d24371`, and the tool imports:
+   `docker run --rm <image> python -m scripts.source_registry_sqlite_seed --help`.
+   No new release is needed.
+7. Wait for idle (gate 1). Read `/registry/summary?view=exact` and record it as the
+   window snapshot.
+8. Stop the web service in the Umbrel UI (or `docker compose stop web` from the app
+   directory). Write a backup with the SQLite backup API to a path outside `/data`;
+   record SHA-256 and sizes; copy the registry JSON exports and their `.gz` and
+   `.jsonl` sidecars; open the backup read-only and confirm `quick_check` is `ok`.
+9. Seed with the counts from step 7, in a one-off container from the deployed image
+   with the data volume mounted:
+
+       docker run --rm -v /home/umbrel/umbrel/app-data/deathuman-baluffo/data:/data \
+         <image> python -m scripts.source_registry_sqlite_seed --data-dir /data --seed \
+           --expect-active <n> --expect-pending <n> \
+           --expect-rejected <n> --expect-tombstones <n>
+
+10. Run `--verify-only` in the same one-off container with authority still `json`.
+    It checks the generation,
+    counts, and hashes; the exact check adds space and the expected values. The
     compatibility exports must match the backup byte for byte.
-11. Run `--flip`, then `--verify-only` with authority `sqlite`. Start the app and
+11. Run `--flip`, then `--verify-only` with authority `sqlite`, in the same
+    one-off container. Start the app and
     check `/registry/summary?view=exact` (counts, tombstone count and hash, state
     hash, `authorityMode: sqlite`) and `/ops/storage-health` (healthy, `sqlite`), with
     no `source_registry_sqlite_read_failed`,
@@ -349,19 +375,18 @@ operator's. The plan does not wait on them, and no local work depends on their r
 
 | Risk | Control |
 |---|---|
-| A local check is read as live truth | Local copies carry their own counts and hashes; the operator re-reads the live exact summary in the window |
-| First read auto-seeds from stale exports | Seed explicitly; stop on empty pointer with rows; gate 7 |
-| An old generation is the pointer | Compare counts and hash to the copy or live exact summary; gate 7 |
+| A local check is read as deployed truth | Local copies carry their own expected values; the operator re-reads the exact summary in the window |
+| First read auto-seeds from stale exports | Seed explicitly; gate 8; gate 7 |
+| An old generation is the pointer | Compare counts and hash to the copy or the window summary; gate 7 |
 | `1,930 / 133 / 0` or `1,879 / 74 / 0` stale generation looks plausible | Exact hash gate; neither hash can equal `b2a3d56e…` |
 | A flip serves the stale 2026-12-07 generation (`1,879 / 74 / 0`) | Seed from the journal-aware JSON state first; gates 7 and 9; post-flip exact summary |
 | The served export is read as live state | Use the journal-aware loader only; export is not a count gate |
 | A plain file copy loses the WAL | SQLite backup API only |
 | A fetch writes during the seed | Stop the service in the window; busy gate; offline seed |
-| Version drift changes normalization | One cutover image; re-run the local check if its build commit changes |
+| The deployed image is not the local rehearsal build | Registry code is identical; confirm version, commit, and tool import in gate 2 |
 | A read rolls back to JSON after the flip | Rehearsal gate; rollback diagnostics; post-flip checks |
 | Old generations consume space | Leave them; the proposed [generation cleanup plan](source-registry-generation-cleanup-plan.md) measures the need and previews an explicit keep rule after the cutover |
 | The 13-row apply is mixed into the cutover | Keep it separate; run the route truth gate on `0.3.080` first |
-| The release does not contain the rehearsed commits | Gate 2 checks the version and commit; the release must include `205a8395` and `79abc23d` or an equivalent tree |
 
 ## Rollback
 
@@ -372,14 +397,14 @@ delete the database, and do not run the 13-row apply as part of a rollback.
 
 ## Open items
 
-- The live apply has not run. The deployed app serves `json`; the SQLite pointer is
-  the stale 2026-12-07 generation, so a plain flip would serve it. The window must
-  seed first.
-- The release must carry `205a8395` and `79abc23d` (Workday wait only) or an
-  equivalent tree, or the release differs from the image the rehearsal proved.
-- No host access, image archive, or remote check is needed for this plan. The earlier
-  `_out/host-cutover/` archive and its scripts are unused; keep or delete them, but
-  do not treat them as a prerequisite.
+- The deployed seed and flip have not run. The app serves `json`; the SQLite pointer
+  is the stale 2026-12-07 generation, so the window must seed first.
+- The deployed `0.3.080` already carries the tool, so the window needs no release. A
+  release is the user's separate decision; it would only carry the two Workday
+  commits `205a8395` and `79abc23d`.
+- No host access, image archive, or remote check is part of this plan. The earlier
+  `_out/host-cutover/` archive and its scripts are unused; keep or delete them, but do
+  not treat them as a prerequisite.
 - A release that seeds and flips by itself at boot would need a storage startup
   change, its own tests, and its own approval. This plan does not add it; the window
   stays explicit.
