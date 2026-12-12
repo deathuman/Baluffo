@@ -2,63 +2,65 @@
 
 > - **Class:** cleanup
 > - **Trigger:** the user approves the cutover and the live fetch/pipeline window is idle
-> - **Verified against:** `92a55562` (`0.3.078`, the cutover image and the rehearsal); the pushed tip is `920bdba0` (`0.3.079`).
-> - **Status:** Locally rehearsed end to end on 2026-12-10. The tool is committed at `0.3.078` (`92a55562`), and this plan was committed at that version. The clean `baluffo-cutover:0.3.078` image is built from that commit. It booted on a byte-verified volume copy, and its own `--seed` and `--flip` ran on a fresh JSON-authority copy; the generation advanced and the counts and hashes match (see below). The dirty `0.3.077` check image is removed. No release or live change was made.
-> - **Current state (2026-12-10):** `origin/main` is `920bdba0` at `0.3.079`; `0.3.079` carries later coverage work and is not the cutover image. The `0.3.078` image is exported to `_out/host-cutover/`; the full size and hash are in "Moving the clean image to the host without a release". The host must stay on `0.3.077` until the cutover: the pushed app-store manifest offers `0.3.079`, and installing it would change the live code and fail the version gate.
+> - **Verified against:** `79abc23d` (`0.3.080`, the rebuilt cutover image); the pushed tip is `07d24371` (`0.3.080`).
+> - **Status:** The tool and the full seed/flip rehearsal passed on `0.3.078` on 2026-12-10. The cutover image was rebuilt from current `main` (`79abc23d`) as `baluffo-cutover:0.3.080` on 2026-12-11. It booted on a byte-verified copy and ran its own `--seed` and `--flip`; the counts and hashes match (see "Rebuilt 0.3.080 image"). The `0.3.078` image is stale; do not use it. No release or live change was made.
+> - **Current state (2026-12-11 21:24Z):** `origin/main` is `07d24371` at `0.3.080`; local `main` is `79abc23d`, two Workday commits ahead. The host runs `0.3.080` at `3,085` active / `873` pending / `0` rejected / `2` tombstones, state hash `b2a3d56e…`, tombstone hash `a017c868…`, authority `json`. The image archive is in `_out/host-cutover/`; its size and hash are in "Moving the clean image to the host without a release".
 
 ## Scope
 
 Move the live container's `sourceRegistry` authority from JSON to SQLite. This plan
-does not change live: the 2026-12-10 local run below is a functional rehearsal on a
-copy, not a live write.
+does not change live: the 2026-12-10 and 2026-12-11 local runs below are functional
+rehearsals on copies, not live writes.
 
-The JSON client review is complete. The 13-row registry apply stays separate: it is
-blocked until the manual-add route truth gate passes on `0.3.080` (`0.3.079` fixes the
-static runner, not `/sources/manual`). This plan does not seed that apply and does
-not use `coverage_registry_apply.py` as a bootstrap tool.
+The JSON client review is complete. The 13-row registry apply stays separate. The
+manual-add fix ships in `0.3.080`, and the host runs it, but the route truth gate has
+not run. This plan does not seed that apply and does not use
+`coverage_registry_apply.py` as a bootstrap tool.
 
-## Preflight snapshot (2026-12-09, read-only)
+## Preflight snapshot (2026-12-11 21:24Z, read-only)
 
 | Item | Value |
 |---|---|
-| Bridge | `http://192.168.50.61:8877`, appVersion `0.3.077` |
-| Cutover image | not built at preflight; `0.3.077` does not contain the seed tool. Built later as `baluffo-cutover:0.3.078` from `92a55562`, and exported to `_out/host-cutover/` (see below) |
+| Bridge | `http://192.168.50.61:8877`, appVersion `0.3.080` |
+| Cutover image | `baluffo-cutover:0.3.080`, built from `79abc23d` (see "Rebuilt 0.3.080 image") |
 | Authority | `sourceRegistry=json` (`/registry/summary?view=exact`, `/ops/storage-health`) |
 | Migration | `009` |
-| Exact counts | `3,059` active / `875` pending / `0` rejected |
-| Exact state hash | `b9901217be10367ded772aa1a12732f9624f80a9d99e001592452988ec8d69e5` |
-| Tombstones | `0` |
+| Exact counts | `3,085` active / `873` pending / `0` rejected |
+| Exact state hash | `b2a3d56ef475e855221e4373ad52e614cd999da7aaa30c1d5fc27f9e0441f792` |
+| Tombstones | `2`; hash `a017c86815d904d07f326001fa7698de631a7cbe612c002db502dd0f38b13b47` |
 | Hidden / deferred / duplicate pending | `32` / `122` / `14` |
-| Database | `171,216,896` B (163.3 MiB); WAL `4,128,272` B |
-| Free disk | `1,696,388,621,312` B of `3,854,034,135,040` B (1.54 TiB) |
-| `source_registry_state` | 1 row; `current_generation` is not exposed by the API |
-| `source_registry_rows` | about `1,953` rows, sampled by the table-size report |
-| `source_registry_tombstones` | 0 |
-| Storage health | healthy; integrity check passed `2026-12-09T09:04:34.740991Z` |
-| Active work | pipeline `pipeline_6912426560`, fetch `fetch_bc07226a95` |
+| Database | `207,568,896` B (197.9 MiB); WAL `1,454,392` B |
+| Free disk | not exposed by the API; the exact check records it in stage 0 |
+| `source_registry_state` | 1 row (last sample); `current_generation` is not exposed by the API |
+| `source_registry_rows` | stale seed; last trace `1,930` active / `133` pending, published `2026-05-31`. The exact check decides |
+| `source_registry_tombstones` | 0 in the stale seed; live JSON has 2 |
+| Storage health | healthy; integrity check passed `2026-12-11T14:46:00Z`; `quick_check` deferred (database over the 64 MiB threshold) |
+| Active work | none: `/ops/task-state` reports `tasks: []`; pipeline idle; storage rebuild idle; write lock free; compaction not running |
 
 The API cannot answer the generation question. `GET /registry/summary?view=exact`
 hard-codes `generation: ""` on the JSON path, and no route exposes
-`source_registry_state`. The `1,953` row figure is a sampled estimate, not an exact
-count.
+`source_registry_state`.
 
-`1,953` also matches `1,879` active + `74` pending, the stale served export. That is
-strong evidence that the sampled rows are an old generation seeded from the export,
-not the live `3,059 / 875 / 0` state. The exact check decides. Do not assume it.
+The live SQLite registry is a stale seed. It was published on 2026-05-31 at
+`1,930 / 133 / 0`, and the authority was demoted to JSON about 1.1 s after the
+seed on `source_registry_json_sqlite_mismatch`. No generation has been published since.
+This is why a flip without the seed would serve stale data: the exact check decides,
+and the expected path is "stale pointer" below, not a valid live generation.
 
 The served JSON export is a published snapshot, not live truth. A mutation does not
-refresh it. Never use its `1,879` rows as a count gate.
+refresh it. Never use its `1,879 / 74 / 0` rows as a count gate.
 
 ## Exact host-side read-only generation check
 
-Run this on the Umbrel host. It opens the database with `mode=ro`, sets
-`PRAGMA query_only=ON`, reads only, and exits `1` when any of its ten encoded gates
-fails. The busy, version, quick-check, live-truth, rehearsal, and backup gates are
+Run this on the Umbrel host; host shell access is currently blocked (see Open
+items). It opens the database with `mode=ro`, sets
+`PRAGMA query_only=ON`, reads only, and exits `1` when any of its eleven encoded
+gates fails. The busy, version, quick-check, live-truth, rehearsal, and backup gates are
 separate manual checks. The container image has no `sqlite3` command-line tool, so
 use the host's Python 3. The same script runs in a one-off container with the data
 volume mounted; that is how the 2026-12-10 local run executed it. Add
 `quickCheckOk` when the script runs inside the container; the local check reports it
-as an eleventh gate.
+as a twelfth gate.
 
 ```bash
 ssh umbrel@192.168.50.61 'EXPECTED_AUTHORITY=json python3 -' <<'PY'
@@ -68,8 +70,9 @@ from pathlib import Path
 DATA = Path("/home/umbrel/umbrel/app-data/deathuman-baluffo/data")
 DB = DATA / "baluffo-runtime.db"
 EXPECTED_AUTHORITY = os.environ.get("EXPECTED_AUTHORITY", "json")
-EXPECTED = {"active": 3059, "pending": 875, "rejected": 0, "tombstones": 0}
-EXPECTED_STATE_HASH = "b9901217be10367ded772aa1a12732f9624f80a9d99e001592452988ec8d69e5"
+EXPECTED = {"active": 3085, "pending": 873, "rejected": 0, "tombstones": 2}
+EXPECTED_STATE_HASH = "b2a3d56ef475e855221e4373ad52e614cd999da7aaa30c1d5fc27f9e0441f792"
+EXPECTED_TOMBSTONE_HASH = "a017c86815d904d07f326001fa7698de631a7cbe612c002db502dd0f38b13b47"
 EXPECTED_MIGRATION = "009"
 
 def dumps(value):
@@ -144,6 +147,7 @@ gates = {
     "declaredStateHashMatchesRows": state_row.get("state_hash") == state_hash,
     "stateHashMatchesLive": state_hash == EXPECTED_STATE_HASH,
     "declaredTombstoneHashMatchesRows": state_row.get("tombstone_hash") == tombstone_hash,
+    "tombstoneHashMatchesLive": tombstone_hash == EXPECTED_TOMBSTONE_HASH,
     "countsMatchLive": actual == EXPECTED,
     "orphanRowsOnlyWhenGenerationExists": not (not generation and orphan_rows),
     "spaceOk": stat.f_bavail * stat.f_frsize >= (db_bytes + wal_bytes) * 3 + 268435456,
@@ -181,10 +185,14 @@ SSH command so the remote shell receives it, and in a container pass it with `-e
 If the read-only open fails, stop. Do not retry with a writable connection and do
 not copy the file by hand. `orphanRowCount` is informational when a generation
 exists: old generations are retained for rollback. It is a stop only when the
-pointer is empty. If the live truth changed since this snapshot, update `EXPECTED`
-and `EXPECTED_STATE_HASH` from the new exact summary and record why.
+pointer is empty. If the live truth changed since this snapshot, update `EXPECTED`,
+`EXPECTED_STATE_HASH`, and `EXPECTED_TOMBSTONE_HASH` from the new exact summary and
+record why.
 
 ## Local end-to-end result (2026-12-10)
+
+> Historical: this run used the `0.3.077` image. It is kept as the rollback and
+> pipeline evidence; the current cutover image is the `0.3.080` rebuild below.
 
 The full local reproduction of the live data ran the cutover, not the host. It used
 container `baluffo-live-repro`, volume `baluffo-live-repro`, image
@@ -226,116 +234,86 @@ The backup was taken while the local volume's default authority was `sqlite` (th
 new-install default); the volume was then reset to `json` to exercise the
 existing-install path. A live backup must be taken with authority `json` and checked
 against gate 3. Evidence is in `_out/sqlite-cutover-e2e/`. The live deployment was
-not touched: it remains `json` at `3,059 / 875 / 0`, hash `b9901217…`.
+not touched; its 2026-12-11 state is the preflight snapshot above.
 
-## Local cutover-image check (2026-12-10)
+## Image checks
 
-Built locally from the dirty working tree at `d89ffa7b`, before the `0.3.078`
-commit. Besides the tool (then untracked at `scripts/source_registry_sqlite_seed.py`),
-the tree had seven modified shipped paths:
-`src/fetcher_metrics.py`, `src/jobs/state_incremental.py`,
-`src/jobs/state_source_records.py`, `src/jobs/state_source_state.py`,
-`src/jobs/adapters/ats_signature_routing.py`,
-`src/jobs/adapters/static_runtime_support.py`, and `tools/coverage_board_identity.py`.
-The image was a check artifact: it was not a release candidate and was not to be used
-for the live flip. It was locally tagged, never pushed, and never published. It was
-removed after the clean image check below.
+### Previous 0.3.078 image (superseded)
 
-| Item | Value |
-|---|---|
-| Image | `baluffo-cutover:local-20261210` |
-| Image ID | `sha256:1abf1c42…` |
-| Build commit stamp | `d89ffa7ba434bd31472ecaee7c243ae058471205` |
-| Tool path | `/app/scripts/source_registry_sqlite_seed.py`; imports and `--help` succeed |
-| Data copy | volume `baluffo-cutover-imagecheck`, copied while the service was stopped; 85 files, 0 SHA-256 mismatches, `319,141,482` B on both sides |
-| Boot | `BALUFFO_SYNC_DISABLE=1` so the copy is not mutated; `sourceRegistry` read as `sqlite`; no error-level log line. Sync behavior was not exercised. |
-| Exact summary | `3,074 / 875 / 0`, tombstones `0`, hidden/deferred/duplicate `32 / 122 / 14`, hash `4be52034…` |
-| Health | `ok: true`; every authority mode `sqlite`; `storage.diagnostics` empty |
-| `--verify-only` | exit `0`; generation `registry_20261210T103020715555000_2d5085374b57`; declared and recomputed counts and hashes match |
+The dirty `baluffo-cutover:local-20261210` check image and the clean
+`baluffo-cutover:0.3.078` image are superseded by the 0.3.080 rebuild below. The
+clean 0.3.078 image booted on a byte-verified copy and ran its own seed, flip, and
+post-flip boot; the counts and hashes matched. Evidence is `_out/sqlite-cutover-e2e/`.
+Neither image is a cutover artifact; do not use either.
 
-The tool moved from `tools/` to `scripts/` so the image can carry it: `.dockerignore`
-excludes `tools/**`, and `tests/test_container_image_exclusions.py` pins that tree to
-the one rule file `src/` imports. The earlier rehearsal used the same code at the old
-path under `/app`; this check imported and ran the tool from `/app/scripts`. It ran
-`--help` and read-only `--verify-only`, not `--seed` or `--flip`; those ran in the
-earlier rehearsal from a mounted copy of the same code. The image reports `0.3.077`;
-the committed version is `0.3.078`, so this image is not the release artifact.
+### Rebuilt 0.3.080 image (2026-12-11)
 
-The tool and its test are committed at `0.3.078`, so a clean-context build
-(`scripts/docker_build_clean_context.py`, which uses `git archive`) includes them.
-The clean `0.3.078` image is built and checked below. The copy volume and check container were removed after the run;
-the durable evidence is `imagecheck-summary.json`, `imagecheck-health.json`, and
-`imagecheck-verify-only.json` in `_out/sqlite-cutover-e2e/`; the 85-file comparison was
-taken during the run.
+The earlier `0.3.078` image is superseded. This is the cutover image for the live
+`0.3.080` host.
 
-### Clean image check (2026-12-10)
+`baluffo-cutover:0.3.080` was built from a clean `git archive` of `79abc23d` with
+`BALUFFO_BUILD_COMMIT` and `BALUFFO_BUILT_AT` set (image
+`sha256:9d7bda4ce6d50bac41d9a1130c5e04946a371e741fa574a8d2cadf6313d65961`;
+`2,354,703,162` B; created `2026-12-11T21:33:54Z`; build time
+`2026-12-11T21:31:36Z`). The tool is at
+`/app/scripts/source_registry_sqlite_seed.py`; it imports and `--help` succeeds. The
+image reports app version `0.3.080` and build commit `79abc23d…`.
 
-`baluffo-cutover:0.3.078` was built from a clean `git archive` of `92a55562`
-(image `sha256:19c063a9…`; commit stamp `92a555621b28461fabf16db2f2add1d7ffe00f34`;
-build stamp `2026-12-10T13:10:07Z`). The tool is at `/app/scripts/source_registry_sqlite_seed.py`,
-imports, and reports app version `0.3.078`. A fresh copy of the local volume was
-byte-verified (86 files, 0 SHA-256 mismatches, `342,917,038` B) and booted with
-`BALUFFO_SYNC_DISABLE=1`: exact summary `sqlite` at `3,081 / 875 / 0`, hash
-`44f1a965…`; generation `registry_20261210T124355196070000_009cd0ac56ac`;
-`--verify-only` exit `0`; health green; no rollback diagnostic. The dirty
-`baluffo-cutover:local-20261210` image was removed after this check, so the live
-step cannot select it. The clean image is local only; it is not pushed or released.
-It is exported to `_out/host-cutover/` for the host transfer (see below).
-Evidence is `clean-image-summary.json`, `clean-image-health.json`, and
-`clean-image-verify-only.json` in `_out/sqlite-cutover-e2e/`; the build log is
-`image-build-clean.log`.
+The image booted on a byte-verified copy of the local `baluffo-live-repro` volume
+(86 files, 0 SHA-256 mismatches, `342,978,831` B) with `BALUFFO_SYNC_DISABLE=1`:
+exact summary `sqlite` at `3,081 / 875 / 0`, hash `44f1a965…`, health green, no
+rollback diagnostic. Its read-only `--verify-only` passed on generation
+`registry_20261210T124355196070000_009cd0ac56ac`.
 
-### Seed and flip from the clean image (2026-12-10)
-
-The local service was stopped, and its volume was copied fresh to
-`baluffo-seed-flip-check` (86 files, 0 SHA-256 mismatches, `342,960,509` B; the copy
-step is recorded in `seedflip-copy-check.txt`). The copy's `sourceRegistry` was
-reset to `json`; the starting pointer was the post-discovery generation
-`registry_20261210T124355196070000_009cd0ac56ac` at `3,081 / 875 / 0`.
-
-The clean image then ran its own steps against that copy:
+On that copy it then ran its own seed and flip:
 
 | Step | Result |
 |---|---|
-| `--seed --expect-active 3081 --expect-pending 875 --expect-rejected 0 --expect-tombstones 0` | generation `registry_20261210T131943427154000_15a72e327629` (reason `source_registry_sqlite_seed`); `3,081 / 875 / 0 / 0`; state hash `44f1a965…`; tombstone hash `4f53cda1…`; declared/recomputed/loaded matches all true; 8 registry files unchanged |
+| Authority reset to `json` | `set_authority_mode('sourceRegistry', 'json', reason='cutover_080_check_reset')` |
+| `--seed --expect-active 3081 --expect-pending 875 --expect-rejected 0 --expect-tombstones 0` | generation `registry_20261211T214502654648000_46a7bbdcd795` (reason `source_registry_sqlite_seed`); `3,081 / 875 / 0 / 0`; state hash `44f1a965…`; tombstone hash `4f53cda1…`; declared, recomputed, and loaded matches all true; 8 registry files unchanged |
 | `--verify-only` after the seed | exit `0`; authority `json`; same generation, counts, and hashes |
 | `--flip` | authority `sqlite` (reason `source_registry_cutover`); same generation |
 | `--verify-only` after the flip | exit `0`; authority `sqlite`; same generation, counts, and hashes |
-| App boot on the flip copy | exact summary `sqlite` at `3,081 / 875 / 0`, hash `44f1a965…`; health green; every authority mode `sqlite`; no failed or `sourceRegistry` diagnostic; 0 rollback/error log lines |
+| App boot on the flip copy | exact summary `sqlite` at `3,081 / 875 / 0`, hash `44f1a965…`; health green; no rollback or error line |
 
-The generation advanced from `…009cd0ac56ac` (SQLite, before the reset) to
-`…15a72e327629` (published by the image's seed), while the state hash
-`44f1a965…` and tombstone hash `4f53cda1…` stayed the same. The check container and
-copy volume were removed. Evidence is `seedflip-pre-generation.json`,
-`seedflip-reset.json`, `seedflip-seed.json`, `seedflip-post-seed-verify.json`,
-`seedflip-flip.json`, `seedflip-post-flip-verify.json`, `seedflip-summary.json`,
-`seedflip-health.json`, `seedflip-boot-verify.json`, and `seedflip-boot.log` in
-`_out/sqlite-cutover-e2e/`.
+The check container and copy volume were removed. Evidence is
+`_out/cutover-0.3.080-check/` (`copy-check.txt`, `image-id.txt`,
+`verify-before.json`, `seed.json`, `verify-post-seed.json`, `flip.json`,
+`verify-post-flip.json`, `boot-before-*.json`, `boot-after-*.json`). The image ID
+and archive hash are in "Moving the clean image to the host without a release".
+
+The two Workday commits `205a8395` and `79abc23d` are in this image and are not on
+`origin/main`. They change the Workday fetch wait only. If they are not deployed
+before the cutover, the flip also ships them; do not add any other local change.
 
 ## Stop conditions
 
-Stop and report. Do not flip authority, seed, delete rows, or retry with a different
-open mode when any of these fail.
+Stop and report when an internal consistency, busy, version, authority, schema,
+integrity, space, empty-pointer, rehearsal, or backup gate fails. Do not flip
+authority, seed, delete rows, or retry with a different open mode in that case. A
+live-truth mismatch at gate 7 is the known stale-seed path: record it, then run the
+rehearsal and seed in stages 5 and 6. Do not flip on it.
 
 1. **Busy gate.** `/ops/storage-health` must report `ok: true`,
-   `storage.healthy: true`, `compaction.heldByActiveTask: false`,
-   `runtimeRetention.running: false`, `compaction.running: false`,
-   `writeLock.held: false`; `/ops/storage-rebuild` must report `status: "idle"`.
-   No fetch, pipeline, discovery, or sync task may be active. `pipeline_6912426560`
-   and `fetch_bc07226a95` must be terminal.
+   `storage.healthy: true`, `busyCount: 0`, `writeLock.held: false`,
+   `compaction.running: false`, and `runtimeRetention.status` `nothing-to-compact`
+   or `completed`; `/ops/storage-rebuild` must report `status: "idle"`. No fetch,
+   pipeline, discovery, or sync task may be active: `/ops/task-state?view=summary`
+   must report `tasks: []` and pipeline `active: false`, and `/sync/status` must not
+   show a running sync.
 2. **Version gate.** Pin one expected version for the step you are running. The
-   read-only preflight on the current deployment expects `0.3.077`. The seed and
-   flip expect the cutover image recorded in this plan. The build commit must match
-   that image. `0.3.077` does not contain the seed tool. The host must stay on
-   `0.3.077` until the cutover: the pushed `0.3.079` manifest would replace the live
-   code and invalidate this gate, so do not install that update. The clean local image
-   `baluffo-cutover:0.3.078` was built from commit `92a55562`, has the tool, booted
-   on a volume copy, and ran its own `--seed` and `--flip` on a fresh
-   JSON-authority copy; the generation advanced and the counts and hashes match. It
-   is not pushed or released. The dirty `baluffo-cutover:local-20261210` image was
-   removed. Pin the clean image here for the live run. Do not mix
-   versions. The 2026-12-10 local rehearsal mixed them on purpose (deployed code plus
-   a bind-mounted tool); treat that as a functional rehearsal, not a gate-2 pass.
+   live release is `0.3.080` at `07d24371`; the cutover image is `0.3.080` at
+   `79abc23d`. Check `/app/ready` for `appVersion: "0.3.080"`. The running host
+   before the cutover reports `build.commit 07d24371`; the cutover image reports
+   `build.commit 79abc23d`. Check the image stamp with `host-load-and-check.sh`
+   before the stop, and again at `/ops/health?view=ready` after stage 7 starts. The
+   cutover image is `baluffo-cutover:0.3.080`, built from `79abc23d` on 2026-12-11.
+   It carries the two local Workday commits `205a8395` and `79abc23d`, which are not
+   on `origin/main`; they change the Workday fetch wait only, not the registry seed
+   or normalization. Do not add any other local change to it. The `0.3.078` image
+   and the dirty `baluffo-cutover:local-20261210` image are stale; do not use them.
+   Keep the host on `0.3.080`; do not install another update in the window. If the
+   image's build commit is not `79abc23d`, stop.
 3. **Authority gate.** `storage_authority_modes.sourceRegistry` must be `json`.
    `sqlite` means a cutover already happened; inspect it, do not seed over it.
    `shadow` or `disabled` is a stop.
@@ -345,26 +323,31 @@ open mode when any of these fail.
    current boot, and `PRAGMA quick_check` must return `ok`. A failed check stops the
    cutover; keep the database for diagnosis.
 6. **Space gate.** Free bytes must be at least three times the database plus WAL
-   size, plus 256 MiB. The current `1.54 TiB` passes; a drop below the gate stops.
+   size, plus 256 MiB. At the 2026-12-11 snapshot that is `895,505,320` B (about
+   854 MiB); the host check records the current value. A drop below the gate stops.
 7. **Generation gate.** With `current_generation` non-empty, the declared counts
-   must equal the rows read for that generation, the declared state and tombstone
-   hashes must equal the recomputed hashes, and both counts and state hash must
-   equal the live exact summary. Any mismatch stops the cutover: republish or
-   inspect the generation first.
+   must equal the rows read for that generation, and the declared state and tombstone
+   hashes must equal the recomputed hashes. An internal mismatch stops the cutover:
+   republish or inspect the generation first. The counts, state hash, and tombstone
+   hash must also equal the live exact summary. On the 2026-12-11 host they do not,
+   because the SQLite registry is the 2026-05-31 seed; that is the known stale-seed
+   path, not an internal failure. Record it and go to stage 5; do not flip.
 8. **Empty-pointer gate.** With `current_generation` empty and any row in
    `source_registry_rows`, stop. Those rows are unpublished generations. Record
    every `registry_generation` and its counts, then decide to retain or delete them
    after a backup. Never let the first read auto-seed on top of them.
-9. **Stale-seed gate.** A generation of `1,879 / 74 / 0` is the stale export seed,
-   not live truth. Its hash cannot equal `b9901217…`. Stop and reseed from the
-   journal-aware live state.
+9. **Stale-seed gate.** A generation of `1,930 / 133 / 0` is the 2026-05-31 SQLite
+   seed; `1,879 / 74 / 0` is the stale served export. Neither is live truth. Their
+   hashes cannot equal `b2a3d56e…`. Stop and reseed from the journal-aware live
+   state.
 10. **Live-truth gate.** Immediately before the flip, re-read
-    `/registry/summary?view=exact`. It must still be `3,059 / 875 / 0`, tombstone
-    `0`, hash `b9901217…`, hidden `32`, deferred `122`, duplicate `14`. A changed
-    count invalidates the earlier snapshot; repeat the host check.
-11. **Rehearsal gate.** A scratch copy must produce exactly `3,059 / 875 / 0`,
-    tombstone `0`, hash `b9901217…`, and a `sqlite` read that does not roll back to
-    JSON. A mismatch stops before the live write.
+    `/registry/summary?view=exact`. It must still be `3,085 / 873 / 0`, tombstone
+    count `2`, tombstone hash `a017c868…`, state hash `b2a3d56e…`, hidden `32`,
+    deferred `122`, duplicate `14`. A changed count or hash invalidates the earlier
+    snapshot; repeat the host check.
+11. **Rehearsal gate.** A scratch copy must produce exactly `3,085 / 873 / 0`,
+    tombstone `2`, state hash `b2a3d56e…`, tombstone hash `a017c868…`, and a `sqlite`
+    read that does not roll back to JSON. A mismatch stops before the live write.
 12. **Backup gate.** A SQLite backup-API copy of the live database, plus copies of
     the registry JSON exports and sidecars, must exist and open read-only. A
     missing or unreadable backup stops the cutover.
@@ -373,19 +356,20 @@ open mode when any of these fail.
 
 ### 0. Wait for the window
 
-Confirm the host still runs `0.3.077` and do not install the `0.3.079` update that
-the pushed manifest offers. Waiting for the window does not need a version change:
-load and check the `0.3.078` image while the app still runs `0.3.077`. Then wait for
-`pipeline_6912426560` and `fetch_bc07226a95` to reach a terminal state, and repeat
-every API preflight. The cutover image must be loaded on the host; the running app
-changes to it only in stage 7, with authority still `json` before the flip. See
-"Moving the clean image to the host without a release" for the transfer path. Do
-not start while storage is held.
+Confirm the host still runs `0.3.080` and keep it there for the window. Load and
+check the `baluffo-cutover:0.3.080` image while the app still runs `0.3.080`. Wait
+until `/ops/task-state?view=summary` reports no tasks, pipeline is idle, the storage
+rebuild is idle, and the write lock is free; repeat every API preflight. The cutover
+image must be loaded on the host; the running app changes to it only in stage 7,
+with authority still `json` before the flip. See "Moving the clean image to the
+host without a release" for the transfer path. Do not start while storage is held.
 
 ### 1. Run the exact generation check
 
 Run the script above with `EXPECTED_AUTHORITY=json`. Keep its JSON output as
-evidence. This decides one of three paths:
+evidence. The 2026-12-11 snapshot shows a stale SQLite seed, so expect the
+stale-pointer path: gate 7 fails on the counts, state hash, or tombstone hash. This
+decides one of three paths:
 
 - **Valid live generation:** counts, hashes, and tombstones all match. Record the
   generation. Skip the rehearsal and seed (stages 5 and 6). Build the image
@@ -398,12 +382,13 @@ evidence. This decides one of three paths:
 
 ### 2. Build the cutover image and seed tool
 
-This is a prerequisite build, not part of this plan update. The tool lives at
-`scripts/source_registry_sqlite_seed.py` and is committed at `0.3.078` (added
-2026-12-10; `tools/**` is excluded from the image). `0.3.077` does not contain it.
-The clean `baluffo-cutover:0.3.078` image is built from this commit, booted on a
-volume copy, and ran its own seed and flip on a fresh JSON-authority copy; it is not
-released. `0.3.078` is the cutover version; pin the clean image in gate 2.
+The tool lives at `scripts/source_registry_sqlite_seed.py` and is committed at
+`0.3.078` (added 2026-12-10; `tools/**` is excluded from the image). The cutover
+image was rebuilt from current `main` (`79abc23d`) as `baluffo-cutover:0.3.080` on
+2026-12-11. It ships the tool, booted on a local volume copy, and ran its own
+`--seed` and `--flip` on a fresh JSON-authority copy; see "Rebuilt 0.3.080 image".
+It is not released. Pin `baluffo-cutover:0.3.080` in gate 2. The `0.3.078` image is
+stale; do not use it.
 
 The tool must:
 
@@ -424,16 +409,17 @@ The tool must:
 - not write the compatibility exports and not touch the JSON files;
 - close the store cleanly before exit, so a one-off container cannot leave a
   maintenance thread holding `/data`;
-- run with the deployed app code and the `/data` volume, never from a host
-  checkout that differs from the deployed version. Use a one-off container from
-  the cutover image while the app is stopped:
+- run with the cutover image's code and the `/data` volume, never from a host
+  checkout. The cutover image is current `main` (`79abc23d`); the live release is
+  `07d24371`. The only difference is the two Workday fetch commits named in gate 2.
+  Use a one-off container from the cutover image while the app is stopped:
 
       docker run --rm -i \
         -v /home/umbrel/umbrel/app-data/deathuman-baluffo/data:/data \
         "$CUTOVER_IMAGE" \
         python -m scripts.source_registry_sqlite_seed --data-dir /data --seed \
-          --expect-active 3059 --expect-pending 875 \
-          --expect-rejected 0 --expect-tombstones 0
+          --expect-active 3085 --expect-pending 873 \
+          --expect-rejected 0 --expect-tombstones 2
 
   The `--expect-*` values are refusal guards, not targets: replace them with the
   exact counts re-read in stage 0 immediately before the seed.
@@ -472,8 +458,8 @@ Point the scratch service and the seed tool at the scratch directory with
 2. Set `sourceRegistry=sqlite` with the tool's `--flip` step, scratch path only.
 3. Run the read-only check with `EXPECTED_AUTHORITY=sqlite`.
 4. Call `RegistryService.load_state()` against the scratch paths and confirm it
-   returns `3,059 / 875 / 0`, keeps `sourceRegistry=sqlite`, and does not emit
-   `source_registry_json_sqlite_mismatch`.
+   returns `3,085 / 873 / 0`, tombstone `2`, keeps `sourceRegistry=sqlite`, and does
+   not emit `source_registry_json_sqlite_mismatch`.
 
 Gate 11 must pass before any live seed.
 
@@ -482,9 +468,9 @@ Gate 11 must pass before any live seed.
 With the service stopped, run the cutover image's seed tool against the live data
 directory with `--expect-active`, `--expect-pending`, `--expect-rejected`, and
 `--expect-tombstones` set to the exact counts re-read in stage 0; the preflight values
-were `3059 / 875 / 0 / 0`. Do not run this from `0.3.077`; that image has no seed
-tool. Then run the exact check with `EXPECTED_AUTHORITY=json`; gate 7 must pass with
-the new generation. The compatibility exports must be byte-identical to the backup. If
+were `3085 / 873 / 0 / 2`. Use only `baluffo-cutover:0.3.080`; the `0.3.078` image
+is stale. Then run the exact check with `EXPECTED_AUTHORITY=json`; gate 7 must pass
+with the new generation. The compatibility exports must be byte-identical to the backup. If
 they changed, stop and restore them before continuing.
 
 ### 7. Flip and verify
@@ -495,10 +481,10 @@ cutover-image container. It calls `BaluffoStore.set_authority_mode("sourceRegist
 cutover image, then verify:
 
 - the exact check passes with `EXPECTED_AUTHORITY=sqlite`;
-- `/registry/summary?view=exact` reports `3,059 / 875 / 0`, tombstone `0`, hash
-  `b9901217…`, and `authorityMode: "sqlite"`. That route hard-codes an empty
-  `generation`; read the pointer from `source_registry_state` or the tool's
-  `--verify-only`;
+- `/registry/summary?view=exact` reports `3,085 / 873 / 0`, tombstone count `2`,
+  tombstone hash `a017c868…`, state hash `b2a3d56e…`, and `authorityMode:
+  "sqlite"`. That route hard-codes an empty `generation`; read the pointer from
+  `source_registry_state` or the tool's `--verify-only`;
 - `/ops/storage-health` is healthy and reports `sourceRegistry: sqlite`;
 - the generation pointer is the same before and after one read;
 - no `source_registry_sqlite_read_failed`,
@@ -515,43 +501,46 @@ a separate cleanup; see the
 |---|---|
 | First read auto-seeds from stale exports | Seed explicitly; stop on empty pointer with rows; gate 7 |
 | An old generation is the pointer | Compare counts and hash to live exact; gate 7 |
-| `1,879 / 74 / 0` stale seed looks plausible | Exact hash gate; the stale hash cannot equal `b9901217…` |
+| `1,930 / 133 / 0` or `1,879 / 74 / 0` stale seed looks plausible | Exact hash gate; neither hash can equal `b2a3d56e…` |
+| A flip serves the stale 2026-05-31 seed | Seed from the journal-aware JSON state first; gates 7 and 9; post-flip exact summary |
 | The served export is read as live state | Use the journal-aware loader only; export is not a count gate |
 | A plain file copy loses the WAL | SQLite backup API only |
 | A fetch writes during the seed | Stop the service; busy gate; offline seed |
 | Version drift changes normalization | One cutover image; re-run the read-only check if its version changes |
 | A read rolls back to JSON after the flip | Rehearsal gate; rollback diagnostics; post-flip checks |
 | Old generations consume space | Leave them; the proposed [generation cleanup plan](source-registry-generation-cleanup-plan.md) measures the live need and previews an explicit keep rule after the cutover |
-| The 13-row apply is mixed into the cutover | Keep it in a separate, later build (`0.3.080`) whose manual-add gate passes |
+| The 13-row apply is mixed into the cutover | Keep it separate; run the route truth gate on `0.3.080` first |
 
 ## Rollback
 
 Set `sourceRegistry=json` through `BaluffoStore.set_authority_mode`, restart, and
-verify the exact JSON counts and hash. Restore the JSON exports only if they differ
-from the backup. Keep the SQLite database and every generation for diagnosis. Do not
+verify the exact JSON counts `3,085 / 873 / 0`, state hash `b2a3d56e…`, tombstone
+count `2`, and tombstone hash `a017c868…`. Restore the JSON exports only if they
+differ from the backup. Keep the SQLite database and every generation for diagnosis. Do not
 delete the database, and do not run the 13-row apply as part of a rollback.
 
 ## Open items
 
-- Load the built `0.3.078` cutover image (`baluffo-cutover:0.3.078`, commit `92a55562`) on the host; it is not released. It is exported to `_out/host-cutover/` with the host scripts (see below). Its own seed and flip passed on a fresh JSON-authority copy; the dirty `0.3.077` check image was removed.
-- The live exact generation pointer is still unknown; the local pointer is `registry_20261210T124355196070000_009cd0ac56ac`.
-- The live window must be re-checked in stage 0; the last local pipeline finished `2026-12-10T10:36:46Z`.
+- The host shell path is blocked: SSH to `umbrel@192.168.50.61` is denied for the read-only key, and no other key works. The exact check and the offline seed/flip need a working `ssh`/`sudo docker` path, or an operator at the host. The bridge API alone cannot run the stopped-service steps.
+- Load the rebuilt `0.3.080` cutover image (`baluffo-cutover:0.3.080`, commit `79abc23d`) on the host; it is not released. It is exported to `_out/host-cutover/` with the host scripts (see below). Its seed and flip passed on a fresh JSON-authority copy; the `0.3.078` image is stale and must not be used.
+- The live SQLite generation pointer is still unknown from the API; the last trace is the 2026-05-31 seed at `1,930 / 133 / 0`, which is not live truth. The exact check decides.
+- The live window was checked read-only on 2026-12-11 21:24Z: no task active, pipeline idle, rebuild idle, write lock free. Re-check it in stage 0.
 - The old-generation cleanup is proposed in [`source-registry-generation-cleanup-plan.md`](source-registry-generation-cleanup-plan.md). It is blocked until this cutover completes and a live read-only snapshot is recorded; it does not delete anything yet.
-- The 13-row apply remains blocked. `0.3.079` fixes the static runner's route mapper, but `/sources/manual` still builds `api.lever.co` for the EU Lever board and adds the two custom-domain Teamtailor rows as `static` (measured on the `0.3.079` image). The manual-add fix ships in `0.3.080`; run `tools/phase1_route_truth_check.py` against that image before the apply. The command and the gate's probes are in `docs/scraping-pipeline.md` (The container registry write path). Do not apply on `0.3.078` or `0.3.079`.
+- The 13-row apply remains separate and blocked. `0.3.080` is live and carries the manual-add fix, but `tools/phase1_route_truth_check.py` has not run against it. Live tombstones are `2`, so the Ashby weekend clear is still pending. Run the gate, then apply in a separate window. Do not apply during the cutover.
 
 ### Moving the clean image to the host without a release
 
 The image is local only, and the export is done. `_out/host-cutover/` holds the
-`docker save` archive `baluffo-cutover-0.3.078.tar` (652,471,808 B; SHA-256
-`35e3fdcc9fe6d4ec35c05b7ccd1ffe1261f8d84ee20e28c19fee28ce3bf914ab`), its
-`.sha256`, `host-load-and-check.sh`, `host-read-only-check.py`, and
-`HOST-COMMANDS.md`. The archive re-loaded locally as the same image and version.
-The directory is not tracked by git; keep a copy until the cutover is done.
+`docker save` archive `baluffo-cutover-0.3.080.tar` (652,479,488 B; SHA-256
+`53b401a582e3c65169ff255cec808a2cea46abaaf8601f9a4a4cfac579d835c6`), its
+`.sha256`, `host-load-and-check.sh`, and `HOST-COMMANDS.md`. The archive re-loaded locally as the same image
+(`sha256:9d7bda4c…`), and the load script passed. The directory is not tracked by
+git; keep a copy until the cutover is done.
 
 Copy the archive and scripts to the host, check the archive hash, and load it with
 `docker load`. Then check the image ID and the build stamp
-(`BALUFFO_BUILD_COMMIT=92a55562…`) on the host. No registry push or release tag is
-needed. The loaded image runs the one-off seed and flip commands and the app before
-and after the flip. Loading and checking the image does not change the running app:
-the host stays on `0.3.077` until the cutover. Do not install the `0.3.079` update;
-keep `0.3.077` for rollback.
+(`BALUFFO_BUILD_COMMIT=79abc23d…`) on the host; `host-load-and-check.sh` does both.
+No registry push or release tag is needed. The loaded image runs the one-off seed
+and flip commands and the app before and after the flip. Loading and checking the
+image does not change the running app: the host stays on `0.3.080` until the
+cutover. Keep the `0.3.080` release image for rollback.
