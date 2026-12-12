@@ -52,8 +52,8 @@ Five rules the guardrail enforces so this cannot quietly regress:
 
 ### Fixed
 
-- Workday boards that answer "too many requests" now wait and retry instead of dropping the board for that run. The wait follows the delay the board sends, with an 8-second floor and a 120-second cap.
-- A Workday board that returns no openings now says how many rows it read and why it dropped them, instead of showing an empty result with no reason.
+- Workday boards that answer "too many requests" now wait and retry instead of dropping the board for that run. The wait follows the delay the board sends, keeps the 8-second wait when it sends none, and never exceeds 120 seconds.
+- A Workday board whose postings were all filtered out now says how many rows it read and why it dropped them, instead of showing an empty result with no reason.
 
 ### Changed
 
