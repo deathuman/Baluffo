@@ -17,7 +17,7 @@ manual-add fix ships in `0.3.080`, and the host runs it, but the route truth gat
 not run. This plan does not seed that apply and does not use
 `coverage_registry_apply.py` as a bootstrap tool.
 
-## Preflight snapshot (2026-12-11 21:24Z, read-only)
+## Preflight snapshot (API 2026-12-11 21:24Z; SQLite pointer 2026-12-12 01:25Z, read-only)
 
 | Item | Value |
 |---|---|
@@ -31,8 +31,8 @@ not run. This plan does not seed that apply and does not use
 | Hidden / deferred / duplicate pending | `32` / `122` / `14` |
 | Database | `207,568,896` B (197.9 MiB); WAL `1,454,392` B |
 | Free disk | not exposed by the API; the exact check records it in stage 0 |
-| `source_registry_state` | 1 row (last sample); `current_generation` is not exposed by the API |
-| `source_registry_rows` | stale seed; last trace `1,930` active / `133` pending, published `2026-05-31`. The exact check decides |
+| `source_registry_state` | 1 row; pointer `registry_20261207T002236010213000_853606f49805` (host check below); the API does not expose `current_generation` |
+| `source_registry_rows` | stale 2026-12-07 seed; confirmed `1,879` active / `74` pending / `0` rejected on 2026-12-12 01:25Z. Not live truth |
 | `source_registry_tombstones` | 0 in the stale seed; live JSON has 2 |
 | Storage health | healthy; integrity check passed `2026-12-11T14:46:00Z`; `quick_check` deferred (database over the 64 MiB threshold) |
 | Active work | none: `/ops/task-state` reports `tasks: []`; pipeline idle; storage rebuild idle; write lock free; compaction not running |
@@ -43,18 +43,33 @@ hard-codes `generation: ""` on the JSON path, and no route exposes
 
 The live SQLite registry is a stale seed. It was published on 2026-05-31 at
 `1,930 / 133 / 0`, and the authority was demoted to JSON about 1.1 s after the
-seed on `source_registry_json_sqlite_mismatch`. No generation has been published since.
-This is why a flip without the seed would serve stale data: the exact check decides,
-and the expected path is "stale pointer" below, not a valid live generation.
+seed on `source_registry_json_sqlite_mismatch`. The later generation
+`registry_20261207T002236010213000_853606f49805` (ID time `2026-12-07T00:22:36Z`)
+is not live either.
+
+The host read-only check ran on 2026-12-12 01:25Z, after the fetch ended. It
+confirms the stale pointer: generation
+`registry_20261207T002236010213000_853606f49805` holds `1,879 / 74 / 0 / 0`,
+state hash `91b90608…`, and the empty-tombstone hash `4f53cda1…`. The declared
+counts and hashes match its rows, the authority is `json`, migration is `009`,
+orphans are `0`, and space passes. Live truth is `3,085 / 873 / 0 / 2` with
+`b2a3d56e…` / `a017c868…`, so only gates 6, 8, and 9 fail
+(`stateHashMatchesLive`, `tombstoneHashMatchesLive`, `countsMatchLive`). The
+database was `339,615,744` B with WAL `28,872` B; free disk was `1,705,193,917,440`
+B. A compaction shortly after the check reclaimed `123,461,632` B and left
+`216,190,976` B with WAL `0`. A flip without the seed would serve the 2026-12-07
+seed, so the expected path is "stale pointer" below, not a valid live generation. Evidence:
+`_out/cutover-0.3.080-check/host-exact-check-20261212T012535Z.json`.
 
 The served JSON export is a published snapshot, not live truth. A mutation does not
 refresh it. Never use its `1,879 / 74 / 0` rows as a count gate.
 
 ## Exact host-side read-only generation check
 
-Run this on the Umbrel host. SSH by key works as `umbrel`, and plain `docker`
-works because that user is in the `docker` group, so no stage needs `sudo` (see
-Open items). It opens the database with `mode=ro`, sets
+Run this on the Umbrel host. SSH by key works as `umbrel` with
+`-i ~/.ssh/umbrel_baluffo_readonly_ed25519 -o IdentitiesOnly=yes`; the default key
+is not accepted. Plain `docker` works because that user is in the `docker` group,
+so no stage needs `sudo` (see Open items). It opens the database with `mode=ro`, sets
 `PRAGMA query_only=ON`, reads only, and exits `1` when any of its eleven encoded
 gates fails. The busy, version, quick-check, live-truth, rehearsal, and backup gates are
 separate manual checks. The container image has no `sqlite3` command-line tool, so
@@ -64,7 +79,8 @@ volume mounted; that is how the 2026-12-10 local run executed it. Add
 as a twelfth gate.
 
 ```bash
-ssh umbrel@192.168.50.61 'EXPECTED_AUTHORITY=json python3 -' <<'PY'
+ssh -i ~/.ssh/umbrel_baluffo_readonly_ed25519 -o IdentitiesOnly=yes \
+  umbrel@192.168.50.61 'EXPECTED_AUTHORITY=json python3 -' <<'PY'
 import hashlib, json, os, sqlite3, sys
 from pathlib import Path
 
@@ -292,8 +308,8 @@ before the cutover, the flip also ships them; do not add any other local change.
 Stop and report when an internal consistency, busy, version, authority, schema,
 integrity, space, empty-pointer, rehearsal, or backup gate fails. Do not flip
 authority, seed, delete rows, or retry with a different open mode in that case. A
-live-truth mismatch at gate 7 is the known stale-seed path: record it, then run the
-rehearsal and seed in stages 5 and 6. Do not flip on it.
+live-truth mismatch at the generation gate is the known stale-pointer path: record
+it, then run the rehearsal and seed in stages 5 and 6. Do not flip on it.
 
 1. **Busy gate.** `/ops/storage-health` must report `ok: true`,
    `storage.healthy: true`, `busyCount: 0`, `writeLock.held: false`,
@@ -330,16 +346,19 @@ rehearsal and seed in stages 5 and 6. Do not flip on it.
    must equal the rows read for that generation, and the declared state and tombstone
    hashes must equal the recomputed hashes. An internal mismatch stops the cutover:
    republish or inspect the generation first. The counts, state hash, and tombstone
-   hash must also equal the live exact summary. On the 2026-12-11 host they do not,
-   because the SQLite registry is the 2026-05-31 seed; that is the known stale-seed
-   path, not an internal failure. Record it and go to stage 5; do not flip.
+   hash must also equal the live exact summary. On 2026-12-12 they do not, because
+   the live pointer is the stale 2026-12-07 generation
+   `registry_20261207T002236010213000_853606f49805` (`1,879 / 74 / 0 / 0`); that is
+   the known stale-pointer path, not an internal failure. Record it and go to
+   stage 5; do not flip.
 8. **Empty-pointer gate.** With `current_generation` empty and any row in
    `source_registry_rows`, stop. Those rows are unpublished generations. Record
    every `registry_generation` and its counts, then decide to retain or delete them
    after a backup. Never let the first read auto-seed on top of them.
-9. **Stale-seed gate.** A generation of `1,930 / 133 / 0` is the 2026-05-31 SQLite
-   seed; `1,879 / 74 / 0` is the stale served export. Neither is live truth. Their
-   hashes cannot equal `b2a3d56e…`. Stop and reseed from the journal-aware live
+9. **Stale-seed gate.** `1,879 / 74 / 0 / 0` is the live pointer generation
+   `registry_20261207T002236010213000_853606f49805`, and it matches the stale served
+   export. `1,930 / 133 / 0` is the older 2026-05-31 seed. Neither is live truth.
+   Their hashes cannot equal `b2a3d56e…`. Stop and reseed from the journal-aware live
    state.
 10. **Live-truth gate.** Immediately before the flip, re-read
     `/registry/summary?view=exact`. It must still be `3,085 / 873 / 0`, tombstone
@@ -368,14 +387,14 @@ host without a release" for the transfer path. Do not start while storage is hel
 ### 1. Run the exact generation check
 
 Run the script above with `EXPECTED_AUTHORITY=json`. Keep its JSON output as
-evidence. The 2026-12-11 snapshot shows a stale SQLite seed, so expect the
-stale-pointer path: gate 7 fails on the counts, state hash, or tombstone hash. This
+evidence. The host check on 2026-12-12 01:25Z returned the stale-pointer path:
+script gates 6, 8, and 9 fail on the counts, state hash, and tombstone hash. This
 decides one of three paths:
 
 - **Valid live generation:** counts, hashes, and tombstones all match. Record the
   generation. Skip the rehearsal and seed (stages 5 and 6). Build the image
   (stage 2), stop (stage 3), back up (stage 4), then flip (stage 7).
-- **Stale or empty pointer:** stop at gate 7 or 8. Build the image (stage 2), stop
+- **Stale or empty pointer:** stop at script gate 6, 8, or 9. Build the image (stage 2), stop
   (stage 3), back up (stage 4), rehearse (stage 5), seed (stage 6), then flip
   (stage 7).
 - **Any other failure:** stop and fix the cause. Do not normalize a failure into a
@@ -470,8 +489,8 @@ With the service stopped, run the cutover image's seed tool against the live dat
 directory with `--expect-active`, `--expect-pending`, `--expect-rejected`, and
 `--expect-tombstones` set to the exact counts re-read in stage 0; the preflight values
 were `3085 / 873 / 0 / 2`. Use only `baluffo-cutover:0.3.080`; the `0.3.078` image
-is stale. Then run the exact check with `EXPECTED_AUTHORITY=json`; gate 7 must pass
-with the new generation. The compatibility exports must be byte-identical to the backup. If
+is stale. Then run the exact check with `EXPECTED_AUTHORITY=json`; all gates, including
+the live-truth gates, must pass with the new generation. The compatibility exports must be byte-identical to the backup. If
 they changed, stop and restore them before continuing.
 
 ### 7. Flip and verify
@@ -502,8 +521,8 @@ a separate cleanup; see the
 |---|---|
 | First read auto-seeds from stale exports | Seed explicitly; stop on empty pointer with rows; gate 7 |
 | An old generation is the pointer | Compare counts and hash to live exact; gate 7 |
-| `1,930 / 133 / 0` or `1,879 / 74 / 0` stale seed looks plausible | Exact hash gate; neither hash can equal `b2a3d56e…` |
-| A flip serves the stale 2026-05-31 seed | Seed from the journal-aware JSON state first; gates 7 and 9; post-flip exact summary |
+| `1,930 / 133 / 0` or `1,879 / 74 / 0` stale generation looks plausible | Exact hash gate; neither hash can equal `b2a3d56e…` |
+| A flip serves the stale 2026-12-07 generation (`1,879 / 74 / 0`) | Seed from the journal-aware JSON state first; manual gates 7 and 9; post-flip exact summary |
 | The served export is read as live state | Use the journal-aware loader only; export is not a count gate |
 | A plain file copy loses the WAL | SQLite backup API only |
 | A fetch writes during the seed | Stop the service; busy gate; offline seed |
@@ -524,8 +543,8 @@ delete the database, and do not run the 13-row apply as part of a rollback.
 
 - Host access is open. SSH by key works as `umbrel`, and plain `docker` works because that user is in the `docker` group, so no stage uses `sudo`; `sudo` itself still asks for the Umbrel login password. The group membership is session-scoped: after a reboot, run `sudo usermod -aG docker umbrel` again and open a new SSH session. The bridge API alone cannot run the stopped-service steps.
 - Load the rebuilt `0.3.080` cutover image (`baluffo-cutover:0.3.080`, commit `79abc23d`) on the host; it is not released. It is exported to `_out/host-cutover/` with the host scripts (see below). Its seed and flip passed on a fresh JSON-authority copy; the `0.3.078` image is stale and must not be used.
-- The live SQLite generation pointer is still unknown from the API; the last trace is the 2026-05-31 seed at `1,930 / 133 / 0`, which is not live truth. The exact check decides.
-- The live window was checked read-only on 2026-12-11 21:24Z: no task active, pipeline idle, rebuild idle, write lock free. On 2026-12-12 00:29Z a pipeline and fetch were running, so the window was closed and the 21:24Z constants may move. Re-read the exact summary after the fetch ends, then re-check the window in stage 0.
+- The live SQLite pointer is the stale 2026-12-07 generation (`1,879 / 74 / 0 / 0`), confirmed by the host read-only check on 2026-12-12 01:25Z (see the preflight snapshot). It is not live truth; script gates 6, 8, and 9 fail.
+- The window was idle when the check ran: fetch `fetch_9bccb709f5` ended about 01:24Z, and the exact summary was unchanged at 01:20Z and 01:26Z (`3,085 / 873 / 0 / 2`, hashes `b2a3d56e…` / `a017c868…`), so the 21:24Z constants hold. A sync push started at 01:25:58Z, so re-check the window in stage 0 before the seed.
 - The old-generation cleanup is proposed in [`source-registry-generation-cleanup-plan.md`](source-registry-generation-cleanup-plan.md). It is blocked until this cutover completes and a live read-only snapshot is recorded; it does not delete anything yet.
 - The 13-row apply remains separate and blocked. `0.3.080` is live and carries the manual-add fix, but `tools/phase1_route_truth_check.py` has not run against it. Live tombstones are `2`, so the Ashby weekend clear is still pending. Run the gate, then apply in a separate window. Do not apply during the cutover.
 
