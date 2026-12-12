@@ -3,7 +3,7 @@
 > - **Class:** cleanup
 > - **Trigger:** the operator opens one offline window on the deployed app. The local work needs no host access.
 > - **Verified against:** `79abc23d` (local `main`, `0.3.080`); the deployed build is `07d24371` (`0.3.080`).
-> - **Status:** Active -- all local work is done: the `0.3.080` image built, and the full seed/flip rehearsal passed on a byte-verified copy (2026-12-11/12). The deployed seed/flip is one offline window for the operator. A release push alone does not run it.
+> - **Status:** Active -- the live cutover ran on 2026-12-12 10:29Z. The app reads `sourceRegistry=sqlite` at `3,085 / 873 / 0 / 2` (state hash `b2a3d56e…`, tombstone hash `a017c868…`), generation `registry_20261212T102918989472000_ba9225e7663f`. Remaining: one normal pipeline cycle, the separate 13-row apply, and the proposed generation cleanup.
 
 ## Scope
 
@@ -12,7 +12,7 @@ Move the `sourceRegistry` authority from JSON to SQLite on the deployed app.
 | Part | Where | State |
 |---|---|---|
 | Build the cutover image; rehearse seed, flip, verify, and boot on a copy | This machine | Done for `0.3.080` |
-| Seed and flip the deployed data directory | One offline window on the deployed app | Not started; the operator runs it |
+| Seed and flip the deployed data directory | One offline window on the deployed app | Done 2026-12-12 10:29Z |
 
 Everything that can run locally runs locally. The deployed data directory is the only
 thing this machine does not have, and the plan does not wait on it. The agent does not
@@ -53,7 +53,30 @@ takes its expected values from the caller.
 | SQLite pointer | `registry_20261207T002236010213000_853606f49805`, `1,879 / 74 / 0 / 0` |
 | Database (at 01:25Z) | `339,615,744` B; WAL `28,872` B; compacted later to `216,190,976` B with WAL `0` |
 
-The SQLite registry is a stale seed. It was published on 2026-05-31 at
+## Window result (2026-12-12)
+
+The window ran with the deployed `0.3.080` image. The app was stopped with `docker
+stop deathuman-baluffo_web_1`; `docker compose stop web` failed because Umbrel's
+compose file needs its runtime env.
+
+| Step | Result |
+|---|---|
+| Backup | `216,190,976` B; SHA-256 `35e0a445afa09817ea7c23b1b554f1f4a951b2e1340c862cdf2b0695cab26d30`; `quick_check ok`; 8 registry files copied; `/home/umbrel/baluffo-backups/cutover-0.3.080-20261212T102856Z` |
+| Seed | generation `registry_20261212T102918989472000_ba9225e7663f`; `3,085 / 873 / 0 / 2`; state hash `b2a3d56e…`; tombstone hash `a017c868…`; declared, recomputed, and loaded values match; 8 registry files unchanged |
+| Verify (`json`) | exit `0`; same generation, counts, and hashes |
+| Flip | authority `sqlite` (reason `source_registry_cutover`); same generation |
+| Verify (`sqlite`) | exit `0`; same generation, counts, and hashes |
+| App start | `/ops/health?view=ready` healthy, `0.3.080`, `07d24371`; exact summary `sqlite` at `3,085 / 873 / 0 / 2`; storage healthy; all authority modes `sqlite` |
+| Read-only gates | 11/11 pass, `stopReasons []`; `orphanRowCount 1,953`; database `236,363,776` B, WAL `309,032` B; evidence `_out/cutover-0.3.080-check/host-exact-check-20261212T1032Z.json` |
+| Diagnostics | 0 `source_registry_sqlite_read_failed`, `source_registry_json_sqlite_mismatch`, or rollback lines |
+
+The app served a startup sync pull (`sync_6a1684a42a`, 44.5 s) in its first
+minute. The exact summary returned `504` while that pull held the store, then `200`
+with the values above.
+
+## Why the old SQLite rows were not live
+
+The SQLite registry was a stale seed. It was published on 2026-05-31 at
 `1,930 / 133 / 0`, and the authority was demoted to JSON about 1.1 s later on
 `source_registry_json_sqlite_mismatch`. The 2026-12-07 generation is not live
 either. A flip without a seed would serve the 2026-12-07 rows, so the seed comes
@@ -333,7 +356,7 @@ database by hand.
 
 Gate 11 must pass before any seed.
 
-### Window (operator; one offline window on the deployed app)
+### Window (operator; one offline window on the deployed app -- done 2026-12-12)
 
 6. Confirm the deployed image: `/ops/health?view=ready` reports `0.3.080` and
    `07d24371`, and the tool imports:
@@ -397,11 +420,11 @@ delete the database, and do not run the 13-row apply as part of a rollback.
 
 ## Open items
 
-- The deployed seed and flip have not run. The app serves `json`; the SQLite pointer
-  is the stale 2026-12-07 generation, so the window must seed first.
-- The deployed `0.3.080` already carries the tool, so the window needs no release. A
-  release is the user's separate decision; it would only carry the two Workday
-  commits `205a8395` and `79abc23d`.
+- The live seed and flip ran on 2026-12-12. The app serves `sqlite` from the new
+  generation; the old 2026-12-07 generation stays for rollback (`orphanRowCount
+  1,953`). One normal fetch or pipeline cycle remains to observe before closeout.
+- The deployed `0.3.080` carried the tool, so the window needed no release. Release
+  `0.3.081` is prepared locally for the two Workday commits and is not pushed.
 - No host access, image archive, or remote check is part of this plan. The earlier
   `_out/host-cutover/` archive and its scripts are unused; keep or delete them, but do
   not treat them as a prerequisite.
