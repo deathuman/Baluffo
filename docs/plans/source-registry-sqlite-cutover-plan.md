@@ -52,8 +52,9 @@ refresh it. Never use its `1,879 / 74 / 0` rows as a count gate.
 
 ## Exact host-side read-only generation check
 
-Run this on the Umbrel host; host shell access is currently blocked (see Open
-items). It opens the database with `mode=ro`, sets
+Run this on the Umbrel host. SSH by key works as `umbrel`, and plain `docker`
+works because that user is in the `docker` group, so no stage needs `sudo` (see
+Open items). It opens the database with `mode=ro`, sets
 `PRAGMA query_only=ON`, reads only, and exits `1` when any of its eleven encoded
 gates fails. The busy, version, quick-check, live-truth, rehearsal, and backup gates are
 separate manual checks. The container image has no `sqlite3` command-line tool, so
@@ -521,10 +522,10 @@ delete the database, and do not run the 13-row apply as part of a rollback.
 
 ## Open items
 
-- The host shell path is blocked: SSH to `umbrel@192.168.50.61` is denied for the read-only key, and no other key works. The exact check and the offline seed/flip need a working `ssh`/`sudo docker` path, or an operator at the host. The bridge API alone cannot run the stopped-service steps.
+- Host access is open. SSH by key works as `umbrel`, and plain `docker` works because that user is in the `docker` group, so no stage uses `sudo`; `sudo` itself still asks for the Umbrel login password. The group membership is session-scoped: after a reboot, run `sudo usermod -aG docker umbrel` again and open a new SSH session. The bridge API alone cannot run the stopped-service steps.
 - Load the rebuilt `0.3.080` cutover image (`baluffo-cutover:0.3.080`, commit `79abc23d`) on the host; it is not released. It is exported to `_out/host-cutover/` with the host scripts (see below). Its seed and flip passed on a fresh JSON-authority copy; the `0.3.078` image is stale and must not be used.
 - The live SQLite generation pointer is still unknown from the API; the last trace is the 2026-05-31 seed at `1,930 / 133 / 0`, which is not live truth. The exact check decides.
-- The live window was checked read-only on 2026-12-11 21:24Z: no task active, pipeline idle, rebuild idle, write lock free. Re-check it in stage 0.
+- The live window was checked read-only on 2026-12-11 21:24Z: no task active, pipeline idle, rebuild idle, write lock free. On 2026-12-12 00:29Z a pipeline and fetch were running, so the window was closed and the 21:24Z constants may move. Re-read the exact summary after the fetch ends, then re-check the window in stage 0.
 - The old-generation cleanup is proposed in [`source-registry-generation-cleanup-plan.md`](source-registry-generation-cleanup-plan.md). It is blocked until this cutover completes and a live read-only snapshot is recorded; it does not delete anything yet.
 - The 13-row apply remains separate and blocked. `0.3.080` is live and carries the manual-add fix, but `tools/phase1_route_truth_check.py` has not run against it. Live tombstones are `2`, so the Ashby weekend clear is still pending. Run the gate, then apply in a separate window. Do not apply during the cutover.
 
