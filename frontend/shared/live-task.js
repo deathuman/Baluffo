@@ -28,14 +28,6 @@ export function isActiveTaskStateRow(task) {
 }
 
 /**
- * @param {import("./types.js").TaskStatePayload|null|undefined} payload
- * @returns {boolean}
- */
-export function hasActiveTaskStateRows(payload) {
-  return getTaskStateRows(payload).some(isActiveTaskStateRow);
-}
-
-/**
  * Split a raw bridge log chunk into complete log lines.
  *
  * Bridge log reads are bounded byte windows, so a chunk can end in the middle of

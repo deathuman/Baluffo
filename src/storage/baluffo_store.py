@@ -378,6 +378,9 @@ class BaluffoStore:
         self._retention_run_id = ""
         self._retention_cancel = threading.Event()
         self._retention_cancelled_last_run = False
+        # The bridge installs an observer so every pass that starts mirrors one
+        # task row. A store used outside the bridge leaves it unset.
+        self._retention_observer: Callable[[dict[str, Any]], None] | None = None
         self._retention_timer: threading.Timer | None = None
         self._retention_next_run_monotonic = 0.0
         self._copy_hold = False
@@ -1733,6 +1736,27 @@ class BaluffoStore:
             return False
         return self.schedule_runtime_retention(reason="copy-complete", force=True)
 
+    def set_retention_observer(self, observer: Callable[[dict[str, Any]], None] | None) -> None:
+        """Install a callback for each retention pass that starts.
+
+        The bridge uses it to mirror the pass into the task lifecycle ledger, so
+        an automatic pass reaches Admin Current Runs and Recent Runs the same way
+        a fetch or a sync does.
+        """
+        self._retention_observer = observer
+
+    def _notify_retention_started(self) -> None:
+        """Tell the observer a pass is running, and never fail the pass."""
+        observer = self._retention_observer
+        if observer is None:
+            return
+        try:
+            observer(self.runtime_retention_status())
+        except (OSError, RuntimeError, sqlite3.Error, TypeError, ValueError) as exc:
+            # The pass is already running and deleting rows. A broken mirror is
+            # worth a warning, never an aborted cleanup.
+            LOGGER.warning("SQLite runtime retention observer failed: %s", exc)
+
     def schedule_runtime_retention(self, *, reason: str = "", force: bool = False) -> bool:
         """Start one bounded runtime-retention pass in the background.
 
@@ -1853,6 +1877,9 @@ class BaluffoStore:
                 "truncated": False,
                 "error": "",
             }
+        # Published outside the lock: the observer reads the status this pass
+        # just recorded, and a pass that will not run returned above.
+        self._notify_retention_started()
 
         def report_progress(progress: dict[str, Any]) -> None:
             now = time.monotonic()

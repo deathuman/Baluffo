@@ -18,6 +18,7 @@ from src.bridge.pipeline_control_files import (
     write_pipeline_status,
 )
 from src.container_gateway import _GatewayState, _make_gateway_handler, _terminate_bridge
+from tests.helpers.task_lifecycle import lifecycle_file, task_lifecycle_service
 
 
 class _FakeBridgeProcess:
@@ -285,6 +286,111 @@ def test_gateway_serves_idle_task_summaries_without_bridge(tmp_path: Path) -> No
     assert task_live["taskType"] == "fetch"
     assert task_live["active"] is False
     assert task_live["workItems"] == []
+
+
+def test_gateway_serves_running_storage_pass_from_lifecycle_ledger(tmp_path: Path) -> None:
+    service = task_lifecycle_service(lifecycle_file(tmp_path / "data"))
+    service.start_run(
+        run_id="retention_live",
+        task_type="storage_maintenance",
+        started_at=datetime.now(UTC).isoformat(),
+        stage="retention",
+        owner_kind="bridge_thread",
+        progress={
+            "active": True,
+            "phaseKey": "retention",
+            "phaseLabel": "Retention",
+            "mode": "indeterminate",
+            "counts": {"deletedRuns": 4},
+        },
+        summary={"phase": "retention"},
+    )
+    server, base_url = _serve_gateway(tmp_path, bridge_process=_FakeBridgeProcess())
+    try:
+        payload = _get_json(base_url, "/ops/task-state?view=summary")
+        bootstrap = _get_json(base_url, "/admin/bootstrap")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert payload["source"] == "container-gateway-lifecycle"
+    assert payload["count"] == 1
+    row = payload["tasks"][0]
+    assert row["taskType"] == "storage_maintenance"
+    assert row["runId"] == "retention_live"
+    assert row["active"] is True
+    assert row["finishedAt"] == ""
+    assert row["taskProgress"]["phaseLabel"] == "Retention"
+    assert bootstrap["tasks"]["current"][0]["runId"] == "retention_live"
+
+
+def test_gateway_keeps_idle_summary_when_lifecycle_rows_are_terminal(tmp_path: Path) -> None:
+    service = task_lifecycle_service(lifecycle_file(tmp_path / "data"))
+    service.start_run(
+        run_id="retention_done",
+        task_type="storage_maintenance",
+        started_at="2026-06-16T10:00:00Z",
+        stage="done",
+    )
+    service.finish_run("retention_done", "storage_maintenance", terminal_reason="completed")
+    server, base_url = _serve_gateway(tmp_path, bridge_process=_FakeBridgeProcess())
+    try:
+        payload = _get_json(base_url, "/ops/task-state?view=summary")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert payload["source"] == "container-gateway-idle"
+    assert payload["tasks"] == []
+
+
+def test_gateway_keeps_running_storage_pass_beside_active_hot_snapshot(
+    tmp_path: Path,
+) -> None:
+    data_dir = tmp_path / "data"
+    now = datetime.now(UTC).isoformat()
+    write_snapshot(
+        data_dir / "admin-active-task-snapshot.json",
+        [
+            {
+                "taskType": "fetch",
+                "runId": "fetch_hot",
+                "active": True,
+                "status": "running",
+                "startedAt": now,
+                "heartbeatAt": now,
+                "taskProgress": {"active": True, "phaseLabel": "Fetching"},
+            }
+        ],
+        snapshot_at=now,
+    )
+    service = task_lifecycle_service(lifecycle_file(data_dir))
+    service.start_run(
+        run_id="fetch_hot",
+        task_type="fetch",
+        started_at=now,
+        stage="fetch",
+        progress={"active": True, "phaseKey": "fetch", "phaseLabel": "Fetching"},
+    )
+    service.start_run(
+        run_id="retention_live",
+        task_type="storage_maintenance",
+        started_at=now,
+        stage="retention",
+        progress={"active": True, "phaseKey": "retention", "phaseLabel": "Retention"},
+    )
+    server, base_url = _serve_gateway(tmp_path, bridge_process=_FakeBridgeProcess())
+    try:
+        payload = _get_json(base_url, "/ops/task-state?view=summary")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert payload["source"] == "hot-active-snapshot"
+    assert payload["count"] == 2
+    keys = [(row["taskType"], row["runId"]) for row in payload["tasks"]]
+    assert keys.count(("fetch", "fetch_hot")) == 1
+    assert ("storage_maintenance", "retention_live") in keys
 
 
 def test_gateway_serves_admin_degraded_fallbacks_when_bridge_unreachable(

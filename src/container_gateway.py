@@ -22,7 +22,10 @@ from urllib.request import Request, urlopen
 from src import container_server
 from src.app_version import get_app_version
 from src.bridge.active_task_snapshot import (
+    LIFECYCLE_FILE_NAME,
+    compact_task_rows,
     live_summary_from_snapshot,
+    load_active_lifecycle_rows,
     load_fresh_snapshot,
     pipeline_is_active,
     snapshot_has_active_task,
@@ -34,6 +37,7 @@ from src.bridge.pipeline_control_files import (
     write_abort_request,
 )
 from src.bridge.server.static_files import StaticFileService
+from src.bridge.storage_task_rows import STORAGE_TASK_TYPES
 from src.runtime_seed import seed_runtime_data
 from src.shared.client_disconnect import is_expected_client_disconnect
 from src.shared.http_server_capacity import CapacityThreadingHTTPServer
@@ -329,22 +333,65 @@ class _GatewayState:
             (snapshot and snapshot_has_active_task(snapshot)) or pipeline_is_active(pipeline_status)
         )
 
+    def _with_active_storage_rows(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Add a running storage pass to a hot-snapshot payload.
+
+        Fetch, discovery, sync and pipeline workers write the snapshot; a
+        storage pass writes only the lifecycle ledger, so the snapshot cannot
+        carry it. Appending the ledger rows keeps a concurrent pass visible.
+        """
+        rows = load_active_lifecycle_rows(
+            self.data_dir / LIFECYCLE_FILE_NAME,
+            task_types=STORAGE_TASK_TYPES,
+        )
+        if not rows:
+            return payload
+        tasks = compact_task_rows([*(payload.get("tasks") or []), *rows])
+        return {**payload, "tasks": tasks, "count": len(tasks)}
+
+    def _lifecycle_task_state_payload(
+        self, pipeline_status: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        rows = load_active_lifecycle_rows(self.data_dir / LIFECYCLE_FILE_NAME)
+        if not rows:
+            return None
+        snapshot_at = max(
+            (str(row.get("heartbeatAt") or row.get("startedAt") or "") for row in rows),
+            default="",
+        )
+        payload = task_state_summary_from_snapshot(
+            {"summary": True, "snapshotAt": snapshot_at, "tasks": rows},
+            pipeline_status=pipeline_status,
+        )
+        if payload is None or int(payload.get("count") or 0) <= 0:
+            return None
+        return {
+            **payload,
+            "source": "container-gateway-lifecycle",
+            "hotSnapshot": False,
+            "snapshotAt": snapshot_at,
+        }
+
     def task_state_summary_payload(self) -> dict[str, Any] | None:
         pipeline_status = self.pipeline_status_payload()
         snapshot = self._fresh_active_snapshot()
-        if not self._hot_snapshot_is_active(snapshot, pipeline_status):
-            return {
-                "tasks": [],
-                "count": 0,
-                "summary": True,
-                "summaryView": True,
-                "source": "container-gateway-idle",
-                "gatewayReady": True,
-                "bridgeAlive": self.bridge_alive(),
-                "bridgeListening": self.bridge_listening(),
-                "pipeline": pipeline_status,
-            }
-        return task_state_summary_from_snapshot(snapshot, pipeline_status=pipeline_status)
+        if self._hot_snapshot_is_active(snapshot, pipeline_status):
+            payload = task_state_summary_from_snapshot(snapshot, pipeline_status=pipeline_status)
+            return self._with_active_storage_rows(payload) if payload is not None else None
+        lifecycle_payload = self._lifecycle_task_state_payload(pipeline_status)
+        if lifecycle_payload is not None:
+            return lifecycle_payload
+        return {
+            "tasks": [],
+            "count": 0,
+            "summary": True,
+            "summaryView": True,
+            "source": "container-gateway-idle",
+            "gatewayReady": True,
+            "bridgeAlive": self.bridge_alive(),
+            "bridgeListening": self.bridge_listening(),
+            "pipeline": pipeline_status,
+        }
 
     def task_live_summary_payload(self, task_type: str) -> dict[str, Any] | None:
         pipeline_status = self.pipeline_status_payload()

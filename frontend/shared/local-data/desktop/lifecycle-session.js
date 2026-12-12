@@ -1,4 +1,4 @@
-import { hasActiveTaskStateRows } from "../../live-task.js";
+import { getTaskStateRows, isActiveTaskStateRow } from "../../live-task.js";
 import {
   armDesktopReloadBypass,
   consumeDesktopNavigationBypass,
@@ -70,7 +70,7 @@ async function refreshDesktopActiveWorkSnapshot() {
     fetchJsonWithOk(UPDATE_STATUS_URL)
   ]);
   if (taskState.status === "fulfilled") {
-    desktopState.desktopActiveWorkSnapshot.hasActiveTask = hasActiveTaskStateRows(taskState.value);
+    desktopState.desktopActiveWorkSnapshot.hasActiveTask = getTaskStateRows(taskState.value).some(row => isActiveTaskStateRow(row) && row?.taskType !== "storage_maintenance");
   }
   if (updateState.status === "fulfilled") {
     desktopState.desktopActiveWorkSnapshot.hasActiveUpdate = isActiveUpdatePayload(updateState.value);

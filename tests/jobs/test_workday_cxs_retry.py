@@ -8,6 +8,7 @@ every other error.
 
 from __future__ import annotations
 
+import threading
 from email.message import Message
 from typing import Any
 from urllib.error import HTTPError
@@ -70,7 +71,15 @@ def _scripted_fetch(
             return _Response()
 
     monkeypatch.setattr(runner, "_build_cxs_opener", lambda _context: _Opener())
-    monkeypatch.setattr(runner.time, "sleep", sleeps.append)
+
+    # ``runner.time`` is the process-wide module, so the patch also catches any
+    # thread another test in this xdist worker left running. Only this test's own
+    # thread runs the fetch, so only its sleeps are the retry's sleeps.
+    def _record_sleep(seconds: float) -> None:
+        if threading.current_thread() is threading.main_thread():
+            sleeps.append(seconds)
+
+    monkeypatch.setattr(runner.time, "sleep", _record_sleep)
     return calls
 
 

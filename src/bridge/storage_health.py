@@ -435,6 +435,9 @@ def get_storage_store(
             compaction_hold=_COMPACTION_HOLD,
             **_storage_busy_config(),
         )
+        # Every pass this store runs mirrors one task row, whether the bridge
+        # started it from Admin or the store scheduled it on its own.
+        store.set_retention_observer(lambda status: _watch_maintenance_pass(store, status))
         with _STORE_LOCK:
             _STORES_BY_DATA_DIR[resolved] = store
         return store
@@ -750,14 +753,13 @@ _MAINTENANCE_COUNT_KEYS = (
 
 
 def _watch_maintenance_pass(store: Any, status: dict[str, Any]) -> None:
-    """Mirror the scheduled pass into the lifecycle ledger as one task row.
+    """Mirror one retention pass into the lifecycle ledger as one task row.
 
     The pass is retention followed by any due compaction, so the row follows
     both workers: it stays active through the short handoff between them and
-    closes with the retention pass's terminal status. The automatic post-serve
-    pass is not mirrored: it is idempotent housekeeping that re-runs on the next
-    launch, so it must not hold the desktop exit guard, and its state is already
-    in the storage health payload.
+    closes with the retention pass's terminal status. The store's retention
+    observer calls this for every pass that starts, so an automatic pass and an
+    Admin-started pass reach Operations Activity the same way.
     """
     run_id = str(status.get("runId") or "").strip()
     if not run_id:
@@ -855,10 +857,10 @@ def start_storage_maintenance(data_dir: Path | str) -> dict[str, Any]:
             return _maintenance_refusal(store, status, "rebuild-running")
         if bool(status.get("running")):
             return _maintenance_refusal(store, status, "already-running", already_running=True)
+        # The store's retention observer mirrors the row, so this path does not
+        # watch the pass a second time.
         started = bool(store.schedule_runtime_retention(reason="admin-manual", force=True))
         current = store.runtime_retention_status()
-        if started:
-            _watch_maintenance_pass(store, current)
         reason = ""
         if not started:
             reason = (

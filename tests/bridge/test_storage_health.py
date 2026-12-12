@@ -333,83 +333,62 @@ def _wait_for_call(predicate, timeout_s: float) -> bool:
 def test_start_storage_maintenance_mirrors_the_pass_into_a_task_row(
     tmp_path: Path, monkeypatch
 ) -> None:
-    class FakeStore:
-        compaction_held = False
-
-        def __init__(self) -> None:
-            self.status = {
-                "running": False,
-                "status": "not-run",
-                "phase": "not-run",
-                "runId": "retention_1",
-                "startedAt": "2026-03-01T00:00:00+00:00",
-                "processedRunCount": 2,
-                "totalRunCount": 5,
-            }
-
-        def runtime_retention_status(self):
-            return dict(self.status)
-
-        def schedule_runtime_retention(self, *, reason: str, force: bool) -> bool:
-            self.status.update(running=True, status="running", phase="deleting-generations")
-            return True
-
-        def compaction_status(self):
-            return {"status": "not-run", "freelistBytes": 0, "running": False}
-
-    store = FakeStore()
+    """The Admin button uses the same row path as an automatic pass."""
     lifecycle = mock.Mock()
-    monkeypatch.setattr(
-        "src.bridge.storage_health.get_storage_store",
-        lambda *_args, **_kwargs: store,
-    )
     # The row normally stays open through the retention-to-compaction handoff;
-    # this pass has no compaction, so the test closes it on the first terminal
-    # read instead of waiting out the grace window.
+    # this pass has no compaction, so it closes on the first terminal read.
+    monkeypatch.setattr(storage_task_rows, "POLL_S", 0.02)
     monkeypatch.setattr(storage_task_rows, "MAINTENANCE_HANDOFF_GRACE_S", 0.0)
     storage_task_rows.set_task_lifecycle(lifecycle)
     try:
         result = start_storage_maintenance(tmp_path)
 
         assert result["started"] is True
-        assert _wait_for_call(lambda: lifecycle.start_run.called, 2.0)
+        run_id = str(result["runtimeRetention"]["runId"])
+        assert run_id.startswith("retention_")
+        assert _wait_for_call(lambda: lifecycle.start_run.called, 5.0)
         start = lifecycle.start_run.call_args.kwargs
         assert start["task_type"] == "storage_maintenance"
-        assert start["run_id"] == "retention_1"
-        assert start["started_at"] == "2026-03-01T00:00:00+00:00"
+        assert start["run_id"] == run_id
+        assert start["started_at"]
         assert start["hold_compaction"] is False
 
-        store.status.update(running=False, status="complete", phase="complete")
-
-        assert _wait_for_call(lambda: lifecycle.finish_run.called, 5.0)
-        assert lifecycle.finish_run.call_args.args == ("retention_1", "storage_maintenance")
-    finally:
-        storage_task_rows.set_task_lifecycle(None)
-
-
-def test_post_serve_maintenance_does_not_mirror_a_task_row(tmp_path: Path) -> None:
-    """The automatic pass is idempotent housekeeping, not a task run.
-
-    It re-runs on the next launch, so it must not hold the desktop exit guard or
-    the scheduler; its state lives in the storage health payload instead. Pinning
-    the absence keeps a future change from giving it that weight by accident.
-    """
-    get_storage_store(tmp_path)
-    lifecycle = mock.Mock()
-    storage_task_rows.set_task_lifecycle(lifecycle)
-    try:
-        assert _wait_for_call(lambda: storage_task_rows.has_active_watchers() is False, 2.0)
-
-        results = resume_storage_maintenance(reason="test-serve", grace_s=0.0)
-
-        assert [row["dataDir"] for row in results] == [str(tmp_path.resolve())]
-        assert results[0]["scheduled"] is True
-        assert storage_task_rows.has_active_watchers() is False
+        assert _wait_for_call(lambda: lifecycle.finish_run.called, 10.0)
+        assert lifecycle.finish_run.call_args.args == (run_id, "storage_maintenance")
+        # One pass, one row: the route must not watch it a second time.
+        assert lifecycle.start_run.call_count == 1
     finally:
         close_storage_stores()
         storage_task_rows.set_task_lifecycle(None)
 
-    assert not lifecycle.start_run.called
+
+def test_post_serve_maintenance_mirrors_a_task_row(tmp_path: Path, monkeypatch) -> None:
+    """The automatic pass reaches Operations Activity like any other task.
+
+    It used to be the one storage pass with no lifecycle row, so a bridge that
+    only ran automatic passes never showed a maintenance task. The store tells
+    the bridge when a pass starts, which is what this pins.
+    """
+    lifecycle = mock.Mock()
+    # `resume` runs the deferred work of the stores this process already opened.
+    get_storage_store(tmp_path)
+    monkeypatch.setattr(storage_task_rows, "POLL_S", 0.02)
+    monkeypatch.setattr(storage_task_rows, "MAINTENANCE_HANDOFF_GRACE_S", 0.0)
+    storage_task_rows.set_task_lifecycle(lifecycle)
+    try:
+        results = resume_storage_maintenance(reason="test-serve", grace_s=0.0)
+
+        assert [row["dataDir"] for row in results] == [str(tmp_path.resolve())]
+        assert results[0]["scheduled"] is True
+        assert _wait_for_call(lambda: lifecycle.start_run.called, 5.0)
+        start = lifecycle.start_run.call_args.kwargs
+        assert start["task_type"] == "storage_maintenance"
+        assert str(start["run_id"]).startswith("retention_")
+        assert _wait_for_call(lambda: lifecycle.finish_run.called, 10.0)
+        assert lifecycle.start_run.call_count == 1
+    finally:
+        close_storage_stores()
+        storage_task_rows.set_task_lifecycle(None)
 
 
 def test_storage_maintenance_deferral_covers_stores_created_later(tmp_path: Path) -> None:

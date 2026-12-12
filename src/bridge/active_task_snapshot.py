@@ -12,7 +12,7 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused active-task snap
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -28,6 +28,11 @@ from src.source_registry_io import load_runtime_evidence, save_json_atomic
 SNAPSHOT_FILE_NAME = "admin-active-task-snapshot.json"
 SNAPSHOT_SCHEMA_VERSION = 1
 SNAPSHOT_SOURCE = "hot-active-snapshot"
+# The lifecycle ledger holds every run; the hot snapshot holds only the task
+# types that write it. A surface that answers from the snapshot reads the
+# ledger through `load_active_lifecycle_rows` to keep the other runs visible.
+LIFECYCLE_FILE_NAME = "admin-task-lifecycle.json"
+ACTIVE_LIFECYCLE_STATUSES = frozenset({"queued", "running"})
 DEFAULT_MAX_AGE_SECONDS = 45.0
 RECENT_EVENT_LIMIT = 5
 
@@ -200,6 +205,37 @@ def snapshot_is_fresh(
 
 def snapshot_has_active_task(snapshot: dict[str, Any]) -> bool:
     return any(_row_is_active(row) for row in snapshot.get("tasks", []) if isinstance(row, dict))
+
+
+def load_active_lifecycle_rows(
+    lifecycle_path: Path,
+    *,
+    task_types: Collection[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Rows the lifecycle ledger marks active, compacted for a summary payload.
+
+    A storage pass writes only the ledger, so a caller that answers from the hot
+    snapshot reads these rows to keep that pass visible. A missing or corrupt
+    ledger returns no rows, the same way a miss reads elsewhere.
+    """
+    payload = load_runtime_evidence(Path(lifecycle_path), {})
+    rows = payload.get("rows") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        return []
+    active_rows: list[dict[str, Any]] = []
+    for raw in rows:
+        if not isinstance(raw, dict):
+            continue
+        task_type = _task_type(raw)
+        if not task_type or (task_types is not None and task_type not in task_types):
+            continue
+        status = _text(raw.get("status")).lower()
+        if status not in ACTIVE_LIFECYCLE_STATUSES:
+            continue
+        active_rows.append(
+            compact_task_row({**raw, "active": True, "finishedAt": "", "lifecycleStatus": status})
+        )
+    return active_rows
 
 
 def load_snapshot(path: Path) -> dict[str, Any]:
@@ -550,6 +586,7 @@ def live_summary_from_snapshot(
 
 __all__ = [
     "DEFAULT_MAX_AGE_SECONDS",
+    "LIFECYCLE_FILE_NAME",
     "SNAPSHOT_FILE_NAME",
     "SNAPSHOT_SOURCE",
     "clear_snapshot",
@@ -557,6 +594,7 @@ __all__ = [
     "compact_task_rows",
     "empty_snapshot",
     "live_summary_from_snapshot",
+    "load_active_lifecycle_rows",
     "load_fresh_snapshot",
     "load_snapshot",
     "pipeline_active_child_rows",

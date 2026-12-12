@@ -25,11 +25,15 @@ from src.shared.utils import parse_iso as _shared_parse_iso_from_utils
 _PROC_ROOT = Path("/proc")
 BRIDGE_LAUNCH_MONO = 0.0
 
-# Storage work holds the bridge the same way a pipeline does: a reclaim copy can
-# run for hours, and killing it wastes the copy. These types are lifecycle rows,
-# not job launches, so nothing in the launch path has to know about them.
+# Storage work holds the bridge the same way a pipeline does: a reclaim or
+# rebuild copy can run for hours, and killing it wastes the copy. The automatic
+# maintenance pass is different: it is bounded, background housekeeping, it runs
+# again on the next serve, and its original database stays in place until a
+# compact copy validates, so it must not hold a desktop exit. These types are
+# lifecycle rows, not job launches, so nothing in the launch path has to know
+# about them.
 _EXIT_BLOCKING_TASK_TYPES = frozenset({"fetch", "discovery", "pipeline", "sync"}) | (
-    STORAGE_TASK_TYPES
+    STORAGE_TASK_TYPES - {"storage_maintenance"}
 )
 
 

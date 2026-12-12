@@ -214,11 +214,19 @@ WAL checkpoint and VACUUM scheduling is threshold-driven and asynchronous:
   `storage_health.resume_storage_maintenance()`. Each store runs its deferred work
   at most once per process, on one background thread after
   `DEFAULT_POST_SERVE_MAINTENANCE_GRACE_S` (5 s), so the first page load is not
-  queued behind a VACUUM. Later writes schedule maintenance normally. The
-  automatic post-serve pass is the one storage pass with no Admin task row: it
-  is idempotent housekeeping that re-runs on the next launch, so it must not
-  hold the desktop exit guard, and its state is already `runtimeRetention` /
-  `compaction` in `/ops/storage-health`.
+  queued behind a VACUUM. Later writes schedule maintenance normally. Every pass
+  on the bridge's runtime store mirrors one `storage_maintenance` task row
+  through the store's retention observer, so an automatic pass reaches Admin
+  Current Runs and Recent Runs the same way a fetch does; a pass the compaction
+  hold refuses starts no work and writes no row. The row is owned by
+  `bridge_thread`, so a restart reaps it. It does not hold the bridge's
+  owner-session exit: the pass is bounded background housekeeping and the next
+  serve repeats it. `storage_rebuild` and `storage_reclaim` rows do hold that
+  exit, because an explicit copy that can run for hours must not be killed
+  mid-run. The desktop window's close confirmation follows the same rule: a
+  maintenance row does not veto the close. An exit during the compact copy
+  leaves its staging file beside the database; the original database stays
+  unchanged and the next pass rebuilds the copy.
 - A store that is asked to resume with nothing over threshold records
   `"not-needed"`.
 - A VACUUM runs its own `PRAGMA wal_checkpoint(TRUNCATE)` before and after the

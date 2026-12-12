@@ -188,6 +188,39 @@ test("desktop beforeunload prompts when admin bridge work is active", async () =
   assert.equal(payload.reason, "confirmed_active_work_close");
 });
 
+test("desktop beforeunload does not prompt for automatic storage maintenance", async () => {
+  const { eventListeners, beaconCalls, fetchCalls } = setupDesktopGlobals({
+    taskPayload: {
+      tasks: [
+        { taskType: "storage_maintenance", active: true, lifecycleStatus: "running", status: "running" }
+      ],
+      count: 1
+    }
+  });
+  const { awaitDesktopBootstrap, initDesktopLocalDataClient } = await importFresh(
+    "../../../frontend/shared/local-data/desktop-client.js",
+    { relativeTo: import.meta.url }
+  );
+  initDesktopLocalDataClient();
+  await awaitDesktopBootstrap({ enableLifecycle: false });
+  await flushMicrotasks();
+
+  const beforeUnload = eventListeners.get("beforeunload");
+  const event = createBeforeUnloadEvent();
+  const result = beforeUnload(event);
+  assert.equal(result, undefined);
+  assert.equal(event.defaultPrevented, false);
+  const closeCalls = fetchCalls.filter(call => {
+    if (!call.url.includes("/app/desktop-session-lifecycle")) return false;
+    const body = JSON.parse(String(call.options?.body || "{}"));
+    return body.state === "closing";
+  });
+  assert.equal(closeCalls.length, 1);
+  const closePayload = JSON.parse(String(closeCalls[0].options?.body || "{}"));
+  assert.equal(closePayload.reason, "beforeunload");
+  assert.equal(beaconCalls.length, 1);
+});
+
 test("desktop lifecycle binds beforeunload, pagehide, and focus but not unload", async () => {
   const { eventListeners } = setupDesktopGlobals();
   const { initDesktopLocalDataClient } = await importFresh(
