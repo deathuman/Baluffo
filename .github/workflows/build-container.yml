@@ -285,7 +285,7 @@ jobs:
 
       - name: Upload the platform digest
         if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v8
+        uses: actions/upload-artifact@v7
         with:
           name: digest-${{ matrix.arch }}
           path: ${{ runner.temp }}/digests/digest-${{ matrix.arch }}.txt
