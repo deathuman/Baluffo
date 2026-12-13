@@ -360,11 +360,17 @@ jobs:
         working-directory: digests
         run: |
           set -euo pipefail
-          ls -l
           tags=$(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "${DOCKER_METADATA_OUTPUT_JSON}")
-          sources=$(printf "${IMAGE_NAME}@sha256:%s " *)
-          # shellcheck disable=SC2086 # both lists are space-separated by design
-          docker buildx imagetools create ${tags} ${sources}
+          # Each artifact holds the digest build-push-action reported, already in
+          # `sha256:<hex>` form, so the source is `<image>@<digest>`.
+          sources=()
+          for file in *.txt; do
+            digest=$(tr -d '[:space:]' < "$file")
+            sources+=("${IMAGE_NAME}@${digest}")
+          done
+          printf 'sources: %s\n' "${sources[@]}"
+          # shellcheck disable=SC2086 # the tag list is space-separated by design
+          docker buildx imagetools create ${tags} "${sources[@]}"
 
       - name: Show the published tags
         run: |
