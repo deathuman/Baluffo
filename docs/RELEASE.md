@@ -299,7 +299,7 @@ Runtime notes:
 - Pull request and local container builds without sync build secrets still build, but `/sync/status` remains misconfigured until a publish build embeds the packaged GitHub App config.
 - The `.dockerignore` file must keep local secrets, sync config, local profiles, DBs, logs, `_out`, fetched artifacts, docs, tests, and repo tooling (apart from the one rule file the app imports) out of the image context.
 
-The GitHub workflow `.github/workflows/build-container.yml` publishes the public multi-arch image `ghcr.io/deathuman/baluffo` for `linux/amd64` and `linux/arm64`.
+The GitHub workflow `.github/workflows/build-container.yml` publishes the public multi-arch image `ghcr.io/deathuman/baluffo` for `linux/amd64` and `linux/arm64`. Each platform is built on a runner of that platform (`ubuntu-latest` for amd64, `ubuntu-24.04-arm` for arm64), pushed by digest, and the two digests are joined into one index by the workflow's `merge` job. No build step runs under QEMU: emulating the arm64 leg killed the 2026-12-13 build when qemu user-mode translation hit an instruction it cannot decode inside Playwright's Chromium download.
 Docs, tests, repo-process-only changes, and Umbrel store metadata are path-filtered out of the container workflow, so they should not republish the current app-version or `latest` GHCR tags. The release-only version bump helper is filtered out too. Bumping `src/app_version.py` still triggers the image build for a release. A `v*` tag builds the image through the `Release` workflow's `container` job, which runs alongside the desktop channels; only the release publication waits for all three, so the image tags go live before the release does. A manual `workflow_dispatch` run of the container workflow still publishes normally. A `main` push and a release tag both publish the bare `<version>` tag the Umbrel listing pins, and a `v*` tag also carries `v<version>`, so one build produces both identities; a `workflow_dispatch` on any other branch publishes only its `sha-` tag, so a probe build cannot overwrite the store pin. `latest` follows `main` only.
 
 Umbrel store metadata lives in [`umbrel-app-store.yml`](../umbrel-app-store.yml)
@@ -667,7 +667,7 @@ told an existing install to update. That gate is fixed; see below.
   commit bumps the version. Either bump `src/app_version.py` in that commit, or keep the change on a branch
   and release it by tagging. Non-shipped work (`.github/`, `tests/`, `docs/`, and `tools/` outside the runtime leaf) is always safe.
 - **The build itself refuses an already-published version.** `build-container.yml` runs
-  `python scripts/check_published_version.py --strict` on branch pushes before QEMU/Buildx, so a shipped
+  `python scripts/check_published_version.py --strict` on branch pushes before Buildx, so a shipped
   push under an unchanged, already-published version fails instead of overwriting the tag — including a
   version that was never tagged locally, which is the case the offline gate cannot see.
 - **Check the digest after pushing shipped code**, not only before a release:
@@ -871,7 +871,7 @@ The public image target is:
 ghcr.io/deathuman/baluffo
 ```
 
-The GHCR workflow builds `linux/amd64` and `linux/arm64` using Docker buildx and QEMU. Pull request builds validate the image without pushing; default-branch pushes and the `Release` workflow's `container` job publish to GHCR. Docs, tests, and repo-process-only branch/PR changes are path-filtered out so they do not republish the current app-version or `latest` tags. A `v*` tag builds the image through `release.yml`'s `container` job, which runs alongside the Windows and Linux channels -- only the release publication waits for all three -- and manual `workflow_dispatch` publishes are not skipped by those path filters.
+The GHCR workflow builds `linux/amd64` and `linux/arm64` with Docker buildx, one native runner per platform, and joins the two digests into one index. Pull request builds validate the image without pushing; default-branch pushes and the `Release` workflow's `container` job publish to GHCR. Docs, tests, and repo-process-only branch/PR changes are path-filtered out so they do not republish the current app-version or `latest` tags. A `v*` tag builds the image through `release.yml`'s `container` job, which runs alongside the Windows and Linux channels -- only the release publication waits for all three -- and manual `workflow_dispatch` publishes are not skipped by those path filters.
 
 ### Umbrel Community App Store
 
