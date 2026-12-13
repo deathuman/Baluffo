@@ -647,6 +647,7 @@ def prepare_pipeline_run(
         circuit_breaker_failures=circuit_breaker_failures,
         circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
         ignore_circuit_breaker=ignore_circuit_breaker,
+        source_report_meta=SOURCE_REPORT_META,
     )
     source_reports.extend(excluded_by_circuit)
     prep_progress.emit(

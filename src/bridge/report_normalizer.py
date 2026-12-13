@@ -200,25 +200,86 @@ def _discovery_summary_has_progress_signal(summary: dict[str, Any]) -> bool:
     return False
 
 
+def _normalize_report_source_rows(rows: list[Any]) -> list[dict[str, Any]]:
+    normalized_rows: list[dict[str, Any]] = []
+    for row in rows:
+        normalized_row = normalize_bridge_fetch_report_source_row(row)
+        if normalized_row is not None:
+            normalized_rows.append(normalized_row)
+    return normalized_rows
+
+
+def _normalize_report_board_results(rows: list[Any]) -> list[dict[str, Any]]:
+    normalized_rows: list[dict[str, Any]] = []
+    for row in rows:
+        normalized_board = normalize_bridge_fetch_report_source_row(row)
+        if normalized_board is None:
+            continue
+        normalized_board["parentSource"] = str(row.get("parentSource") or "").strip()
+        normalized_board["resultScope"] = "board"
+        normalized_board["boardKey"] = str(row.get("boardKey") or "").strip()
+        for key in (
+            "providerUrl",
+            "slug",
+            "lastError",
+            "lastFailureBucket",
+            "quarantinedUntilAt",
+        ):
+            value = str(row.get(key) or "").strip()
+            if value:
+                normalized_board[key] = value
+        http_status = safe_int(row.get("httpStatus"), 0, 0, 999)
+        if http_status > 0:
+            normalized_board["httpStatus"] = http_status
+        last_http_status = safe_int(row.get("lastHttpStatus"), 0, 0, 999)
+        if last_http_status > 0:
+            normalized_board["lastHttpStatus"] = last_http_status
+        normalized_rows.append(normalized_board)
+    return normalized_rows
+
+
+def _normalize_source_policy_export(raw: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "status": str(raw.get("status") or "").strip(),
+        "artifactPath": str(raw.get("artifactPath") or "").strip(),
+        "reviewStatePath": str(raw.get("reviewStatePath") or "").strip(),
+        "updatedPairCount": safe_int(raw.get("updatedPairCount"), 0, 0, 1_000_000),
+        "reviewStatePairCount": safe_int(raw.get("reviewStatePairCount"), 0, 0, 1_000_000),
+        "manualForcePausedCount": safe_int(raw.get("manualForcePausedCount"), 0, 0, 1_000_000),
+        "warning": str(raw.get("warning") or "").strip(),
+        "reviewStateWarning": str(raw.get("reviewStateWarning") or "").strip(),
+    }
+
+
+def _normalize_slowest_sources(runtime: dict[str, Any]) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    for row in _as_list(runtime.get("slowestSources"))[:10]:
+        if not isinstance(row, dict):
+            continue
+        normalized.append(
+            {
+                "name": str(row.get("name") or "").strip(),
+                "adapter": str(row.get("adapter") or "").strip().lower(),
+                "durationMs": safe_int(row.get("durationMs"), 0, 0, 86_400_000),
+                "keptCount": safe_int(row.get("keptCount"), 0, 0, 1_000_000),
+                "detailPagesVisited": safe_int(row.get("detailPagesVisited"), 0, 0, 1_000_000),
+                "detailYieldPct": safe_int(row.get("detailYieldPct"), 0, 0, 100),
+            }
+        )
+    return normalized
+
+
 def normalize_fetch_report_contract(payload: dict[str, Any]) -> dict[str, Any]:
     src = _as_dict(payload)
     summary = _as_dict(src.get("summary"))
     runtime = _as_dict(src.get("runtime"))
-    sources = _as_list(src.get("sources"))
-    source_families = _as_list(src.get("sourceFamilies"))
     social_summary_raw = _as_dict(src.get("socialSummary"))
 
-    def _normalize_source_rows(rows: list[Any]) -> list[dict[str, Any]]:
-        normalized_rows: list[dict[str, Any]] = []
-        for row in rows:
-            normalized_row = normalize_bridge_fetch_report_source_row(row)
-            if normalized_row is not None:
-                normalized_rows.append(normalized_row)
-        return normalized_rows
-
-    normalized_sources = _normalize_source_rows(sources)
-    normalized_source_families = _normalize_source_rows(source_families)
+    normalized_sources = _normalize_report_source_rows(_as_list(src.get("sources")))
+    normalized_source_families = _normalize_report_source_rows(_as_list(src.get("sourceFamilies")))
+    normalized_board_results = _normalize_report_board_results(_as_list(src.get("boardResults")))
     source_health = normalize_source_health_payload(src.get("sourceHealth"), normalized_sources)
+    board_health = normalize_source_health_payload(src.get("boardHealth"), normalized_board_results)
     provider_coverage = normalize_provider_coverage_payload(src.get("providerCoverage"))
     provider_static_overlap = normalize_provider_static_overlap_payload(
         src.get("providerStaticOverlap"), source_rows=normalized_sources
@@ -229,53 +290,10 @@ def normalize_fetch_report_contract(payload: dict[str, Any]) -> dict[str, Any]:
     redundant_static_proposals = normalize_redundant_static_proposals_payload(
         src.get("redundantStaticProposals")
     )
-    source_policy_recommendation_export_raw = _as_dict(src.get("sourcePolicyRecommendationExport"))
-    source_policy_recommendation_export = {
-        "status": str(source_policy_recommendation_export_raw.get("status") or "").strip(),
-        "artifactPath": str(
-            source_policy_recommendation_export_raw.get("artifactPath") or ""
-        ).strip(),
-        "reviewStatePath": str(
-            source_policy_recommendation_export_raw.get("reviewStatePath") or ""
-        ).strip(),
-        "updatedPairCount": safe_int(
-            source_policy_recommendation_export_raw.get("updatedPairCount"),
-            0,
-            0,
-            1_000_000,
-        ),
-        "reviewStatePairCount": safe_int(
-            source_policy_recommendation_export_raw.get("reviewStatePairCount"),
-            0,
-            0,
-            1_000_000,
-        ),
-        "manualForcePausedCount": safe_int(
-            source_policy_recommendation_export_raw.get("manualForcePausedCount"),
-            0,
-            0,
-            1_000_000,
-        ),
-        "warning": str(source_policy_recommendation_export_raw.get("warning") or "").strip(),
-        "reviewStateWarning": str(
-            source_policy_recommendation_export_raw.get("reviewStateWarning") or ""
-        ).strip(),
-    }
-    slowest_sources_raw = _as_list(runtime.get("slowestSources"))
-    slowest_sources: list[dict[str, Any]] = []
-    for row in slowest_sources_raw[:10]:
-        if not isinstance(row, dict):
-            continue
-        slowest_sources.append(
-            {
-                "name": str(row.get("name") or "").strip(),
-                "adapter": str(row.get("adapter") or "").strip().lower(),
-                "durationMs": safe_int(row.get("durationMs"), 0, 0, 86_400_000),
-                "keptCount": safe_int(row.get("keptCount"), 0, 0, 1_000_000),
-                "detailPagesVisited": safe_int(row.get("detailPagesVisited"), 0, 0, 1_000_000),
-                "detailYieldPct": safe_int(row.get("detailYieldPct"), 0, 0, 100),
-            }
-        )
+    source_policy_recommendation_export = _normalize_source_policy_export(
+        _as_dict(src.get("sourcePolicyRecommendationExport"))
+    )
+    slowest_sources = _normalize_slowest_sources(runtime)
     timing_summary_raw = _as_dict(runtime.get("timingSummary"))
     normalized_summary = dict(summary)
     normalized_runtime: JsonObject = {
@@ -316,7 +334,9 @@ def normalize_fetch_report_contract(payload: dict[str, Any]) -> dict[str, Any]:
         "taskProgress": task_progress,
         "sources": normalized_sources,
         "sourceFamilies": normalized_source_families,
+        "boardResults": normalized_board_results,
         "sourceHealth": source_health,
+        "boardHealth": board_health,
         "providerCoverage": provider_coverage,
         "dedupEvidence": _as_dict(src.get("dedupEvidence")),
         "providerStaticOverlap": provider_static_overlap,

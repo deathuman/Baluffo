@@ -67,6 +67,10 @@ class DiscoveryRunState:
     method_counter: Counter[str] = field(default_factory=Counter)
     skipped_invalid: int = 0
     skipped_low_evidence_probe_count: int = 0
+    pattern_probe_budget_limit: int = 0
+    pattern_probe_budget_eligible_count: int = 0
+    pattern_probe_budget_picked_count: int = 0
+    pattern_probe_budget_selected: set[str] = field(default_factory=set)
     suppressed_static_count: int = 0
     suppressed_static_by_reason: Counter[str] = field(default_factory=Counter)
     suppressed_static_by_stage: Counter[str] = field(default_factory=Counter)
@@ -143,6 +147,9 @@ class DiscoveryRunState:
             skipped_duplicate_count=self.skipped_duplicate_count,
             skipped_invalid=self.skipped_invalid,
             skipped_low_evidence_probe_count=self.skipped_low_evidence_probe_count,
+            pattern_probe_budget_limit=self.pattern_probe_budget_limit,
+            pattern_probe_budget_eligible_count=self.pattern_probe_budget_eligible_count,
+            pattern_probe_budget_picked_count=self.pattern_probe_budget_picked_count,
             validation_skipped_count=self.validation_skipped_count,
             probe_failed_count=self.probe_failed_count,
             queue_filtered_count=self.queue_filtered_count,

@@ -3,7 +3,8 @@
 // share; re-exporting the overview ones here would keep the shell's dependency
 // visible to knip as dead code.
 export { renderUsersTableHtml } from "./render/overview.js";
-export { renderDiscoveryCandidateReviewHtml, renderSourcesTableHtml } from "./render/sources.js";
+export { renderDiscoveryCandidateReviewHtml } from "./render/discovery-review.js";
+export { renderSourcesTableHtml } from "./render/sources.js";
 export { appendAdminLogRow } from "./render/logs.js";
 export {
   renderAdminOpsAlerts,

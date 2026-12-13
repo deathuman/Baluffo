@@ -70,14 +70,21 @@ def apply_provider_cache_decision(
         source_state_rows or {},
         adapter=adapter_name,
         force_refresh_all=force_refresh_all,
+        respect_quarantine=True,
     )
     state_entry = (
         (source_state_rows or {}).get(source_name) if isinstance(source_state_rows, dict) else {}
     )
     observed_urls = _state_observation_urls(state_entry)
-    if observed_urls and clean_text(url) and normalize_url(url) not in observed_urls:
+    if (
+        clean_text(cache_decision.get("cacheDecision")) != "cooldown_skip"
+        and observed_urls
+        and clean_text(url)
+        and normalize_url(url) not in observed_urls
+    ):
         # The stored observation came from another endpoint, so no window it earned can
-        # skip the first read of this one.
+        # skip the first read of this one.  A quarantine is not a window: it must skip
+        # the board until its cooldown ends even if the URL changed.
         cache_decision = {"cacheDecision": "run_now", "cacheDecisionReason": "provider_url_changed"}
     entry_report["cacheDecision"] = clean_text(cache_decision.get("cacheDecision")) or "run_now"
     entry_report["cacheDecisionReason"] = (

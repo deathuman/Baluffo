@@ -30,8 +30,10 @@ from src.jobs_fetcher_registry import EXCLUDED_DEFAULT_SOURCES, SOURCE_REPORT_ME
 from src.pipeline_io import write_atomic_if_changed, write_text_if_changed
 from src.shared.json_io import read_json_object
 from src.shared.json_shapes import as_json_list, as_json_object, json_object_rows
+from src.shared.provider_board_adapters import is_board_level_provider_adapter
 from src.shared.source_counter_aliases import fill_canonical_counters, read_counter
 from src.shared.utils import now_iso
+from src.shared.zero_extraction import ZERO_EXTRACTION
 
 from . import state_incremental as _state_incremental
 from .common import url as common_url
@@ -312,6 +314,7 @@ def derive_source_health_fields(row: dict[str, Any]) -> dict[str, Any]:
     last_run_at = _source_health_text(
         src.get("lastRunAt"), src.get("lastCheckedAt"), src.get("lastSeenInFetchAt")
     )
+    last_zero_extraction = _source_health_text(src.get("lastZeroExtractionAt"))
     # Canonical-first via the shared policy leaf (Phase 1 of the counter
     # collapse, docs/DATA_CONTRACT.md §2.5): the
     # maintained fields (lastKeptCount, consecutiveZeroKept,
@@ -343,6 +346,9 @@ def derive_source_health_fields(row: dict[str, Any]) -> dict[str, Any]:
     elif last_jobs_kept > 0:
         health = "healthy"
         reason = "last fetch kept jobs"
+    elif last_zero_extraction and last_zero_extraction == last_run_at:
+        health = "warning"
+        reason = "latest fetch extracted zero jobs"
     elif last_success or last_seen or last_status == "ok" or zero_job_streak > 0:
         health = "warning"
         reason = "latest fetch kept no jobs"
@@ -365,6 +371,9 @@ def derive_source_health_fields(row: dict[str, Any]) -> dict[str, Any]:
         "lastKeptCount": last_jobs_kept,
         "consecutiveFailures": failure_count,
         "consecutiveZeroKept": zero_job_streak,
+        "lastZeroExtractionAt": last_zero_extraction,
+        "lastZeroExtractionReason": _source_health_text(src.get("lastZeroExtractionReason")),
+        "zeroExtractionCount": _source_health_int(read_counter(src, "zeroExtractionCount")),
         "health": health,
         "healthReason": reason,
     }
@@ -480,6 +489,9 @@ def normalize_source_state_payload(
             "quarantinedUntilAt": clean_text(entry_src.get("quarantinedUntilAt")),
             "lastFailureAt": clean_text(entry_src.get("lastFailureAt")),
             "lastError": clean_text(entry_src.get("lastError")),
+            "lastZeroExtractionAt": clean_text(entry_src.get("lastZeroExtractionAt")),
+            "lastZeroExtractionReason": clean_text(entry_src.get("lastZeroExtractionReason")),
+            "zeroExtractionCount": _clamped_int(entry_src.get("zeroExtractionCount"), 0, 0),
             "healthScore": _clamped_int(entry_src.get("healthScore"), 0, 100),
             "lastFailureBucket": clean_text(entry_src.get("lastFailureBucket")),
             "structuredMigrationTargetAdapter": clean_text(
@@ -669,6 +681,7 @@ def apply_circuit_breaker_exclusions(
     circuit_breaker_failures: int,
     circuit_breaker_cooldown_minutes: int,
     ignore_circuit_breaker: bool,
+    source_report_meta: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[list[tuple[str, SourceLoader]], list[dict[str, Any]]]:
     if (
         ignore_circuit_breaker
@@ -680,6 +693,14 @@ def apply_circuit_breaker_exclusions(
     excluded_rows: list[dict[str, Any]] = []
     now_dt = datetime.now(UTC)
     for name, loader in selected_loaders:
+        adapter = clean_text((source_report_meta or {}).get(name, {}).get("adapter"))
+        if is_board_level_provider_adapter(adapter):
+            # A provider family loader fetches many boards.  Its family state is an
+            # aggregate; each board's own state row owns the failure count and the
+            # quarantine, and the runner skips a quarantined board before its request.
+            # Excluding the family here would hide every healthy board in it.
+            filtered.append((name, loader))
+            continue
         threshold, _cooldown = static_circuit_breaker_policy(
             name,
             failures=circuit_breaker_failures,
@@ -860,39 +881,51 @@ def apply_stage_timings(entry: dict[str, Any], report: dict[str, Any]) -> None:
         entry.pop("lastStageTimingsMs", None)
 
 
-def apply_successful_source_state(
+def _record_kept_outcome(
+    entry: dict[str, Any],
+    *,
+    finished_at: str,
+    circuit_breaker_cooldown_minutes: int,
+    circuit_breaker_zero_kept: int,
+) -> None:
+    if entry["lastKeptCount"] > 0:
+        # The latest outcome delivered jobs; stale zero-yield labels must not survive.
+        entry.pop("lastZeroExtractionAt", None)
+        entry.pop("lastZeroExtractionReason", None)
+        entry["lastNonEmptyAt"] = finished_at
+        entry["consecutiveZeroKept"] = 0
+        return
+    zero_kept_count = int(entry.get("consecutiveZeroKept") or 0) + 1
+    entry["consecutiveZeroKept"] = zero_kept_count
+    if (
+        circuit_breaker_zero_kept > 0
+        and zero_kept_count >= circuit_breaker_zero_kept
+        and circuit_breaker_cooldown_minutes > 0
+    ):
+        entry["quarantinedUntilAt"] = (
+            datetime.now(UTC) + timedelta(minutes=circuit_breaker_cooldown_minutes)
+        ).isoformat()
+
+
+def _record_next_check(entry: dict[str, Any], finished_at: str) -> None:
+    if entry["lastKeptCount"] > 0:
+        # A board that kept jobs must not stay on the no-jobs recheck clock after it
+        # starts delivering again.
+        entry.pop("nextCheckAt", None)
+        return
+    next_check = _state_incremental.compute_no_jobs_next_check_at(finished_at)
+    if next_check:
+        entry["nextCheckAt"] = next_check
+
+
+def _record_success_fingerprint(
     entry: dict[str, Any],
     *,
     report: dict[str, Any],
     source_name: str,
     canonical_rows: list[dict[str, Any]],
     finished_at: str,
-    circuit_breaker_cooldown_minutes: int,
-    circuit_breaker_zero_kept: int,
 ) -> None:
-    entry["lastSuccessAt"] = finished_at
-    if entry["lastKeptCount"] > 0:
-        entry["lastNonEmptyAt"] = finished_at
-        entry["consecutiveZeroKept"] = 0
-    else:
-        zero_kept_count = int(entry.get("consecutiveZeroKept") or 0) + 1
-        entry["consecutiveZeroKept"] = zero_kept_count
-        if (
-            circuit_breaker_zero_kept > 0
-            and zero_kept_count >= circuit_breaker_zero_kept
-            and circuit_breaker_cooldown_minutes > 0
-        ):
-            entry["quarantinedUntilAt"] = (
-                datetime.now(UTC) + timedelta(minutes=circuit_breaker_cooldown_minutes)
-            ).isoformat()
-    if entry["lastKeptCount"] > 0:
-        # A board that kept jobs must not stay on the no-jobs recheck clock after it
-        # starts delivering again.
-        entry.pop("nextCheckAt", None)
-    else:
-        next_check = _state_incremental.compute_no_jobs_next_check_at(finished_at)
-        if next_check:
-            entry["nextCheckAt"] = next_check
     reported_fingerprint = clean_text(report.get("sourceFingerprint"))
     if not reported_fingerprint and entry["lastKeptCount"] > 0:
         reported_fingerprint = source_rows_fingerprint(
@@ -903,12 +936,73 @@ def apply_successful_source_state(
         entry["lastFingerprint"] = reported_fingerprint
         if reported_fingerprint != previous_fingerprint:
             entry["lastChangedAt"] = finished_at
+
+
+def apply_successful_source_state(
+    entry: dict[str, Any],
+    *,
+    report: dict[str, Any],
+    source_name: str,
+    canonical_rows: list[dict[str, Any]],
+    finished_at: str,
+    circuit_breaker_cooldown_minutes: int,
+    circuit_breaker_zero_kept: int,
+    zero_extraction_reason: str = "",
+) -> None:
+    entry["lastSuccessAt"] = finished_at
+    _record_kept_outcome(
+        entry,
+        finished_at=finished_at,
+        circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
+        circuit_breaker_zero_kept=circuit_breaker_zero_kept,
+    )
+    _record_next_check(entry, finished_at)
+    _record_success_fingerprint(
+        entry,
+        report=report,
+        source_name=source_name,
+        canonical_rows=canonical_rows,
+        finished_at=finished_at,
+    )
     entry["consecutiveFailures"] = 0
     for key in ("quarantinedUntilAt", "lastFailureAt", "lastError"):
         entry.pop(key, None)
     failure_bucket = report.get("failureBucket")
     if failure_bucket:
         entry["lastFailureBucket"] = clean_text(failure_bucket)
+    if zero_extraction_reason:
+        previous_zero_at = entry.get("lastZeroExtractionAt")
+        entry["lastZeroExtractionAt"] = finished_at
+        entry["lastZeroExtractionReason"] = clean_text(zero_extraction_reason) or ZERO_EXTRACTION
+        # One run can apply the aggregate row and its single detail row; count the
+        # attempt once per finished_at rather than once per application.
+        if previous_zero_at != finished_at:
+            entry["zeroExtractionCount"] = int(entry.get("zeroExtractionCount") or 0) + 1
+
+
+def apply_zero_extraction_source_state(
+    entry: dict[str, Any],
+    *,
+    report: dict[str, Any],
+    source_name: str,
+    canonical_rows: list[dict[str, Any]],
+    finished_at: str,
+    circuit_breaker_cooldown_minutes: int,
+    circuit_breaker_zero_kept: int,
+    reason: str,
+) -> None:
+    """Record a completed read that yielded no postings as a non-failure outcome."""
+    entry["lastStatus"] = "ok"
+    apply_successful_source_state(
+        entry,
+        report=report,
+        source_name=source_name,
+        canonical_rows=canonical_rows,
+        finished_at=finished_at,
+        circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
+        circuit_breaker_zero_kept=circuit_breaker_zero_kept,
+        zero_extraction_reason=reason,
+    )
 
 
 def apply_errored_source_state(
@@ -929,6 +1023,9 @@ def apply_errored_source_state(
     entry["consecutiveFailures"] = failure_count
     entry["lastFailureAt"] = finished_at
     entry["lastError"] = clean_text(report.get("error"))
+    # The latest outcome failed; a prior zero-yield label is no longer current.
+    entry.pop("lastZeroExtractionAt", None)
+    entry.pop("lastZeroExtractionReason", None)
     # A failed row is retried on the failure path, not the no-jobs clock.
     entry.pop("nextCheckAt", None)
     failure_bucket = report.get("failureBucket")

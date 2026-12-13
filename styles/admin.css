@@ -1467,6 +1467,91 @@ h2.admin-section-title {
   overflow-wrap: anywhere;
 }
 
+.admin-source-row .admin-source-name-cell,
+.admin-source-row .admin-source-approval-cell {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.12rem;
+  min-width: 0;
+  white-space: normal;
+}
+
+/* The stack must not shrink. A 72px row left 52px of content height for a
+   22px chip, a 13px chain line and 18px of buttons, and flexbox silently
+   compressed the chain line to 6px instead of overflowing the row. */
+.admin-source-name-cell > *,
+.admin-source-approval-cell > * {
+  flex: 0 0 auto;
+}
+
+.admin-source-name-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.admin-source-evidence,
+.admin-source-chain-line {
+  overflow: hidden;
+  color: var(--text-secondary);
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.admin-source-evidence {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: 0.68rem;
+}
+
+.admin-source-evidence.is-never {
+  color: var(--warning-text, #d97706);
+}
+
+.admin-source-chain-line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  font-size: 0.66rem;
+}
+
+.admin-source-chain-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.22rem;
+  margin-top: 0.1rem;
+}
+
+.admin-source-chain-btn {
+  background: transparent;
+  border: 1px solid var(--surface-8);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 0.64rem;
+  line-height: 1.15;
+  padding: 0.12rem 0.38rem;
+  white-space: nowrap;
+}
+
+.admin-source-chain-btn:hover,
+.admin-source-chain-btn:focus-visible {
+  border-color: var(--accent, #6366f1);
+  color: var(--text-primary);
+}
+
+.admin-source-chain-btn.is-reject:hover,
+.admin-source-chain-btn.is-reject:focus-visible {
+  border-color: var(--critical, #dc2626);
+}
+
 /* Dense source tables keep their columns and scroll horizontally instead of
    being clipped by the `.jobs-list` `overflow: hidden` ancestor, which made the
    overflow unreachable below ~1200px. Applied at every width because the
@@ -1576,6 +1661,123 @@ h2.admin-section-title {
     gap: 0.6rem;
     align-items: center;
     padding: 0.6rem 0.75rem;
+  }
+}
+
+/* Phones: the seven-column table cannot be read at 390px. The horizontal
+   scroll container kept the columns reachable, but its scrollbar sits at the
+   bottom of a 1000px virtual viewport, so the page looked simply clipped. Turn
+   each source row into a card of the three fields the pending decision needs:
+   the name and evidence, the exact URL that separates aliases, and the
+   approve/reject controls. The row height is mirrored by
+   `sourceTableRowHeightPx()` in `frontend/admin/app/registry/ui.js`, because
+   the virtual window divides `scrollTop` by it. */
+@media (max-width: 700px) {
+  #admin-pending-sources,
+  #admin-active-sources,
+  #admin-rejected-sources {
+    min-height: 0;
+    overflow-x: visible;
+  }
+
+  #admin-pending-sources > .jobs-table-header,
+  #admin-active-sources > .jobs-table-header,
+  #admin-rejected-sources > .jobs-table-header {
+    display: none;
+  }
+
+  #admin-pending-sources > .jobs-table-body,
+  #admin-active-sources > .jobs-table-body,
+  #admin-rejected-sources > .jobs-table-body {
+    width: auto;
+    min-width: 0;
+  }
+
+  .admin-source-row {
+    grid-template-columns: 28px minmax(0, 1fr);
+    grid-template-areas:
+      "select name"
+      "select url"
+      "select approval";
+    grid-template-rows: auto auto minmax(0, 1fr);
+    gap: 0.3rem 0.55rem;
+    align-items: start;
+    padding: 0.7rem 0.75rem;
+  }
+
+  .admin-source-row .admin-cell {
+    display: none;
+  }
+
+  .admin-source-row .admin-cell[data-label="Select"],
+  .admin-source-row .admin-cell[data-label="Source"],
+  .admin-source-row .admin-cell[data-label="Name"],
+  .admin-source-row .admin-source-url-cell,
+  .admin-source-row .admin-source-approval-cell {
+    display: flex;
+  }
+
+  .admin-source-row .admin-cell[data-label="Select"],
+  .admin-source-row .admin-cell[data-label="Source"] {
+    grid-area: select;
+    align-items: flex-start;
+  }
+
+  .admin-source-row .admin-source-name-cell {
+    grid-area: name;
+    display: block;
+    align-self: start;
+  }
+
+  .admin-source-row .admin-source-name-text {
+    -webkit-line-clamp: 4;
+  }
+
+  .admin-source-row .admin-source-url-cell {
+    grid-area: url;
+    align-items: flex-start;
+    gap: 0.4rem;
+    white-space: normal;
+    overflow: visible;
+  }
+
+  .admin-source-row .admin-source-url-cell::before {
+    content: "URL";
+    flex: 0 0 2rem;
+    color: var(--text-subtle);
+    font-size: 0.68rem;
+    line-height: 1.25;
+    letter-spacing: 0.4px;
+  }
+
+  .admin-source-row .admin-source-url-cell .admin-uid {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .admin-source-row .admin-source-approval-cell {
+    grid-area: approval;
+    align-self: stretch;
+    justify-content: flex-start;
+    align-items: flex-start;
+    gap: 0.22rem;
+    overflow: visible;
+  }
+
+  .admin-source-row .admin-source-evidence {
+    -webkit-line-clamp: 4;
+  }
+
+  .admin-source-row .admin-source-chain-line {
+    -webkit-line-clamp: 4;
+  }
+
+  .admin-source-row .admin-source-chain-btn {
+    white-space: normal;
+    text-align: left;
   }
 }
 
@@ -1769,6 +1971,12 @@ body::-webkit-scrollbar-thumb:hover,
 
 .admin-source-row:hover .admin-source-id-inline {
   color: var(--text-primary);
+}
+
+@media (max-width: 700px) {
+  .admin-source-row .admin-source-id-inline {
+    display: none;
+  }
 }
 
 .admin-uid {
@@ -4391,7 +4599,7 @@ body::-webkit-scrollbar-thumb:hover,
 #admin-active-sources,
 #admin-rejected-sources {
   --admin-source-visible-rows: 15;
-  --admin-source-row-height: 52px;
+  --admin-source-row-height: 120px;
   margin-bottom: 0.9rem;
   min-height: calc(var(--admin-source-row-height) * var(--admin-source-visible-rows) + 2.7rem);
 }
@@ -4403,6 +4611,16 @@ body::-webkit-scrollbar-thumb:hover,
   max-height: calc(var(--admin-source-visible-rows) * var(--admin-source-row-height));
   overflow-y: auto;
   overflow-anchor: none;
+}
+
+/* This override must come after the base 112px declaration above: both
+   selectors have the same specificity, so source order decides. */
+@media (max-width: 700px) {
+  #admin-pending-sources,
+  #admin-active-sources,
+  #admin-rejected-sources {
+    --admin-source-row-height: 320px;
+  }
 }
 
 .admin-source-virtual-spacer {

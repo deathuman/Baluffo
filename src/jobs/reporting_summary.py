@@ -17,6 +17,7 @@ from src.jobs.row_payload import row_payload
 from src.jobs.text_utils import clean_text, norm_text
 from src.shared.fetch_report_progress import split_source_kept_counts
 from src.shared.json_shapes import as_json_list, json_object_rows
+from src.shared.zero_extraction import is_zero_extraction_row, zero_extraction_reason
 
 from .common import config as common_config
 from .reporting_breakdowns import (
@@ -96,6 +97,14 @@ def build_pipeline_summary(
             cache_decision_counts[decision] = int(cache_decision_counts.get(decision, 0)) + 1
     source_count_rows = json_object_rows(list(summary_source_rows or source_reports))
     status_counts = count_source_statuses(source_count_rows)
+    zero_extraction_rows = [row for row in source_count_rows if is_zero_extraction_row(row)]
+    zero_extraction_reasons: dict[str, int] = {}
+    for row in zero_extraction_rows:
+        reason = zero_extraction_reason(row)
+        zero_extraction_reasons[reason] = zero_extraction_reasons.get(reason, 0) + 1
+    zero_extraction_failed_count = sum(
+        1 for row in zero_extraction_rows if norm_text(row.get("status")) == "error"
+    )
     raw_fetched = int(
         sum(
             int(row.get("fetchedCount") or 0)
@@ -166,6 +175,9 @@ def build_pipeline_summary(
         "okCleanSources": max(0, ok_source_count - ok_with_warning_count),
         "okWithWarningSources": ok_with_warning_count,
         "failedSources": status_counts["failedSources"],
+        "fetchFailedSources": max(0, status_counts["failedSources"] - zero_extraction_failed_count),
+        "zeroExtractionSources": len(zero_extraction_rows),
+        "zeroExtractionByReason": dict(sorted(zero_extraction_reasons.items())),
         "excludedSources": status_counts["excludedSources"],
         "skippedSources": skipped_sources,
         "cacheSkippedCount": sum(

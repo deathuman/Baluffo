@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, Protocol, cast
 
+from src.source_registry_board_identity import find_board_duplicate
+
 JsonObject = dict[str, Any]
 RegistryState = dict[str, list[JsonObject]]
 ExistingStaticMatch = tuple[str, int, JsonObject]
@@ -259,6 +261,28 @@ def add_manual_source(raw_url: str, *, root_mod: Any) -> JsonObject:
             "sourceId": root_mod.source_identity(duplicate),
             "source": root_mod.ensure_source_id(duplicate),
             "message": "Source already exists.",
+        }
+
+    # Check the board before the static studio/domain variant branch: that branch
+    # mutates an existing row, and an exact board duplicate must not be merged
+    # into it at write time.
+    matched, matched_state = find_board_duplicate(
+        candidate,
+        active_rows=state["active"],
+        pending_rows=state["pending"],
+    )
+    if matched is not None:
+        return {
+            "status": "duplicate",
+            "sourceId": root_mod.source_identity(matched),
+            "source": root_mod.ensure_source_id(matched),
+            "matchedState": matched_state,
+            "reason": "duplicate_of_existing",
+            "summary": root_mod.summarize_state(state),
+            "message": (
+                "Source already exists for this board "
+                f"({matched_state}); the new row was not written."
+            ),
         }
 
     if str(candidate.get("adapter") or "").strip().lower() == "static":

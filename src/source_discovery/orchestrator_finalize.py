@@ -20,6 +20,7 @@ from src.contracts import SCHEMA_VERSION
 from src.shared.coerce import as_dict as _as_dict
 from src.shared.utils import now_iso
 from src.source_registry import hide_repeated_zero_job_pending, source_identity, unique_sources
+from src.source_registry_board_identity import filter_new_registry_rows
 from src.source_registry_state import transition_registry_to_pending
 
 from .core import apply_queue_balancing
@@ -136,6 +137,82 @@ def _append_staged_provider_candidates(
     return queued_candidates, report_candidates
 
 
+def _dedupe_new_registry_candidates(
+    *,
+    active_rows: list[dict[str, Any]],
+    pending_rows: list[dict[str, Any]],
+    queued_candidates: list[dict[str, Any]],
+    report_candidates: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Keep new board duplicates out of the pending write, but report the match.
+
+    A candidate whose source identity is already pending is left in the queue so
+    the pending merge can carry its newer observations onto that row. It is not a
+    new row. Candidates with a different source identity but the same board
+    identity (the Ashby ``api_url``/``board_url`` pair) are removed from the
+    queue and annotated in the report with the row they matched.
+    """
+    existing_pending_ids = {
+        source_identity(row)
+        for row in pending_rows
+        if isinstance(row, dict) and source_identity(row)
+    }
+    existing_pending = [
+        row for row in queued_candidates if source_identity(row) in existing_pending_ids
+    ]
+    new_candidates = [
+        row for row in queued_candidates if source_identity(row) not in existing_pending_ids
+    ]
+    kept_new, duplicates = filter_new_registry_rows(
+        new_candidates,
+        active_rows=active_rows,
+        pending_rows=pending_rows,
+    )
+    kept_ids = {source_identity(row) for row in [*existing_pending, *kept_new]}
+    kept = [row for row in queued_candidates if source_identity(row) in kept_ids]
+
+    duplicate_by_id = {source_identity(row): row for row in duplicates if source_identity(row)}
+    for index, row in enumerate(report_candidates):
+        duplicate = duplicate_by_id.get(source_identity(row))
+        if duplicate is None:
+            continue
+        updated = dict(row)
+        matched_state = str(duplicate.get("matchedState") or "")
+        updated.update(
+            {
+                "registryWriteDuplicate": True,
+                "duplicateOfActiveSource": matched_state == "active",
+                "duplicateOfPendingSource": matched_state == "pending",
+                "duplicateOfExistingSourceId": str(duplicate.get("matchedSourceId") or ""),
+                "duplicateOfExistingState": matched_state,
+                "dropStage": "registry_write_dedupe",
+                "dropReason": "duplicate_of_existing",
+            }
+        )
+        report_candidates[index] = updated
+
+    payload = {
+        "checkedCount": len(new_candidates),
+        "keptCount": len(kept_new),
+        "duplicateCount": len(duplicates),
+        "existingPendingCount": len(existing_pending),
+        "byMatchedState": dict(Counter(str(row.get("matchedState") or "") for row in duplicates)),
+        "byAdapter": dict(Counter(str(row.get("adapter") or "") for row in duplicates)),
+        "byReason": {"duplicate_of_existing": len(duplicates)} if duplicates else {},
+        "examples": [
+            {
+                "sourceId": source_identity(row),
+                "matchedSourceId": str(row.get("matchedSourceId") or ""),
+                "matchedState": str(row.get("matchedState") or ""),
+                "adapter": str(row.get("adapter") or ""),
+                "reason": "duplicate_of_existing",
+            }
+            for row in duplicates[:10]
+        ],
+    }
+    return kept, payload
+
+
 def _build_failure_counter(failures: list[dict[str, Any]]) -> Counter[str]:
     failure_counter: Counter[str] = Counter()
     ignored_drop_reasons = {
@@ -202,6 +279,12 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
         queued_candidates=queued_candidates,
         report_candidates=report_candidates,
         review_timestamp=review_timestamp,
+    )
+    queued_candidates, registry_write_dedupe = _dedupe_new_registry_candidates(
+        active_rows=state.active,
+        pending_rows=state.pending_existing,
+        queued_candidates=queued_candidates,
+        report_candidates=report_candidates,
     )
 
     deferred_count = len([row for row in report_candidates if bool(row.get("deferred"))])
@@ -271,6 +354,9 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
         skipped_duplicate_count=state.skipped_duplicate_count,
         skipped_invalid=state.skipped_invalid,
         skipped_low_evidence_probe_count=state.skipped_low_evidence_probe_count,
+        pattern_probe_budget_limit=state.pattern_probe_budget_limit,
+        pattern_probe_budget_eligible_count=state.pattern_probe_budget_eligible_count,
+        pattern_probe_budget_picked_count=state.pattern_probe_budget_picked_count,
         validation_skipped_count=state.validation_skipped_count,
         probe_failed_count=state.probe_failed_count,
         queue_filtered_count=state.queue_filtered_count,
@@ -292,6 +378,8 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
     )
     summary["gamedevmapAudit"] = dict(state.gamedevmap_audit_summary)
     summary["directoryAudits"] = dict(state.directory_audit_summaries)
+    summary["registryWriteDedupeCount"] = int(registry_write_dedupe["duplicateCount"])
+    summary["registryWriteDedupeByState"] = dict(registry_write_dedupe.get("byMatchedState") or {})
     # Rescued failures live on the adapter audits, not in this run's failure rows, so the
     # report totals them here: the failure count and the split read side by side.
     summary["failuresResolvedByBrowser"] = failures_resolved_by_browser_total(
@@ -355,6 +443,7 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
             {"key": key, "count": count} for key, count in failure_counter.most_common(5)
         ],
         "suppressionSummary": suppression_summary,
+        "registryWriteDedupe": registry_write_dedupe,
         "sheetDirectorySummary": sheet_directory_summary,
         "gamedevmapAuditSummary": dict(state.gamedevmap_audit_summary),
         "directoryAuditSummaries": dict(state.directory_audit_summaries),

@@ -14,6 +14,7 @@ from typing import Any, cast
 
 from src.shared.json_shapes import as_json_list, as_json_object, json_object_rows
 from src.shared.utils import now_iso
+from src.source_registry_board_identity import find_board_duplicate
 from src.source_registry_identity import (
     source_family_key,
     source_identity,
@@ -305,19 +306,55 @@ def _active_static_alias_keys(rows: list[dict[str, Any]]) -> set[str]:
     return {alias for row in rows if isinstance(row, dict) for alias in _static_alias_keys(row)}
 
 
+def _board_duplicate_blocks_approval(
+    row: dict[str, Any],
+    *,
+    active_rows: list[dict[str, Any]],
+    pending_rows: list[dict[str, Any]],
+    moved_rows: list[dict[str, Any]],
+    blocked_ids: set[str],
+    duplicates: list[dict[str, Any]],
+) -> bool:
+    """Block an auto-approval whose board already exists, and record the match."""
+    matched, matched_state = find_board_duplicate(
+        row,
+        active_rows=[*active_rows, *moved_rows],
+        pending_rows=pending_rows,
+        exclude_ids=[source_identity(row)],
+    )
+    if matched is None:
+        return False
+    row_id = source_identity(row)
+    if row_id:
+        blocked_ids.add(row_id)
+    duplicates.append(
+        {
+            "sourceId": row_id,
+            "matchedSourceId": source_identity(matched),
+            "matchedState": matched_state or "active",
+            "reason": "duplicate_of_existing",
+        }
+    )
+    return True
+
+
 def _auto_approve_pending_rows(
     pending_rows: list[dict[str, Any]],
     *,
     report_candidates_by_id: dict[str, dict[str, Any]],
     approved_at: str,
     active_static_aliases: set[str],
+    active_rows: list[dict[str, Any]] | None = None,
     blocked_ids: set[str] | None = None,
+    duplicates: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], set[str], set[str], set[str]]:
     moved: list[dict[str, Any]] = []
     remaining: list[dict[str, Any]] = []
     moved_ids: set[str] = set()
     moved_static_aliases: set[str] = set()
     blocked_ids = set(blocked_ids or ())
+    active_rows = list(active_rows or [])
+    duplicates = duplicates if duplicates is not None else []
     for row in pending_rows:
         row_id = source_identity(row)
         if row_id and row_id in blocked_ids:
@@ -328,6 +365,18 @@ def _auto_approve_pending_rows(
         promotion_reason = _promotion_reason_for_candidate(merged_row)
         if row_id and _row_has_blocked_auto_approval_reason(row):
             blocked_ids.add(row_id)
+        if _pending_row_is_auto_approvable(row, report_row=report_row) and (
+            _board_duplicate_blocks_approval(
+                row,
+                active_rows=active_rows,
+                pending_rows=pending_rows,
+                moved_rows=moved,
+                blocked_ids=blocked_ids,
+                duplicates=duplicates,
+            )
+        ):
+            remaining.append(dict(row))
+            continue
         if _static_alias_blocks_auto_approval(
             row,
             row_id,
@@ -362,12 +411,29 @@ def _auto_approve_report_candidates(
     blocked_ids: set[str],
     approved_at: str,
     active_static_aliases: set[str],
+    active_rows: list[dict[str, Any]] | None = None,
+    pending_rows: list[dict[str, Any]] | None = None,
+    duplicates: list[dict[str, Any]] | None = None,
 ) -> None:
+    active_rows = list(active_rows or [])
+    pending_rows = list(pending_rows or [])
+    duplicates = duplicates if duplicates is not None else []
     for row in report_candidate_rows:
         row_id = source_identity(row)
         if not row_id or row_id in active_ids or row_id in moved_ids:
             continue
         if row_id in blocked_ids:
+            continue
+        if not _cap_deferred_candidate_is_auto_approvable(row):
+            continue
+        if _board_duplicate_blocks_approval(
+            row,
+            active_rows=active_rows,
+            pending_rows=pending_rows,
+            moved_rows=moved,
+            blocked_ids=blocked_ids,
+            duplicates=duplicates,
+        ):
             continue
         if _static_alias_blocks_auto_approval(
             row,
@@ -376,8 +442,6 @@ def _auto_approve_report_candidates(
             moved_aliases=moved_static_aliases,
             blocked_ids=blocked_ids,
         ):
-            continue
-        if not _cap_deferred_candidate_is_auto_approvable(row):
             continue
         _append_auto_approved_row(
             moved,
@@ -424,6 +488,7 @@ def apply_discovery_auto_approval(
         source_identity(row) for row in normalized_state["active"] if source_identity(row)
     }
     active_static_aliases = _active_static_alias_keys(normalized_state["active"])
+    approval_duplicates: list[dict[str, Any]] = []
 
     if auto_approve_enabled:
         (
@@ -437,7 +502,9 @@ def apply_discovery_auto_approval(
             report_candidates_by_id=report_candidates_by_id,
             approved_at=approved_at,
             active_static_aliases=active_static_aliases,
+            active_rows=normalized_state["active"],
             blocked_ids=auto_approval_blocked_ids,
+            duplicates=approval_duplicates,
         )
         _auto_approve_report_candidates(
             report_candidate_rows,
@@ -448,8 +515,33 @@ def apply_discovery_auto_approval(
             blocked_ids=blocked_auto_approval_ids,
             approved_at=approved_at,
             active_static_aliases=active_static_aliases,
+            active_rows=normalized_state["active"],
+            pending_rows=remaining,
+            duplicates=approval_duplicates,
         )
         remaining = [row for row in remaining if source_identity(row) not in moved_ids]
+        # A discovery write-dedupe duplicate is not pending, so the pending
+        # loop never saw it. Block its report stamp here and report the match.
+        existing_approval_duplicate_ids = {
+            str(item.get("sourceId") or "") for item in approval_duplicates
+        }
+        for row in report_candidate_rows:
+            row_id = source_identity(row)
+            if (
+                not row_id
+                or not bool(row.get("registryWriteDuplicate"))
+                or row_id in existing_approval_duplicate_ids
+            ):
+                continue
+            blocked_auto_approval_ids.add(row_id)
+            approval_duplicates.append(
+                {
+                    "sourceId": row_id,
+                    "matchedSourceId": str(row.get("duplicateOfExistingSourceId") or ""),
+                    "matchedState": str(row.get("duplicateOfExistingState") or ""),
+                    "reason": "duplicate_of_existing",
+                }
+            )
         next_state = {
             "active": unique_sources([*normalized_state["active"], *moved]),
             "pending": unique_sources(remaining),
@@ -469,6 +561,17 @@ def apply_discovery_auto_approval(
     runtime = dict(runtime)
     runtime["autoApproval"] = runtime_auto
     report["runtime"] = runtime
+    approval_duplicate_by_id = {
+        str(item.get("sourceId") or ""): item
+        for item in approval_duplicates
+        if str(item.get("sourceId") or "")
+    }
+    if approval_duplicates:
+        summary["approvalDedupeCount"] = len(approval_duplicates)
+        report["approvalDedupe"] = {
+            "duplicateCount": len(approval_duplicates),
+            "examples": approval_duplicates[:10],
+        }
 
     if report_candidates:
         next_candidates: list[Any] = []
@@ -481,8 +584,22 @@ def apply_discovery_auto_approval(
             updated_row = dict(row)
             if promotion_reason:
                 updated_row["promotionReason"] = promotion_reason
+            approval_duplicate = approval_duplicate_by_id.get(row_id)
+            if approval_duplicate is not None:
+                updated_row.update(
+                    {
+                        "approvalDedupeReason": "duplicate_of_existing",
+                        "approvalDedupeMatchedSourceId": str(
+                            approval_duplicate.get("matchedSourceId") or ""
+                        ),
+                        "approvalDedupeMatchedState": str(
+                            approval_duplicate.get("matchedState") or ""
+                        ),
+                    }
+                )
             if row_id in moved_ids or (
-                row_id not in blocked_auto_approval_ids
+                approval_duplicate is None
+                and row_id not in blocked_auto_approval_ids
                 and _pending_row_is_auto_approvable(updated_row)
             ):
                 updated_row = _stamp_live_transition(

@@ -621,7 +621,23 @@ BRIDGE_ROUTES: tuple[BridgeRoute, ...] = (
     ),
     _route(
         "POST",
+        "/registry/approve-chain",
+        EXACT,
+        POST_ADMIN_HANDLER,
+        "public",
+        caller_files=ADMIN_REGISTRY_CALLERS,
+    ),
+    _route(
+        "POST",
         "/registry/reject",
+        EXACT,
+        POST_ADMIN_HANDLER,
+        "public",
+        caller_files=ADMIN_REGISTRY_CALLERS,
+    ),
+    _route(
+        "POST",
+        "/registry/reject-chain",
         EXACT,
         POST_ADMIN_HANDLER,
         "public",
@@ -699,7 +715,7 @@ BRIDGE_ROUTES: tuple[BridgeRoute, ...] = (
         EXACT,
         POST_ADMIN_HANDLER,
         "public",
-        caller_files=[*PIPELINE_CALLERS, *ADMIN_OPS_CALLERS],
+        caller_files=(*PIPELINE_CALLERS, *ADMIN_OPS_CALLERS),
     ),
     _route(
         "POST",

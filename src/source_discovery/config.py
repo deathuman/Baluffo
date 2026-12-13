@@ -217,6 +217,10 @@ MIN_STATIC_EVIDENCE_TO_PROBE = 22
 MIN_PROVIDER_EVIDENCE_TO_QUEUE = 26
 MIN_STATIC_EVIDENCE_TO_QUEUE = 34
 LOW_EVIDENCE_PROBE_LIMIT = 12
+# Speculative provider-pattern rows score 14 and sit below the probe threshold by
+# design. This budget probes the least-recently-attempted ones, so the pool rotates
+# instead of the same rows being refused every run. 0 disables the budget.
+PATTERN_PROBE_BUDGET_PER_RUN = 250
 PATTERN_PROVIDER_PROBE_THRESHOLD = 30
 PATTERN_PROVIDER_QUEUE_THRESHOLD = 40
 DOMAIN_QUEUE_CAP_DEFAULT = 2
@@ -258,6 +262,7 @@ DEFAULT_DISCOVERY_THRESHOLDS: dict[str, int] = {
     "minProviderEvidenceToQueue": MIN_PROVIDER_EVIDENCE_TO_QUEUE,
     "minStaticEvidenceToQueue": MIN_STATIC_EVIDENCE_TO_QUEUE,
     "lowEvidenceProbeLimit": LOW_EVIDENCE_PROBE_LIMIT,
+    "patternProbeBudgetPerRun": PATTERN_PROBE_BUDGET_PER_RUN,
     "patternProviderProbeThreshold": PATTERN_PROVIDER_PROBE_THRESHOLD,
     "patternProviderQueueThreshold": PATTERN_PROVIDER_QUEUE_THRESHOLD,
 }

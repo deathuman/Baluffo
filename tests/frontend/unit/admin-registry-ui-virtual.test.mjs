@@ -161,7 +161,7 @@ test("admin registry UI scrolls virtual source buckets without losing selected o
   const { refs, ui } = createUiFixture();
   ui.renderSourcesTable(refs.adminPendingSourcesEl, sourceRows(120), "pending");
 
-  refs.adminPendingSourcesEl._body.scrollTop = 52 * 80;
+  refs.adminPendingSourcesEl._body.scrollTop = 120 * 80;
   refs.adminPendingSourcesEl._body.dispatch("scroll");
 
   assert.match(refs.adminPendingSourcesEl.innerHTML, /Source 80/);
@@ -174,7 +174,7 @@ test("admin registry UI keeps the virtual scroll body stable while changing wind
     ui.renderSourcesTable(refs.adminPendingSourcesEl, sourceRows(120), "pending");
     const bodyEl = refs.adminPendingSourcesEl._body;
 
-    bodyEl.scrollTop = 52 * 80;
+    bodyEl.scrollTop = 120 * 80;
     bodyEl.dispatch("scroll");
 
     assert.equal(refs.adminPendingSourcesEl._body, bodyEl);

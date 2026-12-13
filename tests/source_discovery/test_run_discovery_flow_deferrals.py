@@ -234,7 +234,10 @@ def test_run_discovery_pattern_candidates_below_reinforced_threshold_are_skipped
                     "gamesmap": {"enabled": False},
                     "gameprog": {"enabled": False},
                     "gamedevmap": {"enabled": False},
-                    "thresholds": {"patternProviderProbeThreshold": 32},
+                    "thresholds": {
+                        "patternProviderProbeThreshold": 32,
+                        "patternProbeBudgetPerRun": 0,
+                    },
                 },
                 fetcher=lambda *_: json.dumps({"jobs": [{}]}),
             )

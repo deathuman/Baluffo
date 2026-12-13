@@ -80,6 +80,11 @@ from src.jobs.pipeline_runtime_summary import (
     update_fetch_runtime_phase,
 )
 from src.jobs.registry import STUDIO_SOURCE_REGISTRY
+from src.jobs.reporting_board_results import (
+    build_board_outcome_counts,
+    build_board_result_rows,
+    merge_board_state_health,
+)
 from src.jobs.reporting_dedup_evidence import build_dedup_evidence
 from src.jobs.reporting_queues import (
     count_site_changed_diagnosed_sources,
@@ -339,6 +344,13 @@ def _merge_source_health_report_payload(
     report_payload["sources"] = merged_source_rows
     report_payload["sourceHealth"] = normalize_source_health_payload(
         report_payload.get("sourceHealth"), merged_source_rows
+    )
+    board_rows = merge_board_state_health(
+        report_payload.get("boardResults") or [], source_state_rows
+    )
+    report_payload["boardResults"] = board_rows
+    report_payload["boardHealth"] = normalize_source_health_payload(
+        report_payload.get("boardHealth"), board_rows
     )
 
 
@@ -802,6 +814,7 @@ def finalize_pipeline_run(
     )
     tail_marks.append(("tailTimingSummary", time.perf_counter()))
     final_source_rows = _final_source_rows(detailed_source_rows, source_reports)
+    board_result_rows = build_board_result_rows(source_reports)
     summary_payload = build_pipeline_summary(
         dedup_stats,
         deduped_rows,
@@ -817,6 +830,7 @@ def finalize_pipeline_run(
         summary_source_rows=final_source_rows,
         preserved_run_identity=preserved_run_identity,
     )
+    summary_payload["boardOutcomeCounts"] = build_board_outcome_counts(board_result_rows)
     dedup_review_state, dedup_review_state_warning = read_dedup_review_state_artifact(
         paths.dedup_review_state_path
     )
@@ -904,6 +918,7 @@ def finalize_pipeline_run(
             "shadowClassifierCounts": shadow_classifier_counts,
             "sources": final_source_rows,
             "sourceFamilies": source_reports,
+            "boardResults": board_result_rows,
             "contaminationAudit": contamination_report,
             "cityGarbageAudit": city_garbage_audit,
             "locationQualityAudit": location_quality_audit,

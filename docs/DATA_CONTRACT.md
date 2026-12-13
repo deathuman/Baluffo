@@ -650,12 +650,39 @@ and the discovery worker's registry publish through generation-scoped SQLite row
 first and regenerate the active/pending/rejected/tombstone exports afterward.
 The worker always stages its pending rows through that publish, whether or not
 auto-approval is enabled, so a disabled run still reaches the authority instead
-of writing `data/source-registry-pending.json` directly. Registry mutations are
+of writing `data/source-registry-pending.json` directly. Before that write, and
+before a migration import, manual add, or approval promotes a row, the shared
+`src/source_registry_board_identity.py` check compares board identity: adapter
+plus tenant (path or subdomain), with Ashby/Greenhouse/Lever/Workable API and
+board URL forms folded together. Static identity is the canonical page URL, so
+scheme, `www`, fragment, trailing slash and tracking-query variants collapse but
+two different career pages stay distinct; the same tenant on two adapters and
+two tenants on one adapter also stay distinct. A new row that matches an active
+or pending row is not written: discovery and migration reports carry
+`registryWriteDedupe` counters and the matched source id/state, Admin approval
+returns `duplicateCount`/`duplicates`, and manual add returns the match. Existing
+duplicate rows are never deleted, merged, or rewritten by this check. Registry mutations are
 whole-state read-modify-writes, so the bridge POST routes and the discovery
 worker both hold `data/.source-registry-write.lock` across the read and the
 publish; the worker merges its pending rows and approval delta into the current
 authority state, so a discovery approval and a concurrent admin demotion both
-survive instead of the later write replacing the other's snapshot. A run never
+survive instead of the later write replacing the other's snapshot. The pending
+table is still flat, but `/registry/sources?view=table` annotates each pending
+row with `duplicateChain` and `probeEvidence` additively. A chain groups rows by
+`same_root_domain` for static pages or `same_adapter_tenant` for provider rows;
+members remain separate rows, exact-board duplicates carry
+`approvalBlocked=true` / `approvalBlockReason="exact_duplicate"`, and chain
+approve/reject use `/registry/approve-chain` and `/registry/reject-chain` with
+the derived `chainId`. The same summary carries `pendingChainCount`,
+`pendingChainRowCount`, `pendingExactDuplicateCount` and
+`pendingWithoutFetchEvidenceCount`. `probeEvidence` reports the last probe/fetch
+time, status, error, posting count and row provenance (`discovery`, `migration`,
+`admin` or `unknown`); the posting count is from the last recorded evidence,
+not a lifetime high-water mark. `neverFetched=true` means no attempt was
+recorded. Old
+payloads without these fields keep working; a row without `probeEvidence`
+simply omits the evidence line, and a row without `duplicateChain` shows no
+chain actions. A run never
 replaces the authority's identity, routing, display or lifecycle fields: `id`, a
 non-blank `adapter`, URL fields, `name`/`studio`/`company`, and the registry
 state/approval/hide fields stay with the current row, as do

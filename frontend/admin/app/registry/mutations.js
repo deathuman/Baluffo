@@ -164,7 +164,69 @@ export function createRegistryMutationController({
     });
   }
 
-  async function rejectSelectedSources() {
+  async function approveSourceChain(chainId) {
+    return runRegistryMutation({
+      state,
+      busyKey: "discoveryWrite",
+      setBusyFlag,
+      showToast,
+      onError: err => {
+        appendDiscoveryLog(`Chain approve failed: ${getErrorMessage(err)}`, "error");
+        showToast("Could not approve the source chain.", "error");
+        return null;
+      },
+      execute: async () => {
+        const id = String(chainId || "").trim();
+        if (!id) {
+          showToast("This chain has no id.", "error");
+          return null;
+        }
+        const result = await postBridge("/registry/approve-chain", { chainId: id });
+        const approved = Number(result?.approved || 0);
+        const members = Number(result?.chainMemberCount || 0);
+        const skipped = Number(result?.skippedExactDuplicateCount || 0);
+        const suffix = skipped > 0
+          ? ` ${skipped} exact duplicate(s) stayed pending.`
+          : "";
+        appendDiscoveryLog(`Approved ${approved} of ${members} source(s) in chain.${suffix}`, "success");
+        showToast(`Approved ${approved} of ${members} source(s) in chain.${suffix}`, "success");
+        await loadDiscoveryData();
+        await loadOpsHealthData();
+        return result || null;
+      }
+    });
+  }
+
+  async function rejectSourceChain(chainId) {
+    return runRegistryMutation({
+      state,
+      busyKey: "discoveryWrite",
+      setBusyFlag,
+      showToast,
+      onError: err => {
+        appendDiscoveryLog(`Chain reject failed: ${getErrorMessage(err)}`, "error");
+        showToast("Could not reject the source chain.", "error");
+        return null;
+      },
+      execute: async () => {
+        const id = String(chainId || "").trim();
+        if (!id) {
+          showToast("This chain has no id.", "error");
+          return null;
+        }
+        const result = await postBridge("/registry/reject-chain", { chainId: id });
+        const rejected = Number(result?.rejected || 0);
+        const members = Number(result?.chainMemberCount || 0);
+        appendDiscoveryLog(`Rejected ${rejected} of ${members} source(s) in chain.`, "warn");
+        showToast(`Rejected ${rejected} of ${members} source(s) in chain.`, "success");
+        await loadDiscoveryData();
+        await loadOpsHealthData();
+        return result || null;
+      }
+    });
+  }
+
+  async function rejectSelectedSources(idsOverride = null) {
     return runRegistryMutation({
       state,
       busyKey: "discoveryWrite",
@@ -176,7 +238,9 @@ export function createRegistryMutationController({
         return null;
       },
       execute: async () => {
-        const ids = selectedIds(getBucketContainer("pending"), ".pending-source-checkbox");
+        const ids = Array.isArray(idsOverride) && idsOverride.length
+          ? idsOverride
+          : selectedIds(getBucketContainer("pending"), ".pending-source-checkbox");
         if (!ids.length) {
           showToast("Select pending sources to reject.", "info");
           return null;
@@ -281,6 +345,8 @@ export function createRegistryMutationController({
   return {
     addManualSource,
     approveSelectedSources,
+    approveSourceChain,
+    rejectSourceChain,
     rejectSelectedSources,
     restoreRejectedSources,
     demoteActiveSources,

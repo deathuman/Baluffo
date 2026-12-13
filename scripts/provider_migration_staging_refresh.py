@@ -20,6 +20,7 @@ from src.source_discovery.provider_migration_advisory import (
     build_provider_migration_payload,
     stage_provider_candidates_with_diagnostics,
 )
+from src.source_registry_board_identity import filter_new_registry_rows
 from src.source_registry_identity import (
     ensure_source_id,
     source_identity,
@@ -166,6 +167,36 @@ def _pending_registry_row(row: dict[str, Any], *, at: str) -> dict[str, Any]:
     return hide_repeated_zero_job_pending(pending, at=at)
 
 
+def _filter_staged_board_duplicates(
+    staged_rows: list[dict[str, Any]],
+    *,
+    active_rows: list[dict[str, Any]],
+    pending_rows: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    return filter_new_registry_rows(
+        staged_rows,
+        active_rows=active_rows,
+        pending_rows=pending_rows,
+    )
+
+
+def _board_duplicate_summary(rows: list[dict[str, Any]], *, checked: int) -> dict[str, Any]:
+    return {
+        "checkedCount": checked,
+        "duplicateCount": len(rows),
+        "byMatchedState": dict(Counter(str(row.get("matchedState") or "") for row in rows)),
+        "examples": [
+            {
+                "sourceId": source_identity(row),
+                "matchedSourceId": str(row.get("matchedSourceId") or ""),
+                "matchedState": str(row.get("matchedState") or ""),
+                "reason": "duplicate_of_existing",
+            }
+            for row in rows[:10]
+        ],
+    }
+
+
 def _provider_migration_summary(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "totalCandidates": int(payload.get("totalCandidates") or 0),
@@ -259,6 +290,11 @@ def refresh_provider_migration_staging(
             *_tombstone_identity_tokens(tombstones),
         )
     ]
+    staged_rows, board_duplicate_rows = _filter_staged_board_duplicates(
+        staged_rows,
+        active_rows=active_rows,
+        pending_rows=pending_rows,
+    )
     diagnostics = [
         dict(row) for row in stage_result.get("diagnostics", []) if isinstance(row, dict)
     ]
@@ -290,6 +326,10 @@ def refresh_provider_migration_staging(
         "dryRun": bool(dry_run),
         "stagedProviderCandidateCount": len(staged_rows),
         "affectedPendingIds": affected_pending_ids,
+        "registryWriteDedupe": _board_duplicate_summary(
+            board_duplicate_rows,
+            checked=len(staged_rows) + len(board_duplicate_rows),
+        ),
     }
 
     blocker_counts: Counter[str] = Counter()
@@ -317,6 +357,11 @@ def refresh_provider_migration_staging(
         "eligibleCandidateCount": len(eligible_rows),
         "tombstonedCandidateCount": len(tombstoned_rows),
         "stagedProviderCandidateCount": len(staged_rows),
+        "boardDuplicateSkippedCount": len(board_duplicate_rows),
+        "registryWriteDedupe": _board_duplicate_summary(
+            board_duplicate_rows,
+            checked=len(staged_rows) + len(board_duplicate_rows),
+        ),
         "skippedCandidateCount": int(provider_migration.get("stagingSkippedCount") or 0),
         "pendingBeforeCount": len(pending_rows),
         "pendingAfterCount": len(merged_pending) if data_artifacts_written else len(pending_rows),
@@ -366,6 +411,7 @@ def refresh_provider_migration_staging(
         "stagingBlockerCounts": dict(sorted(blocker_counts.items())),
         "stagingBlockerExamples": provider_migration.get("stagingBlockerExamples") or [],
         "stagedExamples": _compact_examples(staged_rows),
+        "boardDuplicateExamples": _compact_examples(board_duplicate_rows),
         "affectedPendingIds": affected_pending_ids,
         "mutation": {
             "readOnly": not data_artifacts_written,

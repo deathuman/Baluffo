@@ -77,11 +77,9 @@ test("admin registry controller loads filtered discovery state and dispatches re
             rejectedCount: 1,
             summaryExact: true,
             countBasis: "normalized",
-            pendingApproval: {
-              autoApprovalEligibleCount: 1,
-              reviewBucketCounts: { auto_approvable: 1, zero_jobs: 1 },
-              blockerCounts: { zero_jobs: 1 }
-            }
+            pendingChainCount: 1, pendingExactDuplicateCount: 1, pendingWithoutFetchEvidenceCount: 1,
+            pendingApproval: { autoApprovalEligibleCount: 1,
+              reviewBucketCounts: { auto_approvable: 1, zero_jobs: 1 }, blockerCounts: { zero_jobs: 1 } }
           }
         });
       }
@@ -134,6 +132,7 @@ test("admin registry controller loads filtered discovery state and dispatches re
   assert.match(refs.adminDiscoverySummaryEl.textContent, /Pending sources 2/);
   assert.match(refs.adminDiscoverySummaryEl.textContent, /Pending source blockers: auto-eligible 1/);
   assert.match(refs.adminDiscoverySummaryEl.textContent, /zero jobs 1/);
+  assert.match(refs.adminDiscoverySummaryEl.textContent, /Chains 1.*Exact duplicates blocked 1.*No fetch evidence 1/);
   assert.match(refs.adminDiscoverySummaryEl.textContent, /Validated 3/);
   assert.match(refs.adminDiscoverySummaryEl.textContent, /Hidden zero-jobs 0/);
   assert.equal(refs.adminPendingSourcesEl.innerHTML, "One|Zero");

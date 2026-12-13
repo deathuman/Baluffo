@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { renderAdminSourcePolicyReview } from "../../../frontend/admin/render/source-policy-review.js";
-import { renderDiscoveryCandidateReviewHtml } from "../../../frontend/admin/render/sources.js";
+import { renderDiscoveryCandidateReviewHtml } from "../../../frontend/admin/render/discovery-review.js";
 
 function createReviewEl() {
   const listeners = [];

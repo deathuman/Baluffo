@@ -14,6 +14,7 @@ from typing import Any
 from src.jobs.common.numbers import _clamped_int
 from src.jobs.text_utils import clean_text, norm_text
 from src.shared.json_shapes import as_json_object, json_object_rows
+from src.shared.zero_extraction import is_zero_extraction_row, zero_extraction_reason
 
 _LEGIT_EMPTY_ZERO_CLASSIFICATIONS = {"legit_empty", "no_openings"}
 _LEGIT_EMPTY_FAILURE_BUCKETS = {"no_openings"}
@@ -105,7 +106,11 @@ def _source_health_row(row: dict[str, Any]) -> dict[str, Any]:
         "health": norm_text(row.get("health")) or health,
         "healthReason": clean_text(row.get("healthReason")) or reason,
         "failureBucket": clean_text(row.get("failureBucket")),
+        "failureClass": clean_text(row.get("failureClass")),
         "classification": clean_text(row.get("classification")),
+        "lastZeroExtractionAt": clean_text(row.get("lastZeroExtractionAt")),
+        "lastZeroExtractionReason": clean_text(row.get("lastZeroExtractionReason")),
+        "zeroExtractionCount": _clamped_int(row.get("zeroExtractionCount"), 0, 0),
         "zeroKeptClassification": clean_text(row.get("zeroKeptClassification")),
         "browserFallbackRecommended": bool(row.get("browserFallbackRecommended")),
         "browserFallbackAttempted": bool(row.get("browserFallbackAttempted")),
@@ -202,7 +207,8 @@ def derive_source_health(source_rows: Any) -> dict[str, Any]:
         count_source_statuses,
     )
 
-    rows = [_source_health_row(row) for row in json_object_rows(source_rows)]
+    raw_rows = json_object_rows(source_rows)
+    rows = [_source_health_row(row) for row in raw_rows]
     status_counts = count_source_statuses(rows)
     # Read `details` off the raw payload: _source_health_row keeps only the
     # contract fields, so a derived row no longer carries its children.
@@ -212,6 +218,16 @@ def derive_source_health(source_rows: Any) -> dict[str, Any]:
         row for row in excluded_rows if row["exclusionReason"] == "dynamic_redundant_provider"
     ]
     zero_kept_rows = [row for row in rows if row["keptCount"] == 0 and row["status"] != "excluded"]
+    # Classify against the raw rows: _source_health_row drops httpStatus and
+    # details, which are exactly what prove a fetch failed rather than returned empty.
+    zero_extraction_pairs = [
+        (raw, row) for raw, row in zip(raw_rows, rows, strict=True) if is_zero_extraction_row(raw)
+    ]
+    zero_extraction_rows = [row for _, row in zero_extraction_pairs]
+    zero_extraction_reasons = Counter(
+        zero_extraction_reason(raw) for raw, _ in zero_extraction_pairs
+    )
+    zero_extraction_failed_rows = [row for row in zero_extraction_rows if row["status"] == "error"]
     zero_review_rows = [row for row in zero_kept_rows if _zero_kept_needs_review(row)]
     zero_review_nonfailed_rows = [row for row in zero_review_rows if row["status"] != "error"]
     browser_rows = [row for row in rows if row["browserFallbackRecommended"]]
@@ -276,6 +292,11 @@ def derive_source_health(source_rows: Any) -> dict[str, Any]:
         "totalSources": status_counts["sourceCount"],
         "okSources": status_counts["successfulSources"],
         "failedSources": status_counts["failedSources"],
+        "fetchFailedSources": max(
+            0, status_counts["failedSources"] - len(zero_extraction_failed_rows)
+        ),
+        "zeroExtractionSources": len(zero_extraction_rows),
+        "zeroExtractionByReason": dict(sorted(zero_extraction_reasons.items())),
         "excludedSources": status_counts["excludedSources"],
         "skippedSources": count_skipped_sources(excluded_rows),
         "dynamicRedundantStaticSources": len(dynamic_redundant_rows),
@@ -331,6 +352,8 @@ def normalize_source_health_payload(payload: Any, source_rows: Any) -> dict[str,
         "excludedSources",
         "skippedSources",
         "dynamicRedundantStaticSources",
+        "zeroExtractionSources",
+        "fetchFailedSources",
         "zeroKeptSources",
         "zeroKeptNeedsReviewSources",
         "zeroKeptNeedsReviewNonFailedSources",
@@ -354,6 +377,13 @@ def normalize_source_health_payload(payload: Any, source_rows: Any) -> dict[str,
             continue
         payload_rows = json_object_rows(src.get(key))
         normalized[key] = [_source_health_row(row) for row in payload_rows[:_TRIAGE_ROW_LIMIT]]
+    reasons_raw = src.get("zeroExtractionByReason")
+    if isinstance(reasons_raw, dict):
+        normalized["zeroExtractionByReason"] = {
+            clean_text(key): _clamped_int(value, 0, 0)
+            for key, value in reasons_raw.items()
+            if clean_text(key)
+        }
     for key in ("topFailureBuckets", "topClassifications"):
         if key not in src:
             continue

@@ -74,6 +74,27 @@ export function bindAdminRuntimeEvents({
     [refs.adminSyncPushBtnEl, () => syncController.pushSourcesSync()]
   ].forEach(([el, handler]) => bindAsyncClick(el, handler));
 
+  if (refs.adminPendingSourcesEl && typeof refs.adminPendingSourcesEl.addEventListener === "function") {
+    refs.adminPendingSourcesEl.addEventListener("click", event => {
+      const button = event?.target?.closest?.("[data-ui='source-chain-approve'], [data-ui='source-chain-reject'], [data-ui='source-reject-exact']");
+      if (!button) return;
+      event.preventDefault();
+      const ui = String(button.dataset?.ui || "");
+      if (ui === "source-reject-exact") {
+        const sourceId = String(button.dataset?.sourceId || "").trim();
+        if (sourceId) registryController.rejectSelectedSources([sourceId]).catch(() => {});
+        return;
+      }
+      const chainId = String(button.dataset?.chainId || "").trim();
+      if (!chainId) return;
+      if (ui === "source-chain-approve") {
+        registryController.approveSourceChain(chainId).catch(() => {});
+      } else {
+        registryController.rejectSourceChain(chainId).catch(() => {});
+      }
+    });
+  }
+
   [
     [refs.adminPendingSourcesSelectAllEl, "pending"],
     [refs.adminActiveSourcesSelectAllEl, "active"],

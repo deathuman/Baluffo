@@ -19,9 +19,13 @@ from src.jobs.state_source_records import (
     build_excluded_source_report as build_excluded_source_report,
 )
 from src.jobs.text_utils import clean_text, norm_text
+from src.shared.provider_board_adapters import is_board_level_provider_adapter
 from src.shared.source_counter_aliases import read_counter
 from src.shared.utils import env_flag
 
+# This set gates incremental/dynamic-suppression behavior, not just report scope.
+# Keep its existing membership so rule 3's per-board health does not change which
+# provider families may suppress a static source.
 BOARD_LEVEL_INCREMENTAL_PROVIDER_ADAPTERS = {
     "ashby",
     "breezy",
@@ -309,9 +313,11 @@ def apply_incremental_cache_exclusions(
         if not adapter and clean_text(name).startswith(_STATIC_SOURCE_PREFIX):
             adapter = "static"
         if (
-            adapter in BOARD_LEVEL_INCREMENTAL_PROVIDER_ADAPTERS
+            is_board_level_provider_adapter(adapter)
             or name in DETAIL_LEVEL_INCREMENTAL_SOURCE_NAMES
         ):
+            # A provider family is never skipped as one cache unit: its boards
+            # carry their own decisions and quarantine, and the runner applies them.
             filtered_loaders.append((name, loader))
             continue
         decision = get_incremental_cache_decision(

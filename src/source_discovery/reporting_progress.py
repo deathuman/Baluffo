@@ -150,6 +150,9 @@ def build_stage_summary(
     adapter_counter: Counter[str],
     method_counter: Counter[str],
     duplicate_reasons: dict[str, int],
+    pattern_probe_budget_limit: int = 0,
+    pattern_probe_budget_eligible_count: int = 0,
+    pattern_probe_budget_picked_count: int = 0,
     deferred_counts: dict[str, int] | None = None,
     queued_by_adapter: dict[str, int] | None = None,
     deferred_by_adapter: dict[str, int] | None = None,
@@ -163,6 +166,14 @@ def build_stage_summary(
 ) -> dict[str, Any]:
     deferred_reason_rows = deferred_counts or {}
     deferred_by_cap = int(sum(int(value or 0) for value in deferred_reason_rows.values()))
+    pattern_budget_eligible = max(0, int(pattern_probe_budget_eligible_count or 0))
+    pattern_budget_picked = max(0, int(pattern_probe_budget_picked_count or 0))
+    # Share of the threshold-gated pool that got a probe attempt. The audit
+    # baseline was 32 probed / (32 + 9,565 skipped) = 0.33%.
+    probe_denominator = int(probed or 0) + int(skipped_low_evidence_probe_count or 0)
+    probe_rate_pct = (
+        round(100.0 * int(probed or 0) / probe_denominator, 2) if probe_denominator else 0.0
+    )
     failed_probe_count_final, probe_miss_count_final = _probe_failure_counts(failures)
     counts = _candidate_summary_counts(current_candidates)
     stage_progress = _stage_progress_fields(
@@ -196,6 +207,11 @@ def build_stage_summary(
         "skippedDuplicateCount": skipped_duplicate_count,
         "skippedInvalidCount": skipped_invalid,
         "skippedLowEvidenceProbeCount": skipped_low_evidence_probe_count,
+        "patternProbeBudgetPerRun": max(0, int(pattern_probe_budget_limit or 0)),
+        "patternProbeBudgetEligibleCount": pattern_budget_eligible,
+        "patternProbeBudgetPickedCount": pattern_budget_picked,
+        "patternProbeBudgetSkippedCount": max(0, pattern_budget_eligible - pattern_budget_picked),
+        "probeRatePct": probe_rate_pct,
         "adapterCounts": dict(adapter_counter),
         "queuedByAdapter": dict(queued_by_adapter or {}),
         "deferredByAdapter": dict(deferred_by_adapter or {}),
@@ -384,6 +400,9 @@ def write_discovery_progress_report(
     adapter_counter: Counter[str],
     method_counter: Counter[str],
     duplicate_reasons: dict[str, int],
+    pattern_probe_budget_limit: int = 0,
+    pattern_probe_budget_eligible_count: int = 0,
+    pattern_probe_budget_picked_count: int = 0,
     suppressed_static_count: int,
     suppressed_static_by_reason: dict[str, int],
     suppressed_static_by_stage: dict[str, int],
@@ -420,6 +439,9 @@ def write_discovery_progress_report(
         skipped_duplicate_count=skipped_duplicate_count,
         skipped_invalid=skipped_invalid,
         skipped_low_evidence_probe_count=skipped_low_evidence_probe_count,
+        pattern_probe_budget_limit=pattern_probe_budget_limit,
+        pattern_probe_budget_eligible_count=pattern_probe_budget_eligible_count,
+        pattern_probe_budget_picked_count=pattern_probe_budget_picked_count,
         validation_skipped_count=validation_skipped_count,
         probe_failed_count=probe_failed_count,
         queue_filtered_count=queue_filtered_count,

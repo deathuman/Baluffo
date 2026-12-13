@@ -62,6 +62,8 @@ from src.source_registry import (
     transition_registry_to_pending,
     transition_registry_to_rejected,
 )
+from src.source_registry_board_identity import find_board_duplicate
+from src.source_registry_review import build_pending_review_index, pending_chain_rows
 from src.source_registry_write_lock import source_registry_write_lock
 
 
@@ -216,6 +218,100 @@ def _transition_registry_row(
 
 def _json_error(exc: Exception) -> dict[str, Any]:
     return {"ok": False, "error": str(exc)}
+
+
+def _approve_pending_ids(
+    api: _AdminPostRouteApi,
+    state: dict[str, list[dict[str, Any]]],
+    ids: list[str],
+    *,
+    review: Any = None,
+) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Approve selected pending ids, keeping exact board duplicates pending."""
+    moved, remaining = api.move_entries(state["pending"], ids)
+    approvable: list[dict[str, Any]] = []
+    duplicates: list[dict[str, Any]] = []
+    active_board_rows: list[dict[str, Any]] | None = None
+    review = review or build_pending_review_index(state)
+    for row in moved:
+        row_id = api.source_identity(row)
+        blocked = review.annotations.get(row_id)
+        # The review index already compared every pending row against active and
+        # pending boards. Only a row missing from it needs the slower scan.
+        if blocked is not None:
+            if blocked.get("approvalBlocked"):
+                duplicates.append(
+                    {
+                        "sourceId": row_id,
+                        "matchedSourceId": str(blocked.get("exactDuplicateOfSourceId") or ""),
+                        "matchedState": str(blocked.get("exactDuplicateOfState") or ""),
+                        "reason": "duplicate_of_existing",
+                    }
+                )
+                remaining.append(dict(row))
+                continue
+            approvable.append(row)
+            continue
+        if active_board_rows is None:
+            active_board_rows = [dict(item) for item in state["active"]]
+        matched, matched_state = find_board_duplicate(
+            row,
+            active_rows=active_board_rows,
+        )
+        if matched is not None:
+            duplicates.append(
+                {
+                    "sourceId": row_id,
+                    "matchedSourceId": api.source_identity(matched),
+                    "matchedState": matched_state,
+                    "reason": "duplicate_of_existing",
+                }
+            )
+            remaining.append(dict(row))
+            continue
+        approvable.append(row)
+        active_board_rows.append(row)
+    moved = [
+        _transition_registry_row(
+            api,
+            row,
+            candidate_state="live",
+            reason=REGISTRY_REASON_APPROVE,
+            approved_by="registry_manual_approve",
+        )
+        for row in approvable
+    ]
+    state["pending"] = remaining
+    state["active"] = api.unique_sources([*state["active"], *moved])
+    state = api.persist_state_and_auto_sync(state, reason="registry_approve")
+    approval = api.load_json_object(api.APPROVAL_STATE_PATH, {"approvedSinceLastRun": 0})
+    approval["approvedSinceLastRun"] = int(approval.get("approvedSinceLastRun") or 0) + len(moved)
+    api.save_json_atomic(api.APPROVAL_STATE_PATH, approval)
+    return state, moved, duplicates
+
+
+def _reject_pending_ids(
+    api: _AdminPostRouteApi,
+    state: dict[str, list[dict[str, Any]]],
+    ids: list[str],
+) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
+    """Reject selected pending ids and return the moved rows."""
+    moved, remaining = api.move_entries(state["pending"], ids)
+    state["pending"] = remaining
+    moved = [
+        _transition_registry_row(
+            api,
+            row,
+            candidate_state="quarantined",
+            reason=REGISTRY_REASON_REJECT,
+            approved_by="registry_manual_reject",
+            quarantine_reason=REGISTRY_REASON_REJECT,
+        )
+        for row in moved
+    ]
+    state["rejected"] = api.unique_sources([*state["rejected"], *moved])
+    state = api.persist_state_and_auto_sync(state, reason=REGISTRY_REASON_REJECT)
+    return state, moved
 
 
 def _handle_source_policy_post(
@@ -663,7 +759,9 @@ _REGISTRY_MUTATION_PATHS = frozenset(
         "/sources/manual",
         "/discovery/check-source",
         "/registry/approve",
+        "/registry/approve-chain",
         "/registry/reject",
+        "/registry/reject-chain",
         "/registry/demote-active",
         "/registry/conflicts/auto-demote-safe",
         "/registry/restore-rejected",
@@ -683,6 +781,54 @@ def handle_post(
     )
     with lock:
         return _dispatch_post(handler, api=api, path=path, payload=payload)
+
+
+def _handle_registry_delete_post(
+    handler: BridgeResponseWriter, *, api: _AdminPostRouteApi, data: dict[str, Any]
+) -> bool:
+    state = api.load_state()
+    ids = as_json_list(data.get("ids"))
+    if not ids:
+        ids = as_json_list(data.get("selected"))
+    urls = as_json_list(data.get("urls"))
+    if not urls:
+        urls = as_json_list(data.get("selectedUrls"))
+    selected = {str(item).strip().lower() for item in ids if str(item).strip()}
+    selected_urls = {
+        api.normalize_source_url(str(item)) for item in urls if api.normalize_source_url(str(item))
+    }
+    if not selected and not selected_urls:
+        handler.send_json({"deleted": 0, "summary": api.summarize_state(state)})
+        return True
+    tombstones = api.load_tombstones()
+    deleted_count = 0
+
+    def _is_selected_row(row: dict[str, Any]) -> bool:
+        row_id = api.source_identity(row)
+        row_url = api.source_url_fingerprint(row)
+        return row_id in selected or bool(row_url and row_url in selected_urls)
+
+    next_state: dict[str, list[dict[str, Any]]] = {"active": [], "pending": [], "rejected": []}
+    for bucket in ("active", "pending", "rejected"):
+        for row in list(state.get(bucket, [])):
+            if not isinstance(row, dict):
+                continue
+            if _is_selected_row(row):
+                deleted_count += 1
+                tombstones = add_tombstone(
+                    row,
+                    deleted_at=str(getattr(api, "now_iso", lambda: "")() or ""),
+                    deleted_by="registry_manual_delete",
+                    reason=REGISTRY_REASON_DELETE,
+                    bucket=bucket,
+                    tombstones=tombstones,
+                )
+                continue
+            next_state[bucket].append(row)
+    api.save_tombstones(tombstones)
+    state = api.persist_state_and_auto_sync(next_state, reason=REGISTRY_REASON_DELETE)
+    handler.send_json({"deleted": deleted_count, "summary": api.summarize_state(state)})
+    return True
 
 
 def _dispatch_post(
@@ -721,48 +867,83 @@ def _dispatch_post(
 
     if path == "/registry/approve":
         state = api.load_state()
-        ids = as_json_list(data.get("ids"))
-        moved, remaining = api.move_entries(state["pending"], [str(item) for item in ids])
-        moved = [
-            _transition_registry_row(
-                api,
-                row,
-                candidate_state="live",
-                reason=REGISTRY_REASON_APPROVE,
-                approved_by="registry_manual_approve",
-            )
-            for row in moved
-        ]
-        state["pending"] = remaining
-        state["active"] = api.unique_sources([*state["active"], *moved])
-        state = api.persist_state_and_auto_sync(state, reason="registry_approve")
-        approval = api.load_json_object(api.APPROVAL_STATE_PATH, {"approvedSinceLastRun": 0})
-        approval["approvedSinceLastRun"] = int(approval.get("approvedSinceLastRun") or 0) + len(
-            moved
+        ids = [str(item) for item in as_json_list(data.get("ids"))]
+        # A selected row whose board is already active (or selected above) is a
+        # duplicate, not a promotion. Keep it pending and say which row matched.
+        state, moved, duplicates = _approve_pending_ids(api, state, ids)
+        handler.send_json(
+            {
+                "approved": len(moved),
+                "duplicateCount": len(duplicates),
+                "duplicates": duplicates,
+                "summary": api.summarize_state(state),
+            }
         )
-        api.save_json_atomic(api.APPROVAL_STATE_PATH, approval)
-        handler.send_json({"approved": len(moved), "summary": api.summarize_state(state)})
+        return True
+
+    if path == "/registry/approve-chain":
+        state = api.load_state()
+        chain_id = str(data.get("chainId") or "").strip()
+        review = build_pending_review_index(state)
+        rows, signal, exact_ids = pending_chain_rows(state, chain_id, review=review)
+        if not rows:
+            handler.send_json(
+                {"ok": False, "error": "unknown_chain", "chainId": chain_id},
+                status=400,
+            )
+            return True
+        ids = [
+            api.source_identity(row) for row in rows if api.source_identity(row) not in exact_ids
+        ]
+        chain_moved: list[dict[str, Any]] = []
+        chain_duplicates: list[dict[str, Any]] = []
+        if ids:
+            state, chain_moved, chain_duplicates = _approve_pending_ids(
+                api, state, ids, review=review
+            )
+        handler.send_json(
+            {
+                "approved": len(chain_moved),
+                "chainId": chain_id,
+                "chainSignal": signal,
+                "chainMemberCount": len(rows),
+                "skippedExactDuplicateCount": len(rows) - len(ids),
+                "duplicateCount": len(chain_duplicates),
+                "duplicates": chain_duplicates,
+                "summary": api.summarize_state(state),
+            }
+        )
         return True
 
     if path == "/registry/reject":
         state = api.load_state()
-        ids = as_json_list(data.get("ids"))
-        moved, remaining = api.move_entries(state["pending"], [str(item) for item in ids])
-        state["pending"] = remaining
-        moved = [
-            _transition_registry_row(
-                api,
-                row,
-                candidate_state="quarantined",
-                reason=REGISTRY_REASON_REJECT,
-                approved_by="registry_manual_reject",
-                quarantine_reason=REGISTRY_REASON_REJECT,
-            )
-            for row in moved
-        ]
-        state["rejected"] = api.unique_sources([*state["rejected"], *moved])
-        state = api.persist_state_and_auto_sync(state, reason=REGISTRY_REASON_REJECT)
+        ids = [str(item) for item in as_json_list(data.get("ids"))]
+        state, moved = _reject_pending_ids(api, state, ids)
         handler.send_json({"rejected": len(moved), "summary": api.summarize_state(state)})
+        return True
+
+    if path == "/registry/reject-chain":
+        state = api.load_state()
+        chain_id = str(data.get("chainId") or "").strip()
+        review = build_pending_review_index(state)
+        rows, signal, _exact_ids = pending_chain_rows(state, chain_id, review=review)
+        if not rows:
+            handler.send_json(
+                {"ok": False, "error": "unknown_chain", "chainId": chain_id},
+                status=400,
+            )
+            return True
+        ids = [api.source_identity(row) for row in rows]
+        state, chain_rejected = _reject_pending_ids(api, state, ids)
+        handler.send_json(
+            {
+                "rejected": len(chain_rejected),
+                "chainId": chain_id,
+                "chainSignal": signal,
+                "chainMemberCount": len(rows),
+                "summary": api.summarize_state(state),
+            }
+        )
         return True
 
     if path == "/registry/demote-active":
@@ -866,55 +1047,7 @@ def _dispatch_post(
         return True
 
     if path == "/registry/delete":
-        state = api.load_state()
-        ids = as_json_list(data.get("ids"))
-        if not ids:
-            ids = as_json_list(data.get("selected"))
-        urls = as_json_list(data.get("urls"))
-        if not urls:
-            urls = as_json_list(data.get("selectedUrls"))
-        selected = {str(item).strip().lower() for item in ids if str(item).strip()}
-        selected_urls = {
-            api.normalize_source_url(str(item))
-            for item in urls
-            if api.normalize_source_url(str(item))
-        }
-        if not selected and not selected_urls:
-            handler.send_json({"deleted": 0, "summary": api.summarize_state(state)})
-            return True
-        tombstones = api.load_tombstones()
-        deleted_count = 0
-
-        def _is_selected_row(row: dict[str, Any]) -> bool:
-            row_id = api.source_identity(row)
-            row_url = api.source_url_fingerprint(row)
-            return row_id in selected or bool(row_url and row_url in selected_urls)
-
-        next_state: dict[str, list[dict[str, Any]]] = {
-            "active": [],
-            "pending": [],
-            "rejected": [],
-        }
-        for bucket in ("active", "pending", "rejected"):
-            for row in list(state.get(bucket, [])):
-                if not isinstance(row, dict):
-                    continue
-                if _is_selected_row(row):
-                    deleted_count += 1
-                    tombstones = add_tombstone(
-                        row,
-                        deleted_at=str(getattr(api, "now_iso", lambda: "")() or ""),
-                        deleted_by="registry_manual_delete",
-                        reason=REGISTRY_REASON_DELETE,
-                        bucket=bucket,
-                        tombstones=tombstones,
-                    )
-                    continue
-                next_state[bucket].append(row)
-        api.save_tombstones(tombstones)
-        state = api.persist_state_and_auto_sync(next_state, reason=REGISTRY_REASON_DELETE)
-        handler.send_json({"deleted": deleted_count, "summary": api.summarize_state(state)})
-        return True
+        return _handle_registry_delete_post(handler, api=api, data=data)
 
     if path == "/tasks/run-discovery":
 

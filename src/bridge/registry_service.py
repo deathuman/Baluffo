@@ -56,6 +56,11 @@ from src.source_registry import (
     summarize_json_array_storage,
     unique_sources,
 )
+from src.source_registry_review import (
+    PendingReviewIndex,
+    apply_pending_review_annotations,
+    build_pending_review_index,
+)
 from src.source_registry_write_lock import source_registry_write_lock
 from src.storage.baluffo_store import BaluffoStoreError
 from src.storage.source_registry_runtime import (
@@ -148,6 +153,7 @@ class RegistryService:
             ]
             | None
         ) = None
+        self._review_index_cache: tuple[str, PendingReviewIndex] | None = None
         self._last_auto_heal_report: dict[str, Any] = {
             "autoHealed": False,
             "duplicateSourceIdCount": 0,
@@ -950,6 +956,13 @@ class RegistryService:
             ][:limit]
         for bucket in list(rows):
             rows[bucket] = rows[bucket][:limit]
+        review_index = (
+            self._sqlite_review_index(str(summary.get("generation") or ""))
+            if "pending" in rows
+            else None
+        )
+        if "pending" in rows and review_index is not None:
+            rows["pending"] = apply_pending_review_annotations(rows["pending"], review_index)
         return {
             "ok": True,
             "summaryView": True,
@@ -958,10 +971,31 @@ class RegistryService:
             "sources": rows,
             "summary": {
                 **summary,
+                **(review_index.summary_counts() if review_index else {}),
                 "tableLimitPerBucket": limit,
                 "tableTruncatedBuckets": {},
             },
         }
+
+    def _sqlite_review_index(self, generation: str) -> PendingReviewIndex | None:
+        """Build or reuse the chain/evidence index for one registry generation."""
+        try:
+            if generation and self._review_index_cache is not None:
+                cached_generation, cached = self._review_index_cache
+                if cached_generation == generation:
+                    return cached
+            review_rows = self._runtime_store().table_rows_for_current_generation(
+                buckets=["pending", "active"],
+                limit_per_bucket=1_000_000,
+            )
+            index = build_pending_review_index(
+                {"pending": review_rows.get("pending", []), "active": review_rows.get("active", [])}
+            )
+            if generation:
+                self._review_index_cache = (generation, index)
+            return index
+        except _STORAGE_OPERATION_ERRORS:
+            return None
 
     def _json_compact_table_payload(
         self,
@@ -993,6 +1027,7 @@ class RegistryService:
                 },
             }
         pending_rows = [dict(row) for row in state.get("pending") or [] if isinstance(row, dict)]
+        review_index = build_pending_review_index(state)
         if not include_hidden_pending:
             pending_rows = [row for row in pending_rows if not is_hidden_from_default(row)]
         row_sources: dict[str, list[dict[str, Any]]] = {
@@ -1000,20 +1035,26 @@ class RegistryService:
             "active": [dict(r) for r in state.get("active") or [] if isinstance(r, dict)],
             "rejected": [dict(r) for r in state.get("rejected") or [] if isinstance(r, dict)],
         }
+        compact_sources = {
+            bucket: [
+                compact_registry_source_table_row(row)
+                for row in row_sources.get(bucket, [])[:limit_per_bucket]
+            ]
+            for bucket in buckets
+        }
+        if "pending" in compact_sources:
+            compact_sources["pending"] = apply_pending_review_annotations(
+                compact_sources["pending"], review_index
+            )
         return {
             "ok": True,
             "summaryView": True,
             "detailLevel": "table",
             "source": "registry-json-table",
-            "sources": {
-                bucket: [
-                    compact_registry_source_table_row(row)
-                    for row in row_sources.get(bucket, [])[:limit_per_bucket]
-                ]
-                for bucket in buckets
-            },
+            "sources": compact_sources,
             "summary": {
                 **self.summarize_state(state),
+                **review_index.summary_counts(),
                 "authorityMode": authority_mode,
                 "summaryExact": True,
                 "countBasis": "normalized",

@@ -50,6 +50,11 @@ class DiscoveryReportSummarySchema(BaseModel):
     skippedDuplicateCount: int = 0
     skippedInvalidCount: int = 0
     skippedLowEvidenceProbeCount: int = 0
+    patternProbeBudgetPerRun: int = 0
+    patternProbeBudgetEligibleCount: int = 0
+    patternProbeBudgetPickedCount: int = 0
+    patternProbeBudgetSkippedCount: int = 0
+    probeRatePct: float = 0.0
     adapterCounts: dict[str, int] = Field(default_factory=dict)
     queuedByAdapter: dict[str, int] = Field(default_factory=dict)
     deferredByAdapter: dict[str, int] = Field(default_factory=dict)
@@ -64,6 +69,8 @@ class DiscoveryReportSummarySchema(BaseModel):
     probedCountByStage: dict[str, int] = Field(default_factory=dict)
     queuedCountByStage: dict[str, int] = Field(default_factory=dict)
     duplicateReasons: dict[str, int] = Field(default_factory=dict)
+    registryWriteDedupeCount: int = 0
+    registryWriteDedupeByState: dict[str, int] = Field(default_factory=dict)
     deferredReasons: dict[str, int] = Field(default_factory=dict)
     thresholds: dict[str, Any] = Field(default_factory=dict)
     lossAccounting: DiscoveryLossAccountingSchema = Field(
@@ -112,4 +119,5 @@ class DiscoveryReportSchema(BaseModel):
     candidates: list[dict[str, Any]] = Field(default_factory=list)
     failures: list[dict[str, Any]] = Field(default_factory=list)
     topFailures: list[dict[str, Any]] = Field(default_factory=list)
+    registryWriteDedupe: dict[str, Any] = Field(default_factory=dict)
     outputs: dict[str, str] = Field(default_factory=dict)

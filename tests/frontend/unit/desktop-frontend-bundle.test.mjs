@@ -121,7 +121,11 @@ test("the admin shell defers the ops, storage, inspector and poll-sharing surfac
     const source = await fs.readFile(file, "utf8");
     if (!staticallyImported.has(path.basename(chunk.asset))) lazyChunks.push(source);
   }
-  assert.equal(lazyChunks.length, 5, "exactly five admin chunks should load lazily");
+  assert.equal(
+    lazyChunks.length,
+    6,
+    "six admin chunks should load lazily: shared, ops, storage, inspector, poll-sharing and discovery review"
+  );
   // The shell's statically imported chunk is a serialized round trip after the
   // entry parses unless the page preloads it alongside the entry.
   const html = await fs.readFile(path.join(versionDir, admin.html), "utf8");
@@ -141,6 +145,7 @@ test("the admin shell defers the ops, storage, inspector and poll-sharing surfac
   assert.ok(lazyChunks.some(source => source.includes("/ops/discovery-audit-artifacts")));
   assert.ok(lazyChunks.some(source => source.includes("Could not load storage health")));
   assert.ok(lazyChunks.some(source => source.includes("inspector-overlay-visible")));
+  assert.ok(lazyChunks.some(source => source.includes("Discovery Review Quality")));
   // The discovery pass is only needed once a registry load runs, so it must not sit
   // in the shell either.
   assert.ok(lazyChunks.some(source => source.includes("domain_cap")));

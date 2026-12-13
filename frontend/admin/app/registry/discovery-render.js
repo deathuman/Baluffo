@@ -12,7 +12,7 @@
  */
 
 import { deriveDiscoveryLifecycleCounts, deriveDiscoveryQueuedCount } from "../../domain.js";
-import { renderDiscoveryCandidateReviewHtml } from "../../render/sources.js";
+import { renderDiscoveryCandidateReviewHtml } from "../../render/discovery-review.js";
 
 const FULL_REGISTRY_LOAD_TIMEOUT_MS = 60000;
 const ACTIVE_REGISTRY_LOAD_TIMEOUT_MS = 10000;
@@ -370,7 +370,11 @@ try {
       const pendingApprovalText = pendingApprovalBreakdown
         ? ` | Pending source blockers: ${pendingApprovalBreakdown}`
         : "";
-      const summaryText = `Found ${foundCount} | Probed ${probedCount} | Review queue ${queuedCount} | Deferred review ${deferredCount} | Deferred by caps ${capDeferredCount} | Job-positive deferred ${jobPositiveDeferredCount} | Validated ${lifecycleCounts.validated} | Auto-approved this run ${autoApprovedCount} | Active registry ${activeRegistryCount} (${registryCountBasisLabel}) | Failed ${failedCount} | Skipped dupes ${skippedCount} | Pending sources ${Number(pending?.summary?.pendingCount || 0)}${pendingApprovalText} | Rejected ${Number(rejected?.summary?.rejectedCount || 0)} | Hidden zero-jobs ${hiddenZeroJobsCount}`;
+      const pendingSummary = pending?.summary || {};
+      const chainReviewText = "pendingChainCount" in pendingSummary
+        ? ` | Chains ${Number(pendingSummary.pendingChainCount || 0).toLocaleString()} | Exact duplicates blocked ${Number(pendingSummary.pendingExactDuplicateCount || 0).toLocaleString()} | No fetch evidence ${Number(pendingSummary.pendingWithoutFetchEvidenceCount || 0).toLocaleString()}`
+        : "";
+      const summaryText = `Found ${foundCount} | Probed ${probedCount} | Review queue ${queuedCount} | Deferred review ${deferredCount} | Deferred by caps ${capDeferredCount} | Job-positive deferred ${jobPositiveDeferredCount} | Validated ${lifecycleCounts.validated} | Auto-approved this run ${autoApprovedCount} | Active registry ${activeRegistryCount} (${registryCountBasisLabel}) | Failed ${failedCount} | Skipped dupes ${skippedCount} | Pending sources ${Number(pending?.summary?.pendingCount || 0)}${pendingApprovalText}${chainReviewText} | Rejected ${Number(rejected?.summary?.rejectedCount || 0)} | Hidden zero-jobs ${hiddenZeroJobsCount}`;
       refs.adminDiscoverySummaryEl.textContent = summaryText;
       refs.adminDiscoverySummaryEl.innerHTML = `<div>${summaryText}</div>`;
     }

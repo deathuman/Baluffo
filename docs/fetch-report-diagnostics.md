@@ -4,8 +4,8 @@
 > - **Use this when:** changing fetch-report diagnostic fields, zero-kept or needs-review breakdowns, source loss reasons, quality-gate counters, or report size guardrails
 > - **Canonical for:** fetch-report diagnostic breakdowns, coverage and review artifacts, and their field semantics
 > - **Not canonical for:** canonical job row shape, Desktop Local Data, and runtime configuration (see `DATA_CONTRACT.md`); bridge routes are in `admin-bridge-api.md`
-> - **Then inspect:** `src/jobs/common/contracts_fetch_report.py`, `src/jobs/reporting_breakdowns.py`, `src/jobs/reporting_summary.py`, `src/jobs/finalize_reports.py`, `scripts/jobs_artifact_quality_gate.py`, `tests/fixtures/jobs_fetch_report_snapshot.json`, and `DATA_CONTRACT.md`
-> - **Last updated:** 2026-12-07 (split out of DATA_CONTRACT; fields unchanged)
+> - **Then inspect:** `src/jobs/common/contracts_fetch_report.py`, `src/jobs/reporting_board_results.py`, `src/jobs/reporting_breakdowns.py`, `src/jobs/reporting_summary.py`, `src/jobs/finalize_reports.py`, `scripts/jobs_artifact_quality_gate.py`, `tests/fixtures/jobs_fetch_report_snapshot.json`, and `DATA_CONTRACT.md`
+> - **Last updated:** 2026-12-12 (added per-board result and health fields)
 
 This document owns the fetch-report diagnostic breakdown and review fields, split out of [`DATA_CONTRACT.md`](DATA_CONTRACT.md) so the canonical data-contract page stays routable. Canonical job rows and runtime contracts stay in `DATA_CONTRACT.md`; route wiring stays in [`admin-bridge-api.md`](admin-bridge-api.md).
 
@@ -94,6 +94,34 @@ names since Phase 5 (2026-09-10). The legacy spellings (`lastJobsKept`,
 normalized away — readers must not rely on them in persisted state or in bridge
 payloads.
 
+Zero extraction is its own outcome. A row that completed a read but kept no postings
+is not counted as a fetch failure: the source-state writer records
+`lastZeroExtractionAt`, `lastZeroExtractionReason`, and `zeroExtractionCount`, leaves
+`consecutiveFailures` at 0, and clears any failure quarantine. The report rows keep
+their existing `status`, `error`, and HTTP fields. `summary.zeroExtractionSources`
+and `sourceHealth.zeroExtractionSources` count these rows, `zeroExtractionByReason`
+splits them by extraction bucket, and `fetchFailedSources` is the failed-source count
+minus zero-extraction errors, so the run shows "0 jobs" and "fetch broken" separately.
+Request failures (DNS, TLS, timeout, auth, rate limit, 404/410, redirects, 5xx, HTTP
+999) keep the existing failure counters and breaker behavior.
+
+### Per-board results
+
+A provider family loader fetches many registry boards. Its `sources` row remains the family
+aggregate, unchanged for existing readers. Top-level `boardResults` adds one flat row per board
+detail, and top-level `boardHealth` derives from those rows. The split is fair because the adapter
+already builds one entry report per board before that board's request: the entry's status, counts,
+error, duration, and HTTP fields describe that request, not the family.
+
+Board rows carry `parentSource`, `resultScope="board"`, and a stable `boardKey`. Their state is
+written under the board's registry name, so the 7-day circuit breaker and source health judge that
+board alone. Provider family loaders are exempt from the family-level breaker; a quarantined board
+is skipped inside the runner and reports `exclusionReason="cache_circuit_breaker_active"` while its
+siblings still fetch. `summary.boardOutcomeCounts` is additive and counts `boardsTotal`,
+`boardsFetched`, `boardsWithPostings`, `boardsZeroExtraction` (with
+`boardsZeroExtractionByReason`), `boardsFailed` (with `boardsFailedByReason`), `boardsExcluded`, and
+`boardsSkippedByBreaker`.
+
 Fetch reports and normalized bridge fetch-report payloads may include top-level `sourceHealth`.
 This additive field is derived from existing `sources` rows and is for Admin/Ops visibility only;
 it must not be copied into source registry rows or used to auto-promote, demote, hide,
@@ -108,6 +136,9 @@ tombstone, suppress, reject, or delete sources.
 | `skippedSources` | `number` | Excluded rows with an operational `exclusionReason`. |
 | `dynamicRedundantStaticSources` | `number` | Static rows skipped at runtime because a linked provider has repeated validated coverage. |
 | `zeroKeptSources` | `number` | Non-excluded rows with `keptCount=0`. |
+| `zeroExtractionSources` | `number` | Non-excluded zero-kept rows with no request failure; a completed read that yielded nothing. |
+| `zeroExtractionByReason` | `object` | Counts of `zeroExtractionSources` keyed by extraction reason (`js_required`, `parser_empty`, `needs_review`, `no_openings`, `zero_extraction`). A mass detail-fetch failure (`details_broken`) is not zero extraction. |
+| `fetchFailedSources` | `number` | Failed rows that are not zero-extraction rows; the request-failure count. |
 | `zeroKeptNeedsReviewSources` | `number` | Zero-kept rows not classified as a known legitimate empty/no-openings result. |
 | `zeroKeptNeedsReviewNonFailedSources` | `number` | The subset of `zeroKeptNeedsReviewSources` with `status!=error`, separating review work from actual failed sources. |
 | `browserFallbackRecommendedSources` | `number` | Rows with `browserFallbackRecommended=true`. |

@@ -273,6 +273,25 @@ def normalize_fetch_report_payload(payload: dict[str, Any]) -> dict[str, Any]:
     source_rows = json_object_rows(src.get("sources"))
     source_family_rows = json_object_rows(src.get("sourceFamilies"))
     normalized_source_rows = [normalize_source_report_row(row) for row in source_rows]
+    normalized_board_rows: list[dict[str, Any]] = []
+    for row in json_object_rows(src.get("boardResults")):
+        normalized_board = normalize_source_report_row(row)
+        normalized_board["parentSource"] = clean_text(row.get("parentSource"))
+        normalized_board["resultScope"] = "board"
+        normalized_board["boardKey"] = clean_text(row.get("boardKey"))
+        for key in ("lastError", "lastFailureBucket", "quarantinedUntilAt"):
+            value = clean_text(row.get(key))
+            if value:
+                normalized_board[key] = value
+        if int(row.get("lastHttpStatus") or 0) > 0:
+            normalized_board["lastHttpStatus"] = int(row.get("lastHttpStatus") or 0)
+        if clean_text(row.get("providerUrl")):
+            normalized_board["providerUrl"] = clean_text(row.get("providerUrl"))
+        if clean_text(row.get("slug")):
+            normalized_board["slug"] = clean_text(row.get("slug"))
+        if int(row.get("httpStatus") or 0) > 0:
+            normalized_board["httpStatus"] = int(row.get("httpStatus") or 0)
+        normalized_board_rows.append(normalized_board)
     runtime = as_json_object(src.get("runtime"))
     social_summary_raw = as_json_object(src.get("socialSummary"))
 
@@ -299,8 +318,12 @@ def normalize_fetch_report_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "sectorQualityAudit": _normalize_sector_quality_audit(src.get("sectorQualityAudit")),
         "sources": normalized_source_rows,
         "sourceFamilies": [normalize_source_report_row(row) for row in source_family_rows],
+        "boardResults": normalized_board_rows,
         "sourceHealth": normalize_source_health_payload(
             src.get("sourceHealth"), normalized_source_rows
+        ),
+        "boardHealth": normalize_source_health_payload(
+            src.get("boardHealth"), normalized_board_rows
         ),
         "providerCoverage": normalize_provider_coverage_payload(src.get("providerCoverage")),
         "dedupEvidence": copy_json_object(src.get("dedupEvidence")),

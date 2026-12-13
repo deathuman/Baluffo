@@ -9,172 +9,29 @@ function infoGlyphHtml() {
   return `<svg class="admin-source-id-glyph" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="${ACTION_CENTER_ICONS.info}" /></svg>`;
 }
 
-function formatCompactNumber(value) {
-  const number = Number(value || 0);
-  return Number.isFinite(number) ? number.toLocaleString() : "0";
-}
-
-function renderCandidateReviewRows(rows, limit = 5) {
-  if (!Array.isArray(rows) || rows.length === 0) {
-    return '<div class="no-results">No candidates in this lane.</div>';
-  }
-  return rows.slice(0, Math.max(1, limit)).map(row => {
-    const name = escapeHtml(String(row?.name || row?.sourceIdentity || "Unnamed source"));
-    const recommendation = escapeHtml(String(row?.promotionRecommendation || "review").replaceAll("_", " "));
-    const provider = row?.providerFamily ? ` · ${escapeHtml(String(row.providerFamily))}` : "";
-    const error = row?.lastProbeError ? ` · ${escapeHtml(String(row.lastProbeError))}` : "";
-    return `
-      <div class="admin-source-review-row">
-        <strong>${name}</strong>
-        <span>${escapeHtml(String(row?.adapter || "unknown"))}${provider}</span>
-        <span>${formatCompactNumber(row?.jobsFound)} jobs · score ${formatCompactNumber(row?.rankScore)} · ${recommendation}${error}</span>
-      </div>
-    `;
-  }).join("");
-}
-
-function renderProviderMigrationRows(rows, limit = 5) {
-  if (!Array.isArray(rows) || rows.length === 0) {
-    return '<div class="no-results">No candidates in this lane.</div>';
-  }
-  return rows.slice(0, Math.max(1, limit)).map(row => {
-    const name = escapeHtml(String(row?.name || row?.sourceIdentity || "Unnamed source"));
-    const provider = row?.detectedProviderFamily
-      ? ` &middot; ${escapeHtml(String(row.detectedProviderFamily))}`
-      : "";
-    const action = escapeHtml(String(row?.recommendedAction || "review").replaceAll("_", " "));
-    const existing = row?.existingProviderSourceState
-      ? ` &middot; ${escapeHtml(String(row.existingProviderSourceState))}`
-      : "";
-    return `
-      <div class="admin-source-review-row">
-        <strong>${name}</strong>
-        <span>${escapeHtml(String(row?.currentAdapter || row?.adapter || "unknown"))}${provider}${existing}</span>
-        <span>confidence ${formatCompactNumber(row?.migrationConfidence)} &middot; ${action}</span>
-      </div>
-    `;
-  }).join("");
-}
-
-function renderReviewLaneDetails(title, rows, renderRows, { open = false, laneKey = "", limit = 5, expandableLanes = false } = {}) {
-  const count = Array.isArray(rows) ? rows.length : 0;
-  if (!count) {
-    return `
-      <details class="admin-source-review-lane-details"${open ? " open" : ""}>
-        <summary>
-          <span>${escapeHtml(title)}</span>
-          <span class="muted">0 shown</span>
-        </summary>
-        <div class="admin-source-review-lane-body">
-          ${renderRows(rows)}
-        </div>
-      </details>
-    `;
-  }
-  // ponytail: per-lane +10 expansion kept in panel dataset; server caps lanes anyway
-  const shown = Math.min(count, Math.max(1, limit));
-  const moreButton = shown < count && laneKey && expandableLanes
-    ? `
-      <button
-        type="button"
-        class="btn back-btn admin-discovery-lane-more-btn"
-        data-discovery-lane-key="${escapeHtml(laneKey)}"
-      >Show 10 more (${(count - shown).toLocaleString()} left)</button>
-    `
-    : "";
-  return `
-    <details class="admin-source-review-lane-details"${open ? " open" : ""}>
-      <summary>
-        <span>${escapeHtml(title)}</span>
-        <span class="muted">showing ${shown.toLocaleString()} of ${count.toLocaleString()}</span>
-      </summary>
-      <div class="admin-source-review-lane-body">
-        ${renderRows(rows, limit)}
-        ${moreButton}
-      </div>
-    </details>
-  `;
-}
-
-export function renderDiscoveryCandidateReviewHtml(candidateReview, options = {}) {
-  const review = candidateReview && typeof candidateReview === "object" && !Array.isArray(candidateReview)
-    ? candidateReview
-    : {};
-  const total = Number(review.totalCandidates || 0);
-  if (!total) {
-    return options?.showEmpty
-      ? '<div class="no-results">No discovery review evidence loaded yet.</div>'
-      : "";
-  }
-  const lanes = [
-    ["Top candidates", review.topCandidates],
-    ["Provider-backed", review.providerBackedCandidates],
-    ["Jobs found", review.candidatesWithJobs],
-    ["Duplicates", review.duplicateCandidates],
-    ["Hidden/deferred", review.hiddenOrDeferredCandidates],
-    ["Needs browser probe", review.needsBrowserProbeCandidates],
-    ["Likely reject/noise", review.likelyRejectCandidates]
-  ];
-  const laneLimits = options?.laneLimits && typeof options.laneLimits === "object" ? options.laneLimits : {};
-  const laneLimit = key => Number(laneLimits[key] || 5);
-  const counts = review.recommendationCounts && typeof review.recommendationCounts === "object"
-    ? Object.entries(review.recommendationCounts)
-      .map(([key, value]) => `${escapeHtml(String(key).replaceAll("_", " "))}: ${formatCompactNumber(value)}`)
-      .join(" · ")
-    : "";
-  const migration = review.providerMigration && typeof review.providerMigration === "object" && !Array.isArray(review.providerMigration)
-    ? review.providerMigration
-    : {};
-  const migrationTotal = Number(migration.totalCandidates || 0);
-  const migrationLanes = [
-    ["Staged provider candidates", migration.stagedProviderCandidates],
-    ["Provider migration candidates", migration.providerMigrationCandidates],
-    ["Already covered by provider", migration.alreadyCoveredByProvider],
-    ["Add provider source candidates", migration.addProviderSourceCandidates],
-    ["Unsupported provider candidates", migration.unsupportedProviderCandidates],
-    ["Needs probe", migration.needsProbeCandidates],
-    ["Keep static / insufficient evidence", migration.keepStaticOrInsufficientEvidence]
-  ];
-  return `
-    <section class="admin-source-review-panel" aria-label="Discovery candidate review quality">
-      <h4>Discovery Review Quality</h4>
-      <p class="muted">Candidates ${formatCompactNumber(total)}${counts ? ` · ${counts}` : ""}</p>
-      <div class="admin-source-review-disclosures">
-        ${lanes.map(([title, rows], index) => renderReviewLaneDetails(
-          title,
-          rows,
-          renderCandidateReviewRows,
-          {
-            open: index === 0,
-            laneKey: `lane-${index}`,
-            limit: laneLimit(`lane-${index}`),
-            expandableLanes: options?.expandableLanes === true
-          }
-        )).join("")}
-      </div>
-      ${migrationTotal ? `
-        <details class="admin-source-review-section-details">
-          <summary>
-            <span>Provider Migration Advisory</span>
-            <span class="muted">${formatCompactNumber(migrationTotal)} candidates</span>
-          </summary>
-          <p class="muted">Read-only migration evidence for ${formatCompactNumber(migrationTotal)} candidates.</p>
-          <div class="admin-source-review-disclosures">
-            ${migrationLanes.map(([title, rows], index) => renderReviewLaneDetails(
-              title,
-              rows,
-              renderProviderMigrationRows,
-              {
-                laneKey: `mig-${index}`,
-                limit: laneLimit(`mig-${index}`),
-                expandableLanes: options?.expandableLanes === true
-              }
-            )).join("")}
-          </div>
-        </details>
-      ` : ""}
-    </section>
-  `;
+function formatSourceEvidence(row) {
+  const ev = row?.probeEvidence && typeof row.probeEvidence === "object" ? row.probeEvidence : null;
+  if (!ev) return null;
+  const jobs = ev.jobsFound == null ? null : Number(ev.jobsFound);
+  const source = [ev.source || "unknown", ev.sourceDetail].filter(Boolean).join(": ");
+  const attemptLabel = { probe: "Probe", check: "Check" }[ev.attemptKind] || "Fetch";
+  const when = ev.lastAttemptAt
+    ? `${attemptLabel} ${String(ev.lastAttemptAt).slice(0, 16).replace("T", " ")}`
+    : "Probe time unknown";
+  const postingText = Number.isFinite(jobs)
+    ? `Last evidence: ${jobs.toLocaleString()} postings`
+    : ev.neverFetched
+      ? null
+      : "Posting count not recorded";
+  const parts = ev.neverFetched
+    ? ["Never fetched"]
+    : [when, ev.status && String(ev.status).toUpperCase(), postingText];
+  if (ev.error) parts.push(String(ev.error));
+  parts.push(source);
+  return {
+    neverFetched: Boolean(ev.neverFetched),
+    text: parts.filter(Boolean).join(" · ")
+  };
 }
 
 export function renderSourcesTableHtml(
@@ -210,6 +67,7 @@ export function renderSourcesTableHtml(
     ? Math.min(totalRows, Math.max(startIndex + 1, requestedEndIndex))
     : totalRows;
   const visibleRows = virtual ? rows.slice(startIndex, endIndex) : rows;
+  const loadedSourceIds = new Set(rows.map(row => row?.id).filter(Boolean));
   const topSpacerHeight = virtual ? startIndex * rowHeightPx : 0;
   const bottomSpacerHeight = virtual ? Math.max(0, totalRows - endIndex) * rowHeightPx : 0;
   const selectedSourceKeys = options?.selectedSourceKeys instanceof Set
@@ -288,6 +146,10 @@ export function renderSourcesTableHtml(
           || ""
         );
         const name = escapeHtml(String(row.name || ""));
+        const evidence = formatSourceEvidence(row);
+        const evidenceHtml = evidence
+          ? `<span class="admin-source-evidence${evidence.neverFetched ? " is-never" : ""}">${escapeHtml(evidence.text)}</span>`
+          : "";
         const adapter = escapeHtml(String(row.adapter || ""));
         // No Studio cell: the registry always appends the studio as the Name's
         // trailing "(Source)" parenthetical, so the value was printed twice on
@@ -317,25 +179,78 @@ export function renderSourcesTableHtml(
         const approvalStatus = typeof resolveSourceApprovalStatus === "function"
           ? resolveSourceApprovalStatus(row, mode)
           : null;
-        const approvalLabel = escapeHtml(String(approvalStatus?.label || ""));
-        const approvalTone = String(approvalStatus?.tone || "warning").toLowerCase();
+        const approvalBlocked = row?.approvalBlocked === true || row?.approvalBlockReason === "exact_duplicate";
+        const approvalLabel = escapeHtml(
+          approvalBlocked
+            ? "Exact duplicate (blocked)"
+            : String(approvalStatus?.label || "")
+        );
+        const approvalTone = approvalBlocked
+          ? "critical"
+          : String(approvalStatus?.tone || "warning").toLowerCase();
         const approvalClass = approvalTone === "critical"
           ? "critical"
           : approvalTone === "healthy"
             ? "healthy"
             : "warning";
-        const approvalTitleRaw = String(approvalStatus?.title || approvalStatus?.label || "").trim();
+        const approvalTitleRaw = String(
+          approvalBlocked
+            ? `Exact duplicate of ${String(row?.exactDuplicateOfSourceId || "an existing source")}; approval is blocked by rule 4.`
+            : approvalStatus?.title || approvalStatus?.label || ""
+        ).trim();
         const approvalTitle = tooltipAttrs(approvalTitleRaw);
+        const chain = row?.duplicateChain
+          && typeof row.duplicateChain === "object"
+          && !Array.isArray(row.duplicateChain)
+          ? row.duplicateChain
+          : null;
+        const chainMembers = Array.isArray(chain?.members) ? chain.members : [];
+        const chainOtherNames = chainMembers
+          .filter(member => String(member?.id || "") !== sourceIdRaw)
+          .map(member => String(member?.name || member?.id || ""))
+          .filter(Boolean);
+        const chainSignalLabel = String(chain?.signal || "").replaceAll("_", " ");
+        const countValue = value => Number.isFinite(Number(value)) ? Number(value) : null;
+        const chainMemberCount = Math.max(1, countValue(chain?.memberCount) || chainMembers.length);
+        const chainApprovableCount = countValue(chain?.approvableMemberCount) ?? chainMemberCount;
+        const chainLineHtml = chain
+          ? `<span class="admin-source-chain-line" title="${escapeHtml(`${chainSignalLabel}: ${chainOtherNames.join("; ")}`)}">Chain: ${escapeHtml(chainOtherNames.join(" · ") || "this row")} — ${escapeHtml(chainSignalLabel)}</span>`
+          : "";
+        const isLoadedMember = member => loadedSourceIds.has(member?.id);
+        const chainLeader = chainMembers.find(member => member?.exactDuplicate !== true && isLoadedMember(member))
+          || chainMembers.find(isLoadedMember)
+          || chainMembers.find(member => member?.exactDuplicate !== true)
+          || chainMembers[0];
+        const isChainLeader = Boolean(chain && chainLeader?.id === sourceIdRaw);
+        const chainId = escapeHtml(String(chain?.chainId || ""));
+        const chainButtons = [];
+        if (isPending && isChainLeader) {
+          if (!approvalBlocked && chainApprovableCount > 0) {
+            chainButtons.push(`<button type="button" class="admin-source-chain-btn" data-ui="source-chain-approve" data-chain-id="${chainId}">Approve chain (${chainApprovableCount})</button>`);
+          }
+          chainButtons.push(`<button type="button" class="admin-source-chain-btn is-reject" data-ui="source-chain-reject" data-chain-id="${chainId}">Reject chain (${chainMemberCount})</button>`);
+        }
+        if (isPending && approvalBlocked) {
+          chainButtons.push(`<button type="button" class="admin-source-chain-btn is-reject" data-ui="source-reject-exact" data-source-id="${sourceId}">Reject duplicate</button>`);
+        }
+        const chainActionsHtml = chainButtons.length
+          ? `<span class="admin-source-chain-actions">${chainButtons.join("")}</span>`
+          : "";
         const sourceUrl = escapeHtml(sourceUrlRaw);
         const selectedKey = sourceIdRaw || `|${sourceUrlRaw}`;
-        const checkedAttr = selectedSourceKeys.has(selectedKey) || (sourceIdRaw && selectedSourceIds.has(sourceIdRaw))
+        const checkedAttr = !approvalBlocked && (
+          selectedSourceKeys.has(selectedKey) || (sourceIdRaw && selectedSourceIds.has(sourceIdRaw))
+        )
           ? " checked"
           : "";
         const sourceIdTitle = sourceIdRaw || "missing source id";
         const sourceIdAria = escapeHtml(`Source ID: ${sourceIdRaw || "missing source id"}`);
         const idIconHtml = `<span class="admin-source-id-inline"${tooltipAttrs(sourceIdTitle)} aria-label="${sourceIdAria}" tabindex="0" role="img">${infoGlyphHtml()}</span>`;
+        const blockedAttrs = approvalBlocked
+          ? ' disabled aria-disabled="true" data-approval-blocked="1"'
+          : "";
         const leadCell = isPending
-          ? `<span class="admin-select-cell-inner"><input type="checkbox" class="pending-source-checkbox" data-ui="source-checkbox" data-source-id="${sourceId}" data-source-url="${sourceUrl}" data-source-row-index="${rowIndex}"${checkedAttr}>${idIconHtml}</span>`
+          ? `<span class="admin-select-cell-inner"><input type="checkbox" class="pending-source-checkbox" data-ui="source-checkbox" data-source-id="${sourceId}" data-source-url="${sourceUrl}" data-source-row-index="${rowIndex}"${checkedAttr}${blockedAttrs}>${idIconHtml}</span>`
           : isRejected
             ? `<span class="admin-select-cell-inner"><input type="checkbox" class="rejected-source-checkbox" data-ui="source-checkbox" data-source-id="${sourceId}" data-source-url="${sourceUrl}" data-source-row-index="${rowIndex}"${checkedAttr}>${idIconHtml}</span>`
             : isActive
@@ -344,12 +259,12 @@ export function renderSourcesTableHtml(
         return `
           <div class="admin-user-row admin-source-row" data-source-row-index="${rowIndex}">
             <div class="admin-cell" data-label="${leadHeader}">${leadCell}</div>
-            <div class="admin-cell" data-label="Name">${name}</div>
+            <div class="admin-cell admin-source-name-cell" data-label="Name"><span class="admin-source-name-text">${name}</span>${evidenceHtml}</div>
             <div class="admin-cell" data-label="Adapter">${adapter}</div>
             <div class="admin-cell admin-source-url-cell" data-label="URL"><span class="admin-uid"${tooltipAttrs(sourceUrlRaw)}>${sourceUrl || "—"}</span></div>
             <div class="admin-cell" data-label="Status"><span class="admin-status-chip ${statusClass}"${statusTitle}>${status}</span></div>
             <div class="admin-cell" data-label="Jobs">${jobsFound}</div>
-            <div class="admin-cell" data-label="Approval"><span class="admin-status-chip ${approvalClass}"${approvalTitle}>${approvalLabel}</span></div>
+            <div class="admin-cell admin-source-approval-cell" data-label="Approval"><span class="admin-status-chip ${approvalClass}"${approvalTitle}>${approvalLabel}</span>${chainLineHtml}${chainActionsHtml}</div>
           </div>
         `;
       }).join("")}

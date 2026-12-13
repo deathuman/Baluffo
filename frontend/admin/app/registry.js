@@ -86,6 +86,8 @@ export function createAdminRegistryController({
     markSourceTablesDelayedForActiveWork: loadController.markSourceTablesDelayedForActiveWork,
     addManualSource: mutationController.addManualSource,
     approveSelectedSources: mutationController.approveSelectedSources,
+    approveSourceChain: mutationController.approveSourceChain,
+    rejectSourceChain: mutationController.rejectSourceChain,
     rejectSelectedSources: mutationController.rejectSelectedSources,
     restoreRejectedSources: mutationController.restoreRejectedSources,
     demoteActiveSources: mutationController.demoteActiveSources,

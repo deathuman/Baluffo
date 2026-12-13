@@ -1,6 +1,7 @@
 import { renderSourcesTableHtml } from "../../render/sources.js";
 
-const SOURCE_TABLE_ROW_HEIGHT_PX = 52;
+const SOURCE_TABLE_ROW_HEIGHT_PX = 120;
+const SOURCE_TABLE_NARROW_ROW_HEIGHT_PX = 320;
 const SOURCE_TABLE_VISIBLE_ROWS = 15;
 const SOURCE_TABLE_OVERSCAN_ROWS = 12;
 const SOURCE_TABLE_WINDOW_CHUNK_ROWS = 4;
@@ -99,7 +100,8 @@ function sourceSelectionItemFromRow(row) {
   return {
     id,
     url,
-    key: id || `|${url}`
+    key: id || `|${url}`,
+    approvalBlocked: row?.approvalBlocked === true || row?.approvalBlockReason === "exact_duplicate"
   };
 }
 
@@ -124,8 +126,19 @@ function createBucketState() {
   };
 }
 
+function sourceTableRowHeightPx() {
+  if (
+    typeof window !== "undefined"
+    && typeof window.matchMedia === "function"
+    && window.matchMedia("(max-width: 700px)").matches
+  ) {
+    return SOURCE_TABLE_NARROW_ROW_HEIGHT_PX;
+  }
+  return SOURCE_TABLE_ROW_HEIGHT_PX;
+}
+
 function getVirtualWindowStart(scrollTop) {
-  const firstVisibleRow = Math.max(0, Math.floor(Number(scrollTop || 0) / SOURCE_TABLE_ROW_HEIGHT_PX));
+  const firstVisibleRow = Math.max(0, Math.floor(Number(scrollTop || 0) / sourceTableRowHeightPx()));
   const overscannedStart = Math.max(0, firstVisibleRow - SOURCE_TABLE_OVERSCAN_ROWS);
   return Math.floor(overscannedStart / SOURCE_TABLE_WINDOW_CHUNK_ROWS) * SOURCE_TABLE_WINDOW_CHUNK_ROWS;
 }
@@ -213,7 +226,12 @@ export function createRegistryUi({
     const state = bucketStates[mode];
     const checkboxEl = getSelectAllRef(refs, mode);
     if (!state || !checkboxEl) return;
-    const selectableKeys = new Set(state.rows.map(row => sourceSelectionItemFromRow(row).key));
+    const selectableKeys = new Set(
+      state.rows
+        .map(row => sourceSelectionItemFromRow(row))
+        .filter(item => !item.approvalBlocked)
+        .map(item => item.key)
+    );
     const selectedCount = Array.from(state.selected.keys()).filter(key => selectableKeys.has(key)).length;
     checkboxEl.checked = selectableKeys.size > 0 && selectedCount === selectableKeys.size;
     checkboxEl.indeterminate = selectedCount > 0 && selectedCount < selectableKeys.size;
@@ -270,7 +288,7 @@ export function createRegistryUi({
       virtual,
       startIndex: start,
       endIndex: end,
-      rowHeightPx: SOURCE_TABLE_ROW_HEIGHT_PX,
+      rowHeightPx: sourceTableRowHeightPx(),
       selectedSourceKeys,
       selectedSourceIds
     });
@@ -312,6 +330,10 @@ export function createRegistryUi({
     if (!bodyEl.__baluffoSourceSelectionBound) bodyEl.addEventListener("change", event => {
       const inputEl = event?.target;
       if (!inputEl || String(inputEl?.dataset?.ui || "") !== "source-checkbox") return;
+      if (String(inputEl?.dataset?.approvalBlocked || "") === "1") {
+        inputEl.checked = false;
+        return;
+      }
       const item = sourceSelectionItemFromInput(inputEl);
       if (!item.id && !item.url) return;
       if (inputEl.checked) {
@@ -346,7 +368,7 @@ export function createRegistryUi({
     if (checkAll) {
       state.rows.forEach(row => {
         const item = sourceSelectionItemFromRow(row);
-        if (item.id || item.url) state.selected.set(item.key, item);
+        if (!item.approvalBlocked && (item.id || item.url)) state.selected.set(item.key, item);
       });
     }
     renderBucketWindow(getBucketContainer(refs, type), type, { preserveScrollTop: state.scrollTop });

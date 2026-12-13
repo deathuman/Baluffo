@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.jobs.text_utils import clean_text, normalize_url
+from src.shared.zero_extraction import zero_extraction_reason
 
 from .state_source_records import (
     append_excluded_default_sources,
@@ -24,6 +25,7 @@ from .state_source_records import (
     apply_static_detail_stats,
     apply_structured_migration_state,
     apply_successful_source_state,
+    apply_zero_extraction_source_state,
     browser_fallback_state_row,
     build_browser_fallback_circuit_breaker,
     circuit_breaker_until,
@@ -300,7 +302,19 @@ def _apply_status_state(
     circuit_breaker_zero_kept: int,
 ) -> None:
     skip_reason = ""
-    if entry["lastStatus"] == "ok":
+    zero_reason = zero_extraction_reason(report)
+    if zero_reason:
+        apply_zero_extraction_source_state(
+            entry,
+            report=report,
+            source_name=source_name,
+            canonical_rows=canonical_rows,
+            finished_at=finished_at,
+            circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
+            circuit_breaker_zero_kept=circuit_breaker_zero_kept,
+            reason=zero_reason,
+        )
+    elif entry["lastStatus"] == "ok":
         apply_successful_source_state(
             entry,
             report=report,

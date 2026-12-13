@@ -1,9 +1,14 @@
-## [0.3.082] - 2026-12-12
+## [0.3.083] - 2026-12-13
 
 ### Changed
 
-- This release carries the 0.3.081 changes under a new version string, so the Umbrel store offers them. The 0.3.081 image was rebuilt as `0.3.081` after it had already been published, and an install that already reports 0.3.081 is never offered that same version again. The code and the behaviour you see are the same as 0.3.081; only the version string and the image are new.
+- Discovery stops probing a source after its pattern-probe budget is used, so a large site cannot consume the whole run.
+- A completed read that finds no postings is recorded as a zero-extraction outcome, not as a fetch failure.
+- Fetch reports keep a result for each board, so one board's outcome cannot hide another board's result.
+- A registry write now checks active and pending boards for the same board identity and skips the duplicate before writing.
+- Pending review groups duplicate chains with their evidence, and one action can approve or reject the chain.
+- No threshold, probe budget or quality limit was changed for these rules.
 
 ### Notes
 
-- Compatibility is unchanged. Feeds, saved jobs, notes and synced rows keep their format. The desktop localhost bridge compatibility and the same-origin Linux container behave as before, GHCR multi-arch image publishing is unchanged, and no wildcard browser CORS allow headers go to arbitrary external origins.
+- Format compatibility is unchanged for feeds, saved jobs, notes and synced data. The desktop localhost bridge compatibility and the same-origin Linux container continue to behave as before. GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.

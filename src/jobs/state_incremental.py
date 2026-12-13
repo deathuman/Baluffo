@@ -204,20 +204,16 @@ def compute_next_eligible_check_at(entry: dict[str, Any], *, adapter: str, check
     return (checked_dt + timedelta(minutes=max(1, int(window_minutes or 1)))).isoformat()
 
 
-def get_incremental_cache_decision(
-    source_name: str,
-    state_rows: dict[str, dict[str, Any]],
-    *,
-    adapter: str = "",
-    force_refresh_all: bool = False,
-) -> dict[str, str]:
-    if force_refresh_all or not DEFAULT_INCREMENTAL_FETCH_ENABLED:
-        return {"cacheDecision": "run_now", "cacheDecisionReason": "force_refresh_all"}
-    entry = state_rows.get(source_name)
-    if not isinstance(entry, dict):
-        return {"cacheDecision": "run_now", "cacheDecisionReason": "no_cache_state"}
-    effective_adapter = adapter_for_cache(source_name, entry, adapter=adapter)
-    now_dt = datetime.now(UTC)
+def _quarantine_decision(entry: dict[str, Any], now_dt: datetime) -> dict[str, str] | None:
+    quarantined_until = parse_datetime(entry.get("quarantinedUntilAt"))
+    if quarantined_until and quarantined_until > now_dt:
+        # A provider board's circuit breaker lives on its own state row.  The
+        # family loader still runs, but this board does no network work.
+        return {"cacheDecision": "cooldown_skip", "cacheDecisionReason": "circuit_breaker_active"}
+    return None
+
+
+def _no_jobs_recheck_decision(entry: dict[str, Any], now_dt: datetime) -> dict[str, str] | None:
     no_jobs_recheck = parse_datetime(entry.get("nextCheckAt"))
     if (
         no_jobs_recheck
@@ -231,11 +227,45 @@ def get_incremental_cache_decision(
             "cacheDecision": "skip_fresh",
             "cacheDecisionReason": "no_jobs_recheck_due_later",
         }
+    return None
+
+
+def _next_eligible_decision(
+    entry: dict[str, Any], now_dt: datetime, effective_adapter: str
+) -> dict[str, str] | None:
     next_eligible = parse_datetime(entry.get("nextEligibleCheckAt"))
-    if next_eligible and next_eligible > now_dt:
-        if effective_adapter == "static" and not _has_fetch_success_history(entry):
-            return {"cacheDecision": "run_now", "cacheDecisionReason": "no_success_history"}
-        return _future_next_eligible_decision(entry)
+    if not next_eligible or next_eligible <= now_dt:
+        return None
+    if effective_adapter == "static" and not _has_fetch_success_history(entry):
+        return {"cacheDecision": "run_now", "cacheDecisionReason": "no_success_history"}
+    return _future_next_eligible_decision(entry)
+
+
+def get_incremental_cache_decision(
+    source_name: str,
+    state_rows: dict[str, dict[str, Any]],
+    *,
+    adapter: str = "",
+    force_refresh_all: bool = False,
+    respect_quarantine: bool = False,
+) -> dict[str, str]:
+    if force_refresh_all or not DEFAULT_INCREMENTAL_FETCH_ENABLED:
+        return {"cacheDecision": "run_now", "cacheDecisionReason": "force_refresh_all"}
+    entry = state_rows.get(source_name)
+    if not isinstance(entry, dict):
+        return {"cacheDecision": "run_now", "cacheDecisionReason": "no_cache_state"}
+    effective_adapter = adapter_for_cache(source_name, entry, adapter=adapter)
+    now_dt = datetime.now(UTC)
+    if respect_quarantine:
+        quarantine = _quarantine_decision(entry, now_dt)
+        if quarantine:
+            return quarantine
+    no_jobs_recheck = _no_jobs_recheck_decision(entry, now_dt)
+    if no_jobs_recheck:
+        return no_jobs_recheck
+    next_eligible = _next_eligible_decision(entry, now_dt, effective_adapter)
+    if next_eligible:
+        return next_eligible
     personio_decision = _personio_cooldown_decision(entry, now_dt, effective_adapter)
     if personio_decision:
         return personio_decision

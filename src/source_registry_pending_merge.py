@@ -15,6 +15,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from src.shared.utils import parse_iso
+from src.source_registry_board_identity import find_board_duplicate
 from src.source_registry_identity import source_identity, source_url_fingerprint, unique_sources
 from src.source_registry_state import (
     REGISTRY_REASON_REPEATED_ZERO_JOBS,
@@ -328,6 +329,7 @@ def merge_run_pending_rows(
     conflicts: list[dict[str, Any]] | None = None,
     active_conflicts: list[dict[str, Any]] | None = None,
     routing_conflict_ids: set[str] | None = None,
+    board_duplicates: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], int, int]:
     """Merge a run's pending rows onto the authority's pending bucket.
 
@@ -342,13 +344,16 @@ def merge_run_pending_rows(
     ``restaged_count`` counts rows that were not pending before and
     ``updated_count`` counts existing rows whose content changed. When ``audit``
     is passed it is filled with ``rowsDroppedPlaced``, ``rowsDroppedTombstoned``,
-    ``duplicateRunRows`` and ``observationsSkippedStaleRun`` counters, plus
-    ``fieldConflicts`` for non-blank run values the authority kept. When
+    ``duplicateRunRows``, ``rowsDroppedBoardDuplicate`` and
+    ``observationsSkippedStaleRun`` counters, plus ``fieldConflicts`` for
+    non-blank run values the authority kept. When
     ``conflicts`` is passed, up to ``MERGE_CONFLICT_LIMIT`` of those conflicts
     are appended as ``{identity, field, authorityValue, runValue}`` records with
     bounded values; the count remains exact when the list is capped. When
     ``routing_conflict_ids`` is passed, every identity with a routing-field
     conflict is added, including conflicts beyond the bounded sample. When
+    ``board_duplicates`` is passed, a new run row dropped as a board duplicate
+    adds its source id, matched id and matched bucket there. When
     ``placed_rows`` is passed, a run row dropped because it is already active or
     rejected has its fill-only fields compared with that authority row; the
     comparison never mutates the authority row. ``active_conflicts`` receives up
@@ -409,7 +414,31 @@ def merge_run_pending_rows(
         if row != before:
             updated_count += 1
 
-    extra = [row for identity, row in run_by_id.items() if identity not in current_ids]
+    extra: list[dict[str, Any]] = []
+    placed_board_rows = [
+        dict(row) for row in placed_rows_by_id.values() if isinstance(row, Mapping)
+    ]
+    for identity, row in run_by_id.items():
+        if identity in current_ids:
+            continue
+        matched, bucket = find_board_duplicate(
+            row,
+            active_rows=placed_board_rows,
+            pending_rows=[*current_rows, *extra],
+        )
+        if matched is not None:
+            _bump(stats, "rowsDroppedBoardDuplicate")
+            if board_duplicates is not None:
+                board_duplicates.append(
+                    {
+                        "sourceId": source_identity(row),
+                        "matchedSourceId": source_identity(matched),
+                        "matchedState": bucket,
+                        "reason": "duplicate_of_existing",
+                    }
+                )
+            continue
+        extra.append(dict(row))
     return unique_sources([*current_rows, *extra]), len(extra), updated_count
 
 
