@@ -244,8 +244,11 @@ jobs:
           context: .
           file: ./Dockerfile
           platforms: ${{ matrix.platform }}
+          # No `tags:` here on purpose: buildx refuses to push a tagged ref by
+          # digest ("can't push tagged ref ... by digest"). The platform image is
+          # pushed untagged and named by its digest, and `merge` gives the joined
+          # index every store tag.
           outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
-          tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             BALUFFO_CONTAINER_REQUIRE_SYNC_CONFIG=true
