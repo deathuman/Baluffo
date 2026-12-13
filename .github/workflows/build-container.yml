@@ -12,11 +12,13 @@ name: Build Container
 # in the tree caused it -- the same commit-level inputs had built hours before:
 # same base digest, the same 109 arm64 packages, Playwright 1.65.3, Chromium
 # 159.0.8154.6, qemu 10.2.3, buildx 0.39.1 and the same runner image. qemu-user
-# was translating arm64 instructions the emulator cannot decode, which a JIT
-# runtime like Node can emit at any time and which no Dockerfile change can
-# remove for certain. Building natively removes the class of failure instead of
-# retrying it: no QEMU step, no emulated `RUN`, and the arm64 leg finishes in
-# minutes instead of half an hour.
+# was translating arm64 instructions the emulator cannot decode. Those only
+# exist under emulation: the same step's arm64 Chromium archive downloaded and
+# unpacked in 4.4 s on a real arm64 CPU. Whether the instruction came from a
+# JIT runtime or a library's CPU-feature dispatch is not visible in the log, so
+# the fix does not depend on which it was -- building natively removes the
+# class of failure instead of retrying it: no QEMU step, no emulated `RUN`, and
+# the arm64 leg finishes in minutes instead of half an hour.
 
 on:
   workflow_call:
@@ -249,7 +251,15 @@ jobs:
           # pushed untagged and named by its digest, and `merge` gives the joined
           # index every store tag.
           outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
-          labels: ${{ steps.meta.outputs.labels }}
+          # The one label that must not come from this job's metadata: with only a
+          # `sha-` tag, metadata-action reports `org.opencontainers.image.version`
+          # as `sha-<short>`, and `tools/verify_release.py` reads that config label
+          # off each platform and requires the release version or its `v` tag. The
+          # last value for a duplicate label wins, so this overrides the metadata
+          # label with the version `merge` publishes under.
+          labels: |
+            ${{ steps.meta.outputs.labels }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
           build-args: |
             BALUFFO_CONTAINER_REQUIRE_SYNC_CONFIG=true
             BALUFFO_BUILD_COMMIT=${{ github.sha }}

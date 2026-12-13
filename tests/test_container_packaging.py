@@ -137,11 +137,40 @@ def test_latest_tag_is_emitted_only_for_main_branch_pushes() -> None:
         "a per-platform build must not name a store tag; the joined index does."
     )
 
+    # ...but the image config still has to say which release it belongs to.
+    # `tools/verify_release.py` reads `org.opencontainers.image.version` off each
+    # platform's config and fails unless it is the version or its `v` tag, and a
+    # `sha-` tag alone makes metadata-action label it `sha-<short>`.
+    publish_step = next(
+        step
+        for step in workflow["jobs"]["build"]["steps"]
+        if step.get("name") == "Build and publish (main / tags)"
+    )
+    assert (
+        "org.opencontainers.image.version=${{ steps.version.outputs.version }}"
+        in publish_step["with"]["labels"]
+    ), "the per-platform config must be labelled with the app version, not its sha tag."
+
     # `type=ref,event=tag` would add latest in the action's default auto mode.
     assert metadata["flavor"].strip() == "latest=false"
     tags = metadata["tags"]
     assert "type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}" in tags
     assert "is_default_branch" not in tags
+
+
+def test_merge_publishes_only_from_both_platforms() -> None:
+    """A partial matrix must not move a store tag to a single-platform index."""
+    workflow = yaml.safe_load(_read(".github/workflows/build-container.yml"))
+    merge = workflow["jobs"]["merge"]
+
+    assert merge["needs"] == "build", "merge must wait for every matrix leg."
+    assert merge["if"] == "github.event_name != 'pull_request'", (
+        "a pull request must never publish the index."
+    )
+    strategies = workflow["jobs"]["build"]["strategy"]
+    assert strategies["fail-fast"] is False, (
+        "both platforms must report their own result; fail-fast hides the second."
+    )
 
 
 def test_build_container_workflow_gates_secrets_to_non_pr_events() -> None:
