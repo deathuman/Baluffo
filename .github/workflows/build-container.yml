@@ -1,5 +1,23 @@
 name: Build Container
 
+# The image is built once per platform on a runner of that platform, and the two
+# results are joined into one multi-platform index at the end. It used to be one
+# `platforms: linux/amd64,linux/arm64` build on an amd64 runner, which ran every
+# arm64 step under qemu user-mode emulation. On 2026-12-13 that emulation killed
+# the build: `python -m playwright install --with-deps chromium` reached 80% of
+# the 198 MiB Chromium download and the download child died with
+# `qemu: uncaught target signal 4 (Illegal instruction) - core dumped` on all
+# five of Playwright's attempts, so the step failed and `latest` stayed on the
+# previous version (`latest` only moves when a `main` build publishes). Nothing
+# in the tree caused it -- the same commit-level inputs had built hours before:
+# same base digest, the same 109 arm64 packages, Playwright 1.65.3, Chromium
+# 159.0.8154.6, qemu 10.2.3, buildx 0.39.1 and the same runner image. qemu-user
+# was translating arm64 instructions the emulator cannot decode, which a JIT
+# runtime like Node can emit at any time and which no Dockerfile change can
+# remove for certain. Building natively removes the class of failure instead of
+# retrying it: no QEMU step, no emulated `RUN`, and the arm64 leg finishes in
+# minutes instead of half an hour.
+
 on:
   workflow_call:
   push:
@@ -100,11 +118,26 @@ permissions:
 
 jobs:
   build:
-    name: Build multi-arch container
-    runs-on: ubuntu-latest
-    # A backstop for the whole lane: a wedged QEMU build must fail, not hold
-    # the release open until a hand cancel.
+    name: Build ${{ matrix.arch }} image
+    # One native runner per platform. `ubuntu-24.04-arm` is GitHub's hosted
+    # arm64 runner (free for public repositories), so the arm64 image is
+    # assembled on an arm64 CPU and no step runs under qemu.
+    runs-on: ${{ matrix.runner }}
+    # A backstop for the whole lane: a wedged build must fail, not hold the
+    # release open until a hand cancel.
     timeout-minutes: 60
+    strategy:
+      # Both platforms are their own evidence: a broken arm64 leg must not hide
+      # the amd64 result, or the log stops saying which arch failed.
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
 
     steps:
       - name: Check out repository
@@ -135,13 +168,11 @@ jobs:
       # pinned to, without moving the string that tells it to update. Tags and
       # manual dispatches are exempt because they are the deliberate release and
       # recovery paths, and the script degrades to a skip on a registry outage
-      # rather than blocking every build.
+      # rather than blocking every build. It runs before Buildx and before any
+      # build, so a refused version costs seconds, not a rebuild.
       - name: Refuse to republish an already-published version
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
         run: python scripts/check_published_version.py --strict
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -171,26 +202,16 @@ jobs:
           fi
           echo "BALUFFO_CONTAINER_SYNC_PRIVATE_KEY_FILE=${key_file}" >> "${GITHUB_ENV}"
 
-      # The bare `<version>` tag is what the Umbrel listing pins, so a tag build
-      # has to publish it too: 0.3.076's store tag and its `v0.3.076` release tag
-      # were two different builds because only `main` published the bare one.
-      # It stays scoped to `main` and tags so that a `workflow_dispatch` on a
-      # branch remains a probe publishing only its `sha-` tag, never the store pin.
+      # Labels only: this job pushes one platform by digest, so it carries no
+      # store tag of its own. The tag list is built once, in `merge`.
       - name: Extract Docker metadata
         id: meta
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE_NAME }}
-          # `type=ref,event=tag` makes the action's default `latest=auto` add
-          # `latest` on every tag build, which would move the main-only tag to
-          # the release image. Disable the automatic form and add `latest` only
-          # for a push to main.
           flavor: |
             latest=false
           tags: |
-            type=raw,value=${{ steps.version.outputs.version }},enable=${{ github.ref_type == 'tag' || github.ref == 'refs/heads/main' }}
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
-            type=ref,event=tag
             type=sha,prefix=sha-
 
       # Build-only smoke check on pull requests: no GHCR push, no sync secrets.
@@ -200,7 +221,7 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
-          platforms: linux/amd64,linux/arm64
+          platforms: ${{ matrix.platform }}
           push: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -211,15 +232,19 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Publish to GHCR + embed sync config. Only runs on main/tags so repo secrets are wired.
+      # Publish to GHCR + embed sync config. Only runs on main/tags so repo
+      # secrets are wired. Each platform is pushed by digest and left untagged;
+      # `merge` names the joined index, and a `workflow_dispatch` on a branch
+      # stays a probe that publishes only its `sha-` tag, never the store pin.
       - name: Build and publish (main / tags)
+        id: build
         if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
@@ -244,3 +269,103 @@ jobs:
             BALUFFO_SYNC_BUILD_PRIVATE_KEY_PEM=${{ env.BALUFFO_CONTAINER_SYNC_PRIVATE_KEY_FILE }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # The digest is the only thing `merge` needs from this job, and every
+      # platform writes its own file so the two never race on one artifact.
+      - name: Export the platform digest
+        if: github.event_name != 'pull_request'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          test -n "$DIGEST"
+          mkdir -p "$RUNNER_TEMP/digests"
+          printf '%s' "$DIGEST" > "$RUNNER_TEMP/digests/digest-${ARCH}.txt"
+
+      - name: Upload the platform digest
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v8
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/digest-${{ matrix.arch }}.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    name: Publish multi-arch index
+    needs: build
+    # Both platforms must exist before the tags that installs pin do. A failed
+    # leg therefore leaves the previous index untouched instead of moving
+    # `<version>` and `latest` to a single-platform image.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Resolve app version
+        id: version
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          from src.app_version import APP_VERSION
+          print(f"version={APP_VERSION}")
+          PY
+
+      - name: Download the platform digests
+        uses: actions/download-artifact@v8
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The bare `<version>` tag is what the Umbrel listing pins, so a tag build
+      # has to publish it too: 0.3.076's store tag and its `v0.3.076` release tag
+      # were two different builds because only `main` published the bare one.
+      # It stays scoped to `main` and tags so that a `workflow_dispatch` on a
+      # branch remains a probe publishing only its `sha-` tag, never the store pin.
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          # `type=ref,event=tag` makes the action's default `latest=auto` add
+          # `latest` on every tag build, which would move the main-only tag to
+          # the release image. Disable the automatic form and add `latest` only
+          # for a push to main.
+          flavor: |
+            latest=false
+          tags: |
+            type=raw,value=${{ steps.version.outputs.version }},enable=${{ github.ref_type == 'tag' || github.ref == 'refs/heads/main' }}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=ref,event=tag
+            type=sha,prefix=sha-
+
+      # `imagetools create` names the digests the two build jobs pushed. It is a
+      # manifest-only write: no layer is rebuilt and neither platform's config
+      # changes, so the index is exactly the two natively built images.
+      - name: Publish the multi-arch index
+        working-directory: digests
+        run: |
+          set -euo pipefail
+          ls -l
+          tags=$(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "${DOCKER_METADATA_OUTPUT_JSON}")
+          sources=$(printf "${IMAGE_NAME}@sha256:%s " *)
+          # shellcheck disable=SC2086 # both lists are space-separated by design
+          docker buildx imagetools create ${tags} ${sources}
+
+      - name: Show the published tags
+        run: |
+          set -euo pipefail
+          for tag in $(jq -r '.tags[]' <<< "${DOCKER_METADATA_OUTPUT_JSON}"); do
+            docker buildx imagetools inspect "$tag"
+          done

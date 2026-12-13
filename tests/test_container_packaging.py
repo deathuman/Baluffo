@@ -77,11 +77,27 @@ def test_ghcr_workflow_builds_multi_arch_image_without_pr_push() -> None:
         assert f'- "!{ignored_path}"' in content
     assert '- "tools/coverage_board_identity.py"' in content
     assert "IMAGE_NAME: ghcr.io/deathuman/baluffo" in content
-    assert "docker/setup-qemu-action@v4" in content
     assert "docker/setup-buildx-action@v4" in content
     assert "docker/metadata-action@v6" in content
     assert "docker/build-push-action@v7" in content
-    assert "platforms: linux/amd64,linux/arm64" in content
+    # Each platform is built on a runner of that platform and the two digests are
+    # joined into one index. QEMU user-mode emulation is what killed the
+    # arm64 leg on 2026-12-13 (`qemu: uncaught target signal 4 (Illegal
+    # instruction)` in the Playwright browser download), so the workflow must
+    # never reintroduce it, and it must never fall back to one cross-built
+    # `platforms:` pair either.
+    assert "setup-qemu-action" not in content
+    workflow = yaml.safe_load(content)
+    assert workflow["jobs"]["build"]["strategy"]["matrix"]["include"] == [
+        {"arch": "amd64", "platform": "linux/amd64", "runner": "ubuntu-latest"},
+        {"arch": "arm64", "platform": "linux/arm64", "runner": "ubuntu-24.04-arm"},
+    ]
+    # Every build step names one platform, taken from that matrix.
+    for step in workflow["jobs"]["build"]["steps"]:
+        if "platforms" in step.get("with", {}):
+            assert step["with"]["platforms"] == "${{ matrix.platform }}", (
+                f"{step['name']} must build the matrix platform, not a fixed list."
+            )
     # The Umbrel listing pins the bare `<version>` tag, so a tag build must
     # publish it too; a branch dispatch stays a probe build and must not.
     assert (
@@ -101,12 +117,25 @@ def test_ghcr_workflow_builds_multi_arch_image_without_pr_push() -> None:
 def test_latest_tag_is_emitted_only_for_main_branch_pushes() -> None:
     """A tag build must not move `latest`; docs/RELEASE.md keeps it on main."""
     workflow = yaml.safe_load(_read(".github/workflows/build-container.yml"))
+    # The store tags are named where the two platform digests are joined, so
+    # `merge` is the one place that can add `latest`.
     step = next(
+        step
+        for step in workflow["jobs"]["merge"]["steps"]
+        if step.get("name") == "Extract Docker metadata"
+    )
+    metadata = step["with"]
+
+    # A per-platform build pushes by digest and carries no store tag at all, so
+    # a single arch can never move `<version>` or `latest` on its own.
+    platform_step = next(
         step
         for step in workflow["jobs"]["build"]["steps"]
         if step.get("name") == "Extract Docker metadata"
     )
-    metadata = step["with"]
+    assert platform_step["with"]["tags"].strip() == "type=sha,prefix=sha-", (
+        "a per-platform build must not name a store tag; the joined index does."
+    )
 
     # `type=ref,event=tag` would add latest in the action's default auto mode.
     assert metadata["flavor"].strip() == "latest=false"
@@ -147,7 +176,10 @@ def test_build_container_workflow_gates_secrets_to_non_pr_events() -> None:
     assert "BALUFFO_CONTAINER_REQUIRE_SYNC_CONFIG=false" in pr_step
 
     assert "if: github.event_name != 'pull_request'" in publish_step
-    assert "push: true" in publish_step
+    # It pushes, but by digest: the store tags are named once, in `merge`, from
+    # the digests the two build jobs push.
+    assert "push-by-digest=true" in publish_step
+    assert ",push=true" in publish_step
     assert "BALUFFO_CONTAINER_REQUIRE_SYNC_CONFIG=true" in publish_step
 
 
