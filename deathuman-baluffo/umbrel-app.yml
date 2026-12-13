@@ -4,7 +4,7 @@ name: Baluffo
 tagline: Find and save game industry jobs
 icon: https://raw.githubusercontent.com/deathuman/Baluffo/main/packaging/baluffo.png
 category: Development
-version: "0.3.083"
+version: "0.3.084"
 port: 8877
 description: >-
   Discover game industry jobs from studios worldwide. Filter openings, save jobs,
@@ -19,27 +19,13 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Release 0.3.083
+  Release 0.3.084
 
 
   **Changed**
 
-  - Discovery stops probing a source after its pattern-probe budget is used, so a large site cannot consume the whole run.
+  - This release carries the 0.3.083 changes under a new version string, with no application code change. The 0.3.083 arm64 image build failed, so the `:latest` image tag stayed on 0.3.082. The code and the behaviour you see are the same as 0.3.083; only the version string and the image are new.
 
-  - A completed read that finds no postings is recorded as a zero-extraction outcome, not as a fetch failure.
-
-  - Fetch reports keep a result for each board, so one board's outcome cannot hide another board's result.
-
-  - A registry write now checks active and pending boards for the same board identity and skips the duplicate before writing.
-
-  - Pending review groups duplicate chains with their evidence, and one action can approve or reject the chain.
-
-  - No threshold, probe budget or quality limit was changed for these rules.
-
-
-  **Notes**
-
-
-  - Format compatibility is unchanged for feeds, saved jobs, notes and synced data. The desktop localhost bridge compatibility and the same-origin Linux container continue to behave as before. GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
+  - The container image now builds each platform on its own native runner and joins the two images into one multi-architecture index. This is the first release built that way. The image contents and the runtime behaviour are the same.
 storage:
   dataRoot: data
