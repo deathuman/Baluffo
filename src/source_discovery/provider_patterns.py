@@ -17,6 +17,7 @@ from src.source_registry import unique_sources
 from src.url_hosts import host_matches_domain, host_matches_subdomain
 
 from .config import SUPPORTED_PROVIDERS
+from .provider_inference import infer_web_candidate
 from .scoring import careers_keyword_count, clean_token, to_slug, unique_string_list
 
 
@@ -69,8 +70,18 @@ def likely_providers_for_seed(seed: dict[str, Any]) -> list[str]:
     return [item for item in SUPPORTED_PROVIDERS if item in providers]
 
 
+def _seed_source_url(seed: dict[str, Any]) -> str:
+    """The URL the seed already knows, if any.
+
+    A feed row carries `feed_url` and a directory row carries `url` (kept as
+    `website`). Both name the studio's existing board or site, so both can
+    reinforce the provider instead of leaving every provider at a blind guess.
+    """
+    return str(seed.get("careersUrl") or seed.get("feedUrl") or seed.get("website") or "").strip()
+
+
 def provider_reinforcement_score(seed: dict[str, Any], provider: str) -> int:
-    careers_url = str(seed.get("careersUrl") or "").strip().lower()
+    careers_url = _seed_source_url(seed).lower()
     if not careers_url:
         return 0
     parsed = urlparse(careers_url)
@@ -326,6 +337,37 @@ def build_pattern_candidates(studio_seeds: list[dict[str, Any]]) -> list[dict[st
     for seed in studio_seeds:
         seed_context = _pattern_seed_context(seed)
         if seed_context is None:
+            continue
+        # When the seed already names a provider board, read the tenant from that
+        # URL instead of guessing it from the studio name. This is the exact row a
+        # probe needs (Personio feed URLs, ATS custom domains, migrated boards);
+        # the name guesses below remain the fallback for a plain studio website.
+        exact = infer_web_candidate(
+            _seed_source_url(seed),
+            str(seed.get("studio") or "").strip(),
+            nl_priority=bool(seed.get("nlPriority")),
+            discovery_method="pattern",
+        )
+        if exact is not None:
+            exact["discoveryMethod"] = "pattern"
+            exact["discoveryStage"] = "provider_pattern"
+            exact["evidenceTypes"] = unique_string_list(
+                [*(exact.get("evidenceTypes") or []), "seed_provider_url"]
+            )
+            # An exact tenant read from the seed URL is at least as strong as a
+            # name guess reinforced by the same URL. Do not let the exact row
+            # score lower than the guessed rows it replaces.
+            adapter = str(exact.get("adapter") or "")
+            reinforcement = provider_reinforcement_score(seed, adapter)
+            if reinforcement:
+                exact["evidenceTypes"] = unique_string_list(
+                    [*(exact.get("evidenceTypes") or []), "seed_provider_reinforced"]
+                )
+            exact["evidenceScore"] = max(
+                int(exact.get("evidenceScore") or 0),
+                14 + (10 if adapter in (seed_context.get("explicit") or []) else 0) + reinforcement,
+            )
+            rows.append(exact)
             continue
         for provider in likely_providers_for_seed(seed):
             reinforcement = provider_reinforcement_score(seed, provider)

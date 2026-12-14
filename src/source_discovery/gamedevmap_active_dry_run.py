@@ -51,6 +51,8 @@ from . import (
     recovery_url_planner as recovery_url_planner,
 )
 from .config import DEFAULT_DISCOVERY_CONFIG
+from .derived_path_gate import DerivedPathVerdict as _DerivedPathVerdict
+from .derived_path_gate import verify_derived_path as _verify_derived_path
 from .directory_fetch import (
     fetch_directory_pages,
     resolve_directory_fetch_limits,
@@ -224,6 +226,8 @@ from .phase_runtime_receipt import (
 from .prevalidated_queue_policy import (
     apply_prevalidated_queue_overrides as apply_prevalidated_queue_overrides,
 )
+from .probe_failure_memory import ProbeFailureMemory as _ProbeFailureMemory
+from .probe_failure_memory import store_path as _probe_failure_store_path
 from .probe_runtime import (
     ProbeBatchLifecycle as ProbeBatchLifecycle,
 )
@@ -250,6 +254,24 @@ from .recovery_escalation import (
     set_recheck_queue_path as recovery_escalation_helpers_set_recheck_queue_path,
 )
 from .reporting import emit_log
+from .settled_guesses import (
+    SettledGuesses as _SettledGuesses,
+)
+from .settled_guesses import (
+    candidate_url as _candidate_url,
+)
+from .settled_guesses import (
+    is_guess_path as _is_guess_path,
+)
+from .settled_guesses import (
+    partition_static_candidates as _partition_static_candidates,
+)
+from .settled_guesses import (
+    probe_key as _probe_key,
+)
+from .settled_guesses import (
+    settled_guesses_from_artifact as _settled_guesses_from_artifact,
+)
 from .static_candidates import build_known_careers_url_candidate
 from .web_search import (
     extract_jobish_links as extract_jobish_links,
@@ -289,12 +311,95 @@ def _with_batch_scoped_recovery_cache(
     return progress_with_cache_scope
 
 
+def _browser_queue_quarantine_index() -> dict[str, dict[str, Any]]:
+    """Probe-failure quarantine the browser lane must respect, best effort."""
+    try:
+        memory = _ProbeFailureMemory(
+            _probe_failure_store_path(Path(source_registry_module.ACTIVE_PATH).parent)
+        )
+        return memory.quarantine_index()
+    except (OSError, TypeError, ValueError):
+        return {}
+
+
+_DERIVED_PATH_SETTLED_LIMIT = 200
+
+
+def _remember_dropped_derived_path(browser_recovery: dict[str, Any], key: str) -> None:
+    rows = browser_recovery.get("derivedPathSettled")
+    keys = [str(item) for item in rows if str(item)] if isinstance(rows, list) else []
+    if key and key not in keys:
+        keys.append(key)
+    browser_recovery["derivedPathSettled"] = keys[-_DERIVED_PATH_SETTLED_LIMIT:]
+
+
+def _gate_browser_static_candidates(
+    static_candidates: list[dict[str, Any]],
+    *,
+    browser_recovery: dict[str, Any],
+    settled: _SettledGuesses,
+    verify: Callable[[str], _DerivedPathVerdict] | None = None,
+    verified_keys: set[str] | None = None,
+) -> None:
+    """Keep platform profiles, settled guesses and unverified guesses out of the lane.
+
+    A guessed path is fetched once before it can become a probe. Only a real page
+    keeps it; a 404/410, a block, another 4xx or a redirect to another host drops it
+    and remembers the key, so no later wave probes it again. A kept key is remembered
+    for this run too, so two rows on one path cost one verification fetch.
+    """
+    kept_keys = verified_keys if verified_keys is not None else set()
+    kept, hosted_profile_skips, settled_guess_skips = _partition_static_candidates(
+        static_candidates, settled=settled
+    )
+    verified = 0
+    dropped = 0
+    final: list[dict[str, Any]] = []
+    for row in kept:
+        url = _candidate_url(row)
+        if verify is not None and _is_guess_path(url):
+            key = _probe_key(url)
+            if key and key in kept_keys:
+                verified += 1
+                final.append(row)
+                continue
+            verdict = verify(url)
+            if not verdict.keep:
+                dropped += 1
+                if key:
+                    settled.url_keys.add(key)
+                    _remember_dropped_derived_path(browser_recovery, key)
+                reasons = browser_recovery.get("derivedPathDropReasons")
+                reason_counts = dict(reasons) if isinstance(reasons, dict) else {}
+                if verdict.reason:
+                    reason_counts[verdict.reason] = int(reason_counts.get(verdict.reason) or 0) + 1
+                browser_recovery["derivedPathDropReasons"] = reason_counts
+                continue
+            verified += 1
+            if key:
+                kept_keys.add(key)
+        final.append(row)
+    static_candidates[:] = final
+    # Written even at zero: an operator reads "0 verified, 0 dropped" as proof the
+    # rule ran and found nothing, not as a missing field.
+    for name, value in (
+        ("hostedProfileSkipped", hosted_profile_skips),
+        ("settledGuessSkipped", settled_guess_skips),
+        ("derivedPathVerified", verified),
+        ("derivedPathDropped", dropped),
+    ):
+        browser_recovery[name] = int(browser_recovery.get(name) or 0) + value
+
+
 def _analyze_browser_recovery_fetches(
     *,
     fetch_results: list[tuple[dict[str, Any], str, str, int]],
     cfg: dict[str, Any],
     browser_recovery: dict[str, Any],
     processed: set[str],
+    settled: _SettledGuesses | None = None,
+    verify: Callable[[str], _DerivedPathVerdict] | None = None,
+    verified_keys: set[str] | None = None,
 ) -> tuple[
     list[dict[str, Any]],
     list[dict[str, Any]],
@@ -360,6 +465,13 @@ def _analyze_browser_recovery_fetches(
                 )
             )
         provider_candidates.extend(outcome_providers)
+        _gate_browser_static_candidates(
+            static_candidates,
+            browser_recovery=browser_recovery,
+            settled=settled or _SettledGuesses(),
+            verify=verify,
+            verified_keys=verified_keys,
+        )
         return browser_recovery_helpers.BrowserRecoveryPageAnalysis(
             all_candidates=[*provider_candidates, *static_candidates],
             rendered_static_candidates=static_candidates,
@@ -394,7 +506,12 @@ def _analyze_browser_recovery_fetches(
 
 def _analyze_browser_recovery_batch(
     cfg: dict[str, Any],
+    *,
+    settled: _SettledGuesses | None = None,
+    verify: Callable[[str], _DerivedPathVerdict] | None = None,
 ):
+    verified_keys: set[str] = set()
+
     def _analyze(
         fetch_results: list[tuple[dict[str, Any], str, str, int]],
         browser_recovery: dict[str, Any],
@@ -405,6 +522,9 @@ def _analyze_browser_recovery_batch(
             cfg=cfg,
             browser_recovery=browser_recovery,
             processed=processed,
+            settled=settled,
+            verify=verify,
+            verified_keys=verified_keys,
         )
         return browser_recovery_helpers.BrowserRecoveryAnalysis(
             all_candidates=all_candidates,
@@ -424,7 +544,16 @@ def run_gamedevmap_browser_recovery(
     run_id: str = "",
     started_at: str = "",
     browser_fetcher=None,
+    max_rows: int | None = None,
+    batch_observer: Callable[[Any], None] | None = None,
+    path_resolver: Callable[..., tuple[str, int, str]] | None = None,
 ) -> dict[str, Any]:
+    """Process one bounded wave of the saved browser queue, then save the artifact.
+
+    `max_rows` overrides the configured wave limit for the caller's own budget, and
+    `batch_observer` receives the finished assembly (selected rows, fetch results and
+    probe results) so a caller can count what the wave really did without guessing.
+    """
     cfg = dict(
         _gamedevmap_config_value(config, "gamedevmap", DEFAULT_DISCOVERY_CONFIG["gamedevmap"])
     )
@@ -438,21 +567,35 @@ def run_gamedevmap_browser_recovery(
     )
     browser_fetcher = browser_fetcher or browser_recovery_helpers.default_browser_fetcher()
     browser_recovery = _as_dict(artifact.get("browserRecovery"))
+    settled = _settled_guesses_from_artifact(
+        artifact,
+        quarantine_index=_browser_queue_quarantine_index(),
+    )
     candidates = [dict(row) for row in _as_list(artifact.get("browserRecoveryCandidates"))]
-    limit = max(0, int(cfg.get("activeAuditBrowserRecoveryLimit") or 0))
+    limit = (
+        max(0, int(max_rows))
+        if max_rows is not None
+        else max(0, int(cfg.get("activeAuditBrowserRecoveryLimit") or 0))
+    )
     concurrency = max(1, int(cfg.get("activeAuditBrowserRecoveryConcurrency") or 2))
     browser_timeout_s = max(
         1,
         min(max(1, int(timeout_s)), int(cfg.get("activeAuditBrowserRecoveryTimeoutSeconds") or 15)),
     )
-    browser_recovery_helpers.run_browser_recovery_assembly(
+    assembly = browser_recovery_helpers.run_browser_recovery_assembly(
         rows=candidates,
         browser_recovery=browser_recovery,
         timeout_s=browser_timeout_s,
         fetcher=fetcher,
         browser_fetcher=browser_fetcher,
         concurrency=concurrency,
-        analyze_fetches=_analyze_browser_recovery_batch(cfg),
+        analyze_fetches=_analyze_browser_recovery_batch(
+            cfg,
+            settled=settled,
+            verify=lambda url: _verify_derived_path(
+                url, timeout_s=browser_timeout_s, resolver=path_resolver
+            ),
+        ),
         merge_artifact_updates=lambda batch, combined_probe_results: (
             _merge_browser_recovery_artifact_updates(
                 artifact=artifact,
@@ -471,6 +614,8 @@ def run_gamedevmap_browser_recovery(
             rendered_count=rendered_count,
         ),
     )
+    if batch_observer is not None:
+        batch_observer(assembly)
     artifact["browserRecovery"] = browser_recovery
     completed_urls = {
         str(item).strip() for item in _as_list(artifact.get("completedUrls")) if str(item).strip()

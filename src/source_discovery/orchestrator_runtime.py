@@ -105,6 +105,7 @@ class DiscoveryRunState:
     probe_quarantine_started_count: int = 0
     probe_quarantined_by_class: Counter[str] = field(default_factory=Counter)
     gamedevmap_audit_summary: dict[str, Any] = field(default_factory=dict)
+    browser_queue_drain: dict[str, Any] = field(default_factory=dict)
     directory_audit_summaries: dict[str, dict[str, Any]] = field(default_factory=dict)
     subtask_progress_last_written_mono: float = 0.0
     subtask_progress_last_phase: str = ""

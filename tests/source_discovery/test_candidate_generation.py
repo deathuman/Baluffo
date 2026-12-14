@@ -134,6 +134,27 @@ def test_build_known_careers_url_candidate_preserves_requested_fields() -> None:
     assert "gameprog_careers_url" in (row.get("evidenceTypes") or [])
 
 
+def test_merge_candidate_streams_keeps_html_ats_signature_evidence() -> None:
+    rows = sd.merge_candidate_streams(
+        [
+            (
+                "web_provider",
+                [
+                    {
+                        "name": "Example Studio (Greenhouse)",
+                        "adapter": "greenhouse",
+                        "api_url": "https://boards-api.greenhouse.io/v1/boards/example/jobs",
+                        "evidenceTypes": ["html_ats_signature"],
+                        "evidenceScore": 56,
+                    }
+                ],
+            )
+        ]
+    )
+
+    assert rows[0]["evidenceTypes"] == ["html_ats_signature"]
+
+
 def test_merge_candidate_streams_preserves_gameprog_no_openings_evidence() -> None:
     rows = sd.merge_candidate_streams(
         [

@@ -169,6 +169,9 @@ def test_gamedevmap_audit_summary_is_written_to_discovery_report() -> None:
         with override_discovery_runtime(root, studio_seeds=[], static_candidates=[]):
             config = discovery_config_without_generator_stages(gamedevmap=_config()["gamedevmap"])
             config["autoApproveHealthyPendingOnComplete"] = False
+            # This test asserts the fixture artifact's own summary, so the saved
+            # browser-queue drain must not rewrite it.
+            config["browserQueueDrainPerRun"] = 0
             _write_artifact(
                 root / "gamedevmap-active-source-dry-run.json",
                 config=config,

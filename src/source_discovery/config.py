@@ -115,6 +115,9 @@ EVIDENCE_TYPES: tuple[str, ...] = (
     "studio_domain_match",
     "careers_page",
     "html_embed",
+    # A page that names a supported ATS in its HTML. The inference already scores
+    # this evidence at 56, but the merge used to drop the label as unknown.
+    "html_ats_signature",
 )
 EVIDENCE_TYPES_SET = set(EVIDENCE_TYPES)
 SUPPORTED_PROVIDERS: tuple[str, ...] = (
@@ -425,6 +428,15 @@ DEFAULT_DISCOVERY_CONFIG: dict[str, Any] = {
         "perHostConcurrency": 3,
     },
     "thresholds": dict(DEFAULT_DISCOVERY_THRESHOLDS),
+    # Saved browser-queue drain, run by every normal discovery run (see
+    # browser_queue_drain.py). `browserQueueDrainPerRun=0` turns the lane off; the
+    # other keys are the hard bounds that keep it inside the run's time budget.
+    "browserQueueDrainPerRun": 100,
+    "browserQueueDrainTimeoutSeconds": 15,
+    "browserQueueDrainConcurrency": 2,
+    "browserQueueDrainBatchSize": 20,
+    "browserQueueDrainMaxConsecutiveFailures": 5,
+    "browserQueueDrainWallClockSeconds": 120,
 }
 
 
@@ -648,6 +660,11 @@ def load_studio_seeds() -> list[dict[str, Any]]:
 DISCOVERY_FEED_RECHECK_QUEUE_PATH = (
     _STORAGE_DEFAULTS.get("data_dir", Path("data")) / "discovery-feed-recheck-queue.json"
 )
+# Web search uses a bounded query budget. Persist where the last run stopped so
+# the 1,000-row recheck backlog rotates instead of re-querying its first rows.
+WEB_SEARCH_SEED_CURSOR_PATH = (
+    _STORAGE_DEFAULTS.get("data_dir", Path("data")) / "web-search-seed-cursor.json"
+)
 
 
 def load_feed_recheck_seeds() -> list[dict[str, Any]]:
@@ -672,13 +689,27 @@ def load_feed_recheck_seeds() -> list[dict[str, Any]]:
         if not studio or studio.lower() in seen:
             continue
         seen.add(studio.lower())
-        seeds.append(
-            {
-                "name": str(row.get("name") or studio),
-                "studio": studio,
-                "nlPriority": False,
-            }
-        )
+        # The queue row already carries the URL the directory gave for this
+        # studio. Dropping it was the reason a known studio became eight blind
+        # provider guesses: the pattern builder had no host to reinforce and the
+        # search query had no `site:` host. Keep both URL shapes, but keep a
+        # plain website out of `careersUrl` so the seed-careers scan does not
+        # re-fetch a page the directory audit already read.
+        website = str(row.get("url") or row.get("website") or "").strip()
+        feed_url = str(row.get("feed_url") or "").strip()
+        careers_url = str(row.get("careersUrl") or "").strip()
+        seed = {
+            "name": str(row.get("name") or studio),
+            "studio": studio,
+            "nlPriority": False,
+        }
+        if careers_url:
+            seed["careersUrl"] = careers_url
+        if website:
+            seed["website"] = website
+        if feed_url:
+            seed["feedUrl"] = feed_url
+        seeds.append(seed)
     return seeds
 
 

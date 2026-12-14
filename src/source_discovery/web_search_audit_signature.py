@@ -23,6 +23,8 @@ def _seed_catalog_signature(studio_seeds: list[dict[str, Any]]) -> dict[str, Any
         {
             "studio": str(seed.get("studio") or "").strip(),
             "careersUrl": str(seed.get("careersUrl") or "").strip(),
+            "website": str(seed.get("website") or "").strip(),
+            "feedUrl": str(seed.get("feedUrl") or "").strip(),
             "nlPriority": bool(seed.get("nlPriority")),
         }
         for seed in studio_seeds
@@ -46,9 +48,11 @@ def _web_search_audit_signature(
     max_links_per_query: int,
     recovery_enabled: bool,
     recovery_url_limit: int,
+    seed_offset: int = 0,
 ) -> dict[str, Any]:
     return {
         "parserVersion": WEB_SEARCH_AUDIT_SCHEMA_VERSION,
+        "seedOffset": max(0, int(seed_offset)),
         "includeSeedCareers": bool(include_seed_careers),
         "includeWebSearch": bool(include_web_search),
         "maxQueries": max(0, int(max_queries)),

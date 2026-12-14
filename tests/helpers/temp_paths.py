@@ -3,6 +3,9 @@ import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
+from unittest import mock
+
+from src.source_discovery import config as discovery_config
 
 ROOT = Path(__file__).resolve().parents[2]
 TEST_TMP_ROOT = ROOT / ".tmp" / "pytest"
@@ -57,6 +60,14 @@ def cleanup_stale_workspace_tmpdirs(
 def workspace_tmpdir(prefix: str):
     root = make_workspace_tmpdir(prefix)
     try:
-        yield root
+        # The web-search cursor is real discovery state. Keep it inside the test
+        # root so a test run cannot advance the cursor of the next test or of a
+        # developer's local run.
+        with mock.patch.object(
+            discovery_config,
+            "WEB_SEARCH_SEED_CURSOR_PATH",
+            root / "web-search-seed-cursor.json",
+        ):
+            yield root
     finally:
         remove_workspace_tmpdir(root)

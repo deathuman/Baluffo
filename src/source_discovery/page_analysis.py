@@ -87,6 +87,15 @@ def _is_likely_careers_landing_url(url: str) -> bool:
     return len(parts) == 1 and any(hint in last for hint in CAREERS_URL_HINTS)
 
 
+def is_careers_landing_url(url: str) -> bool:
+    """Public predicate: the shared careers landing-page segment family.
+
+    One family for extraction, settled guesses and derived-path verification, so a
+    spelling learned here is never probed unverified by a lane that reads it.
+    """
+    return _is_likely_careers_landing_url(url)
+
+
 def _careers_landing_rank(url: str, index: int) -> tuple[int, int, int, int]:
     parts = _normalized_path_segments(url)
     last = parts[-1] if parts else ""

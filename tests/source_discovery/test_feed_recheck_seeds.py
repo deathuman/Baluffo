@@ -10,7 +10,12 @@ def test_load_feed_recheck_seeds_reads_queue_rows(tmp_path: Path) -> None:
     queue_path.write_text(
         json.dumps(
             [
-                {"studio": "Welevel", "name": "Welevel (Personio)", "feed_url": "https://x"},
+                {
+                    "studio": "Welevel",
+                    "name": "Welevel (Personio)",
+                    "feed_url": "https://x",
+                    "url": "https://welevel.example.com/",
+                },
                 {"studio": "Welevel", "name": "Welevel (Personio)", "feed_url": "https://y"},
                 {"studio": "Another Studio", "name": "Another (Personio)", "feed_url": "https://z"},
                 "not-a-dict",
@@ -23,6 +28,9 @@ def test_load_feed_recheck_seeds_reads_queue_rows(tmp_path: Path) -> None:
 
     assert [seed["studio"] for seed in seeds] == ["Welevel", "Another Studio"]
     assert seeds[0]["nlPriority"] is False
+    assert seeds[0]["feedUrl"] == "https://x"
+    assert seeds[0]["website"] == "https://welevel.example.com/"
+    assert "careersUrl" not in seeds[0]
 
 
 def test_load_feed_recheck_seeds_tolerates_missing_or_invalid_queue(tmp_path: Path) -> None:

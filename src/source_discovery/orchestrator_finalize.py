@@ -386,6 +386,8 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
         directory_audit_summaries=state.directory_audit_summaries,
         gamedevmap_audit_summary=state.gamedevmap_audit_summary,
     )
+    if state.browser_queue_drain:
+        summary["browserQueueDrain"] = dict(state.browser_queue_drain)
     if state.probe_failure_memory is not None:
         flush_stats = state.probe_failure_memory.flush()
         orchestrator.emit_log(

@@ -159,6 +159,10 @@ from .web_search_config import (
     _web_search_max_queries,
     _web_search_recovery_enabled,
     _web_search_recovery_url_limit,
+    _web_search_seed_window,
+    load_web_search_seed_offset,
+    rotate_studio_seeds,
+    save_web_search_seed_offset,
 )
 from .web_search_extract import extract_links_from_html as extract_links_from_html
 from .web_search_fetch import fetch_text as fetch_text
@@ -195,9 +199,18 @@ def run_web_search_directory_audit(
     max_links_per_query = _web_search_max_links_per_query(config)
     recovery_enabled = _web_search_recovery_enabled(config)
     recovery_url_limit = _web_search_recovery_url_limit(config)
+    audit_ttl_minutes = _web_search_audit_ttl_minutes(config)
+    seed_offset = load_web_search_seed_offset(
+        len(studio_seeds), freshness_minutes=audit_ttl_minutes
+    )
+    web_search_seeds = rotate_studio_seeds(studio_seeds, seed_offset)
+    seed_window = _web_search_seed_window(web_search_seeds, configured_max_queries)
+
+    cursor_saved = False
 
     # pure helper
     def _scan(scan_timeout_s: int) -> dict[str, Any]:
+        nonlocal cursor_saved
         results: list[dict[str, Any]] = []
         if include_seed_careers:
             results.append(
@@ -214,7 +227,7 @@ def run_web_search_directory_audit(
             results.append(
                 _scan_web_search_candidates(
                     scan_timeout_s,
-                    studio_seeds=studio_seeds,
+                    studio_seeds=web_search_seeds,
                     fetcher=fetcher,
                     max_queries=configured_max_queries,
                     max_links_per_query=max_links_per_query,
@@ -223,6 +236,13 @@ def run_web_search_directory_audit(
                     page_fetch_context=page_fetch_context,
                 )
             )
+            if not cursor_saved:
+                save_web_search_seed_offset(
+                    seed_offset + seed_window,
+                    len(studio_seeds),
+                    previous_offset=seed_offset,
+                )
+                cursor_saved = True
         merged = _merge_web_scan_results(results)
         summary = dict(merged.get("summary") or {})
         summary.update(
@@ -232,6 +252,8 @@ def run_web_search_directory_audit(
                 "seedRows": len(studio_seeds),
                 "maxQueries": configured_max_queries,
                 "maxLinksPerQuery": max_links_per_query,
+                "webSeedOffset": seed_offset,
+                "webSeedWindow": seed_window if include_web_search else 0,
             }
         )
         return {
@@ -258,7 +280,7 @@ def run_web_search_directory_audit(
             adapter="web_search",
             schema_version=WEB_SEARCH_AUDIT_SCHEMA_VERSION,
             output_path=_web_search_audit_path(config),
-            ttl_minutes=_web_search_audit_ttl_minutes(config),
+            ttl_minutes=audit_ttl_minutes,
             signature=_web_search_audit_signature(
                 studio_seeds=studio_seeds,
                 include_seed_careers=include_seed_careers,
@@ -267,6 +289,7 @@ def run_web_search_directory_audit(
                 max_links_per_query=max_links_per_query,
                 recovery_enabled=recovery_enabled,
                 recovery_url_limit=recovery_url_limit,
+                seed_offset=seed_offset,
             ),
             timeout_s=timeout_s,
             scan=_scan,
@@ -283,6 +306,8 @@ def run_web_search_directory_audit(
                 "seedRows": len(studio_seeds),
                 "maxQueries": configured_max_queries,
                 "maxLinksPerQuery": max_links_per_query,
+                "webSeedOffset": seed_offset,
+                "webSeedWindow": seed_window if include_web_search else 0,
             },
             sample_limit=WEB_SEARCH_AUDIT_FAILURE_SAMPLE_LIMIT,
             emit_log=emit_log,

@@ -175,8 +175,11 @@ def test_run_discovery_suppresses_blocked_static_domains_before_probe() -> None:
             )
             assert report["summary"]["suppressedStaticCount"] == 1
             assert report["summary"]["failedProbeCount"] == 0
+            # LinkedIn is a hosted profile in the general table, so it is rejected
+            # with the hosted-profile reason before the older blocked-domain list can
+            # claim it; the row still never reaches a probe.
             assert any(
-                str(row.get("dropReason") or "") == "blocked_domain"
+                str(row.get("dropReason") or "") == "hosted_profile_host"
                 for row in (report.get("failures") or [])
             )
 

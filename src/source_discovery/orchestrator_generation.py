@@ -27,6 +27,14 @@ from src.source_registry import (
 
 from . import config as discovery_config_module
 from . import pattern_probe_budget as pattern_probe_budget_module
+from .browser_queue_drain import (
+    DRAIN_STATUS_QUEUE_EMPTY,
+    DRAIN_STOP_QUEUE_EMPTY,
+    BrowserQueueDrainChunk,
+    BrowserQueueDrainResult,
+    drain_browser_queue,
+    resolve_browser_queue_drain_policy,
+)
 from .config import DISCOVERY_STAGES, LOW_EVIDENCE_PROBE_LIMIT, PATTERN_PROBE_BUDGET_PER_RUN
 from .core import (
     _evidence_threshold_for_probe,
@@ -35,9 +43,11 @@ from .core import (
     estimate_probe_priority,
 )
 from .directory_audit import directory_audit_rows, directory_audit_rows_for_method
+from .hosted_profile_hosts import hosted_profile_host as _hosted_profile_host
 from .io_runtime import endpoint_url
 from .orchestrator_runtime import DiscoveryRunDeps, DiscoveryRunState
 from .probe import validate_candidate_for_probe
+from .probe_runtime import candidate_id as probe_candidate_id
 from .provider_migration_advisory import stage_provider_candidates_from_advisories
 from .runtime_metrics import (
     distribute_duration_by_adapter as _distribute_duration_by_adapter,
@@ -706,6 +716,141 @@ def _run_web_search_stage(
     )
 
 
+def _gamedevmap_browser_recovered_rows(
+    artifact: dict[str, Any],
+    *,
+    config: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Browser-recovered rows the normal GameDevMap stage would read from the artifact."""
+    from .gamedevmap_recovery_comparison import gamedevmap_validated_candidates_from_artifact
+
+    providers, statics = gamedevmap_validated_candidates_from_artifact(
+        artifact,
+        promote_validated_static=bool(config.get("promoteValidatedStatic", True)),
+        validated_static_queue_cap=max(0, int(config.get("validatedStaticQueueCap") or 0)),
+        validated_static_domain_cap=max(0, int(config.get("validatedStaticDomainCap") or 0)),
+    )
+    return [row for row in [*providers, *statics] if bool(row.get("gamedevmapBrowserRecovery"))]
+
+
+def _gamedevmap_drain_seen_keys(*, artifact: dict[str, Any], config: dict[str, Any]) -> set[str]:
+    return {
+        probe_candidate_id(row)
+        for row in _gamedevmap_browser_recovered_rows(artifact, config=config)
+        if probe_candidate_id(row)
+    }
+
+
+def _drain_saved_gamedevmap_browser_queue(
+    *, orchestrator: Any, deps: DiscoveryRunDeps
+) -> BrowserQueueDrainResult:
+    """Process a bounded wave of the saved GameDevMap browser queue.
+
+    The wave runs through the GameDevMap audit's own browser-recovery assembly, so
+    every page is analysed and probed by the same code as any other candidate, and
+    only rows with real openings are appended to `activeCandidates`. Those appends
+    are the rows this run hands to the normal queue as prevalidated candidates.
+    """
+    from src.source_registry_io import load_json_object
+
+    from .gamedevmap_artifact_store import gamedevmap_active_dry_run_path
+
+    policy = resolve_browser_queue_drain_policy(deps.effective_config)
+    if not policy.enabled:
+        orchestrator.emit_log("Saved browser queue drain disabled (browserQueueDrainPerRun=0).")
+        return BrowserQueueDrainResult(queue="gamedevmap")
+
+    cfg = dict(deps.effective_config.get("gamedevmap") or {})
+    saved = load_json_object(gamedevmap_active_dry_run_path(), {})
+    artifact = dict(saved) if isinstance(saved, dict) else {}
+    if not list(artifact.get("browserRecoveryCandidates") or []):
+        orchestrator.emit_log("Saved browser queue drain: GameDevMap queue is empty.")
+        return BrowserQueueDrainResult(
+            queue="gamedevmap",
+            status=DRAIN_STATUS_QUEUE_EMPTY,
+            stop_reason=DRAIN_STOP_QUEUE_EMPTY,
+        )
+    seen = _gamedevmap_drain_seen_keys(artifact=artifact, config=cfg)
+
+    def _run_chunk(size: int) -> BrowserQueueDrainChunk:
+        holder: dict[str, Any] = {}
+        updated = orchestrator.run_gamedevmap_browser_recovery(
+            timeout_s=deps.timeout_s,
+            config=deps.effective_config,
+            fetcher=deps.fetcher,
+            max_rows=size,
+            batch_observer=lambda assembly: holder.setdefault("assembly", assembly),
+        )
+        assembly = holder.get("assembly")
+        fresh: list[dict[str, Any]] = []
+        for row in _gamedevmap_browser_recovered_rows(dict(updated or {}), config=cfg):
+            key = probe_candidate_id(row)
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            fresh.append(row)
+        batch = getattr(assembly, "batch", None)
+        return BrowserQueueDrainChunk(
+            selected=list(getattr(assembly, "selected", []) or []),
+            fetch_results=list(getattr(batch, "fetch_results", []) or []),
+            probe_results=list(getattr(assembly, "combined_probe_results", []) or []),
+            recovered_rows=fresh,
+        )
+
+    result = drain_browser_queue(
+        queue="gamedevmap",
+        policy=policy,
+        run_chunk=_run_chunk,
+    )
+    # The lane's own guard counters live in the artifact and accumulate across runs;
+    # the report publishes this run's wave, so subtract the pre-drain snapshot.
+    counter_names = (
+        "hostedProfileSkipped",
+        "settledGuessSkipped",
+        "derivedPathVerified",
+        "derivedPathDropped",
+    )
+    prior = artifact.get("browserRecovery")
+    before = {
+        name: int(prior.get(name) or 0) if isinstance(prior, dict) else 0 for name in counter_names
+    }
+    final = load_json_object(gamedevmap_active_dry_run_path(), {})
+    final_browser_recovery = final.get("browserRecovery") if isinstance(final, dict) else None
+    if isinstance(final_browser_recovery, dict):
+        for attribute, name in (
+            ("hosted_profile_skipped", "hostedProfileSkipped"),
+            ("settled_guess_skipped", "settledGuessSkipped"),
+            ("derived_path_verified", "derivedPathVerified"),
+            ("derived_path_dropped", "derivedPathDropped"),
+        ):
+            after_value = int(final_browser_recovery.get(name) or 0)
+            setattr(result, attribute, max(0, after_value - before[name]))
+    orchestrator.emit_log(
+        "Saved browser queue drain (gamedevmap): "
+        f"processed={result.processed}, rendered={result.pages_rendered}, "
+        f"fetchFailures={result.fetch_failures}, boardsFound={result.boards_found}, "
+        f"probeFailures={result.probe_failures}/{result.probe_candidates}, "
+        f"stop={result.stop_reason}, elapsedMs={result.elapsed_ms}."
+    )
+    return result
+
+
+def _run_saved_browser_queue_stage(
+    *,
+    orchestrator: Any,
+    deps: DiscoveryRunDeps,
+    state: DiscoveryRunState,
+    enabled: bool,
+) -> None:
+    if not enabled:
+        orchestrator.emit_log("Saved browser queue drain skipped: GameDevMap stage disabled.")
+        return
+    result = _drain_saved_gamedevmap_browser_queue(orchestrator=orchestrator, deps=deps)
+    state.browser_queue_drain = result.as_summary()
+    if result.recovered_rows:
+        state.streams.append(("web_provider", result.recovered_rows))
+
+
 def _run_dynamic_directory_stages(
     *,
     orchestrator: Any,
@@ -716,6 +861,12 @@ def _run_dynamic_directory_stages(
     if deps.mode != "dynamic":
         return
 
+    _run_saved_browser_queue_stage(
+        orchestrator=orchestrator,
+        deps=deps,
+        state=state,
+        enabled=stage_enabled["gamedevmap"],
+    )
     _run_provider_patterns_stage(
         orchestrator=orchestrator,
         deps=deps,
@@ -1008,6 +1159,19 @@ def _route_probe_candidate(
     quarantine_record = state.probe_quarantine_index.get(str(source_identity(raw) or "").strip())
     if quarantine_record is not None:
         _record_quarantined_probe_candidate(state=state, raw=raw, record=quarantine_record)
+        return True, low_evidence_probes_used
+
+    profile_host = _hosted_profile_host(endpoint_url(raw))
+    if profile_host and str(raw.get("adapter") or "").strip().lower() == "static":
+        # A platform profile is not a studio board. Reject it here as a general
+        # rule, with its own counter, so no lane can queue or probe one.
+        _record_static_suppression(
+            state=state,
+            raw=raw,
+            stage=stage,
+            reason="hosted_profile_host",
+            domain_url=endpoint_url(raw),
+        )
         return True, low_evidence_probes_used
 
     blocked_url = _blocked_static_url(raw)

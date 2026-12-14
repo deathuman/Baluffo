@@ -36,6 +36,26 @@ from .web_search_fetch import (
     is_expected_web_search_fetch_failure as is_expected_web_search_fetch_failure,
 )
 
+# DuckDuckGo answers a bot with HTTP 202 and a challenge page that has no
+# `result__a` links. The old code counted that as a successful search and
+# extracted its navigation links, so a blocked lane reported 24 successes and
+# zero candidates. Detect the shape, not the status code: the same 202 shape
+# can carry an empty result set.
+_SEARCH_CHALLENGE_TOKENS = ("anomaly-modal", "challenge-form", "captcha", "unusual traffic")
+_SEARCH_RESULT_TOKENS = ("result__a", "result__url", "result__link")
+
+
+def is_search_results_page(html: str) -> bool:
+    text = str(html or "").lower()
+    return any(token in text for token in _SEARCH_RESULT_TOKENS)
+
+
+def is_search_challenge_page(html: str) -> bool:
+    text = str(html or "").lower()
+    if is_search_results_page(text):
+        return False
+    return any(token in text for token in _SEARCH_CHALLENGE_TOKENS)
+
 
 def build_web_search_queries(
     studio_seeds: list[dict[str, Any]],
@@ -46,7 +66,7 @@ def build_web_search_queries(
         studio = str(seed.get("studio") or "").strip()
         if not studio:
             continue
-        careers_url = str(seed.get("careersUrl") or "").strip()
+        careers_url = str(seed.get("careersUrl") or seed.get("website") or "").strip()
         if careers_url:
             host = (urlparse(careers_url).netloc or "").strip()
             if host:
@@ -225,6 +245,8 @@ def _scan_web_search_candidates(
     search_started = time.perf_counter()
     search_successes = 0
     search_failures = 0
+    search_challenges = 0
+    search_empty_results = 0
     links_extracted = 0
     links_considered = 0
     direct_provider_links = 0
@@ -252,10 +274,44 @@ def _scan_web_search_candidates(
                 {"name": query, "adapter": "web_search", "error": str(exc), "stage": "search"}
             )
             continue
+        if is_search_challenge_page(html):
+            search_challenges += 1
+            _append_bounded_sample(
+                web_failure_samples,
+                {**query_sample, "stage": "search", "error": "search engine challenge"},
+            )
+            failures.append(
+                {
+                    "name": query,
+                    "adapter": "web_search",
+                    "error": "search engine returned a bot challenge",
+                    "stage": "search",
+                    "dropStage": "search",
+                    "dropReason": "search_challenge",
+                }
+            )
+            continue
+        extracted_links = extract_links_from_html(html)
+        if not extracted_links:
+            search_empty_results += 1
+            _append_bounded_sample(
+                web_failure_samples,
+                {**query_sample, "stage": "search", "error": "search returned no results"},
+            )
+            failures.append(
+                {
+                    "name": query,
+                    "adapter": "web_search",
+                    "error": "search returned no result links",
+                    "stage": "search",
+                    "dropStage": "search",
+                    "dropReason": "search_empty_results",
+                }
+            )
+            continue
         search_successes += 1
         studio = str(seed.get("studio") or "")
         nl_priority = bool(seed.get("nlPriority"))
-        extracted_links = extract_links_from_html(html)
         links_extracted += len(extracted_links)
         for link in extracted_links[: max(0, int(max_links_per_query))]:
             links_considered += 1
@@ -303,6 +359,8 @@ def _scan_web_search_candidates(
             "webQueriesPlanned": len(queries),
             "webSearchSuccesses": search_successes,
             "webSearchFailures": search_failures,
+            "webSearchChallenges": search_challenges,
+            "webSearchEmptyResults": search_empty_results,
             "webLinksExtracted": links_extracted,
             "webLinksConsidered": links_considered,
             "webDirectProviderLinks": direct_provider_links,

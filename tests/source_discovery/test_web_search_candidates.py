@@ -6,9 +6,11 @@ import pytest
 
 import src.source_discovery.directory_fetch as directory_fetch
 import src.source_discovery.web_search_candidates as web_candidates
+from src.source_discovery import web_search_config
 from src.source_discovery.directory_page_recovery import http_recovery_request_from_context
 from src.source_discovery.page_outcomes import FetchedPageContext
 from src.url_hosts import url_host_matches_domain
+from tests.helpers.temp_paths import workspace_tmpdir
 
 from ._helpers import web_audit_rows
 
@@ -468,6 +470,82 @@ def test_web_audit_web_search_uses_direct_provider_links_without_page_fetch(
     assert len(providers) == 1
     assert providers[0]["adapter"] == "smartrecruiters"
     assert providers[0]["company_id"] == "ExampleStudio"
+
+
+def test_search_challenge_page_is_not_counted_as_a_successful_search() -> None:
+    with workspace_tmpdir("web-search-challenge") as root:
+        artifact, _cache_hit = web_candidates.run_web_search_directory_audit(
+            5,
+            studio_seeds=[{"studio": "Example Studio"}],
+            include_seed_careers=False,
+            include_web_search=True,
+            config={
+                "webSearch": {
+                    "activeAuditPath": str(root / "web-audit.json"),
+                    "activeAuditTtlMinutes": 0,
+                    "activeAuditRecoveryEnabled": False,
+                }
+            },
+            fetcher=lambda *_args: (
+                "<html><body><div class='anomaly-modal'>challenge</div></body></html>"
+            ),
+            max_queries=1,
+        )
+
+    summary = artifact["summary"]
+    assert summary["webSearchChallenges"] == 1
+    assert summary["webSearchSuccesses"] == 0
+    assert summary["webLinksExtracted"] == 0
+    assert artifact["failures"][0]["dropReason"] == "search_challenge"
+
+
+def test_empty_search_page_is_not_counted_as_a_successful_search() -> None:
+    with workspace_tmpdir("web-search-empty") as root:
+        artifact, _cache_hit = web_candidates.run_web_search_directory_audit(
+            5,
+            studio_seeds=[{"studio": "Example Studio"}],
+            include_seed_careers=False,
+            include_web_search=True,
+            config={
+                "webSearch": {
+                    "activeAuditPath": str(root / "web-audit.json"),
+                    "activeAuditTtlMinutes": 0,
+                    "activeAuditRecoveryEnabled": False,
+                }
+            },
+            fetcher=lambda *_args: "<html></html>",
+            max_queries=1,
+        )
+
+    assert artifact["summary"]["webSearchEmptyResults"] == 1
+    assert artifact["summary"]["webSearchSuccesses"] == 0
+    assert artifact["failures"][0]["dropReason"] == "search_empty_results"
+
+
+def test_build_web_search_queries_uses_the_recheck_website_host() -> None:
+    queries = web_candidates.build_web_search_queries(
+        [{"studio": "Example Studio", "website": "https://www.example.com/about"}],
+        max_queries=4,
+    )
+
+    assert queries[0][0] == "Example Studio site:www.example.com jobs"
+
+
+def test_web_search_seed_rotation_wraps_and_advances(tmp_path) -> None:
+    cursor_path = tmp_path / "cursor.json"
+    seeds = [{"studio": name} for name in ("A", "B", "C")]
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(web_search_config.config_module, "WEB_SEARCH_SEED_CURSOR_PATH", cursor_path)
+        assert web_search_config.load_web_search_seed_offset(3) == 0
+        web_search_config.save_web_search_seed_offset(2, 3, previous_offset=0)
+        assert web_search_config.load_web_search_seed_offset(3) == 2
+        assert web_search_config.load_web_search_seed_offset(3, freshness_minutes=60) == 0
+        assert [seed["studio"] for seed in web_search_config.rotate_studio_seeds(seeds, 2)] == [
+            "C",
+            "A",
+            "B",
+        ]
 
 
 def test_merge_web_browser_recovery_batch_marks_rescued_failures() -> None:
