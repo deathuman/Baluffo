@@ -78,7 +78,13 @@ jobs:
             -t "${image}:${VERSION}" \
             -t "${image}:sha-${SHORT_COMMIT}" \
             "$source"
+          declared=()
           for tag in "$VERSION" "sha-${SHORT_COMMIT}" "$RELEASE_TAG"; do
             digest="$(docker buildx imagetools inspect "${image}:${tag}" --format '{{json .Manifest.Digest}}')"
             echo "${tag}: ${digest}"
+            declared+=("$digest")
           done
+          if [ "${#declared[@]}" -ne 3 ] || [ "${declared[0]}" != "${declared[1]}" ] || [ "${declared[1]}" != "${declared[2]}" ]; then
+            echo "the three tags do not resolve to one index" >&2
+            exit 1
+          fi
