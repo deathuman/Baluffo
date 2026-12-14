@@ -48,7 +48,7 @@ Five rules the guardrail enforces so this cannot quietly regress:
 
 ## [Unreleased]
 
-## [0.3.085] - 2026-12-13
+## [0.3.085] - 2026-12-14
 
 ### Changed
 
