@@ -48,6 +48,19 @@ Five rules the guardrail enforces so this cannot quietly regress:
 
 ## [Unreleased]
 
+## [0.3.088] - 2026-12-14
+
+### Changed
+
+- Discovery: a source that read its board from the seed's own URL, from a directory feed, or from a GameDevMap recovery or rendered page now keeps that evidence label. Before, the merge dropped the label, so the row lost the recorded reason it was found.
+- Discovery: the active and pending counts in a finished run's report now come from the same live view the app summary reads, taken when the run ends. If the split moves after the publish, the report no longer keeps a different tally.
+- Release notes: the notes on the release and in the Umbrel app store now come from the changelog section of the version being shipped, and the check compares the text of the notes, not only the heading. An update can no longer offer an empty or older note.
+- Release checks: two checks that failed at random now fail only for a real cause, so a red build means a real problem. One shared its fake clock with other threads in the same test process; the other read a list of active watchers that another test could leave set.
+
+### Notes
+
+- No data format changed: feeds, saved jobs, notes and synced rows read and write the same as in 0.3.087. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
+
 ## [0.3.087] - 2026-12-14
 
 ### Changed
@@ -99,18 +112,3 @@ Five rules the guardrail enforces so this cannot quietly regress:
 ### Notes
 
 - No data format changed: feeds, saved jobs, notes and synced rows read and write the same as in 0.3.083. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
-
-## [0.3.083] - 2026-12-13
-
-### Changed
-
-- Discovery stops probing a source after its pattern-probe budget is used, so a large site cannot consume the whole run.
-- A completed read that finds no postings is recorded as a zero-extraction outcome, not as a fetch failure.
-- Fetch reports keep a result for each board, so one board's outcome cannot hide another board's result.
-- A registry write now checks active and pending boards for the same board identity and skips the duplicate before writing.
-- Pending review groups duplicate chains with their evidence, and one action can approve or reject the chain.
-- No threshold, probe budget or quality limit was changed for these rules.
-
-### Notes
-
-- Format compatibility is unchanged for feeds, saved jobs, notes and synced data. The desktop localhost bridge compatibility and the same-origin Linux container continue to behave as before. GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.

@@ -189,6 +189,50 @@ class DiscoveryServiceRegistryMixin(DiscoveryServiceState):
         counts = cls._state_bucket_counts(state)
         return all(counts.get(bucket) == finalization_counts.get(bucket) for bucket in counts)
 
+    def _record_registry_finalization_counts(
+        self, report: dict[str, Any], state: dict[str, list[dict[str, Any]]]
+    ) -> bool:
+        """Store the run's finalisation counts from the registry read view.
+
+        The worker counts the rows it published; every summary counts the read
+        view, which re-derives the active/pending split on each read (normalization,
+        the repeated-zero-job hide, the safe conflict automation over fetch
+        evidence). That split moves after the publish too, so a frozen tally and a
+        live reader drift apart on the same rows. The read view is the only
+        definition the Admin table, the summary and the fetch KPIs share.
+        """
+        runtime = as_json_object(report.get("runtime"))
+        finalization = as_json_object(runtime.get("registryFinalization"))
+        # Only a report that already declares all three counts may be refreshed.
+        # Adding them to one that does not (a failed publish, for example) would
+        # make the reconciliation treat rows it never staged as applied.
+        if any(key not in finalization for key in ("activeCount", "pendingCount", "rejectedCount")):
+            return False
+        counts = self._state_bucket_counts(state)
+        keys = (
+            ("activeCount", counts["active"]),
+            ("pendingCount", counts["pending"]),
+            ("rejectedCount", counts["rejected"]),
+        )
+        if all(finalization.get(key) == value for key, value in keys):
+            return False
+        report["runtime"] = {
+            **runtime,
+            "registryFinalization": {**finalization, **dict(keys)},
+        }
+        self._deps.bridge_log(
+            "info",
+            "discovery_registry_finalization_counts_from_read_view",
+            runId=str(report.get("runId") or ""),
+            reportCounts={
+                "activeCount": finalization.get("activeCount"),
+                "pendingCount": finalization.get("pendingCount"),
+                "rejectedCount": finalization.get("rejectedCount"),
+            },
+            readViewCounts=counts,
+        )
+        return True
+
     @staticmethod
     def _report_declares_auto_approval(report: dict[str, Any]) -> bool:
         runtime = as_json_object(report.get("runtime"))
@@ -914,6 +958,9 @@ class DiscoveryServiceRegistryMixin(DiscoveryServiceState):
             next_state,
             reason=self._pending_merge_reason(merge),
         )
+        # Re-read the stored registry through the reader instead of counting the
+        # merge input: the report must carry the counts every summary serves.
+        self._record_registry_finalization_counts(report, self._deps.load_state())
         if write_report:
             self._deps.save_json_atomic(self._paths.report, report)
         self._log_pending_merge(
@@ -981,15 +1028,21 @@ class DiscoveryServiceRegistryMixin(DiscoveryServiceState):
         auto_approved: int,
         write_report: bool,
     ) -> tuple[dict[str, Any], int, bool]:
-        """Record recovered-report evidence for a merge that changed no rows."""
-        if recovered_running or merge.active_conflicts:
+        """Record recovered-report evidence for a merge that changed no rows.
+
+        A count mismatch with no row to merge is still resolved here: the report
+        takes the read view's counts, so the terminal report and every summary
+        agree. The run's own tally was a publish-time snapshot, not a rule.
+        """
+        refreshed = self._record_registry_finalization_counts(report, current_state)
+        if refreshed or recovered_running or merge.active_conflicts:
             if recovered_running:
                 self._mark_recovered_running_report(report)
             if merge.active_conflicts:
                 self._mark_pending_merge(report, merge)
             if write_report:
                 self._deps.save_json_atomic(self._paths.report, report)
-        if finalization_counts is not None:
+        if finalization_counts is not None and not refreshed:
             self._deps.bridge_log(
                 "warn",
                 "discovery_registry_reconciliation_unresolved",

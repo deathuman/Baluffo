@@ -56,14 +56,16 @@ DISCOVERY_STAGES: tuple[str, ...] = (
 # - Evidence type families:
 #   - gamedevmap_*: gamedevmap_directory, gamedevmap_category, gamedevmap_ai_reviewed,
 #     gamedevmap_homepage_fetch, gamedevmap_direct_url, gamedevmap_careers_url,
-#     gamedevmap_recovery_page
+#     gamedevmap_recovery_page, gamedevmap_recovery_provider_url,
+#     gamedevmap_browser_rendered_job_links
 #   - gameprog_*: gameprog_directory, gameprog_website, gameprog_website_only,
 #     gameprog_manual_website_only, gameprog_careers_url, gameprog_location,
 #     gameprog_website_fetch, gameprog_no_current_openings
 #   - gamesmap_*: gamesmap_directory, gamesmap_category_match, gamesmap_website, gamesmap_website_only,
 #     gamesmap_manual_website_only, gamesmap_careers_url, gamesmap_location, gamesmap_website_fetch
 #   - sheet_*: sheet_directory, sheet_row, sheet_roles_open_yes/no/speculative/unknown
-#   - seed_*: seed_catalog, seed_provider_hint, seed_provider_reinforced, seed_curated
+#   - seed_*: seed_catalog, seed_provider_hint, seed_provider_reinforced, seed_curated,
+#     seed_provider_url
 #   - web_*: web_provider_url
 #   - Shared structural (keep as-is): careers_keyword, structured_job_links, jobposting_jsonld,
 #     studio_domain_match, careers_page, html_embed
@@ -85,6 +87,11 @@ EVIDENCE_TYPES: tuple[str, ...] = (
     "gamedevmap_direct_url",
     "gamedevmap_careers_url",
     "gamedevmap_recovery_page",
+    # The recovery pass read a supported provider board out of the homepage HTML,
+    # and the browser pass read job links from a rendered directory page. Both
+    # rows used to reach the merge with a label it dropped as unknown.
+    "gamedevmap_recovery_provider_url",
+    "gamedevmap_browser_rendered_job_links",
     # Gamesmap evidence
     "gamesmap_directory",
     "gamesmap_category_match",
@@ -106,6 +113,10 @@ EVIDENCE_TYPES: tuple[str, ...] = (
     "seed_provider_hint",
     "seed_provider_reinforced",
     "seed_curated",
+    # The seed's own URL named a supported ATS board, so the pattern builder read
+    # the tenant from that URL instead of guessing it from the studio name. The
+    # merge used to drop the label as unknown.
+    "seed_provider_url",
     # Web inference evidence
     "web_provider_url",
     # Shared structural evidence
@@ -115,6 +126,9 @@ EVIDENCE_TYPES: tuple[str, ...] = (
     "studio_domain_match",
     "careers_page",
     "html_embed",
+    # A directory page served a feed with server-rendered job items, so the
+    # static row came from the feed rather than a rendered page.
+    "server_rendered_feed",
     # A page that names a supported ATS in its HTML. The inference already scores
     # this evidence at 56, but the merge used to drop the label as unknown.
     "html_ats_signature",
