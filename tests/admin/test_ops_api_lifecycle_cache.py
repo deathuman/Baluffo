@@ -7,8 +7,22 @@ import pytest
 from src.bridge import ops_api as ops_api_module
 from src.bridge import ops_api_core as ops_api_core_module
 from src.bridge import ops_task_live as ops_task_live_module
+from src.bridge import storage_task_rows
 from src.bridge.active_task_snapshot import write_snapshot
 from tests.helpers.ops_api import make_ops_api
+
+
+@pytest.fixture(autouse=True)
+def _no_live_storage_watcher(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the precondition these tests share: no storage job is running.
+
+    ``has_active_watchers`` reads a process-global thread registry. Another test
+    file in the same xdist worker can still have a storage watcher alive, and
+    then the projection reads lifecycle rows by design, so ``calls["current"]``
+    is 1 and not 0. The timing of that unrelated thread is not part of what these
+    tests check; assert the precondition instead of depending on it.
+    """
+    monkeypatch.setattr(storage_task_rows, "has_active_watchers", lambda: False)
 
 
 def _make_ops_api(
