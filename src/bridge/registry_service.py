@@ -56,7 +56,7 @@ from src.source_registry import (
     summarize_json_array_storage,
     unique_sources,
 )
-from src.source_registry_board_identity import board_hosts
+from src.source_registry_read_view import time_safe_demotion_protected_ids
 from src.source_registry_review import (
     PendingReviewIndex,
     apply_pending_review_annotations,
@@ -107,18 +107,6 @@ _DUPLICATE_STATE_FIELDS = {
     "approvedBy",
     "liveAt",
 }
-
-# Actors that stamp a row when a person or the discovery run explicitly approves
-# it.  A load-time safe demotion must not overrule an explicit approve unless the
-# same board host is already served by another active row; a person's decision is
-# not weaker than the bot's, and Lionbridge (`careers.lionbridge.com`) stays
-# demotable while its Teamtailor row is active.
-_EXPLICIT_APPROVE_ACTORS = frozenset(
-    {"discovery_auto_approve", "registry_manual_approve", "registry_approve"}
-)
-# A static page is not a board feed: only a real provider row can outrank an
-# approved row on the same host.
-_NON_PROVIDER_ADAPTERS = frozenset({"", "static"})
 
 _STORAGE_OPERATION_ERRORS = (
     BaluffoStoreError,
@@ -564,49 +552,11 @@ class RegistryService:
         return load_json_object(source_state_path, {})
 
     @staticmethod
-    def _provider_host_owners(active_rows: list[dict[str, Any]]) -> dict[str, str]:
-        """The active provider board that serves each host, first row wins."""
-        owners: dict[str, str] = {}
-        for row in active_rows:
-            adapter = str(row.get("adapter") or "").strip().lower()
-            identity = source_identity(row)
-            if not identity or adapter in _NON_PROVIDER_ADAPTERS:
-                continue
-            for host in board_hosts(row):
-                owners.setdefault(host, identity)
-        return owners
-
-    @staticmethod
-    def _holds_explicit_approve(row: dict[str, Any]) -> bool:
-        """True when a person or the discovery run approved this row itself."""
-        actors = {
-            str(row.get("stateChangedBy") or "").strip(),
-            str(row.get("approvedBy") or "").strip(),
-        }
-        return bool(actors & _EXPLICIT_APPROVE_ACTORS)
-
-    @staticmethod
     def _load_time_safe_demotion_protected_ids(
         state: dict[str, list[dict[str, Any]]],
     ) -> set[str]:
-        """Ids an explicit approve owns, unless that host is already active.
-
-        Every explicit approve counts, from the discovery run and from a person
-        alike.  The protection stops at host identity: when another active row
-        already serves the same host, the approved row is a second copy of a
-        board that is already active, and the safe demotion may still retire it.
-        """
-        active_rows = [row for row in state.get("active") or [] if isinstance(row, dict)]
-        owners = RegistryService._provider_host_owners(active_rows)
-        protected: set[str] = set()
-        for row in active_rows:
-            identity = source_identity(row)
-            if not identity or not RegistryService._holds_explicit_approve(row):
-                continue
-            weaker = any(owners.get(host) not in (None, identity) for host in board_hosts(row))
-            if not weaker:
-                protected.add(identity)
-        return protected
+        """Ids an explicit approve owns, unless that host is already active."""
+        return time_safe_demotion_protected_ids(state)
 
     def _apply_safe_conflict_demotions(
         self, state: dict[str, list[dict[str, Any]]]

@@ -19,6 +19,7 @@ from typing import Any
 from src.source_registry_auto_approval import apply_discovery_auto_approval
 from src.source_registry_identity import source_identity
 from src.source_registry_pending_merge import merge_run_pending_rows
+from src.source_registry_read_view import apply_registry_read_view, load_source_state_payload
 from src.source_registry_write_lock import source_registry_write_lock
 from src.storage.baluffo_store import DEFAULT_DB_NAME, BaluffoStore, BaluffoStoreError
 from src.storage.source_registry_runtime import (
@@ -165,6 +166,11 @@ def apply_discovery_approval_to_authority(
     The authority keeps its own active/rejected buckets, so a stale run snapshot
     cannot overwrite a concurrent admin decision. Publishing through the current
     authority under the write lock keeps that read-merge-write atomic.
+
+    The published state is the registry read view (normalized identities plus
+    the safe conflict automation every reader applies), not the stored rows.
+    Without it the run report and the storage summary counted rows the registry
+    tab never showed, for example the 13 rows a mid-run auto-heal demoted.
     """
     data_dir = Path(active_path).resolve().parent
     with source_registry_write_lock(data_dir, timeout_s=lock_timeout_s):
@@ -221,6 +227,12 @@ def apply_discovery_approval_to_authority(
                 approval_state_path=approval_state_path,
                 blocked_ids=routing_conflict_ids,
                 now_iso_fn=now_iso_fn,
+            )
+            # Store and report the view every reader shows. A row the safe
+            # automation demotes is pending here even when the run's start
+            # snapshot still had it active.
+            next_state = apply_registry_read_view(
+                next_state, load_source_state_payload(active_path)
             )
             publish_error: Exception | None = None
             if runtime is not None:
