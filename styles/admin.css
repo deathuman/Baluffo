@@ -1693,7 +1693,13 @@ h2.admin-section-title {
     min-width: 0;
   }
 
-  .admin-source-row {
+  /* The run-history rows also carry `.admin-source-row` for the shared row
+     treatment, but they are a table, not a source card: their cells have no
+     `data-label` and no source cell classes. Left unguarded, the card rule
+     below hid every one of their cells at phone widths, so the rows drew as
+     empty 52px stripes under a header. Scope the card treatment to the source
+     rows themselves. */
+  .admin-source-row:not(.admin-ops-history-row) {
     grid-template-columns: 28px minmax(0, 1fr);
     grid-template-areas:
       "select name"
@@ -1705,7 +1711,7 @@ h2.admin-section-title {
     padding: 0.7rem 0.75rem;
   }
 
-  .admin-source-row .admin-cell {
+  .admin-source-row:not(.admin-ops-history-row) .admin-cell {
     display: none;
   }
 

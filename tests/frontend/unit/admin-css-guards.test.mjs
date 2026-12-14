@@ -153,6 +153,33 @@ test("admin source tracks are container-independent and size their scroller to c
   }
 });
 
+test("phone source cards must not blank the operations history rows", () => {
+  // The run-history rows carry `.admin-source-row` too (ops-history.js emits
+  // `admin-user-row admin-source-row admin-ops-history-row`). The phone card
+  // block hides every `.admin-cell` that is not one of the labeled source cells,
+  // and history cells have no `data-label`, so the run table drew its header and
+  // 52px row stripes with no text. The two generic rules in that block must stay
+  // scoped to the source rows; a `:not(.admin-ops-history-row)` guard on each is
+  // what keeps the history table a table. The labeled-cell rules do not match
+  // history cells and are deliberately not pinned here.
+  const phone = mediaBlocks
+    .filter((block) => block.condition === "(max-width: 700px)")
+    .map((block) => block.body)
+    .join("\n");
+  const genericSelectors = new Set([".admin-source-row", ".admin-source-row .admin-cell"]);
+  const unguarded = [...phone.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((match) =>
+    match[1]
+      .split(",")
+      .map((part) => part.trim())
+      .some((selector) => genericSelectors.has(selector))
+  );
+  assert.deepEqual(
+    unguarded.map((match) => match[1].trim()),
+    [],
+    "the phone source-card grid and cell hiding must carry :not(.admin-ops-history-row)"
+  );
+});
+
 test("admin source rows keep table treatment in the shared card range", () => {
   // Source rows carry `.admin-user-row` as well as `.admin-source-row`, so the
   // shared mobile card block matches them too. They must be restored to a
