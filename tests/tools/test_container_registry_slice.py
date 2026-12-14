@@ -36,6 +36,14 @@ TEAMTAILOR = {
     "listing_url": "https://careers.codewizards.io/jobs",
     "board_url": "https://careers.codewizards.io/jobs",
 }
+ASHBY_BOARD_ID = "ashby:board_url:https://jobs.ashbyhq.com/weekend"
+ASHBY_API_ID = "ashby:api_url:https://api.ashbyhq.com/posting-api/job-board/weekend"
+ASHBY = {
+    "adapter": "ashby",
+    "tenant": "weekend",
+    "api_url": "https://api.ashbyhq.com/posting-api/job-board/weekend",
+    "board_url": "https://jobs.ashbyhq.com/weekend",
+}
 
 
 def _snap(active_rows: list[dict], *, active: int = 1, served_active: int | None = None) -> dict:
@@ -82,6 +90,20 @@ def _manual(
         "status": status,
         "sourceId": source_id,
         "source": _source(source_id, tenant=tenant, api_url=api_url),
+    }
+
+
+def _ashby_manual(status: str, source_id: str = ASHBY_API_ID, *, tenant: str = "weekend") -> dict:
+    return {
+        "status": status,
+        "sourceId": source_id,
+        "source": {
+            "id": source_id,
+            "adapter": "ashby",
+            "tenant": tenant,
+            "api_url": ASHBY["api_url"],
+            "board_url": ASHBY["board_url"],
+        },
     }
 
 
@@ -381,6 +403,110 @@ def test_apply_plan_approves_a_matching_route(monkeypatch: pytest.MonkeyPatch, t
     assert log["approved"] == 1
     assert log["approvalRefused"] is False
     assert [path for path, _ in calls] == ["/sources/manual", "/registry/approve"]
+
+
+def test_apply_plan_accepts_an_equivalent_ashby_id(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    log, calls = _apply(
+        monkeypatch,
+        tmp_path,
+        _plan(_addition(ASHBY_BOARD_ID, ASHBY)),
+        {
+            "/sources/manual": _ashby_manual("added"),
+            "/registry/approve": {"approved": 1},
+        },
+    )
+
+    row = log["additions"][0]
+    assert row["status"] == "added"
+    assert row["resolvedId"] == ASHBY_API_ID
+    assert row["identityFolded"] is True
+    assert row["routeProblems"] == []
+    assert log["approved"] == 1
+    assert log["approvalRefused"] is False
+    assert calls == [
+        ("/sources/manual", {"url": ASHBY["board_url"]}),
+        ("/registry/approve", {"ids": [ASHBY_API_ID]}),
+    ]
+
+
+def test_apply_plan_still_refuses_a_different_ashby_board(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    other_id = "ashby:api_url:https://api.ashbyhq.com/posting-api/job-board/other"
+    log, calls = _apply(
+        monkeypatch,
+        tmp_path,
+        _plan(_addition(ASHBY_BOARD_ID, ASHBY)),
+        {
+            "/sources/manual": _ashby_manual("added", other_id, tenant="other"),
+            "/registry/delete": {"deleted": 1},
+        },
+    )
+
+    row = log["additions"][0]
+    assert row["status"] == "id-mismatch"
+    assert row["deleted"] is True
+    assert "identityFolded" not in row
+    assert log["approvalRefused"] is True
+    assert calls == [
+        ("/sources/manual", {"url": ASHBY["board_url"]}),
+        ("/registry/delete", {"ids": [other_id]}),
+    ]
+
+
+def test_apply_plan_refuses_a_static_row_for_the_same_ashby_board(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    static_id = "static:listing_url:https://jobs.ashbyhq.com/weekend"
+    manual = {
+        "status": "added",
+        "sourceId": static_id,
+        "source": {
+            "id": static_id,
+            "adapter": "static",
+            "listing_url": "https://jobs.ashbyhq.com/weekend",
+        },
+    }
+    log, calls = _apply(
+        monkeypatch,
+        tmp_path,
+        _plan(_addition(ASHBY_BOARD_ID, ASHBY)),
+        {"/sources/manual": manual, "/registry/delete": {"deleted": 1}},
+    )
+
+    row = log["additions"][0]
+    assert row["status"] == "id-mismatch"
+    assert row["deleted"] is True
+    assert "identityFolded" not in row
+    assert calls == [
+        ("/sources/manual", {"url": ASHBY["board_url"]}),
+        ("/registry/delete", {"ids": [static_id]}),
+    ]
+
+
+def test_apply_plan_refuses_a_folded_id_with_a_wrong_route(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    manual = _ashby_manual("added")
+    manual["source"]["api_url"] = "https://api.ashbyhq.com/posting-api/job-board/other"
+    log, calls = _apply(
+        monkeypatch,
+        tmp_path,
+        _plan(_addition(ASHBY_BOARD_ID, ASHBY)),
+        {"/sources/manual": manual, "/registry/delete": {"deleted": 1}},
+    )
+
+    row = log["additions"][0]
+    assert row["status"] == "route-mismatch"
+    assert row["deleted"] is True
+    assert "identityFolded" not in row
+    assert any("api_url" in problem for problem in row["routeProblems"])
+    assert calls == [
+        ("/sources/manual", {"url": ASHBY["board_url"]}),
+        ("/registry/delete", {"ids": [ASHBY_API_ID]}),
+    ]
 
 
 def test_apply_plan_runs_retirements(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:

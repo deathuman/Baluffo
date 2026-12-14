@@ -4,7 +4,7 @@ name: Baluffo
 tagline: Find and save game industry jobs
 icon: https://raw.githubusercontent.com/deathuman/Baluffo/main/packaging/baluffo.png
 category: Development
-version: "0.3.086"
+version: "0.3.087"
 port: 8877
 description: >-
   Discover game industry jobs from studios worldwide. Filter openings, save jobs,
@@ -19,6 +19,11 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Release 0.3.086
+  Release 0.3.087
+
+
+  **Changed**
+
+  - No change to the app you use. This version only corrects the internal note that explains which long storage tasks hold a desktop close, so the note and the code say the same thing.
 storage:
   dataRoot: data

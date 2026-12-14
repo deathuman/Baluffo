@@ -32,10 +32,12 @@ Usage::
 A slice built with ``--from-rows`` carries the expected route for each row. The
 client checks the route the container returns from ``/sources/manual``: adapter,
 tenant when present, and the primary endpoint. A mismatch is deleted and refused,
-never approved. A refusal also stops the approval of every other row, so the
-active set stays unchanged. The read-back repeats the route check for rows the
-500-row surface shows. The plan prints the app version and warns when the slice
-needs the manual-add route truth. It refuses any build below
+never approved. A different id for the same board identity is accepted: the Ashby
+manual path writes an ``api_url`` id for a planned ``board_url`` id, and both fold
+to one board. A different board is still deleted and refused. A refusal also stops
+the approval of every other row, so the active set stays unchanged. The read-back
+repeats the route check for rows the 500-row surface shows. The plan prints the
+app version and warns when the slice needs the manual-add route truth. It refuses any build below
 ``MANUAL_ADD_FIX_VERSION`` when the slice needs that fix; 0.3.077-0.3.079 build
 the US Lever host or add the custom Teamtailor domain as static. The served
 ``source-registry-*.json`` files are a published export, not the live store:
@@ -65,6 +67,7 @@ from tools.container_registry_routes import (  # noqa: E402
     route_problems,
     version_at_least,
 )
+from tools.coverage_board_identity import registry_identity  # noqa: E402
 
 DEFAULT_OUT = REPO_ROOT / "_out" / "container-slice"
 BUCKETS = ("active", "pending", "rejected")
@@ -330,15 +333,32 @@ def apply_plan(base_url: str, plan: dict[str, Any], *, out_dir: Path) -> dict[st
             print(f"  manual {item['id']}: {status} with no sourceId; refusing")
             log["additions"][-1]["status"] = "missing-id"
             continue
-        if resolved_id and resolved_id != item["id"]:
-            # Inference produced a different identity (typically a static row
-            # instead of the provider board), which is the duplicate this slice
-            # exists to remove. Undo our own add and refuse the approval.
+        expected_identity = registry_identity(str(item["id"]))
+        resolved_identity = registry_identity(resolved_id)
+        folded = bool(
+            resolved_id
+            and resolved_id != item["id"]
+            and expected_identity
+            and expected_identity == resolved_identity
+        )
+        if resolved_id and resolved_id != item["id"] and not folded:
+            # Inference produced a different board (typically a static row instead
+            # of the provider board), which is the duplicate this slice exists to
+            # remove. Undo our own add and refuse the approval.
             print(f"  manual {item['id']}: resolved as {resolved_id}; refusing")
             log["additions"][-1]["status"] = "id-mismatch"
             if status == "added":
                 _request(base_url, "/registry/delete", payload={"ids": [resolved_id]})
+                log["additions"][-1]["deleted"] = True
             continue
+        if folded:
+            # The id spelling differs but the board identity is the same. The
+            # Ashby manual path returns an api_url id for a planned board_url id;
+            # deleting it would tombstone the board the slice wants to add.
+            print(
+                f"  manual {item['id']}: resolved as {resolved_id} "
+                "(same board identity); checking route"
+            )
         if problems:
             # The id is right but the row points somewhere else. This is the
             # quieter failure: an EU Lever board built against api.lever.co, or a
@@ -349,6 +369,9 @@ def apply_plan(base_url: str, plan: dict[str, Any], *, out_dir: Path) -> dict[st
                 _request(base_url, "/registry/delete", payload={"ids": [resolved_id]})
                 log["additions"][-1]["deleted"] = True
             continue
+        if folded:
+            # Only an accepted, route-checked fold is recorded as an identity fold.
+            log["additions"][-1]["identityFolded"] = True
         resolved.append(resolved_id)
     refused = [
         row

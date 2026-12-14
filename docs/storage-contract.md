@@ -219,14 +219,13 @@ WAL checkpoint and VACUUM scheduling is threshold-driven and asynchronous:
   through the store's retention observer, so an automatic pass reaches Admin
   Current Runs and Recent Runs the same way a fetch does; a pass the compaction
   hold refuses starts no work and writes no row. The row is owned by
-  `bridge_thread`, so a restart reaps it. It does not hold the bridge's
-  owner-session exit: the pass is bounded background housekeeping and the next
-  serve repeats it. `storage_rebuild` and `storage_reclaim` rows do hold that
-  exit, because an explicit copy that can run for hours must not be killed
-  mid-run. The desktop window's close confirmation follows the same rule: a
-  maintenance row does not veto the close. An exit during the compact copy
-  leaves its staging file beside the database; the original database stays
-  unchanged and the next pass rebuilds the copy.
+  `bridge_thread`, so a restart reaps it. The row holds neither the bridge's
+  owner-session exit nor the desktop window's close confirmation: the pass is
+  bounded housekeeping and the next serve repeats it. `storage_rebuild` and
+  `storage_reclaim` hold both, because an explicit copy that can run for hours
+  must not be killed mid-run. An exit during the compact copy leaves its
+  staging file beside the database; the original database stays unchanged and
+  the next pass rebuilds the copy.
 - A store that is asked to resume with nothing over threshold records
   `"not-needed"`.
 - A VACUUM runs its own `PRAGMA wal_checkpoint(TRUNCATE)` before and after the
