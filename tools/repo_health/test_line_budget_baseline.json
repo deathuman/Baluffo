@@ -95,7 +95,7 @@
     "tests/test_container_gateway.py": 557,
     "tests/test_container_version_policy.py": 604,
     "tests/test_local_data_store.py": 401,
-    "tests/test_release_docs.py": 413,
+    "tests/test_release_docs.py": 512,
     "tests/test_repo_guardrails.py": 712,
     "tests/test_precommit_gate.py": 453,
     "tests/tools/test_container_registry_slice.py": 637,

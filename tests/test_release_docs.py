@@ -100,6 +100,105 @@ def test_release_notes_guardrail_rejects_stale_version(repo_root: Path, tmp_path
         release_notes_path.write_bytes(original)
 
 
+# --- the note body, not only its heading -----------------------------------
+#
+# 0.3.087 shipped with a correct `## [0.3.087]` heading over a body that said
+# nothing had changed: the bump rendered both note files, the four fixes landed
+# after it, and only the changelog moved. The heading-only guard passed. These
+# fixtures reproduce that shape in a throwaway tree, so the failure is proven
+# without a bad file having to sit in the repository.
+
+_NOTES_TREE_VERSION = "0.9.901"
+_NOTES_TREE_CHANGELOG = (
+    "# Changelog\n\n---\n\n## [0.9.901] - 2026-01-02\n\n### Changed\n\n"
+    "- Jobs: a new source reads its directory.\n"
+    "- Admin: the rows keep their values.\n\n"
+    "### Notes\n\n- No data format changed.\n\n"
+    "## [0.9.900] - 2026-01-01\n\n### Changed\n\n- An older release's bullet.\n"
+)
+_NOTES_TREE_RELEASE_NOTES = (
+    "## [0.9.901] - 2026-01-02\n\n### Changed\n\n"
+    "- Jobs: a new source reads its directory.\n"
+    "- Admin: the rows keep their values.\n\n"
+    "### Notes\n\n- No data format changed.\n"
+)
+_NOTES_TREE_STALE_RELEASE_NOTES = (
+    "## [0.9.901] - 2026-01-02\n\n### Changed\n\n- No change to the app you use.\n"
+)
+# The bump writes a folded scalar that doubles every newline, so the value keeps
+# its own breaks. A fixture with single newlines would fold the bullets together
+# and test the wrong shape.
+_NOTES_TREE_UMBREL = (
+    'version: "0.9.901"\nreleaseNotes: >-\n'
+    "  Release 0.9.901\n\n\n  **Changed**\n\n"
+    "  - Jobs: a new source reads its directory.\n\n"
+    "  - Admin: the rows keep their values.\n"
+)
+_NOTES_TREE_STALE_UMBREL = (
+    'version: "0.9.901"\nreleaseNotes: >-\n'
+    "  Release 0.9.901\n\n\n  **Changed**\n\n"
+    "  - No change to the app you use.\n"
+)
+
+
+def _write_notes_tree(root: Path, *, release_notes: str, umbrel_notes: str) -> None:
+    """Write the four files the release-note guard reads into a throwaway tree."""
+    (root / "src").mkdir(parents=True, exist_ok=True)
+    (root / "src" / "app_version.py").write_text(
+        f'APP_VERSION = "{_NOTES_TREE_VERSION}"\n', encoding="utf-8"
+    )
+    (root / "docs").mkdir(exist_ok=True)
+    (root / "docs" / "CHANGELOG.md").write_text(_NOTES_TREE_CHANGELOG, encoding="utf-8")
+    (root / "release-notes.md").write_text(release_notes, encoding="utf-8")
+    manifest_dir = root / "deathuman-baluffo"
+    manifest_dir.mkdir(exist_ok=True)
+    (manifest_dir / "umbrel-app.yml").write_text(umbrel_notes, encoding="utf-8")
+
+
+def test_release_notes_guardrail_rejects_a_note_that_says_nothing_changed(
+    tmp_path: Path,
+) -> None:
+    """A note rendered before the fixes landed must fail, and pass once corrected.
+
+    The stale body keeps the right version heading on purpose: that is the shape
+    0.3.087 shipped, and the heading-only rule called it correct.
+    """
+    _write_notes_tree(
+        tmp_path, release_notes=_NOTES_TREE_RELEASE_NOTES, umbrel_notes=_NOTES_TREE_UMBREL
+    )
+    test_release_notes_artifact_matches_current_version(tmp_path)  # noqa: S101 - correct notes pass
+
+    _write_notes_tree(
+        tmp_path, release_notes=_NOTES_TREE_STALE_RELEASE_NOTES, umbrel_notes=_NOTES_TREE_UMBREL
+    )
+    with pytest.raises(AssertionError, match="release-notes.md is stale"):
+        test_release_notes_artifact_matches_current_version(tmp_path)
+
+    _write_notes_tree(
+        tmp_path, release_notes=_NOTES_TREE_RELEASE_NOTES, umbrel_notes=_NOTES_TREE_STALE_UMBREL
+    )
+    with pytest.raises(AssertionError, match="deathuman-baluffo/umbrel-app.yml's releaseNotes"):
+        test_release_notes_artifact_matches_current_version(tmp_path)
+
+
+def test_release_notes_guardrail_normalises_the_render(tmp_path: Path) -> None:
+    """Wrapping and the category heading shape must not fail the guard."""
+    wrapped = (
+        "## [0.9.901] - 2026-01-02\n\n### Changed\n\n"
+        "- Jobs: a new source reads its\n  directory.\n"
+        "- Admin: the rows keep their values.\n\n"
+        "### Notes\n\n- No data format changed.\n"
+    )
+    umbrel_wrapped = (
+        'version: "0.9.901"\nreleaseNotes: >-\n'
+        "  Release 0.9.901\n\n\n  **Changed**\n\n"
+        "  - Jobs: a new source reads its\n  directory.\n\n"
+        "  - Admin: the rows keep their values.\n"
+    )
+    _write_notes_tree(tmp_path, release_notes=wrapped, umbrel_notes=umbrel_wrapped)
+    test_release_notes_artifact_matches_current_version(tmp_path)  # noqa: S101 - only the render differs
+
+
 def test_umbrel_listing_notes_guardrail_accepts_current_tree(repo_root: Path) -> None:
     """The tracked Umbrel listing must name the current app version's release."""
     manifest_path = repo_root / "deathuman-baluffo" / "umbrel-app.yml"

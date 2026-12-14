@@ -283,8 +283,67 @@ def test_release_guide_is_canonical_single_source(repo_root: Path) -> None:
     assert len(text.splitlines()) > 0, "docs/RELEASE.md should not be empty."
 
 
+_NOTE_CATEGORY_HEADING = re.compile(r"^#{2,3}\s+(?P<name>.+?)\s*$")
+_NOTE_BOLD_HEADING = re.compile(r"^\*\*(?P<name>[^*]+)\*\*$")
+_NOTE_WHITESPACE = re.compile(r"\s+")
+
+
+def _release_note_category(line: str) -> str:
+    """The category a note line opens, lowercased, or "" when it opens none.
+
+    The changelog writes categories as `### Changed` and the Umbrel listing writes
+    them as `**Changed**`. Both name the same category, so the guard reads either
+    shape and a render difference cannot fail it.
+    """
+    for pattern in (_NOTE_CATEGORY_HEADING, _NOTE_BOLD_HEADING):
+        match = pattern.match(line)
+        if match:
+            return match.group("name").strip().lower()
+    return ""
+
+
+def _release_note_bullets(text: str, *, skip_categories: frozenset[str] = frozenset()) -> list[str]:
+    """The `- ` bullets of a note body, whitespace-normalised, in order.
+
+    A wrapped bullet is joined back into one line: the extracted changelog keeps the
+    section's wrapping and the Umbrel render joins it, and neither shape is content.
+    Bullets under a skipped category are left out, because the store copy drops
+    `### Notes` on purpose.
+    """
+    bullets: list[str] = []
+    skipping = False
+    for raw_line in str(text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        category = _release_note_category(line)
+        if category:
+            skipping = category in skip_categories
+            continue
+        if skipping:
+            continue
+        if line.startswith("- "):
+            bullets.append(_NOTE_WHITESPACE.sub(" ", line[2:]).strip())
+        elif bullets and raw_line[:1].isspace():
+            bullets[-1] = f"{bullets[-1]} {_NOTE_WHITESPACE.sub(' ', line)}".strip()
+    return bullets
+
+
 def test_release_notes_artifact_matches_current_version(repo_root: Path) -> None:
-    """Require the tracked `release-notes.md` artifact to be regenerated on release bumps."""
+    """Require both shipped note artifacts to carry the current changelog section.
+
+    Comparing the heading alone is how 0.3.087 shipped a note that said nothing had
+    changed: `release-notes.md` and the Umbrel listing were rendered at the version
+    bump, the four fixes landed afterwards, and only `docs/CHANGELOG.md` was updated.
+    Both files still opened with `## [0.3.087]`, so this check passed while the app
+    store told an install that the release carried no change.
+
+    The body is what a reader acts on, so the body is what this compares: the bullets
+    of the `## [<version>]` changelog section must appear, in order, in the tracked
+    `release-notes.md` and in the Umbrel listing's `releaseNotes` (which drops the
+    compatibility `### Notes` category). Whitespace and the category heading shape
+    are normalised, so the guard judges the text and not the render.
+    """
     release_notes_path = repo_root / "release-notes.md"
     assert release_notes_path.is_file(), (
         "release-notes.md must exist at the repo root; regenerate it with "
@@ -292,16 +351,59 @@ def test_release_notes_artifact_matches_current_version(repo_root: Path) -> None
     )
     release_notes_text = release_notes_path.read_text(encoding="utf-8")
     first_line = release_notes_text.splitlines()[0].strip()
-    app_version = get_app_version()
+    app_version = _repo_declared_version(repo_root)
     assert first_line.startswith(f"## [{app_version}]"), (
         f"release-notes.md is stale: its top heading is {first_line!r} but the current app "
         f"version is {app_version!r}. Release commits must regenerate it with "
         "`python scripts/extract_release_notes.py` so the tracked artifact matches the "
-        "versioned changelog section."
+        f"versioned changelog section `## [{app_version}]`."
     )
     assert "## [Unreleased]" not in release_notes_text, (
         "release-notes.md must hold a versioned section, not the Unreleased block; regenerate "
         "it with `python scripts/extract_release_notes.py`."
+    )
+
+    changelog_path = repo_root / "docs" / "CHANGELOG.md"
+    assert changelog_path.is_file(), (
+        "docs/CHANGELOG.md must exist so the released notes can be compared to the section "
+        f"that describes {app_version}."
+    )
+    sections = dict(_changelog_sections(changelog_path.read_text(encoding="utf-8")))
+    section_text = sections.get(app_version)
+    assert section_text is not None, (
+        f"docs/CHANGELOG.md has no `## [{app_version}]` section, so release-notes.md and the "
+        f"Umbrel listing cannot match a changelog section. Add the section for {app_version} "
+        "before the release commit."
+    )
+    expected = _release_note_bullets(section_text)
+    assert expected, (
+        f"docs/CHANGELOG.md's `## [{app_version}]` section carries no `- ` bullet, so there is "
+        "nothing to compare the released notes to. State the release's changes there."
+    )
+
+    actual = _release_note_bullets(release_notes_text)
+    assert actual == expected, (
+        f"release-notes.md is stale: its bullets do not match the `## [{app_version}]` section "
+        f"of docs/CHANGELOG.md (found {len(actual)}, expected {len(expected)}). Regenerate it "
+        "with `python scripts/extract_release_notes.py --version "
+        f"{app_version} --changelog docs/CHANGELOG.md` in the release commit, after the fixes "
+        "are in. A note rendered at the bump describes the release as it was before them."
+    )
+
+    manifest_path = repo_root / "deathuman-baluffo" / "umbrel-app.yml"
+    if not manifest_path.is_file():
+        return
+    manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8")) or {}
+    umbrel_notes = str(manifest.get("releaseNotes") or "")
+    expected_umbrel = _release_note_bullets(section_text, skip_categories=frozenset({"notes"}))
+    actual_umbrel = _release_note_bullets(umbrel_notes)
+    assert actual_umbrel == expected_umbrel, (
+        "deathuman-baluffo/umbrel-app.yml's releaseNotes are stale: its bullets do not match "
+        f"the `## [{app_version}]` section of docs/CHANGELOG.md (found {len(actual_umbrel)}, "
+        f"expected {len(expected_umbrel)}). Re-render them with the version bump's own "
+        "renderer (`scripts/bump_version.py`) in the release commit, after the fixes are in: "
+        "the app store describes the release it serves, so a note rendered at the bump tells "
+        "an install that the changes it is receiving never happened."
     )
 
 
@@ -543,6 +645,12 @@ _CHANGELOG_READERS_WITHOUT_A_LISTED_RULE = {
     ),
     "test_docs_avoid_stale_archive_and_generated_artifact_links": (
         "docs-tree link hygiene, which reads the changelog only to reject archive links in it"
+    ),
+    "test_release_notes_artifact_matches_current_version": (
+        "the note artifacts' body match to the current release section, stated in "
+        "docs/RELEASE.md's release-commit procedure: the version bump, the note render and "
+        "the fixes share one commit, and this check fails when a note describes an earlier "
+        "shape of that section"
     ),
     "test_changelog_rule_lists_match_registered_guardrails": (
         "this audit itself: it reads the rule lists rather than the log"
