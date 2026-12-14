@@ -34,6 +34,10 @@ RUN_OBSERVATION_FIELDS = (
     "lastProbedAt",
     "lastProbeStatus",
     "lastProbeError",
+    # Stamped by the stale-pending re-probe pass. Auto-approval reads it to tell a
+    # freshly measured row from one carrying a stored conflict-demote reason.
+    "probeEvidenceSource",
+    "reprobeEvidenceAt",
     "confidence",
     "evidenceScore",
     "evidenceTypes",

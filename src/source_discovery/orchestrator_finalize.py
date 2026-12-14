@@ -8,6 +8,7 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused discovery finali
 
 from __future__ import annotations
 
+import asyncio
 from collections import Counter
 from collections.abc import MutableMapping
 from typing import Any
@@ -18,11 +19,13 @@ from src import source_registry as source_registry_module
 from src.bridge.registry_tombstones import filter_tombstoned_rows
 from src.contracts import SCHEMA_VERSION
 from src.shared.coerce import as_dict as _as_dict
+from src.shared.profile_utils import run_profiled
 from src.shared.utils import now_iso
 from src.source_registry import hide_repeated_zero_job_pending, source_identity, unique_sources
 from src.source_registry_board_identity import filter_new_registry_rows
 from src.source_registry_state import transition_registry_to_pending
 
+from . import pending_reprobe
 from .core import apply_queue_balancing
 from .orchestrator_runtime import DiscoveryRunDeps, DiscoveryRunState
 from .provider_migration_advisory import stage_provider_candidates_with_diagnostics
@@ -213,6 +216,112 @@ def _dedupe_new_registry_candidates(
     return kept, payload
 
 
+def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> None:
+    """Re-probe the stale pending rows, inside a bounded per-run budget.
+
+    Auto-approval reads the evidence stored on a pending row, and that evidence was
+    measured when the board was found: a board that was empty or unreachable that
+    day stayed pending for good. This pass gives the oldest evidence a fresh
+    reading, so a board that serves jobs now can be approved now, and refreshes the
+    failure evidence so a block is honoured for 24 hours instead of every run.
+
+    The probe is the run's own probe path, and the budget is `pendingReprobePerRun`
+    (default 40), so a pending table is never paged in one run.
+    """
+    orchestrator = _require_root()
+    policy = pending_reprobe.resolve_pending_reprobe_policy(deps.thresholds)
+    selection = pending_reprobe.select_stale_rows(
+        state.pending_existing,
+        limit=policy.per_run,
+        at=now_iso(),
+    )
+    state.pending_reprobe = {
+        "reprobed": 0,
+        "approved": 0,
+        "keptPending": 0,
+        "skippedSettled": int(selection.settled_count),
+    }
+    # A root without the probe seam cannot probe; leave the counters at zero
+    # instead of paying for a batch no caller asked for.
+    if not callable(getattr(orchestrator, "async_probe_candidate", None)):
+        return
+    if not selection.rows:
+        orchestrator.emit_log(
+            "Pending re-probe: no stale row inside the budget "
+            f"(perRun={policy.per_run}, settled={selection.settled_count} "
+            f"{dict(selection.settled_by_reason)})."
+        )
+        return
+    from .orchestrator_probe import _browser_fallback_controls, _run_probe_batch
+
+    orchestrator.emit_log(
+        "Pending re-probe: "
+        f"selected={len(selection.rows)}, settled={selection.settled_count} "
+        f"{dict(selection.settled_by_reason)}, perRun={policy.per_run}."
+    )
+    probe_inputs = [pending_reprobe.probe_input(row) for row in selection.rows]
+    try_playwright, playwright_semaphore = _browser_fallback_controls(state=state)
+    results = run_profiled(
+        lambda: asyncio.run(
+            _run_probe_batch(
+                probe_inputs,
+                deps=deps,
+                try_playwright=try_playwright,
+                playwright_semaphore=playwright_semaphore,
+            )
+        ),
+        profile_name="discovery_probe_batch_pending_reprobe",
+    )
+    state.pending_existing = pending_reprobe.merge_results(
+        state.pending_existing,
+        results,
+        at=now_iso(),
+    )
+    probed_ids: set[str] = set()
+    for probe_row in probe_inputs:
+        for value in (probe_row.get("id"), source_identity(dict(probe_row))):
+            token = str(value or "").strip()
+            if token:
+                probed_ids.add(token)
+    state.pending_reprobe_ids = probed_ids
+    reprobed = len(results)
+    state.pending_reprobe = {
+        **dict(state.pending_reprobe),
+        "reprobed": reprobed,
+        "keptPending": reprobed,
+    }
+    orchestrator.emit_log(
+        f"Pending re-probe finished: reprobed={reprobed}, settled={selection.settled_count}."
+    )
+
+
+def _publish_pending_reprobe_counts(
+    *,
+    summary: dict[str, Any],
+    state: DiscoveryRunState,
+    final_state: dict[str, Any],
+) -> None:
+    """Fill the re-probe counters from the published registry state.
+
+    ``approved`` is read back, so the report cannot claim an approval the registry
+    did not take. A re-probed row that stayed pending is kept for review; nothing
+    is removed or rejected by this pass.
+    """
+    counters = dict(summary.get("pendingReprobe") or state.pending_reprobe or {})
+    if not counters:
+        return
+    active_ids = {
+        token
+        for row in final_state.get("active") or []
+        for token in (str(row.get("id") or "").strip(), source_identity(dict(row)))
+        if token
+    }
+    approved = len(state.pending_reprobe_ids & active_ids)
+    counters["approved"] = approved
+    counters["keptPending"] = max(0, int(counters.get("reprobed") or 0) - approved)
+    summary["pendingReprobe"] = counters
+
+
 def _build_failure_counter(failures: list[dict[str, Any]]) -> Counter[str]:
     failure_counter: Counter[str] = Counter()
     ignored_drop_reasons = {
@@ -301,6 +410,7 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
         root=orchestrator,
     )
 
+    _reprobe_stale_pending_rows(deps=deps, state=state)
     pending_rows = [
         hide_repeated_zero_job_pending(
             _pending_registry_row(row, at=review_timestamp),
@@ -377,6 +487,7 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
         phase_label="Discovery completed",
     )
     summary["gamedevmapAudit"] = dict(state.gamedevmap_audit_summary)
+    summary["pendingReprobe"] = dict(state.pending_reprobe)
     summary["directoryAudits"] = dict(state.directory_audit_summaries)
     summary["registryWriteDedupeCount"] = int(registry_write_dedupe["duplicateCount"])
     summary["registryWriteDedupeByState"] = dict(registry_write_dedupe.get("byMatchedState") or {})
@@ -542,6 +653,11 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
             }
             report["runtime"] = runtime_payload
         orchestrator.emit_log(f"Discovery registry publication failed: {exc}")
+    _publish_pending_reprobe_counts(
+        summary=summary,
+        state=state,
+        final_state=published_state or {},
+    )
     final_state = published_state or {
         "active": filter_tombstoned_rows(state.active, state.tombstones),
         "pending": pending_rows,

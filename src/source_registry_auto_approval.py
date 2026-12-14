@@ -39,6 +39,9 @@ AUTO_APPROVAL_BLOCKED_PENDING_REASONS = frozenset(
         "registry_conflict_adjudication_auto_demote",
     }
 )
+# Stamped by the discovery finalize re-probe pass on a pending row whose evidence it
+# just measured. A stored conflict-demote reason on such a row only loses a tie.
+AUTO_APPROVAL_REPROBE_EVIDENCE_SOURCE = "pending_reprobe"
 
 
 def _normalize_discovery_health_status(value: Any) -> str:
@@ -140,6 +143,31 @@ def _row_has_blocked_auto_approval_reason(row: dict[str, Any]) -> bool:
     return bool(reason_tokens & AUTO_APPROVAL_BLOCKED_PENDING_REASONS)
 
 
+def _has_fresh_reprobe_evidence(
+    row: dict[str, Any], report_row: dict[str, Any] | None = None
+) -> bool:
+    evidence_source = str(
+        row.get("probeEvidenceSource")
+        or as_json_object(report_row).get("probeEvidenceSource")
+        or ""
+    ).strip()
+    return evidence_source == AUTO_APPROVAL_REPROBE_EVIDENCE_SOURCE
+
+
+def _conflict_veto_applies(row: dict[str, Any], report_row: dict[str, Any] | None = None) -> bool:
+    """True when a stored conflict-demote reason still vetoes this row.
+
+    The reason was recorded against the evidence the board carried then, so on its
+    own it kept a good row out for good. Once the discovery finalize pass has
+    re-probed the row, the reason only loses a tie: the job-count, weak-signal and
+    board-duplicate checks below still decide, and a real duplicate of an active
+    row still does not approve.
+    """
+    return _row_has_blocked_auto_approval_reason(row) and not _has_fresh_reprobe_evidence(
+        row, report_row
+    )
+
+
 def _static_alias_keys(row: dict[str, Any]) -> set[str]:
     family_key = source_family_key(row)
     if not family_key:
@@ -206,7 +234,7 @@ def _pending_row_is_auto_approvable(
     Report-side queue throttles such as domain_cap do not override a clean pending row.
     """
     report = as_json_object(report_row)
-    if _row_has_blocked_auto_approval_reason(row):
+    if _conflict_veto_applies(row, report_row):
         return False
     if bool(row.get("deferred")):
         return False
@@ -363,7 +391,7 @@ def _auto_approve_pending_rows(
         report_row = report_candidates_by_id.get(row_id)
         merged_row = dict(report_row or row)
         promotion_reason = _promotion_reason_for_candidate(merged_row)
-        if row_id and _row_has_blocked_auto_approval_reason(row):
+        if row_id and _conflict_veto_applies(row, report_row):
             blocked_ids.add(row_id)
         if _pending_row_is_auto_approvable(row, report_row=report_row) and (
             _board_duplicate_blocks_approval(

@@ -241,6 +241,9 @@ ADAPTER_QUEUE_CAPS: dict[str, int] = {
     "personio": 3,
     "static": 8,
 }
+# Per-run budget for the stale-pending re-probe pass in the discovery finalize stage.
+# 0 turns the pass off. The pass is bounded so it never pages a whole pending table.
+PENDING_REPROBE_PER_RUN = 40
 PROBE_FAILURE_QUARANTINE_THRESHOLD = 3
 PROBE_FAILURE_MEMORY_RETENTION_DAYS = 45
 UNCAPPED_DISCOVERY_DOMAIN_QUEUE_CAP = 8
@@ -260,6 +263,7 @@ UNCAPPED_DISCOVERY_ADAPTER_QUEUE_CAPS: dict[str, int] = {
 }
 
 DEFAULT_DISCOVERY_THRESHOLDS: dict[str, int] = {
+    "pendingReprobePerRun": PENDING_REPROBE_PER_RUN,
     "minProviderEvidenceToProbe": MIN_PROVIDER_EVIDENCE_TO_PROBE,
     "minStaticEvidenceToProbe": MIN_STATIC_EVIDENCE_TO_PROBE,
     "minProviderEvidenceToQueue": MIN_PROVIDER_EVIDENCE_TO_QUEUE,

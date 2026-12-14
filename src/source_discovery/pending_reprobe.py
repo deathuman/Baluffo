@@ -1,0 +1,468 @@
+"""Fresh-evidence re-probe for stale pending registry rows.
+
+Auto-approval reads the probe evidence stored on a pending row, and that evidence
+was measured once, when the board was found. A board that was empty or
+unreachable on that day stays pending for good, even when it serves openings now.
+This leaf owns the bounded re-probe pass: which pending rows are stale, which sit
+inside a block cooldown, how a fresh result is written back, and the approval
+plan the run reports.
+
+It reuses the registry's existing board identity (``find_board_duplicate``) and
+probe evidence projection (``probe_evidence``) instead of restating either.
+
+AI boundary owns: stale-pending selection, the block cooldown, the fresh-evidence
+write-back, and the re-probe approval plan.
+AI boundary implement in: this leaf; probing stays in probe/probe_runtime and the
+finalize stage stays in orchestrator_finalize.py.
+AI boundary search before contracts: auto-approval policy, source registry identity,
+source registry review evidence, and the discovery finalize stage.
+AI boundary verify: ``python -m pytest tests/source_discovery/test_pending_reprobe.py``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from src.shared.utils import parse_iso
+from src.source_registry_auto_approval import (
+    AUTO_APPROVAL_BLOCKED_PENDING_REASONS,
+    AUTO_APPROVAL_REPROBE_EVIDENCE_SOURCE,
+)
+from src.source_registry_board_identity import find_board_duplicate
+from src.source_registry_identity import source_identity
+from src.source_registry_review import probe_evidence
+
+from .io_runtime import endpoint_url
+
+# The pass is bounded per run. A whole pending table is never paged: the budget is
+# spent oldest-evidence-first, so a row is reached within a few runs, not in one.
+DEFAULT_REPROBE_PER_RUN = 40
+# Stored evidence younger than this is an answer, not a question.
+STALE_EVIDENCE_HOURS = 24
+# A moment-limited server must not be retried on every run.
+BLOCK_STATUSES = frozenset({403, 429, 451})
+
+DECISION_APPROVE = "approve"
+DECISION_KEEP_PENDING = "keep_pending"
+
+_TRANSPORT_ERROR_TOKENS = (
+    "timed out",
+    "timeout",
+    "connection reset",
+    "connection refused",
+    "connection aborted",
+    "connection closed",
+    "remote end closed",
+    "network is unreachable",
+    "name or service not known",
+    "no address associated",
+    "temporary failure",
+    "certificate verify failed",
+    "sslv3",
+)
+
+# Fields the probe writes on the candidate it was given; they are the fresh result's
+# own detail and are copied back onto the pending row.
+_PROBE_COPY_BACK_FIELDS = (
+    "lastProbeCountReason",
+    "lastProbeCountConfidence",
+    "lastReliableJobsFound",
+    "lastProbeSampleUrls",
+    "lastProbeWeakSignal",
+)
+
+# Stored evidence that must not decide the new answer.
+_STALE_EVIDENCE_FIELDS = (
+    "lastProbeError",
+    "lastProbeStatus",
+    "lastProbeWeakSignal",
+    "lastProbeHttpStatus",
+    "weakSignal",
+    "deferred",
+    "deferReason",
+)
+
+
+@dataclass(frozen=True)
+class PendingReprobePolicy:
+    """Per-run budget for the stale-pending re-probe pass."""
+
+    per_run: int = DEFAULT_REPROBE_PER_RUN
+
+    @property
+    def enabled(self) -> bool:
+        return self.per_run > 0
+
+
+def resolve_pending_reprobe_policy(config: Mapping[str, Any] | None) -> PendingReprobePolicy:
+    """Read the budget; a missing key keeps the default, 0 turns the pass off."""
+    source = config if isinstance(config, Mapping) else {}
+    try:
+        per_run = max(0, int(source.get("pendingReprobePerRun", DEFAULT_REPROBE_PER_RUN)))
+    except (TypeError, ValueError, OverflowError):
+        per_run = DEFAULT_REPROBE_PER_RUN
+    return PendingReprobePolicy(per_run=per_run)
+
+
+@dataclass(frozen=True)
+class PendingReprobeSelection:
+    """Rows inside the budget, and the rows whose evidence is still an answer."""
+
+    rows: list[dict[str, Any]] = field(default_factory=list)
+    settled_count: int = 0
+    settled_by_reason: dict[str, int] = field(default_factory=dict)
+
+
+def _attempt_stamps(row: Mapping[str, Any]) -> tuple[str, str]:
+    """``(last probe stamp, last attempt stamp)`` for a pending row.
+
+    A row with no probe stamp falls back to the review projection's last attempt,
+    so a row whose only evidence is a fetch is still measured.
+    """
+    evidence = probe_evidence(dict(row))
+    attempt_stamp = str(evidence.get("lastAttemptAt") or "").strip()
+    probe_stamp = str(row.get("lastProbedAt") or attempt_stamp).strip()
+    return probe_stamp, attempt_stamp or probe_stamp
+
+
+def _age_hours(stamp: str, *, at: str) -> float | None:
+    then = parse_iso(stamp)
+    now = parse_iso(at)
+    if then is None or now is None:
+        return None
+    return (now - then).total_seconds() / 3600.0
+
+
+def _probe_status_code(row: Mapping[str, Any]) -> int | None:
+    from .probe import parse_probe_status
+
+    evidence = probe_evidence(dict(row))
+    for value in (
+        row.get("lastProbeStatus"),
+        row.get("lastProbeHttpStatus"),
+        evidence.get("status"),
+    ):
+        text = str(value or "").strip()
+        if not text:
+            continue
+        code = parse_probe_status(text)
+        if code is None and text.isdigit():
+            code = int(text)
+        if code is not None:
+            return code
+    return None
+
+
+def _is_transport_error(text: str) -> bool:
+    lowered = str(text or "").lower()
+    return bool(lowered) and any(token in lowered for token in _TRANSPORT_ERROR_TOKENS)
+
+
+def probe_ended_in_block(row: Mapping[str, Any]) -> bool:
+    """True when the last probe ended in a block or a transport error.
+
+    A block is a moment-limited server saying "not now": 403/429/451. A transport
+    error is the request never arriving. Neither is evidence about the board, so
+    the row is retried once the cooldown expires rather than every run.
+    """
+    if _probe_status_code(row) in BLOCK_STATUSES:
+        return True
+    evidence = probe_evidence(dict(row))
+    error = str(row.get("lastProbeError") or evidence.get("error") or "")
+    return _is_transport_error(error)
+
+
+def settled_reason(row: Mapping[str, Any], *, at: str) -> str:
+    """Why this row is not re-probed, or ``""`` when it is stale enough.
+
+    The block cooldown is read first: a probe that ended in a block an hour ago is
+    a cooldown, not an answer about the board.
+    """
+    probe_stamp, attempt_stamp = _attempt_stamps(row)
+    attempt_age = _age_hours(attempt_stamp, at=at)
+    if probe_ended_in_block(row) and attempt_age is not None and attempt_age < STALE_EVIDENCE_HOURS:
+        return "block_cooldown"
+    probe_age = _age_hours(probe_stamp, at=at)
+    if probe_age is not None and probe_age < STALE_EVIDENCE_HOURS:
+        return "fresh_evidence"
+    return ""
+
+
+def _evidence_sort_key(row: Mapping[str, Any]) -> tuple[int, float]:
+    then = parse_iso(_attempt_stamps(row)[0])
+    return (0, 0.0) if then is None else (1, then.timestamp())
+
+
+def select_stale_rows(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    limit: int,
+    at: str,
+) -> PendingReprobeSelection:
+    """Pick up to ``limit`` stale pending rows, oldest evidence first."""
+    if limit <= 0:
+        return PendingReprobeSelection()
+    ordered = sorted(
+        (dict(row) for row in rows if isinstance(row, Mapping)),
+        key=_evidence_sort_key,
+    )
+    selected: list[dict[str, Any]] = []
+    settled: dict[str, int] = {}
+    for row in ordered:
+        if len(selected) >= limit:
+            break
+        reason = settled_reason(row, at=at)
+        if reason:
+            settled[reason] = settled.get(reason, 0) + 1
+            continue
+        selected.append(row)
+    return PendingReprobeSelection(
+        rows=selected,
+        settled_count=sum(settled.values()),
+        settled_by_reason=settled,
+    )
+
+
+# Fields a registry id of the shape ``adapter:field:value`` records, and which an
+# older row may have lost in a schema change. Restoring them from the row's own id
+# is reading that row's declared locator, not inventing a new one.
+_ID_LOCATOR_FIELDS = frozenset(
+    {
+        "account",
+        "api_url",
+        "board_url",
+        "company_id",
+        "feed_url",
+        "listing_url",
+        "site_path",
+        "slug",
+        "subdomain",
+        "tenant",
+    }
+)
+
+
+def _url_from_row_id(row: Mapping[str, Any]) -> str:
+    parts = str(row.get("id") or row.get("sourceId") or "").strip().split(":", 2)
+    if len(parts) != 3:
+        return ""
+    tail = parts[2].strip()
+    return tail if tail.startswith(("http://", "https://")) else ""
+
+
+def _restore_locator_from_id(candidate: dict[str, Any]) -> None:
+    parts = str(candidate.get("id") or "").strip().split(":", 2)
+    if len(parts) != 3:
+        return
+    field_name, value = parts[1].strip(), parts[2].strip()
+    if (
+        field_name in _ID_LOCATOR_FIELDS
+        and value
+        and not str(candidate.get(field_name) or "").strip()
+    ):
+        candidate[field_name] = value
+
+
+def _first_page(row: Mapping[str, Any]) -> str:
+    pages = row.get("pages")
+    if not isinstance(pages, list):
+        return ""
+    return next((str(page).strip() for page in pages if str(page or "").strip()), "")
+
+
+def probe_input(row: Mapping[str, Any]) -> dict[str, Any]:
+    """A copy of a pending row shaped for the existing probe.
+
+    Stored evidence is stripped first: a previous weak flag or a queue deferral
+    from the run that found the board must not decide the new answer.
+    """
+    candidate = dict(row)
+    _restore_locator_from_id(candidate)
+    if not endpoint_url(candidate):
+        url = (
+            _url_from_row_id(candidate)
+            or _first_page(candidate)
+            or str(candidate.get("careersUrl") or candidate.get("url") or "").strip()
+        )
+        if url:
+            candidate["listing_url"] = url
+    for key in _STALE_EVIDENCE_FIELDS:
+        candidate.pop(key, None)
+    return candidate
+
+
+def _row_key(row: Mapping[str, Any]) -> str:
+    return str(row.get("id") or row.get("sourceId") or source_identity(dict(row)) or "").strip()
+
+
+def _apply_positive_result(row: dict[str, Any], *, jobs_found: int) -> None:
+    jobs = max(0, int(jobs_found))
+    row["jobsFound"] = jobs
+    row["sampleCount"] = jobs
+    row["lastProbeStatus"] = "ok"
+    row["lastProbeError"] = ""
+    # A queue deferral belonged to the run that found the board, not to the board.
+    row.pop("deferred", None)
+    row.pop("deferReason", None)
+    if not bool(row.get("lastProbeWeakSignal")):
+        row.pop("weakSignal", None)
+
+
+def _apply_failed_result(row: dict[str, Any], *, error: str) -> None:
+    from .probe import parse_probe_status
+
+    status = parse_probe_status(str(error or ""))
+    row["lastProbeStatus"] = str(status) if status is not None else "error"
+    row["lastProbeError"] = str(error or "probe failed")[:300]
+    if status is not None:
+        row["lastProbeHttpStatus"] = status
+
+
+def apply_probe_result(
+    row: Mapping[str, Any],
+    result: tuple[dict[str, Any], bool, int, str, int],
+    *,
+    at: str,
+) -> dict[str, Any]:
+    """Write one fresh probe result onto a pending row.
+
+    The row keeps its identity and lifecycle. Only the evidence fields change, and
+    the row is stamped with the evidence source so auto-approval can tell a
+    freshly measured row from one carrying a stored conflict-demote reason.
+    """
+    probe_row, ok, jobs_found, error, _duration_ms = result
+    updated = dict(row)
+    for field_name in _PROBE_COPY_BACK_FIELDS:
+        if field_name in probe_row:
+            updated[field_name] = probe_row[field_name]
+        else:
+            updated.pop(field_name, None)
+    updated["probeEvidenceSource"] = AUTO_APPROVAL_REPROBE_EVIDENCE_SOURCE
+    updated["reprobeEvidenceAt"] = at
+    updated["lastProbedAt"] = at
+    if ok:
+        _apply_positive_result(updated, jobs_found=jobs_found)
+    else:
+        _apply_failed_result(updated, error=error)
+    return updated
+
+
+def merge_results(
+    rows: Sequence[Mapping[str, Any]],
+    results: Sequence[tuple[dict[str, Any], bool, int, str, int]],
+    *,
+    at: str,
+) -> list[dict[str, Any]]:
+    """Return ``rows`` with every available fresh result written onto its own row."""
+    by_key = {
+        _row_key(probe_row): result
+        for result in results
+        for probe_row in (result[0],)
+        if _row_key(probe_row)
+    }
+    merged: list[dict[str, Any]] = []
+    for row in rows:
+        result = by_key.get(_row_key(row))
+        merged.append(apply_probe_result(row, result, at=at) if result else dict(row))
+    return merged
+
+
+@dataclass(frozen=True)
+class PendingReprobeDecision:
+    """What the rule does with one re-probed row, and why."""
+
+    source_id: str
+    action: str
+    reason: str
+    jobs: int
+    conflict_demote_reason: str = ""
+
+
+def _jobs_found(row: Mapping[str, Any]) -> int:
+    for key in ("jobsFound", "sampleCount", "lastJobsFound"):
+        try:
+            value = int(row.get(key) or 0)
+        except (TypeError, ValueError):
+            value = 0
+        if value > 0:
+            return value
+    return 0
+
+
+def conflict_demote_reason(row: Mapping[str, Any]) -> str:
+    """The stored conflict-demote token on this row, or ``""``."""
+    for value in (row.get("pendingReason"), row.get("stateChangedBy"), row.get("approvedBy")):
+        token = str(value or "").strip().lower()
+        if token in AUTO_APPROVAL_BLOCKED_PENDING_REASONS:
+            return token
+    return ""
+
+
+def decide(
+    row: Mapping[str, Any],
+    *,
+    active_rows: Sequence[Mapping[str, Any]] = (),
+    pending_rows: Sequence[Mapping[str, Any]] = (),
+) -> PendingReprobeDecision:
+    """Approve only on fresh jobs with no active and no other pending twin.
+
+    A conflict-demote reason is not consulted as a veto. It can only lose the tie:
+    when a duplicate or a weak signal is also present the row stays pending for
+    review, and when nothing else objects the fresh measurement decides.
+    """
+    identity = source_identity(dict(row))
+    jobs = _jobs_found(row)
+    conflict = conflict_demote_reason(row)
+    if jobs <= 0:
+        return PendingReprobeDecision(identity, DECISION_KEEP_PENDING, "no_jobs", 0, conflict)
+    if bool(row.get("weakSignal")):
+        return PendingReprobeDecision(
+            identity, DECISION_KEEP_PENDING, "weak_signal", jobs, conflict
+        )
+    matched, bucket = find_board_duplicate(
+        row,
+        active_rows=active_rows,
+        pending_rows=pending_rows,
+        exclude_ids=[identity] if identity else [],
+    )
+    if matched is not None:
+        reason = f"duplicate_of_{bucket or 'existing'}"
+        return PendingReprobeDecision(identity, DECISION_KEEP_PENDING, reason, jobs, conflict)
+    return PendingReprobeDecision(identity, DECISION_APPROVE, "fresh_jobs", jobs, conflict)
+
+
+def approval_plan(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    active_rows: Sequence[Mapping[str, Any]] = (),
+    pending_rows: Sequence[Mapping[str, Any]] = (),
+) -> list[PendingReprobeDecision]:
+    """The rule's decision for every re-probed row, in input order."""
+    return [
+        decide(row, active_rows=active_rows, pending_rows=pending_rows)
+        for row in rows
+        if isinstance(row, Mapping)
+    ]
+
+
+__all__ = [
+    "DECISION_APPROVE",
+    "DECISION_KEEP_PENDING",
+    "DEFAULT_REPROBE_PER_RUN",
+    "STALE_EVIDENCE_HOURS",
+    "PendingReprobeDecision",
+    "PendingReprobePolicy",
+    "PendingReprobeSelection",
+    "apply_probe_result",
+    "approval_plan",
+    "conflict_demote_reason",
+    "decide",
+    "merge_results",
+    "probe_ended_in_block",
+    "probe_input",
+    "resolve_pending_reprobe_policy",
+    "select_stale_rows",
+    "settled_reason",
+]
