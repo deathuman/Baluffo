@@ -75,6 +75,36 @@ def test_source_registry_current_table_rows_are_limited_by_bucket() -> None:
             assert "rejected" not in rows
 
 
+def test_source_registry_current_table_rows_page_after_a_key() -> None:
+    with workspace_tmpdir("source-registry-runtime-page-rows") as data_dir:
+        with BaluffoStore(data_dir) as store:
+            runtime = SourceRegistryRuntimeStore(store)
+            state = {
+                "active": [],
+                "pending": [{"id": f"id{index}", "name": f"Row {index}"} for index in range(5)],
+                "rejected": [],
+            }
+            runtime.replace_state(state=state, tombstones={}, generation="registry-page-test")
+
+            first = runtime.table_rows_for_current_generation(
+                buckets=["pending"], limit_per_bucket=2
+            )["pending"]
+            second = runtime.table_rows_for_current_generation(
+                buckets=["pending"],
+                limit_per_bucket=2,
+                after_id_by_bucket={"pending": "id1"},
+            )["pending"]
+            last = runtime.table_rows_for_current_generation(
+                buckets=["pending"],
+                limit_per_bucket=2,
+                after_id_by_bucket={"pending": "id3"},
+            )["pending"]
+
+            assert [row["id"] for row in first] == ["id0", "id1"]
+            assert [row["id"] for row in second] == ["id2", "id3"]
+            assert [row["id"] for row in last] == ["id4"]
+
+
 def test_source_registry_stage_is_invisible_until_publish() -> None:
     with workspace_tmpdir("source-registry-runtime-stage") as data_dir:
         with BaluffoStore(data_dir) as store:

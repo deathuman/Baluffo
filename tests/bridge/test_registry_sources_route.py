@@ -92,6 +92,42 @@ def test_registry_sources_caps_limit_per_bucket_at_500(tmp_path: Path) -> None:
     assert calls["buckets"] == ["active"]
 
 
+def test_registry_sources_passes_a_bucket_cursor(tmp_path: Path) -> None:
+    api = make_stub_bridge_api(tmp_path, FakeDesktopLocalDataStore())
+    payload_fn, calls = _compact_stub()
+    api.get_registry_compact_table_payload = payload_fn
+
+    assert handle_get(
+        FakeHandler(),
+        api=api,
+        path="/registry/sources",
+        query={"buckets": ["pending"], "limitPerBucket": ["500"], "cursor": ["pending:p0"]},
+    )
+
+    assert calls["cursors"] == {"pending": "p0"}
+    assert calls["limit_per_bucket"] == 500
+
+
+def test_registry_sources_rejects_an_invalid_cursor(tmp_path: Path) -> None:
+    api = make_stub_bridge_api(tmp_path, FakeDesktopLocalDataStore())
+    payload_fn, calls = _compact_stub()
+    api.get_registry_compact_table_payload = payload_fn
+
+    for cursor in ("nope", "pending:", "bucket:p0"):
+        handler = FakeHandler()
+        assert handle_get(
+            handler,
+            api=api,
+            path="/registry/sources",
+            query={"buckets": ["pending"], "cursor": [cursor]},
+        )
+        payload = handler.sent[-1]["payload"]
+        assert handler.sent[-1]["status"] == 400
+        assert payload["invalidCursor"] == cursor
+        assert payload["cursorFormat"] == "<bucket>:<row id>"
+    assert calls == {}
+
+
 def test_registry_sources_rejects_removed_legacy_params(tmp_path: Path) -> None:
     api = make_stub_bridge_api(tmp_path, FakeDesktopLocalDataStore())
 

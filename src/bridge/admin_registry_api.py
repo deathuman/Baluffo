@@ -21,6 +21,7 @@ class _RegistryServiceLike(Protocol):
         buckets: list[str],
         limit_per_bucket: int,
         include_hidden_pending: bool = False,
+        cursors: dict[str, str] | None = None,
     ) -> JsonObject: ...
     def get_auto_heal_report(self) -> JsonObject: ...
     def load_tombstones(self) -> JsonObject: ...
@@ -151,6 +152,7 @@ def get_registry_compact_table_payload(
     buckets: list[str],
     limit_per_bucket: int,
     include_hidden_pending: bool = False,
+    cursors: dict[str, str] | None = None,
 ) -> JsonObject:
     return (
         cast(_AdminBridgeRoot, root_mod)
@@ -159,6 +161,7 @@ def get_registry_compact_table_payload(
             buckets=buckets,
             limit_per_bucket=limit_per_bucket,
             include_hidden_pending=include_hidden_pending,
+            cursors=cursors,
         )
     )
 

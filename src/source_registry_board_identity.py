@@ -376,6 +376,19 @@ def board_identity(row: Mapping[str, Any]) -> str:
     return ""
 
 
+def board_hosts(row: Mapping[str, Any]) -> tuple[str, ...]:
+    """Hosts named by a row's own URL fields, lowercased and ``www``-stripped.
+
+    Two rows on one host are the same board served twice, even when one names a
+    provider tenant and the other names the page.  Used where the registry needs
+    host identity rather than the full board key.
+    """
+    if not isinstance(row, Mapping):
+        return ()
+    hosts = [(urlparse(url).hostname or "").lower().removeprefix("www.") for url in _row_urls(row)]
+    return tuple(dict.fromkeys(host for host in hosts if host))
+
+
 def static_root_domain(row: Mapping[str, Any]) -> str:
     """Return the registrable root host for a static row, or ``""``.
 
@@ -494,6 +507,7 @@ def filter_new_registry_rows(
 
 
 __all__ = [
+    "board_hosts",
     "board_identity",
     "chain_identity",
     "filter_new_registry_rows",

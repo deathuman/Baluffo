@@ -371,10 +371,22 @@ class SourceRegistryRuntimeStore:
         *,
         buckets: Sequence[str],
         limit_per_bucket: int,
+        after_id_by_bucket: Mapping[str, str] | None = None,
     ) -> dict[str, list[dict[str, Any]]]:
+        """Read one page of rows per bucket in key order.
+
+        The order is the stored ``source_identity``, ascending.  That key never
+        changes for a row, so a page cursor stays valid when another row is
+        approved or removed between two pages: the next page continues after
+        the same key instead of restarting from a shifted ordinal.
+        """
         generation = self.current_generation()
         selected = [bucket for bucket in buckets if bucket in SOURCE_REGISTRY_BUCKETS]
         limit = max(1, int(limit_per_bucket or 1))
+        after_ids = {
+            _clean_text(bucket): _clean_text(value).lower()
+            for bucket, value in dict(after_id_by_bucket or {}).items()
+        }
         rows_by_bucket: dict[str, list[dict[str, Any]]] = {bucket: [] for bucket in selected}
         if not generation or not selected:
             return rows_by_bucket
@@ -383,11 +395,11 @@ class SourceRegistryRuntimeStore:
                 """
                 SELECT payload_json
                 FROM source_registry_rows
-                WHERE registry_generation = ? AND bucket = ?
-                ORDER BY row_ordinal ASC
+                WHERE registry_generation = ? AND bucket = ? AND source_identity > ?
+                ORDER BY source_identity ASC
                 LIMIT ?
                 """,
-                (generation, bucket, limit),
+                (generation, bucket, after_ids.get(bucket, ""), limit),
             )
             rows_by_bucket[bucket] = [_json_loads_object(row.get("payload_json")) for row in rows]
         return rows_by_bucket

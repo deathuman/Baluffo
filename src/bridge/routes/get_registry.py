@@ -66,6 +66,25 @@ def _registry_table_limit_per_bucket(query: dict[str, list[str]]) -> int:
     return min(value, 500)
 
 
+def _registry_table_cursors(query: dict[str, list[str]]) -> tuple[dict[str, str], str]:
+    """Read the page cursor, written ``<bucket>:<row id>``.
+
+    The cursor is the last row id a caller already has.  Rows are read in stored
+    key order, so a page that starts after an id never repeats or skips another
+    row when a different row is approved between two page reads.  A request
+    without a cursor is the first page, unchanged.
+    """
+    raw = str((query.get("cursor") or [""])[0] or "").strip()
+    if not raw:
+        return {}, ""
+    bucket, separator, identity = raw.partition(":")
+    bucket = bucket.strip().lower()
+    identity = identity.strip()
+    if not separator or not identity or bucket not in {"pending", "active", "rejected"}:
+        return {}, raw
+    return {bucket: identity}, ""
+
+
 def _removed_registry_sources_params(query: dict[str, list[str]]) -> list[str]:
     """Legacy modes removed from /registry/sources; any value means a caller
     still expects the old behavior and must get a loud error instead of a
@@ -122,18 +141,27 @@ def _registry_sources_payload(
             "invalidBuckets": invalid,
         }
     limit_per_bucket = _registry_table_limit_per_bucket(query) or 25
+    cursors, invalid_cursor = _registry_table_cursors(query)
+    if invalid_cursor:
+        return 400, {
+            "ok": False,
+            "error": "invalid registry sources cursor",
+            "invalidCursor": invalid_cursor,
+            "cursorFormat": "<bucket>:<row id>",
+        }
     started_at = time.perf_counter()
     failed = True
     row_count = 0
     storage_kind = "normalized"
     try:
-        payload = _as_dict(
-            api.get_registry_compact_table_payload(
-                buckets=buckets,
-                limit_per_bucket=limit_per_bucket,
-                include_hidden_pending=_include_hidden_pending_registry_rows(query),
-            )
-        )
+        page_kwargs: dict[str, Any] = {
+            "buckets": buckets,
+            "limit_per_bucket": limit_per_bucket,
+            "include_hidden_pending": _include_hidden_pending_registry_rows(query),
+        }
+        if cursors:
+            page_kwargs["cursors"] = cursors
+        payload = _as_dict(api.get_registry_compact_table_payload(**page_kwargs))
         sources = _as_dict(payload.get("sources"))
         summary = _as_dict(payload.get("summary"))
         row_count = sum(len(rows) for rows in sources.values())

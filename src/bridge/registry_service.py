@@ -56,6 +56,7 @@ from src.source_registry import (
     summarize_json_array_storage,
     unique_sources,
 )
+from src.source_registry_board_identity import board_hosts
 from src.source_registry_review import (
     PendingReviewIndex,
     apply_pending_review_annotations,
@@ -106,6 +107,18 @@ _DUPLICATE_STATE_FIELDS = {
     "approvedBy",
     "liveAt",
 }
+
+# Actors that stamp a row when a person or the discovery run explicitly approves
+# it.  A load-time safe demotion must not overrule an explicit approve unless the
+# same board host is already served by another active row; a person's decision is
+# not weaker than the bot's, and Lionbridge (`careers.lionbridge.com`) stays
+# demotable while its Teamtailor row is active.
+_EXPLICIT_APPROVE_ACTORS = frozenset(
+    {"discovery_auto_approve", "registry_manual_approve", "registry_approve"}
+)
+# A static page is not a board feed: only a real provider row can outrank an
+# approved row on the same host.
+_NON_PROVIDER_ADAPTERS = frozenset({"", "static"})
 
 _STORAGE_OPERATION_ERRORS = (
     BaluffoStoreError,
@@ -551,19 +564,47 @@ class RegistryService:
         return load_json_object(source_state_path, {})
 
     @staticmethod
+    def _provider_host_owners(active_rows: list[dict[str, Any]]) -> dict[str, str]:
+        """The active provider board that serves each host, first row wins."""
+        owners: dict[str, str] = {}
+        for row in active_rows:
+            adapter = str(row.get("adapter") or "").strip().lower()
+            identity = source_identity(row)
+            if not identity or adapter in _NON_PROVIDER_ADAPTERS:
+                continue
+            for host in board_hosts(row):
+                owners.setdefault(host, identity)
+        return owners
+
+    @staticmethod
+    def _holds_explicit_approve(row: dict[str, Any]) -> bool:
+        """True when a person or the discovery run approved this row itself."""
+        actors = {
+            str(row.get("stateChangedBy") or "").strip(),
+            str(row.get("approvedBy") or "").strip(),
+        }
+        return bool(actors & _EXPLICIT_APPROVE_ACTORS)
+
+    @staticmethod
     def _load_time_safe_demotion_protected_ids(
         state: dict[str, list[dict[str, Any]]],
     ) -> set[str]:
+        """Ids an explicit approve owns, unless that host is already active.
+
+        Every explicit approve counts, from the discovery run and from a person
+        alike.  The protection stops at host identity: when another active row
+        already serves the same host, the approved row is a second copy of a
+        board that is already active, and the safe demotion may still retire it.
+        """
+        active_rows = [row for row in state.get("active") or [] if isinstance(row, dict)]
+        owners = RegistryService._provider_host_owners(active_rows)
         protected: set[str] = set()
-        for row in list(state.get("active") or []):
-            if not isinstance(row, dict):
-                continue
-            state_changed_by = str(row.get("stateChangedBy") or "").strip()
-            approved_by = str(row.get("approvedBy") or "").strip()
-            if "discovery_auto_approve" not in {state_changed_by, approved_by}:
-                continue
+        for row in active_rows:
             identity = source_identity(row)
-            if identity:
+            if not identity or not RegistryService._holds_explicit_approve(row):
+                continue
+            weaker = any(owners.get(host) not in (None, identity) for host in board_hosts(row))
+            if not weaker:
                 protected.add(identity)
         return protected
 
@@ -888,10 +929,12 @@ class RegistryService:
         buckets: list[str],
         limit_per_bucket: int,
         include_hidden_pending: bool = False,
+        cursors: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         mode = self._authority_mode()
         selected = [bucket for bucket in buckets if bucket in {"pending", "active", "rejected"}]
         limit = max(1, int(limit_per_bucket or 1))
+        after_ids = self._table_after_ids(cursors, selected)
         if mode != "sqlite":
             # ponytail: JSON-authority deployments (default outside sqlite
             # migration) have no compact storage lane; the old stub returned
@@ -902,6 +945,7 @@ class RegistryService:
                 limit_per_bucket=limit,
                 include_hidden_pending=include_hidden_pending,
                 authority_mode=mode,
+                after_ids=after_ids,
             )
         try:
             summary = {
@@ -928,14 +972,16 @@ class RegistryService:
                     "tableTruncatedBuckets": {},
                 },
             }
-        query_limit = limit
-        if "pending" in selected and not include_hidden_pending:
-            query_limit = max(limit, limit * 3)
         try:
-            rows = self._runtime_store().table_rows_for_current_generation(
-                buckets=selected,
-                limit_per_bucket=query_limit,
-            )
+            pages = {
+                bucket: self._sqlite_table_page(
+                    bucket,
+                    limit=limit,
+                    after_id=after_ids.get(bucket, ""),
+                    include_hidden_pending=include_hidden_pending,
+                )
+                for bucket in selected
+            }
         except _STORAGE_OPERATION_ERRORS:
             return {
                 "ok": True,
@@ -950,12 +996,7 @@ class RegistryService:
                     "tableTruncatedBuckets": {},
                 },
             }
-        if "pending" in rows and not include_hidden_pending:
-            rows["pending"] = [
-                row for row in rows["pending"] if not self._pending_is_hidden_for_summary(row)
-            ][:limit]
-        for bucket in list(rows):
-            rows[bucket] = rows[bucket][:limit]
+        rows = {bucket: page["rows"] for bucket, page in pages.items()}
         review_index = (
             self._sqlite_review_index(str(summary.get("generation") or ""))
             if "pending" in rows
@@ -973,8 +1014,92 @@ class RegistryService:
                 **summary,
                 **(review_index.summary_counts() if review_index else {}),
                 "tableLimitPerBucket": limit,
-                "tableTruncatedBuckets": {},
+                **self._table_paging_meta(summary, pages),
             },
+        }
+
+    @staticmethod
+    def _table_after_ids(cursors: dict[str, str] | None, selected: list[str]) -> dict[str, str]:
+        return {
+            str(bucket): str(value).strip().lower()
+            for bucket, value in dict(cursors or {}).items()
+            if str(bucket) in selected and str(value or "").strip()
+        }
+
+    @staticmethod
+    def _table_paging_meta(
+        summary: dict[str, Any], pages: dict[str, dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Paging metadata for one compact-table page.
+
+        ``tableBucketTotals`` is the bucket size, not the page size.  A client
+        follows ``tableNextCursors`` until it is empty; ``tableTruncatedBuckets``
+        keeps its old meaning (a bucket whose page is not the whole bucket) and
+        is now actually reported.
+        """
+        totals = {
+            bucket: RegistryService._summary_int(summary.get(f"{bucket}Count")) for bucket in pages
+        }
+        return {
+            "tableBucketTotals": totals,
+            "tablePageRows": {bucket: len(page["rows"]) for bucket, page in pages.items()},
+            "tableNextCursors": {
+                bucket: str(page["nextCursor"] or "") for bucket, page in pages.items()
+            },
+            "tableTruncatedBuckets": {
+                bucket: True for bucket, page in pages.items() if page["hasMore"]
+            },
+        }
+
+    def _sqlite_table_page(
+        self,
+        bucket: str,
+        *,
+        limit: int,
+        after_id: str,
+        include_hidden_pending: bool,
+    ) -> dict[str, Any]:
+        """One page of a bucket, read in stored key order and filled to ``limit``.
+
+        The hidden-pending filter is applied after the read, so the loop keeps
+        reading from the last key it saw until the page is full or the bucket
+        ends.  A short page therefore means the bucket is exhausted, never that
+        hidden rows were skipped.
+        """
+        store = self._runtime_store()
+        rows: list[dict[str, Any]] = []
+        cursor = after_id
+        want = limit + 1
+        filtered = bucket == "pending" and not include_hidden_pending
+        for _attempt in range(40):
+            chunk = want if not filtered else max(want * 3, 60)
+            page = (
+                store.table_rows_for_current_generation(
+                    buckets=[bucket],
+                    limit_per_bucket=chunk,
+                    after_id_by_bucket={bucket: cursor} if cursor else None,
+                ).get(bucket)
+                or []
+            )
+            if not page:
+                break
+            for row in page:
+                if filtered and self._pending_is_hidden_for_summary(row):
+                    continue
+                rows.append(row)
+                if len(rows) >= want:
+                    break
+            next_cursor = str(source_identity(dict(page[-1])) or "").lower()
+            if len(rows) >= want or not next_cursor or next_cursor == cursor:
+                cursor = next_cursor or cursor
+                break
+            cursor = next_cursor
+        has_more = len(rows) > limit
+        kept = rows[:limit]
+        return {
+            "rows": kept,
+            "hasMore": has_more,
+            "nextCursor": (str(source_identity(dict(kept[-1])) or "") if kept and has_more else ""),
         }
 
     def _sqlite_review_index(self, generation: str) -> PendingReviewIndex | None:
@@ -1004,6 +1129,7 @@ class RegistryService:
         limit_per_bucket: int,
         include_hidden_pending: bool,
         authority_mode: str,
+        after_ids: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         try:
             state = self._json_table_state()
@@ -1035,17 +1161,24 @@ class RegistryService:
             "active": [dict(r) for r in state.get("active") or [] if isinstance(r, dict)],
             "rejected": [dict(r) for r in state.get("rejected") or [] if isinstance(r, dict)],
         }
+        cursors = dict(after_ids or {})
+        pages = {
+            bucket: self._json_table_page(
+                row_sources.get(bucket, []),
+                limit=limit_per_bucket,
+                after_id=cursors.get(bucket, ""),
+            )
+            for bucket in buckets
+        }
         compact_sources = {
-            bucket: [
-                compact_registry_source_table_row(row)
-                for row in row_sources.get(bucket, [])[:limit_per_bucket]
-            ]
+            bucket: [compact_registry_source_table_row(row) for row in pages[bucket]["rows"]]
             for bucket in buckets
         }
         if "pending" in compact_sources:
             compact_sources["pending"] = apply_pending_review_annotations(
                 compact_sources["pending"], review_index
             )
+        summary_counts = self.summarize_state(state)
         return {
             "ok": True,
             "summaryView": True,
@@ -1053,14 +1186,36 @@ class RegistryService:
             "source": "registry-json-table",
             "sources": compact_sources,
             "summary": {
-                **self.summarize_state(state),
+                **summary_counts,
                 **review_index.summary_counts(),
                 "authorityMode": authority_mode,
                 "summaryExact": True,
                 "countBasis": "normalized",
                 "tableLimitPerBucket": limit_per_bucket,
-                "tableTruncatedBuckets": {},
+                **self._table_paging_meta(summary_counts, pages),
             },
+        }
+
+    @staticmethod
+    def _json_table_page(
+        rows: list[dict[str, Any]], *, limit: int, after_id: str
+    ) -> dict[str, Any]:
+        """One page of JSON rows in stored key order, after ``after_id``."""
+        ordered = sorted(rows, key=lambda row: str(source_identity(dict(row)) or "").lower())
+        start = 0
+        if after_id:
+            start = len(ordered)
+            for index, row in enumerate(ordered):
+                if str(source_identity(dict(row)) or "").lower() > after_id:
+                    start = index
+                    break
+        page = ordered[start : start + limit + 1]
+        kept = page[:limit]
+        has_more = len(page) > limit
+        return {
+            "rows": kept,
+            "hasMore": has_more,
+            "nextCursor": (str(source_identity(dict(kept[-1])) or "") if kept and has_more else ""),
         }
 
     def persist_state(
