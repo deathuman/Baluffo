@@ -230,16 +230,20 @@ def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunSt
     """
     orchestrator = _require_root()
     policy = pending_reprobe.resolve_pending_reprobe_policy(deps.thresholds)
+    reprobe_at = now_iso()
     selection = pending_reprobe.select_stale_rows(
         state.pending_existing,
         limit=policy.per_run,
-        at=now_iso(),
+        at=reprobe_at,
     )
     state.pending_reprobe = {
         "reprobed": 0,
         "approved": 0,
         "keptPending": 0,
         "skippedSettled": int(selection.settled_count),
+        "skippedByReason": dict(selection.settled_by_reason),
+        "settledUnusable": 0,
+        "settledRepeatedFailure": 0,
     }
     # A root without the probe seam cannot probe; leave the counters at zero
     # instead of paying for a batch no caller asked for.
@@ -275,7 +279,18 @@ def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunSt
     state.pending_existing = pending_reprobe.merge_results(
         state.pending_existing,
         results,
-        at=now_iso(),
+        at=reprobe_at,
+    )
+    settled_now = [
+        row for row in state.pending_existing if str(row.get("probeSettledAt") or "") == reprobe_at
+    ]
+    unusable_settled = sum(
+        1 for row in settled_now if row.get("probeSettledReason") == "unusable_source"
+    )
+    repeated_settled = sum(
+        1
+        for row in settled_now
+        if str(row.get("probeSettledReason") or "").startswith("repeated_failure")
     )
     probed_ids: set[str] = set()
     for probe_row in probe_inputs:
@@ -289,9 +304,12 @@ def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunSt
         **dict(state.pending_reprobe),
         "reprobed": reprobed,
         "keptPending": reprobed,
+        "settledUnusable": unusable_settled,
+        "settledRepeatedFailure": repeated_settled,
     }
     orchestrator.emit_log(
-        f"Pending re-probe finished: reprobed={reprobed}, settled={selection.settled_count}."
+        f"Pending re-probe finished: reprobed={reprobed}, settled={selection.settled_count}, "
+        f"settledUnusable={unusable_settled}, settledRepeatedFailure={repeated_settled}."
     )
 
 

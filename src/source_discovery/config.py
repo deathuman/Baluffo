@@ -577,8 +577,8 @@ STATIC_DISCOVERY_CANDIDATES: list[dict[str, Any]] = [
         "name": "CrazyGames (Recruitee)",
         "studio": "CrazyGames",
         "adapter": "recruitee",
-        "subdomain": "jobs.crazygames.com",
-        "api_url": "https://jobs.crazygames.com/api/offers/",
+        "subdomain": "crazygames",
+        "api_url": "https://crazygames.recruitee.com/api/offers/",
         "nlPriority": False,
     },
     {

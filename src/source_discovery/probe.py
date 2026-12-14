@@ -34,6 +34,7 @@ from src.jobs.adapters.provider_structured_listing import (
 )
 from src.jobs.common.fetch import RATE_LIMIT_RETRY_FLOOR_S
 from src.jobs.common.no_openings import contains_no_openings_marker, visible_text_from_html
+from src.source_registry_probe_endpoint import with_probe_endpoint
 from src.url_hosts import host_matches_domain_pattern, host_matches_subdomain
 
 from .io_runtime import endpoint_url
@@ -1111,6 +1112,14 @@ def _probe_with_playwright(
     return None
 
 
+def _fill_probe_endpoint(candidate: dict[str, Any]) -> None:
+    """Fill the endpoint the adapter builds from this row's own identity."""
+    shaped = with_probe_endpoint(candidate)
+    for key, value in shaped.items():
+        if not candidate.get(key):
+            candidate[key] = value
+
+
 def probe_candidate(
     candidate: dict[str, Any],
     timeout_s: int,
@@ -1118,6 +1127,7 @@ def probe_candidate(
     fetcher=fetch_text,
     try_playwright: TryPlaywrightFn | None = None,
 ) -> tuple[bool, int, str]:
+    _fill_probe_endpoint(candidate)
     adapter = str(candidate.get("adapter") or "").strip().lower()
     url = endpoint_url(candidate)
     if not adapter or not url:
@@ -1251,6 +1261,7 @@ async def async_probe_candidate(
     try_playwright: TryPlaywrightFn | None = None,
     playwright_semaphore: asyncio.Semaphore | None = None,
 ) -> tuple[bool, int, str]:
+    _fill_probe_endpoint(candidate)
     adapter = str(candidate.get("adapter") or "").strip().lower()
     url = endpoint_url(candidate)
     if not adapter or not url:

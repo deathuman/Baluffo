@@ -392,6 +392,47 @@ def test_finalize_reports_a_settled_row_and_probes_a_stale_one(
     assert staged["pending"][0]["probeEvidenceSource"] == AUTO_APPROVAL_REPROBE_EVIDENCE_SOURCE
 
 
+def test_finalize_counts_a_row_settled_for_an_unusable_shape(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stale = _greenhouse_row("greenhouse:slug:larian-studios", lastProbedAt=_ago(72))
+
+    async def fake_batch(rows: list[dict[str, Any]], **_kwargs: Any) -> list[Any]:
+        return [(dict(row), False, 0, "missing adapter or URL", 5) for row in rows]
+
+    monkeypatch.setattr(orchestrator_probe, "_run_probe_batch", fake_batch)
+
+    class Root:
+        DEFAULT_APPROVAL_STATE_PATH = tmp_path / "source-approval-state.json"
+
+        def emit_log(self, message: str) -> None:
+            return None
+
+        def async_probe_candidate(self, *_args: Any, **_kwargs: Any) -> Any:
+            raise AssertionError("the batch stub must replace the real probe")
+
+        def _discovery_report_write_path(self) -> Path:
+            return tmp_path / "source-discovery-report.json"
+
+        def save_json_atomic(self, path: Path, payload: Any) -> None:
+            return None
+
+        def apply_discovery_approval_to_authority(self, **kwargs: Any) -> Any:
+            return (
+                {"active": [], "pending": kwargs["pending_rows"], "rejected": []},
+                0,
+                "json",
+            )
+
+    state = DiscoveryRunState(pending_existing=[stale])
+    report = _finalize(tmp_path, state=state, root=Root())[0]
+
+    counters = report["summary"]["pendingReprobe"]
+    assert counters["settledUnusable"] == 1
+    assert counters["settledRepeatedFailure"] == 0
+    assert counters["reprobed"] == 1
+
+
 def test_finalize_publishes_zero_counters_when_nothing_is_stale(tmp_path: Path) -> None:
     staged: dict[str, Any] = {}
 
@@ -422,4 +463,7 @@ def test_finalize_publishes_zero_counters_when_nothing_is_stale(tmp_path: Path) 
         "approved": 0,
         "keptPending": 0,
         "skippedSettled": 1,
+        "skippedByReason": {"fresh_evidence": 1},
+        "settledUnusable": 0,
+        "settledRepeatedFailure": 0,
     }

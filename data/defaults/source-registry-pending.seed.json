@@ -36,6 +36,7 @@
     "studio": "Larian Studios",
     "adapter": "greenhouse",
     "slug": "larian-studios",
+    "api_url": "https://boards-api.greenhouse.io/v1/boards/larian-studios/jobs?content=true",
     "nlPriority": true,
     "enabledByDefault": false,
     "id": "greenhouse:slug:larian-studios",

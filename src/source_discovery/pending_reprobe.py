@@ -21,8 +21,10 @@ AI boundary verify: ``python -m pytest tests/source_discovery/test_pending_repro
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any
 
 from src.shared.utils import parse_iso
@@ -32,9 +34,8 @@ from src.source_registry_auto_approval import (
 )
 from src.source_registry_board_identity import find_board_duplicate
 from src.source_registry_identity import source_identity
+from src.source_registry_probe_endpoint import with_probe_endpoint
 from src.source_registry_review import probe_evidence
-
-from .io_runtime import endpoint_url
 
 # The pass is bounded per run. A whole pending table is never paged: the budget is
 # spent oldest-evidence-first, so a row is reached within a few runs, not in one.
@@ -43,6 +44,15 @@ DEFAULT_REPROBE_PER_RUN = 40
 STALE_EVIDENCE_HOURS = 24
 # A moment-limited server must not be retried on every run.
 BLOCK_STATUSES = frozenset({403, 429, 451})
+# A row that fails for an HTTP reason waits longer than the normal freshness
+# window before the next try, then settles after the same failure repeats.
+REPEAT_FAILURE_BACKOFF_HOURS = 48
+REPEAT_FAILURE_BACKOFF_CAP_HOURS = 168
+REPEAT_FAILURE_SETTLE_COUNT = 2
+_SETTLE_ON_REPEAT_STATUSES = frozenset({404, 410, 500, 502, 503, 504})
+# Errors that name the row itself, not the board: no request can be built, so no
+# amount of waiting will produce a different answer.
+_UNUSABLE_ERROR_PREFIXES = ("missing adapter or url", "invalid ")
 
 DECISION_APPROVE = "approve"
 DECISION_KEEP_PENDING = "keep_pending"
@@ -152,12 +162,51 @@ def _probe_status_code(row: Mapping[str, Any]) -> int | None:
             code = int(text)
         if code is not None:
             return code
-    return None
+    # Older rows stored the status only inside the error text.
+    return _status_from_error(str(row.get("lastProbeError") or evidence.get("error") or ""))
 
 
 def _is_transport_error(text: str) -> bool:
     lowered = str(text or "").lower()
     return bool(lowered) and any(token in lowered for token in _TRANSPORT_ERROR_TOKENS)
+
+
+def is_unusable_probe_error(error: str) -> bool:
+    """True when the stored row itself stops the probe from building a request."""
+    text = str(error or "").strip().lower()
+    return bool(text) and text.startswith(_UNUSABLE_ERROR_PREFIXES)
+
+
+def _status_from_error(error: str) -> int | None:
+    """The HTTP status the failure names, including a bare code after a URL."""
+    from .probe import parse_probe_status
+
+    text = str(error or "")
+    status = parse_probe_status(text)
+    if status is not None:
+        return status
+    # A bare code after a URL, but not a port (`:443`) or part of a longer number.
+    match = re.search(r"(?<![:/\d])([45]\d{2})(?!\d)", text)
+    return int(match.group(1)) if match else None
+
+
+def _failure_signature(error: str, status: int | None) -> str:
+    """A stable name for one failure, so a repeat is recognisable."""
+    if status is not None:
+        return f"http:{status}"
+    lowered = " ".join(str(error or "").lower().split())
+    return f"error:{lowered[:80]}"
+
+
+def _next_backoff_stamp(at: str, repeat: int) -> str:
+    then = parse_iso(at)
+    if then is None:
+        return ""
+    hours = min(
+        REPEAT_FAILURE_BACKOFF_CAP_HOURS,
+        REPEAT_FAILURE_BACKOFF_HOURS * (2 ** max(0, repeat - 1)),
+    )
+    return (then + timedelta(hours=hours)).isoformat()
 
 
 def probe_ended_in_block(row: Mapping[str, Any]) -> bool:
@@ -177,9 +226,23 @@ def probe_ended_in_block(row: Mapping[str, Any]) -> bool:
 def settled_reason(row: Mapping[str, Any], *, at: str) -> str:
     """Why this row is not re-probed, or ``""`` when it is stale enough.
 
-    The block cooldown is read first: a probe that ended in a block an hour ago is
-    a cooldown, not an answer about the board.
+    A settled row and a failure backoff are read first: both are answers about
+    this row, and neither may be reset by the normal 24-hour window.
     """
+    settled = str(row.get("probeSettledReason") or "").strip()
+    if settled:
+        return settled
+    # A row the registry already marked as another source's duplicate cannot be
+    # approved by a probe; the approval rule keeps it pending for review anyway.
+    if str(row.get("duplicateOfSourceId") or "").strip():
+        return "duplicate_of_existing"
+    if "duplicate" in str(row.get("pendingReason") or "").strip().lower():
+        return "duplicate_of_existing"
+    next_at = str(row.get("nextReprobeAt") or "").strip()
+    if next_at:
+        remaining = _age_hours(next_at, at=at)
+        if remaining is not None and remaining < 0:
+            return "probe_backoff"
     probe_stamp, attempt_stamp = _attempt_stamps(row)
     attempt_age = _age_hours(attempt_stamp, at=at)
     if probe_ended_in_block(row) and attempt_age is not None and attempt_age < STALE_EVIDENCE_HOURS:
@@ -278,9 +341,9 @@ def probe_input(row: Mapping[str, Any]) -> dict[str, Any]:
     Stored evidence is stripped first: a previous weak flag or a queue deferral
     from the run that found the board must not decide the new answer.
     """
-    candidate = dict(row)
+    candidate = with_probe_endpoint(dict(row))
     _restore_locator_from_id(candidate)
-    if not endpoint_url(candidate):
+    if not str(candidate.get("listing_url") or "").strip():
         url = (
             _url_from_row_id(candidate)
             or _first_page(candidate)
@@ -303,6 +366,16 @@ def _apply_positive_result(row: dict[str, Any], *, jobs_found: int) -> None:
     row["sampleCount"] = jobs
     row["lastProbeStatus"] = "ok"
     row["lastProbeError"] = ""
+    # A fresh answer clears the failure bookkeeping and any earlier settlement.
+    for key in (
+        "probeSettledReason",
+        "probeSettledAt",
+        "probeRepeatFailureCount",
+        "probeFailureSignature",
+        "probeLastFailureAt",
+        "nextReprobeAt",
+    ):
+        row.pop(key, None)
     # A queue deferral belonged to the run that found the board, not to the board.
     row.pop("deferred", None)
     row.pop("deferReason", None)
@@ -310,14 +383,51 @@ def _apply_positive_result(row: dict[str, Any], *, jobs_found: int) -> None:
         row.pop("weakSignal", None)
 
 
-def _apply_failed_result(row: dict[str, Any], *, error: str) -> None:
-    from .probe import parse_probe_status
-
-    status = parse_probe_status(str(error or ""))
+def _apply_failed_result(row: dict[str, Any], *, error: str, at: str) -> None:
+    text = str(error or "probe failed")[:300]
+    status = _status_from_error(text)
+    previous_status = _probe_status_code(row)
+    previous_signature = str(row.get("probeFailureSignature") or "").strip()
     row["lastProbeStatus"] = str(status) if status is not None else "error"
-    row["lastProbeError"] = str(error or "probe failed")[:300]
+    row["lastProbeError"] = text
     if status is not None:
         row["lastProbeHttpStatus"] = status
+    if is_unusable_probe_error(text):
+        # The row cannot build a request. Waiting cannot change that answer.
+        row["jobsFound"] = 0
+        row["sampleCount"] = 0
+        row["probeSettledReason"] = "unusable_source"
+        row["probeSettledAt"] = at
+        row["lastProbeCountReason"] = "probe_unusable_source"
+        row.pop("nextReprobeAt", None)
+        return
+    signature = _failure_signature(text, status)
+    previous_count = int(row.get("probeRepeatFailureCount") or 0)
+    if previous_signature and previous_signature == signature:
+        repeat = max(2, previous_count + 1)
+    elif not previous_signature and status is not None and previous_status == status:
+        # The stored failure is the first sighting; this result is the second.
+        repeat = 2
+    else:
+        repeat = 1
+    row["probeRepeatFailureCount"] = repeat
+    row["probeFailureSignature"] = signature
+    row["probeLastFailureAt"] = at
+    if status in BLOCK_STATUSES:
+        # A moment-limited server keeps its short cooldown, not a settlement.
+        row.pop("probeSettledReason", None)
+        row.pop("nextReprobeAt", None)
+        return
+    if status in _SETTLE_ON_REPEAT_STATUSES and repeat >= REPEAT_FAILURE_SETTLE_COUNT:
+        row["jobsFound"] = 0
+        row["sampleCount"] = 0
+        row["probeSettledReason"] = f"repeated_failure:{status}"
+        row["probeSettledAt"] = at
+        row["lastProbeCountReason"] = "probe_repeated_failure"
+        row.pop("nextReprobeAt", None)
+        return
+    # Back off before the next try: 48h after the first failure, then doubling.
+    row["nextReprobeAt"] = _next_backoff_stamp(at, repeat)
 
 
 def apply_probe_result(
@@ -345,7 +455,7 @@ def apply_probe_result(
     if ok:
         _apply_positive_result(updated, jobs_found=jobs_found)
     else:
-        _apply_failed_result(updated, error=error)
+        _apply_failed_result(updated, error=error, at=at)
     return updated
 
 
