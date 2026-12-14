@@ -39,6 +39,13 @@ AUDIT_CASES: list[dict[str, Any]] = [
         "source_type": "built_in",
     },
     {
+        "name": "djinni",
+        "family": "community",
+        "runner": community.run_djinni_source,
+        "diagnostic": "djinni",
+        "source_type": "built_in",
+    },
+    {
         "name": "gracklehq",
         "family": "community",
         "runner": community.run_gracklehq_source,

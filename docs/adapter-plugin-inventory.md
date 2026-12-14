@@ -5,7 +5,7 @@
 > - **Canonical for:** adapter plugin inventory, source-loader family routing, and future extraction guidance
 > - **Not canonical for:** data payload contracts, admin API contracts, or live registry contents
 > - **Then inspect:** [`architecture-ai-map.md`](architecture-ai-map.md), [`scraping-pipeline.md`](scraping-pipeline.md), and the owning adapter source files
-> - **Last updated:** 2026-12-07 (Dover provider row added; it shipped without an inventory entry)
+> - **Last updated:** 2026-12-14 (djinni community row added: JSON-LD listing, no per-job fetch)
 
 This note captures the current inventory for the **adapter plugin framework** and the stable loader surfaces that still wrap it.
 
@@ -24,6 +24,7 @@ All registered sources used by the jobs fetcher are listed in `src/jobs_fetcher_
 | workwithindies | html | community board loader | adapter: html, studio: workwithindies |
 | 8bitplay | html | community board loader | adapter: html, studio: 8bitplay |
 | gracklehq | html | community board loader | adapter: html, studio: gracklehq |
+| djinni | html | community board loader ([`community/djinni.py`](../src/jobs/adapters/community/djinni.py)) | adapter: html, studio: djinni |
 | epic_games_careers | api | community | adapter: api, studio: epic_games |
 | greenhouse_boards | greenhouse | provider_api dispatch -> Greenhouse plugin | adapter: greenhouse, studio: multiple |
 | teamtailor_sources | teamtailor | provider_api dispatch -> Teamtailor plugin | adapter: teamtailor |
@@ -112,6 +113,7 @@ provider/static pair; there is no force-suppress action and no adapter registry 
   - `workwithindies`
   - `8bitplay`
   - `gracklehq`
+  - `djinni`
   - `epic_games_careers`
 
 - **`src/jobs/adapters/social.py` (~620 LOC)**
@@ -222,5 +224,5 @@ Manual migration identity backfill is an explicit Admin/API action for existing 
 - **Provider API (Greenhouse, Lever, Recruitee, Pinpoint, BambooHR, Workday, Breezy, JazzHR, Oracle HCM, etc.):** Add the source to the runtime registry (`data/source-registry-active.json` or via Admin -> Sources). The fetcher loads registry entries by adapter type; ensure the entry has the required fields (e.g. `slug` for Greenhouse, `api_url` for Lever/Recruitee/Pinpoint, `board_url` for Ashby/Breezy/JazzHR, `feed_url` for Personio, `pages` or `listing_url` for BambooHR/Workday migration sources, `listing_url` plus `base_url`/`site_path` for Oracle HCM CE sources). No change to `DEFAULT_SOURCE_LOADER_NAMES` is needed once the provider family itself exists. `personio_sources` is now registered through `src/jobs/adapters/plugins/provider_api/register.py` and exposed through the provider_api surface.
 - **Static studio site:** (1) Add a static plugin if the site needs custom parsing (see Static plugins above). (2) Add a registry entry with `"adapter": "static"`, `pages` (listing URL(s)), and `company`/`name`. The pipeline will pick the plugin by host from the first page URL.
 - **New CSV/Google Sheet:** Add an entry to `GOOGLE_SHEETS_SOURCES` in `src/jobs/adapters/community/google_sheets.py` (or import from `src.jobs.adapters.community`) with `name`, `sheetId`, `gid`. Add the same `name` to `DEFAULT_SOURCE_LOADER_NAMES` and `SOURCE_REPORT_META` in `src/jobs_fetcher_registry.py`.
-- **New community board / aggregator:** Add the parser and loader in `src/jobs/adapters/community/__init__.py` (e.g. `parse_gamejobs_html`, `parse_workwithindies_html`, `parse_8bitplay_html`, `parse_gracklehq_html`), and only touch `src/jobs_fetcher.py` if a legacy CLI compatibility re-export must stay available. Lazy compatibility export routing lives in `src/jobs_fetcher.py`; entrypoints are direct leaf aliases. Then add the loader name to `DEFAULT_SOURCE_LOADER_NAMES` and `SOURCE_REPORT_META` in `src/jobs_fetcher_registry.py`. Recent examples: `gamejobs`, `workwithindies`, `8bitplay`, `gracklehq`.
+- **New community board / aggregator:** Add the parser and loader in `src/jobs/adapters/community/__init__.py` (e.g. `parse_gamejobs_html`, `parse_workwithindies_html`, `parse_8bitplay_html`, `parse_gracklehq_html`), and only touch `src/jobs_fetcher.py` if a legacy CLI compatibility re-export must stay available. Lazy compatibility export routing lives in `src/jobs_fetcher.py`; entrypoints are direct leaf aliases. Then add the loader name to `DEFAULT_SOURCE_LOADER_NAMES` and `SOURCE_REPORT_META` in `src/jobs_fetcher_registry.py`. Recent examples: `gamejobs`, `workwithindies`, `8bitplay`, `gracklehq`, `djinni`.
 - **Social (Reddit/X/Mastodon):** Enable via `--social-enabled` or runtime config. To add a new public social source, register the plugin path under `src/jobs/adapters/plugins/social/`, preserve or add the stable loader in `src/jobs/adapters/social.py`, and register the source in `default_source_loaders` and `SOURCE_REPORT_META`.

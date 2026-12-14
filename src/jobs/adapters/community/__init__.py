@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Protocol
 from urllib.parse import urljoin
 
 from src.exceptions import AdapterValidationError
+from src.jobs.adapters.community import djinni as _djinni
 from src.jobs.adapters.community import google_sheets as _google_sheets
 from src.jobs.adapters.html_parsers import parse_gamesindustry_html, parse_wellfound_html
 from src.jobs.adapters.provider_parsers import (
@@ -42,6 +43,9 @@ from src.jobs.game_detection import looks_like_game_job
 from src.jobs.models import RawJob
 from src.jobs.text_utils import clean_text
 
+DJINNI_LISTING_URL = _djinni.DJINNI_LISTING_URL
+parse_djinni_jsonld = _djinni.parse_djinni_jsonld
+run_djinni_source = _djinni.run_djinni_source
 google_sheet_candidate_urls = _google_sheets.google_sheet_candidate_urls
 is_terminal_sheet_unauthorized = _google_sheets.is_terminal_sheet_unauthorized
 is_unauthorized_sheet_error = _google_sheets.is_unauthorized_sheet_error
