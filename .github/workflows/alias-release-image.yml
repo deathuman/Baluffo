@@ -27,6 +27,10 @@ jobs:
   alias:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # `gh api` reads the tag through this token; the job only needs read access
+      # to the repository and write access to its packages.
+      GH_TOKEN: ${{ github.token }}
     steps:
       - name: Resolve the version and the short commit
         id: identity
