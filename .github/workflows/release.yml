@@ -455,3 +455,42 @@ jobs:
           set -euo pipefail
           gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" > dist/release.json
           python dist/confirm_release_assets.py --published
+
+      # A `main` push can publish the bare `<version>` tag (and `sha-<commit>`)
+      # before the tag build publishes `v<version>`, so the store pulls a
+      # different index than the release describes even though both carry this
+      # commit. Point the store tag and the commit tag at the release index;
+      # nothing is rebuilt and the git tag is untouched. A recovery dispatch
+      # skips the container job, and then the tags already agree.
+      - uses: docker/setup-buildx-action@v3
+        if: needs.container.result == 'success'
+
+      - uses: docker/login-action@v3
+        if: needs.container.result == 'success'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Alias the release image tags
+        if: needs.container.result == 'success'
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          short_commit="$(git rev-parse HEAD | cut -c1-7)"
+          source="${image}:${RELEASE_TAG}"
+          if ! docker buildx imagetools inspect "$source" > /dev/null; then
+            echo "source image does not exist: $source" >&2
+            exit 1
+          fi
+          docker buildx imagetools create \
+            -t "${image}:${RELEASE_VERSION}" \
+            -t "${image}:sha-${short_commit}" \
+            "$source"
+          for tag in "$RELEASE_VERSION" "sha-${short_commit}" "$RELEASE_TAG"; do
+            digest="$(docker buildx imagetools inspect "${image}:${tag}" --format '{{json .Manifest.Digest}}')"
+            echo "${tag}: ${digest}"
+          done

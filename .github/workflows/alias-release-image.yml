@@ -1,0 +1,80 @@
+name: Alias Release Image
+
+# One release can publish three image tags from two builds: a `main` push
+# publishes the bare `<version>` tag (and `sha-<commit>`, and `latest`), and the
+# `v<version>` tag publishes its own build of the same commit. Both are correct
+# images, but the store pulls `<version>` while the release assets describe
+# `v<version>`, and `tools/verify_release.py` requires all three to resolve to
+# one multi-arch index. This dispatch points the store tag and the commit tag at
+# the tagged build's index. It rebuilds nothing and never touches the git tag.
+#
+# The normal release does this on its own: `Release`'s publish job runs the same
+# command after the release is public, so only a release that shipped before
+# that step existed needs this workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release tag whose image index owns the other tags, for example v0.3.085
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  alias:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Resolve the version and the short commit
+        id: identity
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          case "$RELEASE_TAG" in
+            v*) version="${RELEASE_TAG#v}" ;;
+            *)
+              echo "release_tag must start with v: $RELEASE_TAG" >&2
+              exit 1
+              ;;
+          esac
+          commit="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${RELEASE_TAG}" --jq .sha)"
+          if [ -z "$commit" ]; then
+            echo "cannot resolve $RELEASE_TAG to a commit" >&2
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "short_commit=${commit:0:7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Point the store tag and the commit tag at the release index
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          VERSION: ${{ steps.identity.outputs.version }}
+          SHORT_COMMIT: ${{ steps.identity.outputs.short_commit }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          source="${image}:${RELEASE_TAG}"
+          if ! docker buildx imagetools inspect "$source" > /dev/null; then
+            echo "source image does not exist: $source" >&2
+            exit 1
+          fi
+          docker buildx imagetools create \
+            -t "${image}:${VERSION}" \
+            -t "${image}:sha-${SHORT_COMMIT}" \
+            "$source"
+          for tag in "$VERSION" "sha-${SHORT_COMMIT}" "$RELEASE_TAG"; do
+            digest="$(docker buildx imagetools inspect "${image}:${tag}" --format '{{json .Manifest.Digest}}')"
+            echo "${tag}: ${digest}"
+          done
