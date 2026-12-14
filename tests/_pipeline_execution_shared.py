@@ -137,17 +137,19 @@ def _install_fake_wait_clock(
                 return current.replace(tzinfo=None)
             return current.astimezone(tz)
 
-    class FakeEvent:
-        def wait(self, delay: float) -> None:
-            waits.append(float(delay))
-            clock["now"] = clock["now"] + datetime_module.timedelta(seconds=float(delay))
-
     def fake_sleep(delay: float) -> None:
         waits.append(float(delay))
         clock["now"] = clock["now"] + datetime_module.timedelta(seconds=float(delay))
 
     monkeypatch.setattr(datetime_module, "datetime", FakeDateTime)
-    monkeypatch.setattr(threading, "Event", FakeEvent)
-    # Pipeline wait loops now sleep via time.sleep (pipeline_service_children._report_wait_sleep).
-    monkeypatch.setattr("src.bridge.pipeline_service_children.time.sleep", fake_sleep)
+    # Move only the pipeline wait loop onto the fake clock. Patching
+    # `threading.Event.wait` or `time.sleep` themselves is process-global: the
+    # feed-projection heartbeat thread and any storage watcher left by another
+    # test file in the same xdist worker would then advance this clock from
+    # their own real-time wait. The wait loop's quiet and no-progress deadlines
+    # would expire after fewer iterations than the test schedules, which is how
+    # this test used to turn a correct run into `stage="error"` on a loaded
+    # runner. The loop already asks the service for its clock and sleep.
+    monkeypatch.setattr(PipelineService, "_report_wait_now", staticmethod(lambda: clock["now"]))
+    monkeypatch.setattr(PipelineService, "_report_wait_sleep", staticmethod(fake_sleep))
     return clock, waits

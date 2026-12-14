@@ -42,7 +42,6 @@ def test_run_worker_completes_after_long_active_fetch_wait(monkeypatch, tmp_path
     clock, waits = _install_fake_wait_clock(monkeypatch, start_at="2026-03-22T12:00:00Z")
     discovery_report_path = tmp_path / "discovery-report.json"
     fetch_report_path = tmp_path / "fetch-report.json"
-    fetch_projection_states = [True] * 1201 + [False]
     fetch_reports = [
         {"runId": "fetch_1", "startedAt": "2026-03-22T12:00:01Z", "finishedAt": ""}
     ] * 1201 + [
@@ -86,8 +85,16 @@ def test_run_worker_completes_after_long_active_fetch_wait(monkeypatch, tmp_path
                 }
             )
         if stage == "fetch":
-            active = fetch_projection_states.pop(0) if fetch_projection_states else False
-            return _projection_snapshot(task_type="fetch", run_id="fetch_1", active=active)
+            # The child is live for as long as its terminal report has not
+            # arrived. Read that from the same list the wait loop reads the
+            # report from instead of a parallel list of booleans: the loop asks
+            # for the projection more than once per iteration, so a fixed list
+            # ran out before the report did and the loop saw "owner inactive"
+            # while the report was still running. With one shared signal the two
+            # can never disagree.
+            return _projection_snapshot(
+                task_type="fetch", run_id="fetch_1", active=len(fetch_reports) > 1
+            )
         return SimpleNamespace(child_tasks={})
 
     service = PipelineService(
@@ -122,31 +129,23 @@ def test_run_worker_completes_after_long_active_fetch_wait(monkeypatch, tmp_path
     assert status["active"] is False
     assert status["stage"] == "completed"
     assert status["error"] == ""
-    # Assert the elapsed simulated window, not the number of sleeps. The fake
-    # clock is installed by patching the shared `time` module, so any unrelated
-    # sleeper in the process -- a background thread, a library, a watchdog -- is
-    # recorded here AND advances the clock. A foreign sleep of N seconds
-    # therefore removes N of the loop's own 1.0s sleeps, dropping the count while
-    # the 1200s window is still honoured in full. A count floor fails on a
-    # correct implementation; the elapsed window is the actual invariant and is
-    # unaffected. See test_sleep_count_is_not_the_quiet_window.
+    # The fake clock moves only through the pipeline wait loop's own sleep, so
+    # the recorded waits are the simulated quiet window itself. Assert that
+    # window, which is what the loop promises.
     assert sum(waits) >= 1200
     assert upserts == []
 
 
 def test_sleep_count_is_not_the_quiet_window() -> None:
-    """A sleep COUNT is not the invariant; the elapsed window is.
+    """The elapsed window is the invariant, not a count of unrelated sleeps.
 
-    The fake clock patches the shared `time` module, so an unrelated sleeper in
-    the process is recorded into the same list the wait loop uses *and* advances
-    the clock. One foreign sleep of N seconds removes N of the loop's own 1.0s
-    sleeps. The loop still honours its quiet window in full, but a count floor
-    reads that as a failure.
-
-    This is not hypothetical: CI failed
+    This models the old failure mode: when the fake clock was installed on the
+    shared `time` module, a sleeper in another thread both advanced the clock
+    and added a wait. CI then failed
     `test_run_worker_errors_when_fetch_owner_goes_inactive_without_terminal_report`
-    with `assert 1093 >= 1200` on code that waits exactly 1200s. Reproduced here
-    as 1094/1200.0 (one iteration differs with where the foreign sleep lands).
+    with `assert 1093 >= 1200` on code that waits exactly 1200s. The helper now
+    moves only the pipeline service's own wait clock, so this stays as the
+    guard against reinstating a process-wide patch and a count floor.
 
     Mirrors `wait_for_report_completion`: sleep 1.0 until the clock passes a
     1200s deadline.
@@ -385,14 +384,9 @@ def test_run_worker_keeps_waiting_for_attached_fetch_child_while_live_evidence_r
     assert status["active"] is False
     assert status["stage"] == "completed"
     assert status["error"] == ""
-    # Assert the elapsed simulated window, not the number of sleeps. The fake
-    # clock is installed by patching the shared `time` module, so any unrelated
-    # sleeper in the process -- a background thread, a library, a watchdog -- is
-    # recorded here AND advances the clock. A foreign sleep of N seconds
-    # therefore removes N of the loop's own 1.0s sleeps, dropping the count while
-    # the 1200s window is still honoured in full. A count floor fails on a
-    # correct implementation; the elapsed window is the actual invariant and is
-    # unaffected. See test_sleep_count_is_not_the_quiet_window.
+    # The fake clock moves only through the pipeline wait loop's own sleep, so
+    # the recorded waits are the simulated quiet window itself. Assert that
+    # window, which is what the loop promises.
     assert sum(waits) >= 1200
     assert upserts == []
     assert (
