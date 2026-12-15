@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 
 from src.shared.partial_json import (
+    decode_json_array_prefix,
     decode_json_span,
     read_json_prefix,
     top_level_json_field_spans,
@@ -30,6 +31,16 @@ def test_decode_json_span_returns_default_for_missing_or_oversized_field() -> No
 
     assert decode_json_span(text, spans, "missing", "fallback") == "fallback"
     assert decode_json_span(text, spans, "large", "fallback", max_bytes=5) == "fallback"
+
+
+def test_decode_json_array_prefix_reads_rows_before_truncation() -> None:
+    text = '{"failures": [{"id": 1}, {"id": 2}, {"id": "cut'
+    spans = top_level_json_field_spans(text)
+
+    assert decode_json_array_prefix(text, spans, "failures", limit=5) == [
+        {"id": 1},
+        {"id": 2},
+    ]
 
 
 def test_top_level_json_field_spans_rejects_non_object_text() -> None:

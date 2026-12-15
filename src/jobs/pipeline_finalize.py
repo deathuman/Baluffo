@@ -843,17 +843,18 @@ def finalize_pipeline_run(
     )
     tail_marks.append(("tailDedupEvidence", time.perf_counter()))
 
+    finished_at = now_iso()
     report_payload = normalize_fetch_report_payload(
         {
             "schemaVersion": SCHEMA_VERSION,
             "runId": run_id,
             "startedAt": started_at,
-            "finishedAt": lifecycle_finished_at,
+            "finishedAt": finished_at,
             "runtime": {
                 **dict(runtime_payload),
                 "lifecycle": {
                     "owner": "fetch_report",
-                    "heartbeatAt": lifecycle_finished_at,
+                    "heartbeatAt": finished_at,
                 },
             },
             "socialSummary": summarize_social_experiment(
@@ -945,7 +946,7 @@ def finalize_pipeline_run(
         }
     )
     tail_marks.append(("tailReportNormalize", time.perf_counter()))
-    finished_at = clean_text(report_payload.get("finishedAt")) or now_iso()
+    finished_at = clean_text(report_payload.get("finishedAt")) or finished_at
     prior_source_state_rows = {
         clean_text(name): dict(row)
         for name, row in source_state_rows.items()
@@ -1041,6 +1042,10 @@ def finalize_pipeline_run(
     report_runtime = report_payload.get("runtime")
     if isinstance(report_runtime, dict):
         report_runtime["finalizationTiming"] = dict(finalization_timings)
+    # Write the fetch evidence before the terminal report: readers act on the
+    # report turning terminal (the pipeline refreshes the discovery report's
+    # read-view counts there), so the source state must already be final.
+    write_source_state(paths.source_state_path, source_state_rows)
     _log_rss("before report write")
     write_hot_text_if_changed(
         paths.report_path, json.dumps(report_payload, indent=2, ensure_ascii=False)
@@ -1068,7 +1073,6 @@ def finalize_pipeline_run(
             paths, report_payload["availabilityHealth"], finished_at=finished_at
         )
     write_success_cache(paths.success_cache_path, source_reports)
-    write_source_state(paths.source_state_path, source_state_rows)
     tail_marks.append(("tailTerminalWrites", time.perf_counter()))
     finalization_timings.update(_tail_segment_timings(tail_marks))
     finalization_timings["tailAllMs"] = _tail_elapsed_ms(tail_marks)

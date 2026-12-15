@@ -31,6 +31,8 @@ HISTORY_KEEP = 48
 _LOCK = threading.Lock()
 
 _TERMINAL_MARKER_KEYS = ("finishedAt",)
+_SLOT_NAME_STAMP_RE = re.compile(r"(?:^|-)(\d{8}-\d{6})(?:_[0-9a-f]{6})?$")
+_DIGEST_COMPONENT_RE = re.compile(r"[0-9a-f]{16}")
 
 
 def looks_like_terminal_report_payload(payload: Any) -> bool:
@@ -82,6 +84,82 @@ def _slot_run_component(payload: dict[str, Any], stamp: str) -> str:
     return component or f"run-{stamp}"
 
 
+def _slot_component_from_name(entry: Path, file_stem: str) -> str:
+    prefix = f"{file_stem}-"
+    if not entry.name.startswith(prefix) or not entry.name.endswith(".json.gz"):
+        return ""
+    body = entry.name[len(prefix) : -len(".json.gz")]
+    match = _SLOT_NAME_STAMP_RE.search(body)
+    return body[: match.start()].strip("-") if match else ""
+
+
+def _read_slot_payload(entry: Path) -> dict[str, Any] | None:
+    try:
+        with gzip.open(entry, mode="rt", encoding="utf-8") as handle:
+            payload = json.load(handle)
+    except (OSError, EOFError, json.JSONDecodeError, ValueError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _dedup_entries_by_run(history_dir: Path, file_stem: str) -> list[tuple[float, str, Path, str]]:
+    named_entries: list[tuple[float, str, Path, str]] = []
+    for entry in history_dir.glob(f"{file_stem}-*.json.gz"):
+        try:
+            mtime = entry.stat().st_mtime
+        except OSError:
+            continue
+        component = _slot_component_from_name(entry, file_stem)
+        named_entries.append((mtime, entry.name, entry, component))
+    component_counts: dict[str, int] = {}
+    for _mtime, _name, _entry, component in named_entries:
+        if _DIGEST_COMPONENT_RE.fullmatch(component):
+            component_counts[component] = component_counts.get(component, 0) + 1
+    parsed_entries: list[tuple[float, str, Path, str]] = []
+    for mtime, name, entry, component in named_entries:
+        if _DIGEST_COMPONENT_RE.fullmatch(component) and component_counts.get(component) == 1:
+            parsed_entries.append((mtime, name, entry, component))
+            continue
+        payload = _read_slot_payload(entry)
+        if payload is None:
+            continue
+        run_id = str(payload.get("runId") or "")
+        key = run_id_slot_component(run_id)
+        if key:
+            parsed_entries.append((mtime, name, entry, key))
+    return parsed_entries
+
+
+def _prune_duplicate_slots(
+    parsed_entries: list[tuple[float, str, Path, str]],
+) -> None:
+    newest_by_run: dict[str, tuple[float, str, Path]] = {}
+    for mtime, name, entry, key in parsed_entries:
+        known = newest_by_run.get(key)
+        if known is None or (mtime, name) > (known[0], known[1]):
+            newest_by_run[key] = (mtime, name, entry)
+    for _mtime, _name, entry, key in parsed_entries:
+        if entry != newest_by_run[key][2]:
+            try:
+                entry.unlink()
+            except OSError:
+                pass
+
+
+def _prune_retention_slots(history_dir: Path, file_stem: str) -> None:
+    survivors: list[tuple[float, str, Path]] = []
+    for entry in history_dir.glob(f"{file_stem}-*.json.gz"):
+        try:
+            survivors.append((entry.stat().st_mtime, entry.name, entry))
+        except OSError:
+            continue
+    for _, _, entry in sorted(survivors)[:-HISTORY_KEEP]:
+        try:
+            entry.unlink()
+        except OSError:
+            pass
+
+
 def _upsert_history_slot(
     text: str,
     *,
@@ -114,43 +192,9 @@ def _upsert_history_slot(
 
     # Dedup: one history file per runId (newest wins), including the slot just
     # written so an older same-run slot can never outlive the newest snapshot.
-    parsed_entries: list[tuple[float, str, Path, str]] = []
-    for entry in history_dir.glob(f"{file_stem}-*.json.gz"):
-        try:
-            mtime = entry.stat().st_mtime
-            with gzip.open(entry, mode="rt", encoding="utf-8") as handle:
-                entry_payload = json.load(handle)
-        except (OSError, json.JSONDecodeError, ValueError):
-            continue
-        if not isinstance(entry_payload, dict):
-            continue
-        entry_slug = _run_slug(entry_payload)
-        if entry_slug:
-            parsed_entries.append((mtime, entry.name, entry, entry_slug))
-    newest_by_run: dict[str, tuple[float, str, Path]] = {}
-    for mtime, name, entry, slug in parsed_entries:
-        known = newest_by_run.get(slug)
-        if known is None or (mtime, name) > (known[0], known[1]):
-            newest_by_run[slug] = (mtime, name, entry)
-    for _mtime, _name, entry, slug in parsed_entries:
-        if entry != newest_by_run[slug][2]:
-            try:
-                entry.unlink()
-            except OSError:
-                pass
-
-    # Retention: keep only the newest HISTORY_KEEP snapshots.
-    survivors: list[tuple[float, str, Path]] = []
-    for entry in history_dir.glob(f"{file_stem}-*.json.gz"):
-        try:
-            survivors.append((entry.stat().st_mtime, entry.name, entry))
-        except OSError:
-            continue
-    for _, _, entry in sorted(survivors)[:-HISTORY_KEEP]:
-        try:
-            entry.unlink()
-        except OSError:
-            pass
+    parsed_entries = _dedup_entries_by_run(history_dir, file_stem)
+    _prune_duplicate_slots(parsed_entries)
+    _prune_retention_slots(history_dir, file_stem)
 
 
 def upsert_history_slot(text: str, *, history_dir: Path, file_stem: str) -> None:

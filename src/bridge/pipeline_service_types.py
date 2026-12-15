@@ -64,6 +64,7 @@ class PipelineServiceState:
     _get_projected_run_history: Callable[[], Any] | None
     _run_registry_conflict_adjudication: Callable[[dict[str, Any]], dict[str, Any]] | None
     _refresh_child_task_heartbeat: Callable[[str, str, str], bool] | None
+    _refresh_discovery_report_counts: Callable[[], Any] | None
     _abort_child_run: Callable[[str, str, str], Any] | None
     _start_lifecycle_run: Callable[..., dict[str, Any]] | None
     _heartbeat_lifecycle_run: Callable[..., dict[str, Any] | None] | None

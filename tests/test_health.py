@@ -1,5 +1,7 @@
 """Tests for health scoring and source health utilities."""
 
+from datetime import UTC, datetime
+
 from src.jobs.common.health import (
     get_quarantined_sources,
     get_top_failing_sources,
@@ -65,27 +67,57 @@ class TestGetTopSlowSources:
 
 
 class TestGetQuarantinedSources:
+    NOW = datetime(2026, 12, 15, tzinfo=UTC)
+    QUARANTINED_UNTIL = "2027-01-01T00:00:00+00:00"
+
     def test_empty_state(self):
-        result = get_quarantined_sources({})
+        result = get_quarantined_sources({}, now=self.NOW)
         assert result == []
 
     def test_not_quarantined(self):
         state = {"source1": {"lastDurationMs": 100}}
-        result = get_quarantined_sources(state)
+        result = get_quarantined_sources(state, now=self.NOW)
         assert result == []
 
     def test_quarantined_by_failures(self):
         state = {
-            "source1": {"quarantinedUntilAt": "2027-01-01T00:00:00+00:00", "consecutiveFailures": 3}
+            "source1": {
+                "quarantinedUntilAt": self.QUARANTINED_UNTIL,
+                "consecutiveFailures": 3,
+            }
         }
-        result = get_quarantined_sources(state)
+        result = get_quarantined_sources(state, now=self.NOW)
         assert len(result) == 1
         assert result[0]["reason"] == "consecutive_failures"
 
     def test_quarantined_by_zero_kept(self):
         state = {
-            "source1": {"quarantinedUntilAt": "2027-01-01T00:00:00+00:00", "consecutiveZeroKept": 3}
+            "source1": {
+                "quarantinedUntilAt": self.QUARANTINED_UNTIL,
+                "consecutiveZeroKept": 3,
+            }
         }
-        result = get_quarantined_sources(state)
+        result = get_quarantined_sources(state, now=self.NOW)
         assert len(result) == 1
         assert result[0]["reason"] == "consecutive_zero_kept"
+
+    def test_quarantine_expires_at_fixed_now(self):
+        state = {
+            "source1": {
+                "quarantinedUntilAt": self.QUARANTINED_UNTIL,
+                "consecutiveFailures": 3,
+            }
+        }
+        after_expiry = datetime(2027, 1, 1, tzinfo=UTC)
+        assert get_quarantined_sources(state, now=after_expiry) == []
+
+    def test_naive_fixed_now_is_utc(self):
+        state = {
+            "source1": {
+                "quarantinedUntilAt": self.QUARANTINED_UNTIL,
+                "consecutiveFailures": 3,
+            }
+        }
+        now = datetime(2026, 12, 15)
+        result = get_quarantined_sources(state, now=now)
+        assert [row["name"] for row in result] == ["source1"]

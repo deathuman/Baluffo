@@ -482,6 +482,8 @@ def write_discovery_progress_report(
             "startedAt": started_at,
             "finishedAt": "",
             "summary": summary,
+            "taskProgress": task_progress,
+            "outputs": outputs,
             "runtime": {
                 **dict(runtime_payload),
                 "lifecycle": {
@@ -489,11 +491,9 @@ def write_discovery_progress_report(
                     "heartbeatAt": heartbeat_at,
                 },
             },
-            "taskProgress": task_progress,
-            "candidates": current_candidates,
             "failures": failures,
             "topFailures": [],
-            "outputs": outputs,
+            "candidates": current_candidates,
         },
     )
     return task_progress

@@ -106,6 +106,7 @@ class PipelineService(
         run_registry_conflict_adjudication: Callable[[dict[str, Any]], dict[str, Any]]
         | None = None,
         refresh_child_task_heartbeat: Callable[[str, str, str], bool] | None = None,
+        refresh_discovery_report_counts: Callable[[], Any] | None = None,
         abort_child_run: Callable[[str, str, str], Any] | None = None,
         start_lifecycle_run: Callable[..., dict[str, Any]] | None = None,
         heartbeat_lifecycle_run: Callable[..., dict[str, Any] | None] | None = None,
@@ -144,6 +145,7 @@ class PipelineService(
         self._get_projected_run_history = get_projected_run_history
         self._run_registry_conflict_adjudication = run_registry_conflict_adjudication
         self._refresh_child_task_heartbeat = refresh_child_task_heartbeat
+        self._refresh_discovery_report_counts = refresh_discovery_report_counts
         self._abort_child_run = abort_child_run
         self._start_lifecycle_run = start_lifecycle_run
         self._heartbeat_lifecycle_run = heartbeat_lifecycle_run

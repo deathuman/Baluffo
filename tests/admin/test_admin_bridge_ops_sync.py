@@ -151,6 +151,21 @@ def test_start_sync_task_creates_started_lifecycle_row(admin_bridge_entrypoint_r
     assert _load_run_history(admin_bridge_entrypoint_root) == []
 
 
+def test_start_sync_task_refuses_while_pipeline_active(admin_bridge_entrypoint_root, monkeypatch):
+    api = build_admin_bridge_api()
+    api.update_saved_sync_settings({"enabled": True})
+    monkeypatch.setattr(
+        api.pipeline,
+        "get_status_payload",
+        lambda: {"active": True, "runId": "pipeline_1", "stage": "fetch"},
+    )
+
+    result = api.start_sync_task("pull", reason="manual_pull", automatic=False)
+
+    assert result["started"] is False
+    assert result["error"] == "Jobs pipeline already running"
+
+
 def test_sync_push_preview_forwards_dry_run(admin_bridge_entrypoint_root, monkeypatch):
     api = build_admin_bridge_api()
     api.update_saved_sync_settings({"enabled": True})

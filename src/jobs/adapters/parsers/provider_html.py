@@ -19,7 +19,7 @@ from src.jobs.adapters.html_parsers import (
 )
 from src.jobs.game_detection import looks_like_game_job
 from src.jobs.models import RawJob
-from src.jobs.text_utils import clean_text
+from src.jobs.text_utils import clean_text, normalize_url
 from src.shared.json_shapes import (
     as_json_list as _as_list,
 )
@@ -202,13 +202,34 @@ def _breezy_location_fields(
     return "", "Unknown", ""
 
 
+def breezy_published_dates_from_payload(payload: object) -> dict[str, str]:
+    """Map Breezy job links to the publish date carried by its `/json` feed."""
+    dates: dict[str, str] = {}
+    for row_value in _as_list(payload):
+        if not isinstance(row_value, dict):
+            continue
+        row = _as_dict(row_value)
+        link = clean_text(row.get("url"))
+        published = clean_text(row.get("published_date"))
+        if not link or not published:
+            continue
+        dates[link] = published
+        normalized = normalize_url(link)
+        if normalized:
+            dates[normalized] = published
+    return dates
+
+
 def parse_breezy_jobs_html(
     html_text: str,
     board_url: str,
     fallback_company: str = "",
+    *,
+    published_dates: dict[str, str] | None = None,
 ) -> list[RawJob]:
     jobs: list[RawJob] = []
     company = clean_text(fallback_company) or urlparse(board_url).hostname or "Unknown"
+    dates = published_dates or {}
     seen_links = set()
     for anchor in iter_anchor_fragments(html_text or ""):
         href = clean_text(anchor.get("href"))
@@ -233,6 +254,7 @@ def parse_breezy_jobs_html(
             context_text=context_text,
             location_text=_breezy_meta_text(body_html, "location"),
         )
+        posted_at = clean_text(dates.get(link) or dates.get(normalize_url(link)))
         jobs.append(
             {
                 "sourceJobId": f"breezy:{hashlib.sha1(link.encode('utf-8')).hexdigest()[:10]}",
@@ -244,7 +266,7 @@ def parse_breezy_jobs_html(
                 "contractType": _breezy_meta_text(body_html, "type"),
                 "jobLink": link,
                 "sector": "Game",
-                "postedAt": "",
+                "postedAt": posted_at,
             }
         )
     return jobs

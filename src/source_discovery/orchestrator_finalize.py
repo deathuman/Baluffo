@@ -552,6 +552,13 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
         "startedAt": deps.started_at,
         "finishedAt": now_iso(),
         "summary": summary,
+        "taskProgress": task_progress,
+        "outputs": {
+            "report": str(orchestrator._discovery_report_write_path()),
+            "candidates": str(source_registry_module.DISCOVERY_CANDIDATES_PATH),
+            "pending": str(source_registry_module.PENDING_PATH),
+            "urlPatches": str(source_registry_module.URL_PATCH_MANIFEST_PATH),
+        },
         "runtime": {
             **_build_discovery_runtime_payload(
                 total_duration_ms=state.total_duration_ms(deps),
@@ -566,9 +573,6 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
                 "heartbeatAt": now_iso(),
             },
         },
-        "taskProgress": task_progress,
-        "candidateReview": candidate_review,
-        "candidates": report_candidates,
         "failures": state.failures,
         "topFailures": [
             {"key": key, "count": count} for key, count in failure_counter.most_common(5)
@@ -578,12 +582,8 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
         "sheetDirectorySummary": sheet_directory_summary,
         "gamedevmapAuditSummary": dict(state.gamedevmap_audit_summary),
         "directoryAuditSummaries": dict(state.directory_audit_summaries),
-        "outputs": {
-            "report": str(orchestrator._discovery_report_write_path()),
-            "candidates": str(source_registry_module.DISCOVERY_CANDIDATES_PATH),
-            "pending": str(source_registry_module.PENDING_PATH),
-            "urlPatches": str(source_registry_module.URL_PATCH_MANIFEST_PATH),
-        },
+        "candidateReview": candidate_review,
+        "candidates": report_candidates,
     }
     runtime_payload = _as_dict(report.get("runtime"))
     runtime_payload["urlPatchStats"] = dict(state.url_patch_stats)

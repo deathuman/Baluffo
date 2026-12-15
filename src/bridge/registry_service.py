@@ -990,12 +990,14 @@ class RegistryService:
         totals = {
             bucket: RegistryService._summary_int(summary.get(f"{bucket}Count")) for bucket in pages
         }
+        next_cursors: dict[str, str] = {}
+        for bucket, page in pages.items():
+            cursor = str(page.get("nextCursor") or "").strip()
+            next_cursors[bucket] = f"{bucket}:{cursor}" if cursor else ""
         return {
             "tableBucketTotals": totals,
             "tablePageRows": {bucket: len(page["rows"]) for bucket, page in pages.items()},
-            "tableNextCursors": {
-                bucket: str(page["nextCursor"] or "") for bucket, page in pages.items()
-            },
+            "tableNextCursors": next_cursors,
             "tableTruncatedBuckets": {
                 bucket: True for bucket, page in pages.items() if page["hasMore"]
             },

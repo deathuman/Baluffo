@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from src.bridge.lifecycle_cleanup import DISCOVERY_STALL_CAP_SECONDS
 from src.bridge.pipeline_service import PipelineRuntime
 from src.bridge.run_history_api import ChildTaskSnapshot, LifecycleProjection
@@ -371,6 +373,51 @@ def test_pipeline_waits_for_discovery_registry_finalization_before_fetch() -> No
     )
 
 
+def test_discovery_registry_finalization_failure_stops_the_pipeline() -> None:
+    service = make_pipeline_service(
+        pipeline_status={"runId": "pipeline_1"},
+        load_json_object=lambda _path, _default: {},
+    )
+
+    with pytest.raises(RuntimeError, match="authority write failed"):
+        service._wait_for_discovery_auto_approval(
+            {
+                "runtime": {
+                    "autoApproval": {"enabled": False, "status": "completed"},
+                    "registryFinalization": {
+                        "status": "failed",
+                        "error": "authority write failed",
+                    },
+                }
+            }
+        )
+
+
+def test_discovery_registry_finalization_failure_after_running_stops_the_pipeline() -> None:
+    service = make_pipeline_service(
+        pipeline_status={"runId": "pipeline_1"},
+        load_runtime_evidence=lambda _path, _default: {
+            "runtime": {
+                "autoApproval": {"enabled": False, "status": "completed"},
+                "registryFinalization": {
+                    "status": "failed",
+                    "error": "registry lock unavailable",
+                },
+            }
+        },
+    )
+
+    with pytest.raises(RuntimeError, match="registry lock unavailable"):
+        service._wait_for_discovery_auto_approval(
+            {
+                "runtime": {
+                    "autoApproval": {"enabled": False, "status": "completed"},
+                    "registryFinalization": {"status": "running"},
+                }
+            }
+        )
+
+
 def test_status_payload_recovers_inactive_pipeline_worker_after_terminal_fetch_report() -> None:
     status: dict[str, Any] = {
         "active": True,
@@ -649,6 +696,43 @@ def test_run_discovery_stage_uses_discovery_stall_cap_for_progress_window() -> N
 
     assert attached[-1]["child_owner_pid"] == 4321
     assert waits[-1]["progress_timeout_s"] == DISCOVERY_STALL_CAP_SECONDS
+
+
+def test_run_fetch_stage_refreshes_discovery_report_counts_after_terminal_report(
+    tmp_path: Path,
+) -> None:
+    order: list[str] = []
+
+    def refresh() -> bool:
+        order.append("refresh")
+        return True
+
+    def wait_terminal(**_kwargs: Any) -> dict[str, Any]:
+        order.append("report_terminal")
+        return {"status": "ok", "summary": {}}
+
+    def feed_projection(**_kwargs: Any) -> dict[str, Any]:
+        order.append("feed_projection")
+        return {}
+
+    service = make_pipeline_service(
+        pipeline_status={"runId": "pipeline_1", "stage": "fetch"},
+        control_data_dir=tmp_path,
+        start_fetcher_task=lambda _payload: {
+            "started": True,
+            "runId": "fetch_1",
+            "startedAt": "2026-05-06T18:00:00Z",
+            "pid": 4321,
+        },
+        refresh_discovery_report_counts=refresh,
+    )
+    service._attach_lifecycle_child_row = lambda **kwargs: None  # type: ignore[method-assign]
+    service.wait_for_report_completion = wait_terminal  # type: ignore[method-assign]
+    service._run_feed_projection_stage = feed_projection  # type: ignore[method-assign]
+
+    service._run_fetch_stage("pipeline_1")
+
+    assert order == ["report_terminal", "refresh", "feed_projection"]
 
 
 def test_run_fetch_stage_records_child_owner_pid(tmp_path: Path) -> None:

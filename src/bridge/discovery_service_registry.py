@@ -45,6 +45,9 @@ from src.source_registry_write_lock import (
 )
 
 _REGISTRY_RECONCILE_LOCK_TIMEOUT_S = 30.0
+# A report-counts refresh only rewrites the report file; wait a few seconds
+# behind any registry writer before leaving the report to the safety net.
+_REGISTRY_REPORT_COUNTS_LOCK_TIMEOUT_S = 5.0
 _REGISTRY_RECONCILE_RETRY_FILENAME = "source-registry-reconcile-retry.json"
 # Names the one entry a drain is reconciling. A bridge that dies mid-reconcile
 # charges that entry on the next drain instead of spending an attempt on every
@@ -231,6 +234,47 @@ class DiscoveryServiceRegistryMixin(DiscoveryServiceState):
             },
             readViewCounts=counts,
         )
+        return True
+
+    def refresh_terminal_discovery_report_counts(self) -> bool:
+        """Align a terminal report's finalisation counts with the live read view.
+
+        The pipeline calls this after the fetch stage wrote the new source-state
+        evidence: the safe conflict automation reads that evidence, so the
+        active/pending split can move after the discovery worker published. The
+        stored report takes the read-view counts here, without a report read and
+        without reconciling or syncing the registry.
+        """
+        try:
+            with source_registry_write_lock(
+                Path(self._paths.pending).parent,
+                timeout_s=_REGISTRY_REPORT_COUNTS_LOCK_TIMEOUT_S,
+            ):
+                return self._refresh_terminal_discovery_report_counts_locked()
+        except SourceRegistryWriteLockTimeout:
+            self._deps.bridge_log(
+                "warn",
+                "discovery_registry_report_counts_refresh_lock_timeout",
+            )
+            return False
+
+    def _refresh_terminal_discovery_report_counts_locked(self) -> bool:
+        raw = self._read_discovery_report()
+        if not isinstance(raw, dict) or not raw:
+            return False
+        if not str(raw.get("finishedAt") or "").strip():
+            return False
+        runtime = as_json_object(raw.get("runtime"))
+        finalization = as_json_object(runtime.get("registryFinalization"))
+        # Only a completed publish holds the three counts. A failed publish
+        # keeps its staged pendingRows for the terminal reconciliation, and
+        # rewriting its counts would make that reconciliation a no-op.
+        if str(finalization.get("status") or "").strip().lower() != "completed":
+            return False
+        changed = self._record_registry_finalization_counts(raw, self._deps.load_state())
+        if not changed:
+            return False
+        self._deps.save_json_atomic(self._paths.report, raw)
         return True
 
     @staticmethod

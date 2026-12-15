@@ -78,6 +78,36 @@ def test_dedup_mtime_tie_keeps_the_freshest_payload(tmp_path: Path) -> None:
         assert json.load(handle)["finishedAt"] == "T2"
 
 
+def test_unique_slots_are_not_decompressed_by_dedup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    history_dir = _history(tmp_path, "fetch-report-history")
+    for index in range(3):
+        upsert_history_slot(
+            json.dumps(_report(f"run-{index}")),
+            history_dir=history_dir,
+            file_stem="jobs-fetch-report",
+        )
+
+    opened_for_read: list[str] = []
+    real_open = slots.gzip.open
+
+    def tracking_open(filename, mode="rb", *args, **kwargs):
+        if "r" in mode:
+            opened_for_read.append(str(filename))
+        return real_open(filename, mode, *args, **kwargs)
+
+    monkeypatch.setattr(slots.gzip, "open", tracking_open)
+    upsert_history_slot(
+        json.dumps(_report("run-new")),
+        history_dir=history_dir,
+        file_stem="jobs-fetch-report",
+    )
+
+    assert opened_for_read == []
+    assert len(list(history_dir.glob("*.json.gz"))) == 4
+
+
 def test_hostile_run_id_cannot_shape_or_escape_the_slot_filename(tmp_path: Path) -> None:
     # The slot filename embeds a slug derived from the report's runId. A hostile
     # runId must never carry separators or traversal fragments into that name

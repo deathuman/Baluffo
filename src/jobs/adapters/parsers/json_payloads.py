@@ -977,7 +977,10 @@ def parse_pinpoint_jobs_payload_with_stats(
                 ),
                 "jobLink": link,
                 "sector": "Game",
-                "postedAt": row.get("deadline_at") or "",
+                "postedAt": row.get("published_at")
+                or row.get("posted_at")
+                or row.get("opened_at")
+                or "",
                 "locations": location_details.get("locations") or [],
                 "locationSummary": clean_text(location_details.get("locationSummary")),
             }

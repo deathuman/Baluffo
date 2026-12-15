@@ -134,6 +134,18 @@ class DiscoveryServiceState:
     def _discovery_report_finalization_settled(report: dict[str, Any]) -> bool:
         raise NotImplementedError
 
+    @staticmethod
+    def _registry_finalization_counts(report: dict[str, Any]) -> dict[str, int] | None:
+        raise NotImplementedError
+
+    @classmethod
+    def _state_matches_registry_finalization(
+        cls,
+        state: dict[str, list[dict[str, Any]]],
+        finalization_counts: dict[str, int] | None,
+    ) -> bool:
+        raise NotImplementedError
+
     @classmethod
     def _lifecycle_row_is_terminal(cls, row: dict[str, Any] | None) -> bool:
         raise NotImplementedError

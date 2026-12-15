@@ -1,6 +1,6 @@
 """Source health scoring utilities."""
 
-from datetime import UTC
+from datetime import UTC, datetime
 
 
 def get_top_failing_sources(
@@ -87,25 +87,28 @@ def get_top_slow_sources(
 
 def get_quarantined_sources(
     source_states: dict[str, dict],
+    *,
+    now: datetime | None = None,
 ) -> list[dict]:
     """Get all currently quarantined sources.
 
     Args:
         source_states: Dict of source name -> source state
+        now: Optional current time; defaults to the current UTC time
 
     Returns:
         List of quarantined sources with reasons
     """
-    from datetime import datetime
-
-    now = datetime.now(UTC)
+    current_time = datetime.now(UTC) if now is None else now
+    if current_time.tzinfo is None:
+        current_time = current_time.replace(tzinfo=UTC)
     quarantined = []
     for name, state in source_states.items():
         quarantined_until = state.get("quarantinedUntilAt")
         if quarantined_until:
             try:
                 until_dt = datetime.fromisoformat(quarantined_until.replace("Z", "+00:00"))
-                if until_dt > now:
+                if until_dt > current_time:
                     reason = "consecutive_failures"
                     if state.get("consecutiveZeroKept", 0) >= 3:
                         reason = "consecutive_zero_kept"

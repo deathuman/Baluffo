@@ -47,6 +47,7 @@ from src.shared.partial_json import (
 from src.source_registry_io import load_runtime_evidence_array
 
 _DISCOVERY_REPORT_SUMMARY_CACHE: dict[str, Any] = {}
+_DISCOVERY_REPORT_FULL_CACHE: dict[str, Any] = {}
 
 
 class _DiscoveryRouteApi(Protocol):
@@ -237,20 +238,102 @@ def _discovery_report_summary_payload_from_file(path: Any) -> dict[str, Any]:
     return _cached_summary_payload(_DISCOVERY_REPORT_SUMMARY_CACHE, signature, _build)
 
 
+def _json_body_bytes(payload: dict[str, Any]) -> bytes:
+    try:
+        text = json.dumps(payload, ensure_ascii=False, default=str)
+        return text.encode("utf-8")
+    except UnicodeEncodeError:
+        text = json.dumps(payload, ensure_ascii=True, default=str)
+        return text.encode("utf-8")
+
+
 def _send_json_bytes(
     handler: BridgeResponseWriter, payload: dict[str, Any], *, status: int
 ) -> None:
-    try:
-        text = json.dumps(payload, ensure_ascii=False, default=str)
-        body = text.encode("utf-8")
-    except UnicodeEncodeError:
-        text = json.dumps(payload, ensure_ascii=True, default=str)
-        body = text.encode("utf-8")
     handler.send_bytes(
-        body,
+        _json_body_bytes(payload),
         content_type="application/json; charset=utf-8",
         status=status,
     )
+
+
+def _send_full_discovery_report(
+    handler: BridgeResponseWriter,
+    *,
+    api: _DiscoveryRouteApi,
+    load_runtime_evidence: Any,
+) -> None:
+    report_path = getattr(api, "DISCOVERY_REPORT_PATH", None)
+    normalizer_fn = getattr(api, "normalize_discovery_report_contract", None)
+    report_path_obj = Path(report_path) if report_path else None
+    signature = _path_signature(report_path_obj)
+    cache_key = (signature, normalizer_fn if callable(normalizer_fn) else None)
+    if signature is not None and _DISCOVERY_REPORT_FULL_CACHE.get("key") == cache_key:
+        cached_body = _DISCOVERY_REPORT_FULL_CACHE.get("body")
+        if isinstance(cached_body, bytes) and hasattr(handler, "send_bytes"):
+            handler.send_bytes(
+                cached_body,
+                content_type="application/json; charset=utf-8",
+                status=200,
+            )
+            return
+    raw = load_runtime_evidence(report_path, {})
+    report = normalizer_fn(raw) if callable(normalizer_fn) else raw
+    safe_bridge_log(
+        api,
+        "info",
+        "discovery_report_route_sending",
+        reportType=type(report).__name__,
+        summaryType=type((report or {}).get("summary", None)).__name__
+        if isinstance(report, dict)
+        else "",
+    )
+    payload = _as_dict(report) or {"summary": {}, "candidates": [], "failures": []}
+    body = _json_body_bytes(payload)
+    if signature is not None:
+        _DISCOVERY_REPORT_FULL_CACHE["key"] = cache_key
+        _DISCOVERY_REPORT_FULL_CACHE["body"] = body
+    if hasattr(handler, "send_bytes"):
+        handler.send_bytes(
+            body,
+            content_type="application/json; charset=utf-8",
+            status=200,
+        )
+    else:
+        handler.send_json(payload)
+
+
+def _send_discovery_report(
+    handler: BridgeResponseWriter,
+    *,
+    api: _DiscoveryRouteApi,
+    view: str,
+) -> None:
+    from src.source_registry_io import load_runtime_evidence
+
+    reconciler = getattr(api, "reconcile_terminal_discovery_report_from_state", None)
+    if view != "summary" and callable(reconciler):
+        reconciler()
+    if view != "summary":
+        _send_full_discovery_report(
+            handler,
+            api=api,
+            load_runtime_evidence=load_runtime_evidence,
+        )
+        return
+    payload = _discovery_report_summary_payload_from_file(
+        getattr(api, "DISCOVERY_REPORT_PATH", None)
+    )
+    safe_bridge_log(
+        api,
+        "info",
+        "discovery_report_summary_route_sending",
+        summaryType=type(payload.get("summary")).__name__,
+    )
+    if hasattr(handler, "send_bytes"):
+        _send_json_bytes(handler, payload, status=200)
+    else:
+        handler.send_json(payload)
 
 
 def _handle_discovery_report_route(
@@ -269,47 +352,6 @@ def _handle_discovery_report_route(
         )
         return True
 
-    def _send_discovery_report() -> None:
-        from src.source_registry_io import load_runtime_evidence
-
-        reconciler = getattr(api, "reconcile_terminal_discovery_report_from_state", None)
-        if view != "summary" and callable(reconciler):
-            reconciler()
-
-        if view == "summary":
-            payload = _discovery_report_summary_payload_from_file(
-                getattr(api, "DISCOVERY_REPORT_PATH", None)
-            )
-            safe_bridge_log(
-                api,
-                "info",
-                "discovery_report_summary_route_sending",
-                summaryType=type(payload.get("summary")).__name__,
-            )
-        else:
-            raw = load_runtime_evidence(getattr(api, "DISCOVERY_REPORT_PATH", None), {})
-
-            normalizer_fn = getattr(api, "normalize_discovery_report_contract", None)
-            report = normalizer_fn(raw) if callable(normalizer_fn) else raw
-
-            safe_bridge_log(
-                api,
-                "info",
-                "discovery_report_route_sending",
-                reportType=type(report).__name__,
-                summaryType=type((report or {}).get("summary", None)).__name__
-                if isinstance(report, dict)
-                else "",
-            )
-
-            payload = _as_dict(report) or {"summary": {}, "candidates": [], "failures": []}
-        # Prefer the bytes-writing helper to bypass any unexpected issues
-        # in JSON response serialization for edge-case payloads.
-        if hasattr(handler, "send_bytes"):
-            _send_json_bytes(handler, payload, status=200)
-        else:
-            handler.send_json(payload)
-
     def _discovery_report_error(exc: Exception) -> dict[str, Any]:
         safe_bridge_log(api, "error", "discovery_report_route_failed", error=str(exc))
         return {"error": "failed_to_load_discovery_report", "detail": str(exc)}
@@ -321,7 +363,7 @@ def _handle_discovery_report_route(
 
         run_route_boundary(
             handler,
-            _send_discovery_report,
+            lambda: _send_discovery_report(handler, api=api, view=view),
             error_status=500,
             error_payload=_discovery_report_error,
             error_sender=_send_error,
@@ -329,7 +371,7 @@ def _handle_discovery_report_route(
     else:
         run_route_boundary(
             handler,
-            _send_discovery_report,
+            lambda: _send_discovery_report(handler, api=api, view=view),
             error_status=500,
             error_payload=_discovery_report_error,
         )

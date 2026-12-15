@@ -8,6 +8,7 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused discovery servic
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from src.bridge.active_task_snapshot import upsert_snapshot_rows
@@ -17,6 +18,13 @@ from src.bridge.task_abort_evidence import (
     repair_discovery_canceled_evidence,
 )
 from src.shared.json_shapes import as_json_object
+from src.shared.partial_json import (
+    decode_json_span,
+    read_json_prefix,
+    top_level_json_field_spans,
+)
+
+_DISCOVERY_RECONCILE_HEAD_BYTES = 512 * 1024
 
 
 class DiscoveryServiceLifecycleMixin(DiscoveryServiceState):
@@ -250,8 +258,72 @@ class DiscoveryServiceLifecycleMixin(DiscoveryServiceState):
         )
         return dict(normalized)
 
+    def _read_discovery_report_head(self) -> dict[str, Any] | None:
+        """Read the report's top-level metadata without parsing large lists."""
+        report_path = getattr(self._paths, "report", None)
+        if not report_path:
+            return None
+        path = Path(report_path)
+        try:
+            file_size = path.stat().st_size
+        except OSError:
+            return None
+        text = read_json_prefix(path, max_bytes=_DISCOVERY_RECONCILE_HEAD_BYTES)
+        if not text:
+            return None
+        spans = top_level_json_field_spans(text)
+        if not spans:
+            return None
+        whole_file = file_size <= _DISCOVERY_RECONCILE_HEAD_BYTES
+
+        def _complete(key: str) -> bool:
+            span = spans.get(key)
+            return span is not None and (whole_file or span[1] < len(text))
+
+        if not _complete("runId") and not _complete("finishedAt"):
+            return None
+        head: dict[str, Any] = {
+            "runId": (
+                decode_json_span(text, spans, "runId", "", max_bytes=8 * 1024)
+                if _complete("runId")
+                else ""
+            ),
+            "finishedAt": (
+                decode_json_span(text, spans, "finishedAt", "", max_bytes=8 * 1024)
+                if _complete("finishedAt")
+                else ""
+            ),
+        }
+        if _complete("runtime"):
+            head["runtime"] = as_json_object(
+                decode_json_span(
+                    text,
+                    spans,
+                    "runtime",
+                    {},
+                    max_bytes=_DISCOVERY_RECONCILE_HEAD_BYTES,
+                )
+            )
+        return head
+
+    def _terminal_report_head_is_settled(self, head: dict[str, Any]) -> bool:
+        run_id = str(head.get("runId") or "").strip()
+        finished_at = str(head.get("finishedAt") or "").strip()
+        if finished_at:
+            finalization_counts = self._registry_finalization_counts(head)
+            return finalization_counts is not None and self._state_matches_registry_finalization(
+                self._deps.load_state(), finalization_counts
+            )
+        if not run_id:
+            return False
+        row = self._deps.get_lifecycle_row(run_id, "discovery")
+        return not self._lifecycle_row_is_terminal(row)
+
     def _reconcile_terminal_discovery_report_from_state(self) -> dict[str, Any] | None:
         self._drain_reconciliation_retries()
+        head = self._read_discovery_report_head()
+        if head is not None and self._terminal_report_head_is_settled(head):
+            return None
         raw = self._read_discovery_report()
         if not isinstance(raw, dict):
             return None

@@ -559,6 +559,7 @@ def cleanup_stale_startup_tasks(*, startup: bool = True) -> dict[str, Any]:
         current_runs=_TASK_LIFECYCLE.get_current_runs,
         orphan_run=_TASK_LIFECYCLE.orphan_run,
         cancel_run=_TASK_LIFECYCLE.cancel_run,
+        lifecycle=_TASK_LIFECYCLE,
         sync_compaction_hold=_TASK_LIFECYCLE.sync_compaction_hold,
         abort_discovery_owner=lambda run_id: bridge_runtime_state.TASK_PROCESS_REGISTRY.terminate(
             "discovery", run_id

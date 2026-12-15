@@ -34,6 +34,7 @@ from src.jobs.adapters.plugins.provider_api.source_errors import (
     EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS,
     reraise_unexpected_provider_api_source_exception,
 )
+from src.jobs.common.datetime_utils import to_iso
 from src.jobs.common.diagnostics import set_source_diagnostics
 from src.jobs.common.fetch import _retry_sleep_s, fetch_with_retries
 from src.jobs.common.http import HttpStatusError
@@ -417,6 +418,7 @@ def _workday_api_job_row(
     *,
     site_base_url: str,
     fallback_company: str,
+    now: datetime | None = None,
 ) -> dict[str, Any] | None:
     title = clean_text(posting.get("title") or posting.get("jobTitle"))
     detail_url = _workday_detail_url(site_base_url, clean_text(posting.get("externalPath")))
@@ -438,6 +440,8 @@ def _workday_api_job_row(
         locations.append({"city": city, "country": normalized_country})
     time_type = clean_text(posting.get("timeType"))
     remote_type = clean_text(posting.get("remoteType"))
+    posted_text = clean_text(posting.get("postedOn"))
+    posted_at = to_iso(posted_text, now=now) or posted_text
     return {
         "sourceJobId": f"workday:{hashlib.sha1(detail_url.encode('utf-8')).hexdigest()[:10]}",
         "title": title,
@@ -448,7 +452,7 @@ def _workday_api_job_row(
         "contractType": time_type,
         "jobLink": detail_url,
         "sector": "Game",
-        "postedAt": clean_text(posting.get("postedOn")),
+        "postedAt": posted_at,
         "locations": locations,
         "locationSummary": location_text,
         "_skipDetailFetch": True,
@@ -461,6 +465,7 @@ def _workday_page_new_rows(
     site_base_url: str,
     studio: str,
     seen_external_paths: set[str],
+    now: datetime | None = None,
 ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
     """New postings on one CXS page: kept rows, identities seen, and drop reasons.
 
@@ -479,6 +484,7 @@ def _workday_page_new_rows(
             posting,
             site_base_url=site_base_url,
             fallback_company=studio,
+            now=now,
         )
         identity = str(row.get("sourceJobId") or row.get("url") or "") if row else ""
         if not row or not identity:
@@ -502,6 +508,7 @@ def _collect_workday_api_rows(
     timeout_s: int,
     retries: int,
     backoff_s: float,
+    now: datetime | None = None,
 ) -> _StructuredRowsResult:
     endpoint, site_base_url, search_text = _workday_cxs_config(listing_url)
     if not endpoint:
@@ -510,6 +517,7 @@ def _collect_workday_api_rows(
     raw_count = 0
     drop_reasons: dict[str, int] = {}
     seen_external_paths: set[str] = set()
+    reference_now = now or datetime.now(UTC)
     offset = 0
     total: int | None = None
     while offset < _WORKDAY_MAX_POSTINGS:
@@ -534,6 +542,7 @@ def _collect_workday_api_rows(
             site_base_url=site_base_url,
             studio=studio,
             seen_external_paths=seen_external_paths,
+            now=reference_now,
         )
         rows.extend(page_rows)
         # The new identities plus the rows too broken to carry one. Keeping both

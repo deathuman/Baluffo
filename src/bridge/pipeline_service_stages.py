@@ -210,6 +210,12 @@ class _PipelineServiceStageMixin(PipelineServiceState):
         registry_status = str(registry_finalization.get("status") or "completed").strip().lower()
         auto_approval_running = bool(auto_approval.get("enabled")) and status == "running"
         registry_finalization_running = registry_status == "running"
+        self._raise_discovery_finalization_failure(
+            auto_approval=auto_approval,
+            registry_finalization=registry_finalization,
+            status=status,
+            registry_status=registry_status,
+        )
         if not auto_approval_running and not registry_finalization_running:
             return
         from datetime import UTC, datetime, timedelta
@@ -251,6 +257,12 @@ class _PipelineServiceStageMixin(PipelineServiceState):
             )
             auto_approval_running = bool(auto_approval.get("enabled")) and status == "running"
             registry_finalization_running = registry_status == "running"
+            self._raise_discovery_finalization_failure(
+                auto_approval=auto_approval,
+                registry_finalization=registry_finalization,
+                status=status,
+                registry_status=registry_status,
+            )
             if not auto_approval_running and not registry_finalization_running:
                 return
             if datetime.now(UTC) - started_wait >= timedelta(minutes=10):
@@ -265,6 +277,25 @@ class _PipelineServiceStageMixin(PipelineServiceState):
                     "refusing to run fetch against an unfinalized registry."
                 )
             time.sleep(1.0)
+
+    @staticmethod
+    def _raise_discovery_finalization_failure(
+        *,
+        auto_approval: dict[str, Any],
+        registry_finalization: dict[str, Any],
+        status: str,
+        registry_status: str,
+    ) -> None:
+        failure_statuses = {"error", "failed", "failure"}
+        if bool(auto_approval.get("enabled")) and status in failure_statuses:
+            error = str(auto_approval.get("error") or "").strip() or f"auto-approval {status}"
+            raise RuntimeError(f"discovery_auto_approval: {error}")
+        if registry_status in failure_statuses:
+            error = (
+                str(registry_finalization.get("error") or "").strip()
+                or f"registry finalization {registry_status}"
+            )
+            raise RuntimeError(f"discovery_registry_finalization: {error}")
 
     def _run_fetch_stage(self, run_id: str) -> dict[str, Any] | None:
         self._mark_stage(stage="fetch", current_step=2, total_steps=3, label="Running fetch...")
@@ -294,6 +325,10 @@ class _PipelineServiceStageMixin(PipelineServiceState):
             task_type="fetch",
             task_run_id=fetch_run_id,
         )
+        # The fetch worker writes its source state before the terminal report,
+        # so the registry read view is final now: bring the stored discovery
+        # report's counts to that view before the pipeline moves on.
+        self._finalize_discovery_report_counts()
         warning = self._fetch_failure_warning(report)
         self._run_feed_projection_stage(
             run_id=run_id,
@@ -301,6 +336,29 @@ class _PipelineServiceStageMixin(PipelineServiceState):
             report=report,
         )
         return warning
+
+    def _finalize_discovery_report_counts(self) -> None:
+        """Refresh the stored discovery report to the live registry read view.
+
+        The fetch stage rewrites the source-state evidence the safe conflict
+        automation reads, so the publish-time discovery tally can drift from
+        the read view. Refreshing the report counts here keeps the stored
+        report equal to every summary without a report read or a reconciliation
+        write.
+        """
+        if not callable(self._refresh_discovery_report_counts):
+            return
+        try:
+            refreshed = bool(self._refresh_discovery_report_counts())
+        except _PIPELINE_OPERATIONAL_ERRORS as exc:
+            self._bridge_log(
+                "warn",
+                "jobs_pipeline_discovery_report_counts_refresh_failed",
+                error=str(exc),
+            )
+            return
+        if refreshed:
+            self._bridge_log("info", "jobs_pipeline_discovery_report_counts_refreshed")
 
     @staticmethod
     def _fetch_report_failed(report: dict[str, Any]) -> bool:
@@ -1115,6 +1173,7 @@ class _PipelineServiceStageMixin(PipelineServiceState):
             fetch_warning = self._run_fetch_stage(run_id)
             self._check_abort(run_id)
             self._run_registry_conflict_adjudication_stage(run_id)
+            self._finalize_discovery_report_counts()
             self._check_abort(run_id)
             sync_warning = self._run_sync_push_stage(run_id)
             self._check_abort(run_id)

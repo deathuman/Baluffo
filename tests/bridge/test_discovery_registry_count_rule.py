@@ -14,12 +14,23 @@ report carries the same counts the summary serves.
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
+from src import source_registry as source_registry_module
 from src.bridge.registry_service import RegistryPaths, RegistryService
-from src.source_registry import save_registry_state_atomic
+from src.source_discovery import orchestrator_finalize
+from src.source_discovery.orchestrator_runtime import DiscoveryRunDeps, DiscoveryRunState
+from src.source_registry import (
+    load_json_array,
+    save_json_atomic,
+    save_registry_state_atomic,
+)
+from src.source_registry_authority_apply import apply_discovery_approval_to_authority
 from tests.bridge.test_discovery_service_hardening import _make_service
+from tests.helpers.pipeline_service_factory import make_pipeline_service
 
 _NOW = "2026-12-14T18:08:00+00:00"
 
@@ -120,6 +131,32 @@ _SETTLED_PENDING = {
 }
 
 
+# Two active static rows on the same host with a parent/child listing path.
+# Without fetch evidence both rows have no job counts, so the listing-variant
+# automation stays blocked. Fetch source-state evidence (40 kept vs 0 kept) makes
+# the weaker variant demotable, moving the split after discovery published.
+_STATIC_VARIANT_WINNER = {
+    "id": "static:listing_url:https://www.rockstargames.com/careers/openings",
+    "name": "Rockstar Games",
+    "studio": "Rockstar Games",
+    "adapter": "static",
+    "listing_url": "https://www.rockstargames.com/careers/openings",
+    "pages": ["https://www.rockstargames.com/careers/openings"],
+    "registryState": "active",
+    "candidateState": "live",
+}
+_STATIC_VARIANT_LOSER = {
+    "id": "static:listing_url:https://www.rockstargames.com/careers",
+    "name": "Rockstar Games",
+    "studio": "Rockstar Games",
+    "adapter": "static",
+    "listing_url": "https://www.rockstargames.com/careers",
+    "pages": ["https://www.rockstargames.com/careers"],
+    "registryState": "active",
+    "candidateState": "live",
+}
+
+
 def _paths(tmp_path: Path) -> dict[str, Path]:
     return {
         "active": tmp_path / "source-registry-active.json",
@@ -214,6 +251,210 @@ def test_report_counts_match_the_summary_on_boundary_rows(tmp_path: Path) -> Non
 
     saved = json.loads(report_path.read_text(encoding="utf-8"))
     assert saved["runtime"]["registryFinalization"] == finalization
+
+
+def _write_fetch_source_state(tmp_path: Path) -> None:
+    evidence = {
+        "schemaVersion": 1,
+        "sources": {
+            _STATIC_VARIANT_WINNER["id"]: {
+                "sourceId": _STATIC_VARIANT_WINNER["id"],
+                "adapter": "static",
+                "listingUrl": _STATIC_VARIANT_WINNER["listing_url"],
+                "lastStatus": "ok",
+                "lastKeptCount": 40,
+                "lastJobsFound": 40,
+                "lastRunAt": "2026-12-15T01:17:00+00:00",
+                "lastSuccessfulFetchAt": "2026-12-15T01:17:00+00:00",
+            },
+            _STATIC_VARIANT_LOSER["id"]: {
+                "sourceId": _STATIC_VARIANT_LOSER["id"],
+                "adapter": "static",
+                "listingUrl": _STATIC_VARIANT_LOSER["listing_url"],
+                "lastStatus": "ok",
+                "lastKeptCount": 0,
+                "lastJobsFound": 0,
+                "lastRunAt": "2026-12-15T01:17:00+00:00",
+                "lastSuccessfulFetchAt": "2026-12-15T01:17:00+00:00",
+            },
+        },
+    }
+    (tmp_path / "jobs-source-state.json").write_text(json.dumps(evidence), encoding="utf-8")
+
+
+def _finalize_worker_run(
+    tmp_path: Path, *, active: list[dict[str, Any]], pending: list[dict[str, Any]]
+) -> tuple[dict[str, Any], Path]:
+    paths = _paths(tmp_path)
+    report_path = tmp_path / "source-discovery-report.json"
+
+    class Root:
+        DEFAULT_APPROVAL_STATE_PATH = tmp_path / "source-approval-state.json"
+
+        def emit_log(self, message: str) -> None:
+            pass
+
+        def async_probe_candidate(self, *_args: Any, **_kwargs: Any) -> Any:
+            raise AssertionError("no row must probe in this test")
+
+        def _discovery_report_write_path(self) -> Path:
+            return report_path
+
+        def save_json_atomic(self, path: Path, payload: Any) -> None:
+            Path(path).write_text(json.dumps(payload), encoding="utf-8")
+
+        def apply_discovery_approval_to_authority(self, **kwargs: Any) -> Any:
+            kwargs["active_path"] = paths["active"]
+            kwargs["pending_path"] = paths["pending"]
+            kwargs["rejected_path"] = paths["rejected"]
+            kwargs["save_registry_state_atomic"] = save_registry_state_atomic
+            kwargs["save_json_atomic"] = save_json_atomic
+            kwargs["load_json_array"] = load_json_array
+            return apply_discovery_approval_to_authority(**kwargs)
+
+    deps = DiscoveryRunDeps(
+        timeout_s=5,
+        top_n=10,
+        preset_name="test",
+        mode="dynamic",
+        include_web_search=False,
+        effective_config={"autoApproveHealthyPendingOnComplete": False},
+        thresholds={},
+        run_id="discovery_counts_at_rest",
+        started_at="2026-12-15T00:00:00+00:00",
+        run_started_mono=time.perf_counter(),
+        fetcher=None,
+        top_cap_bypassed=False,
+        sheet_static_probe_cap_bypassed=False,
+        queue_domain_cap=10,
+        queue_adapter_caps={},
+        url_patch_manifest_path=tmp_path / "patches.json",
+        url_patch_manifest_enabled=False,
+    )
+    state = DiscoveryRunState(
+        active=[dict(row) for row in active],
+        pending_existing=[dict(row) for row in pending],
+    )
+    state.write_progress_report = mock.Mock()  # type: ignore[method-assign]
+    with (
+        mock.patch.object(orchestrator_finalize, "root", Root()),
+        mock.patch.object(orchestrator_finalize, "build_m5_strategic_backlog", lambda **_: {}),
+        mock.patch.object(
+            orchestrator_finalize, "build_candidate_review_payload", lambda *_, **__: {}
+        ),
+        mock.patch.object(
+            orchestrator_finalize, "_reprobe_stale_pending_rows", lambda **_kwargs: None
+        ),
+        mock.patch.object(
+            source_registry_module,
+            "DISCOVERY_CANDIDATES_PATH",
+            tmp_path / "source-discovery-candidates.json",
+        ),
+        mock.patch.object(
+            source_registry_module, "M5_STRATEGIC_BACKLOG_PATH", tmp_path / "m5-backlog.json"
+        ),
+    ):
+        report = orchestrator_finalize.finalize_run(deps=deps, state=state)
+    return report, report_path
+
+
+def test_finalize_refresh_writes_read_view_counts_without_a_report_read(
+    tmp_path: Path,
+) -> None:
+    """A pipeline run ends with the stored discovery report on the live read view.
+
+    The worker publish counts the read view with the evidence it has. The fetch
+    stage then rewrites the fetch evidence (jobs-source-state.json), the safe
+    listing-variant automation demotes a weaker static variant, and the split
+    moves. The pipeline's finalisation step writes the live counts into the
+    stored report before any report read: the stored report already equals the
+    live summary, and the GET-path reconciliation finds nothing to change.
+    """
+    _write_boundary_state(tmp_path)
+    active_rows: list[dict[str, Any]] = [
+        dict(_PROVIDER),
+        dict(_STATIC_TWIN),
+        dict(_DUPLICATE_ACTIVE),
+        dict(_STATIC_VARIANT_WINNER),
+        dict(_STATIC_VARIANT_LOSER),
+    ]
+    pending_rows: list[dict[str, Any]] = [
+        dict(_DUPLICATE_PENDING),
+        dict(_DEFERRED_PENDING),
+        dict(_HIDDEN_PENDING),
+        dict(_SETTLED_PENDING),
+    ]
+    paths = _paths(tmp_path)
+    save_registry_state_atomic(
+        paths["active"],
+        paths["pending"],
+        paths["rejected"],
+        {"active": active_rows, "pending": pending_rows, "rejected": []},
+    )
+    reader = _reader(tmp_path)
+    report_path = tmp_path / "source-discovery-report.json"
+
+    report, report_path = _finalize_worker_run(tmp_path, active=active_rows, pending=pending_rows)
+    publish_exact = reader.get_exact_summary_payload()
+    publish_finalization = report["runtime"]["registryFinalization"]
+    assert (
+        publish_finalization["activeCount"],
+        publish_finalization["pendingCount"],
+        publish_finalization["rejectedCount"],
+    ) == (
+        publish_exact["activeCount"],
+        publish_exact["pendingCount"],
+        publish_exact["rejectedCount"],
+    )
+
+    # Fetch source-state evidence lands after discovery published.
+    _write_fetch_source_state(tmp_path)
+    live_exact = reader.get_exact_summary_payload()
+    assert live_exact["activeCount"] == publish_exact["activeCount"] - 1
+    assert live_exact["pendingCount"] == publish_exact["pendingCount"] + 1
+    stored = json.loads(report_path.read_text(encoding="utf-8"))
+    assert stored["runtime"]["registryFinalization"]["activeCount"] != live_exact["activeCount"]
+
+    discovery_service = _service(tmp_path, report_path, reader)
+    pipeline = make_pipeline_service(
+        refresh_discovery_report_counts=discovery_service.refresh_terminal_discovery_report_counts,
+    )
+    pipeline._finalize_discovery_report_counts()  # noqa: SLF001 - the pipeline step
+
+    stored = json.loads(report_path.read_text(encoding="utf-8"))
+    finalization = stored["runtime"]["registryFinalization"]
+    assert (
+        finalization["activeCount"],
+        finalization["pendingCount"],
+        finalization["rejectedCount"],
+    ) == (
+        live_exact["activeCount"],
+        live_exact["pendingCount"],
+        live_exact["rejectedCount"],
+    )
+
+    # The report-read reconciliation is now a no-op: no persist, no extra sync.
+    persisted: list[Any] = []
+
+    def persist_state(state: Any, **_kwargs: Any) -> Any:
+        persisted.append(state)
+        return state
+
+    service = _make_service(
+        tmp_path,
+        report_path=report_path,
+        now_iso=_NOW,
+        load_state=reader.load_state,
+        persist_state_and_auto_sync=persist_state,
+    )
+    _report_after, approved, did_persist = service._reconcile_terminal_discovery_registry_state(  # noqa: SLF001
+        run_id=str(stored["runId"]),
+        finished_at=str(stored["finishedAt"]),
+        report=stored,
+    )
+    assert approved == 0
+    assert did_persist is False
+    assert persisted == []
 
 
 def test_report_counts_read_the_registry_after_a_merge(tmp_path: Path) -> None:

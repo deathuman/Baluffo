@@ -36,6 +36,10 @@ from src.bridge.pipeline_control_files import (
     read_pipeline_status,
     write_abort_request,
 )
+from src.bridge.pipeline_stall import (
+    compute_pipeline_child_quiet_info,
+    compute_pipeline_stall_info,
+)
 from src.bridge.server.static_files import StaticFileService
 from src.bridge.storage_task_rows import STORAGE_TASK_TYPES
 from src.runtime_seed import seed_runtime_data
@@ -271,6 +275,15 @@ class _GatewayState:
         payload["gatewayReady"] = True
         payload["bridgeAlive"] = self.bridge_alive()
         payload["bridgeListening"] = self.bridge_listening()
+        payload.pop("stallInfo", None)
+        payload.pop("childQuiet", None)
+        stall = compute_pipeline_stall_info(payload, parse_iso=self._parse_iso_datetime)
+        if stall:
+            payload["stallInfo"] = stall
+        else:
+            quiet = compute_pipeline_child_quiet_info(payload, parse_iso=self._parse_iso_datetime)
+            if quiet:
+                payload["childQuiet"] = quiet
         return payload
 
     def _fresh_active_snapshot(self) -> dict[str, Any] | None:

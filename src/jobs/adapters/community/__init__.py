@@ -12,6 +12,7 @@ import json
 import re
 import time
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from typing import Any, Dict, List, Protocol
 from urllib.parse import urljoin
 
@@ -31,6 +32,7 @@ from src.jobs.common.config import (
     REMOTIVE_API_URLS,
     WELLFOUND_URLS,
 )
+from src.jobs.common.datetime_utils import to_iso
 from src.jobs.common.diagnostics import set_source_diagnostics
 from src.jobs.common.fetch import fetch_with_retries
 from src.jobs.common.parsing import (
@@ -355,12 +357,17 @@ _GAMEJOBS_CARD_PATTERN = re.compile(
 _GAMEJOBS_COMPANY_PATTERN = re.compile(r'(?is)<a[^>]+class=["\']c["\'][^>]*>(?P<company>.*?)</a>')
 _GAMEJOBS_LOCATION_PATTERN = re.compile(r'(?is)<a[^>]+class=["\']w["\'][^>]*>(?P<location>.*?)</a>')
 _GAMEJOBS_SKIPPED_TITLE_TOKENS = {"gamejobs.co", "hire", "alerts", "track", "profile", "next"}
+_GAMEJOBS_RELATIVE_TIME_PATTERN = re.compile(
+    r"(?i)\b(?:just\s+now|today|yesterday|"
+    r"(?:\d+|an?)\+?\s*(?:second|minute|hour|day|week|month|year)s?\s+ago)\b"
+)
 
 
 def parse_gamejobs_html(
     html_text: str,
     *,
     base_url: str,
+    now: datetime | None = None,
 ) -> list[RawJob]:
     """Parse real gamejobs.co job cards.
 
@@ -396,6 +403,8 @@ def parse_gamejobs_html(
         location = clean_text(location_match.group("location")) if location_match else ""
         seen_links.add(link)
         city, country, work_type = _location_fields(location)
+        posted_match = _GAMEJOBS_RELATIVE_TIME_PATTERN.search(match.group("rest"))
+        posted_at = to_iso(clean_text(posted_match.group(0)), now=now) if posted_match else ""
         jobs.append(
             {
                 "sourceJobId": f"gamejobs:{link}",
@@ -407,7 +416,7 @@ def parse_gamejobs_html(
                 "contractType": "",
                 "jobLink": link,
                 "sector": "Game",
-                "postedAt": "",
+                "postedAt": posted_at,
             }
         )
     return jobs

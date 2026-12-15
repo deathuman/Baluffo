@@ -335,6 +335,7 @@ def _finalize(
     state.write_progress_report = mock.Mock()  # type: ignore[method-assign]
     with (
         mock.patch.object(orchestrator_finalize, "root", root),
+        mock.patch.object(orchestrator_finalize, "now_iso", lambda: NOW),
         mock.patch.object(orchestrator_finalize, "build_m5_strategic_backlog", lambda **_: {}),
         mock.patch.object(
             orchestrator_finalize, "build_candidate_review_payload", lambda *_, **__: {}

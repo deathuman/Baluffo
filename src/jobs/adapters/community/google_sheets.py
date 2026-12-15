@@ -393,6 +393,34 @@ def _google_sheets_column_indexes(headers: Sequence[str]) -> dict[str, Any]:
             ["sector", "industry", "company type", "company category", "job category"],
             ["sector", "industry", "company type", "company category", "job category"],
         ),
+        "postedAt": find_column_index(
+            headers,
+            [
+                "added",
+                "date added",
+                "added date",
+                "date posted",
+                "posted date",
+                "posted",
+                "published",
+                "date published",
+                "published date",
+                "listing date",
+                "date listed",
+                "posting date",
+                "created at",
+                "created",
+            ],
+            [
+                "date added",
+                "date posted",
+                "posted date",
+                "published date",
+                "listing date",
+                "date listed",
+                "posting date",
+            ],
+        ),
     }
 
 
@@ -441,6 +469,7 @@ def _google_sheets_row_to_job(
         "sector": clean_text(_cell(row, columns["sector"])),
         "locations": location_details.get("locations") or [],
         "locationSummary": clean_text(location_details.get("locationSummary")),
+        "postedAt": clean_text(_cell(row, columns["postedAt"])),
     }
 
 

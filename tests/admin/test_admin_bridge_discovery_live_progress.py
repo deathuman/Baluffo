@@ -1,3 +1,4 @@
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -323,3 +324,118 @@ def test_discovery_live_payload_reports_gamedevmap_active_audit_event() -> None:
     assert str(recent_events[0].get("message") or "") == (
         "GameDevMap active audit, batch 2: 2000/7524 URLs, batch start."
     )
+
+
+def test_discovery_live_payload_uses_bounded_report_read(monkeypatch) -> None:
+    run_id = "discovery_bounded_live_1"
+    started_at = "2026-03-08T10:00:00.000Z"
+    heartbeat_at = "2026-03-08T10:00:05.000Z"
+    summary = {
+        "generatedCandidateCount": 21,
+        "probedCandidateCount": 14,
+        "queuedCandidateCount": 6,
+        "stageIndex": 8,
+        "stageTotal": 11,
+    }
+    progress = active_progress(
+        "probing_candidates",
+        "Probing candidates",
+        {"generatedCandidates": 21, "probedCandidates": 14, "queuedCandidates": 6},
+    )
+    admin_bridge.save_json_atomic(
+        admin_bridge.TASK_STATE_PATH,
+        {
+            "discovery": {
+                **task_state_entry("discovery", run_id=run_id, started_at=started_at),
+                "heartbeatAt": heartbeat_at,
+            },
+        },
+    )
+    admin_bridge.save_json_atomic(
+        admin_bridge.DISCOVERY_REPORT_PATH,
+        {
+            "runId": run_id,
+            "startedAt": started_at,
+            "finishedAt": "",
+            "summary": summary,
+            "runtime": {"lifecycle": {"heartbeatAt": heartbeat_at}},
+            "taskProgress": progress,
+            "outputs": {
+                "report": str(admin_bridge.DISCOVERY_REPORT_PATH),
+                "candidates": str(admin_bridge.DISCOVERY_CANDIDATES_PATH),
+            },
+            "failures": [
+                {
+                    "adapter": "gameprog",
+                    "stage": "website_fetch",
+                    "name": "https://codemount.studio",
+                    "error": "[Errno 11001] getaddrinfo failed",
+                },
+                *[
+                    {"adapter": "bulk", "error": "x" * 160, "name": f"https://e{i}.example"}
+                    for i in range(6000)
+                ],
+            ],
+            "candidates": [{"id": f"candidate-{index}"} for index in range(4000)],
+        },
+    )
+    admin_bridge.start_lifecycle_run(
+        run_id=run_id,
+        task_type="discovery",
+        started_at=started_at,
+        owner_kind="process",
+        owner_pid=111,
+        progress=progress,
+        summary=summary,
+    )
+    assert admin_bridge.DISCOVERY_REPORT_PATH.stat().st_size > 512 * 1024
+
+    report_path = admin_bridge.DISCOVERY_REPORT_PATH.resolve()
+    report_read_sizes: list[int] = []
+    real_open = Path.open
+
+    class _TrackedReportHandle:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def __enter__(self):
+            self._inner.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self._inner.__exit__(*args)
+
+        def read(self, size: int = -1):
+            report_read_sizes.append(size)
+            return self._inner.read(size)
+
+        def __getattr__(self, name: str):
+            return getattr(self._inner, name)
+
+    def _tracked_open(path_self, *args, **kwargs):
+        handle = real_open(path_self, *args, **kwargs)
+        if path_self.resolve() == report_path:
+            return _TrackedReportHandle(handle)
+        return handle
+
+    monkeypatch.setattr(Path, "open", _tracked_open)
+    payload = task_live_payload("discovery")
+
+    assert report_read_sizes
+    assert all(0 < size <= 512 * 1024 for size in report_read_sizes)
+    assert str(payload.get("runId") or "") == run_id
+    assert str(payload.get("status") or "") == "running"
+    counts = (payload.get("taskProgress") or {}).get("counts") or {}
+    assert counts.get("generatedCandidates") == 21
+    assert counts.get("probedCandidates") == 14
+    assert counts.get("queuedCandidates") == 6
+    recent_events = payload.get("recentEvents") or []
+    failure_event = next(
+        row for row in recent_events if str(row.get("phaseKey") or "") == "website_fetch"
+    )
+    assert str(failure_event.get("message") or "") == (
+        "Gameprog studio website fetch failed for https://codemount.studio: "
+        "[Errno 11001] getaddrinfo failed"
+    )
+    outputs = payload.get("outputs") or {}
+    assert outputs.get("candidates") == str(admin_bridge.DISCOVERY_CANDIDATES_PATH)

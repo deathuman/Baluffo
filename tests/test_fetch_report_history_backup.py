@@ -9,6 +9,9 @@ import re
 import time
 from pathlib import Path
 
+import pytest
+
+from src import pipeline_io
 from src.pipeline_io import (
     _write_fetch_report_history_backup,
     write_hot_text_if_changed,
@@ -193,6 +196,23 @@ def test_targeted_run_snapshot_cannot_displace_full_pass_snapshot(tmp_path) -> N
     for path in history.glob("jobs-fetch-report-*.json.gz"):
         runs.add(_read_backup(path)["runId"])
     assert runs == {"run-full-pass", "run-targeted"}
+
+
+def test_report_is_visible_before_history_backup_runs(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report = tmp_path / "jobs-fetch-report.json"
+    report.write_text(_terminal_report("run-old"), encoding="utf-8")
+    seen_during_backup: list[str] = []
+
+    def fake_backup(_path, _target, _existing: str, _incoming: str) -> None:
+        seen_during_backup.append(report.read_text(encoding="utf-8"))
+
+    monkeypatch.setattr(pipeline_io, "_backup_fetch_report_before_overwrite", fake_backup)
+
+    assert write_hot_text_if_changed(report, _terminal_report("run-new")) is True
+
+    assert [json.loads(text)["runId"] for text in seen_during_backup] == ["run-new"]
 
 
 def test_same_run_terminal_rewrites_dedup_to_newest_copy(tmp_path) -> None:

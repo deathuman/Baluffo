@@ -130,6 +130,46 @@ def decode_json_span(
         return default
 
 
+def decode_json_array_prefix(
+    text: str,
+    spans: dict[str, tuple[int, int]],
+    key: str,
+    *,
+    limit: int,
+    max_bytes: int = 64 * 1024,
+) -> list[Any]:
+    """Decode the first ``limit`` rows of a top-level array from a bounded window.
+
+    A prefix read can truncate a large array before its closing bracket; parse
+    only the leading completed rows that fit in the bounded window.
+    """
+    span = spans.get(key)
+    if not span or limit <= 0:
+        return []
+    start, end = span
+    window_end = min(end, start + max(1, int(max_bytes)), len(text))
+    if end < start or window_end <= start:
+        return []
+    window = text[start:window_end].lstrip()
+    if not window.startswith("["):
+        return []
+    decoder = json.JSONDecoder()
+    index = 1
+    rows: list[Any] = []
+    while len(rows) < limit and index < len(window):
+        rest = window[index:].lstrip(" \t\r\n,")
+        index = len(window) - len(rest)
+        if not rest or rest.startswith("]"):
+            break
+        try:
+            value, next_index = decoder.raw_decode(window, index)
+        except (TypeError, ValueError):
+            break
+        rows.append(value)
+        index = next_index
+    return rows
+
+
 _JSON_PREFIX_BLOCK_BYTES = 64 * 1024
 _JSON_PREFIX_MAX_ELEMENT_BYTES = 4 * 1024 * 1024
 _JSON_PREFIX_SEPARATORS = " \t\r\n,"

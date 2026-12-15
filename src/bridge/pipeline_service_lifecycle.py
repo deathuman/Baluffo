@@ -321,26 +321,35 @@ class _PipelineServiceLifecycleMixin(PipelineServiceState):
             progress = self._pipeline_lifecycle_progress(dict(self._status))
             stage_ledger = self._snapshot_stage_ledger()
             status_snapshot = dict(self._status)
-            if run_id:
-                self._emit_terminal_lifecycle(
-                    run_id=run_id,
-                    status=status,
-                    canceled=canceled,
-                    completed_with_warnings=completed_with_warnings,
-                    finished_at=finished_at,
-                    baseline=baseline,
-                    loaded=loaded,
-                    final_output_count=int(final_output_count or 0),
-                    updates_found=bool(updates_found),
-                    error=str(error or ""),
-                    clean_warnings=clean_warnings,
-                    clean_sync_warning=clean_sync_warning,
-                    stage_ledger=stage_ledger,
-                    progress=progress,
+            try:
+                if run_id:
+                    self._emit_terminal_lifecycle(
+                        run_id=run_id,
+                        status=status,
+                        canceled=canceled,
+                        completed_with_warnings=completed_with_warnings,
+                        finished_at=finished_at,
+                        baseline=baseline,
+                        loaded=loaded,
+                        final_output_count=int(final_output_count or 0),
+                        updates_found=bool(updates_found),
+                        error=str(error or ""),
+                        clean_warnings=clean_warnings,
+                        clean_sync_warning=clean_sync_warning,
+                        stage_ledger=stage_ledger,
+                        progress=progress,
+                    )
+            except (OSError, RuntimeError, TypeError, ValueError) as exc:
+                self._bridge_log(
+                    "warn",
+                    "jobs_pipeline_terminal_lifecycle_failed",
+                    runId=run_id,
+                    error=str(exc),
                 )
-            self._runtime.active_run_id = ""
-            if self._runtime.abort_requests is not None:
-                self._runtime.abort_requests.pop(run_id, None)
+            finally:
+                self._runtime.active_run_id = ""
+                if self._runtime.abort_requests is not None:
+                    self._runtime.abort_requests.pop(run_id, None)
         self._write_control_status(status_snapshot)
         if self._control_data_dir is not None and run_id:
             clear_abort_request(self._control_data_dir, run_id)

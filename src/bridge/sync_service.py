@@ -173,6 +173,7 @@ class SyncService:
         get_registry_auto_heal_report: Callable[[], dict[str, Any]] | None = None,
         task_lifecycle: Any | None = None,
         task_runtime_store: Callable[[], TaskRuntimeStore] | None = None,
+        pipeline_active: Callable[[], bool] | None = None,
     ):
         """Initialize SyncService with dependencies.
 
@@ -211,6 +212,7 @@ class SyncService:
         )
         self._task_lifecycle = task_lifecycle
         self._task_runtime_store = task_runtime_store
+        self._pipeline_active = pipeline_active
 
         # Initialize sync state
         self._sync_state = sync_state or SyncState(data_dir=data_dir)
@@ -1067,6 +1069,20 @@ class SyncService:
         normalized_action = str(action or "").strip().lower()
         if normalized_action not in {"pull", "push"}:
             raise ValueError("Invalid sync action")
+        internal_pipeline_push = (
+            normalized_action == "push" and str(reason or "").strip().lower() == "jobs_pipeline"
+        )
+        if (
+            not internal_pipeline_push
+            and self._pipeline_active is not None
+            and bool(self._pipeline_active())
+        ):
+            return {
+                "started": False,
+                "task": "source_sync",
+                "action": normalized_action,
+                "error": "Jobs pipeline already running",
+            }
 
         with self._ops_state_lock:
             if self.sync_task_running():

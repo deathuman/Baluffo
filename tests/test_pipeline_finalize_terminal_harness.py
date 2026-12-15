@@ -48,6 +48,7 @@ def _install_terminal_harness(
     provider_static_overlap_summary: Any | None = None,
     quality_reports: Any | None = None,
     applied_lifecycle: dict[str, dict[str, Any]] | None = None,
+    now_iso_values: list[str] | None = None,
 ) -> dict[str, Any]:
     calls: dict[str, Any] = {
         "progress_reports": [],
@@ -66,7 +67,11 @@ def _install_terminal_harness(
         "excludedSources": 0,
     }
 
-    monkeypatch.setattr(pipeline_finalize, "now_iso", lambda: "2026-06-21T10:00:00+00:00")
+    if now_iso_values is None:
+        monkeypatch.setattr(pipeline_finalize, "now_iso", lambda: "2026-06-21T10:00:00+00:00")
+    else:
+        now_iso_iter = iter(now_iso_values)
+        monkeypatch.setattr(pipeline_finalize, "now_iso", lambda: next(now_iso_iter))
     monkeypatch.setattr(
         pipeline_finalize,
         "_deduplicate_or_preserve_previous",
@@ -555,6 +560,27 @@ def test_finalize_pipeline_run_writes_terminal_outputs_and_report_shape(
     ]
     assert calls["lifecycle_archive"][0]["archive_rows_by_year"] == {"2026": [{"id": "job-1"}]}
     assert calls["source_policy_exports"][0]["finished_at"] == report["finishedAt"]
+
+
+def test_finalize_report_finished_at_is_stamped_after_lifecycle_and_outputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report, calls, paths, _phase = _run_finalize(
+        tmp_path,
+        monkeypatch,
+        now_iso_values=[
+            "2026-06-21T09:59:00+00:00",
+            "2026-06-21T09:59:01+00:00",
+            "2026-06-21T09:59:02+00:00",
+            "2026-06-21T10:03:00+00:00",
+        ],
+    )
+
+    assert report["finishedAt"] == "2026-06-21T10:03:00+00:00"
+    assert calls["task_states"][-1]["finished_at"] == report["finishedAt"]
+    assert calls["source_policy_exports"][0]["finished_at"] == report["finishedAt"]
+    baseline = json.loads(paths.availability_health_baseline_path.read_text(encoding="utf-8"))
+    assert baseline["capturedAt"] == report["finishedAt"]
 
 
 def test_finalize_pipeline_run_writes_dedicated_health_baseline(

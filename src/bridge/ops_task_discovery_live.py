@@ -8,6 +8,7 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused discovery live-t
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, cast
 
 from src.bridge import ops_live_payload as _ops_live_payload
@@ -19,9 +20,68 @@ from src.shared.live_task import (
     normalize_live_task_payload,
     normalize_live_task_progress,
 )
-from src.source_registry_io import load_runtime_evidence
+from src.shared.partial_json import (
+    decode_json_array_prefix,
+    decode_json_span,
+    read_json_prefix,
+    top_level_json_field_spans,
+)
 
 from . import ops_task_projection as ops_task_projection_mod
+
+_DISCOVERY_LIVE_REPORT_PREFIX_BYTES = 512 * 1024
+_DISCOVERY_LIVE_FAILURES_MAX_BYTES = 64 * 1024
+_DISCOVERY_LIVE_FAILURE_PREVIEW_ROWS = 5
+
+
+def _load_discovery_live_report(path: Any) -> dict[str, Any]:
+    """Read only the bounded metadata a live discovery view needs.
+
+    Live task state reads on every poll while the full report can carry
+    megabytes of candidates; parsing the whole file for the summary, runtime,
+    progress and recent events stalls reads behind the run.
+    """
+    report_path = Path(path) if path else None
+    if report_path is None:
+        return {}
+    text = read_json_prefix(report_path, max_bytes=_DISCOVERY_LIVE_REPORT_PREFIX_BYTES)
+    if not text:
+        return {}
+    spans = top_level_json_field_spans(text)
+    if not spans:
+        return {}
+    runtime = as_json_object(
+        decode_json_span(
+            text,
+            spans,
+            "runtime",
+            {},
+            max_bytes=_DISCOVERY_LIVE_REPORT_PREFIX_BYTES,
+        )
+    )
+    return {
+        "runId": decode_json_span(text, spans, "runId", "", max_bytes=8 * 1024),
+        "startedAt": decode_json_span(text, spans, "startedAt", "", max_bytes=8 * 1024),
+        "finishedAt": decode_json_span(text, spans, "finishedAt", "", max_bytes=8 * 1024),
+        "summary": as_json_object(
+            decode_json_span(text, spans, "summary", {}, max_bytes=256 * 1024)
+        ),
+        "runtime": runtime,
+        "taskProgress": as_json_object(
+            decode_json_span(text, spans, "taskProgress", {}, max_bytes=256 * 1024)
+        ),
+        "outputs": as_json_object(
+            decode_json_span(text, spans, "outputs", {}, max_bytes=64 * 1024)
+        ),
+        "failures": decode_json_array_prefix(
+            text,
+            spans,
+            "failures",
+            limit=_DISCOVERY_LIVE_FAILURE_PREVIEW_ROWS,
+            max_bytes=_DISCOVERY_LIVE_FAILURES_MAX_BYTES,
+        ),
+    }
+
 
 DISCOVERY_STAGE_LABELS = {
     "curatedSeed": "Curated seeds",
@@ -379,7 +439,7 @@ def build_discovery_live_payload(
 ) -> dict[str, Any]:
     discovery_state = as_json_object(task_state.get("discovery"))
     discovery_report = context.deps.normalize_discovery_report_contract(
-        load_runtime_evidence(context.paths.discovery_report, {})
+        _load_discovery_live_report(context.paths.discovery_report)
     )
     discovery_snapshot = projection.child_tasks.get("discovery")
     discovery_context = ops_task_projection_mod.resolve_projected_live_context(

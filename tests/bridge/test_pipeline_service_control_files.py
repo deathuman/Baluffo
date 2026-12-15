@@ -295,3 +295,44 @@ def test_pipeline_service_clears_active_children_on_terminal_status(tmp_path: Pa
     assert snapshot["count"] == 1
     assert snapshot["tasks"][0]["taskType"] == "pipeline"
     assert snapshot["tasks"][0]["active"] is False
+
+
+def test_pipeline_service_clears_runtime_and_control_status_when_lifecycle_write_fails(
+    tmp_path: Path,
+) -> None:
+    logs: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    runtime = PipelineRuntime(
+        active_run_id="pipeline_1",
+        abort_requests={"pipeline_1": {"requestedAt": "2026-05-06T19:00:01Z", "reason": "test"}},
+    )
+
+    def _fail_lifecycle(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        raise OSError("disk full")
+
+    service = _make_pipeline_service(
+        pipeline_status={"active": True, "runId": "pipeline_1", "stage": "fetch"},
+        runtime=runtime,
+        control_data_dir=tmp_path,
+        bridge_log=lambda *args, **kwargs: logs.append((args, kwargs)),
+        finish_lifecycle_run=_fail_lifecycle,
+    )
+    write_abort_request(
+        tmp_path,
+        run_id="pipeline_1",
+        task_type="pipeline",
+        reason="test",
+        requested_at="2026-05-06T19:00:01Z",
+    )
+
+    service._set_completed(status="ok", final_output_count=9)  # noqa: SLF001
+
+    assert runtime.active_run_id == ""
+    assert runtime.abort_requests == {}
+    assert service.get_status_payload()["active"] is False
+    payload = read_pipeline_status(tmp_path)
+    assert payload["active"] is False
+    assert payload["stage"] == "completed"
+    assert not abort_request_path(tmp_path, "pipeline_1").exists()
+    snapshot = load_runtime_evidence(tmp_path / "admin-active-task-snapshot.json", {})
+    assert snapshot["tasks"][0]["active"] is False
+    assert any(args[1] == "jobs_pipeline_terminal_lifecycle_failed" for args, _kwargs in logs)

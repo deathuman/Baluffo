@@ -320,6 +320,16 @@ def apply_incremental_cache_exclusions(
             # carry their own decisions and quarantine, and the runner applies them.
             filtered_loaders.append((name, loader))
             continue
+        entry = source_state_rows.get(name)
+        if isinstance(entry, dict) and (
+            norm_text(entry.get("lastStatus")) == "error"
+            or int(entry.get("consecutiveFailures") or 0) > 0
+        ):
+            # A failed fetch stays on the failure/retry path (circuit breaker,
+            # quarantine), never a freshness skip. Skipping it as fresh would hide
+            # the failure for the empty-source window.
+            filtered_loaders.append((name, loader))
+            continue
         decision = get_incremental_cache_decision(
             name,
             source_state_rows,

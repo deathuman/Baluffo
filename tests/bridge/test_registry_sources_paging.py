@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Any, cast
 
 from src.bridge.registry_service import RegistryPaths, RegistryService
+from src.bridge.routes.get_registry import handle_registry_routes
+from tests.helpers.bridge_api import FakeDesktopLocalDataStore, FakeHandler, make_stub_bridge_api
 
 
 class _JsonAuthorityRuntime:
@@ -125,6 +127,12 @@ def _ids(payload: dict[str, Any], bucket: str = "pending") -> list[str]:
     return [row["id"] for row in payload["sources"][bucket]]
 
 
+def _after_id(cursor: str, bucket: str = "pending") -> str:
+    prefix = f"{bucket}:"
+    assert cursor.startswith(prefix)
+    return cursor.removeprefix(prefix)
+
+
 def test_json_bucket_larger_than_one_page_returns_every_row_once(tmp_path: Path) -> None:
     service, _ = _json_service(tmp_path, [_pending_row(index) for index in range(7)])
 
@@ -145,6 +153,7 @@ def test_json_bucket_larger_than_one_page_returns_every_row_once(tmp_path: Path)
         assert payload["summary"]["tablePageRows"]["pending"] <= 3
         if not cursor:
             break
+        cursor = _after_id(cursor)
         assert pages < 10
 
     assert seen == [f"p{index}" for index in range(7)]
@@ -160,7 +169,7 @@ def test_json_paging_is_stable_when_a_row_is_approved_between_pages(tmp_path: Pa
     )
     assert _ids(first) == ["p0", "p1", "p2"]
     cursor = first["summary"]["tableNextCursors"]["pending"]
-    assert cursor == "p2"
+    assert cursor == "pending:p2"
 
     # p0 is approved between the two page reads: it leaves pending for active.
     remaining = [_pending_row(index) for index in range(1, 7)]
@@ -174,13 +183,13 @@ def test_json_paging_is_stable_when_a_row_is_approved_between_pages(tmp_path: Pa
         buckets=["pending"],
         limit_per_bucket=3,
         include_hidden_pending=True,
-        cursors={"pending": cursor},
+        cursors={"pending": _after_id(cursor)},
     )
     third = service.get_compact_table_payload(
         buckets=["pending"],
         limit_per_bucket=3,
         include_hidden_pending=True,
-        cursors={"pending": second["summary"]["tableNextCursors"]["pending"]},
+        cursors={"pending": _after_id(second["summary"]["tableNextCursors"]["pending"])},
     )
 
     collected = _ids(second) + _ids(third)
@@ -206,7 +215,7 @@ def test_sqlite_page_fills_past_hidden_pending_rows(tmp_path: Path) -> None:
     second = service.get_compact_table_payload(
         buckets=["pending"],
         limit_per_bucket=2,
-        cursors={"pending": first["summary"]["tableNextCursors"]["pending"]},
+        cursors={"pending": _after_id(first["summary"]["tableNextCursors"]["pending"])},
     )
 
     assert _ids(first) == ["p0", "p2"]
@@ -220,3 +229,42 @@ def test_sqlite_page_fills_past_hidden_pending_rows(tmp_path: Path) -> None:
         )["summary"]["tablePageRows"]["pending"]
         == 5
     )
+
+
+def test_route_can_follow_compact_table_next_cursor(tmp_path: Path) -> None:
+    service, _ = _json_service(tmp_path, [_pending_row(index) for index in range(5)])
+    api = make_stub_bridge_api(tmp_path / "api", FakeDesktopLocalDataStore())
+    api.get_registry_compact_table_payload = service.get_compact_table_payload
+
+    first_handler = FakeHandler()
+    assert handle_registry_routes(
+        first_handler,
+        api=api,
+        path="/registry/sources",
+        query={
+            "buckets": ["pending"],
+            "limitPerBucket": ["3"],
+            "includeHiddenPending": ["1"],
+        },
+    )
+    first = first_handler.sent[-1]["payload"]
+    cursor = first["summary"]["tableNextCursors"]["pending"]
+    assert cursor == "pending:p2"
+
+    second_handler = FakeHandler()
+    assert handle_registry_routes(
+        second_handler,
+        api=api,
+        path="/registry/sources",
+        query={
+            "buckets": ["pending"],
+            "limitPerBucket": ["3"],
+            "includeHiddenPending": ["1"],
+            "cursor": [cursor],
+        },
+    )
+
+    assert second_handler.sent[-1]["status"] == 200
+    second = second_handler.sent[-1]["payload"]
+    assert _ids(first) == ["p0", "p1", "p2"]
+    assert _ids(second) == ["p3", "p4"]

@@ -69,6 +69,7 @@ class _DiscoveryServiceLike(Protocol):
         payload: JsonObject,
         enable_auto_sync_watch: bool = True,
     ) -> tuple[int, JsonObject]: ...
+    def refresh_terminal_discovery_report_counts(self) -> bool: ...
 
 
 class _TaskLaunchApiLike(Protocol):
@@ -460,6 +461,9 @@ def get_sync_service(*, root_mod: Any) -> _SyncServiceLike:
             sync_state=root_mod.SyncState(data_dir=data_dir),
             get_registry_auto_heal_report=root_mod.get_registry_auto_heal_report,
             task_lifecycle=root_mod._TASK_LIFECYCLE,
+            pipeline_active=lambda: bool(
+                (root_mod.get_jobs_pipeline_status_payload() or {}).get("active")
+            ),
         )
         return cast(_SyncServiceLike, services.sync_service)
 
@@ -748,6 +752,9 @@ def get_pipeline_service(*, root_mod: Any) -> _PipelineServiceLike:
             pipeline_wait_for_sync_completion = root_mod._wait_for_sync_completion
             pipeline_current_fetch_output_count = root_mod._current_fetch_output_count
             pipeline_run_registry_conflict_adjudication = root_mod.check_registry_conflicts
+            pipeline_refresh_discovery_report_counts = lambda: get_discovery_service(
+                root_mod=root_mod
+            ).refresh_terminal_discovery_report_counts()
 
             if stub_success_mode:
                 smoke_overrides = _build_pipeline_smoke_overrides(root_mod)
@@ -762,6 +769,7 @@ def get_pipeline_service(*, root_mod: Any) -> _PipelineServiceLike:
                     "demoted": 0,
                     "checkedFamilyCount": 0,
                 }
+                pipeline_refresh_discovery_report_counts = lambda: False
 
             def pipeline_child_run_is_live(task_type: str, run_id: str) -> bool:
                 normalized_type = str(task_type or "").strip().lower()
@@ -874,6 +882,7 @@ def get_pipeline_service(*, root_mod: Any) -> _PipelineServiceLike:
                 get_projected_run_history=root_mod._get_ops_api().get_projected_run_history,
                 run_registry_conflict_adjudication=pipeline_run_registry_conflict_adjudication,
                 refresh_child_task_heartbeat=pipeline_refresh_child_task_heartbeat,
+                refresh_discovery_report_counts=pipeline_refresh_discovery_report_counts,
                 abort_child_run=pipeline_abort_child_run,
                 start_lifecycle_run=root_mod.start_lifecycle_run,
                 heartbeat_lifecycle_run=root_mod.heartbeat_lifecycle_run,

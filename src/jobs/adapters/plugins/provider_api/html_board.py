@@ -8,6 +8,7 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused HTML-board provi
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlparse
@@ -19,7 +20,7 @@ from src.jobs.common.diagnostics import set_source_diagnostics
 from src.jobs.common.fetch import fetch_with_retries
 from src.jobs.models import RawJob
 from src.jobs.registry import registry_entries
-from src.jobs.text_utils import clean_text
+from src.jobs.text_utils import clean_text, normalize_url
 from src.jobs.transport import apply_full_read_response_headers
 
 from .lifecycle import (
@@ -359,6 +360,72 @@ def _run_html_board_sources(
     return []
 
 
+def _breezy_json_url(board_url: str) -> str:
+    parsed = urlparse(board_url)
+    if not parsed.scheme or not parsed.netloc:
+        return ""
+    return f"{parsed.scheme}://{parsed.netloc}/json"
+
+
+def _fetch_breezy_published_dates(
+    *,
+    board_url: str,
+    fetch_text: Callable[[str, int], str],
+    timeout_s: int,
+    retries: int,
+    backoff_s: float,
+) -> dict[str, str]:
+    json_url = _breezy_json_url(board_url)
+    if not json_url:
+        return {}
+    try:
+        text = fetch_with_retries(json_url, fetch_text, timeout_s, retries, backoff_s)
+        payload = json.loads(text)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return {}
+    return _provider_parsers.breezy_published_dates_from_payload(payload)
+
+
+def _enrich_breezy_published_dates(
+    jobs: list[RawJob],
+    *,
+    source_rows: list[dict[str, object]],
+    fetch_text: Callable[[str, int], str],
+    timeout_s: int,
+    retries: int,
+    backoff_s: float,
+) -> list[RawJob]:
+    if not jobs:
+        return jobs
+    rows_by_host: dict[str, list[RawJob]] = {}
+    for job in jobs:
+        host = (urlparse(clean_text(job.get("jobLink"))).hostname or "").lower()
+        if host:
+            rows_by_host.setdefault(host, []).append(job)
+    seen_hosts: set[str] = set()
+    for source in source_rows:
+        board_url = clean_text(source.get("board_url"))
+        host = (urlparse(board_url).hostname or "").lower()
+        if not board_url or not host or host in seen_hosts or host not in rows_by_host:
+            continue
+        seen_hosts.add(host)
+        dates = _fetch_breezy_published_dates(
+            board_url=board_url,
+            fetch_text=fetch_text,
+            timeout_s=timeout_s,
+            retries=retries,
+            backoff_s=backoff_s,
+        )
+        if not dates:
+            continue
+        for job in rows_by_host[host]:
+            link = clean_text(job.get("jobLink"))
+            published = dates.get(link) or dates.get(normalize_url(link))
+            if published:
+                job["postedAt"] = published
+    return jobs
+
+
 def _html_board_plugin(adapter_name: str) -> SimpleAdapterPlugin:
     registry_adapter = adapter_name
     parse_html: ParseHtml
@@ -390,7 +457,7 @@ def _html_board_plugin(adapter_name: str) -> SimpleAdapterPlugin:
         return ctx.family == "provider_api" and ctx.adapter_key == adapter_key
 
     def run_plugin(**kwargs: Any) -> list[RawJob]:
-        return _run_html_board_sources(
+        jobs = _run_html_board_sources(
             adapter_name=adapter_name,
             registry_adapter=registry_adapter,
             default_error=default_error,
@@ -398,6 +465,16 @@ def _html_board_plugin(adapter_name: str) -> SimpleAdapterPlugin:
             build_url=build_url,
             **kwargs,
         )
+        if adapter_name == "breezy":
+            jobs = _enrich_breezy_published_dates(
+                jobs,
+                source_rows=registry_entries(registry_adapter),
+                fetch_text=kwargs["fetch_text"],
+                timeout_s=kwargs["timeout_s"],
+                retries=kwargs["retries"],
+                backoff_s=kwargs["backoff_s"],
+            )
+        return jobs
 
     return SimpleAdapterPlugin(
         name=adapter_key,

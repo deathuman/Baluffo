@@ -94,6 +94,99 @@ def _run_key(row: dict[str, Any]) -> tuple[str, str]:
     )
 
 
+def _freshest_running_rows(running_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One row per run, keeping the copy with the latest heartbeat.
+
+    The snapshot merges the lifecycle ledger with the route projection; the
+    same run can appear in both, and a lagging projection copy must not make a
+    live run look stale.
+    """
+
+    oldest = datetime.min.replace(tzinfo=UTC)
+
+    def seen_key(row: dict[str, Any]) -> tuple[datetime, str]:
+        raw = str(
+            row.get("heartbeatAt")
+            or row.get("heartbeat_at")
+            or row.get("startedAt")
+            or row.get("started_at")
+            or ""
+        ).strip()
+        return (_parse_iso(raw) or oldest, raw)
+
+    by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in running_rows:
+        key = _run_key(row)
+        if not key[0] or not key[1]:
+            continue
+        existing = by_key.get(key)
+        if existing is None or seen_key(row) > seen_key(existing):
+            by_key[key] = row
+    return list(by_key.values())
+
+
+def _terminal_report_for_row(
+    row: dict[str, Any],
+    *,
+    discovery_report_path: Path,
+    fetch_report_path: Path,
+) -> dict[str, Any] | None:
+    """The child's own task report when it already reached a terminal state."""
+    task_type, run_id = _run_key(row)
+    if task_type not in {"discovery", "fetch"} or not run_id:
+        return None
+    report_path = discovery_report_path if task_type == "discovery" else fetch_report_path
+    report = _load_json_object(report_path, {})
+    if str(report.get("runId") or "").strip() != run_id:
+        return None
+    if not str(report.get("finishedAt") or "").strip():
+        return None
+    started_dt = _parse_iso(row.get("startedAt") or row.get("started_at"))
+    report_started_dt = _parse_iso(report.get("startedAt") or report.get("started_at"))
+    if (
+        started_dt is not None
+        and report_started_dt is not None
+        and report_started_dt < started_dt - timedelta(seconds=1)
+    ):
+        # The report belongs to an older run that reused the run id.
+        return None
+    return report
+
+
+def _report_is_failed(report: dict[str, Any]) -> bool:
+    summary = _summary_dict(report.get("summary"))
+    statuses = {
+        str(report.get("status") or "").strip().lower(),
+        str(summary.get("status") or "").strip().lower(),
+    }
+    return bool(
+        statuses & {"error", "failed", "failure"} or str(summary.get("error") or "").strip()
+    )
+
+
+def _collect_report_closed_rows(
+    running_rows: list[dict[str, Any]],
+    *,
+    discovery_report_path: Path,
+    fetch_report_path: Path,
+) -> dict[tuple[str, str], tuple[dict[str, Any], dict[str, Any], bool]]:
+    """Running child rows whose report already finished, keyed by run."""
+    closed: dict[tuple[str, str], tuple[dict[str, Any], dict[str, Any], bool]] = {}
+    for row in running_rows:
+        key = _run_key(row)
+        if not key[0] or not key[1] or key in closed or row_abort_requested(row):
+            continue
+        report = _terminal_report_for_row(
+            row,
+            discovery_report_path=discovery_report_path,
+            fetch_report_path=fetch_report_path,
+        )
+        if report is None:
+            continue
+        closed[key] = (row, report, _report_is_failed(report))
+    return closed
+
+
 def _owner_pid(row: dict[str, Any]) -> int:
     """Return the first usable owner pid, preferring ownerPid over the legacy pid."""
     for key in ("ownerPid", "pid"):
@@ -341,12 +434,131 @@ def _close_ownerless_stale_parents(
         )
 
 
+def _index_running_rows(
+    rows: list[dict[str, Any]],
+    excluded: set[tuple[str, str]],
+    *,
+    pid_is_running: Callable[[int], bool],
+    now_utc: datetime,
+    reap_restart_owners: bool,
+) -> tuple[
+    dict[tuple[str, str], dict[str, Any]],
+    dict[str, dict[str, Any]],
+    dict[str, list[tuple[str, str]]],
+    dict[tuple[str, str], str],
+]:
+    rows_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    rows_by_run_id: dict[str, dict[str, Any]] = {}
+    keys_by_run_id: dict[str, list[tuple[str, str]]] = {}
+    own_reason_by_key: dict[tuple[str, str], str] = {}
+    for row in rows:
+        key = _run_key(row)
+        if not key[0] or not key[1]:
+            continue
+        rows_by_key[key] = row
+        rows_by_run_id.setdefault(key[1], row)
+        keys_by_run_id.setdefault(key[1], []).append(key)
+        if key in excluded:
+            continue
+        reason = _row_orphan_reason(
+            row,
+            pid_is_running,
+            now_utc=now_utc,
+            reap_restart_owners=reap_restart_owners,
+        )
+        if reason:
+            own_reason_by_key.setdefault(key, reason)
+    return rows_by_key, rows_by_run_id, keys_by_run_id, own_reason_by_key
+
+
+def _parent_owns_child(
+    row: dict[str, Any],
+    key: tuple[str, str],
+    *,
+    rows_by_key: dict[tuple[str, str], dict[str, Any]],
+    keys_by_run_id: dict[str, list[tuple[str, str]]],
+    own_reason_by_key: dict[tuple[str, str], str],
+    excluded: set[tuple[str, str]],
+) -> bool:
+    """True when an active, non-stale, owned parent still owns this child."""
+    parent_run_id = str(row.get("parentRunId") or "").strip()
+    if not parent_run_id:
+        return False
+    parent_type = str(row.get("parentTaskType") or "").strip().lower()
+    parent_key: tuple[str, str] | None = None
+    if parent_type and (parent_type, parent_run_id) in rows_by_key:
+        parent_key = (parent_type, parent_run_id)
+    else:
+        candidates = [item for item in keys_by_run_id.get(parent_run_id, []) if item != key]
+        if len(candidates) == 1:
+            parent_key = candidates[0]
+    if parent_key is None or parent_key in excluded:
+        return False
+    parent_row = rows_by_key.get(parent_key)
+    if parent_row is None or _is_ownerless_row(parent_row):
+        # An ownerless parent cannot be proven alive by its lease alone; its
+        # stale child remains the evidence that closes it.
+        return False
+    return parent_key not in own_reason_by_key
+
+
+def _record_directly_stale_rows(
+    rows: list[dict[str, Any]],
+    *,
+    rows_by_key: dict[tuple[str, str], dict[str, Any]],
+    keys_by_run_id: dict[str, list[tuple[str, str]]],
+    own_reason_by_key: dict[tuple[str, str], str],
+    excluded: set[tuple[str, str]],
+    protect_parent_owned_children: bool,
+    stale_keys: set[tuple[str, str]],
+    aborted_keys: set[tuple[str, str]],
+    stale_rows_by_key: dict[tuple[str, str], dict[str, Any]],
+    stale_reasons_by_key: dict[tuple[str, str], str],
+) -> set[str]:
+    directly_stale_run_ids: set[str] = set()
+    for row in rows:
+        key = _run_key(row)
+        reason = own_reason_by_key.get(key)
+        if not reason:
+            continue
+        parent_owned = (
+            protect_parent_owned_children
+            and not row_abort_requested(row)
+            and _parent_owns_child(
+                row,
+                key,
+                rows_by_key=rows_by_key,
+                keys_by_run_id=keys_by_run_id,
+                own_reason_by_key=own_reason_by_key,
+                excluded=excluded,
+            )
+        )
+        if parent_owned:
+            # A live parent drives the child's lifecycle and reads its report;
+            # the child's own lease is not orphan evidence while the parent is
+            # still running and healthy in the same snapshot.
+            continue
+        recorded = _record_stale_row(
+            row,
+            reason=reason,
+            stale_keys=stale_keys,
+            aborted_keys=aborted_keys,
+            stale_rows_by_key=stale_rows_by_key,
+            stale_reasons_by_key=stale_reasons_by_key,
+        )
+        if recorded is not None:
+            directly_stale_run_ids.add(recorded[1])
+    return directly_stale_run_ids
+
+
 def _collect_stale_lifecycle_rows(
     running_rows: list[dict[str, Any]],
     *,
     pid_is_running: Callable[[int], bool],
     now_utc: datetime,
     reap_restart_owners: bool,
+    excluded_keys: set[tuple[str, str]] | None = None,
+    protect_parent_owned_children: bool = True,
 ) -> tuple[
     set[tuple[str, str]],
     set[tuple[str, str]],
@@ -357,38 +569,34 @@ def _collect_stale_lifecycle_rows(
     aborted_keys: set[tuple[str, str]] = set()
     stale_rows_by_key: dict[tuple[str, str], dict[str, Any]] = {}
     stale_reasons_by_key: dict[tuple[str, str], str] = {}
-    directly_stale_run_ids: set[str] = set()
-    rows_by_run_id: dict[str, dict[str, Any]] = {}
-
-    for row in running_rows:
-        run_id = str(row.get("runId") or row.get("id") or "").strip()
-        if run_id:
-            rows_by_run_id.setdefault(run_id, row)
-        reason = _row_orphan_reason(
-            row,
-            pid_is_running,
-            now_utc=now_utc,
-            reap_restart_owners=reap_restart_owners,
-        )
-        if not reason:
-            continue
-        key = _record_stale_row(
-            row,
-            reason=reason,
-            stale_keys=stale_keys,
-            aborted_keys=aborted_keys,
-            stale_rows_by_key=stale_rows_by_key,
-            stale_reasons_by_key=stale_reasons_by_key,
-        )
-        if key is not None:
-            directly_stale_run_ids.add(key[1])
+    excluded = set(excluded_keys or set())
+    rows = _freshest_running_rows(running_rows)
+    rows_by_key, rows_by_run_id, keys_by_run_id, own_reason_by_key = _index_running_rows(
+        rows,
+        excluded,
+        pid_is_running=pid_is_running,
+        now_utc=now_utc,
+        reap_restart_owners=reap_restart_owners,
+    )
+    directly_stale_run_ids = _record_directly_stale_rows(
+        rows,
+        rows_by_key=rows_by_key,
+        keys_by_run_id=keys_by_run_id,
+        own_reason_by_key=own_reason_by_key,
+        excluded=excluded,
+        protect_parent_owned_children=protect_parent_owned_children,
+        stale_keys=stale_keys,
+        aborted_keys=aborted_keys,
+        stale_rows_by_key=stale_rows_by_key,
+        stale_reasons_by_key=stale_reasons_by_key,
+    )
 
     # A stale parent orphans its remaining children. Only a parent stale on its
     # own evidence cascades: one closed because a child was stale may still be
     # healthy for its other children.
-    for row in running_rows:
+    for row in rows:
         key = _run_key(row)
-        if key in stale_keys:
+        if not key[0] or not key[1] or key in stale_keys or key in excluded:
             continue
         parent_run_id = str(row.get("parentRunId") or "").strip()
         if not parent_run_id or parent_run_id not in directly_stale_run_ids:
@@ -472,6 +680,65 @@ def _stale_terminal_kwargs(
     if progress:
         payload["progress"] = {**progress, "active": False, "updatedAt": finished_at}
     return payload
+
+
+def _report_closed_summary(report: dict[str, Any], *, failed: bool) -> dict[str, Any]:
+    summary = dict(_summary_dict(report.get("summary")))
+    if failed:
+        summary["error"] = str(summary.get("error") or report.get("error") or "report_failed")
+    return summary
+
+
+def _close_rows_from_terminal_reports(
+    report_closed: dict[tuple[str, str], tuple[dict[str, Any], dict[str, Any], bool]],
+    *,
+    finish_run: Callable[..., dict[str, Any] | None] | None,
+    fail_run: Callable[..., dict[str, Any] | None] | None,
+) -> None:
+    """Close running rows from their terminal report, never as orphaned."""
+    for (task_type, run_id), (_row, report, failed) in sorted(report_closed.items()):
+        closer = fail_run if failed else finish_run
+        if not callable(closer):
+            continue
+        progress = dict(_progress_dict(report.get("taskProgress")))
+        if progress:
+            progress = {**progress, "active": False}
+        closer(
+            run_id,
+            task_type,
+            finished_at=str(report.get("finishedAt") or "").strip(),
+            terminal_reason="failed" if failed else "completed",
+            summary=_report_closed_summary(report, failed=failed),
+            progress=progress or None,
+        )
+
+
+def _write_report_closed_history_rows(
+    history_path: Path,
+    report_closed: dict[tuple[str, str], tuple[dict[str, Any], dict[str, Any], bool]],
+) -> None:
+    if not report_closed:
+        return
+    history_rows = _load_history(history_path)
+    history_changed = False
+    for row in history_rows:
+        key = (
+            str(row.get("type") or row.get("taskType") or "").strip().lower(),
+            str(row.get("runId") or row.get("id") or "").strip(),
+        )
+        closed = report_closed.get(key)
+        if closed is None or str(row.get("finishedAt") or "").strip():
+            continue
+        _stale_row, report, failed = closed
+        row["status"] = "error" if failed else "ok"
+        row["finishedAt"] = str(report.get("finishedAt") or "").strip()
+        row["summary"] = {
+            **_summary_dict(row.get("summary")),
+            **_report_closed_summary(report, failed=failed),
+        }
+        history_changed = True
+    if history_changed:
+        _write_json(history_path, [_normalize_history_duration(row) for row in history_rows])
 
 
 def _write_stale_history_rows(
@@ -600,6 +867,9 @@ def cleanup_orphaned_startup_tasks(
     cancel_run: Callable[..., dict[str, Any] | None],
     sync_compaction_hold: Callable[[], dict[str, Any]],
     abort_discovery_owner: Callable[[str], dict[str, Any]] | None = None,
+    finish_run: Callable[..., dict[str, Any] | None] | None = None,
+    fail_run: Callable[..., dict[str, Any] | None] | None = None,
+    lifecycle: Any | None = None,
     startup: bool = True,
 ) -> dict[str, Any]:
     """Close stale task rows whose owner lease is no longer valid.
@@ -620,8 +890,18 @@ def cleanup_orphaned_startup_tasks(
     A stale ``discovery`` row with a still-live owner terminates that owner
     through ``abort_discovery_owner`` before the terminal write: the orphaned
     row admits a new run, and the old worker must not still be writing.
+
+    A ``fetch``/``discovery`` row whose report already reached its terminal
+    state is never orphaned: it is closed from that report (succeeded, or
+    failed when the report failed), whatever the timing between the report
+    write and the next wait tick. A child whose parent row is active and
+    healthy in the same snapshot stays with its parent, which closes it from
+    the report; the child's own lease cannot orphan it underneath a live run.
     """
 
+    if lifecycle is not None:
+        finish_run = finish_run or lifecycle.finish_run
+        fail_run = fail_run or lifecycle.fail_run
     root = Path(data_dir).resolve()
     lifecycle_path = root / "admin-task-lifecycle.json"
     task_state_path = root / "admin-task-state.json"
@@ -653,6 +933,13 @@ def cleanup_orphaned_startup_tasks(
     running_rows = _running_lifecycle_rows(lifecycle_payload)
     if current_runs is not None:
         running_rows.extend(_running_lifecycle_rows({"rows": current_runs()}))
+    running_rows = _freshest_running_rows(running_rows)
+    report_closed = _collect_report_closed_rows(
+        running_rows,
+        discovery_report_path=discovery_report_path,
+        fetch_report_path=fetch_report_path,
+    )
+    report_closed_keys = set(report_closed)
     now_utc = _parse_iso(finished_at) or datetime.now(UTC)
     stale_keys, aborted_keys, stale_rows_by_key, stale_reasons_by_key = (
         _collect_stale_lifecycle_rows(
@@ -660,9 +947,15 @@ def cleanup_orphaned_startup_tasks(
             pid_is_running=pid_is_running,
             now_utc=now_utc,
             reap_restart_owners=startup,
+            excluded_keys=report_closed_keys,
         )
     )
-    if not stale_keys:
+    for key in report_closed_keys:
+        stale_keys.discard(key)
+        aborted_keys.discard(key)
+        stale_rows_by_key.pop(key, None)
+        stale_reasons_by_key.pop(key, None)
+    if not stale_keys and not report_closed:
         # Re-derive from the service, not this tick's entry snapshot: a live
         # run can finish while the tick runs and release the hold.
         compaction_hold = sync_compaction_hold()
@@ -680,7 +973,15 @@ def cleanup_orphaned_startup_tasks(
         pid_is_running=pid_is_running,
         abort_discovery_owner=abort_discovery_owner,
     )
-    cleared_task_state = _clear_stale_task_state(task_state_path, task_state, stale_keys)
+    cleared_task_state = _clear_stale_task_state(
+        task_state_path, task_state, stale_keys | report_closed_keys
+    )
+    _close_rows_from_terminal_reports(
+        report_closed,
+        finish_run=finish_run,
+        fail_run=fail_run,
+    )
+    _write_report_closed_history_rows(history_path, report_closed)
     # Terminalize under the lifecycle service lock: each transition writes the
     # ledger, so a heartbeat or terminal report that lands during a tick stays.
     for task_type, run_id in sorted(stale_keys):

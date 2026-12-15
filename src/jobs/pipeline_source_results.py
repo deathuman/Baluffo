@@ -728,6 +728,21 @@ def _apply_partial_errors_and_low_confidence(
     ]
     if partial_errors:
         report["error"] = "; ".join(format_source_error(name, err) for err in partial_errors[:6])
+    detail_rows = json_object_rows(diag.get("details"))
+    if detail_rows and all(
+        norm_text(detail.get("status")) in {"error", "failed"} for detail in detail_rows
+    ):
+        report["status"] = "error"
+        if not clean_text(report.get("error")):
+            detail_errors = [
+                clean_text(detail.get("error")) or clean_text(detail.get("name"))
+                for detail in detail_rows
+                if clean_text(detail.get("error")) or clean_text(detail.get("name"))
+            ]
+            if detail_errors:
+                report["error"] = "; ".join(
+                    format_source_error(name, err) for err in detail_errors[:6]
+                )
     report["lowConfidenceDropped"] = int(diag.get("lowConfidenceDropped") or 0)
 
 

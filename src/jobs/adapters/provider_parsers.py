@@ -43,6 +43,7 @@ from src.jobs.adapters.parsers.phenom import (
     phenom_detail_fields,
 )
 from src.jobs.adapters.parsers.provider_html import (
+    breezy_published_dates_from_payload,
     parse_ashby_jobs_from_html,
     parse_breezy_jobs_html,
     parse_jazzhr_jobs_html,
@@ -58,6 +59,7 @@ __all__ = [
     "parse_ashby_jobs_from_payload",
     "parse_ashby_jobs_from_payload_with_stats",
     "parse_bamboohr_jobs_html",
+    "breezy_published_dates_from_payload",
     "parse_breezy_jobs_html",
     "parse_dover_jobs_payload",
     "parse_epic_games_jobs_payload",

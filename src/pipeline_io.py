@@ -515,10 +515,6 @@ def write_text_if_changed(path: Path, text: str) -> bool:
         existing = ""
     if existing == text:
         return False
-    try:
-        _backup_fetch_report_before_overwrite(path, target, existing, text)
-    except OSError:
-        pass
     write_started_at = time.perf_counter()
     _write_atomic_text(target, text, attempts=18, sleep_base_s=0.012)
     record_json_text_write(
@@ -527,6 +523,12 @@ def write_text_if_changed(path: Path, text: str) -> bool:
         text=text,
         write_started_at=write_started_at,
     )
+    # Publish the report before the slower history and source-timing backups:
+    # readers may act on the terminal report while this maintenance runs.
+    try:
+        _backup_fetch_report_before_overwrite(path, target, existing, text)
+    except OSError:
+        pass
     return True
 
 
@@ -615,10 +617,6 @@ def write_hot_text_if_changed(path: Path, text: str) -> bool:
         existing = ""
     if existing == text:
         return False
-    try:
-        _backup_fetch_report_before_overwrite(path, path, existing, text)
-    except OSError:
-        pass
     write_started_at = time.perf_counter()
     _write_atomic_text(path, text, attempts=18, sleep_base_s=0.012, fallback_to_in_place=True)
     record_json_text_write(
@@ -627,4 +625,10 @@ def write_hot_text_if_changed(path: Path, text: str) -> bool:
         text=text,
         write_started_at=write_started_at,
     )
+    # Publish the report before the slower history and source-timing backups:
+    # readers may act on the terminal report while this maintenance runs.
+    try:
+        _backup_fetch_report_before_overwrite(path, path, existing, text)
+    except OSError:
+        pass
     return True
