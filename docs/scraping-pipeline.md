@@ -563,12 +563,16 @@ Two rules follow, and both are structural rather than sheet-specific. They live 
   Support sheets whose real title header genuinely is `Job`. Guard the adjacent-column shape where
   `Job Category` is followed by `Title` and assert the title column wins.
 
-A 401 is an answer, not a retry. `fetch_with_retries` takes `is_unauthorized_sheet_error` as a
-non-retriable predicate, so that rung costs one request instead of three, and a 401 from `export`
-or `gviz` ends the ladder: the sheet needs credentials that no later rung or proxy can add.
-`pub?output=csv` is the exception — it 401s for any sheet that is not published to the web, which
-is the normal state of a link-shared sheet (the default jobs sheet returns 200 on export and gviz
-and 401 on pub), so its 401 ends only that rung and the allorigins mirrors still run.
+A 401/403 is an answer, not a retry. `fetch_with_retries` takes `is_unauthorized_sheet_error` as
+a non-retriable predicate, so that rung costs one request instead of three. Access denial is
+endpoint-specific, not a verdict on the sheet: Google can answer 401 on `export?format=csv` while
+`gviz` or `pub` returns 200 for the same public sheet (`google_sheets_1er2oaxo` does this). A
+401/403 from `export` therefore ends only that rung and the ladder continues to `gviz` CSV (and
+then `pub`). Only when all three direct endpoints (`export`, `gviz`, `pub`) refuse access does the
+ladder stop, before the allorigins mirrors, because no proxy can add credentials.
+`pub?output=csv` 401s for any sheet not published to the web, which is the normal state of a
+link-shared sheet (the default jobs sheet returns 200 on export and gviz and 401 on pub), so its
+401 ends only that rung.
 
 A category-like listing title must not mask a specific detail-page title either. Static detail
 fallback stays in scope for that, while preserving dead/no-openings detection before any repair.

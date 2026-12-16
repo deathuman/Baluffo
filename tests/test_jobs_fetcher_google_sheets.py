@@ -2,10 +2,7 @@ import json
 from pathlib import Path
 from unittest import mock
 
-import pytest
-
 from src import jobs_fetcher as jf
-from src.exceptions import AdapterValidationError
 from src.jobs import pipeline as pipeline_mod
 from src.shared.json_io import read_json
 from src.url_hosts import url_host_matches_domain
@@ -463,32 +460,32 @@ def test_run_google_sheets_source_heartbeats_between_candidate_attempts() -> Non
     assert heartbeat_calls == ["tick", "tick"]
 
 
-def test_google_sheets_401_on_export_fails_once_without_walking_the_ladder() -> None:
-    """A private sheet's 401 must cost one request, not one per candidate URL.
-
-    The observed 216 s run walked export, gviz, pub and two allorigins mirrors, with the
-    retry policy repeating each rung three times before the next one started.
-    """
+def test_google_sheets_401_on_export_falls_back_to_gviz() -> None:
+    csv_text = (
+        "Company,City,Country,Job Title,Link\n"
+        "Studio A,Berlin,DE,Gameplay Programmer,https://example.com/jobs/1\n"
+    )
     calls: list[str] = []
 
     def fetch_text(url: str, _timeout_s: int) -> str:
         calls.append(url)
-        raise RuntimeError(f"HTTP 401 for {url}")
+        if "/export?format=csv" in url:
+            raise RuntimeError(f"HTTP 401 for {url}")
+        return csv_text
 
-    with pytest.raises(AdapterValidationError) as excinfo:
-        jf.run_google_sheets_source(
-            fetch_text=fetch_text,
-            timeout_s=15,
-            retries=2,
-            backoff_s=0.0,
-            sheet_id="private-sheet",
-            gid="7",
-        )
+    jobs = jf.run_google_sheets_source(
+        fetch_text=fetch_text,
+        timeout_s=15,
+        retries=2,
+        backoff_s=0.0,
+        sheet_id="public-sheet-export-401",
+        gid="0",
+    )
 
-    assert len(calls) == 1
-    assert "/export?format=csv" in calls[0]
-    assert len(excinfo.value.errors) == 1
-    assert "HTTP 401" in excinfo.value.errors[0]
+    assert [job["title"] for job in jobs] == ["Gameplay Programmer"]
+    assert len(calls) == 2
+    assert calls[0].endswith("/export?format=csv&gid=0")
+    assert calls[1].endswith("/gviz/tq?tqx=out:csv&gid=0")
 
 
 def test_google_sheets_pub_401_only_ends_its_own_rung() -> None:

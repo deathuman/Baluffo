@@ -65,9 +65,12 @@ async function fetchFromGoogleSheets(options = {}) {
   sheets.forEach((sheet, index) => {
     const gid = String(sheet.gid ?? "0");
     const csvUrl = `https://docs.google.com/spreadsheets/d/${sheet.sheetId}/export?format=csv&gid=${gid}`;
+    const gvizCsvUrl = `https://docs.google.com/spreadsheets/d/${sheet.sheetId}/gviz/tq?tqx=out:csv&gid=${gid}`;
     const label = index === 0 ? "Google Sheets fallback" : `Google Sheets fallback ${index + 1}`;
     sources.push({ name: label, url: csvUrl });
+    sources.push({ name: `${label} gviz`, url: gvizCsvUrl });
     sources.push({ name: `${label} mirror`, url: `https://api.allorigins.win/raw?url=${encodeURIComponent(csvUrl)}` });
+    sources.push({ name: `${label} gviz mirror`, url: `https://api.allorigins.win/raw?url=${encodeURIComponent(gvizCsvUrl)}` });
   });
 
   for (const source of sources) {

@@ -39,6 +39,12 @@ HeartbeatCallback = Callable[[], None]
 
 
 def google_sheet_candidate_urls(sheet_id: str, gid: str) -> list[str]:
+    """CSV candidates in preference order: export, then gviz fallback, pub, mirrors.
+
+    Google answers authorization per endpoint, not per sheet: ``export`` can return 401
+    for a public sheet whose ``gviz`` CSV returns 200. Keep export first because gviz can
+    flatten merged header rows, and let the adapter fall through to gviz after a 401/403.
+    """
     csv_url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=csv&gid={gid}"
     gviz_csv_url = (
         f"https://docs.google.com/spreadsheets/d/{sheet_id}/gviz/tq?tqx=out:csv&gid={gid}"
@@ -74,25 +80,32 @@ def google_sheet_candidate_kind(url: str) -> str:
 
 
 def is_unauthorized_sheet_error(exc: Exception) -> bool:
-    """True for an HTTP 401, however the fetcher surfaced it.
+    """True for an HTTP 401/403 access denial, however the fetcher surfaced it.
 
-    A 401 is an authorization verdict: repeating the identical request cannot change it,
-    so the ladder does not retry it.
+    Google Sheets answers access denial per endpoint: repeating the identical request
+    cannot change it, so this rung costs one request instead of the retry ladder. It does
+    not end the sheet ladder because another Google endpoint can still return 200.
     """
-    if int(getattr(exc, "code", 0) or 0) == 401:
+    if int(getattr(exc, "code", 0) or 0) in {401, 403}:
         return True
     message = str(exc or "")
-    return "HTTP 401" in message or "HTTP Error 401" in message
+    return any(
+        token in message for token in ("HTTP 401", "HTTP Error 401", "HTTP 403", "HTTP Error 403")
+    )
 
 
-def is_terminal_sheet_unauthorized(url: str, exc: Exception) -> bool:
-    """A 401 that ends the whole ladder rather than only the rung that raised it.
+_DIRECT_SHEET_ENDPOINT_KINDS = frozenset({"export", "gviz", "pub"})
 
-    ``export``/``gviz`` 401 means the sheet needs credentials, which no later candidate
-    or proxy can supply. ``pub``'s 401 is the exception (see
-    ``google_sheet_candidate_kind``).
-    """
-    return is_unauthorized_sheet_error(exc) and google_sheet_candidate_kind(url) != "pub"
+
+def direct_sheet_endpoints_exhausted(url: str, access_denied: bool, seen_kinds: set[str]) -> bool:
+    """Stop before mirrors only after export, gviz and pub all refused access."""
+    if not access_denied:
+        return False
+    kind = google_sheet_candidate_kind(url)
+    if kind not in _DIRECT_SHEET_ENDPOINT_KINDS:
+        return False
+    seen_kinds.add(kind)
+    return seen_kinds == _DIRECT_SHEET_ENDPOINT_KINDS
 
 
 def find_column_index(

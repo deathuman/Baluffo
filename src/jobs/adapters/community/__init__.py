@@ -49,7 +49,7 @@ DJINNI_LISTING_URL = _djinni.DJINNI_LISTING_URL
 parse_djinni_jsonld = _djinni.parse_djinni_jsonld
 run_djinni_source = _djinni.run_djinni_source
 google_sheet_candidate_urls = _google_sheets.google_sheet_candidate_urls
-is_terminal_sheet_unauthorized = _google_sheets.is_terminal_sheet_unauthorized
+direct_sheet_endpoints_exhausted = _google_sheets.direct_sheet_endpoints_exhausted
 is_unauthorized_sheet_error = _google_sheets.is_unauthorized_sheet_error
 GOOGLE_SHEETS_SOURCES = _google_sheets.GOOGLE_SHEETS_SOURCES
 DEFAULT_GOOGLE_SHEET_ID = _google_sheets.DEFAULT_GOOGLE_SHEET_ID
@@ -123,8 +123,8 @@ def _try_google_sheet_url(
     errors: list[str],
     heartbeat_callback: Callable[[], None] | None,
 ) -> tuple[list[RawJob], bool]:
-    """Try one candidate URL; return its rows and whether a 401 ends the ladder."""
-    terminal_unauthorized = False
+    """Try one candidate URL; return its rows and whether this URL refused access (401/403)."""
+    access_denied = False
 
     def _attempt() -> list[RawJob]:
         jobs = _run_google_sheets_candidate_url(
@@ -153,13 +153,13 @@ def _try_google_sheet_url(
         return []
 
     def _record_error(exc: Exception) -> None:
-        nonlocal terminal_unauthorized
+        nonlocal access_denied
         errors.append(f"{url}: {exc}")
-        if is_terminal_sheet_unauthorized(url, exc):
-            terminal_unauthorized = True
+        if is_unauthorized_sheet_error(exc):
+            access_denied = True
 
     jobs = run_recoverable_adapter_attempt(_attempt, _record_error)
-    return jobs or [], terminal_unauthorized
+    return jobs or [], access_denied
 
 
 def run_google_sheets_source(
@@ -176,8 +176,9 @@ def run_google_sheets_source(
     errors: list[str] = []
     details: list[dict[str, Any]] = []
     source_name = diagnostics_name or f"google_sheets:{sheet_id}:{gid}"
+    denied_direct_kinds: set[str] = set()
     for url in google_sheet_candidate_urls(sheet_id, gid):
-        jobs, terminal_unauthorized = _try_google_sheet_url(
+        jobs, access_denied = _try_google_sheet_url(
             url,
             fetch_text=fetch_text,
             timeout_s=timeout_s,
@@ -190,9 +191,8 @@ def run_google_sheets_source(
         )
         if jobs:
             return jobs
-        if terminal_unauthorized:
-            # The sheet answered 401 on its own access path: no later rung or proxy can
-            # add credentials, so stop instead of re-paying the retry budget per URL.
+        if direct_sheet_endpoints_exhausted(url, access_denied, denied_direct_kinds):
+            # Each direct Google endpoint refused access; no mirror can add credentials.
             break
         if heartbeat_callback:
             heartbeat_callback()

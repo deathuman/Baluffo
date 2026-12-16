@@ -71,8 +71,20 @@ export function parseUnifiedJobsPayload(payload) {
     return rows;
   }
 
+  function normalizeHeaderCell(value) {
+    return String(value || "").toLowerCase().replace(/\s+/g, " ").trim();
+  }
+
+  function findTitleColumnIndex(headers) {
+    return findColumnIndexByPriority(
+      headers,
+      ["title", "job title", "role title", "job", "role", "position"],
+      ["title", "role"]
+    );
+  }
+
   function findColumnIndexByPriority(headers, exactNames, containsNames) {
-    const normalizedHeaders = headers.map(h => String(h || "").trim().toLowerCase());
+    const normalizedHeaders = headers.map(normalizeHeaderCell);
 
     for (const name of exactNames) {
       const idx = normalizedHeaders.findIndex(h => h === name);
@@ -92,21 +104,13 @@ export function parseUnifiedJobsPayload(payload) {
   }
 
   function findCompanyColumnIndex(headers) {
-    const normalizedHeaders = headers.map(h => String(h || "").trim().toLowerCase());
-    const exactIdx = normalizedHeaders.findIndex(h => h === "company name" || h === "company");
-    if (exactIdx !== -1) return exactIdx;
-
-    for (let i = 0; i < normalizedHeaders.length; i++) {
-      const h = normalizedHeaders[i];
-      if (!h.includes("company")) continue;
-      if (h.includes("type") || h.includes("category") || h.includes("sector")) continue;
-      return i;
-    }
-    return -1;
+    return headers
+      .map(normalizeHeaderCell)
+      .findIndex(h => /(company|studio|employer|organi[sz]ation)/.test(h) && !/(type|category|sector|industry)/.test(h));
   }
 
   function findCompanyNameCandidateIndexes(headers, primaryIdx) {
-    const normalizedHeaders = headers.map(h => String(h || "").trim().toLowerCase());
+    const normalizedHeaders = headers.map(normalizeHeaderCell);
     const seen = new Set();
     const candidates = [];
 
@@ -181,26 +185,24 @@ export function parseUnifiedJobsPayload(payload) {
 
       let headerIdx = -1;
       for (let i = 0; i < Math.min(250, rows.length); i++) {
-        const normalizedRow = rows[i].map(cell => cell.toLowerCase().trim()).filter(Boolean);
-        const hasTitleHeader = normalizedRow.includes("title");
-        const hasCompanyHeader = normalizedRow.includes("company name") || normalizedRow.includes("company");
-        const hasLocationHeader = normalizedRow.includes("city") || normalizedRow.includes("country");
-        if (hasTitleHeader && hasCompanyHeader && hasLocationHeader) {
+        const normalizedRow = rows[i].map(normalizeHeaderCell);
+        const hasLocation = normalizedRow.some(cell => /city|country|location|postal code/.test(cell));
+        if (findTitleColumnIndex(rows[i]) >= 0 && findCompanyColumnIndex(rows[i]) >= 0 && hasLocation) {
           headerIdx = i;
           break;
         }
       }
       if (headerIdx === -1) return [];
 
-      const headers = rows[headerIdx].map(h => h.toLowerCase().trim());
+      const headers = rows[headerIdx].map(normalizeHeaderCell);
       const companyIdx = findCompanyColumnIndex(headers);
       const companyNameCandidateIdxs = findCompanyNameCandidateIndexes(headers, companyIdx);
-      const titleIdx = findColumnIndex(headers, ["title", "role"]);
+      const titleIdx = findTitleColumnIndex(headers);
       const cityIdx = findColumnIndex(headers, ["city"]);
       const countryIdx = findColumnIndex(headers, ["country"]);
       const locationTypeIdx = findColumnIndex(headers, ["location type", "work type"]);
-      const contractTypeIdx = findColumnIndex(headers, ["employment type", "contract type", "employment", "contract", "position type"]);
-      const jobLinkIdx = findColumnIndex(headers, ["job link", "url", "apply"]);
+      const contractTypeIdx = findColumnIndex(headers, ["employment type", "contract type", "employment", "contract", "job type", "position type"]);
+      const jobLinkIdx = findColumnIndex(headers, ["job link", "url", "apply", "link", "source/contact"]);
       const sectorIdx = findColumnIndexByPriority(headers, ["sector", "industry", "company type", "company category"], []);
 
       if (titleIdx === -1 || companyIdx === -1) return [];
@@ -217,7 +219,8 @@ export function parseUnifiedJobsPayload(payload) {
         const country = (fields[countryIdx] || "Unknown").trim();
         const locationType = (fields[locationTypeIdx] || "On-site").trim();
         const contractTypeText = contractTypeIdx !== -1 ? (fields[contractTypeIdx] || "").trim() : "";
-        const jobLink = jobLinkIdx !== -1 ? (fields[jobLinkIdx] || "").trim() : "";
+        const rawJobLink = jobLinkIdx !== -1 ? (fields[jobLinkIdx] || "").trim() : "";
+        const jobLink = /^(mailto:|[^@\s]+@[^@\s]+\.[^@\s]+$)/i.test(rawJobLink) ? "" : rawJobLink;
         const sectorText = sectorIdx !== -1 ? (fields[sectorIdx] || "").trim() : "";
 
         if (!title || !company) continue;

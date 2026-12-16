@@ -6,6 +6,7 @@ import {
   fetchUnifiedJobs,
   fetchJsonFromCandidates
 } from "../../../frontend/jobs/data-source.js";
+import { parseCSVLarge as parseJobsCSVLarge } from "../../../frontend/jobs/parsing-utils.js";
 
 test("jobs data-source parses unified payload variants", () => {
   assert.equal(parseUnifiedJobsPayload([{ id: 1 }], null).length, 1);
@@ -101,6 +102,53 @@ test("jobs data-source fetchUnifiedJobs falls back to Google Sheets when unified
   assert.match(calls[0], /^json-a\?t=\d+/);
   assert.match(calls[1], /^csv-a\?t=\d+/);
   assert.match(calls[2], /spreadsheets\/d\/sheet123\/export/);
+});
+
+test("jobs data-source sheets fallback uses gviz csv when export returns 401", async () => {
+  const calls = [];
+  const gvizCsv = [
+    '"Studio\\n(Featured listings in blue)","",City,"",Country,"",Job Title,"",Source/Contact,""',
+    'Cosmic Dino Studio,"",Brisbane,"",Australia,"",CFX Artist,"",https://example.com/jobs/cfx,""',
+    'more padding for the minimum csv length check ' + "x".repeat(120)
+  ].join("\n");
+  const result = await fetchUnifiedJobs({
+    unifiedJsonSources: [{ name: "Unified JSON", url: "json-a" }],
+    unifiedCsvSources: [{ name: "Unified CSV", url: "csv-a" }],
+    sheetsFallbackSource: { sheetId: "sheet123", gid: "42" },
+    parseUnifiedPayload: () => [],
+    parseCSV: csv => parseJobsCSVLarge(csv, {}),
+    fetcher: async url => {
+      calls.push(url);
+      if (url.includes("spreadsheets/d/sheet123/export")) {
+        return {
+          ok: false,
+          status: 401,
+          json: async () => ({}),
+          text: async () => ""
+        };
+      }
+      if (url.includes("spreadsheets/d/sheet123/gviz/tq?tqx=out:csv&gid=42")) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => gvizCsv
+        };
+      }
+      return {
+        ok: false,
+        status: 0,
+        json: async () => ({}),
+        text: async () => ""
+      };
+    }
+  });
+
+  assert.equal(result.jobs.length, 1);
+  assert.equal(result.jobs[0].title, "CFX Artist");
+  assert.equal(result.jobs[0].company, "Cosmic Dino Studio");
+  assert.equal(result.sourceName, "Google Sheets fallback gviz");
+  assert.match(calls[2], /spreadsheets\/d\/sheet123\/export\?format=csv&gid=42$/);
+  assert.match(calls[3], /spreadsheets\/d\/sheet123\/gviz\/tq\?tqx=out:csv&gid=42$/);
 });
 
 test("jobs data-source fetchUnifiedJobs returns final error contract when all sources fail", async () => {
