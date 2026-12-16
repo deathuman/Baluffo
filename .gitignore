@@ -88,6 +88,7 @@ data/*.json.gz
 data/local-user-data/
 data/updater/
 data/runtime/
+data/backups/
 data/fetch-report-history/
 data/discovery-report-history/
 !data/.gitkeep

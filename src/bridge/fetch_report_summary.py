@@ -82,6 +82,10 @@ _SUMMARY_KEYS = (
     "coverageReconciled",
     "coverageSkipReasons",
     "coveragePreFilterReasons",
+    "registryRetiredSourceCount",
+    "registryRetiredSourceIds",
+    "registryRetiredStartupCount",
+    "registryRetiredFinalizeCount",
 )
 
 _SOURCE_ROW_KEYS = (

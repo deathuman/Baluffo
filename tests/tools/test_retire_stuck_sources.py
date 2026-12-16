@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,9 @@ _SIX_ID = "static:listing_url:https://six.example/careers"
 
 
 def _seed(tmp: Path) -> dict[str, Path]:
+    now = datetime.now(UTC)
+    last_failure = (now - timedelta(days=3)).isoformat()
+    quarantined_until = (now + timedelta(days=4)).isoformat()
     state_path = tmp / "jobs-source-state.json"
     active_path = tmp / "source-registry-active.json"
     pending_path = tmp / "source-registry-pending.json"
@@ -28,8 +32,8 @@ def _seed(tmp: Path) -> dict[str, Path]:
                     f"static_source::{_DEAD_ID}": {
                         "lastStatus": "excluded",
                         "consecutiveFailures": 11,
-                        "lastFailureAt": "2026-12-12T01:22:00+00:00",
-                        "quarantinedUntilAt": "2026-12-19T01:24:02+00:00",
+                        "lastFailureAt": last_failure,
+                        "quarantinedUntilAt": quarantined_until,
                         "lastError": "no jobs extracted",
                     },
                     f"static_source::{_SIX_ID}": {

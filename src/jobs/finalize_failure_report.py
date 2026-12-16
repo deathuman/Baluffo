@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -179,6 +180,7 @@ def build_failed_pipeline_report_payload(
     run_id: str,
     facts: FailureFacts,
     preserved_run_identity: dict[str, str] | None = None,
+    startup_retirement: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the bounded terminal failure payload without writing or mutating state."""
 
@@ -222,6 +224,16 @@ def build_failed_pipeline_report_payload(
         ),
         **facts.failure_fields,
     }
+    retirement_payload: dict[str, Any] | None = None
+    if startup_retirement:
+        from src.jobs.fetch_failure_retirement import merge_registry_retirement_summaries
+        from src.jobs.reporting_summary import registry_retirement_summary_fields
+
+        retirement_payload = merge_registry_retirement_summaries(
+            startup_retirement,
+            {"retired": 0, "retiredSourceIds": []},
+        )
+        summary.update(registry_retirement_summary_fields(retirement_payload))
     preserved_run_id = clean_text(preserved_identity.get("runId"))
     if preserved_run_id:
         summary["preservedPreviousOutput"] = True
@@ -246,6 +258,9 @@ def build_failed_pipeline_report_payload(
                 },
             },
             "summary": summary,
+            **(
+                {"registryRetirement": retirement_payload} if retirement_payload is not None else {}
+            ),
             "taskProgress": {
                 "active": False,
                 "phaseKey": "failed",
@@ -356,6 +371,7 @@ def write_pipeline_failure_report(
     error: BaseException,
     finalization_started: bool,
     started_at: str = "",
+    startup_retirement: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Write the terminal failure report for any pipeline stage, not just finalize.
 
@@ -386,6 +402,7 @@ def write_pipeline_failure_report(
             # Setup crashed before it captured the identity; the report on disk
             # is still the previous terminal record.
             preserved_run_identity = _read_preserved_identity(paths.report_path)
+            resolved_startup_retirement = startup_retirement
         else:
             paths = setup.paths
             source_reports = setup.source_reports
@@ -394,6 +411,9 @@ def write_pipeline_failure_report(
             write_task_state = setup.write_task_state
             resolved_started_at = setup.started_at
             preserved_run_identity = setup.previous_run_identity
+            resolved_startup_retirement = (
+                getattr(setup, "startup_retirement", None) or startup_retirement
+            )
         finished_at = _pf.now_iso()
         # The payload snapshots recentEvents, so record the terminal event first. The
         # phase update waits until after the build because the summary derives
@@ -416,6 +436,7 @@ def write_pipeline_failure_report(
                 run_id=run_id,
                 facts=facts,
                 preserved_run_identity=preserved_run_identity,
+                startup_retirement=resolved_startup_retirement,
             )
         except Exception:
             # The builder owns the summary counts; if it fails, still leave the

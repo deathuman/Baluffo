@@ -656,3 +656,22 @@ def coverage_summary_fields(coverage: Mapping[str, Any]) -> dict[str, Any]:
         "coverageSkipReasons": dict(coverage.get("skipReasons") or {}),
         "coveragePreFilterReasons": dict(coverage.get("preFilterReasons") or {}),
     }
+
+
+def registry_retirement_summary_fields(retirement: Mapping[str, Any]) -> dict[str, Any]:
+    """Flat summary mirrors for start-of-run and fetch-time retirements."""
+    startup = retirement.get("startup")
+    finalize = retirement.get("finalize")
+    startup_counts = startup if isinstance(startup, Mapping) else {}
+    finalize_counts = finalize if isinstance(finalize, Mapping) else retirement
+    retired_ids = [
+        clean_text(source_id)
+        for source_id in retirement.get("retiredSourceIds") or []
+        if clean_text(source_id)
+    ]
+    return {
+        "registryRetiredSourceCount": int(retirement.get("retired") or 0),
+        "registryRetiredSourceIds": retired_ids,
+        "registryRetiredStartupCount": int(startup_counts.get("retired") or 0),
+        "registryRetiredFinalizeCount": int(finalize_counts.get("retired") or 0),
+    }

@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from src.jobs.state_source_records import select_fetch_failure_retirement_candidates
+from src.jobs.fetch_failure_retirement import select_fetch_failure_retirement_candidates
 from src.source_registry_authority_apply import (
     apply_registry_retirement_delta_to_authority,
     load_registry_read_view,

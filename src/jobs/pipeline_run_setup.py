@@ -35,6 +35,10 @@ from src.jobs.common.contracts_static_suppression_policy import (
     read_prior_static_suppression_evidence,
 )
 from src.jobs.common.contracts_task_state import normalize_task_state_payload
+from src.jobs.fetch_failure_retirement import (
+    build_fetch_failure_retirement_summary,
+    retire_stuck_static_sources,
+)
 from src.jobs.interfaces import SourceLoader
 from src.jobs.models import CanonicalJob
 from src.jobs.page_gating import registry_asset_page_audit
@@ -120,6 +124,7 @@ class PipelineRunSetup:
     seeded_row_count: int
     fetched_rows_writer: Any | None = None
     previous_run_identity: dict[str, str] | None = None
+    startup_retirement: dict[str, Any] | None = None
 
 
 from dataclasses import replace as _dc_replace
@@ -249,6 +254,79 @@ def _streamed_seed_metadata(json_path: Path) -> tuple[int, set[str]] | None:
     return count, names
 
 
+def _retire_stuck_static_at_startup(
+    *,
+    active_path: Path,
+    pending_path: Path,
+    rejected_path: Path,
+    state_path: Path,
+    source_state_rows: dict[str, dict[str, Any]],
+    circuit_breaker_failures: int,
+    circuit_breaker_cooldown_minutes: int,
+    started_at: str,
+    refresh_runtime_registry: Callable[[], Any] | None,
+) -> dict[str, Any]:
+    try:
+        retirement_result = retire_stuck_static_sources(
+            active_path=active_path,
+            pending_path=pending_path,
+            rejected_path=rejected_path,
+            state_path=state_path,
+            source_state_rows=source_state_rows,
+            failures=circuit_breaker_failures,
+            cooldown_minutes=circuit_breaker_cooldown_minutes,
+            now_iso=started_at,
+            apply=True,
+            retired_by="jobs_pipeline_startup",
+            backup_dir=active_path.parent / "backups",
+        )
+        startup_retirement = dict(retirement_result.get("summary") or {})
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        startup_retirement = build_fetch_failure_retirement_summary(
+            candidates=[],
+            skipped={},
+            before={},
+            failures=circuit_breaker_failures,
+            cooldown_minutes=circuit_breaker_cooldown_minutes,
+        )
+        startup_retirement["error"] = clean_text(str(exc))
+    if startup_retirement.get("retired") and callable(refresh_runtime_registry):
+        try:
+            refresh_runtime_registry()
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            # The loader filter below still keeps retired rows out of this run.
+            startup_retirement["refreshError"] = clean_text(str(exc))
+    return startup_retirement
+
+
+def _record_startup_retirement(
+    startup_retirement_sink: dict[str, Any] | None, startup_retirement: dict[str, Any]
+) -> None:
+    if startup_retirement_sink is not None:
+        startup_retirement_sink["startupRetirement"] = startup_retirement
+
+
+def _exclude_retired_loaders(
+    selected_loaders: list[tuple[str, SourceLoader]],
+    startup_retirement: dict[str, Any] | None,
+) -> list[tuple[str, SourceLoader]]:
+    if not isinstance(startup_retirement, dict):
+        return selected_loaders
+    retired_ids = {
+        clean_text(value)
+        for value in startup_retirement.get("retiredSourceIds") or []
+        if clean_text(value)
+    }
+    if not retired_ids:
+        return selected_loaders
+    retired_loader_names = {f"static_source::{source_id}" for source_id in retired_ids}
+    return [
+        (name, loader)
+        for name, loader in selected_loaders
+        if clean_text(name) not in retired_loader_names
+    ]
+
+
 def _include_linked_static_validation_loaders(
     selected_loaders: list[tuple[str, SourceLoader]],
     *,
@@ -309,6 +387,8 @@ def prepare_pipeline_run(
     include_pending_provider_migration: bool = False,
     default_source_loaders: Callable[..., list[tuple[str, SourceLoader]]] | None = None,
     build_redirect_resolver_fn: Callable[..., Any] | None = None,
+    refresh_runtime_registry: Callable[[], Any] | None = None,
+    startup_retirement_sink: dict[str, Any] | None = None,
 ) -> PipelineRunSetup:
     output_dir = Path(output_dir)
     if default_source_loaders is None:
@@ -385,6 +465,23 @@ def prepare_pipeline_run(
     )
     source_state_rows = read_source_state(paths.source_state_path)
     prep_progress.emit(
+        "loading_state/retire_stuck_static_sources",
+        "Retiring stuck static sources",
+        counts={"setupStep": 1, "sourceStateRows": len(source_state_rows)},
+    )
+    startup_retirement = _retire_stuck_static_at_startup(
+        active_path=paths.output_dir / "source-registry-active.json",
+        pending_path=paths.pending_registry_path,
+        rejected_path=paths.output_dir / "source-registry-rejected.json",
+        state_path=paths.source_state_path,
+        source_state_rows=source_state_rows,
+        circuit_breaker_failures=circuit_breaker_failures,
+        circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
+        started_at=started_at,
+        refresh_runtime_registry=refresh_runtime_registry,
+    )
+    _record_startup_retirement(startup_retirement_sink, startup_retirement)
+    prep_progress.emit(
         "loading_state/seed_redirect_cache",
         "Seeding redirect cache",
         counts={"setupStep": 1, "sourceStateRows": len(source_state_rows)},
@@ -411,6 +508,7 @@ def prepare_pipeline_run(
         counts={
             "setupStep": 1,
             "sourceStateRows": len(source_state_rows),
+            "startupRetiredSources": int((startup_retirement or {}).get("retired") or 0),
         },
     )
 
@@ -487,6 +585,7 @@ def prepare_pipeline_run(
         using_default_loaders=using_default_loaders,
         source_state_rows=source_state_rows,
     )
+    selected_loaders = _exclude_retired_loaders(selected_loaders, startup_retirement)
     prep_progress.emit(
         "selecting_sources",
         "Selecting sources",
@@ -773,4 +872,5 @@ def prepare_pipeline_run(
         seeded_row_count=seeded_row_count,
         fetched_rows_writer=fetched_rows_writer,
         previous_run_identity=previous_run_identity,
+        startup_retirement=startup_retirement,
     )

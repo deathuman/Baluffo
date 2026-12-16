@@ -175,6 +175,7 @@ def run_pipeline(
     # Stays empty when the run fails before hydration; the failure report uses
     # it only for the candidate count.
     canonical_rows_for_finalize: list[Any] = []
+    startup_retirement_sink: dict[str, Any] = {}
     finalization_started = False
     output_dir_path = Path(output_dir)
     previous_studio_source_registry: list[dict[str, Any]] | None = None
@@ -220,6 +221,12 @@ def run_pipeline(
             include_pending_provider_migration=include_pending_provider_migration,
             default_source_loaders=default_source_loaders,
             build_redirect_resolver_fn=build_redirect_resolver,
+            refresh_runtime_registry=lambda: jobs_registry.replace_studio_source_registry(
+                jobs_registry.load_runtime_studio_source_registry(
+                    output_dir_path / "source-registry-active.json"
+                )
+            ),
+            startup_retirement_sink=startup_retirement_sink,
         )
         phase_clock.close("setup")
         setup.progress_phase["key"] = "executing_sources"
@@ -277,6 +284,7 @@ def run_pipeline(
                 static_suppression_policy=setup.runtime_payload.get("staticSuppressionPolicy"),
                 lifecycle_state_fingerprint=setup.lifecycle_state_fingerprint,
                 preserved_run_identity=setup.previous_run_identity,
+                startup_retirement=getattr(setup, "startup_retirement", None),
             ),
         )
     except Exception as exc:
@@ -292,6 +300,7 @@ def run_pipeline(
             error=exc,
             finalization_started=finalization_started,
             started_at=started_at_override,
+            startup_retirement=startup_retirement_sink.get("startupRetirement"),
         )
         raise
     finally:

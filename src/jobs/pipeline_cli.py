@@ -482,6 +482,8 @@ def _print_pipeline_summary(report: dict[str, Any]) -> int:
     seeded_canonical = resolve_seeded_canonical_count(summary)
     dedup_merged = int(summary.get("dedupMerged") or summary.get("mergedCount") or 0)
     failed_sources = int(summary.get("failedSources") or 0)
+    retired_sources = int(summary.get("registryRetiredSourceCount") or 0)
+    retired_segment = f"Retired sources: {retired_sources}. " if retired_sources > 0 else ""
     runtime = as_json_object(report.get("runtime"))
     timing_summary = as_json_object(runtime.get("timingSummary"))
     stage_top = as_json_list(timing_summary.get("stageTop"))
@@ -497,7 +499,7 @@ def _print_pipeline_summary(report: dict[str, Any]) -> int:
         f"({funnel_prefix}{raw_label}; {dedup_merged} merged). "
         f"{excluded_segment}"
         f"Preserved previous output: {_preserved_output_state(summary)}. "
-        f"Failed sources: {failed_sources}. Report: {report_path}"
+        f"Failed sources: {failed_sources}. {retired_segment}Report: {report_path}"
     )
     _print_timing_summary("top-stages", stage_top)
     _print_timing_summary("slowest-sources", slowest_sources)

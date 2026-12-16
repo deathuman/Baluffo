@@ -43,29 +43,16 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from src.jobs.common.datetime_utils import parse_datetime  # noqa: E402
-from src.jobs.state_source_records import (  # noqa: E402
+from src.jobs.fetch_failure_retirement import (  # noqa: E402
     FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES,
+    retire_stuck_static_sources,
+)
+from src.jobs.state_source_records import (  # noqa: E402
     STATIC_CIRCUIT_BREAKER_MIN_COOLDOWN_MINUTES,
     STATIC_CIRCUIT_BREAKER_MIN_FAILURES,
-    fetch_failure_retirement_policy,
     read_source_state,
-    select_fetch_failure_retirement_candidates,
     write_source_state,
 )
-from src.source_registry_authority_apply import (  # noqa: E402
-    apply_registry_retirement_delta_to_authority,
-    load_registry_read_view,
-)
-from src.source_registry_io import (  # noqa: E402
-    load_json_array,
-    save_json_atomic,
-    save_registry_state_atomic,
-)
-from src.source_registry_state import (  # noqa: E402
-    is_hidden_from_default,
-    transition_fetch_failure_retire,
-)
-from src.storage.baluffo_store import DEFAULT_DB_NAME  # noqa: E402
 
 DEFAULT_DAYS = STATIC_CIRCUIT_BREAKER_MIN_COOLDOWN_MINUTES // (24 * 60)
 DEFAULT_NO_JOBS_RECHECK_DAYS = 7
@@ -241,73 +228,6 @@ def _print_reasons(skipped: dict[str, str]) -> None:
     print("skipped:", reasons)
 
 
-def _registry_retirement_counts(view: dict[str, Any]) -> dict[str, int]:
-    pending = [row for row in view.get("pending") or [] if isinstance(row, dict)]
-    return {
-        "activeSourceCount": len(
-            [row for row in view.get("active") or [] if isinstance(row, dict)]
-        ),
-        "pendingCount": len(pending),
-        "hiddenPendingCount": sum(1 for row in pending if is_hidden_from_default(row)),
-        "rejectedCount": len([row for row in view.get("rejected") or [] if isinstance(row, dict)]),
-    }
-
-
-def _backup_retire_files(
-    *,
-    state_path: Path,
-    active_path: Path,
-    pending_path: Path,
-    rejected_path: Path,
-    backup_dir: Path,
-) -> Path:
-    """Back up state, registry JSON exports (including gzip), and the SQLite DB."""
-    backup_dir = Path(backup_dir)
-    backup_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    copied: list[dict[str, str]] = []
-
-    def copy_if_exists(label: str, candidate: Path) -> None:
-        if not candidate.exists():
-            return
-        destination = backup_dir / f"{stamp}-{candidate.name}"
-        shutil.copy2(candidate, destination)
-        copied.append({"label": label, "source": str(candidate), "backup": str(destination)})
-
-    for label, path in (
-        ("state", state_path),
-        ("registry_active", active_path),
-        ("registry_pending", pending_path),
-        ("registry_rejected", rejected_path),
-        ("registry_tombstones", active_path.with_name("source-registry-tombstones.json")),
-    ):
-        copy_if_exists(label, path)
-        copy_if_exists(f"{label}_gzip", Path(str(path) + ".gz"))
-    data_dir = active_path.resolve().parent
-    for suffix in ("", "-wal", "-shm"):
-        copy_if_exists(
-            "sqlite_registry_db",
-            data_dir / f"{DEFAULT_DB_NAME}{suffix}",
-        )
-    manifest = backup_dir / f"registry-retirement-backup.{stamp}.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "createdAt": datetime.now(UTC).isoformat(),
-                "statePath": str(state_path),
-                "activePath": str(active_path),
-                "pendingPath": str(pending_path),
-                "rejectedPath": str(rejected_path),
-                "files": copied,
-            },
-            indent=2,
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
-    return manifest
-
-
 def _run_retire_stuck(args: argparse.Namespace, rows: dict[str, dict[str, Any]]) -> int:
     state_path = Path(args.state)
     active_path = (
@@ -326,26 +246,28 @@ def _run_retire_stuck(args: argparse.Namespace, rows: dict[str, dict[str, Any]])
         else state_path.with_name("source-registry-rejected.json")
     )
     cooldown_minutes = max(1, int(args.days)) * 24 * 60
-    policy = fetch_failure_retirement_policy(
-        "static_source::",
-        failures=args.min_failures,
-        cooldown_minutes=cooldown_minutes,
-    )
     print(f"registry: active={active_path} pending={pending_path} rejected={rejected_path}")
-    view_before, authority_before = load_registry_read_view(
-        active_path=active_path,
-        pending_path=pending_path,
-        rejected_path=rejected_path,
-        source_state_payload={"sources": rows},
-        load_json_array=load_json_array,
-    )
-    active_rows = [dict(row) for row in view_before.get("active") or [] if isinstance(row, dict)]
-    candidates, skipped = select_fetch_failure_retirement_candidates(
-        active_rows,
-        rows,
-        failures=args.min_failures,
-        cooldown_minutes=cooldown_minutes,
-    )
+    try:
+        result = retire_stuck_static_sources(
+            active_path=active_path,
+            pending_path=pending_path,
+            rejected_path=rejected_path,
+            state_path=state_path,
+            source_state_rows=rows,
+            failures=args.min_failures,
+            cooldown_minutes=cooldown_minutes,
+            apply=bool(args.apply),
+            expect_count=args.expect_count,
+            require_expect_count=bool(args.apply),
+            retired_by="registry_retire_stuck_failures",
+            reason="registry_retire_stuck_failures",
+            backup_dir=Path(args.backup_dir) if args.apply else None,
+        )
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    summary = result["summary"]
+    policy = summary["policy"]
+    candidates = result["candidates"]
     print(
         "retire policy: reason=fetch_failure_retire "
         f"threshold={policy['circuitBreakerThreshold']}+1 effective={policy['retirementThreshold']} "
@@ -356,107 +278,31 @@ def _run_retire_stuck(args: argparse.Namespace, rows: dict[str, dict[str, Any]])
         f"plan: {len(candidates)} active source(s) at or above {policy['retirementThreshold']} "
         "failures move to hidden pending"
     )
-    _print_reasons(skipped)
+    _print_reasons(result["skipped"])
     for candidate in candidates[:5]:
         print(
             f"  {candidate['sourceId']}  failures={candidate['evidence']['consecutiveFailures']} "
             f"lastFailure={candidate['evidence']['lastFailureAt']}"
         )
-    before = _registry_retirement_counts(view_before)
+    before = summary["before"]
     print(
-        f"before: authority={authority_before} active={before['activeSourceCount']} "
+        f"before: authority={result['authorityBefore']} active={before['activeSourceCount']} "
         f"pending={before['pendingCount']} hiddenPending={before['hiddenPendingCount']} "
         f"rejected={before['rejectedCount']}"
     )
     if not args.apply:
         print("dry run: pass --apply --expect-count <n> to write")
         return 0
-    if args.expect_count is None:
-        raise SystemExit("--apply requires --expect-count <n>")
-    if args.expect_count != len(candidates):
-        raise SystemExit(
-            f"plan size {len(candidates)} does not match --expect-count {args.expect_count}"
-        )
-    retired_at = datetime.now(UTC).isoformat()
-    retired_rows = [
-        transition_fetch_failure_retire(
-            candidate["row"],
-            retired_by="registry_retire_stuck_failures",
-            at=retired_at,
-            evidence=candidate["evidence"],
-        )
-        for candidate in candidates
-    ]
-    backup_path = _backup_retire_files(
-        state_path=state_path,
-        active_path=active_path,
-        pending_path=pending_path,
-        rejected_path=rejected_path,
-        backup_dir=Path(args.backup_dir),
-    )
-    _next_state, result, authority = apply_registry_retirement_delta_to_authority(
-        active_path=active_path,
-        pending_path=pending_path,
-        rejected_path=rejected_path,
-        retired_rows=retired_rows,
-        reason="registry_retire_stuck_failures",
-        source_state_payload={"sources": rows},
-        load_json_array=load_json_array,
-        save_registry_state_atomic=save_registry_state_atomic,
-        save_json_atomic=save_json_atomic,
-    )
-    readback_view, authority_after = load_registry_read_view(
-        active_path=active_path,
-        pending_path=pending_path,
-        rejected_path=rejected_path,
-        source_state_payload={"sources": rows},
-        load_json_array=load_json_array,
-    )
-    active_ids = {
-        str(row.get("id") or "")
-        for row in readback_view.get("active") or []
-        if isinstance(row, dict)
-    }
-    pending_by_id = {
-        str(row.get("id") or ""): row
-        for row in readback_view.get("pending") or []
-        if isinstance(row, dict)
-    }
-    retired_ids = {candidate["sourceId"] for candidate in candidates}
-    still_active = sorted(retired_ids & active_ids)
-    missing_pending: list[str] = []
-    bad_pending: list[str] = []
-    for source_id in sorted(retired_ids):
-        row = pending_by_id.get(source_id)
-        if row is None:
-            missing_pending.append(source_id)
-            continue
-        if not (
-            is_hidden_from_default(row)
-            and str(row.get("pendingReason") or "") == "fetch_failure_retire"
-            and str(row.get("retiredReason") or "") == "fetch_failure_retire"
-            and str(row.get("retiredAt") or "") == retired_at
-            and isinstance(row.get("retirementEvidence"), dict)
-        ):
-            bad_pending.append(source_id)
-    if (
-        int(result.get("retired") or 0) != len(candidates)
-        or still_active
-        or missing_pending
-        or bad_pending
-    ):
-        raise SystemExit(
-            "read-back mismatch: "
-            f"retired={result.get('retired')} still_active={still_active[:3]} "
-            f"missing_pending={missing_pending[:3]} bad_pending={bad_pending[:3]}"
-        )
+    if summary.get("readbackError"):
+        raise SystemExit(str(summary["readbackError"]))
     state_readback = read_source_state(state_path)
     if len(state_readback) != len(rows):
         raise SystemExit("state read-back mismatch: source state row count changed")
-    after = _registry_retirement_counts(readback_view)
+    after = summary["after"]
     print(
-        f"applied: retired={result.get('retired')} requested={len(candidates)} "
-        f"authority={authority} (read back {authority_after}) backup={backup_path}"
+        f"applied: retired={summary['retired']} requested={len(candidates)} "
+        f"authority={summary['authority']} (read back {result['authorityAfter']}) "
+        f"backup={result['backupPath']}"
     )
     print(
         f"after: active={after['activeSourceCount']} pending={after['pendingCount']} "

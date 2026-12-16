@@ -97,7 +97,7 @@ def test_finalize_reports_retired_ids_with_the_active_row_case(
 ) -> None:
     from types import SimpleNamespace
 
-    from src.jobs import pipeline_finalize
+    from src.jobs import fetch_failure_retirement, pipeline_finalize
 
     upper_id = "static:listing_url:https://Dead.Example/Careers"
     active_row = {
@@ -129,7 +129,7 @@ def test_finalize_reports_retired_ids_with_the_active_row_case(
         )
 
     monkeypatch.setattr(
-        pipeline_finalize, "apply_registry_retirement_delta_to_authority", fake_apply
+        fetch_failure_retirement, "apply_registry_retirement_delta_to_authority", fake_apply
     )
     result = pipeline_finalize._apply_fetch_failure_retirement(
         paths=SimpleNamespace(output_dir=tmp_path, pending_registry_path=tmp_path / "pending.json"),

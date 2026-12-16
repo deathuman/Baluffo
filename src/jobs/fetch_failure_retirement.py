@@ -1,0 +1,809 @@
+"""Shared fetch-failure retirement rule and entrypoint for pipeline and tooling.
+
+Owns the single definition of a stuck static source and the shared transition,
+authority, backup, and read-back path used by pipeline startup, fetch-time
+finalization, and the park_static_failures.py tool.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from src.jobs.common.datetime_utils import parse_datetime
+from src.jobs.state_source_records import (
+    source_state_key_for_registry_row,
+    static_circuit_breaker_policy,
+)
+from src.jobs.text_utils import clean_text
+from src.shared.utils import now_iso as utc_now_iso
+from src.source_registry_authority_apply import (
+    apply_registry_retirement_delta_to_authority,
+    load_registry_read_view,
+)
+from src.source_registry_identity import source_identity
+from src.source_registry_state import (
+    REGISTRY_REASON_FETCH_FAILURE_RETIRE,
+    is_hidden_from_default,
+    transition_fetch_failure_retire,
+)
+from src.storage.baluffo_store import DEFAULT_DB_NAME
+
+__all__ = [
+    "FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES",
+    "apply_retirement_candidates",
+    "backup_registry_retirement_files",
+    "build_fetch_failure_retirement_summary",
+    "fetch_failure_retirement_policy",
+    "merge_registry_retirement_summaries",
+    "registry_view_counts",
+    "retire_stuck_static_sources",
+    "select_fetch_failure_retirement_candidates",
+    "select_stuck_static_retirement_candidates",
+]
+
+_STATIC_SOURCE_PREFIX = "static_source::"
+# A source retires only after a long quarantine (at least a day) has been served and
+# the source fails again. The default provider policy is 3 failures / 3 hours, so it
+# does not qualify; the static policy is 6 failures / 7 days, so it retires at 7.
+FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES = 24 * 60
+
+
+def fetch_failure_retirement_policy(
+    source_name: str, *, failures: int, cooldown_minutes: int
+) -> dict[str, int]:
+    """Effective circuit policy plus the retirement threshold it implies (0 = never)."""
+    threshold, cooldown = static_circuit_breaker_policy(
+        source_name, failures=failures, cooldown_minutes=cooldown_minutes
+    )
+    eligible = threshold > 0 and cooldown >= FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES
+    return {
+        "circuitBreakerThreshold": threshold,
+        "circuitBreakerCooldownMinutes": cooldown,
+        "retirementThreshold": threshold + 1 if eligible else 0,
+    }
+
+
+def registry_view_counts(view: Mapping[str, Any]) -> dict[str, int]:
+    pending = [row for row in view.get("pending") or [] if isinstance(row, Mapping)]
+    hidden_pending = sum(
+        1
+        for row in pending
+        if bool(row.get("hiddenFromDefault"))
+        or clean_text(row.get("candidateState")).lower() == "hidden"
+    )
+    return {
+        "activeSourceCount": len(
+            [row for row in view.get("active") or [] if isinstance(row, Mapping)]
+        ),
+        "pendingCount": len(pending),
+        "hiddenPendingCount": hidden_pending,
+        "rejectedCount": len(
+            [row for row in view.get("rejected") or [] if isinstance(row, Mapping)]
+        ),
+    }
+
+
+def _state_entry_rank(item: tuple[str, Mapping[str, Any]]) -> tuple[float, int, str]:
+    key, entry = item
+    timestamps = [
+        parsed
+        for field in ("lastFailureAt", "lastRunAt", "lastCheckedAt")
+        if (parsed := parse_datetime(entry.get(field))) is not None
+    ]
+    return (
+        max(timestamps).timestamp() if timestamps else float("-inf"),
+        int(entry.get("consecutiveFailures") or 0),
+        key,
+    )
+
+
+def _failed_retirement_filter(failed_source_ids: set[str] | None) -> set[str] | None:
+    if failed_source_ids is None:
+        return None
+    return {clean_text(value) for value in failed_source_ids if clean_text(value)}
+
+
+def _source_id_state_entries(
+    state_rows: Mapping[str, Mapping[str, Any]],
+) -> dict[str, list[tuple[str, Mapping[str, Any]]]]:
+    entries: dict[str, list[tuple[str, Mapping[str, Any]]]] = {}
+    for key, value in state_rows.items():
+        if not isinstance(value, Mapping):
+            continue
+        entry_source_id = clean_text(value.get("sourceId"))
+        if entry_source_id:
+            entries.setdefault(entry_source_id, []).append((key, value))
+    return entries
+
+
+def _resolve_retirement_state_entry(
+    row: Mapping[str, Any],
+    state_rows: Mapping[str, Mapping[str, Any]],
+    source_id_entries: Mapping[str, list[tuple[str, Mapping[str, Any]]]],
+    active_name_counts: Counter[str],
+    *,
+    source_id: str,
+    primary_key: str,
+) -> tuple[str, Mapping[str, Any] | None, str]:
+    primary_entry = state_rows.get(primary_key)
+    if isinstance(primary_entry, Mapping):
+        primary_source_id = clean_text(primary_entry.get("sourceId"))
+        if not primary_source_id or primary_source_id == source_id:
+            return primary_key, primary_entry, "primary"
+    source_id_matches = source_id_entries.get(source_id) or []
+    if source_id_matches:
+        state_key, entry = max(source_id_matches, key=_state_entry_rank)
+        return state_key, entry, "source_id"
+    name = clean_text(row.get("name"))
+    if name and active_name_counts[name] == 1:
+        name_entry = state_rows.get(name)
+        if isinstance(name_entry, Mapping):
+            return name, name_entry, "unique_name"
+    id_entry = state_rows.get(source_id)
+    if isinstance(id_entry, Mapping):
+        return source_id, id_entry, "source_id_key"
+    return primary_key, None, "primary"
+
+
+def _retirement_policy_source_name(
+    adapter: str, source_id: str, primary_key: str, state_key: str
+) -> str:
+    if primary_key.startswith(_STATIC_SOURCE_PREFIX):
+        return primary_key
+    if adapter == "static" or source_id.startswith("static:"):
+        return f"{_STATIC_SOURCE_PREFIX}{source_id}"
+    return state_key
+
+
+def _quarantine_not_served(prior_entry: Any, now_dt: datetime) -> bool:
+    if not isinstance(prior_entry, Mapping):
+        return False
+    prior_quarantine = parse_datetime(prior_entry.get("quarantinedUntilAt"))
+    return prior_quarantine is not None and prior_quarantine > now_dt
+
+
+def _quarantine_open_skip_reason(
+    entry: Mapping[str, Any],
+    *,
+    now_dt: datetime,
+    minimum_minutes: int,
+) -> str:
+    quarantine_until = parse_datetime(entry.get("quarantinedUntilAt"))
+    if quarantine_until is None or quarantine_until <= now_dt:
+        return "quarantine_not_open"
+    if minimum_minutes <= 0:
+        return ""
+    quarantine_started = parse_datetime(entry.get("lastFailureAt"))
+    if quarantine_started is None:
+        return "quarantine_started_at_missing"
+    if now_dt - quarantine_started < timedelta(minutes=minimum_minutes):
+        return "quarantine_open_under_minimum"
+    return ""
+
+
+def _retirement_skip_reason(
+    *,
+    policy: Mapping[str, int],
+    failure_count: int,
+    source_id: str,
+    failed_filter: set[str] | None,
+    require_quarantine_served: bool,
+    require_open_quarantine_minutes: int,
+    prior_state_rows: Mapping[str, Mapping[str, Any]] | None,
+    state_key: str,
+    entry: Mapping[str, Any],
+    now_dt: datetime,
+) -> str:
+    if policy["retirementThreshold"] <= 0:
+        return "quarantine_below_retirement_policy"
+    if failure_count < policy["retirementThreshold"]:
+        return "below_retirement_threshold"
+    if failed_filter is not None and source_id not in failed_filter:
+        return "not_failed_this_run"
+    if require_quarantine_served and prior_state_rows is not None:
+        if _quarantine_not_served(prior_state_rows.get(state_key), now_dt):
+            return "quarantine_not_served"
+    if require_open_quarantine_minutes > 0:
+        open_skip_reason = _quarantine_open_skip_reason(
+            entry,
+            now_dt=now_dt,
+            minimum_minutes=require_open_quarantine_minutes,
+        )
+        if open_skip_reason:
+            return open_skip_reason
+    return ""
+
+
+def _retirement_candidate(
+    row: Mapping[str, Any],
+    *,
+    source_id: str,
+    adapter: str,
+    state_key: str,
+    state_key_source: str,
+    entry: Mapping[str, Any],
+    failure_count: int,
+    policy: Mapping[str, int],
+) -> dict[str, Any]:
+    name = clean_text(row.get("name"))
+    return {
+        "row": dict(row),
+        "sourceId": source_id,
+        "sourceName": name,
+        "adapter": adapter,
+        "stateKey": state_key,
+        "stateKeySource": state_key_source,
+        "evidence": {
+            "sourceId": source_id,
+            "sourceName": name,
+            "adapter": adapter,
+            "sourceStateKey": state_key,
+            "sourceStateKeySource": state_key_source,
+            "consecutiveFailures": failure_count,
+            "retirementThreshold": policy["retirementThreshold"],
+            "circuitBreakerThreshold": policy["circuitBreakerThreshold"],
+            "circuitBreakerCooldownMinutes": policy["circuitBreakerCooldownMinutes"],
+            "minimumQuarantineMinutes": FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES,
+            "lastStatus": clean_text(entry.get("lastStatus")),
+            "lastFailureAt": clean_text(entry.get("lastFailureAt")),
+            "quarantinedUntilAt": clean_text(entry.get("quarantinedUntilAt")),
+            "lastError": clean_text(entry.get("lastError"))[:500],
+        },
+    }
+
+
+def _active_name_counts(active_rows: Sequence[Mapping[str, Any]]) -> Counter[str]:
+    return Counter(
+        clean_text(row.get("name"))
+        for row in active_rows
+        if isinstance(row, Mapping) and clean_text(row.get("name"))
+    )
+
+
+def select_fetch_failure_retirement_candidates(
+    active_rows: Sequence[Mapping[str, Any]],
+    state_rows: Mapping[str, Mapping[str, Any]],
+    *,
+    failures: int,
+    cooldown_minutes: int,
+    failed_source_ids: set[str] | None = None,
+    require_quarantine_served: bool = False,
+    require_open_quarantine_minutes: int = 0,
+    static_only: bool = False,
+    prior_state_rows: Mapping[str, Mapping[str, Any]] | None = None,
+    now_iso: str = "",
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Active rows past a long quarantine, with their evidence and skip reasons.
+
+    ``state_rows`` holds the source-state entries after the run. A static row's
+    failure count normally lives under ``static_source::<id>``, but a row fetched
+    inside a provider family can live under its display name or an entry carrying
+    its ``sourceId``. Resolve those keys without guessing across duplicate names.
+    """
+    candidates: list[dict[str, Any]] = []
+    skipped: dict[str, str] = {}
+    failed_filter = _failed_retirement_filter(failed_source_ids)
+    active_name_counts = _active_name_counts(active_rows)
+    source_id_entries = _source_id_state_entries(state_rows)
+    now_dt = parse_datetime(now_iso) or datetime.now(UTC)
+    for row in active_rows:
+        if not isinstance(row, Mapping):
+            continue
+        source_id = clean_text(row.get("id"))
+        if not source_id:
+            continue
+        raw_adapter = clean_text(row.get("adapter")).lower()
+        adapter = raw_adapter or "static"
+        primary_key = source_state_key_for_registry_row(row)
+        is_static = (
+            raw_adapter == "static"
+            or source_id.startswith("static:")
+            or primary_key.startswith(_STATIC_SOURCE_PREFIX)
+        )
+        if static_only and not is_static:
+            skipped[source_id] = "not_static"
+            continue
+        state_key, entry, state_key_source = _resolve_retirement_state_entry(
+            row,
+            state_rows,
+            source_id_entries,
+            active_name_counts,
+            source_id=source_id,
+            primary_key=primary_key,
+        )
+        if not isinstance(entry, Mapping):
+            skipped[source_id] = "no_state_row"
+            continue
+        failure_count = int(entry.get("consecutiveFailures") or 0)
+        policy_source_name = _retirement_policy_source_name(
+            adapter, source_id, primary_key, state_key
+        )
+        policy = fetch_failure_retirement_policy(
+            policy_source_name, failures=failures, cooldown_minutes=cooldown_minutes
+        )
+        skip_reason = _retirement_skip_reason(
+            policy=policy,
+            failure_count=failure_count,
+            source_id=source_id,
+            failed_filter=failed_filter,
+            require_quarantine_served=require_quarantine_served,
+            require_open_quarantine_minutes=require_open_quarantine_minutes,
+            prior_state_rows=prior_state_rows,
+            state_key=state_key,
+            entry=entry,
+            now_dt=now_dt,
+        )
+        if skip_reason:
+            skipped[source_id] = skip_reason
+            continue
+        candidates.append(
+            _retirement_candidate(
+                row,
+                source_id=source_id,
+                adapter=adapter,
+                state_key=state_key,
+                state_key_source=state_key_source,
+                entry=entry,
+                failure_count=failure_count,
+                policy=policy,
+            )
+        )
+    return candidates, skipped
+
+
+def select_stuck_static_retirement_candidates(
+    active_rows: Sequence[Mapping[str, Any]],
+    state_rows: Mapping[str, Mapping[str, Any]],
+    *,
+    failures: int,
+    cooldown_minutes: int,
+    now_iso: str = "",
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Select active static rows stuck in failure quarantine for at least 24h."""
+    return select_fetch_failure_retirement_candidates(
+        active_rows,
+        state_rows,
+        failures=failures,
+        cooldown_minutes=cooldown_minutes,
+        static_only=True,
+        require_open_quarantine_minutes=FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES,
+        now_iso=now_iso,
+    )
+
+
+def backup_registry_retirement_files(
+    *,
+    state_path: Path | None,
+    active_path: Path,
+    pending_path: Path,
+    rejected_path: Path,
+    backup_dir: Path,
+    stamp_source: str = "",
+) -> Path:
+    """Back up retirement inputs (state, registry exports, SQLite DB) + manifest."""
+    backup_dir = Path(backup_dir)
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    stamp_dt = parse_datetime(stamp_source) or datetime.now(UTC)
+    stamp = stamp_dt.strftime("%Y%m%dT%H%M%SZ")
+    copied: list[dict[str, str]] = []
+
+    def copy_if_exists(label: str, candidate: Path | None) -> None:
+        if candidate is None or not candidate.exists():
+            return
+        destination = backup_dir / f"{stamp}-{candidate.name}"
+        shutil.copy2(candidate, destination)
+        copied.append({"label": label, "source": str(candidate), "backup": str(destination)})
+
+    file_pairs: list[tuple[str, Path]] = [
+        ("registry_active", active_path),
+        ("registry_pending", pending_path),
+        ("registry_rejected", rejected_path),
+        ("registry_tombstones", active_path.with_name("source-registry-tombstones.json")),
+    ]
+    if state_path is not None:
+        file_pairs.insert(0, ("state", state_path))
+    for label, path in file_pairs:
+        copy_if_exists(label, path)
+        copy_if_exists(f"{label}_gzip", Path(str(path) + ".gz"))
+    data_dir = active_path.resolve().parent
+    for suffix in ("", "-wal", "-shm"):
+        copy_if_exists("sqlite_registry_db", data_dir / f"{DEFAULT_DB_NAME}{suffix}")
+    manifest = backup_dir / f"registry-retirement-backup.{stamp}.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "createdAt": stamp_dt.isoformat(),
+                "statePath": str(state_path) if state_path is not None else "",
+                "activePath": str(active_path),
+                "pendingPath": str(pending_path),
+                "rejectedPath": str(rejected_path),
+                "files": copied,
+            },
+            indent=2,
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    return manifest
+
+
+def apply_retirement_candidates(
+    *,
+    candidates: Sequence[Mapping[str, Any]],
+    active_path: Path,
+    pending_path: Path,
+    rejected_path: Path,
+    retired_by: str,
+    retired_at: str,
+    reason: str = REGISTRY_REASON_FETCH_FAILURE_RETIRE,
+    source_state_payload: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Transition candidates and publish the retirement delta to the authority."""
+    retired_rows = [
+        transition_fetch_failure_retire(
+            dict(candidate["row"]),
+            retired_by=retired_by,
+            at=retired_at,
+            evidence=candidate["evidence"],
+        )
+        for candidate in candidates
+    ]
+    next_state, result, authority = apply_registry_retirement_delta_to_authority(
+        active_path=active_path,
+        pending_path=pending_path,
+        rejected_path=rejected_path,
+        retired_rows=retired_rows,
+        reason=reason,
+        source_state_payload=source_state_payload,
+    )
+    return {
+        "retiredRows": retired_rows,
+        "nextState": next_state,
+        "result": result,
+        "authority": authority,
+    }
+
+
+def build_fetch_failure_retirement_summary(
+    *,
+    candidates: Sequence[Mapping[str, Any]],
+    skipped: Mapping[str, str],
+    before: Mapping[str, int],
+    failures: int,
+    cooldown_minutes: int,
+) -> dict[str, Any]:
+    policy = fetch_failure_retirement_policy(
+        _STATIC_SOURCE_PREFIX,
+        failures=failures,
+        cooldown_minutes=cooldown_minutes,
+    )
+    return {
+        "policy": {
+            "reason": REGISTRY_REASON_FETCH_FAILURE_RETIRE,
+            "minimumQuarantineMinutes": FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES,
+            **policy,
+        },
+        "requested": len(candidates),
+        "retired": 0,
+        "skippedReasons": dict(sorted(Counter(skipped.values()).items())),
+        "before": dict(before),
+        "after": dict(before),
+        "authority": "unchanged",
+        "retiredSourceIds": [],
+        "evidenceSample": [dict(candidate["evidence"]) for candidate in candidates[:10]],
+    }
+
+
+def _readback_error(
+    *,
+    readback_view: Mapping[str, Any],
+    retired_ids: Sequence[str],
+    retired_at: str,
+    retired_by: str,
+    expected_retired: int,
+) -> str:
+    active_ids = {
+        clean_text(row.get("id"))
+        for row in readback_view.get("active") or []
+        if isinstance(row, Mapping)
+    }
+    pending_by_id: dict[str, dict[str, Any]] = {
+        clean_text(row.get("id")): dict(row)
+        for row in readback_view.get("pending") or []
+        if isinstance(row, Mapping)
+    }
+    retired_id_set = {source_id for source_id in retired_ids if source_id}
+    still_active = sorted(retired_id_set & active_ids)
+    missing_pending: list[str] = []
+    bad_pending: list[str] = []
+    for source_id in sorted(retired_id_set):
+        row = pending_by_id.get(source_id)
+        if row is None:
+            missing_pending.append(source_id)
+            continue
+        if not (
+            is_hidden_from_default(row)
+            and str(row.get("pendingReason") or "") == REGISTRY_REASON_FETCH_FAILURE_RETIRE
+            and str(row.get("retiredReason") or "") == REGISTRY_REASON_FETCH_FAILURE_RETIRE
+            and str(row.get("retiredAt") or "") == retired_at
+            and str(row.get("retiredBy") or "") == retired_by
+            and isinstance(row.get("retirementEvidence"), dict)
+        ):
+            bad_pending.append(source_id)
+    if (
+        int(expected_retired) != len(retired_id_set)
+        or still_active
+        or missing_pending
+        or bad_pending
+    ):
+        return (
+            "read-back mismatch: "
+            f"retired={expected_retired} still_active={still_active[:3]} "
+            f"missing_pending={missing_pending[:3]} bad_pending={bad_pending[:3]}"
+        )
+    return ""
+
+
+def retire_stuck_static_sources(
+    *,
+    active_path: Path,
+    pending_path: Path,
+    rejected_path: Path,
+    state_path: Path | None = None,
+    source_state_rows: Mapping[str, Mapping[str, Any]] | None = None,
+    failures: int,
+    cooldown_minutes: int,
+    now_iso: str = "",
+    apply: bool = False,
+    expect_count: int | None = None,
+    require_expect_count: bool = False,
+    retired_by: str = "jobs_pipeline_startup",
+    reason: str = REGISTRY_REASON_FETCH_FAILURE_RETIRE,
+    backup_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Shared start-of-run/tool entrypoint for stuck static-source retirement.
+
+    With ``apply=False`` it only plans. With ``apply=True`` it backs up the
+    retirement inputs when ``backup_dir`` is set, transitions active rows to
+    hidden pending through the registry authority, and verifies the read-back.
+    """
+    if source_state_rows is None:
+        raise ValueError("source_state_rows is required")
+    retired_at = clean_text(now_iso) or utc_now_iso()
+    active_path = Path(active_path)
+    pending_path = Path(pending_path)
+    rejected_path = Path(rejected_path)
+    source_state_payload = {"sources": source_state_rows}
+    view_before, authority_before = load_registry_read_view(
+        active_path=active_path,
+        pending_path=pending_path,
+        rejected_path=rejected_path,
+        source_state_payload=source_state_payload,
+    )
+    active_rows = [dict(row) for row in view_before.get("active") or [] if isinstance(row, Mapping)]
+    candidates, skipped = select_stuck_static_retirement_candidates(
+        active_rows,
+        source_state_rows,
+        failures=failures,
+        cooldown_minutes=cooldown_minutes,
+        now_iso=retired_at,
+    )
+    before = registry_view_counts(view_before)
+    summary = build_fetch_failure_retirement_summary(
+        candidates=candidates,
+        skipped=skipped,
+        before=before,
+        failures=failures,
+        cooldown_minutes=cooldown_minutes,
+    )
+    result_payload: dict[str, Any] = {
+        "summary": summary,
+        "candidates": candidates,
+        "skipped": skipped,
+        "backupPath": "",
+        "authorityBefore": authority_before,
+        "authorityAfter": authority_before,
+        "applied": False,
+    }
+    if apply:
+        if require_expect_count and expect_count is None:
+            raise ValueError("--apply requires --expect-count <n>")
+        if expect_count is not None and int(expect_count) != len(candidates):
+            raise ValueError(
+                f"plan size {len(candidates)} does not match --expect-count {expect_count}"
+            )
+    if not apply or not candidates:
+        return result_payload
+    backup_path = ""
+    if backup_dir is not None:
+        backup_path = str(
+            backup_registry_retirement_files(
+                state_path=Path(state_path) if state_path is not None else None,
+                active_path=active_path,
+                pending_path=pending_path,
+                rejected_path=rejected_path,
+                backup_dir=Path(backup_dir),
+                stamp_source=retired_at,
+            )
+        )
+    applied = apply_retirement_candidates(
+        candidates=candidates,
+        active_path=active_path,
+        pending_path=pending_path,
+        rejected_path=rejected_path,
+        retired_by=retired_by,
+        retired_at=retired_at,
+        reason=reason,
+        source_state_payload=source_state_payload,
+    )
+    result = applied["result"]
+    matched_identities = {clean_text(identity) for identity in result.get("matchedSourceIds") or []}
+    retired_source_ids = [
+        clean_text(candidate["sourceId"])
+        for candidate in candidates
+        if source_identity(candidate["row"]) in matched_identities
+    ]
+    readback_view, authority_after = load_registry_read_view(
+        active_path=active_path,
+        pending_path=pending_path,
+        rejected_path=rejected_path,
+        source_state_payload=source_state_payload,
+    )
+    summary["retired"] = int(result.get("retired") or 0)
+    summary["retiredSourceIds"] = retired_source_ids
+    summary["after"] = registry_view_counts(readback_view)
+    summary["authority"] = applied["authority"]
+    if backup_path:
+        summary["backupManifest"] = backup_path
+    missing = [clean_text(source_id) for source_id in result.get("missingActiveIds") or []]
+    if missing:
+        summary["missingActiveIds"] = missing
+    readback_error = _readback_error(
+        readback_view=readback_view,
+        retired_ids=retired_source_ids,
+        retired_at=retired_at,
+        retired_by=retired_by,
+        expected_retired=len(candidates),
+    )
+    if readback_error:
+        summary["readbackError"] = readback_error
+    result_payload.update(
+        {
+            "backupPath": backup_path,
+            "authorityAfter": authority_after,
+            "applied": True,
+        }
+    )
+    return result_payload
+
+
+def _merged_retired_source_ids(
+    startup_summary: Mapping[str, Any], finalize_summary: Mapping[str, Any]
+) -> list[str]:
+    combined: list[str] = []
+    seen: set[str] = set()
+    for source_summary in (startup_summary, finalize_summary):
+        for source_id in source_summary.get("retiredSourceIds") or []:
+            cleaned = clean_text(source_id)
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                combined.append(cleaned)
+    return combined
+
+
+def _merged_skip_reasons(
+    startup_summary: Mapping[str, Any], finalize_summary: Mapping[str, Any]
+) -> dict[str, int]:
+    skipped_counts: Counter[str] = Counter()
+    for source_summary in (startup_summary, finalize_summary):
+        for reason, count in (source_summary.get("skippedReasons") or {}).items():
+            skipped_counts[str(reason)] += int(count or 0)
+    return dict(sorted(skipped_counts.items()))
+
+
+def _merged_evidence_sample(
+    startup_summary: Mapping[str, Any], finalize_summary: Mapping[str, Any]
+) -> list[Any]:
+    evidence: list[Any] = []
+    for source_summary in (startup_summary, finalize_summary):
+        evidence.extend(source_summary.get("evidenceSample") or [])
+    return evidence[:10]
+
+
+def _merged_after_summary(
+    startup_summary: Mapping[str, Any],
+    finalize_summary: Mapping[str, Any],
+    *,
+    startup_retired: int,
+    finalize_retired: int,
+) -> Any:
+    if (
+        finalize_summary.get("error")
+        and startup_retired
+        and not finalize_retired
+        and isinstance(startup_summary.get("after"), Mapping)
+    ):
+        return startup_summary.get("after") or {}
+    return finalize_summary.get("after") or startup_summary.get("after") or {}
+
+
+def _merged_authority(
+    startup_summary: Mapping[str, Any],
+    finalize_summary: Mapping[str, Any],
+    *,
+    startup_retired: int,
+    finalize_retired: int,
+) -> str:
+    finalize_authority = finalize_summary.get("authority")
+    startup_authority = startup_summary.get("authority")
+    if finalize_retired or not startup_retired:
+        return str(finalize_authority or startup_authority or "unchanged")
+    if str(finalize_authority or "unchanged") == "unchanged":
+        return str(startup_authority or "unchanged")
+    return str(finalize_authority or startup_authority or "unchanged")
+
+
+def _attach_merge_diagnostics(
+    merged: dict[str, Any],
+    startup_summary: Mapping[str, Any],
+    finalize_summary: Mapping[str, Any],
+) -> None:
+    for key in (
+        "error",
+        "registryViewError",
+        "readbackError",
+        "missingActiveIds",
+        "backupManifest",
+        "refreshError",
+    ):
+        if key in finalize_summary:
+            merged[key] = finalize_summary[key]
+        elif key in startup_summary:
+            merged[key] = startup_summary[key]
+
+
+def merge_registry_retirement_summaries(
+    startup_retirement: Mapping[str, Any] | None,
+    finalize_retirement: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Combine start-of-run and fetch-time retirement summaries for the report."""
+    finalize_summary = dict(finalize_retirement or {})
+    if not startup_retirement:
+        return finalize_summary
+    startup_summary = dict(startup_retirement)
+    startup_retired = int(startup_summary.get("retired") or 0)
+    finalize_retired = int(finalize_summary.get("retired") or 0)
+    before = startup_summary.get("before") or finalize_summary.get("before") or {}
+    after = _merged_after_summary(
+        startup_summary,
+        finalize_summary,
+        startup_retired=startup_retired,
+        finalize_retired=finalize_retired,
+    )
+    merged: dict[str, Any] = {
+        "policy": finalize_summary.get("policy") or startup_summary.get("policy") or {},
+        "requested": int(startup_summary.get("requested") or 0)
+        + int(finalize_summary.get("requested") or 0),
+        "retired": startup_retired + finalize_retired,
+        "retiredSourceIds": _merged_retired_source_ids(startup_summary, finalize_summary),
+        "skippedReasons": _merged_skip_reasons(startup_summary, finalize_summary),
+        "before": dict(before) if isinstance(before, Mapping) else {},
+        "after": dict(after) if isinstance(after, Mapping) else {},
+        "authority": _merged_authority(
+            startup_summary,
+            finalize_summary,
+            startup_retired=startup_retired,
+            finalize_retired=finalize_retired,
+        ),
+        "evidenceSample": _merged_evidence_sample(startup_summary, finalize_summary),
+        "startup": startup_summary,
+        "finalize": finalize_summary,
+    }
+    _attach_merge_diagnostics(merged, startup_summary, finalize_summary)
+    return merged

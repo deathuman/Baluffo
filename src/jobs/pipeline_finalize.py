@@ -31,6 +31,7 @@ from src.contracts import SCHEMA_VERSION
 from src.core.contracts import (
     validate_canonical_jobs_payload as validate_canonical_jobs_payload,
 )
+from src.jobs import registry as jobs_registry
 from src.jobs.availability_identity import (
     IDENTITY_QUARANTINE_ARTIFACT_NAME,
     AvailabilityIdentityPreparation,
@@ -73,13 +74,19 @@ from src.jobs.feed_reconciliation_lock import (
     jobs_feed_reconciliation_lock,
     mark_finalize_pending,
 )
+from src.jobs.fetch_failure_retirement import (
+    apply_retirement_candidates,
+    build_fetch_failure_retirement_summary,
+    merge_registry_retirement_summaries,
+    registry_view_counts,
+    select_fetch_failure_retirement_candidates,
+)
 from src.jobs.models import CanonicalJob
 from src.jobs.pipeline_runtime_summary import (
     record_setup_progress_count,
     snapshot_task_rows,
     update_fetch_runtime_phase,
 )
-from src.jobs.registry import STUDIO_SOURCE_REGISTRY
 from src.jobs.reporting_board_results import (
     build_board_outcome_counts,
     build_board_result_rows,
@@ -95,6 +102,7 @@ from src.jobs.reporting_summary import (
     build_pipeline_summary,
     build_source_coverage,
     coverage_summary_fields,
+    registry_retirement_summary_fields,
 )
 from src.jobs.row_payload import (
     LEGACY_ROW_COPY_ON_WRITE,
@@ -110,12 +118,7 @@ from src.jobs.state_lifecycle import (
 from src.jobs.state_lifecycle import (
     write_job_lifecycle_state,
 )
-from src.jobs.state_source_records import (
-    FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES,
-    derive_source_health_fields,
-    fetch_failure_retirement_policy,
-    select_fetch_failure_retirement_candidates,
-)
+from src.jobs.state_source_records import derive_source_health_fields
 from src.jobs.state_source_state import (
     update_source_state_rows,
     write_source_state,
@@ -130,15 +133,9 @@ from src.pipeline_io import (
 )
 from src.pipeline_io import write_hot_text_if_changed, write_streamed_text_if_changed
 from src.shared.utils import now_iso
-from src.source_registry_authority_apply import (
-    apply_registry_retirement_delta_to_authority,
-    load_registry_read_view,
-)
+from src.source_registry_authority_apply import load_registry_read_view
 from src.source_registry_identity import source_identity
-from src.source_registry_state import (
-    REGISTRY_REASON_FETCH_FAILURE_RETIRE,
-    transition_fetch_failure_retire,
-)
+from src.source_registry_state import REGISTRY_REASON_FETCH_FAILURE_RETIRE
 
 from .common import health as health_module
 from .common import sources as common_sources
@@ -554,26 +551,6 @@ def _record_lifecycle_row_count(
     record_setup_progress_count(runtime_payload, task_runtime, "lifecycleRows", row_count)
 
 
-def _registry_view_counts(view: Mapping[str, Any]) -> dict[str, int]:
-    pending = [row for row in view.get("pending") or [] if isinstance(row, Mapping)]
-    hidden_pending = sum(
-        1
-        for row in pending
-        if bool(row.get("hiddenFromDefault"))
-        or clean_text(row.get("candidateState")).lower() == "hidden"
-    )
-    return {
-        "activeSourceCount": len(
-            [row for row in view.get("active") or [] if isinstance(row, Mapping)]
-        ),
-        "pendingCount": len(pending),
-        "hiddenPendingCount": hidden_pending,
-        "rejectedCount": len(
-            [row for row in view.get("rejected") or [] if isinstance(row, Mapping)]
-        ),
-    }
-
-
 def _failed_source_ids_for_retirement(
     source_rows: Sequence[Mapping[str, Any]], active_rows: Sequence[Mapping[str, Any]]
 ) -> set[str]:
@@ -652,50 +629,33 @@ def _apply_fetch_failure_retirement(
         prior_state_rows=prior_source_state_rows,
         now_iso=finished_at,
     )
-    policy = fetch_failure_retirement_policy(
-        "static_source::",
+    before = registry_view_counts(view_before)
+    summary = build_fetch_failure_retirement_summary(
+        candidates=candidates,
+        skipped=skipped,
+        before=before,
         failures=circuit_breaker_failures,
         cooldown_minutes=circuit_breaker_cooldown_minutes,
     )
-    before = _registry_view_counts(view_before)
-    summary: dict[str, Any] = {
-        "policy": {
-            "reason": REGISTRY_REASON_FETCH_FAILURE_RETIRE,
-            "minimumQuarantineMinutes": FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES,
-            **policy,
-        },
-        "requested": len(candidates),
-        "retired": 0,
-        "skippedReasons": dict(sorted(Counter(skipped.values()).items())),
-        "before": before,
-        "after": dict(before),
-        "authority": "unchanged",
-        "retiredSourceIds": [],
-        "evidenceSample": [candidate["evidence"] for candidate in candidates[:10]],
-    }
     if not candidates:
         return summary
-    retired_rows = [
-        transition_fetch_failure_retire(
-            candidate["row"],
-            retired_by="jobs_pipeline_finalize",
-            at=finished_at,
-            evidence=candidate["evidence"],
-        )
-        for candidate in candidates
-    ]
     try:
-        next_state, result, authority = apply_registry_retirement_delta_to_authority(
+        applied = apply_retirement_candidates(
+            candidates=candidates,
             active_path=Path(paths.output_dir) / "source-registry-active.json",
             pending_path=Path(paths.pending_registry_path),
             rejected_path=Path(paths.output_dir) / "source-registry-rejected.json",
-            retired_rows=retired_rows,
+            retired_by="jobs_pipeline_finalize",
+            retired_at=finished_at,
             reason=REGISTRY_REASON_FETCH_FAILURE_RETIRE,
             source_state_payload={"sources": source_state_rows},
         )
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         summary["error"] = clean_text(str(exc))
         return summary
+    next_state = applied["nextState"]
+    result = applied["result"]
+    authority = applied["authority"]
     summary["retired"] = int(result.get("retired") or 0)
     matched_identities = {clean_text(identity) for identity in result.get("matchedSourceIds") or []}
     summary["retiredSourceIds"] = [
@@ -703,7 +663,7 @@ def _apply_fetch_failure_retirement(
         for candidate in candidates
         if source_identity(candidate["row"]) in matched_identities
     ]
-    summary["after"] = _registry_view_counts(next_state)
+    summary["after"] = registry_view_counts(next_state)
     summary["authority"] = authority
     missing = [clean_text(source_id) for source_id in result.get("missingActiveIds") or []]
     if missing:
@@ -721,6 +681,7 @@ def _attach_source_coverage_and_retirement(
     circuit_breaker_failures: int,
     circuit_breaker_cooldown_minutes: int,
     finished_at: str,
+    startup_retirement: Mapping[str, Any] | None = None,
 ) -> None:
     registry_view_before, registry_view_error = _load_finalize_registry_view(
         paths, source_state_rows
@@ -754,7 +715,10 @@ def _attach_source_coverage_and_retirement(
     )
     if registry_view_error:
         retirement["registryViewError"] = registry_view_error
+    retirement = merge_registry_retirement_summaries(startup_retirement, retirement)
     report_payload["registryRetirement"] = retirement
+    if isinstance(report_summary, dict):
+        report_summary.update(registry_retirement_summary_fields(retirement))
 
 
 @_serialize_jobs_feed_reconciliation
@@ -786,6 +750,7 @@ def finalize_pipeline_run(
     lifecycle_state_fingerprint: tuple[int, int] | None = None,
     lifecycle_rows_owned: bool = False,
     preserved_run_identity: dict[str, str] | None = None,
+    startup_retirement: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     finalization_timings: dict[str, int] = {}
     if lifecycle_rows is None:
@@ -1042,7 +1007,13 @@ def finalize_pipeline_run(
         source_reports,
         canonical_rows_count,
         preserved_previous,
-        len([row for row in STUDIO_SOURCE_REGISTRY if bool(row.get("enabledByDefault", True))]),
+        len(
+            [
+                row
+                for row in jobs_registry.STUDIO_SOURCE_REGISTRY
+                if bool(row.get("enabledByDefault", True))
+            ]
+        ),
         len(common_sources.load_registry_from_file(paths.pending_registry_path, [])),
         common_sources.read_approved_since_last_run(paths.approval_state_path),
         json_bytes=json_bytes,
@@ -1192,6 +1163,7 @@ def finalize_pipeline_run(
         circuit_breaker_failures=circuit_breaker_failures,
         circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
         finished_at=finished_at,
+        startup_retirement=startup_retirement,
     )
     snapshot_redirect_cache = getattr(redirect_resolver, "snapshot_cache", None)
     if callable(snapshot_redirect_cache):

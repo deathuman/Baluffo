@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from src.jobs.state_source_records import (
+from src.jobs.fetch_failure_retirement import (
     FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES,
     fetch_failure_retirement_policy,
     select_fetch_failure_retirement_candidates,
