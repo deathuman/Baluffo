@@ -67,6 +67,22 @@ def test_seed_registry_has_no_google_sheet_references() -> None:
                     assert "docs.google.com/spreadsheets" not in value
 
 
+def test_seed_registry_has_no_leftover_sheet_discovery_provenance() -> None:
+    for path in (_SEED, _PENDING_SEED):
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        for row in rows:
+            assert str(row.get("discoveryMethod") or "").lower() != "sheet_directory"
+            assert str(row.get("discoveryStage") or "").lower() != "sheet_directory"
+            for item in row.get("evidenceTypes") or []:
+                token = str(item or "").strip().lower()
+                assert token not in {"sheet_directory", "sheet_row"}
+                assert not token.startswith("sheet_roles_open_")
+            if row.get("sourceDirectory") == "sheet_directory":
+                assert row.get("discoveryMethod") == "seed"
+                assert row.get("discoveryStage") == "curated_seed"
+                assert "seed_curated" in (row.get("evidenceTypes") or [])
+
+
 def test_seed_rows_use_verified_sheet_cleanup_urls() -> None:
     rows = []
     for path in (_SEED, _PENDING_SEED):

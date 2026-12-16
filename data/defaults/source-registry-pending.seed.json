@@ -106,14 +106,12 @@
     ],
     "listing_url": "https://www.limbic-entertainment.de/careers",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.limbic-entertainment.de/careers",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_no"
+      "seed_curated"
     ],
     "evidenceScore": 12,
     "weakSignal": true,
@@ -166,14 +164,12 @@
     ],
     "listing_url": "https://www.ycombinator.com/companies/gym-class-by-irl-studios/jobs",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.ycombinator.com/companies/gym-class-by-irl-studios/jobs",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -373,14 +369,12 @@
     ],
     "listing_url": "https://poncle1.homerun.co/?lang=en",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://poncle1.homerun.co/?lang=en",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -438,14 +432,12 @@
     "listing_url": "https://www.linkedin.com/company/1047games/jobs/",
     "nlPriority": false,
     "enabledByDefault": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.linkedin.com/company/1047games/jobs/",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -496,14 +488,12 @@
     ],
     "listing_url": "https://www.linkedin.com/company/high-5-games/jobs/",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.linkedin.com/company/high-5-games/jobs/",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -555,14 +545,12 @@
     ],
     "listing_url": "https://www.linkedin.com/company/ironbelly-studios/",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.linkedin.com/company/ironbelly-studios/",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -614,14 +602,12 @@
     ],
     "listing_url": "https://www.linkedin.com/company/netease-games/jobs/",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.linkedin.com/company/netease-games/jobs/",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -673,14 +659,12 @@
     ],
     "listing_url": "https://www.linkedin.com/company/nexus-studios/",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.linkedin.com/company/nexus-studios/",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -733,14 +717,12 @@
     "listing_url": "https://www.linkedin.com/jobs/search/?currentJobId=4148163061&geoId=92000000&keywords=sega",
     "nlPriority": false,
     "enabledByDefault": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.linkedin.com/jobs/search/?currentJobId=4148163061&geoId=92000000&keywords=sega",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -791,14 +773,12 @@
     ],
     "listing_url": "https://www.linkedin.com/posts/wsalbright_were-hiring-combat-waffle-studios-is-activity-7348670199409074177-hlRo",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.linkedin.com/posts/wsalbright_were-hiring-combat-waffle-studios-is-activity-7348670199409074177-hlRo",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -850,14 +830,12 @@
     ],
     "listing_url": "https://careers.playsimple.in/jobs/Careers",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://careers.playsimple.in/jobs/Careers",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -914,14 +892,12 @@
     ],
     "listing_url": "https://bkomstudios.zohorecruit.com/jobs/Careers",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://bkomstudios.zohorecruit.com/jobs/Careers",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -978,14 +954,12 @@
     ],
     "listing_url": "https://glera-games.com/jobs/",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://glera-games.com/jobs/",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -1044,14 +1018,12 @@
     ],
     "listing_url": "https://sandsoft.com/careers-at-sandsoft/",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://sandsoft.com/careers-at-sandsoft/",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -1110,14 +1082,12 @@
     ],
     "listing_url": "https://www.shortgun.in/career",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.shortgun.in/career",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -1176,14 +1146,12 @@
     ],
     "listing_url": "https://mobge.net/career",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://mobge.net/career",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -1242,14 +1210,12 @@
     ],
     "listing_url": "https://www.upsurgestudios.com/careers/",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.upsurgestudios.com/careers/",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -1308,14 +1274,12 @@
     ],
     "listing_url": "https://www.koolhausgames.com/career/",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.koolhausgames.com/career/",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -1369,14 +1333,12 @@
     ],
     "listing_url": "https://coffeestain.com/careers/",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://coffeestain.com/careers/",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -1434,14 +1396,12 @@
     ],
     "listing_url": "https://www.trace-studio.com/career",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.trace-studio.com/career",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -1499,14 +1459,12 @@
     ],
     "listing_url": "https://www.movingstonedigital.com/careers",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.movingstonedigital.com/careers",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -1564,14 +1522,12 @@
     ],
     "listing_url": "https://2k.com/studios/hangar-13",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://2k.com/studios/hangar-13",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -1630,14 +1586,12 @@
     ],
     "listing_url": "https://www.urbangames.com/career",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.urbangames.com/career",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -1696,14 +1650,12 @@
     ],
     "listing_url": "https://paxiegames.com/jobs",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://paxiegames.com/jobs",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -1762,14 +1714,12 @@
     ],
     "listing_url": "https://bulkhead.com/careers",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://bulkhead.com/careers",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -1827,14 +1777,12 @@
     ],
     "listing_url": "https://emplois.reflectorentertainment.com/l/en",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://emplois.reflectorentertainment.com/l/en",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -2207,14 +2155,12 @@
     ],
     "listing_url": "https://krafton.com/en/careers/jobs/",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://krafton.com/en/careers/jobs/",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -2273,14 +2219,12 @@
     ],
     "listing_url": "https://sms.playstation.com/careers",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://sms.playstation.com/careers",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -2339,14 +2283,12 @@
     ],
     "listing_url": "https://nca.ncsoft.com/en-US/careers",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://nca.ncsoft.com/en-US/careers",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -2404,14 +2346,12 @@
     ],
     "listing_url": "https://www.rollicgames.com/jobs",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.rollicgames.com/jobs",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -2469,14 +2409,12 @@
     ],
     "listing_url": "https://www.yodo1.com/careers/",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.yodo1.com/careers/",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -2535,14 +2473,12 @@
     ],
     "listing_url": "https://turtlerockstudios.com/careers#job-openings",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://turtlerockstudios.com/careers#job-openings",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -2601,14 +2537,12 @@
     ],
     "listing_url": "https://ndreams.com/careers",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://ndreams.com/careers",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -3098,14 +3032,12 @@
     ],
     "listing_url": "https://hellogames.org/join-us/",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://hellogames.org/join-us/",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -3389,14 +3321,12 @@
     ],
     "listing_url": "https://jyammagames.com/careersjyamma/",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://jyammagames.com/careersjyamma/",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -3445,14 +3375,12 @@
     ],
     "listing_url": "https://www.lightfurygames.com/careers",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.lightfurygames.com/careers",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -3828,14 +3756,12 @@
     ],
     "listing_url": "https://www.singularity6.com/careers",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.singularity6.com/careers",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -3889,14 +3815,12 @@
     ],
     "listing_url": "https://www.skybound.com/careers",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.skybound.com/careers",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -3950,14 +3874,12 @@
     ],
     "listing_url": "https://sybogames.com/careers/",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://sybogames.com/careers/",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -4090,14 +4012,12 @@
     ],
     "listing_url": "https://careers.bohemia.net/en/open-positions",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://careers.bohemia.net/en/open-positions",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -4152,14 +4072,12 @@
     ],
     "listing_url": "https://careers.dsdambuster.com/vacancies",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://careers.dsdambuster.com/vacancies",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -4214,14 +4132,12 @@
     ],
     "listing_url": "https://careers.overwolf.com",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://careers.overwolf.com",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -4276,14 +4192,12 @@
     ],
     "listing_url": "https://careers.playstation.com",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://careers.playstation.com",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -4338,14 +4252,12 @@
     ],
     "listing_url": "https://www.fortisgames.com/en-us/careers",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.fortisgames.com/en-us/careers",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -4400,14 +4312,12 @@
     ],
     "listing_url": "https://jobs.gohire.io/wearemighty-tqlek6ys",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://jobs.gohire.io/wearemighty-tqlek6ys",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -4462,14 +4372,12 @@
     ],
     "listing_url": "https://joinbytedance.com/search",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://joinbytedance.com/search",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -4524,14 +4432,12 @@
     ],
     "listing_url": "https://www.weekend.com/careers",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.weekend.com/careers",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -4586,14 +4492,12 @@
     ],
     "listing_url": "https://careers.zenimax.com/us/en/zenimax-online-careers",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://careers.zenimax.com/us/en/zenimax-online-careers",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
@@ -4648,14 +4552,12 @@
     ],
     "listing_url": "https://www.zenosinteractive.com",
     "nlPriority": false,
-    "discoveryMethod": "sheet_directory",
-    "discoveryStage": "sheet_directory",
+    "discoveryMethod": "seed",
+    "discoveryStage": "curated_seed",
     "careersUrl": "https://www.zenosinteractive.com",
     "evidenceSource": "sheet_directory",
     "evidenceTypes": [
-      "sheet_directory",
-      "sheet_row",
-      "sheet_roles_open_yes"
+      "seed_curated"
     ],
     "evidenceScore": 46,
     "weakSignal": false,
