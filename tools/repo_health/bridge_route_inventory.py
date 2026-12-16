@@ -677,6 +677,14 @@ BRIDGE_ROUTES: tuple[BridgeRoute, ...] = (
     ),
     _route(
         "POST",
+        "/registry/sheet-cleanup",
+        EXACT,
+        POST_ADMIN_HANDLER,
+        "support",
+        verification="python -m pytest tests/admin/test_admin_bridge_sheet_cleanup_route.py -q",
+    ),
+    _route(
+        "POST",
         "/tasks/run-discovery",
         EXACT,
         POST_ADMIN_HANDLER,

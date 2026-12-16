@@ -8,6 +8,8 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused POST route tests
 
 from __future__ import annotations
 
+import hmac
+import os
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Protocol
@@ -29,6 +31,7 @@ from src.bridge.routes.error_boundary import (
 )
 from src.bridge.routes.response_writer import BridgeResponseWriter
 from src.bridge.source_policy_migration_links import apply_source_policy_migration_link_action
+from src.bridge.source_registry_sheet_cleanup import cleanup_sheet_metadata
 from src.bridge.storage_health import storage_reclaim_hold_status
 from src.bridge.storage_rebuild import copy_status_running
 from src.jobs.common.contracts_dedup_review_state import (
@@ -218,6 +221,67 @@ def _transition_registry_row(
 
 def _json_error(exc: Exception) -> dict[str, Any]:
     return {"ok": False, "error": str(exc)}
+
+
+def _request_header(handler: Any, name: str) -> str:
+    headers = getattr(handler, "headers", None)
+    if headers is None:
+        return ""
+    try:
+        value = headers.get(name)
+    except AttributeError:
+        value = None
+    if value is None:
+        target = name.lower()
+        try:
+            for key, item in headers.items():
+                if str(key).lower() == target:
+                    value = item
+                    break
+        except AttributeError:
+            pass
+    return str(value or "").strip()
+
+
+def _admin_token_check(handler: Any) -> tuple[bool, str, str]:
+    """Require ``BALUFFO_ADMIN_TOKEN`` for this destructive admin route.
+
+    The other admin routes have no app-level token on the trusted LAN channel,
+    so this route uses one explicit deployment token and fails closed when it is
+    not configured. Send ``Authorization: Bearer <token>`` or
+    ``X-Admin-Token``.
+    """
+    expected = str(os.environ.get("BALUFFO_ADMIN_TOKEN") or "").strip()
+    if not expected:
+        return False, "admin_token_not_configured", "BALUFFO_ADMIN_TOKEN is not configured"
+    authorization = _request_header(handler, "Authorization")
+    token = ""
+    if authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+    if not token:
+        token = _request_header(handler, "X-Admin-Token")
+    if not token:
+        return False, "admin_token_required", "admin token required"
+    if not hmac.compare_digest(token.encode("utf-8"), expected.encode("utf-8")):
+        return False, "admin_token_invalid", "admin token is invalid"
+    return True, "", ""
+
+
+def _expected_sheet_count(data: dict[str, Any], key: str) -> int | None:
+    value = data.get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"{key} must be a non-negative integer")
+    if isinstance(value, int):
+        count = value
+    elif isinstance(value, str) and value.strip().lstrip("-").isdigit():
+        count = int(value.strip())
+    else:
+        raise ValueError(f"{key} must be a non-negative integer")
+    if count < 0:
+        raise ValueError(f"{key} must be a non-negative integer")
+    return count
 
 
 def _approve_pending_ids(
@@ -437,6 +501,70 @@ def _handle_registry_repair_post(
         error_payload=lambda exc: {"ok": False, "error": str(exc)},
     )
     return True
+
+
+def _handle_sheet_cleanup_post(
+    handler: BridgeResponseWriter, *, api: _AdminPostRouteApi, data: dict[str, Any]
+) -> None:
+    """Run the shared dead-sheet cleanup, dry-run by default."""
+    token_ok, error_code, error_message = _admin_token_check(handler)
+    if not token_ok:
+        handler.send_json(
+            {
+                "ok": False,
+                "error": error_message,
+                "errorCode": error_code,
+            },
+            status=401,
+        )
+        return
+    dry_run_value = data.get("dryRun", True)
+    if not isinstance(dry_run_value, bool):
+        handler.send_json(
+            {
+                "ok": False,
+                "error": "dryRun must be a boolean",
+                "errorCode": "invalid_dry_run",
+            },
+            status=400,
+        )
+        return
+    try:
+        expect_active = _expected_sheet_count(data, "expectActiveSheetRows")
+        expect_pending = _expected_sheet_count(data, "expectPendingSheetRows")
+    except ValueError as exc:
+        handler.send_json(
+            {
+                "ok": False,
+                "error": str(exc),
+                "errorCode": "invalid_expected_counts",
+            },
+            status=400,
+        )
+        return
+    data_dir = Path(api.APPROVAL_STATE_PATH).resolve().parent
+    status, result = cleanup_sheet_metadata(
+        data_dir,
+        apply=not dry_run_value,
+        expect_active_sheet_rows=expect_active,
+        expect_pending_sheet_rows=expect_pending,
+    )
+    if status == 0:
+        http_status = 200
+    elif status == 2:
+        http_status = 409 if result.get("errorCode") == "expected_counts_mismatch" else 400
+    else:
+        http_status = 409 if result.get("errorCode") == "unsupported_authority" else 500
+    api.bridge_log(
+        "info",
+        "registry_sheet_cleanup",
+        dryRun=dry_run_value,
+        status=http_status,
+        changedCount=result.get("changedCount"),
+        errorCode=result.get("errorCode"),
+        backupPath=result.get("backupPath"),
+    )
+    handler.send_json(result, status=http_status)
 
 
 def _handle_review_post(
@@ -766,6 +894,7 @@ _REGISTRY_MUTATION_PATHS = frozenset(
         "/registry/conflicts/auto-demote-safe",
         "/registry/restore-rejected",
         "/registry/delete",
+        "/registry/sheet-cleanup",
     }
 )
 
@@ -843,6 +972,10 @@ def _dispatch_post(
         return True
 
     if _handle_review_post(handler, api=api, path=path, data=data):
+        return True
+
+    if path == "/registry/sheet-cleanup":
+        _handle_sheet_cleanup_post(handler, api=api, data=data)
         return True
 
     if _handle_ops_admin_post(handler, api=api, path=path, data=data):

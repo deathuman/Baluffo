@@ -125,6 +125,7 @@ _HEAVY_POST_EXACT = frozenset(
         "/registry/approve",
         "/registry/reject",
         "/registry/delete",
+        "/registry/sheet-cleanup",
         "/registry/restore-rejected",
         "/registry/demote-active",
         "/sources/check",
@@ -195,7 +196,7 @@ def _query_params(raw_path: str) -> dict[str, list[str]]:
 
 def _forwardable_headers(headers: Any) -> dict[str, str]:
     forwarded: dict[str, str] = {}
-    for name in ("accept", "accept-encoding", "content-type"):
+    for name in ("accept", "accept-encoding", "authorization", "content-type", "x-admin-token"):
         value = headers.get(name)
         if value:
             forwarded[name.title()] = str(value)
