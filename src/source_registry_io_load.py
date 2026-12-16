@@ -245,14 +245,33 @@ def _summary_pending_is_duplicate(row: dict[str, Any]) -> bool:
     )
 
 
+def _merge_summary_storage_metadata(source_path: Path, payload: list[Any]) -> list[Any]:
+    metadata_path = _registry_metadata_path_for(source_path)
+    if metadata_path is None:
+        return payload
+    metadata_payload, metadata_status = _load_json_object_from_storage_checked(metadata_path, {})
+    if (
+        metadata_status in REGISTRY_CORRUPT_READ_STATUSES
+        or not isinstance(metadata_payload, dict)
+        or not metadata_payload
+    ):
+        return payload
+    merged_rows = iter(
+        _merge_lean_registry_rows(
+            [row for row in payload if isinstance(row, dict)], metadata_payload
+        )
+    )
+    return [next(merged_rows) if isinstance(row, dict) else row for row in payload]
+
+
 def summarize_json_array_storage(
     path: Path, default: list[dict[str, Any]] | None = None
 ) -> dict[str, Any]:
     """Return cheap storage metadata for a registry JSON array.
 
-    This intentionally avoids lean-row metadata expansion and registry
-    normalization. It is for startup summaries where count/fingerprint evidence
-    is enough and the full registry detail route can do exact derivation later.
+    This intentionally avoids registry normalization. It still merges the shared
+    lean-row metadata sidecar before counting fields such as hidden/deferred, so
+    the storage summary matches the real rows without paying full normalization.
     """
 
     fallback = [dict(row) for row in (default or []) if isinstance(row, dict)]
@@ -272,6 +291,8 @@ def summarize_json_array_storage(
             status = "unreadable"
     if not isinstance(payload, list):
         payload = fallback
+    if status == "ready":
+        payload = _merge_summary_storage_metadata(source_path, payload)
     if _uses_json_journal(source_path) and _json_journal_should_overlay_base(source_path, existing):
         journal_payload = _load_json_journal_latest_payload(source_path, base_payload=payload)
         if isinstance(journal_payload, list):
