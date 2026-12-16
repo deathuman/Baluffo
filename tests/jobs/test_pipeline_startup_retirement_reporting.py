@@ -210,5 +210,7 @@ def test_live_shaped_557_stuck_static_rows_are_retired_by_next_run(tmp_path: Pat
     assert all(
         row["pendingReason"] == REGISTRY_REASON_FETCH_FAILURE_RETIRE for row in pending_after
     )
-    assert len(read_source_state(paths["state"])) == 557
+    persisted_state = read_source_state(paths["state"])
+    assert set(state_rows) <= set(persisted_state)
+    assert all(persisted_state[key]["consecutiveFailures"] == 11 for key in state_rows)
     assert Path(report["registryRetirement"]["backupManifest"]).is_file()
