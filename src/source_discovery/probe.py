@@ -487,8 +487,10 @@ def _is_playwright_fallback_error(error: str) -> bool:
 
 def _is_valid_identity_token(token: str) -> bool:
     value = str(token or "").strip()
+    # Real tenants can be two characters (Workable `8i`, Greenhouse `2k`); still
+    # reject one-character and all-digit tokens, which only look like ids.
     return bool(
-        len(value) >= 3 and re.match(r"^[A-Za-z0-9][A-Za-z0-9_-]*$", value) and not value.isdigit()
+        len(value) >= 2 and re.match(r"^[A-Za-z0-9][A-Za-z0-9_-]*$", value) and not value.isdigit()
     )
 
 
