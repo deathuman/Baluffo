@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from src.jobs.common.datetime_utils import parse_datetime
+from src.jobs.common.registry import redundant_static_source_ids
+from src.jobs.common.registry_defaults import REDUNDANT_STATIC_IF_PROVIDER
 from src.jobs.state_source_records import (
     source_state_key_for_registry_row,
     static_circuit_breaker_policy,
@@ -173,9 +175,10 @@ def _quarantine_open_skip_reason(
     *,
     now_dt: datetime,
     minimum_minutes: int,
+    allow_expired_quarantine: bool = False,
 ) -> str:
     quarantine_until = parse_datetime(entry.get("quarantinedUntilAt"))
-    if quarantine_until is None or quarantine_until <= now_dt:
+    if quarantine_until is None or (not allow_expired_quarantine and quarantine_until <= now_dt):
         return "quarantine_not_open"
     if minimum_minutes <= 0:
         return ""
@@ -195,6 +198,7 @@ def _retirement_skip_reason(
     failed_filter: set[str] | None,
     require_quarantine_served: bool,
     require_open_quarantine_minutes: int,
+    allow_expired_quarantine: bool = False,
     prior_state_rows: Mapping[str, Mapping[str, Any]] | None,
     state_key: str,
     entry: Mapping[str, Any],
@@ -214,6 +218,7 @@ def _retirement_skip_reason(
             entry,
             now_dt=now_dt,
             minimum_minutes=require_open_quarantine_minutes,
+            allow_expired_quarantine=allow_expired_quarantine,
         )
         if open_skip_reason:
             return open_skip_reason
@@ -276,6 +281,7 @@ def select_fetch_failure_retirement_candidates(
     require_quarantine_served: bool = False,
     require_open_quarantine_minutes: int = 0,
     static_only: bool = False,
+    prefiltered_static_source_ids: set[str] | None = None,
     prior_state_rows: Mapping[str, Mapping[str, Any]] | None = None,
     now_iso: str = "",
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
@@ -289,6 +295,9 @@ def select_fetch_failure_retirement_candidates(
     candidates: list[dict[str, Any]] = []
     skipped: dict[str, str] = {}
     failed_filter = _failed_retirement_filter(failed_source_ids)
+    prefiltered_ids = {
+        clean_text(value) for value in (prefiltered_static_source_ids or set()) if clean_text(value)
+    }
     active_name_counts = _active_name_counts(active_rows)
     source_id_entries = _source_id_state_entries(state_rows)
     now_dt = parse_datetime(now_iso) or datetime.now(UTC)
@@ -334,6 +343,7 @@ def select_fetch_failure_retirement_candidates(
             failed_filter=failed_filter,
             require_quarantine_served=require_quarantine_served,
             require_open_quarantine_minutes=require_open_quarantine_minutes,
+            allow_expired_quarantine=is_static and source_id in prefiltered_ids,
             prior_state_rows=prior_state_rows,
             state_key=state_key,
             entry=entry,
@@ -365,13 +375,21 @@ def select_stuck_static_retirement_candidates(
     cooldown_minutes: int,
     now_iso: str = "",
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
-    """Select active static rows stuck in failure quarantine for at least 24h."""
+    """Select active static rows stuck in failure quarantine for at least 24h.
+
+    Rows prefiltered by ``REDUNDANT_STATIC_IF_PROVIDER`` are never fetched again, so
+    their quarantine can lapse before the next run. They still use the same retirement
+    policy and quarantine age rule; only the expired-quarantine stop is relaxed for them.
+    """
+    active_dicts = [dict(row) for row in active_rows if isinstance(row, Mapping)]
+    prefiltered_ids = redundant_static_source_ids(active_dicts, REDUNDANT_STATIC_IF_PROVIDER)
     return select_fetch_failure_retirement_candidates(
         active_rows,
         state_rows,
         failures=failures,
         cooldown_minutes=cooldown_minutes,
         static_only=True,
+        prefiltered_static_source_ids=prefiltered_ids,
         require_open_quarantine_minutes=FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES,
         now_iso=now_iso,
     )

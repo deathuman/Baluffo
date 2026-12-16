@@ -240,3 +240,34 @@ def _filter_redundant_static_rows(
     provider_keys: set[tuple[str, str]],
 ) -> list[dict[str, Any]]:
     return [row for row in rows if not _matches_redundant_static_rule(row, rules, provider_keys)]
+
+
+def redundant_static_source_ids(
+    studio_source_registry: list[dict[str, Any]],
+    redundant_static_rules: list[dict[str, Any]] | None = None,
+    *,
+    enabled_only: bool = True,
+) -> set[str]:
+    """IDs of active static rows prefiltered because a provider board covers them."""
+    rules = redundant_static_rules if isinstance(redundant_static_rules, list) else []
+    if not rules:
+        return set()
+    provider_keys = _provider_keys_present_in_registry(
+        studio_source_registry, rules, enabled_only=enabled_only
+    )
+    if not provider_keys:
+        return set()
+    covered: set[str] = set()
+    for row in studio_source_registry:
+        if not isinstance(row, dict):
+            continue
+        if clean_text(row.get("adapter")).lower() != "static":
+            continue
+        if enabled_only and not bool(row.get("enabledByDefault", True)):
+            continue
+        if not _matches_redundant_static_rule(row, rules, provider_keys):
+            continue
+        source_id = clean_text(row.get("id")) or clean_text(source_identity(row))
+        if source_id:
+            covered.add(source_id)
+    return covered
