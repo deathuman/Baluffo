@@ -6,6 +6,10 @@ from pathlib import Path
 import pytest
 
 from src.jobs import pipeline_run_setup
+from src.jobs.common.contracts_dedup_review_state import read_dedup_review_state_artifact
+from src.jobs.common.contracts_source_policy_review_state import (
+    read_source_policy_review_state_artifact,
+)
 from src.jobs.pipeline_run_setup import prepare_pipeline_run
 from src.pipeline_io import write_pipeline_rows_sidecar
 
@@ -68,6 +72,31 @@ def test_prepare_pipeline_run_writes_prep_progress_before_source_execution(
             cursor += 1
         assert "totalSetupMs" in setup_timing
         assert setup_timing["counts"]["selectedSourceCount"] == 0
+    finally:
+        setup.stop_progress_reporter()
+
+
+def test_prepare_pipeline_run_seeds_review_state_without_overwriting(tmp_path: Path) -> None:
+    dedup_path = tmp_path / "dedup-review-state.json"
+    existing = {
+        "schemaVersion": "1.0",
+        "updatedAt": "2026-04-01T00:00:00+00:00",
+        "summary": {"totalPairs": 0, "reviewedSafeCount": 0, "confirmedBlockingCount": 0},
+        "pairs": {},
+    }
+    dedup_path.write_text(json.dumps(existing), encoding="utf-8")
+
+    setup = _prepare_pipeline_run(tmp_path)
+    try:
+        assert json.loads(dedup_path.read_text(encoding="utf-8")) == existing
+        dedup_state, dedup_warning = read_dedup_review_state_artifact(dedup_path)
+        assert dedup_warning == ""
+        assert dedup_state["summary"]["totalPairs"] == 0
+        policy_state, policy_warning = read_source_policy_review_state_artifact(
+            tmp_path / "source-policy-review-state.json"
+        )
+        assert policy_warning == ""
+        assert policy_state["summary"]["totalPairs"] == 0
     finally:
         setup.stop_progress_reporter()
 

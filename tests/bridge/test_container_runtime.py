@@ -16,6 +16,10 @@ from src.bridge.routes.get_routes import handle_get
 from src.bridge.routes.post_routes import handle_post
 from src.bridge.server.handler import make_handler
 from src.bridge.server.static_files import StaticFileService, _accepts_gzip
+from src.jobs.common.contracts_dedup_review_state import read_dedup_review_state_artifact
+from src.jobs.common.contracts_source_policy_review_state import (
+    read_source_policy_review_state_artifact,
+)
 from src.runtime_seed import seed_runtime_data
 from tests.helpers.bridge_api import FakeDesktopLocalDataStore, FakeHandler, make_stub_bridge_api
 
@@ -624,3 +628,35 @@ def test_seed_runtime_data_copies_defaults_and_never_overwrites(tmp_path: Path) 
     assert (data_dir / "source-registry-rejected.json").exists()
     assert (data_dir / "jobs-source-state.json.gz").exists()
     assert "jobs-fetch-report.json" in result["skipped"]
+    dedup_state, dedup_warning = read_dedup_review_state_artifact(
+        data_dir / "dedup-review-state.json"
+    )
+    assert dedup_warning == ""
+    assert dedup_state["summary"]["totalPairs"] == 0
+    policy_state, policy_warning = read_source_policy_review_state_artifact(
+        data_dir / "source-policy-review-state.json"
+    )
+    assert policy_warning == ""
+    assert policy_state["summary"]["totalPairs"] == 0
+
+
+def test_seed_runtime_data_preserves_existing_review_state_artifacts(tmp_path: Path) -> None:
+    source_root = Path(__file__).resolve().parents[2]
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    dedup_path = data_dir / "dedup-review-state.json"
+    dedup_path.write_text('{"keep":"me"}\n', encoding="utf-8")
+    policy_path = data_dir / "source-policy-review-state.json"
+    policy_path.write_text("{", encoding="utf-8")
+
+    result = seed_runtime_data(data_dir, source_root=source_root, overwrite=False)
+    assert dedup_path.read_text(encoding="utf-8") == '{"keep":"me"}\n'
+    assert policy_path.read_text(encoding="utf-8") == "{"
+    assert "dedup-review-state.json" in result["skipped"]
+    assert "source-policy-review-state.json" in result["skipped"]
+
+    overwritten = seed_runtime_data(data_dir, source_root=source_root, overwrite=True)
+    assert dedup_path.read_text(encoding="utf-8") == '{"keep":"me"}\n'
+    assert policy_path.read_text(encoding="utf-8") == "{"
+    assert "dedup-review-state.json" in overwritten["skipped"]
+    assert "source-policy-review-state.json" in overwritten["skipped"]

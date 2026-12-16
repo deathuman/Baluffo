@@ -42,7 +42,11 @@ from src.jobs.fetch_failure_retirement import (
 from src.jobs.interfaces import SourceLoader
 from src.jobs.models import CanonicalJob
 from src.jobs.page_gating import registry_asset_page_audit
-from src.jobs.pipeline_bootstrap import PipelinePaths, build_pipeline_paths
+from src.jobs.pipeline_bootstrap import (
+    PipelinePaths,
+    build_pipeline_paths,
+    ensure_review_state_files,
+)
 from src.jobs.pipeline_loader_selection import (
     apply_dynamic_redundant_static_exclusions,
     apply_incremental_cache_exclusions,
@@ -396,6 +400,7 @@ def prepare_pipeline_run(
     if build_redirect_resolver_fn is None:
         build_redirect_resolver_fn = transport_build_redirect_resolver
     paths = build_pipeline_paths(output_dir)
+    ensure_review_state_files(paths.output_dir)
     # The previous terminal report is the only place the preserved run's
     # identity is recorded; setup's first progress write replaces it.
     previous_run_identity = read_preserved_run_identity(paths.report_path)

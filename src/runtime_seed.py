@@ -5,6 +5,10 @@ from pathlib import Path
 from typing import Any
 
 from src.bridge.active_task_snapshot import empty_snapshot
+from src.jobs.pipeline_bootstrap import (
+    ensure_review_state_files,
+    review_state_default_payloads,
+)
 from src.shared.json_io import (
     copy_json_file_to_storage,
     existing_json_candidate,
@@ -110,5 +114,10 @@ def seed_runtime_data(
             skipped.append(name)
             continue
         created.append(str(written.relative_to(data_path)))
+
+    review_names = tuple(review_state_default_payloads())
+    skipped.extend(name for name in review_names if (data_path / name).exists())
+    for path in ensure_review_state_files(data_path):
+        created.append(str(path.relative_to(data_path)))
 
     return {"copied": copied, "created": created, "skipped": skipped}

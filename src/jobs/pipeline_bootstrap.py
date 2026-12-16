@@ -1,7 +1,14 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+from src.jobs.common.contracts_dedup_review_state import normalize_dedup_review_state_artifact
+from src.jobs.common.contracts_source_policy_review_state import (
+    normalize_source_policy_review_state_artifact,
+)
 
 
 @dataclass(frozen=True)
@@ -55,3 +62,34 @@ def build_pipeline_paths(output_dir: Path) -> PipelinePaths:
         approval_state_path=root / "source-approval-state.json",
         registry_repair_review_path=root / "registry-repair-review.json",
     )
+
+
+def review_state_default_payloads() -> dict[str, dict[str, Any]]:
+    """Canonical empty review-state artifacts for a fresh or repaired data dir."""
+    return {
+        "dedup-review-state.json": normalize_dedup_review_state_artifact({}),
+        "source-policy-review-state.json": normalize_source_policy_review_state_artifact({}),
+    }
+
+
+def ensure_review_state_files(data_dir: Path) -> list[Path]:
+    """Create missing review-state artifacts without touching existing files.
+
+    Admin writes these files only after its first review action. Both pipeline
+    finalize and Admin report readers treat an absent file as a warning, so a
+    clean data dir would report the warning forever. Existing files, including
+    malformed ones, are left untouched so this never destroys user data.
+    """
+    root = Path(data_dir)
+    created: list[Path] = []
+    for name, payload in review_state_default_payloads().items():
+        target = root / name
+        if target.exists():
+            continue
+        try:
+            with target.open("x", encoding="utf-8") as handle:
+                handle.write(json.dumps(payload, indent=2, ensure_ascii=False))
+        except OSError:
+            continue
+        created.append(target)
+    return created

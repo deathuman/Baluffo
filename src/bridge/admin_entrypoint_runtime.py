@@ -19,6 +19,7 @@ from typing import Any, cast
 from src.bridge import startup_work_budget, storage_health, storage_reclaim_triggers
 from src.bridge.server import runtime_state as bridge_runtime_state
 from src.bridge.storage_task_rows import STORAGE_TASK_TYPES
+from src.jobs.pipeline_bootstrap import ensure_review_state_files
 from src.local_data_store import LocalDataPaths, LocalDataStore
 from src.shared.utils import parse_iso as _shared_parse_iso_from_utils
 
@@ -274,6 +275,7 @@ def configure_runtime_paths(config: Any, *, root_mod: Any) -> None:
     root_mod.DISCOVERY_REPORT_PATH = data_dir / "source-discovery-report.json"
     root_mod.APPROVAL_STATE_PATH = data_dir / "source-approval-state.json"
     root_mod.TASKS_CONFIG_PATH = Path(config.root) / ".vscode" / "tasks.json"
+    ensure_review_state_files(data_dir)
 
     root_mod.source_registry_module.DATA_DIR = data_dir
     root_mod.source_registry_module.DEFAULTS_DIR = root_mod.DEFAULTS_DIR
