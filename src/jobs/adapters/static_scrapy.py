@@ -258,12 +258,18 @@ def _build_runner_config(
     return config, timeout_bucket
 
 
-def _child_timeout_window_s(*, source_name: str, timeout_s: int, pages: list[Any]) -> int:
+def _child_timeout_window_s(
+    *,
+    source_name: str,
+    timeout_s: int,
+    pages: list[Any],
+    retries: int = 0,
+) -> int:
     timeout_bucket = clean_text(source_name).lower() in TIMEOUT_BUCKET_SOURCE_NAMES
     effective_timeout_s = min(int(timeout_s), 10) if timeout_bucket else int(timeout_s)
     return min(
         90 if timeout_bucket else 300,
-        max(1, int(effective_timeout_s)) * max(1, len(pages)) * 4,
+        max(1, int(effective_timeout_s)) * max(1, len(pages)) * (max(0, int(retries)) + 4),
     )
 
 
@@ -319,6 +325,7 @@ def _run_runner_envelope(
     runner_path: Path,
     config: dict[str, Any],
     timeout_s: int,
+    retries: int = 0,
 ) -> tuple[Any, list[str]]:
     source_errors: list[str] = []
     result = subprocess.run(
@@ -329,6 +336,7 @@ def _run_runner_envelope(
             source_name=source_name,
             timeout_s=timeout_s,
             pages=pages,
+            retries=retries,
         ),
         check=False,
     )
@@ -492,6 +500,7 @@ def _run_scrapy_static_source_entry(
             runner_path=runner_path,
             config=config,
             timeout_s=timeout_s,
+            retries=retries,
         )
         source_errors.extend(runner_errors)
         if _reject_invalid_envelope(
