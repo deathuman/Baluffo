@@ -37,6 +37,8 @@ from src.storage.source_registry_runtime import source_registry_state_hash
 DEAD_SHEET_NAME = "game_studios_sheet"
 DEAD_SHEET_ID = "1nHKWmwElNhap2It0jY7QHaRIdWojhaKt6Mll4UBOTT4"
 PLAIN_EVIDENCE_SOURCE = "url"
+SHEET_EVIDENCE_SOURCES = frozenset({DEAD_SHEET_NAME, "sheet_directory"})
+LEGACY_EVIDENCE_TYPE_MAP = {"provider_url": "web_provider_url"}
 SHEET_DISCOVERY_METHOD = "seed"
 SHEET_DISCOVERY_STAGE = "curated_seed"
 SHEET_EVIDENCE_TYPE = "seed_curated"
@@ -154,7 +156,9 @@ def _is_sheet_row(row: dict[str, Any]) -> bool:
         return True
     if DEAD_SHEET_ID in str(row.get("sourceDirectoryUrl") or ""):
         return True
-    return str(row.get("evidenceSource") or "").strip() == DEAD_SHEET_NAME
+    if str(row.get("evidenceSource") or "").strip() == DEAD_SHEET_NAME:
+        return True
+    return bool(_sheet_provenance_paths(row))
 
 
 def _is_sheet_token(value: Any) -> bool:
@@ -162,20 +166,33 @@ def _is_sheet_token(value: Any) -> bool:
     return token in EXACT_SHEET_TOKENS or token.startswith(SHEET_EVIDENCE_PREFIX)
 
 
+def _canonical_evidence_type(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    return LEGACY_EVIDENCE_TYPE_MAP.get(value.strip().lower(), value)
+
+
 def _clean_evidence_types(value: Any) -> tuple[Any, bool]:
     if not isinstance(value, list):
         return value, False
     cleaned: list[Any] = []
-    removed = False
+    changed = False
+    removed_sheet = False
     for item in value:
         if _is_sheet_token(item):
-            removed = True
+            removed_sheet = True
+            changed = True
             continue
-        if item not in cleaned:
-            cleaned.append(item)
-    if not removed:
+        mapped = _canonical_evidence_type(item)
+        if mapped != item:
+            changed = True
+        if mapped in cleaned:
+            changed = True
+            continue
+        cleaned.append(mapped)
+    if not changed:
         return value, False
-    if SHEET_EVIDENCE_TYPE not in cleaned:
+    if removed_sheet and SHEET_EVIDENCE_TYPE not in cleaned:
         cleaned.append(SHEET_EVIDENCE_TYPE)
     return cleaned, True
 
@@ -249,7 +266,7 @@ def _clean_metadata(row: dict[str, Any]) -> int:
         if field in row:
             row.pop(field, None)
             changed += 1
-    if str(row.get("evidenceSource") or "").strip() == DEAD_SHEET_NAME:
+    if str(row.get("evidenceSource") or "").strip() in SHEET_EVIDENCE_SOURCES:
         row["evidenceSource"] = PLAIN_EVIDENCE_SOURCE
         changed += 1
     changed += _clean_discovery_provenance(row)
@@ -336,7 +353,9 @@ def _plan_row(bucket: str, source_row: dict[str, Any], row_id: str) -> dict[str,
         "row_is_sheet": row_is_sheet,
         "selected": selected,
         "metadata_changed": metadata_changed,
-        "evidence_updated": bool(selected and old_evidence == DEAD_SHEET_NAME and metadata_changed),
+        "evidence_updated": bool(
+            selected and old_evidence in SHEET_EVIDENCE_SOURCES and metadata_changed
+        ),
         "fix_target": fix_target,
         "unresolved_reason": unresolved_reason,
         "fields_changed": fields_changed,
@@ -587,11 +606,13 @@ def _allowed_change_fields(selected: bool, fixed: bool) -> set[str]:
 def _evidence_source_problems(
     row_id: str, before: dict[str, Any], after: dict[str, Any]
 ) -> list[str]:
-    before_value = before.get("evidenceSource")
+    before_value = str(before.get("evidenceSource") or "").strip()
     after_value = after.get("evidenceSource")
-    if after_value == before_value:
+    if after_value == before.get("evidenceSource"):
+        if before_value in SHEET_EVIDENCE_SOURCES:
+            return [f"{row_id} still names sheet provenance in evidenceSource"]
         return []
-    if before_value != DEAD_SHEET_NAME:
+    if before_value not in SHEET_EVIDENCE_SOURCES:
         return [f"{row_id} changed a valid evidenceSource"]
     if after_value != PLAIN_EVIDENCE_SOURCE:
         return [f"{row_id} evidenceSource value is not plain"]
@@ -632,8 +653,8 @@ def _selected_row_problems(
     problems: list[str] = []
     if "sourceDirectory" in after or "sourceDirectoryUrl" in after:
         problems.append(f"{row_id} still carries sourceDirectory metadata")
-    if str(after.get("evidenceSource") or "").strip() == DEAD_SHEET_NAME:
-        problems.append(f"{row_id} still names the dead sheet in evidenceSource")
+    if str(after.get("evidenceSource") or "").strip() in SHEET_EVIDENCE_SOURCES:
+        problems.append(f"{row_id} still names sheet provenance in evidenceSource")
     problems.extend(_evidence_source_problems(row_id, before, after))
     problems.extend(_provenance_problems(row_id, before, after))
     remaining = _dead_sheet_paths(after)
@@ -1015,22 +1036,13 @@ def _verify_and_restore(
     return 0, receipt
 
 
-def cleanup_sheet_metadata(
+def _run_cleanup(
     data_dir: Path,
     *,
     apply: bool,
-    expect_active_sheet_rows: int | None = None,
-    expect_pending_sheet_rows: int | None = None,
+    expect_active_sheet_rows: int | None,
+    expect_pending_sheet_rows: int | None,
 ) -> tuple[int, dict[str, Any]]:
-    data_dir = Path(data_dir).expanduser().resolve()
-    request_error = _validate_cleanup_request(
-        data_dir,
-        apply=apply,
-        expect_active_sheet_rows=expect_active_sheet_rows,
-        expect_pending_sheet_rows=expect_pending_sheet_rows,
-    )
-    if request_error is not None:
-        return request_error
     service = _build_service(data_dir)
     authority, authority_error = _authority_or_error(data_dir)
     if authority_error is not None:
@@ -1079,3 +1091,28 @@ def cleanup_sheet_metadata(
         statuses=statuses,
         expected=expected,
     )
+
+
+def cleanup_sheet_metadata(
+    data_dir: Path,
+    *,
+    apply: bool,
+    expect_active_sheet_rows: int | None = None,
+    expect_pending_sheet_rows: int | None = None,
+) -> tuple[int, dict[str, Any]]:
+    data_dir = Path(data_dir).expanduser().resolve()
+    request_error = _validate_cleanup_request(
+        data_dir,
+        apply=apply,
+        expect_active_sheet_rows=expect_active_sheet_rows,
+        expect_pending_sheet_rows=expect_pending_sheet_rows,
+    )
+    if request_error is not None:
+        return request_error
+    with source_registry_write_lock(data_dir):
+        return _run_cleanup(
+            data_dir,
+            apply=apply,
+            expect_active_sheet_rows=expect_active_sheet_rows,
+            expect_pending_sheet_rows=expect_pending_sheet_rows,
+        )

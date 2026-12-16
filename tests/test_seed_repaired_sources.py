@@ -68,18 +68,26 @@ def test_seed_registry_has_no_google_sheet_references() -> None:
 
 
 def test_seed_registry_has_no_leftover_sheet_discovery_provenance() -> None:
+    from src.source_discovery.config import EVIDENCE_TYPES_SET
+
     for path in (_SEED, _PENDING_SEED):
         rows = json.loads(path.read_text(encoding="utf-8"))
         for row in rows:
             assert str(row.get("discoveryMethod") or "").lower() != "sheet_directory"
             assert str(row.get("discoveryStage") or "").lower() != "sheet_directory"
+            assert row.get("sourceDirectory") != "sheet_directory"
+            assert row.get("evidenceSource") != "sheet_directory"
             for item in row.get("evidenceTypes") or []:
                 token = str(item or "").strip().lower()
                 assert token not in {"sheet_directory", "sheet_row"}
                 assert not token.startswith("sheet_roles_open_")
-            if row.get("sourceDirectory") == "sheet_directory":
-                assert row.get("discoveryMethod") == "seed"
+            if row.get("discoveryMethod") == "seed":
                 assert row.get("discoveryStage") == "curated_seed"
+                assert "sourceDirectory" not in row
+                assert "sourceDirectoryUrl" not in row
+                assert row.get("evidenceSource") != "sheet_directory"
+                for item in row.get("evidenceTypes") or []:
+                    assert item in EVIDENCE_TYPES_SET
                 assert "seed_curated" in (row.get("evidenceTypes") or [])
 
 
