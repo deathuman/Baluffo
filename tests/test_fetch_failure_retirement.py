@@ -17,6 +17,7 @@ from src.source_registry_auto_approval import (
 from src.source_registry_identity import source_identity
 from src.source_registry_state import (
     REGISTRY_REASON_FETCH_FAILURE_RETIRE,
+    hide_repeated_zero_job_pending,
     is_hidden_from_default,
     transition_fetch_failure_retire,
     transition_registry_to_active,
@@ -116,6 +117,30 @@ def test_transition_moves_to_hidden_pending_with_audit_and_is_reversible() -> No
     assert approved["hiddenFromDefault"] is False
     assert is_hidden_from_default(approved) is False
     assert approved["retiredReason"] == REGISTRY_REASON_FETCH_FAILURE_RETIRE
+
+
+def test_repeated_zero_hide_preserves_retired_reason_and_repairs_old_rows() -> None:
+    row = {
+        **_static_row("https://dead-zero.example/careers"),
+        "jobsFound": 0,
+        "sampleCount": 0,
+        "deferCount": 6,
+    }
+    retired = transition_fetch_failure_retire(row, retired_by="test_retire", at=_NOW)
+    hidden = hide_repeated_zero_job_pending(
+        dict(retired), threshold=3, at="2026-12-16T12:00:00+00:00"
+    )
+
+    assert hidden["pendingReason"] == REGISTRY_REASON_FETCH_FAILURE_RETIRE
+    assert hidden["retiredAt"] == _NOW
+    assert hidden["stateChangedAt"] == _NOW
+    assert hidden["retiredReason"] == REGISTRY_REASON_FETCH_FAILURE_RETIRE
+
+    corrupted = {**retired, "pendingReason": "repeated_zero_jobs"}
+    repaired = hide_repeated_zero_job_pending(corrupted, threshold=3)
+    assert repaired["pendingReason"] == REGISTRY_REASON_FETCH_FAILURE_RETIRE
+    assert repaired["retiredAt"] == _NOW
+    assert repaired["stateChangedAt"] == _NOW
 
 
 def test_selector_uses_active_rows_policy_and_failed_this_run() -> None:

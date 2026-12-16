@@ -376,6 +376,26 @@ def is_hidden_from_default(row: dict[str, Any]) -> bool:
     )
 
 
+def _is_hidden_fetch_failure_retired_pending(row: dict[str, Any]) -> bool:
+    retired_at = str(row.get("retiredAt") or "").strip()
+    return (
+        is_hidden_from_default(row)
+        and str(row.get("retiredReason") or "").strip() == REGISTRY_REASON_FETCH_FAILURE_RETIRE
+        and bool(retired_at)
+        and retired_at == str(row.get("stateChangedAt") or "").strip()
+    )
+
+
+def _preserve_hidden_fetch_failure_retirement_reason(
+    row: dict[str, Any],
+) -> dict[str, Any] | None:
+    if not _is_hidden_fetch_failure_retired_pending(row):
+        return None
+    if str(row.get("pendingReason") or "").strip() != REGISTRY_REASON_FETCH_FAILURE_RETIRE:
+        row["pendingReason"] = REGISTRY_REASON_FETCH_FAILURE_RETIRE
+    return row
+
+
 def apply_repeated_zero_job_hide(
     row: dict[str, Any],
     *,
@@ -389,6 +409,9 @@ def apply_repeated_zero_job_hide(
     helper so the lifecycle field list has one definition.
     """
     updated = ensure_source_id(dict(row))
+    retired = _preserve_hidden_fetch_failure_retirement_reason(updated)
+    if retired is not None:
+        return retired
     if _infer_registry_state(updated, bucket=REGISTRY_STATE_PENDING) == REGISTRY_STATE_ACTIVE:
         return updated
     timestamp = str(at or now_iso())
@@ -410,6 +433,9 @@ def hide_repeated_zero_job_pending(
     at: str | None = None,
 ) -> dict[str, Any]:
     updated = ensure_source_id(dict(row))
+    retired = _preserve_hidden_fetch_failure_retirement_reason(updated)
+    if retired is not None:
+        return retired
     jobs_found = max(
         0,
         _coerce_int(updated.get("jobsFound"), 0),
