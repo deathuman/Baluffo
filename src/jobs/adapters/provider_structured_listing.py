@@ -652,11 +652,14 @@ def _structured_source_identity(source: dict[str, Any], registry_adapter: str) -
     return source_name, studio
 
 
-def _structured_entry_report(*, adapter_name: str, studio: str, source_name: str) -> dict[str, Any]:
+def _structured_entry_report(
+    *, adapter_name: str, studio: str, source_name: str, source_id: str = ""
+) -> dict[str, Any]:
     return {
         "adapter": adapter_name,
         "studio": studio,
         "name": source_name,
+        "sourceId": source_id,
         "status": "ok",
         "fetchedCount": 0,
         "keptCount": 0,
@@ -923,6 +926,7 @@ def _run_structured_listing_sources(
             adapter_name=adapter_name,
             studio=studio,
             source_name=source_name,
+            source_id=clean_text(source.get("id")),
         )
         _apply_structured_cache_decision(
             entry_report=entry_report,
@@ -1043,6 +1047,7 @@ def run_workday_sources_source(
             adapter_name="workday",
             studio=studio,
             source_name=source_name,
+            source_id=clean_text(source.get("id")),
         )
         _apply_structured_cache_decision(
             entry_report=entry_report,

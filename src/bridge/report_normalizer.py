@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from src.jobs.common.contracts_fetch_report import normalize_source_coverage_payload
 from src.jobs.common.contracts_provider_coverage import normalize_provider_coverage_payload
 from src.jobs.common.contracts_provider_static_overlap import (
     normalize_provider_static_overlap_payload,
@@ -338,6 +339,8 @@ def normalize_fetch_report_contract(payload: dict[str, Any]) -> dict[str, Any]:
         "sourceHealth": source_health,
         "boardHealth": board_health,
         "providerCoverage": provider_coverage,
+        "sourceCoverage": normalize_source_coverage_payload(src.get("sourceCoverage")),
+        "registryRetirement": _as_dict(src.get("registryRetirement")),
         "dedupEvidence": _as_dict(src.get("dedupEvidence")),
         "providerStaticOverlap": provider_static_overlap,
         "staticSuppressionPolicy": static_suppression_policy,

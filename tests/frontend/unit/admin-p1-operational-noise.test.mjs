@@ -34,3 +34,19 @@ test("admin domain labels hidden pending sources with their reason", () => {
   assert.equal(status.label, "Hidden: repeated_zero_jobs");
   assert.equal(status.tone, "warning");
 });
+
+test("admin domain labels a retired hidden row as hidden before blocker labels", () => {
+  const status = deriveSourceApprovalStatus({
+    registryState: "pending",
+    candidateState: "hidden",
+    hiddenFromDefault: true,
+    pendingReason: "fetch_failure_retire",
+    retiredReason: "fetch_failure_retire",
+    reviewBucket: "error",
+    primaryBlocker: "error",
+    approvalBlockerLabels: ["Fetch failed"]
+  }, "pending");
+
+  assert.equal(status.label, "Hidden: fetch_failure_retire");
+  assert.equal(status.tone, "warning");
+});

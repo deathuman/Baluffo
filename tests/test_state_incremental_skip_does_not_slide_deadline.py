@@ -208,6 +208,53 @@ def test_the_window_a_304_earns_is_also_a_skip() -> None:
     assert entry["nextEligibleCheckAt"] == before
 
 
+def test_static_empty_fresh_skip_leaves_the_deadline_untouched() -> None:
+    """The 12-hour empty-board window is a skip, not a reason to slide eligibility."""
+    entry = _state()
+    before = entry["nextEligibleCheckAt"]
+    entry["lastStatus"] = "excluded"
+    _apply_status_state(
+        entry,
+        report={
+            "exclusionReason": "cache_static_empty_fresh",
+            "cacheDecisionReason": "static_empty_fresh",
+        },
+        source_name=_SOURCE,
+        canonical_rows=[],
+        finished_at=_FINISHED_AT,
+        circuit_breaker_failures=6,
+        circuit_breaker_cooldown_minutes=7 * 24 * 60,
+        circuit_breaker_zero_kept=2,
+    )
+    assert entry["nextEligibleCheckAt"] == before
+    for _ in range(5):
+        _skip(entry, "cache_static_empty_fresh")
+        assert entry["nextEligibleCheckAt"] == before
+    assert si.is_non_fetch_skip_reason("cache_static_empty_fresh")
+    assert si.is_non_fetch_skip_reason("static_empty_fresh")
+
+
+def test_static_empty_fresh_window_expires_after_12_hours() -> None:
+    """A board skipped for 12 hours becomes eligible again when the window ends."""
+    entry = _state()
+    entry.pop("nextEligibleCheckAt", None)
+    entry["lastStatus"] = "ok"
+    entry["lastKeptCount"] = 0
+    entry["consecutiveZeroKept"] = 2
+    minutes = si.DEFAULT_INCREMENTAL_EMPTY_SOURCE_MINUTES
+    assert minutes == 12 * 60
+    entry["lastSuccessAt"] = (datetime.now(UTC) - timedelta(minutes=minutes - 1)).isoformat()
+    before_window = si.get_incremental_cache_decision(_SOURCE, {_SOURCE: entry}, adapter="static")
+    assert before_window == {
+        "cacheDecision": "skip_fresh",
+        "cacheDecisionReason": "static_empty_fresh",
+    }
+    entry["lastSuccessAt"] = (datetime.now(UTC) - timedelta(minutes=minutes + 1)).isoformat()
+    after_window = si.get_incremental_cache_decision(_SOURCE, {_SOURCE: entry}, adapter="static")
+    assert after_window["cacheDecision"] != "skip_fresh"
+    assert after_window["cacheDecisionReason"] != "static_empty_fresh"
+
+
 def test_non_fetch_skip_vocabulary() -> None:
     for reason in (
         "cache_within_freshness_window",
@@ -216,6 +263,8 @@ def test_non_fetch_skip_vocabulary() -> None:
         "dynamic_redundant_provider",
         "not_modified_304",
         "static_revalidated_fresh",
+        "static_empty_fresh",
+        "cache_static_empty_fresh",
         "cache_static_revalidated_fresh",
         "CACHE_WITHIN_FRESHNESS_WINDOW",
     ):

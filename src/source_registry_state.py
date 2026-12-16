@@ -25,6 +25,8 @@ REGISTRY_REASON_APPROVE = "registry_approve"
 REGISTRY_REASON_DELETE = "registry_delete"
 REGISTRY_REASON_FETCH_EMPTY_DEMOTE = "fetch_empty_demote"
 REGISTRY_REASON_FETCH_FAILURE_DEMOTE = "fetch_failure_demote"
+REGISTRY_REASON_FETCH_FAILURE_RETIRE = "fetch_failure_retire"
+REGISTRY_ACTOR_FETCH_FAILURE_RETIREMENT = "fetch_failure_retirement"
 REGISTRY_REASON_DUPLICATE_FAMILY = "duplicate_family_weaker_variant"
 REGISTRY_REASON_REPEATED_ZERO_JOBS = "repeated_zero_jobs"
 REGISTRY_REASON_EVIDENCE_GATED_RETIRE = "evidence_gated_retire"
@@ -273,6 +275,37 @@ def transition_registry_to_rejected(
     return _transition_registry_state(
         row, registry_state=REGISTRY_STATE_REJECTED, reason=reason, actor=actor, at=at
     )
+
+
+def transition_fetch_failure_retire(
+    row: dict[str, Any],
+    *,
+    retired_by: str = REGISTRY_ACTOR_FETCH_FAILURE_RETIREMENT,
+    at: str | None = None,
+    evidence: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Move a failure-exhausted source to hidden pending with its audit trail.
+
+    The row stays in the pending bucket rather than being deleted so the review path
+    can find and approve it again. Hidden flags keep it out of the default tables and
+    the auto-approval block reason keeps discovery from silently promoting it back.
+    """
+    timestamp = str(at or now_iso())
+    updated = transition_registry_to_pending(
+        row,
+        reason=REGISTRY_REASON_FETCH_FAILURE_RETIRE,
+        actor=REGISTRY_ACTOR_FETCH_FAILURE_RETIREMENT,
+        at=timestamp,
+    )
+    updated["candidateState"] = "hidden"
+    updated["hiddenFromDefault"] = True
+    updated["pendingReason"] = REGISTRY_REASON_FETCH_FAILURE_RETIRE
+    updated["retiredAt"] = timestamp
+    updated["retiredReason"] = REGISTRY_REASON_FETCH_FAILURE_RETIRE
+    updated["retiredBy"] = str(retired_by or REGISTRY_ACTOR_FETCH_FAILURE_RETIREMENT)
+    if isinstance(evidence, Mapping):
+        updated["retirementEvidence"] = dict(evidence)
+    return updated
 
 
 def transition_registry_to_retired(

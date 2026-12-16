@@ -140,6 +140,7 @@ def _run_personio_registry_source(
         adapter="personio",
         studio=studio,
         name=source_name,
+        sourceId=clean_text(source.get("id")),
         status="ok",
         fetchedCount=0,
         keptCount=0,

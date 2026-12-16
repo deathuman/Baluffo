@@ -3579,20 +3579,81 @@ body::-webkit-scrollbar-thumb:hover,
 }
 
 @media (max-width: 520px) {
-  .admin-ops-history-header,
-  .admin-ops-history-row {
-    grid-template-columns: minmax(0, 0.75fr) minmax(0, 0.95fr) minmax(0, 0.8fr) minmax(0, 1.35fr) minmax(0, 0.7fr);
+  /* Phones: the card is only about 200px wide here, and Android text scaling
+     makes the text larger without widening the layout boxes. Five columns plus
+     the fixed 52px row height leave the cells clipped or blank (and text zoom
+     collapses them further), so each run becomes a stacked label/value card.
+     The column header is redundant once every value carries its own label. */
+  .admin-ops-current-runs > .jobs-table-header,
+  .admin-ops-completed-runs > .jobs-table-header {
+    display: none;
   }
 
-  /* Five tracks for seven cells. Both trailing cells must be hidden together:
-     leaving one behind wraps it onto an implicit second grid row, which the
-     52px `overflow: hidden` on `.admin-source-row` then clips — the abort button
-     rendered but could not be seen or clicked. Abort stays reachable because the
-     run detail drawer carries its own Abort button. */
-  .admin-ops-history-header > div:nth-child(6),
-  .admin-ops-history-header > div:nth-child(7),
-  .admin-ops-history-row > .admin-cell:nth-child(6),
-  .admin-ops-history-row > .admin-cell:nth-child(7) {
+  #admin-ops-history .admin-ops-current-runs,
+  #admin-ops-history .admin-ops-completed-runs {
+    overflow: visible;
+  }
+
+  .admin-ops-history-row {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    gap: 0.55rem;
+    align-items: stretch;
+    padding: 0.7rem 0.75rem;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
+    /* Older runs live in a fixed-height flex column; without this every row
+       shrinks to a few pixels to fit the scroll box instead of scrolling. */
+    flex: 0 0 auto;
+  }
+
+  .admin-ops-history-row > .admin-cell:nth-child(n) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.1rem;
+    justify-self: stretch;
+    justify-items: start;
+    min-width: 0;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: normal;
+    text-align: left;
+  }
+
+  .admin-ops-history-row > .admin-cell::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--text-subtle);
+    font-size: 0.82em;
+    font-weight: 700;
+    line-height: 1.3;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+  }
+
+  .admin-ops-history-row > .admin-cell > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .admin-ops-history-row > .admin-cell:nth-child(2) .admin-status-chip {
+    display: inline-flex;
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+
+  .admin-ops-history-row > .admin-ops-history-actions {
+    justify-content: flex-start;
+  }
+
+  .admin-ops-history-row > .admin-ops-history-actions:empty {
     display: none;
   }
 }

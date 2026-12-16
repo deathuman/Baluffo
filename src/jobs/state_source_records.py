@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -625,6 +626,10 @@ _STATIC_SOURCE_PREFIX = "static_source::"
 # values stay a floor; 0 still disables the gate.
 STATIC_CIRCUIT_BREAKER_MIN_FAILURES = 6
 STATIC_CIRCUIT_BREAKER_MIN_COOLDOWN_MINUTES = 7 * 24 * 60
+# A source retires only after a long quarantine (at least a day) has been served and
+# the source fails again. The default provider policy is 3 failures / 3 hours, so it
+# does not qualify; the static policy is 6 failures / 7 days, so it retires at 7.
+FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES = 24 * 60
 
 
 def static_circuit_breaker_policy(
@@ -641,6 +646,255 @@ def static_circuit_breaker_policy(
         max(threshold, STATIC_CIRCUIT_BREAKER_MIN_FAILURES),
         max(cooldown, STATIC_CIRCUIT_BREAKER_MIN_COOLDOWN_MINUTES),
     )
+
+
+def fetch_failure_retirement_policy(
+    source_name: str, *, failures: int, cooldown_minutes: int
+) -> dict[str, int]:
+    """Effective circuit policy plus the retirement threshold it implies (0 = never)."""
+    threshold, cooldown = static_circuit_breaker_policy(
+        source_name, failures=failures, cooldown_minutes=cooldown_minutes
+    )
+    eligible = threshold > 0 and cooldown >= FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES
+    return {
+        "circuitBreakerThreshold": threshold,
+        "circuitBreakerCooldownMinutes": cooldown,
+        "retirementThreshold": threshold + 1 if eligible else 0,
+    }
+
+
+def source_state_key_for_registry_row(row: Mapping[str, Any]) -> str:
+    source_id = clean_text(row.get("id"))
+    adapter = clean_text(row.get("adapter")).lower()
+    if adapter == "static" or source_id.startswith("static:"):
+        return f"{_STATIC_SOURCE_PREFIX}{source_id}"
+    return clean_text(row.get("name")) or source_id
+
+
+def _state_entry_rank(item: tuple[str, Mapping[str, Any]]) -> tuple[float, int, str]:
+    key, entry = item
+    timestamps = [
+        parsed
+        for field in ("lastFailureAt", "lastRunAt", "lastCheckedAt")
+        if (parsed := parse_datetime(entry.get(field))) is not None
+    ]
+    return (
+        max(timestamps).timestamp() if timestamps else float("-inf"),
+        int(entry.get("consecutiveFailures") or 0),
+        key,
+    )
+
+
+def _failed_retirement_filter(failed_source_ids: set[str] | None) -> set[str] | None:
+    if failed_source_ids is None:
+        return None
+    return {clean_text(value) for value in failed_source_ids if clean_text(value)}
+
+
+def _source_id_state_entries(
+    state_rows: Mapping[str, Mapping[str, Any]],
+) -> dict[str, list[tuple[str, Mapping[str, Any]]]]:
+    entries: dict[str, list[tuple[str, Mapping[str, Any]]]] = {}
+    for key, value in state_rows.items():
+        if not isinstance(value, Mapping):
+            continue
+        entry_source_id = clean_text(value.get("sourceId"))
+        if entry_source_id:
+            entries.setdefault(entry_source_id, []).append((key, value))
+    return entries
+
+
+def _resolve_retirement_state_entry(
+    row: Mapping[str, Any],
+    state_rows: Mapping[str, Mapping[str, Any]],
+    source_id_entries: Mapping[str, list[tuple[str, Mapping[str, Any]]]],
+    active_name_counts: Counter[str],
+    *,
+    source_id: str,
+    primary_key: str,
+) -> tuple[str, Mapping[str, Any] | None, str]:
+    primary_entry = state_rows.get(primary_key)
+    if isinstance(primary_entry, Mapping):
+        primary_source_id = clean_text(primary_entry.get("sourceId"))
+        if not primary_source_id or primary_source_id == source_id:
+            return primary_key, primary_entry, "primary"
+    source_id_matches = source_id_entries.get(source_id) or []
+    if source_id_matches:
+        state_key, entry = max(source_id_matches, key=_state_entry_rank)
+        return state_key, entry, "source_id"
+    name = clean_text(row.get("name"))
+    if name and active_name_counts[name] == 1:
+        name_entry = state_rows.get(name)
+        if isinstance(name_entry, Mapping):
+            return name, name_entry, "unique_name"
+    id_entry = state_rows.get(source_id)
+    if isinstance(id_entry, Mapping):
+        return source_id, id_entry, "source_id_key"
+    return primary_key, None, "primary"
+
+
+def _retirement_policy_source_name(
+    adapter: str, source_id: str, primary_key: str, state_key: str
+) -> str:
+    if primary_key.startswith(_STATIC_SOURCE_PREFIX):
+        return primary_key
+    if adapter == "static" or source_id.startswith("static:"):
+        return f"{_STATIC_SOURCE_PREFIX}{source_id}"
+    return state_key
+
+
+def _quarantine_not_served(prior_entry: Any, now_dt: datetime) -> bool:
+    if not isinstance(prior_entry, Mapping):
+        return False
+    prior_quarantine = parse_datetime(prior_entry.get("quarantinedUntilAt"))
+    return prior_quarantine is not None and prior_quarantine > now_dt
+
+
+def _retirement_skip_reason(
+    *,
+    policy: Mapping[str, int],
+    failure_count: int,
+    source_id: str,
+    failed_filter: set[str] | None,
+    require_quarantine_served: bool,
+    prior_state_rows: Mapping[str, Mapping[str, Any]] | None,
+    state_key: str,
+    now_dt: datetime,
+) -> str:
+    if policy["retirementThreshold"] <= 0:
+        return "quarantine_below_retirement_policy"
+    if failure_count < policy["retirementThreshold"]:
+        return "below_retirement_threshold"
+    if failed_filter is not None and source_id not in failed_filter:
+        return "not_failed_this_run"
+    if require_quarantine_served and prior_state_rows is not None:
+        if _quarantine_not_served(prior_state_rows.get(state_key), now_dt):
+            return "quarantine_not_served"
+    return ""
+
+
+def _retirement_candidate(
+    row: Mapping[str, Any],
+    *,
+    source_id: str,
+    adapter: str,
+    state_key: str,
+    state_key_source: str,
+    entry: Mapping[str, Any],
+    failure_count: int,
+    policy: Mapping[str, int],
+) -> dict[str, Any]:
+    name = clean_text(row.get("name"))
+    return {
+        "row": dict(row),
+        "sourceId": source_id,
+        "sourceName": name,
+        "adapter": adapter,
+        "stateKey": state_key,
+        "stateKeySource": state_key_source,
+        "evidence": {
+            "sourceId": source_id,
+            "sourceName": name,
+            "adapter": adapter,
+            "sourceStateKey": state_key,
+            "sourceStateKeySource": state_key_source,
+            "consecutiveFailures": failure_count,
+            "retirementThreshold": policy["retirementThreshold"],
+            "circuitBreakerThreshold": policy["circuitBreakerThreshold"],
+            "circuitBreakerCooldownMinutes": policy["circuitBreakerCooldownMinutes"],
+            "minimumQuarantineMinutes": FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES,
+            "lastStatus": clean_text(entry.get("lastStatus")),
+            "lastFailureAt": clean_text(entry.get("lastFailureAt")),
+            "quarantinedUntilAt": clean_text(entry.get("quarantinedUntilAt")),
+            "lastError": clean_text(entry.get("lastError"))[:500],
+        },
+    }
+
+
+def _active_name_counts(active_rows: Sequence[Mapping[str, Any]]) -> Counter[str]:
+    return Counter(
+        clean_text(row.get("name"))
+        for row in active_rows
+        if isinstance(row, Mapping) and clean_text(row.get("name"))
+    )
+
+
+def select_fetch_failure_retirement_candidates(
+    active_rows: Sequence[Mapping[str, Any]],
+    state_rows: Mapping[str, Mapping[str, Any]],
+    *,
+    failures: int,
+    cooldown_minutes: int,
+    failed_source_ids: set[str] | None = None,
+    require_quarantine_served: bool = False,
+    prior_state_rows: Mapping[str, Mapping[str, Any]] | None = None,
+    now_iso: str = "",
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Active rows past a long quarantine, with their evidence and skip reasons.
+
+    ``state_rows`` holds the source-state entries after the run. A static row's
+    failure count normally lives under ``static_source::<id>``, but a row fetched
+    inside a provider family can live under its display name or an entry carrying
+    its ``sourceId``. Resolve those keys without guessing across duplicate names.
+    """
+    candidates: list[dict[str, Any]] = []
+    skipped: dict[str, str] = {}
+    failed_filter = _failed_retirement_filter(failed_source_ids)
+    active_name_counts = _active_name_counts(active_rows)
+    source_id_entries = _source_id_state_entries(state_rows)
+    now_dt = parse_datetime(now_iso) or datetime.now(UTC)
+    for row in active_rows:
+        if not isinstance(row, Mapping):
+            continue
+        source_id = clean_text(row.get("id"))
+        if not source_id:
+            continue
+        adapter = clean_text(row.get("adapter")).lower() or "static"
+        primary_key = source_state_key_for_registry_row(row)
+        state_key, entry, state_key_source = _resolve_retirement_state_entry(
+            row,
+            state_rows,
+            source_id_entries,
+            active_name_counts,
+            source_id=source_id,
+            primary_key=primary_key,
+        )
+        if not isinstance(entry, Mapping):
+            skipped[source_id] = "no_state_row"
+            continue
+        failure_count = int(entry.get("consecutiveFailures") or 0)
+        policy_source_name = _retirement_policy_source_name(
+            adapter, source_id, primary_key, state_key
+        )
+        policy = fetch_failure_retirement_policy(
+            policy_source_name, failures=failures, cooldown_minutes=cooldown_minutes
+        )
+        skip_reason = _retirement_skip_reason(
+            policy=policy,
+            failure_count=failure_count,
+            source_id=source_id,
+            failed_filter=failed_filter,
+            require_quarantine_served=require_quarantine_served,
+            prior_state_rows=prior_state_rows,
+            state_key=state_key,
+            now_dt=now_dt,
+        )
+        if skip_reason:
+            skipped[source_id] = skip_reason
+            continue
+        candidates.append(
+            _retirement_candidate(
+                row,
+                source_id=source_id,
+                adapter=adapter,
+                state_key=state_key,
+                state_key_source=state_key_source,
+                entry=entry,
+                failure_count=failure_count,
+                policy=policy,
+            )
+        )
+    return candidates, skipped
 
 
 def build_excluded_source_report(

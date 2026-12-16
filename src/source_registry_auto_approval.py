@@ -37,6 +37,7 @@ AUTO_APPROVAL_BLOCKED_PENDING_REASONS = frozenset(
     {
         "registry_conflict_safe_auto_demote",
         "registry_conflict_adjudication_auto_demote",
+        "fetch_failure_retire",
     }
 )
 # Stamped by the discovery finalize re-probe pass on a pending row whose evidence it

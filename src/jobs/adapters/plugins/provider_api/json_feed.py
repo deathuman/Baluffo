@@ -203,11 +203,15 @@ def _json_feed_board_slug(source: dict[str, object], spec: JsonFeedSpec) -> str:
     return value
 
 
-def _entry_extra_for_board(*, endpoint: str, board_slug: str) -> dict[str, object]:
+def _entry_extra_for_board(
+    *, endpoint: str, board_slug: str, source_id: str = ""
+) -> dict[str, object]:
     """Per-board entry-report extras: the endpoint, plus the tenant it is keyed by."""
     extra: dict[str, object] = {"providerUrl": endpoint}
     if board_slug:
         extra["slug"] = board_slug
+    if source_id:
+        extra["sourceId"] = source_id
     return extra
 
 
@@ -406,7 +410,11 @@ def _run_json_feed_sources(
             adapter_name=adapter_name,
             studio=studio,
             source_name=source_name,
-            extra=_entry_extra_for_board(endpoint=endpoint, board_slug=board_slug),
+            extra=_entry_extra_for_board(
+                endpoint=endpoint,
+                board_slug=board_slug,
+                source_id=clean_text(source.get("id")),
+            ),
         )
         apply_provider_cache_decision(
             entry_report=entry_report,

@@ -12,6 +12,8 @@ def test_compact_registry_source_table_row_keeps_allowlisted_values() -> None:
         "hiddenFromDefault": False,
         "lastProbeError": "",
         "candidateState": "pending",
+        "retiredReason": "fetch_failure_retire",
+        "retiredBy": "registry_retire_stuck_failures",
         "detailPagesSample": ["https://example.com/jobs/1"],
         "sourceDirectory": {"raw": "large"},
     }
@@ -24,6 +26,8 @@ def test_compact_registry_source_table_row_keeps_allowlisted_values() -> None:
         "jobsFound": 3,
         "weakSignal": True,
         "registryState": "pending",
+        "retiredReason": "fetch_failure_retire",
+        "retiredBy": "registry_retire_stuck_failures",
     }
 
 

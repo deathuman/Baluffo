@@ -63,6 +63,7 @@ NON_FETCH_SKIP_REASONS = frozenset(
         "dynamic_redundant_provider",
         "not_modified_304",
         "skip_fresh",
+        "static_empty_fresh",
         "static_revalidated_fresh",
         "within_freshness_window",
         "no_jobs_recheck_due_later",

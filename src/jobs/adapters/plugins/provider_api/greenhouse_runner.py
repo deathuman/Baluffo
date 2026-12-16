@@ -73,7 +73,11 @@ def _run_greenhouse_boards(
             adapter_name="greenhouse",
             studio=clean_text(board.get("studio")) or label,
             source_name=entry_name,
-            extra={"slug": slug, "providerUrl": url},
+            extra={
+                "slug": slug,
+                "providerUrl": url,
+                "sourceId": clean_text(board.get("id")),
+            },
         )
         apply_provider_cache_decision(
             entry_report=entry_report,

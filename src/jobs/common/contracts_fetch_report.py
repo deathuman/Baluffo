@@ -22,7 +22,12 @@ from src.shared.availability_report import (
 )
 from src.shared.fetch_report_normalization import normalize_fetch_report_social_summary
 from src.shared.fetch_report_progress import derive_fetch_task_progress
-from src.shared.json_shapes import as_json_object, copy_json_object, json_object_rows
+from src.shared.json_shapes import (
+    as_json_list,
+    as_json_object,
+    copy_json_object,
+    json_object_rows,
+)
 from src.shared.live_task import (
     build_live_task_contract_fields,
     normalize_live_task_payload,
@@ -44,6 +49,56 @@ def _normalize_count_map(payload: Any) -> dict[str, int]:
     return {
         clean_text(key): _clamped_int(value, 0, 0) for key, value in src.items() if clean_text(key)
     }
+
+
+def normalize_source_coverage_payload(payload: Any) -> dict[str, Any]:
+    src = as_json_object(payload)
+    if not src:
+        return {}
+    by_adapter: dict[str, dict[str, int]] = {}
+    for key, value in as_json_object(src.get("byAdapter")).items():
+        clean_key = clean_text(key)
+        if not clean_key:
+            continue
+        item = as_json_object(value)
+        by_adapter[clean_key] = {
+            "active": _clamped_int(item.get("active"), 0, 0),
+            "fetchedOk": _clamped_int(item.get("fetchedOk"), 0, 0),
+            "failed": _clamped_int(item.get("failed"), 0, 0),
+            "skippedByPolicy": _clamped_int(item.get("skippedByPolicy"), 0, 0),
+            "preFiltered": _clamped_int(item.get("preFiltered"), 0, 0),
+        }
+    fetched_ok = _clamped_int(src.get("fetchedOk"), 0, 0)
+    failed = _clamped_int(src.get("failed"), 0, 0)
+    skipped = _clamped_int(src.get("skippedByPolicy"), 0, 0)
+    pre_filtered = _clamped_int(src.get("preFiltered"), 0, 0)
+    accounted = _clamped_int(
+        src.get("accountedSourceCount"), fetched_ok + failed + skipped + pre_filtered, 0
+    )
+    normalized: dict[str, Any] = {
+        "scope": clean_text(src.get("scope")) or "active_registry_read_view",
+        "activeSourceCount": _clamped_int(src.get("activeSourceCount"), 0, 0),
+        "fetchedOk": fetched_ok,
+        "failed": failed,
+        "skippedByPolicy": skipped,
+        "preFiltered": pre_filtered,
+        "accountedSourceCount": accounted,
+        "reconciled": bool(src.get("reconciled")),
+        "skipReasons": _normalize_count_map(src.get("skipReasons")),
+        "preFilterReasons": _normalize_count_map(src.get("preFilterReasons")),
+        "byAdapter": dict(sorted(by_adapter.items())),
+    }
+    unaccounted = [
+        clean_text(item)
+        for item in as_json_list(src.get("unaccountedSourceIds"))[:50]
+        if clean_text(item)
+    ]
+    if unaccounted:
+        normalized["unaccountedSourceIds"] = unaccounted
+    error = clean_text(src.get("error"))
+    if error:
+        normalized["error"] = error
+    return normalized
 
 
 def _normalize_contamination_audit(payload: Any) -> dict[str, Any]:
@@ -326,6 +381,8 @@ def normalize_fetch_report_payload(payload: dict[str, Any]) -> dict[str, Any]:
             src.get("boardHealth"), normalized_board_rows
         ),
         "providerCoverage": normalize_provider_coverage_payload(src.get("providerCoverage")),
+        "sourceCoverage": normalize_source_coverage_payload(src.get("sourceCoverage")),
+        "registryRetirement": copy_json_object(src.get("registryRetirement")),
         "dedupEvidence": copy_json_object(src.get("dedupEvidence")),
         "providerStaticOverlap": normalize_provider_static_overlap_payload(
             src.get("providerStaticOverlap"), source_rows=normalized_source_rows

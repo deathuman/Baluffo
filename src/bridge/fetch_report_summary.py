@@ -73,6 +73,15 @@ _SUMMARY_KEYS = (
     "errorCode",
     "errorReason",
     "publishedOutputUnchanged",
+    "coverageScope",
+    "coverageActiveSourceCount",
+    "coverageFetchedOk",
+    "coverageFailed",
+    "coverageSkippedByPolicy",
+    "coveragePreFiltered",
+    "coverageReconciled",
+    "coverageSkipReasons",
+    "coveragePreFilterReasons",
 )
 
 _SOURCE_ROW_KEYS = (
@@ -516,6 +525,8 @@ def compact_fetch_report_summary_payload(
         "availabilityHealth",
         "sweepCoverage",
         "shadowClassifierCounts",
+        "sourceCoverage",
+        "registryRetirement",
     ):
         value = _as_dict(report.get(key))
         if value:

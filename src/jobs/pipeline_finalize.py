@@ -91,7 +91,11 @@ from src.jobs.reporting_queues import (
     count_site_changed_missing_old_url_sources,
 )
 from src.jobs.reporting_social import summarize_social_experiment
-from src.jobs.reporting_summary import build_pipeline_summary
+from src.jobs.reporting_summary import (
+    build_pipeline_summary,
+    build_source_coverage,
+    coverage_summary_fields,
+)
 from src.jobs.row_payload import (
     LEGACY_ROW_COPY_ON_WRITE,
     mutable_payload,
@@ -106,7 +110,12 @@ from src.jobs.state_lifecycle import (
 from src.jobs.state_lifecycle import (
     write_job_lifecycle_state,
 )
-from src.jobs.state_source_records import derive_source_health_fields
+from src.jobs.state_source_records import (
+    FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES,
+    derive_source_health_fields,
+    fetch_failure_retirement_policy,
+    select_fetch_failure_retirement_candidates,
+)
 from src.jobs.state_source_state import (
     update_source_state_rows,
     write_source_state,
@@ -121,6 +130,15 @@ from src.pipeline_io import (
 )
 from src.pipeline_io import write_hot_text_if_changed, write_streamed_text_if_changed
 from src.shared.utils import now_iso
+from src.source_registry_authority_apply import (
+    apply_registry_retirement_delta_to_authority,
+    load_registry_read_view,
+)
+from src.source_registry_identity import source_identity
+from src.source_registry_state import (
+    REGISTRY_REASON_FETCH_FAILURE_RETIRE,
+    transition_fetch_failure_retire,
+)
 
 from .common import health as health_module
 from .common import sources as common_sources
@@ -534,6 +552,209 @@ def _record_lifecycle_row_count(
     its single read; a run that aborts before finalize has no count.
     """
     record_setup_progress_count(runtime_payload, task_runtime, "lifecycleRows", row_count)
+
+
+def _registry_view_counts(view: Mapping[str, Any]) -> dict[str, int]:
+    pending = [row for row in view.get("pending") or [] if isinstance(row, Mapping)]
+    hidden_pending = sum(
+        1
+        for row in pending
+        if bool(row.get("hiddenFromDefault"))
+        or clean_text(row.get("candidateState")).lower() == "hidden"
+    )
+    return {
+        "activeSourceCount": len(
+            [row for row in view.get("active") or [] if isinstance(row, Mapping)]
+        ),
+        "pendingCount": len(pending),
+        "hiddenPendingCount": hidden_pending,
+        "rejectedCount": len(
+            [row for row in view.get("rejected") or [] if isinstance(row, Mapping)]
+        ),
+    }
+
+
+def _failed_source_ids_for_retirement(
+    source_rows: Sequence[Mapping[str, Any]], active_rows: Sequence[Mapping[str, Any]]
+) -> set[str]:
+    active_ids = {clean_text(row.get("id")) for row in active_rows if clean_text(row.get("id"))}
+    name_counts = Counter(
+        clean_text(row.get("name")) for row in active_rows if clean_text(row.get("name"))
+    )
+    name_to_id = {
+        clean_text(row.get("name")): clean_text(row.get("id"))
+        for row in active_rows
+        if clean_text(row.get("name"))
+        and clean_text(row.get("id"))
+        and name_counts[clean_text(row.get("name"))] == 1
+    }
+    failed: set[str] = set()
+    for row in source_rows:
+        if not isinstance(row, Mapping):
+            continue
+        name = clean_text(row.get("name"))
+        source_id = clean_text(row.get("sourceId"))
+        if not source_id and name.startswith("static_source::"):
+            source_id = name.removeprefix("static_source::")
+        if not source_id:
+            source_id = name_to_id.get(name, "")
+        if clean_text(row.get("status")).lower() == "error" and source_id in active_ids:
+            failed.add(source_id)
+        for detail in row.get("details") or []:
+            if not isinstance(detail, Mapping):
+                continue
+            if clean_text(detail.get("status")).lower() != "error":
+                continue
+            detail_id = clean_text(detail.get("sourceId")) or name_to_id.get(
+                clean_text(detail.get("name")), ""
+            )
+            if detail_id in active_ids:
+                failed.add(detail_id)
+    return failed
+
+
+def _load_finalize_registry_view(
+    paths: Any,
+    source_state_rows: Mapping[str, Any],
+) -> tuple[dict[str, list[dict[str, Any]]], str]:
+    try:
+        view, _authority = load_registry_read_view(
+            active_path=Path(paths.output_dir) / "source-registry-active.json",
+            pending_path=Path(paths.pending_registry_path),
+            rejected_path=Path(paths.output_dir) / "source-registry-rejected.json",
+            source_state_payload={"sources": source_state_rows},
+        )
+        return view, ""
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return {"active": [], "pending": [], "rejected": []}, clean_text(str(exc))
+
+
+def _apply_fetch_failure_retirement(
+    *,
+    paths: Any,
+    view_before: Mapping[str, Any],
+    active_rows: Sequence[Mapping[str, Any]],
+    report_rows: Sequence[Mapping[str, Any]],
+    source_state_rows: Mapping[str, Any],
+    prior_source_state_rows: Mapping[str, Any],
+    circuit_breaker_failures: int,
+    circuit_breaker_cooldown_minutes: int,
+    finished_at: str,
+) -> dict[str, Any]:
+    failed_ids = _failed_source_ids_for_retirement(report_rows, active_rows)
+    candidates, skipped = select_fetch_failure_retirement_candidates(
+        active_rows,
+        source_state_rows,
+        failures=circuit_breaker_failures,
+        cooldown_minutes=circuit_breaker_cooldown_minutes,
+        failed_source_ids=failed_ids,
+        require_quarantine_served=True,
+        prior_state_rows=prior_source_state_rows,
+        now_iso=finished_at,
+    )
+    policy = fetch_failure_retirement_policy(
+        "static_source::",
+        failures=circuit_breaker_failures,
+        cooldown_minutes=circuit_breaker_cooldown_minutes,
+    )
+    before = _registry_view_counts(view_before)
+    summary: dict[str, Any] = {
+        "policy": {
+            "reason": REGISTRY_REASON_FETCH_FAILURE_RETIRE,
+            "minimumQuarantineMinutes": FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES,
+            **policy,
+        },
+        "requested": len(candidates),
+        "retired": 0,
+        "skippedReasons": dict(sorted(Counter(skipped.values()).items())),
+        "before": before,
+        "after": dict(before),
+        "authority": "unchanged",
+        "retiredSourceIds": [],
+        "evidenceSample": [candidate["evidence"] for candidate in candidates[:10]],
+    }
+    if not candidates:
+        return summary
+    retired_rows = [
+        transition_fetch_failure_retire(
+            candidate["row"],
+            retired_by="jobs_pipeline_finalize",
+            at=finished_at,
+            evidence=candidate["evidence"],
+        )
+        for candidate in candidates
+    ]
+    try:
+        next_state, result, authority = apply_registry_retirement_delta_to_authority(
+            active_path=Path(paths.output_dir) / "source-registry-active.json",
+            pending_path=Path(paths.pending_registry_path),
+            rejected_path=Path(paths.output_dir) / "source-registry-rejected.json",
+            retired_rows=retired_rows,
+            reason=REGISTRY_REASON_FETCH_FAILURE_RETIRE,
+            source_state_payload={"sources": source_state_rows},
+        )
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        summary["error"] = clean_text(str(exc))
+        return summary
+    summary["retired"] = int(result.get("retired") or 0)
+    matched_identities = {clean_text(identity) for identity in result.get("matchedSourceIds") or []}
+    summary["retiredSourceIds"] = [
+        clean_text(candidate["sourceId"])
+        for candidate in candidates
+        if source_identity(candidate["row"]) in matched_identities
+    ]
+    summary["after"] = _registry_view_counts(next_state)
+    summary["authority"] = authority
+    missing = [clean_text(source_id) for source_id in result.get("missingActiveIds") or []]
+    if missing:
+        summary["missingActiveIds"] = missing
+    return summary
+
+
+def _attach_source_coverage_and_retirement(
+    *,
+    paths: Any,
+    report_payload: dict[str, Any],
+    source_state_rows: Mapping[str, Any],
+    prior_source_state_rows: Mapping[str, Any],
+    using_default_loaders: bool,
+    circuit_breaker_failures: int,
+    circuit_breaker_cooldown_minutes: int,
+    finished_at: str,
+) -> None:
+    registry_view_before, registry_view_error = _load_finalize_registry_view(
+        paths, source_state_rows
+    )
+    active_registry_rows = [
+        dict(row) for row in registry_view_before.get("active") or [] if isinstance(row, Mapping)
+    ]
+    report_rows = report_payload.get("sources") or []
+    source_coverage = build_source_coverage(
+        active_registry_rows,
+        report_rows,
+        using_default_loaders=using_default_loaders,
+    )
+    if registry_view_error:
+        source_coverage["reconciled"] = False
+        source_coverage["error"] = registry_view_error
+    report_payload["sourceCoverage"] = source_coverage
+    report_summary = report_payload.get("summary")
+    if isinstance(report_summary, dict):
+        report_summary.update(coverage_summary_fields(source_coverage))
+    retirement = _apply_fetch_failure_retirement(
+        paths=paths,
+        view_before=registry_view_before,
+        active_rows=active_registry_rows,
+        report_rows=report_rows,
+        source_state_rows=source_state_rows,
+        prior_source_state_rows=prior_source_state_rows,
+        circuit_breaker_failures=circuit_breaker_failures,
+        circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
+        finished_at=finished_at,
+    )
+    if registry_view_error:
+        retirement["registryViewError"] = registry_view_error
+    report_payload["registryRetirement"] = retirement
 
 
 @_serialize_jobs_feed_reconciliation
@@ -962,6 +1183,16 @@ def finalize_pipeline_run(
         circuit_breaker_zero_kept=circuit_breaker_zero_kept,
     )
     _merge_source_health_report_payload(report_payload, source_state_rows)
+    _attach_source_coverage_and_retirement(
+        paths=paths,
+        report_payload=report_payload,
+        source_state_rows=source_state_rows,
+        prior_source_state_rows=prior_source_state_rows,
+        using_default_loaders=using_default_loaders,
+        circuit_breaker_failures=circuit_breaker_failures,
+        circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
+        finished_at=finished_at,
+    )
     snapshot_redirect_cache = getattr(redirect_resolver, "snapshot_cache", None)
     if callable(snapshot_redirect_cache):
         persisted_redirect_cache = {

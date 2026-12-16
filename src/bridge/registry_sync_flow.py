@@ -22,6 +22,7 @@ AUTO_SYNC_PUSH_REASONS = frozenset(
         "registry_restore_rejected",
         "fetch_empty_demote",
         "fetch_failure_demote",
+        "fetch_failure_retire",
     }
 )
 

@@ -420,5 +420,8 @@ def coerce_fetch_report_detail_row(detail: Any) -> dict[str, Any] | None:
         "lowConfidenceDropped": _clamped_int(candidate.get("lowConfidenceDropped")),
         "error": _clean_text(candidate.get("error")),
     }
+    source_id = _clean_text(candidate.get("sourceId"))
+    if source_id:
+        row["sourceId"] = source_id
     row.update(_parser_accounting_fields(candidate))
     return row

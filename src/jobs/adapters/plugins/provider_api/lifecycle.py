@@ -127,6 +127,8 @@ def run_registry_entries_source(
             source_state_rows=source_state_rows,
             force_refresh_all=force_refresh_all,
         )
+        if not clean_text(entry_report.get("sourceId")):
+            entry_report["sourceId"] = clean_text(source.get("id"))
         details.append(entry_report)
         jobs.extend(source_jobs)
         if error_text:

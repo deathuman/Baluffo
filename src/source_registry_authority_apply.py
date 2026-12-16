@@ -16,10 +16,12 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from src import source_registry_io as _registry_io
 from src.source_registry_auto_approval import apply_discovery_auto_approval
 from src.source_registry_identity import source_identity
 from src.source_registry_pending_merge import merge_run_pending_rows
 from src.source_registry_read_view import apply_registry_read_view, load_source_state_payload
+from src.source_registry_state import transition_fetch_failure_retire
 from src.source_registry_write_lock import source_registry_write_lock
 from src.storage.baluffo_store import DEFAULT_DB_NAME, BaluffoStore, BaluffoStoreError
 from src.storage.source_registry_runtime import (
@@ -66,11 +68,12 @@ def _publish_authority_state(
     runtime: SourceRegistryRuntimeStore,
     state: JsonState,
     tombstones: dict[str, dict[str, Any]],
+    reason: str = "discovery_auto_approval",
 ) -> None:
     runtime.replace_state(
         state=state,
         tombstones=tombstones,
-        reason="discovery_auto_approval",
+        reason=reason,
     )
     hashes = runtime.parity_hash()
     if hashes["stateHash"] != source_registry_state_hash(state) or hashes[
@@ -272,4 +275,214 @@ def apply_discovery_approval_to_authority(
                 store.close()
 
 
-__all__ = ["apply_discovery_approval_to_authority"]
+def _load_current_state_under_lock(
+    *,
+    active_path: Path,
+    pending_path: Path,
+    rejected_path: Path,
+    load_json_array: Callable[..., Any],
+) -> tuple[
+    JsonState,
+    dict[str, dict[str, Any]],
+    str,
+    BaluffoStore | None,
+    SourceRegistryRuntimeStore | None,
+]:
+    data_dir = Path(active_path).resolve().parent
+    store = _open_store(data_dir)
+    runtime: SourceRegistryRuntimeStore | None = None
+    current: JsonState | None = None
+    current_tombstones: dict[str, dict[str, Any]] = {}
+    authority = "json"
+    if store is not None:
+        if store.get_authority_modes().get("sourceRegistry") == "sqlite":
+            runtime = SourceRegistryRuntimeStore(store)
+            if runtime.current_generation():
+                current = runtime.current_state()
+                current_tombstones = runtime.current_tombstones()
+                authority = "sqlite"
+    if current is None:
+        current = _json_bucket_state(
+            active_path=active_path,
+            pending_path=pending_path,
+            rejected_path=rejected_path,
+            load_json_array=load_json_array,
+        )
+    return current, current_tombstones, authority, store, runtime
+
+
+def load_registry_read_view(
+    *,
+    active_path: Path,
+    pending_path: Path,
+    rejected_path: Path,
+    source_state_payload: Mapping[str, Any] | None = None,
+    load_json_array: Callable[..., Any] | None = None,
+) -> tuple[JsonState, str]:
+    """Load the current authority's reader view without mutating it."""
+    loader = load_json_array or _registry_io.load_json_array
+    current, _tombstones, authority, store, _runtime = _load_current_state_under_lock(
+        active_path=active_path,
+        pending_path=pending_path,
+        rejected_path=rejected_path,
+        load_json_array=loader,
+    )
+    try:
+        payload = (
+            source_state_payload
+            if source_state_payload is not None
+            else load_source_state_payload(active_path)
+        )
+        view = apply_registry_read_view(current, payload)
+        return view, authority
+    finally:
+        if store is not None:
+            store.close()
+
+
+def _retired_row_on_current(
+    active_row: Mapping[str, Any], retired_row: Mapping[str, Any], *, fallback_at: str
+) -> dict[str, Any]:
+    """Apply retirement metadata to the current authority row, not a stale snapshot."""
+    evidence = retired_row.get("retirementEvidence")
+    updated = transition_fetch_failure_retire(
+        dict(active_row),
+        retired_by=str(retired_row.get("stateChangedBy") or "fetch_failure_retirement"),
+        at=str(retired_row.get("retiredAt") or fallback_at),
+        evidence=evidence if isinstance(evidence, Mapping) else None,
+    )
+    for key in (
+        "candidateState",
+        "hiddenFromDefault",
+        "pendingReason",
+        "retiredAt",
+        "retiredReason",
+        "retiredBy",
+        "retirementEvidence",
+    ):
+        if key in retired_row:
+            updated[key] = retired_row[key]
+    return updated
+
+
+def apply_registry_retirement_delta_to_authority(
+    *,
+    active_path: Path,
+    pending_path: Path,
+    rejected_path: Path,
+    retired_rows: Sequence[Mapping[str, Any]],
+    reason: str,
+    source_state_payload: Mapping[str, Any] | None = None,
+    load_json_array: Callable[..., Any] | None = None,
+    save_registry_state_atomic: Callable[..., Any] | None = None,
+    save_json_atomic: Callable[..., Any] | None = None,
+    lock_timeout_s: float | None = None,
+) -> tuple[JsonState, dict[str, Any], str]:
+    """Move active rows to hidden pending under the authority lock and publish.
+
+    The delta is applied to the current authority state, so concurrent admin edits
+    to the row survive; only the retirement lifecycle and audit fields change.
+    SQLite is published first when it is the authority, mirroring
+    ``apply_discovery_approval_to_authority``; JSON exports are regenerated from
+    the read view every reader sees.
+    """
+    loader = load_json_array or _registry_io.load_json_array
+    save_state = save_registry_state_atomic or _registry_io.save_registry_state_atomic
+    save_json = save_json_atomic or _registry_io.save_json_atomic
+    requested = [dict(row) for row in retired_rows if isinstance(row, Mapping)]
+    retired_lookup: dict[str, dict[str, Any]] = {}
+    for row in requested:
+        identity = source_identity(row)
+        if identity:
+            retired_lookup[identity] = row
+    data_dir = Path(active_path).resolve().parent
+    with source_registry_write_lock(data_dir, timeout_s=lock_timeout_s):
+        current, tombstones, _current_authority, store, runtime = _load_current_state_under_lock(
+            active_path=active_path,
+            pending_path=pending_path,
+            rejected_path=rejected_path,
+            load_json_array=loader,
+        )
+        try:
+            fallback_at = str(next(iter(retired_lookup.values()), {}).get("retiredAt") or "")
+            kept_active: list[dict[str, Any]] = []
+            moved: list[dict[str, Any]] = []
+            matched_ids: set[str] = set()
+            for active_row in current["active"]:
+                identity = source_identity(active_row)
+                retired = retired_lookup.get(identity)
+                if retired is None:
+                    kept_active.append(dict(active_row))
+                    continue
+                moved.append(_retired_row_on_current(active_row, retired, fallback_at=fallback_at))
+                matched_ids.add(identity)
+            moved_ids = {source_identity(row) for row in moved}
+            pending = [
+                dict(row) for row in current["pending"] if source_identity(row) not in moved_ids
+            ]
+            pending.extend(moved)
+            raw_state: JsonState = {
+                "active": kept_active,
+                "pending": pending,
+                "rejected": [dict(row) for row in current["rejected"]],
+            }
+            payload = (
+                source_state_payload
+                if source_state_payload is not None
+                else load_source_state_payload(active_path)
+            )
+            next_state = apply_registry_read_view(raw_state, payload)
+            publish_error: Exception | None = None
+            authority = "json"
+            if runtime is not None:
+                try:
+                    _publish_authority_state(
+                        runtime=runtime,
+                        state=next_state,
+                        tombstones=tombstones,
+                        reason=reason,
+                    )
+                    authority = "sqlite"
+                except _AUTHORITY_ERRORS as exc:
+                    publish_error = exc
+            if publish_error is not None and store is not None:
+                store.set_authority_mode(
+                    "sourceRegistry",
+                    "json",
+                    reason=f"{reason}_write_failed",
+                )
+                authority = "json"
+            _write_json_exports(
+                active_path=active_path,
+                pending_path=pending_path,
+                rejected_path=rejected_path,
+                state=next_state,
+                tombstones=tombstones,
+                save_registry_state_atomic=save_state,
+                save_json_atomic=save_json,
+            )
+            missing_active_ids = sorted(
+                source_id
+                for source_id, row in ((str(row.get("id") or ""), row) for row in requested)
+                if source_identity(row) and source_identity(row) not in matched_ids
+            )
+            return (
+                next_state,
+                {
+                    "requested": len(requested),
+                    "retired": len(moved),
+                    "matchedSourceIds": sorted(matched_ids),
+                    "missingActiveIds": missing_active_ids,
+                },
+                authority,
+            )
+        finally:
+            if store is not None:
+                store.close()
+
+
+__all__ = [
+    "apply_discovery_approval_to_authority",
+    "apply_registry_retirement_delta_to_authority",
+    "load_registry_read_view",
+]

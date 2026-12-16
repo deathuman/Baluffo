@@ -156,12 +156,12 @@ test("admin source tracks are container-independent and size their scroller to c
 test("phone source cards must not blank the operations history rows", () => {
   // The run-history rows carry `.admin-source-row` too (ops-history.js emits
   // `admin-user-row admin-source-row admin-ops-history-row`). The phone card
-  // block hides every `.admin-cell` that is not one of the labeled source cells,
-  // and history cells have no `data-label`, so the run table drew its header and
-  // 52px row stripes with no text. The two generic rules in that block must stay
-  // scoped to the source rows; a `:not(.admin-ops-history-row)` guard on each is
-  // what keeps the history table a table. The labeled-cell rules do not match
-  // history cells and are deliberately not pinned here.
+  // block hides every `.admin-cell` that is not one of the labeled source cells.
+  // Left unguarded, that rule blanked the run rows (the pre-0.3.087 stylesheet
+  // did exactly this). The two generic rules in that block must stay scoped to
+  // the source rows; a `:not(.admin-ops-history-row)` guard on each is what keeps
+  // the history table a table. The labeled-cell rules do not match history cells
+  // and are deliberately not pinned here.
   const phone = mediaBlocks
     .filter((block) => block.condition === "(max-width: 700px)")
     .map((block) => block.body)
@@ -234,7 +234,7 @@ test("operations history keeps its header and rows aligned and reachable", () =>
   // overflows its own parent, so no ancestor scroller has anything to scroll.
   //
   // Only the base (unguarded) track list is checked. The `520px` block
-  // deliberately replaces it with five fluid columns that fit the container.
+  // deliberately replaces it with stacked phone cards.
   const tracksFor = (selector) => ruleBodies(unguarded, selector)
     .filter((body) => /grid-template-columns:/.test(body))
     .map((body) => (body.match(/grid-template-columns:([^;]+);/)?.[1] || "").replace(/\s+/g, " ").trim());
@@ -298,8 +298,8 @@ test("operations history keeps its header and rows aligned and reachable", () =>
     );
   }
 
-  // Guarded away from the 520px block, where five fluid tracks already fit: the
-  // floor there would force a sideways scroll on a layout that needs none.
+  // Guarded away from the 520px block, which switches to stacked phone cards:
+  // the floor there would force a sideways scroll on a layout that needs none.
   const opsSizing = css.match(/@media\s*\(min-width:\s*521px\)\s*\{[\s\S]*?\.admin-ops-completed-runs\s*>\s*\.jobs-table-body\s*\{[\s\S]*?min-width:\s*[\d.]+rem/);
   assert.ok(opsSizing, "the ops width floor must stay behind the 521px guard");
 
@@ -347,28 +347,6 @@ test("operations history keeps its header and rows aligned and reachable", () =>
     assert.match(sticky, /left:\s*0/, `the ${label} label must pin to the scroller's left edge`);
   }
 
-  // The 520px block replaces the tracks with five fluid columns that fit.
-  const narrowBlock = mediaBlocks.filter((b) => b.condition === "(max-width: 520px)").map((b) => b.body).join("\n");
-  assert.match(narrowBlock, /\.admin-ops-history-row\s*\{[\s\S]*minmax\(0, 0\.75fr\)/);
-
-  // Five tracks for seven cells, so both trailing cells must be hidden together.
-  // Leaving one behind wraps it onto an implicit second grid row, which the 52px
-  // `overflow: hidden` on `.admin-source-row` then clips — the abort button
-  // rendered but could not be seen or clicked.
-  const hiddenInNarrow = new Set();
-  for (const match of narrowBlock.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    if (!/display:\s*none/.test(match[2])) continue;
-    match[1].split(",").map((part) => part.trim()).forEach((selector) => hiddenInNarrow.add(selector));
-  }
-  for (const nth of [6, 7]) {
-    for (const prefix of [".admin-ops-history-header > div", ".admin-ops-history-row > .admin-cell"]) {
-      const selector = `${prefix}:nth-child(${nth})`;
-      assert.ok(
-        hiddenInNarrow.has(selector),
-        `the narrow layout must hide ${selector} or it wraps onto a clipped second row`
-      );
-    }
-  }
 });
 
 test("admin source rows keep their virtualization height pinned", () => {

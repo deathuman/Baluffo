@@ -252,7 +252,7 @@ test("admin ops history: the finished column stays compact and keeps the full st
     olderCompletedRows: []
   });
 
-  const cells = Array.from(historyEl.innerHTML.matchAll(/<div class="admin-cell" data-tooltip="([^"]*)">([^<]*)<\/div>/g));
+  const cells = Array.from(historyEl.innerHTML.matchAll(/<div class="admin-cell"[^>]*data-tooltip="([^"]*)"[^>]*>([^<]*)<\/div>/g));
   const finished = cells.map((match) => ({ title: match[1], text: match[2] }));
 
   // The current-year stamp omits the year; an older one keeps it. The month is

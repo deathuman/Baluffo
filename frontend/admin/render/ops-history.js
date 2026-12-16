@@ -39,6 +39,16 @@ function resolveRunDetailHost(inspectorContentEl) {
   return el && typeof el.addEventListener === "function" ? el : null;
 }
 
+const OPS_HISTORY_COLUMN_LABELS = [
+  "Type",
+  "Status",
+  "Duration",
+  "Progress / Summary",
+  "Failed",
+  "Finished",
+  "Actions"
+];
+
 const TASK_TYPE_LABELS = new Map([
   ["discovery", "Discovery"],
   ["pipeline", "Pipeline"],
@@ -672,13 +682,13 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
       : "";
     return `
       <div class="admin-user-row admin-source-row admin-ops-history-row${view.isRunning ? " admin-ops-history-row-running" : ""}${view.key === selectedView?.key ? " admin-ops-history-row-selected" : ""}${view.progressStale ? " admin-ops-progress-stale" : ""}${String(view.statusText || "").toLowerCase() === "approaching" ? " admin-ops-history-row-approaching" : ""}" data-row-area="${view.rowArea}" data-run-key="${escapeHtml(view.key)}" tabindex="0"${tooltipAttrs("Open this run's details in the inspector")}>
-        <div class="admin-cell">${escapeHtml(view.typeText)}</div>
-        <div class="admin-cell"><span class="admin-status-chip ${view.statusClass}"${tooltipAttrs(view.statusTitle)}>${escapeHtml(view.statusText)}</span></div>
-        <div class="admin-cell">${escapeHtml(view.durationText)}</div>
-        <div class="admin-cell"${tooltipAttrs(outputOrQueuedTitle)}>${escapeHtml(view.outputOrQueuedText)}</div>
-        <div class="admin-cell"${tooltipAttrs(view.failedTitle)}>${escapeHtml(view.failedText)}</div>
-        <div class="admin-cell"${tooltipAttrs(view.finishedTitle)}>${escapeHtml(view.finishedText)}</div>
-        <div class="admin-cell admin-ops-history-actions">${actionButton}</div>
+        <div class="admin-cell" data-label="${OPS_HISTORY_COLUMN_LABELS[0]}">${escapeHtml(view.typeText)}</div>
+        <div class="admin-cell" data-label="${OPS_HISTORY_COLUMN_LABELS[1]}"><span class="admin-status-chip ${view.statusClass}"${tooltipAttrs(view.statusTitle)}>${escapeHtml(view.statusText)}</span></div>
+        <div class="admin-cell" data-label="${OPS_HISTORY_COLUMN_LABELS[2]}">${escapeHtml(view.durationText)}</div>
+        <div class="admin-cell" data-label="${OPS_HISTORY_COLUMN_LABELS[3]}"${tooltipAttrs(outputOrQueuedTitle)}>${escapeHtml(view.outputOrQueuedText)}</div>
+        <div class="admin-cell" data-label="${OPS_HISTORY_COLUMN_LABELS[4]}"${tooltipAttrs(view.failedTitle)}>${escapeHtml(view.failedText)}</div>
+        <div class="admin-cell" data-label="${OPS_HISTORY_COLUMN_LABELS[5]}"${tooltipAttrs(view.finishedTitle)}>${escapeHtml(view.finishedText)}</div>
+        <div class="admin-cell admin-ops-history-actions" data-label="${OPS_HISTORY_COLUMN_LABELS[6]}">${actionButton}</div>
       </div>
     `;
   }).join("");
@@ -689,20 +699,15 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
   // the body is the sized element, the extra div only added a level for the row
   // click handler to see through.
   const renderCompletedRows = views => renderCompactRows(views);
+  const historyHeaderHtml = `<div class="admin-row-header admin-ops-history-header">
+          ${OPS_HISTORY_COLUMN_LABELS.map(label => `<div>${label}</div>`).join("\n          ")}
+        </div>`;
 
   historyEl.innerHTML = `
     <div class="admin-ops-current-runs">
       <div class="admin-ops-history-title">Current Runs</div>
       <div class="jobs-table-header">
-        <div class="admin-row-header admin-ops-history-header">
-          <div>Type</div>
-          <div>Status</div>
-          <div>Duration</div>
-          <div>Progress / Summary</div>
-          <div>Failed</div>
-          <div>Finished</div>
-          <div>Actions</div>
-        </div>
+        ${historyHeaderHtml}
       </div>
       <div class="jobs-table-body">
         ${currentViews.length
@@ -717,15 +722,7 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
     <details class="admin-ops-history-recent admin-ops-completed-runs">
       <summary>Recent Runs${visibleCompletedViews.length ? ` (${visibleCompletedViews.length})` : ""}</summary>
       <div class="jobs-table-header">
-        <div class="admin-row-header admin-ops-history-header">
-          <div>Type</div>
-          <div>Status</div>
-          <div>Duration</div>
-          <div>Progress / Summary</div>
-          <div>Failed</div>
-          <div>Finished</div>
-          <div>Actions</div>
-        </div>
+        ${historyHeaderHtml}
       </div>
       <div class="jobs-table-body">
         ${visibleCompletedViews.length
