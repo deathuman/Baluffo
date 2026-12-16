@@ -16,14 +16,18 @@ def set_source_diagnostics(
     provider_url: str = "",
     details: list[dict[str, Any]] | None = None,
     partial_errors: list[str] | None = None,
+    partial_failure: dict[str, Any] | None = None,
 ) -> None:
-    SOURCE_DIAGNOSTICS[source_name] = {
+    payload: dict[str, Any] = {
         "adapter": clean_text(adapter) or "unknown",
         "studio": clean_text(studio) or "multiple",
         "providerUrl": clean_text(provider_url),
         "details": details or [],
         "partialErrors": partial_errors or [],
     }
+    if partial_failure:
+        payload["partialFailure"] = partial_failure
+    SOURCE_DIAGNOSTICS[source_name] = payload
 
 
 __all__ = ["SOURCE_DIAGNOSTICS", "set_source_diagnostics"]

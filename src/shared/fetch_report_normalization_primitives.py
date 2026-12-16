@@ -109,6 +109,38 @@ def _parser_accounting_fields(
     return fields
 
 
+_PARTIAL_FAILURE_NUMBER_KEYS = (
+    "failedBoards",
+    "totalBoards",
+    "succeededBoards",
+    "skippedBoards",
+    "rateLimitedBoards",
+    "http429Count",
+)
+
+
+def _partial_failure_fields(source: dict[str, Any]) -> dict[str, Any]:
+    """Carry provider-family partial failure evidence without dropping it on normalize."""
+    fields: dict[str, Any] = {}
+    partial_errors = [
+        _clean_text(item) for item in as_json_list(source.get("partialErrors")) if _clean_text(item)
+    ]
+    if partial_errors:
+        fields["partialErrors"] = partial_errors
+    raw = as_json_object(source.get("partialFailure"))
+    if raw:
+        clean: dict[str, Any] = {}
+        summary = _clean_text(raw.get("summary"))
+        if summary:
+            clean["summary"] = summary
+        for key in _PARTIAL_FAILURE_NUMBER_KEYS:
+            if key in raw:
+                clean[key] = _clamped_int(raw.get(key))
+        if clean:
+            fields["partialFailure"] = clean
+    return fields
+
+
 @dataclass(frozen=True)
 class _SourceRowBaseOptions:
     clean_text_func: Callable[[Any], str]
@@ -306,6 +338,7 @@ def normalize_fetch_report_source_row_base(
     # boards served), matching each board's own detail row; `loss` still describes the
     # loader-to-output flow, which is why it can read 0 for a fully filtered family.
     payload.update(_parser_accounting_fields(src, clean_text_func=clean_text_func))
+    payload.update(_partial_failure_fields(src))
     # Additive: a stored report written before this key backfills from the same row
     # fields, so Retry classifies old reports too instead of treating every source as
     # unclassified and re-queuing the dead ones.

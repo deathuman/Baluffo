@@ -19,7 +19,7 @@ from src.jobs.models import CanonicalJob
 from src.jobs.row_payload import row_payload
 from src.jobs.text_utils import clean_text, norm_text
 from src.shared.fetch_report_progress import split_source_kept_counts
-from src.shared.json_shapes import as_json_list, json_object_rows
+from src.shared.json_shapes import as_json_list, as_json_object, json_object_rows
 from src.shared.zero_extraction import is_zero_extraction_row, zero_extraction_reason
 from src.source_registry_identity import source_identity, source_url_fingerprint
 
@@ -72,7 +72,7 @@ def _has_ok_warning(row: dict[str, Any]) -> bool:
         values = as_json_list(row.get(key))
         if any(clean_text(item) for item in values):
             return True
-    return False
+    return bool(clean_text(as_json_object(row.get("partialFailure")).get("summary")))
 
 
 def build_pipeline_summary(

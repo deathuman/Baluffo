@@ -726,8 +726,16 @@ def _apply_partial_errors_and_low_confidence(
     partial_errors = [
         clean_text(err) for err in as_json_list(diag.get("partialErrors")) if clean_text(err)
     ]
+    partial_failure = as_json_object(diag.get("partialFailure"))
+    if partial_failure:
+        report["partialFailure"] = partial_failure
     if partial_errors:
-        report["error"] = "; ".join(format_source_error(name, err) for err in partial_errors[:6])
+        report["partialErrors"] = partial_errors
+        summary = clean_text(partial_failure.get("summary"))
+        entries = ([summary] if summary else []) + partial_errors[
+            : max(0, 6 - (1 if summary else 0))
+        ]
+        report["error"] = "; ".join(format_source_error(name, err) for err in entries[:6])
     detail_rows = json_object_rows(diag.get("details"))
     if detail_rows and all(
         norm_text(detail.get("status")) in {"error", "failed"} for detail in detail_rows

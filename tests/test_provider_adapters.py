@@ -39,8 +39,9 @@ class _FakeDeps:
         retries: int,
         backoff_s: float,
         capture_headers: dict[str, str] | None = None,
+        retry_after: Callable[[Exception], float] | None = None,
     ) -> str:
-        _ = retries, backoff_s, capture_headers
+        _ = retries, backoff_s, capture_headers, retry_after
         return fetch_text(url, timeout_s)
 
     def set_source_diagnostics(
