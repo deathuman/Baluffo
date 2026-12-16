@@ -30,7 +30,7 @@ The candidate artifact is older than the latest directory audit artifacts from 2
 | Dimension | Top buckets |
 | --- | --- |
 | Total candidates | 142 validated candidates; 141 have `jobsFound == 0`; 1 has `jobsFound > 0`. |
-| Source directory | `game_studios_sheet`: 136 zero-job rows; missing source directory: 5. |
+| Source directory | `sheet_directory`: 136 zero-job rows; missing source directory: 5. |
 | Discovery method | `sheet_directory`: 136; `seed_careers_page`: 3; `pattern`: 2. |
 | Discovery stage | `sheet_directory`: 136; `web_provider`: 2; `provider_pattern`: 2; `generic_static`: 1. |
 | Adapter split | `static`: 110; provider adapters: 31. |

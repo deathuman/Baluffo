@@ -310,18 +310,14 @@ def test_run_discovery_gameprog_uses_audit_metadata() -> None:
             assert summary["complete"] is True
 
 
-def test_run_discovery_default_sheet_directory_reports_audit_summary_and_reuses_cache() -> None:
+def test_run_discovery_configured_sheet_directory_reports_audit_summary_and_reuses_cache() -> None:
     with workspace_tmpdir("directory-audit-report-sheet-default") as root:
         with override_discovery_runtime(
             root,
             studio_seeds=[],
             static_candidates=[],
-            extra_config_overrides={
-                "GAME_STUDIOS_SHEET_ID": "sheet_test",
-                "GAME_STUDIOS_SHEET_GID": "1",
-            },
         ) as paths:
-            sheet_url = sd.game_studios_sheet_candidate_urls("sheet_test", "1")[0]
+            sheet_url = sd.sheet_directory_candidate_urls("sheet_test", "1")[0]
             audit_path = root / "sheet-audit.json"
             config = {
                 "stageToggles": {
@@ -335,6 +331,8 @@ def test_run_discovery_default_sheet_directory_reports_audit_summary_and_reuses_
                     "webSearch": False,
                 },
                 "sheetDirectory": {
+                    "sheetId": "sheet_test",
+                    "gid": "1",
                     "activeAuditPath": str(audit_path),
                     "activeAuditTtlMinutes": 60,
                 },
@@ -398,10 +396,6 @@ def test_run_discovery_sheet_directory_uses_audit_path() -> None:
             root,
             studio_seeds=[],
             static_candidates=[],
-            extra_config_overrides={
-                "GAME_STUDIOS_SHEET_ID": "sheet_test",
-                "GAME_STUDIOS_SHEET_GID": "1",
-            },
         ) as paths:
             config = {
                 "stageToggles": {
@@ -415,13 +409,15 @@ def test_run_discovery_sheet_directory_uses_audit_path() -> None:
                     "webSearch": False,
                 },
                 "sheetDirectory": {
+                    "sheetId": "sheet_test",
+                    "gid": "1",
                     "activeAuditPath": str(root / "sheet-audit.json"),
                 },
                 "gamesmap": {"enabled": False},
                 "gameprog": {"enabled": False},
                 "gamedevmap": {"enabled": False},
             }
-            sheet_url = sd.game_studios_sheet_candidate_urls("sheet_test", "1")[0]
+            sheet_url = sd.sheet_directory_candidate_urls("sheet_test", "1")[0]
             provider_api = (
                 "https://boards-api.greenhouse.io/v1/boards/examplestudio/jobs?content=true"
             )
@@ -435,7 +431,7 @@ x,Example Studio,Remote,yes,https://boards.greenhouse.io/examplestudio
 
             with mock.patch.object(
                 discovery_orchestrator,
-                "discover_game_studio_sheet_candidates",
+                "discover_sheet_directory_candidates",
                 side_effect=AssertionError("sheet directory should use audit path"),
             ) as direct_scan:
                 report = sd.run_discovery(

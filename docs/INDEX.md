@@ -36,7 +36,6 @@ Compatibility roots are entrypoints or shims only. The root-to-leaf routing tabl
 | [`fetcher-runtime-contracts.md`](fetcher-runtime-contracts.md) | **Canonical contract** | Fetcher presets, runtime files, and fetch execution |
 | [`sync-contract.md`](sync-contract.md) | **Canonical contract** | Source-sync snapshot shape and release-path notes |
 | [`storage-contract.md`](storage-contract.md) | **Canonical contract** | Storage authority boundaries, SQLite/WAL discipline, and migrations |
-| [`game-studios-sheet.md`](game-studios-sheet.md) | Narrow contract | Google Sheet input for the game-studios directory funnel |
 
 ## Subsystem Deep Dives
 

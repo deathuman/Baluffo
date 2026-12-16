@@ -498,7 +498,6 @@ These scripts are NOT referenced in package.json, GitHub Actions CI, or imported
 | `benchmark_discovery_probe.py` | 215 | Discovery probe benchmark (not in CI) |
 | `check_complexity_baseline.py` | 195 | Complexity baseline check |
 | `generate_report.py` | 213 | Standalone report generation |
-| `game_studios_sheet_funnel.py` | 144 | Game studios sheet funnel |
 | `refresh_url_patches.py` | 76 | URL patch refresh |
 | `audit_json_artifacts.py` | 76 | JSON artifact audit |
 | `location_unknown_country_manifest.py` | 71 | Unknown country location manifest |
@@ -511,7 +510,7 @@ These may be invoked manually by developers or through the bridge task system. `
 
 **Verdict**: Investigate whether these can be archived. If all are developer tools, consider an `ARCHIVED_SCRIPTS.md` or move to a `scripts/archive/` directory.
 
-**Re-audited 2026-08-19 (item 13)**: the "unreferenced" claim was largely stale. 12 of the 16 have tests, CI/config references, or runbook documentation and are kept; the 4 one-off tools with no reference path (`repro_discovery_spawn.py`, `generate_report.py`, `game_studios_sheet_funnel.py`, `refresh_url_patches.py`) were moved to `scripts/archive/` with recovery instructions in `scripts/ARCHIVED_SCRIPTS.md`.
+**Re-audited 2026-08-19 (item 13)**: the "unreferenced" claim was largely stale. 12 of the 15 have tests, CI/config references, or runbook documentation and are kept; the 3 one-off tools with no reference path (`repro_discovery_spawn.py`, `generate_report.py`, `refresh_url_patches.py`) were moved to `scripts/archive/` with recovery instructions in `scripts/ARCHIVED_SCRIPTS.md`.
 
 ## 8. Bridge Large Files (Separate Scope)
 

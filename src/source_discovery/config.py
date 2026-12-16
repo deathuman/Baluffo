@@ -292,10 +292,6 @@ DISCOVERY_LOG_PATH = str(
     os.getenv("BALUFFO_DISCOVERY_LOG_PATH") or _STORAGE_DEFAULTS["source_discovery_log_path"]
 ).strip()
 
-GAME_STUDIOS_SHEET_ID = "1nHKWmwElNhap2It0jY7QHaRIdWojhaKt6Mll4UBOTT4"
-GAME_STUDIOS_SHEET_GID = "567781753"
-GAME_STUDIOS_SHEET_URL = f"https://docs.google.com/spreadsheets/d/{GAME_STUDIOS_SHEET_ID}/edit?gid={GAME_STUDIOS_SHEET_GID}"
-
 DEFAULT_STUDIO_SEEDS: list[dict[str, Any]] = [
     {
         "studio": "Guerrilla Games",
@@ -382,12 +378,6 @@ DEFAULT_DISCOVERY_CONFIG: dict[str, Any] = {
         ],
         "fetchConcurrency": 24,
         "perHostConcurrency": 3,
-    },
-    "sheetDirectory": {
-        "activeAuditRecoveryEnabled": True,
-        "activeAuditRecoveryUrlLimit": 6,
-        "activeAuditPath": "data/sheet-directory-discovery-audit.json",
-        "activeAuditTtlMinutes": 360,
     },
     "webSearch": {
         "activeAuditRecoveryEnabled": True,

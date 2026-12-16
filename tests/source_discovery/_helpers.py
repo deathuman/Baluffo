@@ -131,7 +131,7 @@ def patch_empty_generator_stages(*, probe):
     with (
         mock.patch.object(
             discovery_orchestrator,
-            "discover_game_studio_sheet_candidates",
+            "discover_sheet_directory_candidates",
             return_value=([], [], []),
         ),
         mock.patch.object(

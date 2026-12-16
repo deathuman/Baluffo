@@ -416,7 +416,6 @@ On a deployed host, a mismatch can appear after a completed discovery if auto-ap
 | Check | Action |
 |-------|--------|
 | Network access | Verify internet access for DuckDuckGo search |
-| Sheet ID configured | Check `GAME_STUDIOS_SHEET_ID` in `src/source_discovery/config.py` |
 | Probe concurrency | Increase `BALUFFO_DISCOVERY_PROBE_CONCURRENCY_TOTAL` |
 
 ### Discovery takes too long

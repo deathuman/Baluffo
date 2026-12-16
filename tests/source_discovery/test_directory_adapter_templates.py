@@ -134,14 +134,14 @@ def test_build_known_directory_entry_candidate_prefers_provider_and_adds_metadat
         nl_priority=False,
         discovery_method="sheet_directory",
         discovery_stage="sheet_directory",
-        evidence_source="game_studios_sheet",
+        evidence_source="sheet_directory",
         evidence_types=["sheet_directory", "sheet_row"],
         evidence_score=46,
         name_suffix="Sheet",
         enabled_by_default=None,
         weak_signal=False,
         extra_fields={
-            "sourceDirectory": "game_studios_sheet",
+            "sourceDirectory": "sheet_directory",
             "sourceDirectoryEntryUrl": "https://boards.greenhouse.io/example",
         },
         infer_provider=infer_provider,
@@ -152,7 +152,7 @@ def test_build_known_directory_entry_candidate_prefers_provider_and_adds_metadat
     assert row["evidenceTypes"] == ["provider_url", "sheet_directory", "sheet_row"]
     assert row["evidenceScore"] == 46
     assert row["careersUrl"] == "https://boards.greenhouse.io/example"
-    assert row["sourceDirectory"] == "game_studios_sheet"
+    assert row["sourceDirectory"] == "sheet_directory"
 
 
 def test_build_known_directory_entry_candidate_falls_back_to_static_shape() -> None:
@@ -162,14 +162,14 @@ def test_build_known_directory_entry_candidate_falls_back_to_static_shape() -> N
         nl_priority=False,
         discovery_method="sheet_directory",
         discovery_stage="sheet_directory",
-        evidence_source="game_studios_sheet",
+        evidence_source="sheet_directory",
         evidence_types=["sheet_directory", "sheet_roles_open_speculative"],
         evidence_score=18,
         name_suffix="Sheet",
         enabled_by_default=None,
         weak_signal=True,
         extra_fields={
-            "sourceDirectory": "game_studios_sheet",
+            "sourceDirectory": "sheet_directory",
             "sourceDirectoryEntryUrl": "https://example.com/careers",
         },
         infer_provider=lambda *_args, **_kwargs: None,
@@ -180,7 +180,7 @@ def test_build_known_directory_entry_candidate_falls_back_to_static_shape() -> N
     assert "enabledByDefault" not in row
     assert row["weakSignal"] is True
     assert row["discoveryStage"] == "sheet_directory"
-    assert row["sourceDirectory"] == "game_studios_sheet"
+    assert row["sourceDirectory"] == "sheet_directory"
 
 
 def test_empty_directory_scan_result_preserves_template_fields() -> None:

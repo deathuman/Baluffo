@@ -62,7 +62,7 @@
     "tests/jobs_static/test_detail_fallback.py": 928,
     "tests/jobs_static/test_scrapy_static_runtime.py": 520,
     "tests/source_discovery/test_candidate_generation.py": 828,
-    "tests/source_discovery/test_config_and_helpers.py": 563,
+    "tests/source_discovery/test_config_and_helpers.py": 567,
     "tests/source_discovery/test_coverage_targets.py": 404,
     "tests/source_discovery/test_active_audit_runtime.py": 966,
     "tests/source_discovery/test_directory_sources.py": 800,

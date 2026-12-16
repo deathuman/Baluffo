@@ -32,6 +32,10 @@ from ._helpers import (
 )
 
 
+def test_removed_retired_sheet_entry_is_not_configured() -> None:
+    assert "sheetDirectory" not in sd.DEFAULT_DISCOVERY_CONFIG
+
+
 def test_adapter_queue_caps_use_updated_provider_growth_defaults() -> None:
     assert sd.ADAPTER_QUEUE_CAPS == {
         "greenhouse": 12,
@@ -140,7 +144,7 @@ def test_apply_queue_balancing_covers_provider_bias_and_google_sheet_cap_bypass(
                     "jobsFound": 2,
                     "pages": [f"https://sheet.example/jobs/{index}"],
                     "discoveryStage": "sheet_directory",
-                    "sourceDirectory": "game_studios_sheet",
+                    "sourceDirectory": "sheet_directory",
                     "careersUrl": f"https://sheet.example/jobs/{index}",
                     "sourceDirectoryEntryUrl": f"https://sheet.example/jobs/{index}",
                 }
@@ -167,7 +171,7 @@ def test_apply_queue_balancing_covers_provider_bias_and_google_sheet_cap_bypass(
                     "jobsFound": 2,
                     "pages": [f"https://sheet.example/jobs/{index}"],
                     "discoveryStage": "sheet_directory",
-                    "sourceDirectory": "game_studios_sheet",
+                    "sourceDirectory": "sheet_directory",
                     "careersUrl": f"https://sheet.example/jobs/{index}",
                     "sourceDirectoryEntryUrl": f"https://sheet.example/jobs/{index}",
                 }
@@ -241,7 +245,7 @@ def test_apply_sheet_directory_static_probe_cap_bypasses_cap_for_uncapped_mode()
             "jobsFound": 2,
             "pages": [f"https://sheet-{index}.example/jobs"],
             "discoveryStage": "sheet_directory",
-            "sourceDirectory": "game_studios_sheet",
+            "sourceDirectory": "sheet_directory",
         }
         for index in range(12)
     ]

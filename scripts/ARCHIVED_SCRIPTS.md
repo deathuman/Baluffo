@@ -13,12 +13,11 @@ git show <commit>:scripts/archive/<name>.py
 |--------|-------|-------------|--------------|
 | `repro_discovery_spawn.py` | 259 | Reproduce admin-bridge style discovery spawn and detect "stuck on Initializing" (mirrors `TaskLaunchApi.run_background_script` env for discovery) | 2026-03-30 |
 | `generate_report.py` | 213 | Generate a readiness report (pillar scores / maturity level) from `analyze_repo.py` JSON analysis | 2026-03-24 |
-| `game_studios_sheet_funnel.py` | 144 | Report funnel: game-studios sheet → registry → pipeline outcome counts from data-dir artifacts | 2026-03-24 |
 | `refresh_url_patches.py` | 77 | Refresh URL patches from a discovery report using shared discovery helpers | 2026-05-20 |
 
 ## Why archived
 
-Audited 2026-08-19 (plan item 13 re-audit): none of these four are imported by
+Audited 2026-08-19 (plan item 13 re-audit): none of these three are imported by
 any `src/` or `tests/` module, invoked from `package.json` or GitHub Actions,
 enumerated by repo guardrails, or documented in a runbook. They were one-off
 developer/debug tools with no current reference path.
@@ -26,7 +25,7 @@ developer/debug tools with no current reference path.
 ## Kept in `scripts/` (not dead)
 
 The re-audit also confirmed the plan's "16 unreferenced scripts" claim is
-largely stale — 12 of the 16 are live or documented and stay in place:
+largely stale — 12 of the 15 are live or documented and stay in place:
 
 - **Live via tests**: `source_policy_soak_report.py` (8 dedicated test files),
   `jobs_yield_gate.py`, `backup_e2e_validate.py`, `audit_diff.py`,

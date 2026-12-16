@@ -39,7 +39,7 @@ def _queue_balancing_order(candidates: list[dict[str, Any]]) -> list[dict[str, A
 
 
 def is_google_sheet_candidate(candidate: dict[str, Any]) -> bool:
-    return str(candidate.get("sourceDirectory") or "").strip().lower() == "game_studios_sheet"
+    return str(candidate.get("sourceDirectory") or "").strip().lower() == "sheet_directory"
 
 
 def sheet_directory_static_probe_cap(top_n: int) -> int:

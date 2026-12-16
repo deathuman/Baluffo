@@ -25,9 +25,6 @@ from .config import (
     DUCKDUCKGO_HTML_SEARCH,
     FETCH_MAX_RETRIES,
     FOCUS_KEYWORDS,
-    GAME_STUDIOS_SHEET_GID,
-    GAME_STUDIOS_SHEET_ID,
-    GAME_STUDIOS_SHEET_URL,
     GENERIC_STATIC_BLOCKED_DOMAINS,
     LOW_EVIDENCE_PROBE_LIMIT,
     MIN_PROVIDER_EVIDENCE_TO_PROBE,
@@ -134,10 +131,10 @@ _LAZY_EXPORTS: dict[str, str] = {
     "stage_curated_seed_candidates": "reporting",
     "resolve_discovery_thresholds": "scoring",
     "unique_string_list": "scoring",
-    "discover_game_studio_sheet_candidates": "sheet_directory",
-    "game_studios_sheet_candidate_urls": "sheet_directory",
-    "parse_game_studio_sheet_csv": "sheet_directory",
+    "discover_sheet_directory_candidates": "sheet_directory",
+    "parse_sheet_directory_csv": "sheet_directory",
     "run_sheet_directory_audit": "sheet_directory",
+    "sheet_directory_candidate_urls": "sheet_directory",
     "build_known_careers_url_candidate": "static_candidates",
     "build_static_candidate_from_page": "static_candidates",
     "apply_url_patches_to_candidate": "url_patches",
@@ -255,10 +252,10 @@ if TYPE_CHECKING:  # pragma: no cover - typing-only declarations for the lazy ex
         unique_string_list,
     )
     from .sheet_directory import (
-        discover_game_studio_sheet_candidates,
-        game_studios_sheet_candidate_urls,
-        parse_game_studio_sheet_csv,
+        discover_sheet_directory_candidates,
+        parse_sheet_directory_csv,
         run_sheet_directory_audit,
+        sheet_directory_candidate_urls,
     )
     from .static_candidates import (
         build_known_careers_url_candidate,

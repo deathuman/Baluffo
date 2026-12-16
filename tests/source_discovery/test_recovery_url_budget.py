@@ -9,7 +9,7 @@ _fetch_from = fetch_from
 
 
 def _sheet_url(sheet_id: str = "sheet_test", gid: str = "1") -> str:
-    return sd.game_studios_sheet_candidate_urls(sheet_id, gid)[0]
+    return sd.sheet_directory_candidate_urls(sheet_id, gid)[0]
 
 
 def test_sheet_directory_recovery_url_limit_changes_attempts_and_signature() -> None:

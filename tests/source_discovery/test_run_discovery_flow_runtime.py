@@ -41,7 +41,7 @@ def test_run_discovery_default_and_uncapped_report_runtime_cap_bypass_flags() ->
             "careersUrl": f"https://sheet.example/jobs/{index}",
             "sourceDirectoryEntryUrl": f"https://sheet.example/jobs/{index}",
             "discoveryStage": "sheet_directory",
-            "sourceDirectory": "game_studios_sheet",
+            "sourceDirectory": "sheet_directory",
             "discoveryMethod": "static",
             "evidenceTypes": ["sheet_directory"],
         }
@@ -51,7 +51,9 @@ def test_run_discovery_default_and_uncapped_report_runtime_cap_bypass_flags() ->
     def fake_probe(row, timeout_s, fetcher=None, try_playwright=None, playwright_semaphore=None):
         return True, 2, ""
 
-    config = discovery_config_without_generator_stages()
+    config = discovery_config_without_generator_stages(
+        sheetDirectory={"sheetId": "sheet_test", "gid": "1"}
+    )
 
     def run_preset(preset: str) -> dict:
         with workspace_tmpdir(f"source-discovery-{preset}") as tmp:

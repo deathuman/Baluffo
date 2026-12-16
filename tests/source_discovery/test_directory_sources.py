@@ -33,14 +33,12 @@ from ._helpers import (
 )
 
 
-def test_discover_game_studio_sheet_candidates_reports_parse_failure_when_csv_empty_parse() -> None:
+def test_discover_sheet_directory_candidates_reports_parse_failure_when_csv_empty_parse() -> None:
     """When CSV is non-empty but no rows are parsed, discovery returns a directory_parse failure."""
     with workspace_tmpdir("sheet-directory-public-parse-failure") as root:
         csv_with_wrong_header = "Column A,Column B,Column C\nx,y,z\n"
         payloads = {
-            sd.game_studios_sheet_candidate_urls(
-                sd.GAME_STUDIOS_SHEET_ID, sd.GAME_STUDIOS_SHEET_GID
-            )[0]: csv_with_wrong_header,
+            sd.sheet_directory_candidate_urls("sheet_test", "1")[0]: csv_with_wrong_header,
         }
 
         def fake_fetch(url: str, _: int) -> str:
@@ -48,8 +46,10 @@ def test_discover_game_studio_sheet_candidates_reports_parse_failure_when_csv_em
                 raise RuntimeError(f"unexpected URL: {url}")
             return payloads[url]
 
-        provider, static, failures = sd.discover_game_studio_sheet_candidates(
+        provider, static, failures = sd.discover_sheet_directory_candidates(
             5,
+            sheet_id="sheet_test",
+            gid="1",
             config={"sheetDirectory": {"activeAuditPath": str(root / "sheet-audit.json")}},
             fetcher=fake_fetch,
         )
@@ -517,15 +517,15 @@ def test_parse_gamedevmap_csv_returns_normalized_rows() -> None:
     assert rows[0]["country"] == "Sweden"
 
 
-def test_parse_game_studio_sheet_csv_handles_metadata_rows_and_openings_flag() -> None:
+def test_parse_sheet_directory_csv_handles_metadata_rows_and_openings_flag() -> None:
     csv_text = """,,,,
-,Studios Hiring now,,,Last update: 18 Feb 2026
+,Sheet Directory,,,Last update: 18 Feb 2026
 ,, ,,
 ,Studio,Hiring Location,Roles open (as of 18 Feb),Link
 ,Example Studio,Remote,yes,https://boards.greenhouse.io/example
 ,Example Studio 2,Remote,no,https://jobs.lever.co/example2
 """
-    rows = sd.parse_game_studio_sheet_csv(csv_text)
+    rows = sd.parse_sheet_directory_csv(csv_text)
     assert len(rows) == 2
     assert rows[0]["studio"] == "Example Studio"
     assert rows[0]["careersUrl"] == "https://boards.greenhouse.io/example"
@@ -533,13 +533,13 @@ def test_parse_game_studio_sheet_csv_handles_metadata_rows_and_openings_flag() -
     assert rows[1]["openingsFlag"] == "no"
 
 
-def test_parse_game_studio_sheet_csv_returns_expected_keys() -> None:
-    """Health check: parsed rows must have studio, careersUrl, openingsFlag (game-studios-sheet contract)."""
+def test_parse_sheet_directory_csv_returns_expected_keys() -> None:
+    """Health check: parsed rows must have studio, careersUrl, openingsFlag (sheet directory contract)."""
     csv_text = """,,,,
 ,Studio,Hiring Location,Roles open,Link
 ,Acme Games,Remote,yes,https://example.com/careers
 """
-    rows = sd.parse_game_studio_sheet_csv(csv_text)
+    rows = sd.parse_sheet_directory_csv(csv_text)
     assert len(rows) >= 1
     for row in rows:
         assert "studio" in row

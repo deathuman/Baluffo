@@ -357,9 +357,13 @@ def _prepare_runtime_registry(
     from .directory_audit import clear_directory_audit_summaries
 
     clear_directory_audit_summaries()
+    sheet_id, gid = _configured_sheet_directory_sheet(deps.effective_config)
     stage_enabled = {
         "curatedSeed": _discovery_stage_enabled(deps.effective_config, "curatedSeed"),
-        "sheetDirectory": _discovery_stage_enabled(deps.effective_config, "sheetDirectory"),
+        "sheetDirectory": (
+            _discovery_stage_enabled(deps.effective_config, "sheetDirectory")
+            and bool(sheet_id and gid)
+        ),
         "providerPatterns": _discovery_stage_enabled(deps.effective_config, "providerPatterns"),
         "seedCareersScan": _discovery_stage_enabled(deps.effective_config, "seedCareersScan"),
         "gamesmap": _discovery_stage_enabled(deps.effective_config, "gamesmap"),
@@ -442,11 +446,24 @@ def _run_curated_seed_stage(
         orchestrator.emit_log("Curated seed stage disabled, skipping.")
 
 
+def _configured_sheet_directory_sheet(config: dict[str, Any] | None) -> tuple[str, str]:
+    section = (config or {}).get("sheetDirectory")
+    if not isinstance(section, dict):
+        return "", ""
+    return (
+        str(section.get("sheetId") or "").strip(),
+        str(section.get("gid") or "").strip(),
+    )
+
+
 def _scan_sheet_directory(*, orchestrator: Any, deps: DiscoveryRunDeps) -> ProviderStaticScanRows:
+    sheet_id, gid = _configured_sheet_directory_sheet(deps.effective_config)
+    if not sheet_id or not gid:
+        raise RuntimeError("Sheet directory stage requires sheetDirectory.sheetId and gid.")
     sheet_artifact, _sheet_cache_hit = orchestrator.run_sheet_directory_audit(
         deps.timeout_s,
-        sheet_id=str(discovery_config_module.GAME_STUDIOS_SHEET_ID or "") or None,
-        gid=str(discovery_config_module.GAME_STUDIOS_SHEET_GID or "") or None,
+        sheet_id=sheet_id,
+        gid=gid,
         config=deps.effective_config,
         fetcher=deps.fetcher,
     )
@@ -476,10 +493,10 @@ def _run_sheet_directory_stage(
         enabled=enabled,
         stage_key="sheetDirectory",
         progress_phase="scanning_sources",
-        progress_label="Scanning game studios sheet directory",
-        start_log="Scanning game studios sheet directory for candidate sources.",
-        complete_log_prefix="Game studios sheet scan complete",
-        disabled_log="Game studios sheet stage disabled, skipping.",
+        progress_label="Scanning sheet directory",
+        start_log="Scanning sheet directory for candidate sources.",
+        complete_log_prefix="Sheet directory scan complete",
+        disabled_log="Sheet directory stage disabled, skipping.",
         scan=lambda: _scan_sheet_directory(orchestrator=orchestrator, deps=deps),
         provider_stream="sheet_directory",
         static_stream="sheet_directory",

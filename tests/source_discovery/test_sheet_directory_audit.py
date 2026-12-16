@@ -4,6 +4,8 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
+
 from src.source_discovery import directory_audit
 from tests.helpers.jobs_rows import sheet_csv
 from tests.helpers.report_state import fetch_from
@@ -15,11 +17,11 @@ _sheet_csv = sheet_csv
 
 
 def _sheet_url(sheet_id: str = "sheet_test", gid: str = "1") -> str:
-    return sd.game_studios_sheet_candidate_urls(sheet_id, gid)[0]
+    return sd.sheet_directory_candidate_urls(sheet_id, gid)[0]
 
 
 def _sheet_urls(sheet_id: str = "sheet_test", gid: str = "1") -> list[str]:
-    return sd.game_studios_sheet_candidate_urls(sheet_id, gid)
+    return sd.sheet_directory_candidate_urls(sheet_id, gid)
 
 
 def _audit_config(
@@ -38,6 +40,16 @@ def _audit_config(
             **sheet_config,
         }
     }
+
+
+def test_sheet_directory_audit_requires_explicit_sheet_id_and_gid() -> None:
+    with workspace_tmpdir("sheet-directory-audit-missing-config") as root:
+        with pytest.raises(ValueError, match="requires sheet_id and gid"):
+            sd.run_sheet_directory_audit(
+                5,
+                config={"sheetDirectory": {"activeAuditPath": str(root / "sheet-audit.json")}},
+                fetcher=_fetch_from({}),
+            )
 
 
 def test_sheet_directory_audit_missing_artifact_executes_and_writes_boundaries() -> None:
@@ -211,7 +223,7 @@ def test_sheet_directory_public_discovery_returns_audit_rows_for_same_inputs() -
         audit_path = root / "sheet-direct-audit.json"
         payloads = {_sheet_url(): _sheet_csv()}
 
-        public_rows = sd.discover_game_studio_sheet_candidates(
+        public_rows = sd.discover_sheet_directory_candidates(
             5,
             sheet_id="sheet_test",
             gid="1",

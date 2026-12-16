@@ -86,15 +86,16 @@ def test_run_discovery_sheet_directory_candidates_flow_into_queue() -> None:
             root,
             studio_seeds=[],
             static_candidates=[],
-            extra_config_overrides={
-                "GAME_STUDIOS_SHEET_ID": "sheet_test",
-                "GAME_STUDIOS_SHEET_GID": "1",
-            },
         ) as paths:
-            sheet_url = sd.game_studios_sheet_candidate_urls(
-                discovery_config_module.GAME_STUDIOS_SHEET_ID,
-                discovery_config_module.GAME_STUDIOS_SHEET_GID,
-            )[0]
+            sheet_url = sd.sheet_directory_candidate_urls("sheet_test", "1")[0]
+            config = {
+                **GENERATOR_DISABLED_DISCOVERY_CONFIG,
+                "sheetDirectory": {
+                    "sheetId": "sheet_test",
+                    "gid": "1",
+                    "activeAuditPath": str(root / "sheet-audit.json"),
+                },
+            }
             csv_text = """x,x,x,x
 x,Studio,Hiring Location,Roles open,Link
 x,Example Studio,Remote,yes,https://boards.greenhouse.io/examplestudio
@@ -117,7 +118,7 @@ x,Example Studio,Remote,yes,https://boards.greenhouse.io/examplestudio
                 top_n=0,
                 mode="dynamic",
                 include_web_search=False,
-                discovery_config=GENERATOR_DISABLED_DISCOVERY_CONFIG,
+                discovery_config=config,
                 fetcher=fake_fetch,
             )
             assert int(report["summary"].get("queuedCandidateCount") or 0) == 1
@@ -131,7 +132,7 @@ x,Example Studio,Remote,yes,https://boards.greenhouse.io/examplestudio
             queued = json.loads(paths.discovery_candidates_path.read_text(encoding="utf-8"))
             assert len(queued) == 1
             assert str(queued[0].get("discoveryMethod") or "") == "sheet_directory"
-            assert str(queued[0].get("sourceDirectory") or "") == "game_studios_sheet"
+            assert str(queued[0].get("sourceDirectory") or "") == "sheet_directory"
             assert str(queued[0].get("adapter") or "") == "greenhouse"
             runtime = report.get("runtime") or {}
             assert int(runtime.get("totalDurationMs") or 0) >= 0
@@ -301,7 +302,10 @@ def test_run_discovery_uses_previous_deferred_review_history_in_ranking() -> Non
                     top_n=0,
                     mode="dynamic",
                     include_web_search=False,
-                    discovery_config=GENERATOR_DISABLED_DISCOVERY_CONFIG,
+                    discovery_config={
+                        **GENERATOR_DISABLED_DISCOVERY_CONFIG,
+                        "sheetDirectory": {"sheetId": "sheet_test", "gid": "1"},
+                    },
                     fetcher=fake_fetch,
                 )
 
@@ -479,7 +483,6 @@ def test_run_discovery_writes_phase_progress_before_probe() -> None:
                 for payload in saved_reports
             ]
             assert "Generating seed candidates" in phase_labels
-            assert "Scanning game studios sheet directory" in phase_labels
             assert "Generating provider-pattern candidates" in phase_labels
             assert "Scanning known careers pages" in phase_labels
             assert "Discovery completed" == str(

@@ -360,7 +360,10 @@ def test_run_discovery_persists_deferred_candidates_in_candidates_file() -> None
                     top_n=0,
                     mode="dynamic",
                     include_web_search=False,
-                    discovery_config=GENERATOR_DISABLED_DISCOVERY_CONFIG,
+                    discovery_config={
+                        **GENERATOR_DISABLED_DISCOVERY_CONFIG,
+                        "sheetDirectory": {"sheetId": "sheet_test", "gid": "1"},
+                    },
                     fetcher=fake_fetch,
                 )
 

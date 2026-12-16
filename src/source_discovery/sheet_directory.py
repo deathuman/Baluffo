@@ -17,12 +17,6 @@ from urllib.parse import urlparse
 from src.source_registry import unique_sources
 
 from .audit_config import audit_artifact_path, audit_ttl_minutes, config_section
-from .config import (
-    DEFAULT_DISCOVERY_CONFIG,
-    GAME_STUDIOS_SHEET_GID,
-    GAME_STUDIOS_SHEET_ID,
-    GAME_STUDIOS_SHEET_URL,
-)
 from .directory_adapter_templates import (
     apply_directory_provenance,
     build_known_directory_entry_candidate,
@@ -57,13 +51,17 @@ SHEET_DIRECTORY_RECOVERY_FETCH_CONCURRENCY = 24
 SHEET_DIRECTORY_RECOVERY_PER_HOST_CONCURRENCY = 3
 
 
-def game_studios_sheet_candidate_urls(sheet_id: str, gid: str) -> list[str]:
+def sheet_directory_candidate_urls(sheet_id: str, gid: str) -> list[str]:
     csv_url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=csv&gid={gid}"
     gviz_csv_url = (
         f"https://docs.google.com/spreadsheets/d/{sheet_id}/gviz/tq?tqx=out:csv&gid={gid}"
     )
     pub_csv_url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/pub?output=csv"
     return [gviz_csv_url, pub_csv_url, csv_url]
+
+
+def sheet_directory_edit_url(sheet_id: str, gid: str) -> str:
+    return f"https://docs.google.com/spreadsheets/d/{sheet_id}/edit?gid={gid}"
 
 
 def _sheet_csv_rows(csv_text: str) -> list[list[str]]:
@@ -137,7 +135,7 @@ def _sheet_row_entry(
     return {"studio": studio, "careersUrl": link, "openingsFlag": openings_flag}
 
 
-def parse_game_studio_sheet_csv(csv_text: str) -> list[dict[str, Any]]:
+def parse_sheet_directory_csv(csv_text: str) -> list[dict[str, Any]]:
     rows = _sheet_csv_rows(csv_text)
     if len(rows) < 2:
         return []
@@ -171,11 +169,7 @@ def parse_game_studio_sheet_csv(csv_text: str) -> list[dict[str, Any]]:
 
 
 def _sheet_directory_config_section(config: dict[str, Any] | None) -> dict[str, Any]:
-    return config_section(
-        config,
-        "sheetDirectory",
-        defaults=dict(DEFAULT_DISCOVERY_CONFIG.get("sheetDirectory") or {}),
-    )
+    return config_section(config, "sheetDirectory")
 
 
 def _sheet_directory_audit_signature(
@@ -204,7 +198,7 @@ def _fetch_sheet_csv(
     fetcher: Any,
 ) -> tuple[str, str, list[str], str, int]:
     result = fetch_first_nonempty_text(
-        game_studios_sheet_candidate_urls(sheet_id, gid),
+        sheet_directory_candidate_urls(sheet_id, gid),
         timeout_s=timeout_s,
         fetcher=fetcher,
     )
@@ -268,6 +262,7 @@ def _append_sheet_entry_candidate(
     provider_candidates: list[dict[str, Any]],
     static_candidates: list[dict[str, Any]],
     failures: list[dict[str, Any]],
+    sheet_url: str = "",
 ) -> bool:
     studio = str(entry.get("studio") or "").strip()
     careers_url = str(entry.get("careersUrl") or "").strip()
@@ -294,15 +289,15 @@ def _append_sheet_entry_candidate(
         nl_priority=False,
         discovery_method="sheet_directory",
         discovery_stage="sheet_directory",
-        evidence_source="game_studios_sheet",
+        evidence_source="sheet_directory",
         evidence_types=evidence_types,
         evidence_score=evidence_score,
         name_suffix="Sheet",
         enabled_by_default=None,
         weak_signal=bool(weak_signal),
         extra_fields={
-            "sourceDirectory": "game_studios_sheet",
-            "sourceDirectoryUrl": GAME_STUDIOS_SHEET_URL,
+            "sourceDirectory": "sheet_directory",
+            "sourceDirectoryUrl": str(sheet_url or "").strip(),
             "sourceDirectoryEntryUrl": careers_url,
         },
         infer_provider=infer_web_candidate,
@@ -356,8 +351,8 @@ def _sheet_recovery_extra_fields(context: FetchedPageContext) -> dict[str, Any]:
         context.payload.get("sourceDirectoryEntryUrl") or context.recovery_key or context.page_url
     ).strip()
     return {
-        "sourceDirectory": "game_studios_sheet",
-        "sourceDirectoryUrl": GAME_STUDIOS_SHEET_URL,
+        "sourceDirectory": "sheet_directory",
+        "sourceDirectoryUrl": str(context.payload.get("sourceDirectoryUrl") or "").strip(),
         "sourceDirectoryEntryUrl": source_entry_url,
     }
 
@@ -374,10 +369,10 @@ def _sheet_recovery_provider_rows(
     for provider in providers:
         row = apply_directory_provenance(
             provider,
-            evidence_source="game_studios_sheet",
+            evidence_source="sheet_directory",
             evidence_types=evidence_types,
-            source_directory="game_studios_sheet",
-            source_directory_url=GAME_STUDIOS_SHEET_URL,
+            source_directory="sheet_directory",
+            source_directory_url=str(context.payload.get("sourceDirectoryUrl") or "").strip(),
             source_directory_entry_url=source_entry_url,
             careers_url_fallback=context.page_url,
             evidence_score_floor=evidence_score,
@@ -400,7 +395,7 @@ def _sheet_recovery_explicit_static(
         nl_priority=context.nl_priority,
         discovery_method="sheet_directory",
         discovery_stage="sheet_directory",
-        evidence_source="game_studios_sheet",
+        evidence_source="sheet_directory",
         evidence_types=evidence_types,
         evidence_score=evidence_score,
         name_suffix="Sheet",
@@ -417,10 +412,10 @@ def _sheet_recovery_generic_static(
     evidence_types, evidence_score, weak_signal = _sheet_recovery_evidence(context.payload)
     row = apply_directory_provenance(
         candidate,
-        evidence_source="game_studios_sheet",
+        evidence_source="sheet_directory",
         evidence_types=evidence_types,
-        source_directory="game_studios_sheet",
-        source_directory_url=GAME_STUDIOS_SHEET_URL,
+        source_directory="sheet_directory",
+        source_directory_url=str(context.payload.get("sourceDirectoryUrl") or "").strip(),
         source_directory_entry_url=str(
             context.payload.get("sourceDirectoryEntryUrl")
             or context.recovery_key
@@ -520,6 +515,7 @@ def _sheet_directory_scan(
     recovery_url_limit: int = DEFAULT_RECOVERY_URL_LIMIT,
 ) -> dict[str, Any]:
     batch_timing: dict[str, Any] = {"sheetId": sheet_id, "gid": gid}
+    sheet_url = sheet_directory_edit_url(sheet_id, gid)
 
     csv_text, last_error, attempted_urls, selected_csv_url, csv_fetch_ms = _fetch_sheet_csv(
         timeout_s=timeout_s,
@@ -559,7 +555,7 @@ def _sheet_directory_scan(
         summary: dict[str, Any],
     ) -> None:
         emit_log(
-            "Game studios sheet directory rows parsed: "
+            "Sheet directory rows parsed: "
             f"raw={len(raw_entries)}, usable={len(entries)}, "
             f"openings=yes/{summary['yesRows']}, "
             f"speculative/{summary['speculativeRows']}, "
@@ -572,7 +568,7 @@ def _sheet_directory_scan(
         invalid_url_count: int,
     ) -> None:
         emit_log(
-            "Game studios sheet directory candidates after validation: "
+            "Sheet directory candidates after validation: "
             f"provider={len(provider_candidates)}, static={len(static_candidates)}, "
             f"invalid_urls={invalid_url_count}."
         )
@@ -580,7 +576,7 @@ def _sheet_directory_scan(
     scan_result = run_directory_index_scan(
         source_text=csv_text,
         fetch_error=last_error or "sheet CSV fetch failed",
-        parse_entries=parse_game_studio_sheet_csv,
+        parse_entries=parse_sheet_directory_csv,
         select_entries=_selected_sheet_entries,
         append_entry=lambda entry, provider_rows, static_rows, failures: (
             _append_sheet_entry_candidate(
@@ -588,6 +584,7 @@ def _sheet_directory_scan(
                 provider_candidates=provider_rows,
                 static_candidates=static_rows,
                 failures=failures,
+                sheet_url=sheet_url,
             )
         ),
         dedupe_provider_candidates=collapse_competing_candidates,
@@ -595,13 +592,13 @@ def _sheet_directory_scan(
         build_empty_summary=build_empty_summary,
         build_summary=build_summary,
         index_fetch_failure=lambda error: {
-            "name": "game_studios_sheet",
+            "name": "sheet_directory",
             "adapter": "sheet_directory",
             "error": error,
             "stage": "directory_index_fetch",
         },
         parse_failure=lambda: {
-            "name": "game_studios_sheet",
+            "name": "sheet_directory",
             "adapter": "sheet_directory",
             "error": "no rows parsed (check sheet header/columns)",
             "stage": "directory_parse",
@@ -633,8 +630,10 @@ def run_sheet_directory_audit(
     from .web_search import fetch_text
 
     fetcher = fetcher or fetch_text
-    sheet_id = str(sheet_id or GAME_STUDIOS_SHEET_ID)
-    gid = str(gid or GAME_STUDIOS_SHEET_GID)
+    sheet_id = str(sheet_id or "").strip()
+    gid = str(gid or "").strip()
+    if not sheet_id or not gid:
+        raise ValueError("Sheet directory audit requires sheet_id and gid.")
     cfg = _sheet_directory_config_section(config)
     recovery_enabled = bool(cfg.get("activeAuditRecoveryEnabled", True))
     recovery_url_limit = resolve_recovery_url_limit(cfg)
@@ -666,7 +665,7 @@ def run_sheet_directory_audit(
             runtime={
                 "sheetId": sheet_id,
                 "gid": gid,
-                "sheetUrl": GAME_STUDIOS_SHEET_URL,
+                "sheetUrl": sheet_directory_edit_url(sheet_id, gid),
             },
             summary={
                 "csvUrlAttempts": 0,
@@ -683,7 +682,7 @@ def run_sheet_directory_audit(
     )
 
 
-def discover_game_studio_sheet_candidates(
+def discover_sheet_directory_candidates(
     timeout_s: int,
     *,
     sheet_id: str | None = None,

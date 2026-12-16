@@ -1726,7 +1726,6 @@ def test_release_guide_uses_canonical_release_preflight(repo_root: Path) -> None
 def test_active_docs_avoid_stale_runtime_and_test_guidance(repo_root: Path) -> None:
     local_setup_text = (repo_root / "docs" / "LOCAL_SETUP.md").read_text(encoding="utf-8")
     admin_api_text = (repo_root / "docs" / "admin-bridge-api.md").read_text(encoding="utf-8")
-    game_sheet_text = (repo_root / "docs" / "game-studios-sheet.md").read_text(encoding="utf-8")
     release_text = (repo_root / "docs" / "RELEASE.md").read_text(encoding="utf-8")
     testing_text = (repo_root / "docs" / "testing.md").read_text(encoding="utf-8")
     index_text = (repo_root / "docs" / "INDEX.md").read_text(encoding="utf-8")
@@ -1738,7 +1737,7 @@ def test_active_docs_avoid_stale_runtime_and_test_guidance(repo_root: Path) -> N
     for text in (local_setup_text, admin_api_text):
         assert "requires PIN" not in text
 
-    for text in (local_setup_text, game_sheet_text, testing_text, index_text):
+    for text in (local_setup_text, testing_text, index_text):
         assert "tests/test_source_discovery.py" not in text
 
     assert "scripts/ship/update_manager.py" not in release_text

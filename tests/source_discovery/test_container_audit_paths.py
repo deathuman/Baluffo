@@ -17,7 +17,7 @@ _sheet_csv = sheet_csv
 
 
 def _sheet_url(sheet_id: str = "sheet_test", gid: str = "1") -> str:
-    return sd.game_studios_sheet_candidate_urls(sheet_id, gid)[0]
+    return sd.sheet_directory_candidate_urls(sheet_id, gid)[0]
 
 
 def _sheet_audit_config(audit_path: str) -> dict[str, object]:
