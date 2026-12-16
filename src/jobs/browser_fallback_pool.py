@@ -86,6 +86,9 @@ _BROWSER_POOL_LAUNCH_FAILURE_LIMIT = 3
 # Mirrors DEFAULT_BROWSER_FALLBACK_COOLDOWN_MINUTES: the pool never closes the lane
 # for longer than the circuit breaker that owns fallback policy.
 _BROWSER_POOL_UNAVAILABLE_COOLDOWN_S = 30 * 60.0
+_BROWSER_START_WAIT_TIMEOUT_S = 120.0
+_BROWSER_PLAYWRIGHT_START_TIMEOUT_S = 45.0
+_BROWSER_LAUNCH_TIMEOUT_S = 30.0
 
 # A health probe must be cheap and must not depend on a real board. A data URL
 # exercises the browser's page/navigation path without network access; the
@@ -195,6 +198,11 @@ async def _open_page(browser: Any) -> tuple[Any, Any]:
     return context, page
 
 
+async def _yield_loop_turns() -> None:
+    for _ in range(2):
+        await asyncio.sleep(0)
+
+
 class BrowserFallbackPool:
     """Lazy single-browser pool; fresh BrowserContext per fetch call."""
 
@@ -221,6 +229,7 @@ class BrowserFallbackPool:
         self.metrics = _PoolMetrics()
         self._recycle_after = browser_pool_recycle_acquisitions()
         self._acquisitions_since_launch = 0
+        self._active_fetches = 0
         # S2.5: keep the death observation independent of the Playwright error. The
         # browser log sink is bounded and removed when the browser is closed.
         self._forensics_enabled = browser_forensics_enabled()
@@ -271,7 +280,7 @@ class BrowserFallbackPool:
                 t0 = time.monotonic()
                 future = asyncio.run_coroutine_threadsafe(self._start_browser(), loop)
                 try:
-                    future.result(timeout=120)
+                    self._await_browser_start(future, loop=loop)
                 except BaseException as exc:
                     self._note_launch_failure(exc)
                     raise
@@ -280,11 +289,26 @@ class BrowserFallbackPool:
                 # planned recycle: loop alive, browser dropped — relaunch only.
                 future = asyncio.run_coroutine_threadsafe(self._start_browser(), self._loop)
                 try:
-                    future.result(timeout=120)
+                    self._await_browser_start(future, loop=self._loop)
                 except BaseException as exc:
                     self._note_launch_failure(exc)
                     raise
             self._note_launch_success()
+
+    def _await_browser_start(self, future: Any, *, loop: Any = None) -> None:
+        try:
+            future.result(timeout=_BROWSER_START_WAIT_TIMEOUT_S)
+        except BaseException:
+            try:
+                future.cancel()
+            except BaseException:
+                pass
+            if loop is not None:
+                try:
+                    asyncio.run_coroutine_threadsafe(_yield_loop_turns(), loop).result(timeout=2)
+                except BaseException:
+                    pass
+            raise
 
     def _raise_if_lane_closed(self) -> None:
         remaining_s = self._unavailable_until_monotonic - time.monotonic()
@@ -388,6 +412,8 @@ class BrowserFallbackPool:
         with self._start_lock:
             if (
                 self._acquisitions_since_launch < limit
+                or self._active_fetches > 1
+                or self._probe_active
                 or self._browser is None
                 or self._loop is None
             ):
@@ -397,13 +423,17 @@ class BrowserFallbackPool:
             self._browser = None
             self._playwright = None
             self._acquisitions_since_launch = 0
-        try:
-            future = asyncio.run_coroutine_threadsafe(
-                self._shutdown(browser, playwright), self._loop
-            )
-            future.result(timeout=15)
-        except BaseException:
-            pass
+            self._closing_browser = True
+            try:
+                future = asyncio.run_coroutine_threadsafe(
+                    self._shutdown(browser, playwright, cancel_tasks=False),
+                    self._loop,
+                )
+                future.result(timeout=15)
+            except BaseException:
+                pass
+            finally:
+                self._closing_browser = False
         self.metrics.incr("pool_relaunch_count")
         # Next fetch() re-launches a fresh browser via the loop-alive branch of
         # _ensure_started; concurrent callers block on the start lock meanwhile.
@@ -428,7 +458,10 @@ class BrowserFallbackPool:
         if sink is not None:
             raw_stderr = False
             with capture_browser_stderr_for_driver(sink) as driver_state:
-                self._playwright = await async_playwright().start()
+                self._playwright = await asyncio.wait_for(
+                    async_playwright().start(),
+                    timeout=_BROWSER_PLAYWRIGHT_START_TIMEOUT_S,
+                )
                 raw_stderr = bool(driver_state.get("active"))
             # Keep whether the sink engaged, why not, and which module/version was
             # probed: an empty Chromium log file must say why it is empty.
@@ -442,7 +475,10 @@ class BrowserFallbackPool:
                 # stderr evidence entirely.
                 self._close_browser_stderr_sink()
         else:
-            self._playwright = await async_playwright().start()
+            self._playwright = await asyncio.wait_for(
+                async_playwright().start(),
+                timeout=_BROWSER_PLAYWRIGHT_START_TIMEOUT_S,
+            )
         if self._forensics_enabled and self._browser_stderr_sink is None:
             try:
                 stderr_path = prepare_browser_stderr_file()
@@ -453,9 +489,13 @@ class BrowserFallbackPool:
         # ponytail: bound pooled-Chromium footprint inside tight cgroups —
         # renderer pages are separate processes the body-cap cannot reach;
         # heavy SPA renders were pinning 2.5g seats during full-coverage fetch.
-        self._browser = await self._playwright.chromium.launch(
-            headless=True,
-            args=args,
+        self._browser = await asyncio.wait_for(
+            self._playwright.chromium.launch(
+                headless=True,
+                args=args,
+                timeout=int(_BROWSER_LAUNCH_TIMEOUT_S * 1000),
+            ),
+            timeout=_BROWSER_LAUNCH_TIMEOUT_S + 5.0,
         )
         self._attach_browser_listener(self._browser)
 
@@ -790,11 +830,19 @@ class BrowserFallbackPool:
         effective_timeout_s = max(1, min(int(timeout_s or BROWSER_HEALTH_PROBE_TIMEOUT_S), 30))
         environment_before = self._forensics_start()
         self.metrics.incr("pool_health_probes")
-        self._set_probe_active(True)
+        with self._start_lock:
+            self._set_probe_active(True)
+            previous_cooldown_until = self._unavailable_until_monotonic
+            self._unavailable_until_monotonic = 0.0
         try:
             try:
                 self._ensure_started()
             except BaseException as exc:
+                if previous_cooldown_until > time.monotonic():
+                    with self._start_lock:
+                        self._unavailable_until_monotonic = max(
+                            self._unavailable_until_monotonic, previous_cooldown_until
+                        )
                 return self._health_result(
                     ok=False,
                     stage="launch",
@@ -830,6 +878,8 @@ class BrowserFallbackPool:
                     exc=error,
                     environment_before=environment_before,
                 )
+            with self._start_lock:
+                self._note_launch_success()
             return self._health_result(
                 ok=True,
                 stage="ready",
@@ -837,7 +887,8 @@ class BrowserFallbackPool:
                 environment_before=environment_before,
             )
         finally:
-            self._set_probe_active(False)
+            with self._start_lock:
+                self._set_probe_active(False)
 
     async def _capture_json_response(self, response: Any, captured: list[tuple[str, str]]) -> None:
         """Record one JSON response worth keeping. A failed sub-request is not a failure.
@@ -950,58 +1001,64 @@ class BrowserFallbackPool:
         entirely in an XHR is the case this exists for, and an empty render is its normal
         outcome rather than a failure.
         """
-        self._maybe_recycle_browser()
+        with self._start_lock:
+            self._active_fetches += 1
         try:
-            self._ensure_started()
-        except BaseException as exc:
-            return "", normalize_browser_fallback_error(str(exc)), []
-        while True:
+            self._maybe_recycle_browser()
             try:
-                loop = self._loop
-                if loop is None:
-                    raise RuntimeError("browser pool event loop not started")
-                future = asyncio.run_coroutine_threadsafe(
-                    self._fetch_captured(url, timeout_s, settle_ms=settle_ms), loop
-                )
-                html, captured = future.result(timeout=max(1, int(timeout_s)) + 30)
-                break
+                self._ensure_started()
             except BaseException as exc:
-                stage, error = _stage_error(exc)
-                if (
-                    self._browser_death_marker(error)
-                    and self._relaunches_on_death < _BROWSER_POOL_RELAUNCH_LIMIT
-                ):
-                    # A new_context/new_page/goto failure on a closed browser is a
-                    # death, not a board failure: relaunch and retry this fetch once.
-                    self._relaunch_after_death()
-                    try:
-                        self._ensure_started()
-                    except BaseException as launch_exc:
-                        # _ensure_started already recorded the launch stage; a start
-                        # failure is not a navigation failure.
-                        return "", normalize_browser_fallback_error(str(launch_exc)), []
-                    # A fresh browser may have launched into the same broken
-                    # environment. Probe once, immediately, before spending the
-                    # second relaunch on a retry that cannot render. A failed
-                    # probe returns now; the breaker owns the cooldown policy.
-                    probe_health = self._probe_after_death()
-                    if probe_health is not None and not probe_health.get("ok"):
-                        return "", self._probe_failure_error(probe_health), []
-                    continue
-                if self._browser_death_marker(error):
-                    # Relaunch budget spent: idle the lane for the breaker's cooldown
-                    # instead of launching Chromium once per remaining source.
-                    with self._start_lock:
-                        self._unavailable_until_monotonic = (
-                            time.monotonic() + _BROWSER_POOL_UNAVAILABLE_COOLDOWN_S
-                        )
-                self._record_failure(stage, error)
-                return "", normalize_browser_fallback_error(str(error)), []
-        self.metrics.incr("pool_acquisitions")
-        self._note_acquisition_success()
-        if not html:
-            return "", "browser fallback returned empty content", captured
-        return html, "", captured
+                return "", normalize_browser_fallback_error(str(exc)), []
+            while True:
+                try:
+                    loop = self._loop
+                    if loop is None:
+                        raise RuntimeError("browser pool event loop not started")
+                    future = asyncio.run_coroutine_threadsafe(
+                        self._fetch_captured(url, timeout_s, settle_ms=settle_ms), loop
+                    )
+                    html, captured = future.result(timeout=max(1, int(timeout_s)) + 30)
+                    break
+                except BaseException as exc:
+                    stage, error = _stage_error(exc)
+                    if (
+                        self._browser_death_marker(error)
+                        and self._relaunches_on_death < _BROWSER_POOL_RELAUNCH_LIMIT
+                    ):
+                        # A new_context/new_page/goto failure on a closed browser is a
+                        # death, not a board failure: relaunch and retry this fetch once.
+                        self._relaunch_after_death()
+                        try:
+                            self._ensure_started()
+                        except BaseException as launch_exc:
+                            # _ensure_started already recorded the launch stage; a start
+                            # failure is not a navigation failure.
+                            return "", normalize_browser_fallback_error(str(launch_exc)), []
+                        # A fresh browser may have launched into the same broken
+                        # environment. Probe once, immediately, before spending the
+                        # second relaunch on a retry that cannot render. A failed
+                        # probe returns now; the breaker owns the cooldown policy.
+                        probe_health = self._probe_after_death()
+                        if probe_health is not None and not probe_health.get("ok"):
+                            return "", self._probe_failure_error(probe_health), []
+                        continue
+                    if self._browser_death_marker(error):
+                        # Relaunch budget spent: idle the lane for the breaker's cooldown
+                        # instead of launching Chromium once per remaining source.
+                        with self._start_lock:
+                            self._unavailable_until_monotonic = (
+                                time.monotonic() + _BROWSER_POOL_UNAVAILABLE_COOLDOWN_S
+                            )
+                    self._record_failure(stage, error)
+                    return "", normalize_browser_fallback_error(str(error)), []
+            self.metrics.incr("pool_acquisitions")
+            self._note_acquisition_success()
+            if not html:
+                return "", "browser fallback returned empty content", captured
+            return html, "", captured
+        finally:
+            with self._start_lock:
+                self._active_fetches = max(0, self._active_fetches - 1)
 
     def close(self) -> None:
         with self._start_lock:
@@ -1055,7 +1112,7 @@ class BrowserFallbackPool:
         except BaseException:
             pass
 
-    async def _shutdown(self, browser: Any, playwright: Any) -> None:
+    async def _shutdown(self, browser: Any, playwright: Any, *, cancel_tasks: bool = True) -> None:
         # Closing the browser and stopping playwright drives the driver
         # process to exit and its stdin/stdout pipe transports to close via
         # asyncio's own shutdown path (SubprocessStreamProtocol
@@ -1071,9 +1128,10 @@ class BrowserFallbackPool:
                 await asyncio.wait_for(playwright.stop(), timeout=5)
             except BaseException:
                 pass
-        for task in list(asyncio.all_tasks()):
-            if task is not asyncio.current_task():
-                task.cancel()
+        if cancel_tasks:
+            for task in list(asyncio.all_tasks()):
+                if task is not asyncio.current_task():
+                    task.cancel()
 
     def _atexit_close(self) -> None:
         try:
