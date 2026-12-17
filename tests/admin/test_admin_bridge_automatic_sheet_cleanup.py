@@ -318,6 +318,63 @@ def test_startup_cleanup_skips_non_json_authority(
     assert _startup_cleanup_rows() == []
 
 
+def test_automatic_cleanup_deadline_blocks_write_after_backup(
+    admin_bridge_entrypoint_root: Path, monkeypatch
+) -> None:
+    _seed_fixture(admin_bridge_entrypoint_root)
+    before = _storage_snapshot(admin_bridge_entrypoint_root)
+    now = [100.0]
+    original_backup = sheet_cleanup_mod._backup_storage  # noqa: SLF001
+
+    def slow_backup(data_dir: Path) -> Path:
+        backup_dir = original_backup(data_dir)
+        now[0] = 200.0
+        return backup_dir
+
+    monkeypatch.setattr(sheet_cleanup_mod, "time", mock.Mock(monotonic=lambda: now[0]))
+    monkeypatch.setattr(sheet_cleanup_mod, "_backup_storage", slow_backup)
+    status, receipt = sheet_cleanup_mod.cleanup_sheet_metadata_automatic(
+        admin_bridge_entrypoint_root,
+        deadline_monotonic=150.0,
+    )
+
+    assert status == 1
+    assert receipt["errorCode"] == "cleanup_timeout"
+    assert "before save" in str(receipt["error"])
+    assert _storage_snapshot(admin_bridge_entrypoint_root) == before
+    assert len(_backup_dirs(admin_bridge_entrypoint_root)) == 1
+    assert _startup_cleanup_rows() == []
+
+
+def test_activity_failure_does_not_hide_applied_cleanup(
+    admin_bridge_entrypoint_root: Path,
+) -> None:
+    _seed_fixture(admin_bridge_entrypoint_root)
+
+    class FailingLifecycle:
+        def start_run(self, *_args, **_kwargs) -> None:
+            raise KeyError("activity store down")
+
+        def fail_run(self, *_args, **_kwargs) -> None:
+            raise KeyError("activity store down")
+
+    result = automatic_mod.run_automatic_sheet_cleanup(
+        admin_bridge_entrypoint_root,
+        lifecycle=FailingLifecycle(),
+        now_iso=admin_bridge.now_iso,
+    )
+
+    assert result["ok"] is True
+    assert result["status"] == "applied"
+    assert result["changed"] is True
+    assert result["changedCount"] == 5
+    assert result["activityRecorded"] is False
+    assert Path(result["backupPath"]).is_dir()
+    active = load_json_array(admin_bridge_entrypoint_root / "source-registry-active.json")
+    rows = {row["id"]: row for row in active}
+    assert rows[MAGLAB_ID]["careersUrl"] == MAGLAB_TARGET
+
+
 def test_startup_cleanup_timeout_is_hard_capped(tmp_path: Path, monkeypatch) -> None:
     release = threading.Event()
 

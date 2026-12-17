@@ -10,6 +10,7 @@ non-JSON authority writes nothing.
 from __future__ import annotations
 
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -147,7 +148,7 @@ def _record_activity(
             progress=progress,
         )
         return True
-    except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+    except Exception:
         fail_run = getattr(lifecycle, "fail_run", None)
         if callable(fail_run):
             try:
@@ -158,7 +159,7 @@ def _record_activity(
                     summary={**summary, "error": "activity write failed"},
                     progress=progress,
                 )
-            except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+            except Exception:
                 pass
         return False
 
@@ -178,23 +179,28 @@ def run_automatic_sheet_cleanup(
     done = threading.Event()
     resolved_timeout = max(0.0, float(timeout_s))
     lock_timeout = max(0.01, min(float(lock_timeout_s), max(resolved_timeout, 0.01)))
+    deadline = time.monotonic() + resolved_timeout
 
     def attempt() -> None:
         try:
             status, receipt = cleanup_sheet_metadata_automatic(
                 resolved,
                 lock_timeout_s=lock_timeout,
+                deadline_monotonic=deadline,
             )
             if status == 0:
                 changed = bool(receipt.get("changed"))
                 activity_recorded = False
                 if changed and lifecycle is not None:
-                    activity_recorded = _record_activity(
-                        lifecycle,
-                        receipt,
-                        started_at=started_at,
-                        finished_at=str(now_iso() or ""),
-                    )
+                    try:
+                        activity_recorded = _record_activity(
+                            lifecycle,
+                            receipt,
+                            started_at=started_at,
+                            finished_at=str(now_iso() or ""),
+                        )
+                    except Exception:
+                        activity_recorded = False
                 result.update(
                     _payload(
                         ok=True,
@@ -215,10 +221,12 @@ def run_automatic_sheet_cleanup(
                     )
                 )
             else:
+                error_code = str(receipt.get("errorCode") or "automatic_cleanup_failed")
                 result.update(
                     _failure_payload(
-                        str(receipt.get("errorCode") or "automatic_cleanup_failed"),
+                        error_code,
                         str(receipt.get("error") or ""),
+                        status="timeout" if error_code == "cleanup_timeout" else "failed",
                         backup_path=str(receipt.get("backupPath") or ""),
                     )
                 )

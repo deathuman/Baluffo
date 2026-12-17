@@ -474,10 +474,20 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
       // The copied payload names the run the drawer line names. `null`, not an
       // absent key, on every run that has no preserved run to report.
       diagnosticsPayload: {
-        ...buildTaskRunDiagnostics(row, { rowArea, runView }),
+        ...buildTaskRunDiagnostics(row, {
+          rowArea,
+          runView: type === "registry_sheet_cleanup"
+            ? { ...runView, title: "Sheet cleanup", primaryLabel: "Sheet cleanup", progressLabel: progressText }
+            : runView
+        }),
         preservedRun
       },
-      analysisPayload: buildTaskRunAnalysis(row, { rowArea, runView })
+      analysisPayload: buildTaskRunAnalysis(row, {
+        rowArea,
+        runView: type === "registry_sheet_cleanup"
+          ? { ...runView, title: "Sheet cleanup", primaryLabel: "Sheet cleanup", progressLabel: progressText }
+          : runView
+      })
     };
   };
 

@@ -1,9 +1,10 @@
 """Shared dead-sheet metadata cleanup and verified URL repair.
 
-The offline CLI in ``tools/source_registry_sheet_cleanup.py`` and the admin
-bridge route ``POST /registry/sheet-cleanup`` both call
-``cleanup_sheet_metadata`` so the plan, backup, write, read-back verification,
-and restore behavior cannot drift apart.
+The offline CLI in ``tools/source_registry_sheet_cleanup.py``, the admin
+bridge route ``POST /registry/sheet-cleanup``, and the startup path all share
+this core so the plan, backup, write, read-back verification, and restore
+behavior cannot drift apart. The startup path computes live counts and can
+pass a monotonic deadline that blocks a late write.
 
 Safety contract:
 - Dry run by default; ``apply=True`` is required to write.
@@ -20,6 +21,7 @@ import copy
 import os
 import shutil
 import sqlite3
+import time
 import uuid
 from contextlib import nullcontext
 from datetime import UTC, datetime
@@ -714,6 +716,10 @@ def _plan_or_error(
     return planned_state, plan, None
 
 
+def _deadline_passed(deadline_monotonic: float | None) -> bool:
+    return deadline_monotonic is not None and time.monotonic() >= deadline_monotonic
+
+
 def _apply_and_verify(
     *,
     data_dir: Path,
@@ -721,11 +727,20 @@ def _apply_and_verify(
     before_state: dict[str, list[dict[str, Any]]],
     planned_state: dict[str, list[dict[str, Any]]],
     plan: dict[str, Any],
+    deadline_monotonic: float | None = None,
 ) -> tuple[int, dict[str, Any]]:
+    if _deadline_passed(deadline_monotonic):
+        return 1, _error_receipt("cleanup_timeout", "sheet cleanup deadline passed")
     try:
         backup_dir = _backup_storage(data_dir)
     except OSError as exc:
         return 1, _error_receipt("backup_failed", f"cannot back up registry storage: {exc}")
+    if _deadline_passed(deadline_monotonic):
+        return 1, _error_receipt(
+            "cleanup_timeout",
+            "sheet cleanup deadline passed before save",
+            backup_dir=backup_dir,
+        )
     try:
         active, pending, rejected = source_registry_bucket_paths(data_dir)
         save_registry_state_atomic(active, pending, rejected, planned_state)
@@ -770,7 +785,10 @@ def _run_cleanup(
     apply: bool,
     expect_active_sheet_rows: int | None,
     expect_pending_sheet_rows: int | None,
+    deadline_monotonic: float | None = None,
 ) -> tuple[int, dict[str, Any]]:
+    if _deadline_passed(deadline_monotonic):
+        return 1, _error_receipt("cleanup_timeout", "sheet cleanup deadline passed")
     authority, authority_error = _authority_or_error(data_dir)
     if authority_error is not None:
         return 1, authority_error
@@ -807,6 +825,7 @@ def _run_cleanup(
         before_state=before_state,
         planned_state=planned_state,
         plan=plan,
+        deadline_monotonic=deadline_monotonic,
     )
 
 
@@ -836,10 +855,68 @@ def cleanup_sheet_metadata(
         )
 
 
+def _cleanup_timeout_receipt(
+    message: str = "sheet cleanup deadline passed",
+) -> tuple[int, dict[str, Any]]:
+    return 1, _error_receipt("cleanup_timeout", message)
+
+
+def _remaining_lock_timeout(
+    lock_timeout_s: float, deadline_monotonic: float | None
+) -> float | None:
+    if deadline_monotonic is None:
+        return float(lock_timeout_s)
+    remaining = deadline_monotonic - time.monotonic()
+    if remaining <= 0:
+        return None
+    return min(float(lock_timeout_s), max(0.01, remaining))
+
+
+def _apply_live_cleanup(
+    data_dir: Path,
+    *,
+    lock_timeout_s: float,
+    deadline_monotonic: float | None,
+) -> tuple[int, dict[str, Any]]:
+    if _deadline_passed(deadline_monotonic):
+        return _cleanup_timeout_receipt()
+    effective_lock_timeout = _remaining_lock_timeout(lock_timeout_s, deadline_monotonic)
+    if effective_lock_timeout is None:
+        return _cleanup_timeout_receipt()
+    try:
+        with source_registry_write_lock(data_dir, timeout_s=effective_lock_timeout):
+            if _deadline_passed(deadline_monotonic):
+                return _cleanup_timeout_receipt()
+            status, live = _run_cleanup(
+                data_dir,
+                apply=False,
+                expect_active_sheet_rows=None,
+                expect_pending_sheet_rows=None,
+                deadline_monotonic=deadline_monotonic,
+            )
+            if status != 0:
+                return status, live
+            if not live.get("perRowChanges"):
+                return 0, live
+            counts = live["sheetRows"]
+            return _run_cleanup(
+                data_dir,
+                apply=True,
+                expect_active_sheet_rows=int(counts["active"]),
+                expect_pending_sheet_rows=int(counts["pending"]),
+                deadline_monotonic=deadline_monotonic,
+            )
+    except SourceRegistryWriteLockTimeout as exc:
+        return 1, _error_receipt("lock_timeout", str(exc))
+    except (OSError, RuntimeError, sqlite3.Error, TypeError, ValueError) as exc:
+        return 1, _error_receipt("automatic_cleanup_failed", f"cannot run cleanup: {exc}")
+
+
 def cleanup_sheet_metadata_automatic(
     data_dir: Path,
     *,
     lock_timeout_s: float = 15.0,
+    deadline_monotonic: float | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """Run the cleanup with expected counts computed from the live rows.
 
@@ -849,6 +926,8 @@ def cleanup_sheet_metadata_automatic(
     cannot gate the write.
     """
     data_dir = Path(data_dir).expanduser().resolve()
+    if _deadline_passed(deadline_monotonic):
+        return _cleanup_timeout_receipt()
     request_error = _validate_cleanup_request(
         data_dir,
         apply=False,
@@ -865,31 +944,14 @@ def cleanup_sheet_metadata_automatic(
         apply=False,
         expect_active_sheet_rows=None,
         expect_pending_sheet_rows=None,
+        deadline_monotonic=deadline_monotonic,
     )
     if status != 0:
         return status, initial
     if not initial.get("perRowChanges"):
         return 0, initial
-    try:
-        with source_registry_write_lock(data_dir, timeout_s=lock_timeout_s):
-            status, live = _run_cleanup(
-                data_dir,
-                apply=False,
-                expect_active_sheet_rows=None,
-                expect_pending_sheet_rows=None,
-            )
-            if status != 0:
-                return status, live
-            if not live.get("perRowChanges"):
-                return 0, live
-            counts = live["sheetRows"]
-            return _run_cleanup(
-                data_dir,
-                apply=True,
-                expect_active_sheet_rows=int(counts["active"]),
-                expect_pending_sheet_rows=int(counts["pending"]),
-            )
-    except SourceRegistryWriteLockTimeout as exc:
-        return 1, _error_receipt("lock_timeout", str(exc))
-    except (OSError, RuntimeError, sqlite3.Error, TypeError, ValueError) as exc:
-        return 1, _error_receipt("automatic_cleanup_failed", f"cannot run cleanup: {exc}")
+    return _apply_live_cleanup(
+        data_dir,
+        lock_timeout_s=lock_timeout_s,
+        deadline_monotonic=deadline_monotonic,
+    )
