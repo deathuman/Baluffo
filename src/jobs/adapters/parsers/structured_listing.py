@@ -18,6 +18,10 @@ from src.jobs.adapters.html_parsers import (
     iter_anchor_fragments,
     strip_html_text,
 )
+from src.jobs.common.non_job_rows import (
+    BAMBOOHR_JOB_PATH_RE,
+    is_bamboohr_tenant_host,
+)
 from src.jobs.game_detection import looks_like_game_job
 from src.jobs.models import RawJob
 from src.jobs.text_utils import clean_text
@@ -42,12 +46,15 @@ def _is_structured_pagination_link(
 def _is_structured_job_link(
     *, lower_href: str, host: str, job_path_tokens: tuple[str, ...]
 ) -> bool:
-    path = (urlparse(lower_href).path or "").rstrip("/").lower()
-    if path in {"/careers", "/jobs"}:
+    parsed = urlparse(lower_href)
+    path = (parsed.path or "").rstrip("/").lower()
+    if path in {"/careers", "/jobs", ""}:
         return False
-    return any(token in lower_href for token in job_path_tokens) or any(
-        token in host for token in ("bamboohr.com", "myworkdayjobs.com", "workday.com")
-    )
+    if "bamboohr.com" in host:
+        return is_bamboohr_tenant_host(host) and bool(BAMBOOHR_JOB_PATH_RE.match(path))
+    if "myworkdayjobs.com" in host or "workday.com" in host:
+        return "/job/" in path or "/jobs/" in path
+    return any(token in lower_href for token in job_path_tokens)
 
 
 def _structured_anchor_title(anchor: dict[str, str], parsed_path: str) -> str:

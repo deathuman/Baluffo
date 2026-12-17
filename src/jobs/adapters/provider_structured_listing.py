@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import ssl
 import time
 import urllib.request
@@ -17,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from html import unescape
 from types import ModuleType
 from typing import Any
 from urllib.error import HTTPError
@@ -38,6 +40,7 @@ from src.jobs.common.datetime_utils import to_iso
 from src.jobs.common.diagnostics import set_source_diagnostics
 from src.jobs.common.fetch import _retry_sleep_s, fetch_with_retries
 from src.jobs.common.http import HttpStatusError
+from src.jobs.common.non_job_rows import is_ats_hostname_company, repair_hostname_company
 from src.jobs.game_detection import looks_like_game_job
 from src.jobs.registry import registry_entries
 from src.jobs.text_utils import clean_text, normalize_url
@@ -180,18 +183,79 @@ def _bamboohr_detail_url(listing_url: str, posting_id: str) -> str:
     return f"{parsed.scheme}://{host}/careers/{posting_id}"
 
 
+_BAMBOOHR_GENERIC_SITE_NAMES = frozenset(
+    {"", "bamboohr", "bamboohr.com", "careers", "jobs", "home", "unknown"}
+)
+_BAMBOOHR_OG_SITE_NAME_RE = re.compile(
+    r'<meta[^>]+property=["\']og:site_name["\'][^>]+content=["\']([^"\']*)["\']',
+    re.I,
+)
+_BAMBOOHR_OG_SITE_NAME_REVERSED_RE = re.compile(
+    r'<meta[^>]+content=["\']([^"\']*)["\'][^>]+property=["\']og:site_name["\']',
+    re.I,
+)
+_BAMBOOHR_LOCATION_TYPE_WORK = {"0": "Onsite", "1": "Remote", "2": "Hybrid"}
+
+
+def _bamboohr_board_company(html_text: str, fallback_company: str) -> str:
+    company = clean_text(fallback_company)
+    if company and not is_ats_hostname_company(company):
+        return company
+    match = _BAMBOOHR_OG_SITE_NAME_RE.search(html_text or "") or (
+        _BAMBOOHR_OG_SITE_NAME_REVERSED_RE.search(html_text or "")
+    )
+    if match:
+        site_name = clean_text(unescape(match.group(1)))
+        if site_name and site_name.lower() not in _BAMBOOHR_GENERIC_SITE_NAMES:
+            return site_name
+    if company:
+        repaired = repair_hostname_company(company, "", "")
+        if repaired and repaired != company:
+            return repaired
+    return company or "Unknown"
+
+
+def _bamboohr_work_type(posting: dict[str, Any], location_summary: str = "") -> str:
+    is_remote = posting.get("isRemote")
+    if is_remote is True or clean_text(is_remote).lower() == "true":
+        return "Remote"
+    location_type = clean_text(posting.get("locationType"))
+    mapped = _BAMBOOHR_LOCATION_TYPE_WORK.get(location_type)
+    if mapped:
+        return mapped
+    lowered = clean_text(location_summary).lower()
+    if "remote" in lowered:
+        return "Remote"
+    if "hybrid" in lowered:
+        return "Hybrid"
+    return ""
+
+
 def _bamboohr_location_fields(posting: dict[str, Any]) -> tuple[str, str, str]:
     location = posting.get("location")
-    if isinstance(location, dict):
-        city = clean_text(location.get("city"))
-        country = clean_text(location.get("country"))
-        state = clean_text(location.get("state") or location.get("province"))
-        summary = clean_text(location.get("name") or location.get("label"))
-        if not summary:
-            summary = ", ".join(part for part in (city, state, country) if part)
-        return city, country, summary
-    summary = clean_text(location)
-    return "", "", summary
+    ats_location = posting.get("atsLocation")
+    loc = location if isinstance(location, dict) else {}
+    ats = ats_location if isinstance(ats_location, dict) else {}
+    city = clean_text(loc.get("city")) or clean_text(ats.get("city"))
+    state = clean_text(loc.get("state") or loc.get("province")) or clean_text(
+        ats.get("state") or ats.get("province")
+    )
+    country = clean_text(loc.get("country") or loc.get("addressCountry")) or clean_text(
+        ats.get("country")
+    )
+    summary = clean_text(loc.get("name") or loc.get("label"))
+    if not summary and isinstance(location, str):
+        summary = clean_text(location)
+    if not summary:
+        parts: list[str] = []
+        seen: set[str] = set()
+        for part in (city, state, country):
+            key = part.casefold()
+            if part and key not in seen:
+                seen.add(key)
+                parts.append(part)
+        summary = ", ".join(parts)
+    return city, country, summary
 
 
 def _bamboohr_api_job_row(
@@ -208,6 +272,9 @@ def _bamboohr_api_job_row(
     if not detail_url:
         return None
     city, country, location_summary = _bamboohr_location_fields(posting)
+    work_type = _bamboohr_work_type(posting, location_summary)
+    if not location_summary and work_type == "Remote":
+        location_summary = "Remote"
     contract_type = clean_text(
         posting.get("employmentStatusLabel")
         or posting.get("employmentStatus")
@@ -220,7 +287,7 @@ def _bamboohr_api_job_row(
         "company": fallback_company,
         "city": city,
         "country": country,
-        "workType": "",
+        "workType": work_type,
         "contractType": contract_type,
         "jobLink": detail_url,
         "sector": "Game",
@@ -253,7 +320,7 @@ def _collect_bamboohr_api_rows(
     if not isinstance(result, list):
         result = payload.get("jobs")
     if not isinstance(result, list):
-        return []
+        raise ValueError("bamboohr careers/list response missing result list")
     rows: list[dict[str, Any]] = []
     for posting in result:
         if not isinstance(posting, dict):
@@ -997,15 +1064,14 @@ def run_bamboohr_sources_source(
         listing_url: str,
         fallback_company: str,
     ):
-        rows, next_pages = _provider_parsers.parse_bamboohr_jobs_html(
-            html, listing_url, fallback_company
-        )
+        company = _bamboohr_board_company(html, fallback_company)
+        rows, next_pages = _provider_parsers.parse_bamboohr_jobs_html(html, listing_url, company)
         if rows:
             return rows, next_pages
         return (
             _collect_bamboohr_api_rows(
                 listing_url,
-                fallback_company,
+                company,
                 timeout_s=timeout_s,
                 retries=retries,
                 backoff_s=backoff_s,
