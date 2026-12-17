@@ -894,7 +894,6 @@ _REGISTRY_MUTATION_PATHS = frozenset(
         "/registry/conflicts/auto-demote-safe",
         "/registry/restore-rejected",
         "/registry/delete",
-        "/registry/sheet-cleanup",
     }
 )
 

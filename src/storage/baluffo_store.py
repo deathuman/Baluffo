@@ -148,6 +148,38 @@ DEFAULT_AUTHORITY_MODES = {
 _T = TypeVar("_T")
 
 
+def read_authority_mode_readonly(data_dir: Path | str, surface: str = "sourceRegistry") -> str:
+    """Read one storage authority mode without creating or mutating the store."""
+    db_path = Path(data_dir).expanduser().resolve() / DEFAULT_DB_NAME
+    if not db_path.is_file():
+        return "json"
+    default_mode = str(DEFAULT_AUTHORITY_MODES.get(surface) or "json")
+    sidecars = (
+        db_path.with_name(f"{db_path.name}-wal"),
+        db_path.with_name(f"{db_path.name}-shm"),
+        db_path.with_name(f"{db_path.name}-journal"),
+    )
+    uri = f"{db_path.resolve().as_uri()}?mode=ro"
+    if not any(sidecar.exists() for sidecar in sidecars):
+        uri += "&immutable=1"
+    conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+    try:
+        conn.execute("PRAGMA query_only = ON")
+        has_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'storage_authority_modes'"
+        ).fetchone()
+        if has_table is None:
+            return default_mode
+        row = conn.execute(
+            "SELECT mode FROM storage_authority_modes WHERE surface = ?", (surface,)
+        ).fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        return default_mode
+    return str(row[0] or "json").strip().lower() or "json"
+
+
 class BaluffoStoreError(RuntimeError):
     """Raised when the runtime store cannot satisfy a required storage operation."""
 

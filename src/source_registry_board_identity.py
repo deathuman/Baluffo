@@ -23,6 +23,21 @@ from src.source_registry_identity import (
     source_identity,
     static_listing_url_alias,
 )
+from src.source_registry_provider_hosts import (
+    ORACLE_SITE_RE as _ORACLE_SITE_RE,
+)
+from src.source_registry_provider_hosts import (
+    PINPOINT_NON_TENANTS as _PINPOINT_NON_TENANTS,
+)
+from src.source_registry_provider_hosts import (
+    host_and_segments as _host_and_segments,
+)
+from src.source_registry_provider_hosts import (
+    host_suffix_tenant as _host_suffix_tenant,
+)
+from src.source_registry_provider_hosts import (
+    provider_adapters_for_host as _provider_adapters_for_host,
+)
 
 _LOCATOR_FIELDS = (
     "api_url",
@@ -90,20 +105,6 @@ _MULTI_PART_ROOT_SUFFIXES = frozenset(
     }
 )
 
-_HOST_TENANT_SUFFIXES = (
-    (".recruitee.com", "recruitee"),
-    (".bamboohr.com", "bamboohr"),
-    (".breezy.hr", "breezy"),
-    (".pinpointhq.com", "pinpoint"),
-    (".applytojob.com", "jazzhr"),
-    (".jobs.personio.com", "personio"),
-    (".jobs.personio.de", "personio"),
-    (".personio.com", "personio"),
-    (".personio.de", "personio"),
-    (".phenompeople.com", "phenom"),
-    (".myworkdayjobs.com", "workday"),
-)
-
 _WORKDAY_LOCALES = frozenset({"en-us", "en-gb", "en-ca", "fr-fr", "de-de"})
 
 _ASHBY_API_RE = re.compile(r"/posting-api/job-board/([^/?#]+)", re.IGNORECASE)
@@ -112,7 +113,6 @@ _LEVER_API_RE = re.compile(r"/v0/postings/([^/?#]+)", re.IGNORECASE)
 _WORKABLE_API_RE = re.compile(r"/(?:api/v1/widget/)?accounts/([^/?#]+)", re.IGNORECASE)
 _SMART_API_RE = re.compile(r"/v1/companies/([^/?#]+)", re.IGNORECASE)
 _DOVER_API_RE = re.compile(r"/careers-page-slug/([^/?#]+)", re.IGNORECASE)
-_ORACLE_SITE_RE = re.compile(r"/sites/([^/?#]+)", re.IGNORECASE)
 
 
 def _text(value: Any) -> str:
@@ -145,13 +145,6 @@ def _row_urls(row: Mapping[str, Any]) -> list[str]:
     return list(dict.fromkeys(urls))
 
 
-def _host_and_segments(url: str) -> tuple[str, list[str]]:
-    parsed = urlparse(url)
-    host = (parsed.hostname or "").lower().removeprefix("www.")
-    segments = [part.lower() for part in (parsed.path or "").split("/") if part]
-    return host, segments
-
-
 def _tenant_from_id(row: Mapping[str, Any], adapter: str) -> str:
     """Read the tenant from ``adapter:field:value`` registry ids.
 
@@ -173,7 +166,7 @@ def _tenant_from_id(row: Mapping[str, Any], adapter: str) -> str:
         "site_path",
         "client_namespace",
     }:
-        if adapter == "pinpoint" and value in {"app", "api", "www", "boards"}:
+        if adapter == "pinpoint" and value in _PINPOINT_NON_TENANTS:
             return ""
         return value
     return ""
@@ -185,18 +178,10 @@ def _explicit_tenant(row: Mapping[str, Any], adapter: str) -> str:
         if not value:
             continue
         # ``app`` is the platform's own service label on Pinpoint, not a tenant.
-        if adapter == "pinpoint" and value in {"app", "api", "www", "boards"}:
+        if adapter == "pinpoint" and value in _PINPOINT_NON_TENANTS:
             continue
         return value
     return _tenant_from_id(row, adapter)
-
-
-def _host_suffix_tenant(host: str) -> tuple[str, str]:
-    for suffix, adapter in _HOST_TENANT_SUFFIXES:
-        if host == suffix.lstrip(".") or host.endswith(suffix):
-            prefix = host[: -len(suffix)] if host.endswith(suffix) else ""
-            return adapter, prefix
-    return "", ""
 
 
 def _first_segment(segments: Sequence[str], *, skip: Iterable[str] = ()) -> str:
@@ -227,21 +212,21 @@ def _ashby_tenant(host: str, segments: Sequence[str]) -> str | None:
     tenant = _api_path_tenant(segments, _ASHBY_API_RE)
     if tenant:
         return tenant
-    return _first_segment(segments) if host.endswith("ashbyhq.com") else None
+    return _first_segment(segments) if "ashby" in _provider_adapters_for_host(host) else None
 
 
 def _greenhouse_tenant(host: str, segments: Sequence[str]) -> str | None:
     tenant = _api_path_tenant(segments, _GREENHOUSE_API_RE)
     if tenant:
         return tenant
-    return _first_segment(segments) if "greenhouse.io" in host else None
+    return _first_segment(segments) if "greenhouse" in _provider_adapters_for_host(host) else None
 
 
 def _lever_tenant(host: str, segments: Sequence[str]) -> str | None:
     tenant = _api_path_tenant(segments, _LEVER_API_RE)
     if tenant:
         return tenant
-    return _first_segment(segments) if "lever.co" in host else None
+    return _first_segment(segments) if "lever" in _provider_adapters_for_host(host) else None
 
 
 def _workable_tenant(host: str, segments: Sequence[str]) -> str | None:
@@ -250,14 +235,18 @@ def _workable_tenant(host: str, segments: Sequence[str]) -> str | None:
         return tenant
     if host == "apply.workable.com":
         return _first_segment(segments)
-    return host.split(".", 1)[0] if host.endswith(".workable.com") else None
+    if host != "workable.com" and "workable" in _provider_adapters_for_host(host):
+        return host.split(".", 1)[0]
+    return None
 
 
 def _smartrecruiters_tenant(host: str, segments: Sequence[str]) -> str | None:
     tenant = _api_path_tenant(segments, _SMART_API_RE)
     if tenant:
         return tenant
-    return _first_segment(segments) if "smartrecruiters.com" in host else None
+    return (
+        _first_segment(segments) if "smartrecruiters" in _provider_adapters_for_host(host) else None
+    )
 
 
 def _dover_tenant(host: str, segments: Sequence[str]) -> str:
@@ -279,7 +268,7 @@ def _oracle_tenant(host: str, segments: Sequence[str]) -> str:
 
 
 def _teamtailor_tenant(host: str, segments: Sequence[str]) -> str:
-    if host.endswith(".teamtailor.com"):
+    if host != "teamtailor.com" and "teamtailor" in _provider_adapters_for_host(host):
         return host.split(".", 1)[0]
     return f"{host}/{'/'.join(segments)}" if segments else host
 
@@ -312,7 +301,7 @@ def _host_suffix_provider_tenant(
         return _segment_after(segments, "sites")
     if suffix_adapter != adapter:
         return ""
-    if adapter == "pinpoint" and suffix_prefix in {"app", "api", "www", "boards"}:
+    if adapter == "pinpoint" and suffix_prefix in _PINPOINT_NON_TENANTS:
         return ""
     return suffix_prefix.rsplit(".", 1)[-1] if suffix_prefix else ""
 

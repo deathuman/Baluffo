@@ -18,9 +18,9 @@ from pathlib import Path
 import pytest
 
 from src.bridge import source_registry_sheet_cleanup as tool
-from src.bridge.registry_service import RegistryService
 from src.bridge.storage_health import close_storage_stores, get_storage_store
 from src.source_registry import load_json_array
+from src.source_registry_io import registry_storage_files
 
 
 @pytest.fixture(autouse=True)
@@ -208,27 +208,35 @@ def _seed_fixture(root: Path) -> tuple[list[dict[str, object]], list[dict[str, o
 
 def test_dry_run_reports_plan_without_writing(tmp_path: Path) -> None:
     _seed_fixture(tmp_path)
-    before_files = {path.name: path.read_bytes() for path in tool._storage_files(tmp_path)}
+    before_files = {path.name: path.read_bytes() for path in registry_storage_files(tmp_path)}
     status, receipt = tool.cleanup_sheet_metadata(tmp_path, apply=False)
     assert status == 0
     assert receipt["ok"] is True
     assert receipt["applied"] is False
     assert receipt["changed"] is False
-    assert receipt["wouldChange"] is True
+    assert receipt["changedCount"] == 5
     assert receipt["sheetRows"] == {"active": 4, "pending": 1, "total": 5}
-    assert receipt["changedRows"] == {"active": 4, "pending": 1, "rejected": 0, "total": 5}
-    assert receipt["evidenceSourceUpdates"] == 5
     gsc_change = next(item for item in receipt["perRowChanges"] if item["id"] == GSC_ID)
     assert {"discoveryMethod", "discoveryStage", "evidenceTypes"} <= set(
         gsc_change["fieldsChanged"]
     )
     assert receipt["backupPath"] is None
+    assert receipt["verification"] is None
     fixes = {item["id"]: item for item in receipt["urlFixes"]}
     assert fixes[MAGLAB_ID]["newUrl"] == MAGLAB_TARGET
+    assert fixes[MAGLAB_ID]["status"] == "would_change"
     assert fixes[HEART_ID]["newUrl"] == HEART_TARGET
-    assert fixes["static:listing_url:https://careers.rebellion.com/#vacancies"]["missing"] is True
-    assert receipt["unresolvedUrlFixes"][0]["id"] == ROBOTSQUID_ID
-    assert {path.name: path.read_bytes() for path in tool._storage_files(tmp_path)} == before_files
+    assert (
+        fixes["static:listing_url:https://careers.rebellion.com/#vacancies"]["status"] == "missing"
+    )
+    assert receipt["skippedCounts"]["unresolvedUrlFix"] == 1
+    assert any(
+        row["id"] == ROBOTSQUID_ID and row["reason"] == "unresolved_url_fix"
+        for row in receipt["skippedRows"]
+    )
+    assert {
+        path.name: path.read_bytes() for path in registry_storage_files(tmp_path)
+    } == before_files
 
 
 def test_apply_cleans_metadata_and_preserves_rows(tmp_path: Path) -> None:
@@ -244,11 +252,7 @@ def test_apply_cleans_metadata_and_preserves_rows(tmp_path: Path) -> None:
     assert receipt["applied"] is True
     assert receipt["changed"] is True
     assert receipt["backupPath"]
-    assert receipt["verification"]["rowsPreserved"] is True
-    assert receipt["verification"]["statusesPreserved"] is True
-    assert receipt["verification"]["urlsPreservedExceptFixes"] is True
-    assert receipt["verification"]["deadSheetRefsRemaining"] == 0
-    assert receipt["verification"]["sheetProvenanceRefsRemaining"] == 0
+    assert receipt["verification"] == {"ok": True}
     assert receipt["sheetRows"] == {"active": 4, "pending": 1, "total": 5}
 
     backup = Path(receipt["backupPath"])
@@ -309,6 +313,7 @@ def test_apply_cleans_metadata_and_preserves_rows(tmp_path: Path) -> None:
     assert unrelated["careersUrl"] == "https://example.com/careers"
     assert pending[PENDING_OTHER_ID]["sourceDirectory"] == "gamedevmap"
 
+    before_second = {path.name: path.read_bytes() for path in registry_storage_files(tmp_path)}
     status2, second = tool.cleanup_sheet_metadata(
         tmp_path,
         apply=True,
@@ -319,7 +324,9 @@ def test_apply_cleans_metadata_and_preserves_rows(tmp_path: Path) -> None:
     assert second["sheetRows"] == {"active": 0, "pending": 0, "total": 0}
     assert second["changed"] is False
     assert second["backupPath"] is None
-    assert second["stateHashBefore"] == second["stateHashAfter"]
+    assert {
+        path.name: path.read_bytes() for path in registry_storage_files(tmp_path)
+    } == before_second
     assert any(
         row["id"] == GSC_ID and row["reason"] == "already_clean" for row in second["skippedRows"]
     )
@@ -327,13 +334,13 @@ def test_apply_cleans_metadata_and_preserves_rows(tmp_path: Path) -> None:
 
 def test_apply_requires_matching_expected_counts(tmp_path: Path) -> None:
     _seed_fixture(tmp_path)
-    before = {path.name: path.read_bytes() for path in tool._storage_files(tmp_path)}
+    before = {path.name: path.read_bytes() for path in registry_storage_files(tmp_path)}
 
     status, receipt = tool.cleanup_sheet_metadata(tmp_path, apply=True)
     assert status == 2
     assert receipt["ok"] is False
     assert "--expect-active-sheet-rows" in receipt["error"]
-    assert {path.name: path.read_bytes() for path in tool._storage_files(tmp_path)} == before
+    assert {path.name: path.read_bytes() for path in registry_storage_files(tmp_path)} == before
 
     status, receipt = tool.cleanup_sheet_metadata(
         tmp_path,
@@ -344,7 +351,7 @@ def test_apply_requires_matching_expected_counts(tmp_path: Path) -> None:
     assert status == 2
     assert receipt["actualSheetRows"] == {"active": 4, "pending": 1, "total": 5}
     assert receipt["expectedSheetRows"] == {"active": 3, "pending": 1, "total": 4}
-    assert {path.name: path.read_bytes() for path in tool._storage_files(tmp_path)} == before
+    assert {path.name: path.read_bytes() for path in registry_storage_files(tmp_path)} == before
 
 
 def test_existing_journal_is_backed_up_and_cleaned(tmp_path: Path) -> None:
@@ -359,7 +366,7 @@ def test_existing_journal_is_backed_up_and_cleaned(tmp_path: Path) -> None:
     )
     assert status == 0, receipt
     assert receipt["sheetRows"] == {"active": 4, "pending": 1, "total": 5}
-    assert "source-registry-active.jsonl" in receipt["verification"]["backupFiles"]
+    assert (Path(receipt["backupPath"]) / "source-registry-active.jsonl").exists()
     loaded = {row["id"]: row for row in load_json_array(tmp_path / "source-registry-active.json")}
     assert "sourceDirectory" not in loaded[GSC_ID]
     assert loaded[MAGLAB_ID]["careersUrl"] == MAGLAB_TARGET
@@ -368,13 +375,13 @@ def test_existing_journal_is_backed_up_and_cleaned(tmp_path: Path) -> None:
 
 def test_save_failure_restores_original_storage(tmp_path: Path, monkeypatch) -> None:
     _seed_fixture(tmp_path)
-    original = {path.name: path.read_bytes() for path in tool._storage_files(tmp_path)}
+    original = {path.name: path.read_bytes() for path in registry_storage_files(tmp_path)}
 
-    def fail_after_journal(self, state) -> None:
+    def fail_after_journal(_active, _pending, _rejected, _state) -> None:
         (tmp_path / "source-registry-active.jsonl").write_text("new journal", encoding="utf-8")
         raise RuntimeError("disk full")
 
-    monkeypatch.setattr(RegistryService, "_save_state", fail_after_journal)
+    monkeypatch.setattr(tool, "save_registry_state_atomic", fail_after_journal)
     status, receipt = tool.cleanup_sheet_metadata(
         tmp_path,
         apply=True,
@@ -385,6 +392,6 @@ def test_save_failure_restores_original_storage(tmp_path: Path, monkeypatch) -> 
     assert receipt["ok"] is False
     assert "disk full" in receipt["error"]
     assert receipt["backupPath"]
-    restored = {path.name: path.read_bytes() for path in tool._storage_files(tmp_path)}
+    restored = {path.name: path.read_bytes() for path in registry_storage_files(tmp_path)}
     assert restored == original
     assert not (tmp_path / "source-registry-active.jsonl").exists()

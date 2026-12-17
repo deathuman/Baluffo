@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os as os
 from importlib import reload as _reload
+from pathlib import Path
 
 from src import source_registry_io_paths as _paths_mod
 
@@ -26,6 +27,9 @@ from src.source_registry_io_journal import (
 )
 from src.source_registry_io_journal import (
     _compact_json_journal_if_needed as _compact_json_journal_if_needed,
+)
+from src.source_registry_io_journal import (
+    _json_journal_path_for as _json_journal_path_for,
 )
 from src.source_registry_io_journal import (
     _json_journal_payload_hash as _json_journal_payload_hash,
@@ -142,6 +146,12 @@ from src.source_registry_io_paths import (
     _finish_write_failure as _finish_write_failure,
 )
 from src.source_registry_io_paths import (
+    _json_storage_candidates as _json_storage_candidates,
+)
+from src.source_registry_io_paths import (
+    _registry_metadata_path_for as _registry_metadata_path_for,
+)
+from src.source_registry_io_paths import (
     _replace_path_with_retry as _replace_path_with_retry,
 )
 from src.source_registry_io_paths import (
@@ -149,6 +159,9 @@ from src.source_registry_io_paths import (
 )
 from src.source_registry_io_paths import (
     registry_seed_path_for as registry_seed_path_for,
+)
+from src.source_registry_io_paths import (
+    source_registry_bucket_paths as source_registry_bucket_paths,
 )
 from src.source_registry_io_save import (
     _write_json_payload_atomic as _write_json_payload_atomic,
@@ -162,3 +175,20 @@ from src.source_registry_io_save import (
 from src.source_registry_io_save import (
     save_registry_state_atomic as save_registry_state_atomic,
 )
+
+
+def registry_storage_files(data_dir: Path | str) -> list[Path]:
+    """Return existing registry storage files under ``data_dir`` for backup/restore."""
+    active, pending, rejected = source_registry_bucket_paths(data_dir)
+    candidates: list[Path] = []
+    for path in (active, pending, rejected):
+        candidates.extend(_json_storage_candidates(path))
+        candidates.append(_json_journal_path_for(path))
+    metadata = _registry_metadata_path_for(active)
+    if metadata is not None:
+        candidates.extend(_json_storage_candidates(metadata))
+    files: list[Path] = []
+    for candidate in dict.fromkeys(candidates):
+        if candidate.is_file():
+            files.append(candidate)
+    return files

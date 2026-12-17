@@ -160,6 +160,18 @@ def _registry_counterpart_path(path: Path) -> Path | None:
     return None
 
 
+def source_registry_bucket_paths(
+    data_dir: Path | str,
+) -> tuple[Path, Path, Path]:
+    """Active, pending, and rejected registry entrypoints under ``data_dir``."""
+    root = Path(data_dir).expanduser().resolve()
+    return (
+        root / Path(ACTIVE_PATH).name,
+        root / Path(PENDING_PATH).name,
+        root / Path(REJECTED_PATH).name,
+    )
+
+
 def _load_runtime_json_array(
     path: Path, default: list[dict[str, Any]] | None = None
 ) -> list[dict[str, Any]]:

@@ -23,7 +23,14 @@ from src.source_registry_pending_merge import merge_run_pending_rows
 from src.source_registry_read_view import apply_registry_read_view, load_source_state_payload
 from src.source_registry_state import transition_fetch_failure_retire
 from src.source_registry_write_lock import source_registry_write_lock
-from src.storage.baluffo_store import DEFAULT_DB_NAME, BaluffoStore, BaluffoStoreError
+from src.storage.baluffo_store import (
+    DEFAULT_DB_NAME,
+    BaluffoStore,
+    BaluffoStoreError,
+)
+from src.storage.baluffo_store import (
+    read_authority_mode_readonly as read_source_registry_authority_mode,
+)
 from src.storage.source_registry_runtime import (
     SourceRegistryRuntimeStore,
     source_registry_state_hash,
@@ -485,4 +492,5 @@ __all__ = [
     "apply_discovery_approval_to_authority",
     "apply_registry_retirement_delta_to_authority",
     "load_registry_read_view",
+    "read_source_registry_authority_mode",
 ]

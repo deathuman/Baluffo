@@ -15,7 +15,6 @@ import pytest
 
 from src import admin_bridge
 from src.bridge import source_registry_sheet_cleanup as sheet_cleanup_mod
-from src.bridge.registry_service import RegistryService
 from src.bridge.routes.post_routes_admin import handle_post
 from src.bridge.source_registry_sheet_cleanup import URL_FIXES
 from src.bridge.storage_health import get_storage_store
@@ -27,6 +26,8 @@ DEAD_URL = (
     "1nHKWmwElNhap2It0jY7QHaRIdWojhaKt6Mll4UBOTT4/edit?gid=567781753"
 )
 GSC_ID = "static:listing_url:https://gscgameworld.peopleforce.io/careers"
+MAGLAB_ID = "static:listing_url:https://maglab.com.tr/career/"
+MAGLAB_TARGET = "https://www.maglab.com.tr/careers"
 YODO1_ID = "teamtailor:listing_url:https://careers.yodo1.com/jobs"
 ROBOTSQUID_ID = "static:listing_url:https://www.robotsquid.com/careers"
 UNRELATED_ID = "greenhouse:slug:example"
@@ -44,6 +45,14 @@ OLD_URLS = {
     ),
     "static:listing_url:https://www.applovin.com/jobs/": "https://www.applovin.com/en",
     "smartrecruiters:company_id:heartmachine": ("https://careers.smartrecruiters.com/HeartMachine"),
+}
+STUDIO_NAMES = {
+    "static:listing_url:https://offroadgames.co/join-us.html": "Offroad Games",
+    "static:listing_url:https://careers.rebellion.com/#vacancies": "Rebellion",
+    "static:listing_url:https://maglab.com.tr/career/": "MagicLab Game Technologies",
+    "static:listing_url:https://www.zenimaxonline.com/careers": "ZeniMax Online Studios",
+    "static:listing_url:https://www.applovin.com/jobs/": "AppLovin",
+    "smartrecruiters:company_id:heartmachine": "Heart Machine",
 }
 SHEET_ACTIVE_COUNT = 8
 SHEET_PENDING_COUNT = 1
@@ -133,7 +142,7 @@ def _seed_fixture(root: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]
         active.append(
             _row(
                 source_id,
-                f"{source_id.split(':')[-1]} (Sheet)",
+                f"{STUDIO_NAMES[source_id]} (Sheet)",
                 old_url,
             )
         )
@@ -309,15 +318,12 @@ def test_apply_changes_exactly_expected_rows_and_keeps_all_rows(
     assert payload["ok"] is True
     assert payload["applied"] is True
     assert payload["changedCount"] == SHEET_TOTAL
+    assert payload["skippedCounts"]["duplicateUrlFix"] == 3
     assert payload["backupPath"]
     backup = Path(payload["backupPath"])
     assert backup.is_dir()
     assert (backup / "source-registry-active.json").exists()
-    assert payload["verification"]["rowsPreserved"] is True
-    assert payload["verification"]["statusesPreserved"] is True
-    assert payload["verification"]["urlsPreservedExceptFixes"] is True
-    assert payload["verification"]["deadSheetRefsRemaining"] == 0
-    assert payload["verification"]["sheetProvenanceRefsRemaining"] == 0
+    assert payload["verification"] == {"ok": True}
 
     active_rows = load_json_array(admin_bridge_entrypoint_root / "source-registry-active.json")
     pending_rows = load_json_array(admin_bridge_entrypoint_root / "source-registry-pending.json")
@@ -326,12 +332,22 @@ def test_apply_changes_exactly_expected_rows_and_keeps_all_rows(
     assert list(active) == [row["id"] for row in active_before]
     assert list(pending) == [row["id"] for row in pending_before]
 
+    skipped_ids = {
+        "static:listing_url:https://offroadgames.co/join-us.html",
+        "static:listing_url:https://careers.rebellion.com/#vacancies",
+        "static:listing_url:https://www.applovin.com/jobs/",
+    }
+    fixes = {item["id"]: item for item in payload["urlFixes"]}
     for source_id, target in URL_FIXES.items():
         row = active[source_id]
-        assert row["careersUrl"] == target
-        assert row["listing_url"] == target
-        assert row["pages"] == [target]
-        assert row["sourceDirectoryEntryUrl"] == target
+        expected_url = OLD_URLS[source_id] if source_id in skipped_ids else target
+        assert row["careersUrl"] == expected_url
+        assert row["listing_url"] == expected_url
+        assert row["pages"] == [expected_url]
+        assert row["sourceDirectoryEntryUrl"] == expected_url
+        assert fixes[source_id]["status"] == (
+            "skipped_duplicate" if source_id in skipped_ids else "changed"
+        )
         assert row["evidenceSource"] == "url"
         assert "sourceDirectory" not in row
         assert "sourceDirectoryUrl" not in row
@@ -379,6 +395,61 @@ def test_apply_changes_exactly_expected_rows_and_keeps_all_rows(
     assert other["careersUrl"] == "https://other.example/jobs"
 
 
+def test_apply_skips_repoint_to_registered_provider_board(
+    admin_bridge_entrypoint_root,
+) -> None:
+    active_before, _pending_before = _seed_fixture(admin_bridge_entrypoint_root)
+    active_before.append(
+        {
+            "id": "workable:account:rebellion",
+            "name": "Rebellion (workable)",
+            "adapter": "workable",
+            "studio": "Rebellion",
+            "registryState": "active",
+            "account": "rebellion",
+            "careersUrl": "https://apply.workable.com",
+            "api_url": "https://apply.workable.com/api/v1/widget/accounts/rebellion?details=true",
+        }
+    )
+    (admin_bridge_entrypoint_root / "source-registry-active.json").write_text(
+        json.dumps(active_before, indent=2), encoding="utf-8"
+    )
+    api = _api()
+
+    response = _post(
+        api,
+        {
+            "dryRun": False,
+            "expectActiveSheetRows": SHEET_ACTIVE_COUNT,
+            "expectPendingSheetRows": SHEET_PENDING_COUNT,
+        },
+    )
+    assert response["status"] == 200, response
+    payload = response["payload"]
+    assert payload["verification"] == {"ok": True}
+    assert payload["skippedCounts"]["duplicateUrlFix"] == 3
+    fixes = {item["id"]: item for item in payload["urlFixes"]}
+    rebellion_id = "static:listing_url:https://careers.rebellion.com/#vacancies"
+    assert fixes[rebellion_id]["status"] == "skipped_duplicate"
+    assert fixes[rebellion_id]["matchedSourceId"] == "workable:account:rebellion"
+    active = {
+        row["id"]: row
+        for row in load_json_array(admin_bridge_entrypoint_root / "source-registry-active.json")
+    }
+    for skipped_id, old_url in (
+        (rebellion_id, "https://careers.rebellion.com/#vacancies"),
+        (
+            "static:listing_url:https://offroadgames.co/join-us.html",
+            "https://offroadgames.co/join-us.html",
+        ),
+        ("static:listing_url:https://www.applovin.com/jobs/", "https://www.applovin.com/en"),
+    ):
+        assert active[skipped_id]["careersUrl"] == old_url
+        assert active[skipped_id]["evidenceSource"] == "url"
+        assert "sourceDirectory" not in active[skipped_id]
+    assert "workable:account:rebellion" in active
+
+
 def test_second_apply_changes_zero(admin_bridge_entrypoint_root) -> None:
     _seed_fixture(admin_bridge_entrypoint_root)
     api = _api()
@@ -391,6 +462,7 @@ def test_second_apply_changes_zero(admin_bridge_entrypoint_root) -> None:
         },
     )
     assert first["status"] == 200
+    after_first = _storage_snapshot(admin_bridge_entrypoint_root)
 
     second = _post(
         api,
@@ -405,7 +477,8 @@ def test_second_apply_changes_zero(admin_bridge_entrypoint_root) -> None:
     assert payload["changedCount"] == 0
     assert payload["changed"] is False
     assert payload["backupPath"] is None
-    assert payload["stateHashBefore"] == payload["stateHashAfter"]
+    assert payload["verification"] is None
+    assert _storage_snapshot(admin_bridge_entrypoint_root) == after_first
 
 
 def test_failure_restores_storage(admin_bridge_entrypoint_root, monkeypatch) -> None:
@@ -413,13 +486,13 @@ def test_failure_restores_storage(admin_bridge_entrypoint_root, monkeypatch) -> 
     before = _storage_snapshot(admin_bridge_entrypoint_root)
     api = _api()
 
-    def fail_after_journal(self, state) -> None:
+    def fail_after_journal(_active, _pending, _rejected, _state) -> None:
         (admin_bridge_entrypoint_root / "source-registry-active.jsonl").write_text(
             "new journal", encoding="utf-8"
         )
         raise RuntimeError("disk full")
 
-    monkeypatch.setattr(RegistryService, "_save_state", fail_after_journal)
+    monkeypatch.setattr(sheet_cleanup_mod, "save_registry_state_atomic", fail_after_journal)
     response = _post(
         api,
         {
@@ -444,8 +517,8 @@ def test_verification_failure_restores_storage(admin_bridge_entrypoint_root, mon
     before = _storage_snapshot(admin_bridge_entrypoint_root)
     api = _api()
 
-    def fail_verify(_before_state, _after_state):
-        return ["forced verification failure"], {"rowsPreserved": False}
+    def fail_verify(_before_state, _after_state, plan=None):
+        return ["forced verification failure"]
 
     monkeypatch.setattr(sheet_cleanup_mod, "_verify_state", fail_verify)
     response = _post(
@@ -460,6 +533,10 @@ def test_verification_failure_restores_storage(admin_bridge_entrypoint_root, mon
     payload = response["payload"]
     assert payload["errorCode"] == "verification_failed"
     assert "forced verification failure" in payload["error"]
+    assert payload["verification"] == {
+        "ok": False,
+        "problems": ["forced verification failure"],
+    }
     assert payload["backupPath"]
     assert Path(payload["backupPath"]).is_dir()
     assert _storage_snapshot(admin_bridge_entrypoint_root) == before
@@ -489,9 +566,9 @@ def test_authority_read_failure_blocks_write(admin_bridge_entrypoint_root, monke
 
 
 def test_verify_state_flags_pages_url_mismatch() -> None:
-    row_id = next(iter(URL_FIXES))
+    row_id = MAGLAB_ID
     old_url = OLD_URLS[row_id]
-    target = URL_FIXES[row_id]
+    target = MAGLAB_TARGET
     before_row = _row(row_id, "Example (Sheet)", old_url)
     after_row = dict(before_row)
     after_row["careersUrl"] = target
@@ -507,10 +584,9 @@ def test_verify_state_flags_pages_url_mismatch() -> None:
     before = {"active": [before_row], "pending": [], "rejected": []}
     after = {"active": [after_row], "pending": [], "rejected": []}
 
-    problems, details = sheet_cleanup_mod._verify_state(before, after)
+    problems = sheet_cleanup_mod._verify_state(before, after)
 
     assert any("pages still carries the old URL" in problem for problem in problems)
-    assert details["urlsPreservedExceptFixes"] is False
 
 
 def test_verify_state_flags_uncleaned_sheet_provenance() -> None:
@@ -526,9 +602,8 @@ def test_verify_state_flags_uncleaned_sheet_provenance() -> None:
     before = {"active": [before_row], "pending": [], "rejected": []}
     after = {"active": [after_row], "pending": [], "rejected": []}
 
-    problems, details = sheet_cleanup_mod._verify_state(before, after)
+    problems = sheet_cleanup_mod._verify_state(before, after)
 
     assert any("discoveryMethod" in problem for problem in problems)
     assert any("discoveryStage" in problem for problem in problems)
     assert any("evidenceTypes" in problem for problem in problems)
-    assert details["sheetProvenanceRefsRemaining"] == 1
