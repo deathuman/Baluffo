@@ -23,6 +23,7 @@ from src.jobs.adapters.html_parsers import (
     strip_html_text,
 )
 from src.jobs.common.no_openings import contains_no_openings_marker
+from src.jobs.common.non_job_rows import is_non_job_provider_row
 from src.jobs.text_utils import clean_text
 from src.scrapers import domain_profiles
 from src.url_hosts import host_matches_domain
@@ -733,6 +734,7 @@ def looks_like_source_specific_static_noise_row(
             _hitica_noise(source_lower, title_lower, host),
             _baobab_noise(source_lower, host),
             _talent_pool_noise(title_lower, path),
+            is_non_job_provider_row({"title": title, "jobLink": job_link}),
         )
     )
 

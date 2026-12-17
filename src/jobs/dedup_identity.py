@@ -22,6 +22,7 @@ from src.jobs.canonicalize import (
     normalize_url,
 )
 from src.jobs.common.datetime_utils import posted_ts
+from src.jobs.common.non_job_rows import is_ats_hostname_company
 from src.jobs.models import CanonicalJob
 from src.jobs.page_gating import looks_like_job_title_candidate
 from src.jobs.row_payload import row_payload
@@ -468,6 +469,8 @@ def company_preference_score(job: CanonicalJob | Mapping[str, Any]) -> int:
         return 0
     if norm_text(company) in {norm_text(common_config.UNKNOWN_COMPANY_LABEL), "unknown"}:
         return 1
+    if is_ats_hostname_company(company):
+        return 1
     return 2
 
 
@@ -477,8 +480,12 @@ def _company_display_quality(value: Any) -> int:
         return 0
     if norm_text(company) in {norm_text(common_config.UNKNOWN_COMPANY_LABEL), "unknown"}:
         return 1
+    if is_ats_hostname_company(company):
+        return 2
     score = 10
     if " " in company:
+        score += 1
+    if any(ch.isupper() for ch in company[1:]):
         score += 1
     if re.search(r"[A-Za-z][A-Za-z\s-]*\d+$", company):
         score -= 3
