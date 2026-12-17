@@ -424,11 +424,11 @@ def _finalize_plugin_fast_path(
     _apply_one_man_studio_cleanup(ctx, plugin_jobs)
     ctx.emit_heartbeat()
     ctx.jobs.extend(plugin_jobs)
-    # Studio Gloam's dedicated bundle extractor has already selected the site's
-    # actual game openings. Keep its confirmed craft roles even where the common
-    # title vocabulary cannot classify them; every other plugin still uses the
-    # shared feed filter.
-    dropped = 0 if plugin_name == "studiogloam" else drop_non_game_rows(ctx)
+    # Studio Gloam's dedicated bundle extractor and the Game Jobs board plugin
+    # have already selected game-industry rows. Keep their confirmed craft roles
+    # even where the common title vocabulary cannot classify them; every other
+    # plugin still uses the shared feed filter.
+    dropped = 0 if plugin_name in {"studiogloam", "gamejobs_work"} else drop_non_game_rows(ctx)
     ctx.entry_report["fetchedCount"] = len(ctx.pages)
     ctx.entry_report["keptCount"] = len(plugin_jobs) - dropped
     rejected_static_artifacts = max(0, original_plugin_count - len(plugin_jobs))
