@@ -19,6 +19,7 @@ from src.jobs.common.config import (
     LIFECYCLE_REMOVE_TO_ARCHIVE_DAYS,
 )
 from src.jobs.common.datetime_utils import parse_datetime, to_iso
+from src.jobs.common.non_job_rows import is_non_job_provider_row
 from src.jobs.common.origin_junk import count_active_junk_class_rows
 from src.jobs.models import CanonicalJob
 from src.jobs.row_payload import (
@@ -42,6 +43,7 @@ from src.jobs.state_lifecycle_normalization import lifecycle_counts
 from src.jobs.state_lifecycle_transitions import (
     _apply_guest_junk_lifecycle_entry,
     _apply_missing_lifecycle_entry,
+    _apply_non_job_lifecycle_entry,
     _apply_unverified_availability_entry,
     _lifecycle_entry_from_active_job,
 )
@@ -143,6 +145,25 @@ def _initialize_carried_lifecycle_rows(
     return initialized
 
 
+def _apply_non_job_missing_entry(
+    next_rows: dict[str, dict[str, Any]],
+    key: str,
+    entry: dict[str, Any],
+    *,
+    finished_at: str,
+    lifecycle_rows_owned: bool,
+) -> bool:
+    if not is_non_job_provider_row(entry):
+        return False
+    if _normalize_availability_status(entry) == "unavailable":
+        return True
+    if not lifecycle_rows_owned:
+        entry = dict(entry)
+        next_rows[key] = entry
+    _apply_non_job_lifecycle_entry(entry, finished_at=finished_at)
+    return True
+
+
 def _apply_missing_lifecycle_rows(
     next_rows: dict[str, dict[str, Any]],
     *,
@@ -163,6 +184,14 @@ def _apply_missing_lifecycle_rows(
     # iterating the mapping directly avoids a full tuple list on 100k+ rows.
     for key, entry in next_rows.items():
         if key in seen_keys:
+            continue
+        if _apply_non_job_missing_entry(
+            next_rows,
+            key,
+            entry,
+            finished_at=finished_at,
+            lifecycle_rows_owned=lifecycle_rows_owned,
+        ):
             continue
         source_name = clean_text(entry.get("source"))
         source_is_eligible = source_name in eligible_sources

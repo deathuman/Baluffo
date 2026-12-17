@@ -81,6 +81,7 @@ from src.jobs.fetch_failure_retirement import (
     registry_view_counts,
     select_fetch_failure_retirement_candidates,
 )
+from src.jobs.finalize_row_sanitize import sanitize_finalize_rows
 from src.jobs.models import CanonicalJob
 from src.jobs.pipeline_runtime_summary import (
     record_setup_progress_count,
@@ -760,6 +761,9 @@ def finalize_pipeline_run(
         lifecycle_rows = read_job_lifecycle_state(paths.lifecycle_state_path)
         lifecycle_rows_owned = True
     _record_lifecycle_row_count(runtime_payload, task_runtime, len(lifecycle_rows))
+    canonical_rows, observed_rows = sanitize_finalize_rows(
+        canonical_rows, observed_rows=observed_rows
+    )
     with _finalization_phase(
         key="deduplicating",
         label="Deduplicating jobs",
@@ -775,6 +779,7 @@ def finalize_pipeline_run(
             preserve_previous_on_empty=preserve_previous_on_empty,
             started_at=started_at,
         )
+        deduped_rows, _ = sanitize_finalize_rows(deduped_rows)
     # Setup captured the previous terminal report's identity before its first
     # progress write replaced it; only a preserved feed needs that identity.
     preserved_run_identity = dict(preserved_run_identity or {}) if preserved_previous else {}

@@ -16,6 +16,7 @@ from typing import Any
 
 from src.jobs.common.config import AVAILABILITY_OVERDUE_DAYS, AVAILABILITY_OVERDUE_FAILURE_COUNT
 from src.jobs.common.datetime_utils import parse_datetime, to_iso
+from src.jobs.common.non_job_rows import is_non_job_provider_row
 from src.jobs.common.origin_junk import is_junk_provenance_row
 from src.jobs.state_lifecycle_availability import (
     _availability_transition_id,
@@ -281,6 +282,37 @@ def _apply_guest_junk_lifecycle_entry(
         "source": clean_text(entry.get("source")),
     }
     entry["availabilityClosureOrigin"] = "guest_junk_provenance"
+    entry["availabilityTransitionId"] = _availability_transition_id(
+        clean_text(entry.get("availabilityId")), "unavailable", finished_at
+    )
+    entry["consecutiveAvailabilityFailures"] = 0
+    return entry
+
+
+def _apply_non_job_lifecycle_entry(
+    entry: dict[str, Any], *, finished_at: str
+) -> dict[str, Any] | None:
+    """Drain a known provider non-job row (BambooHR marketing, Game Jobs nav)."""
+    if not is_non_job_provider_row(entry):
+        return None
+    if _normalize_availability_status(entry) == "unavailable":
+        return None
+    availability_id = clean_text(entry.get("availabilityId")) or availability_id_for_job(entry)
+    entry["availabilityId"] = availability_id
+    entry["status"] = "likely_removed"
+    if not clean_text(entry.get("removedAt")):
+        entry["removedAt"] = finished_at
+    entry["availabilityStatus"] = "unavailable"
+    entry["availabilityCheckedAt"] = finished_at
+    entry["availabilityVerifiedAt"] = finished_at
+    entry["availabilityUnavailableAt"] = finished_at
+    entry["availabilityEvidence"] = {
+        "kind": "non_job_provenance",
+        "confidence": "definitive",
+        "checkedAt": finished_at,
+        "source": clean_text(entry.get("source")),
+    }
+    entry["availabilityClosureOrigin"] = "non_job_provenance"
     entry["availabilityTransitionId"] = _availability_transition_id(
         clean_text(entry.get("availabilityId")), "unavailable", finished_at
     )
