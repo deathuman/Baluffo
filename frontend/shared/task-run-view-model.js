@@ -390,10 +390,8 @@ function fallbackProgressLabel(taskType, summary, progress) {
 
 function derivePrimaryLabel(taskType, summary, progress, status = "") {
   if (taskType === "fetch") {
-    // One formatter owns the completed-fetch label for the drawer, history and
-    // primary surfaces, including the seeded share and the final fallback. A
-    // running run still carries the legacy provisional alias, which repeats its
-    // running total, so it keeps the raw-kept label until the run settles.
+    // One formatter owns the completed-fetch label across surfaces; a running
+    // run keeps the raw-kept label until it settles.
     return formatCompletedFetchProgressLabel(
       summary,
       progress?.counts,

@@ -56,7 +56,8 @@ const TASK_TYPE_LABELS = new Map([
   ["sync", "Sync"],
   ["storage_maintenance", "Maintenance"],
   ["storage_rebuild", "Feed rebuild"],
-  ["storage_reclaim", "Reclaim"]
+  ["storage_reclaim", "Reclaim"],
+  ["registry_sheet_cleanup", "Sheet cleanup"]
 ]);
 
 function formatRunTaskTypeLabel(value) {
@@ -65,6 +66,22 @@ function formatRunTaskTypeLabel(value) {
   const mapped = TASK_TYPE_LABELS.get(normalized.toLowerCase());
   if (mapped) return mapped;
   return normalized.charAt(0).toUpperCase() + normalized.slice(1);
+}
+
+function formatSheetCleanupProgressLabel(row) {
+  const summary = row?.summary && typeof row.summary === "object" ? row.summary : {};
+  const counts = normalizeTaskProgressPayload(row?.taskProgress)?.counts || {};
+  const value = key => Math.max(0, Number(counts[key] ?? summary[key] ?? 0)).toLocaleString();
+  const parts = [
+    `active ${value("activeSheetRows")}`,
+    `pending ${value("pendingSheetRows")}`,
+    `changed ${value("changedRows")}`
+  ];
+  const duplicates = Number(counts.duplicateUrlFixesSkipped ?? summary.duplicateUrlFixesSkipped ?? 0);
+  const unresolved = Number(counts.unresolvedUrlFixesSkipped ?? summary.unresolvedUrlFixesSkipped ?? 0);
+  if (duplicates > 0) parts.push(`duplicates skipped ${duplicates.toLocaleString()}`);
+  if (unresolved > 0) parts.push(`unresolved ${unresolved.toLocaleString()}`);
+  return parts.join(" | ");
 }
 
 function isZeroPipelineProgressLabel(value) {
@@ -331,15 +348,17 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
       ? (firstMeaningfulPipelineLabel(pipelineChildDetail, runView.progressLabel, runView.secondaryLabel) || (row?.isLive ? "Pipeline running" : "Pipeline completed"))
       : (row?.isLive && liveRunDetail)
         ? liveRunDetail
-        : row?.type === "discovery"
+                  : row?.type === "discovery"
           ? `Review queue: ${Number(summary?.queuedCandidateCount || 0).toLocaleString()}`
-          // Normalized like the drawer and tooltip, so a top-level count in
-          // taskProgress reaches the same label everywhere.
-          : formatCompletedFetchProgressLabel(
-            summary,
-            normalizeTaskProgressPayload(row?.taskProgress)?.counts,
-            { active: isActiveRunRow(row) }
-          );
+          : row?.type === "registry_sheet_cleanup"
+            ? formatSheetCleanupProgressLabel(row)
+            // Normalized like the drawer and tooltip, so a top-level count in
+            // taskProgress reaches the same label everywhere.
+            : formatCompletedFetchProgressLabel(
+              summary,
+              normalizeTaskProgressPayload(row?.taskProgress)?.counts,
+              { active: isActiveRunRow(row) }
+            );
     const rawProgressTitle = runView.progressStale
       ? runView.progressStaleLabel || runView.progressLabel || ""
       : (runView.progressLabel || runView.secondaryLabel || progressText);
@@ -398,7 +417,7 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
       runId: String(row?.runId || row?.id || ""),
       taskType: type,
       rowArea,
-      title: runView.title,
+      title: type === "registry_sheet_cleanup" ? "Sheet cleanup" : runView.title,
       primaryLabel: runView.primaryLabel,
       secondaryLabel: runView.secondaryLabel,
       typeText: formatRunTaskTypeLabel(runView.taskType || type),
@@ -439,7 +458,9 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
         : (String(row?.finishedAt || "").trim() ? formatDateTime(row.finishedAt) : ""),
       progressLabel: type === "pipeline"
         ? firstMeaningfulPipelineLabel(runView.progressLabel)
-        : (runView.progressLabel || ""),
+        : type === "registry_sheet_cleanup"
+          ? progressText
+          : (runView.progressLabel || ""),
       warningSummary: runView.warningSummary || "",
       failureSummary: runView.failureSummary || "",
       preservedFailure,

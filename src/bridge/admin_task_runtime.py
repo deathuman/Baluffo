@@ -12,6 +12,8 @@ from src.bridge import startup_work_budget
 from src.bridge.fetch_report_summary import FETCH_REPORT_SUMMARY_FILE_NAME
 from src.bridge.job_availability_service import refresh_priority_manifest_in_background
 from src.bridge.lifecycle_reaper import start_lifecycle_reaper
+from src.bridge.report_normalizer import safe_int
+from src.bridge.source_registry_sheet_cleanup_automatic import run_automatic_sheet_cleanup
 from src.shared.fetch_report_identity import fetch_report_identity
 from src.shared.fetch_report_progress import FINAL_OUTPUT_KEYS, resolve_final_output_count
 from src.source_registry_io import (
@@ -260,6 +262,73 @@ def _compaction_hold_metric_fields(seeded: Any) -> JsonObject:
     }
 
 
+def _startup_sheet_cleanup_metric_fields(result: Any) -> JsonObject:
+    payload = result if isinstance(result, dict) else {}
+    return {
+        "status": str(payload.get("status") or ""),
+        "changed": bool(payload.get("changed")),
+        "changedCount": _safe_startup_int(payload.get("changedCount")),
+        "activeSheetRows": _safe_startup_int(payload.get("activeSheetRows")),
+        "pendingSheetRows": _safe_startup_int(payload.get("pendingSheetRows")),
+        "activityRecorded": bool(payload.get("activityRecorded")),
+        "errorCode": str(payload.get("errorCode") or ""),
+    }
+
+
+def _safe_startup_int(value: Any) -> int:
+    return safe_int(value, 0, 0, 1_000_000_000)
+
+
+def _run_startup_sheet_cleanup(root_mod: Any) -> JsonObject:
+    """Run autonomous sheet cleanup without letting a failure stop startup."""
+    try:
+        data_dir = Path(root_mod.RUNTIME_CONFIG.data_dir).resolve()
+        result = run_automatic_sheet_cleanup(
+            data_dir,
+            lifecycle=root_mod._TASK_LIFECYCLE,
+            now_iso=root_mod.now_iso,
+        )
+    except Exception as exc:
+        result = {
+            "ok": False,
+            "status": "failed",
+            "changed": False,
+            "changedCount": 0,
+            "activeSheetRows": 0,
+            "pendingSheetRows": 0,
+            "changedRows": 0,
+            "duplicateUrlFixesSkipped": 0,
+            "unresolvedUrlFixesSkipped": 0,
+            "backupPath": "",
+            "activityRecorded": False,
+            "errorCode": "startup_cleanup_failed",
+            "error": str(exc),
+        }
+    payload = result if isinstance(result, dict) else {}
+    status = str(payload.get("status") or "")
+    try:
+        if status in {"failed", "timeout"}:
+            root_mod.bridge_log(
+                "warn",
+                "registry_sheet_cleanup_startup_failed",
+                status=status,
+                errorCode=payload.get("errorCode"),
+                error=payload.get("error"),
+            )
+        elif status == "applied":
+            root_mod.bridge_log(
+                "info",
+                "registry_sheet_cleanup_startup_applied",
+                changedCount=payload.get("changedCount"),
+                activeSheetRows=payload.get("activeSheetRows"),
+                pendingSheetRows=payload.get("pendingSheetRows"),
+                backupPath=payload.get("backupPath"),
+            )
+    except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+        pass
+    return payload
+
+
 def _defer_startup_sync_pull(root_mod: Any) -> JsonObject:
     """Queue the startup pull behind the first-paint barrier.
 
@@ -328,6 +397,12 @@ def on_bridge_started(*, root_mod: Any) -> JsonObject:
             compacted=len(registry_journals.get("compacted") or []),
             errors=len(registry_journals.get("errors") or []),
         )
+    sheet_cleanup = _run_startup_step(
+        root_mod,
+        "registry_sheet_cleanup",
+        lambda: _run_startup_sheet_cleanup(root_mod),
+        summarize=_startup_sheet_cleanup_metric_fields,
+    )
     cleanup = _run_startup_step(
         root_mod, "stale_task_cleanup", lambda: root_mod.cleanup_stale_startup_tasks()
     )
@@ -363,6 +438,7 @@ def on_bridge_started(*, root_mod: Any) -> JsonObject:
         "compactionHold": compaction_hold,
         "runtimeEvidenceJournals": runtime_journals,
         "registryJournals": registry_journals,
+        "sheetCleanup": sheet_cleanup,
         "cleanup": cleanup,
         "discoveryReconciliation": discovery_retries,
         "startupSync": startup_sync,

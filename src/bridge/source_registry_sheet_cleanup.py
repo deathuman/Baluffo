@@ -37,7 +37,10 @@ from src.source_registry_io import (
     save_registry_state_atomic,
     source_registry_bucket_paths,
 )
-from src.source_registry_write_lock import source_registry_write_lock
+from src.source_registry_write_lock import (
+    SourceRegistryWriteLockTimeout,
+    source_registry_write_lock,
+)
 
 DEAD_SHEET_NAME = "game_studios_sheet"
 DEAD_SHEET_ID = "1nHKWmwElNhap2It0jY7QHaRIdWojhaKt6Mll4UBOTT4"
@@ -831,3 +834,62 @@ def cleanup_sheet_metadata(
             expect_active_sheet_rows=expect_active_sheet_rows,
             expect_pending_sheet_rows=expect_pending_sheet_rows,
         )
+
+
+def cleanup_sheet_metadata_automatic(
+    data_dir: Path,
+    *,
+    lock_timeout_s: float = 15.0,
+) -> tuple[int, dict[str, Any]]:
+    """Run the cleanup with expected counts computed from the live rows.
+
+    A dry-run precheck keeps a no-op from creating the write-lock file. When rows
+    need changes, the plan is rebuilt under the registry write lock and applied
+    with the counts from that live state, so fixed counts from another snapshot
+    cannot gate the write.
+    """
+    data_dir = Path(data_dir).expanduser().resolve()
+    request_error = _validate_cleanup_request(
+        data_dir,
+        apply=False,
+        expect_active_sheet_rows=None,
+        expect_pending_sheet_rows=None,
+    )
+    if request_error is not None:
+        return request_error
+    _, authority_error = _authority_or_error(data_dir)
+    if authority_error is not None:
+        return 1, authority_error
+    status, initial = _run_cleanup(
+        data_dir,
+        apply=False,
+        expect_active_sheet_rows=None,
+        expect_pending_sheet_rows=None,
+    )
+    if status != 0:
+        return status, initial
+    if not initial.get("perRowChanges"):
+        return 0, initial
+    try:
+        with source_registry_write_lock(data_dir, timeout_s=lock_timeout_s):
+            status, live = _run_cleanup(
+                data_dir,
+                apply=False,
+                expect_active_sheet_rows=None,
+                expect_pending_sheet_rows=None,
+            )
+            if status != 0:
+                return status, live
+            if not live.get("perRowChanges"):
+                return 0, live
+            counts = live["sheetRows"]
+            return _run_cleanup(
+                data_dir,
+                apply=True,
+                expect_active_sheet_rows=int(counts["active"]),
+                expect_pending_sheet_rows=int(counts["pending"]),
+            )
+    except SourceRegistryWriteLockTimeout as exc:
+        return 1, _error_receipt("lock_timeout", str(exc))
+    except (OSError, RuntimeError, sqlite3.Error, TypeError, ValueError) as exc:
+        return 1, _error_receipt("automatic_cleanup_failed", f"cannot run cleanup: {exc}")
