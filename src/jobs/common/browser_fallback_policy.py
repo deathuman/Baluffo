@@ -71,6 +71,23 @@ _JSON_API_QUERY_KEYS = frozenset({"format", "output", "alt"})
 SOURCE_BROWSER_FALLBACK_COOLDOWN_REASON = "source_cooldown_active"
 
 
+def source_run_browser_fallback_block_reason(entry_report: Any) -> str:
+    """Block a second browser attempt inside one multi-page source run."""
+    if isinstance(entry_report, Mapping) and bool(entry_report.get("browserFallbackAttempted")):
+        return SOURCE_BROWSER_FALLBACK_COOLDOWN_REASON
+    return ""
+
+
+def claim_source_run_browser_fallback_attempt(entry_report: Any) -> str:
+    """Mark the source run's one browser attempt, or return its block reason."""
+    blocked = source_run_browser_fallback_block_reason(entry_report)
+    if blocked:
+        return blocked
+    if isinstance(entry_report, dict):
+        entry_report["browserFallbackAttempted"] = True
+    return ""
+
+
 def configured_browser_fallback_cooldown_minutes(runtime_payload: Any) -> int:
     """Cooldown duration configured for this pipeline run, defaulting when absent."""
     if isinstance(runtime_payload, Mapping) and "browserFallbackCooldownMinutes" in runtime_payload:

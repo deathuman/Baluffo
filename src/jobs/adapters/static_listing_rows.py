@@ -50,6 +50,10 @@ from src.jobs.adapters.static_runtime_support import (
     safe_url_for_error,
     static_deadline_error_token,
 )
+from src.jobs.common.browser_fallback_policy import (
+    claim_source_run_browser_fallback_attempt,
+    source_run_browser_fallback_block_reason,
+)
 from src.jobs.common.config import (
     GUEST_JUNK_GUARD_ENABLED,
     PROVISIONAL_CARD_FALLBACK_ENABLED,
@@ -521,9 +525,14 @@ def _rendered_json_capture(
     capture = ctx.run_deps.try_playwright_json
     if not callable(capture):
         return "", "", []
+    blocked = source_run_browser_fallback_block_reason(ctx.entry_report)
+    if blocked:
+        ctx.entry_report["browserFallbackSkippedReason"] = blocked
+        return "", "", []
     if ctx.source_deadline and time.perf_counter() >= ctx.source_deadline:
         return "", "source budget exhausted before the rendered-json lane", []
     budget_s = max(3, min(int(ctx.run_deps.timeout_s or 0) or 25, 25))
+    claim_source_run_browser_fallback_attempt(ctx.entry_report)
     try:
         html, error, payloads = capture(page_url, budget_s)
     except (OSError, RuntimeError, ValueError) as exc:

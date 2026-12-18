@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from src.jobs.adapters.static_listing_rows import _rendered_json_capture
 from src.jobs.adapters.static_listing_runner import StaticFetchRunner
 from src.jobs.adapters.static_runtime import StaticRunDeps
 from src.jobs.common.browser_fallback_policy import (
@@ -108,6 +109,79 @@ def test_guarded_plugin_browser_fallback_allows_only_one_attempt_per_source_run(
     assert second_html == ""
     assert SOURCE_BROWSER_FALLBACK_COOLDOWN_REASON in second_error
     assert calls == ["https://studio.test/p1"]
+    assert ctx.entry_report["browserFallbackSkippedReason"] == (
+        SOURCE_BROWSER_FALLBACK_COOLDOWN_REASON
+    )
+
+
+def test_rendered_json_capture_blocks_later_fallback_lanes_in_one_source_run() -> None:
+    json_calls: list[str] = []
+    html_calls: list[str] = []
+
+    def try_playwright_json(url: str, _timeout: int):
+        json_calls.append(url)
+        return "<html>captured</html>", "", [("https://studio.test/api", "{}")]
+
+    def try_playwright(url: str, _timeout: int) -> tuple[str, str]:
+        html_calls.append(url)
+        return "<html>rendered</html>", ""
+
+    ctx = _make_static_context()
+    ctx.run_deps = StaticRunDeps(
+        fetch_text=ctx.run_deps.fetch_text,
+        timeout_s=5,
+        retries=0,
+        backoff_s=0.0,
+        try_playwright=try_playwright,
+        try_playwright_json=try_playwright_json,
+    )
+    html, error, payloads = _rendered_json_capture(ctx, "https://studio.test/p1")
+    assert html == "<html>captured</html>"
+    assert error == ""
+    assert len(payloads) == 1
+    assert ctx.entry_report["browserFallbackAttempted"] is True
+
+    html2, error2, payloads2 = _rendered_json_capture(ctx, "https://studio.test/p2")
+    assert (html2, error2, payloads2) == ("", "", [])
+    guarded = ctx.guarded_try_playwright()
+    assert guarded is not None
+    assert guarded("https://studio.test/p3", 5)[0] == ""
+
+    assert json_calls == ["https://studio.test/p1"]
+    assert html_calls == []
+    assert ctx.entry_report["browserFallbackSkippedReason"] == (
+        SOURCE_BROWSER_FALLBACK_COOLDOWN_REASON
+    )
+
+
+def test_html_fallback_blocks_rendered_json_capture_in_one_source_run() -> None:
+    json_calls: list[str] = []
+    html_calls: list[str] = []
+
+    def try_playwright_json(url: str, _timeout: int):
+        json_calls.append(url)
+        return "<html>captured</html>", "", [("https://studio.test/api", "{}")]
+
+    def try_playwright(url: str, _timeout: int) -> tuple[str, str]:
+        html_calls.append(url)
+        return "<html>rendered</html>", ""
+
+    ctx = _make_static_context()
+    ctx.run_deps = StaticRunDeps(
+        fetch_text=ctx.run_deps.fetch_text,
+        timeout_s=5,
+        retries=0,
+        backoff_s=0.0,
+        try_playwright=try_playwright,
+        try_playwright_json=try_playwright_json,
+    )
+    guarded = ctx.guarded_try_playwright()
+    assert guarded is not None
+    assert guarded("https://studio.test/p1", 5)[0] == "<html>rendered</html>"
+
+    assert _rendered_json_capture(ctx, "https://studio.test/p2") == ("", "", [])
+    assert html_calls == ["https://studio.test/p1"]
+    assert json_calls == []
     assert ctx.entry_report["browserFallbackSkippedReason"] == (
         SOURCE_BROWSER_FALLBACK_COOLDOWN_REASON
     )

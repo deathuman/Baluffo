@@ -63,8 +63,9 @@ from src.jobs.adapters.static_runtime_support import (
     static_source_budget_exhausted,
 )
 from src.jobs.common.browser_fallback_policy import (
-    SOURCE_BROWSER_FALLBACK_COOLDOWN_REASON,
     browser_fallback_block_reason,
+    claim_source_run_browser_fallback_attempt,
+    source_run_browser_fallback_block_reason,
 )
 from src.jobs.common.config import STATIC_ASSET_URL_FILTER_ENABLED
 from src.jobs.common.fetch import fetch_with_retries
@@ -418,8 +419,9 @@ class StaticFetchRunner:
 
     # pure — policy decision for one page's browser fallback
     def _browser_fallback_decision(self, url: str, err_str: str) -> tuple[bool, str]:
-        if bool(self.entry_report.get("browserFallbackAttempted")):
-            return False, SOURCE_BROWSER_FALLBACK_COOLDOWN_REASON
+        blocked = source_run_browser_fallback_block_reason(self.entry_report)
+        if blocked:
+            return False, blocked
         return _should_try_listing_browser_fallback(
             url,
             err_str,
@@ -452,9 +454,9 @@ class StaticFetchRunner:
         if attempted:
             assert try_playwright is not None
             self.stage_state.increment_browser_fallbacks()
+            claim_source_run_browser_fallback_attempt(self.entry_report)
             result = try_playwright(url, browser_budget_s)
             html, fallback_error = result
-            self.entry_report["browserFallbackAttempted"] = True
             if reason in {"403", "429", "timeout"}:
                 self.entry_report["browserFallbackTrigger"] = reason
             if html:
@@ -790,11 +792,9 @@ class StaticFetchRunner:
         try_playwright = self.deps.try_playwright
         if try_playwright is None or not condition or not html:
             return html
-        blocked = (
-            SOURCE_BROWSER_FALLBACK_COOLDOWN_REASON
-            if bool(self.entry_report.get("browserFallbackAttempted"))
-            else browser_fallback_block_reason(page_url, source_state=self.ctx.state_entry)
-        )
+        blocked = source_run_browser_fallback_block_reason(
+            self.entry_report
+        ) or browser_fallback_block_reason(page_url, source_state=self.ctx.state_entry)
         if blocked:
             self.entry_report["browserFallbackSkippedReason"] = blocked
             return html
@@ -825,10 +825,10 @@ class StaticFetchRunner:
             # keep it. Fail-open by design: any oracle error falls back to the
             # legacy render path.
             return html
+        claim_source_run_browser_fallback_attempt(self.entry_report)
         result = try_playwright(page_url, fallback_timeout_s)
         html2, fallback_error = result
         self._log_playwright_fallback(page_url, label, html2, fallback_timeout_s, fallback_error)
-        self.entry_report["browserFallbackAttempted"] = True
         if fallback_error:
             self.entry_report["browserFallbackAttemptError"] = clean_text(fallback_error)
             fallback_cause = getattr(result, "lane_cause", "")

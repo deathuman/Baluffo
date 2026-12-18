@@ -16,8 +16,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.jobs.common.browser_fallback_policy import (
-    SOURCE_BROWSER_FALLBACK_COOLDOWN_REASON,
     browser_fallback_block_reason,
+    claim_source_run_browser_fallback_attempt,
+    source_run_browser_fallback_block_reason,
 )
 from src.jobs.game_detection import looks_like_game_job
 from src.jobs.models import RawJob
@@ -173,15 +174,13 @@ class StaticSourceContext:
             return None
 
         def _guarded(url: str, timeout_s: int) -> tuple[str, str]:
-            blocked = (
-                SOURCE_BROWSER_FALLBACK_COOLDOWN_REASON
-                if bool(self.entry_report.get("browserFallbackAttempted"))
-                else browser_fallback_block_reason(url, source_state=self.state_entry)
-            )
+            blocked = source_run_browser_fallback_block_reason(
+                self.entry_report
+            ) or browser_fallback_block_reason(url, source_state=self.state_entry)
             if blocked:
                 self.entry_report["browserFallbackSkippedReason"] = blocked
                 return "", f"browser fallback skipped ({blocked})"
-            self.entry_report["browserFallbackAttempted"] = True
+            claim_source_run_browser_fallback_attempt(self.entry_report)
             result = try_playwright(url, timeout_s)
             html = result[0] if result else ""
             error = result[1] if result and len(result) > 1 else ""
