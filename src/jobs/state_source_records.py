@@ -306,6 +306,7 @@ def derive_source_health_fields(row: dict[str, Any]) -> dict[str, Any]:
     from src.shared.dead_listing import (
         DEAD_LISTING_HEALTH_REASON,
         dead_listing_health_fields,
+        dead_listing_kept_count,
         is_dead_listing_page,
     )
 
@@ -340,7 +341,7 @@ def derive_source_health_fields(row: dict[str, Any]) -> dict[str, Any]:
         read_counter(src, "consecutiveZeroKept"),
     )
     health_score = _clamped_int(src.get("healthScore"), 0, 100)
-    dead_listing = is_dead_listing_page(src) and last_jobs_kept == 0
+    dead_listing = is_dead_listing_page(src) and dead_listing_kept_count(src) == 0
     if dead_listing:
         last_status = "error"
     if last_status == "excluded":

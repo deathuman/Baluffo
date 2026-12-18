@@ -15,6 +15,7 @@ from src.shared.dead_listing import (
     DEAD_LISTING_CLASSIFICATION,
     DEAD_LISTING_HEALTH_REASON,
     dead_listing_health_fields,
+    dead_listing_kept_count,
     is_dead_listing_page,
 )
 from src.source_registry import source_identity
@@ -95,7 +96,9 @@ def _fetch_report_source_state_row(
     detail: dict[str, Any], parent: dict[str, Any], report: dict[str, Any]
 ) -> dict[str, Any]:
     status = _clean_text(detail.get("status") or parent.get("status")).lower()
-    kept = _int_value(detail.get("keptCount") or detail.get("lastKeptCount"))
+    kept = dead_listing_kept_count(
+        {"keptCount": detail.get("keptCount"), "lastKeptCount": detail.get("lastKeptCount")}
+    )
     dead_listing = kept == 0 and (is_dead_listing_page(detail) or is_dead_listing_page(parent))
     if dead_listing:
         status = "error"

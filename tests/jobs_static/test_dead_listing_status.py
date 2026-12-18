@@ -77,7 +77,7 @@ def test_dead_listing_stale_healthy_fields_are_canonicalized_across_views() -> N
         "status": "ok",
         "lastStatus": "ok",
         "keptCount": 0,
-        "lastKeptCount": 0,
+        "lastKeptCount": 5,
         "classification": "dead_listing_page",
         "error": "dead listing page",
         "health": "healthy",
@@ -91,5 +91,6 @@ def test_dead_listing_stale_healthy_fields_are_canonicalized_across_views() -> N
         assert view["lastStatus"] == "error"
         assert view["health"] == "broken"
         assert view["healthReason"] == "dead listing page"
+        assert view["lastKeptCount"] == 0
     assert health_row["status"] == "error"
     assert registry_row["lastStatus"] == "error"
