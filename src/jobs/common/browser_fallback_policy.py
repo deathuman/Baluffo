@@ -13,6 +13,7 @@ static queue allowlist names it.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -68,6 +69,18 @@ _NON_BROWSER_FIXABLE_ERROR_MARKERS = (
 )
 _JSON_API_QUERY_KEYS = frozenset({"format", "output", "alt"})
 SOURCE_BROWSER_FALLBACK_COOLDOWN_REASON = "source_cooldown_active"
+
+
+def configured_browser_fallback_cooldown_minutes(runtime_payload: Any) -> int:
+    """Cooldown duration configured for this pipeline run, defaulting when absent."""
+    if isinstance(runtime_payload, Mapping) and "browserFallbackCooldownMinutes" in runtime_payload:
+        raw = runtime_payload.get("browserFallbackCooldownMinutes")
+        if raw is not None:
+            try:
+                return max(0, int(raw))
+            except (TypeError, ValueError, OverflowError):
+                pass
+    return DEFAULT_BROWSER_FALLBACK_COOLDOWN_MINUTES
 
 
 def is_http_5xx_error(error: Any) -> bool:

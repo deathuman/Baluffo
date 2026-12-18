@@ -15,7 +15,10 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from src.jobs.common.browser_fallback_policy import browser_fallback_block_reason
+from src.jobs.common.browser_fallback_policy import (
+    SOURCE_BROWSER_FALLBACK_COOLDOWN_REASON,
+    browser_fallback_block_reason,
+)
 from src.jobs.game_detection import looks_like_game_job
 from src.jobs.models import RawJob
 from src.jobs.state_incremental import get_incremental_cache_decision
@@ -170,7 +173,11 @@ class StaticSourceContext:
             return None
 
         def _guarded(url: str, timeout_s: int) -> tuple[str, str]:
-            blocked = browser_fallback_block_reason(url, source_state=self.state_entry)
+            blocked = (
+                SOURCE_BROWSER_FALLBACK_COOLDOWN_REASON
+                if bool(self.entry_report.get("browserFallbackAttempted"))
+                else browser_fallback_block_reason(url, source_state=self.state_entry)
+            )
             if blocked:
                 self.entry_report["browserFallbackSkippedReason"] = blocked
                 return "", f"browser fallback skipped ({blocked})"

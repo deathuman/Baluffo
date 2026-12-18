@@ -10,7 +10,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.jobs.common.browser_fallback_policy import apply_source_browser_fallback_cooldown
+from src.jobs.common.browser_fallback_policy import (
+    DEFAULT_BROWSER_FALLBACK_COOLDOWN_MINUTES,
+    apply_source_browser_fallback_cooldown,
+)
 from src.jobs.text_utils import clean_text, normalize_url
 from src.shared.zero_extraction import zero_extraction_reason
 
@@ -57,6 +60,7 @@ def _apply_report_to_entry(
     circuit_breaker_failures: int,
     circuit_breaker_cooldown_minutes: int,
     circuit_breaker_zero_kept: int,
+    browser_fallback_cooldown_minutes: int = DEFAULT_BROWSER_FALLBACK_COOLDOWN_MINUTES,
 ) -> None:
     entry = dict(source_state_rows.get(source_name) or {})
     prior_state = snapshot_prior_source_state(entry)
@@ -69,6 +73,7 @@ def _apply_report_to_entry(
         report,
         finished_at,
         circuit_breaker_cooldown_minutes,
+        browser_fallback_cooldown_minutes,
     )
 
     details = apply_static_detail_stats(entry, report)
@@ -112,6 +117,7 @@ def _apply_report_to_entry(
         circuit_breaker_failures=circuit_breaker_failures,
         circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
         circuit_breaker_zero_kept=circuit_breaker_zero_kept,
+        browser_fallback_cooldown_minutes=browser_fallback_cooldown_minutes,
     )
 
 
@@ -285,6 +291,7 @@ def _apply_browser_state(
     report: dict[str, Any],
     finished_at: str,
     circuit_breaker_cooldown_minutes: int,
+    browser_fallback_cooldown_minutes: int = DEFAULT_BROWSER_FALLBACK_COOLDOWN_MINUTES,
 ) -> None:
     apply_browser_escalation_state(
         entry,
@@ -296,6 +303,7 @@ def _apply_browser_state(
         entry,
         report=report,
         finished_at=finished_at,
+        cooldown_minutes=browser_fallback_cooldown_minutes,
     )
     if entry["lastKeptCount"] > 0:
         for key in (
@@ -371,6 +379,7 @@ def _apply_detail_reports(
     circuit_breaker_failures: int,
     circuit_breaker_cooldown_minutes: int,
     circuit_breaker_zero_kept: int,
+    browser_fallback_cooldown_minutes: int = DEFAULT_BROWSER_FALLBACK_COOLDOWN_MINUTES,
 ) -> None:
     for item in details:
         detail_name = clean_text(item.get("name")) if isinstance(item, dict) else ""
@@ -384,6 +393,7 @@ def _apply_detail_reports(
                 circuit_breaker_failures=circuit_breaker_failures,
                 circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
                 circuit_breaker_zero_kept=circuit_breaker_zero_kept,
+                browser_fallback_cooldown_minutes=browser_fallback_cooldown_minutes,
             )
 
 
@@ -396,6 +406,7 @@ def update_source_state_rows(
     circuit_breaker_failures: int,
     circuit_breaker_cooldown_minutes: int,
     circuit_breaker_zero_kept: int = 3,
+    browser_fallback_cooldown_minutes: int = DEFAULT_BROWSER_FALLBACK_COOLDOWN_MINUTES,
 ) -> dict[str, dict[str, Any]]:
     next_rows = dict(source_state_rows or {})
     for report in source_reports:
@@ -411,6 +422,7 @@ def update_source_state_rows(
             circuit_breaker_failures=circuit_breaker_failures,
             circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
             circuit_breaker_zero_kept=circuit_breaker_zero_kept,
+            browser_fallback_cooldown_minutes=browser_fallback_cooldown_minutes,
         )
     return next_rows
 

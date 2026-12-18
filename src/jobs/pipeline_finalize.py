@@ -51,6 +51,9 @@ from src.jobs.availability_tombstones import (
     reconcile_availability_tombstones,
     write_availability_tombstones,
 )
+from src.jobs.common.browser_fallback_policy import (
+    configured_browser_fallback_cooldown_minutes,
+)
 from src.jobs.common.config import STRICT_GAME_ONLY_ENABLED
 from src.jobs.common.contracts_dedup_review_state import read_dedup_review_state_artifact
 from src.jobs.common.contracts_fetch_report import normalize_fetch_report_payload
@@ -1164,6 +1167,9 @@ def finalize_pipeline_run(
         circuit_breaker_failures=circuit_breaker_failures,
         circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
         circuit_breaker_zero_kept=circuit_breaker_zero_kept,
+        browser_fallback_cooldown_minutes=configured_browser_fallback_cooldown_minutes(
+            runtime_payload
+        ),
     )
     _merge_source_health_report_payload(report_payload, source_state_rows)
     _attach_source_coverage_and_retirement(

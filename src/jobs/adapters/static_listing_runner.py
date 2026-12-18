@@ -62,7 +62,10 @@ from src.jobs.adapters.static_runtime_support import (
     is_terminal_static_redirect,
     static_source_budget_exhausted,
 )
-from src.jobs.common.browser_fallback_policy import browser_fallback_block_reason
+from src.jobs.common.browser_fallback_policy import (
+    SOURCE_BROWSER_FALLBACK_COOLDOWN_REASON,
+    browser_fallback_block_reason,
+)
 from src.jobs.common.config import STATIC_ASSET_URL_FILTER_ENABLED
 from src.jobs.common.fetch import fetch_with_retries
 from src.jobs.common.http import HttpStatusError
@@ -413,16 +416,22 @@ class StaticFetchRunner:
         )
         return html
 
-    # network — makes HTTP requests
-    def _sync_browser_fallback(self, url: str, err_str: str) -> tuple[str, bool, str]:
-        html = ""
-        fallback_error = ""
-        should_fallback, reason = _should_try_listing_browser_fallback(
+    # pure — policy decision for one page's browser fallback
+    def _browser_fallback_decision(self, url: str, err_str: str) -> tuple[bool, str]:
+        if bool(self.entry_report.get("browserFallbackAttempted")):
+            return False, SOURCE_BROWSER_FALLBACK_COOLDOWN_REASON
+        return _should_try_listing_browser_fallback(
             url,
             err_str,
             anti_bot_browser_retry=self.anti_bot_browser_retry,
             source_state=self.ctx.state_entry,
         )
+
+    # network — makes HTTP requests
+    def _sync_browser_fallback(self, url: str, err_str: str) -> tuple[str, bool, str]:
+        html = ""
+        fallback_error = ""
+        should_fallback, reason = self._browser_fallback_decision(url, err_str)
         if reason in {
             "dns_error",
             "ssl_certificate_error",
@@ -781,7 +790,11 @@ class StaticFetchRunner:
         try_playwright = self.deps.try_playwright
         if try_playwright is None or not condition or not html:
             return html
-        blocked = browser_fallback_block_reason(page_url, source_state=self.ctx.state_entry)
+        blocked = (
+            SOURCE_BROWSER_FALLBACK_COOLDOWN_REASON
+            if bool(self.entry_report.get("browserFallbackAttempted"))
+            else browser_fallback_block_reason(page_url, source_state=self.ctx.state_entry)
+        )
         if blocked:
             self.entry_report["browserFallbackSkippedReason"] = blocked
             return html
