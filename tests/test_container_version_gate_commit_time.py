@@ -1,12 +1,8 @@
-"""The container version gate must fire on the commit that causes the problem.
+"""Ordinary fix commits do not need a version bump on a released version.
 
-The window check can only see commits that already exist, so at commit time it
-always passed for the commit being created. The pre-commit hook also skipped the
-gate outright, so a shipped change landed on a released version and was only
-flagged afterwards -- by which point the only remedies were a new version or a
-rewritten history. These tests pin the index-scoped check and its wiring: the
-staged paths are exactly what the next commit adds, and the staged version is
-what it would carry.
+The version and changelog change only in the release commit. These tests pin
+that the commit-time check lets staged shipped code through without changing
+``src/app_version.py`` and that the release group still wires the check.
 """
 
 from __future__ import annotations
@@ -32,19 +28,15 @@ def _stage_all(repo: Path) -> None:
     assert completed.returncode == 0, completed.stderr
 
 
-def test_pending_gate_blocks_staged_shipped_code_on_a_released_version(tmp_path: Path) -> None:
-    """The commit that republishes a live tag must die before it exists."""
+def test_pending_gate_allows_staged_shipped_code_on_a_released_version(tmp_path: Path) -> None:
+    """Fix commits land on a released version without bumping APP_VERSION."""
     repo = _init_git_repo(tmp_path)
     _commit_bump(repo)
     _run(repo, "tag", "v0.2.141")
     (repo / "src" / "feature.py").write_text("x = 1\n", encoding="utf-8")
     _stage_all(repo)
 
-    failures = check_pending_shipped_code_version_gate(repo)
-    assert failures, "staged shipped code against a released version must be blocked"
-    assert "src/feature.py" in failures[0]
-    assert "v0.2.141" in failures[0]
-    assert "Bump the version" in failures[0]
+    assert check_pending_shipped_code_version_gate(repo) == []
 
 
 def test_pending_gate_passes_when_the_bump_is_staged_in_the_same_commit(

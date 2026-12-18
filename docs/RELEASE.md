@@ -345,18 +345,9 @@ A released version whose bare `<version>` tag resolves to a different build than
 
 #### Shipped-code version gate
 
-The `release` repo guardrail (`container_version_policy.py`) fails when container-affecting commits land on `main` after the most recent version bump without either advancing the version or declaring explicit release-tag intent. The `0.2.140` reuse trap it prevents: a version was bumped once and a host updated to it, then container-affecting commits kept landing under the same version string — every `main` push republished the same `0.2.140`/`latest` tags with newer code, so the tag stopped describing the release it was published with while every install pinned to that version had no reason to re-pull.
+Andrea's rule is that the version and changelog change only in the release commit. Ordinary fix commits land on the released version without touching `src/app_version.py` or `release-notes.md`; the next release commit bumps both. `container_version_policy.py` therefore allows ordinary fix commits on a released version, both at commit time (`check_pending_shipped_code_version_gate`) and in the pre-push/CI window (`check_container_shipped_code_version_gate`).
 
-How to satisfy the gate:
-
-- Bump the version in the same commit batch as the container-affecting code (`python scripts/bump_version.py <next>`), or
-- Declare release-tag intent in a commit message with a `Release-tag: vX.Y.Z` line (or a `release(vX.Y.Z):` / `chore(release):` subject) naming a version strictly newer than the current one — or naming the current version itself while it is still untagged.
-
-Intent is read from **shipped commits only**. A `Release-tag:` line on a `docs/` or `tests/` commit, or on a `tools/` commit outside the runtime leaf, does not discharge the window, because that is exactly the message-only authorization the gate exists to refuse. When the bump lands first and the shipped work follows it, close the window by putting the line on a commit that itself touches a shipped path — while the version is untagged, `Release-tag: v<current>` is valid intent and republishing that tag is inert. Nothing needs to be rewritten: the window is discharged by any shipped commit in it, not only the last one. Once the version is tagged the line stops counting; from then on the version has to move. Enable the commented trailer with `git config commit.template "$(git rev-parse --show-toplevel)/docs/COMMIT_TEMPLATE.md"`; the template lives at [`COMMIT_TEMPLATE.md`](COMMIT_TEMPLATE.md).
-
-The same placement rule applies to the bump that replaces intent once the version is tagged, and so does the ordering: a bump only closes a window it **comes after**. Bumping first moves the anchor to the new bump, the shipped commits land in that fresh window, and the gate fails again against the new version — so commit the bump together with the shipped code, or after it.
-
-The window the gate evaluates is the commits after the last commit that changed `src/app_version.py`. Any shipped commit (everything except `docs/`, `tests/`, `.github/`, root docs/identity files, and `tools/` other than the runtime leaf `SHIPPED_OVERRIDES` names) in that window triggers the failure unless the window carries a bump or an explicit intent declaration. The lint CI checkout fetches full history (`fetch-depth: 0`) so the gate evaluates the real window on every push/PR. CI coverage is split: `lint.yml` runs this offline window gate, while `build-container.yml` runs the online `check_published_version.py --strict` registry check and not the window gate.
+The gate still protects an already-bumped, still-untagged window: commits after the last version bump must either carry a valid `Release-tag: v<current>` line (or a `release(vX.Y.Z):` / `chore(release):` subject) or the release commit must include the bump after the shipped work. Intent is read from **shipped commits only**, because a `Release-tag:` line on a `docs/`, `tests/`, or non-runtime `tools/` commit must not authorize shipping code. The lint CI checkout fetches full history (`fetch-depth: 0`) so the gate evaluates the real window on every push/PR. CI coverage is split: `lint.yml` runs this offline window gate, while `build-container.yml` runs the online `check_published_version.py --strict` registry check and not the window gate.
 
 **Tag the tip, not an intermediate commit.** A tag is what flips the gate from intent to ancestry: once `vX.Y.Z` exists, every shipped commit *after* it counts as an overwrite of a published image and `Release-tag:` intent stops counting. So `v0.3.069` must sit on the commit that carries all of the window's shipped work — `HEAD` at release time — not on an earlier commit such as `19db1f42`, which would leave the shipped commits that follow it failing the gate.
 
@@ -663,9 +654,9 @@ One intent line discharged the whole window, and the window only reset at a bump
 tag silently** — and because an install can only compare version strings, none of those republishes ever
 told an existing install to update. That gate is fixed; see below.
 
-- **Shipped code is not landable on `main` while the current version tag is published**, unless the same
-  commit bumps the version. Either bump `src/app_version.py` in that commit, or keep the change on a branch
-  and release it by tagging. Non-shipped work (`.github/`, `tests/`, `docs/`, and `tools/` outside the runtime leaf) is always safe.
+- **Ordinary fix commits do not bump the version.** Ship fixes against the released version; change
+  `src/app_version.py` and the changelog only in the release commit. The offline version gate accepts the
+  fix commits; the online published-version check in the release workflow still guards published tags.
 - **The build itself refuses an already-published version.** `build-container.yml` runs
   `python scripts/check_published_version.py --strict` on branch pushes before Buildx, so a shipped
   push under an unchanged, already-published version fails instead of overwriting the tag — including a
@@ -676,21 +667,15 @@ told an existing install to update. That gate is fixed; see below.
 - **Record the digest a version actually ends on.** `0.3.001` shipped as `f6fa5b37` and now resolves to
   `0d0f194c`; both are true at different times and only the second is current.
 
-This is now **enforced**. `check_container_shipped_code_version_gate` computes whether the current version
-carries a git release tag and, when it does, drops the shipped commits that are ancestors of that tag (they
-are inside the published image already) and then fails on whatever shipped code remains — intent included. A
-`Release-tag: v<next>` line no longer authorises overwriting a published `v<current>`; the version has to
-actually move. The remedy is in the failure message: bump in a commit that itself touches a shipped path —
-together with the shipped code or after it — or branch and release by tagging. Bumping *before* the shipped
-commits does not close the window: it only opens a new one that those commits then fail.
+Current policy: `check_container_shipped_code_version_gate` accepts ordinary fix commits on a released
+version, because the version and changelog change only in the release commit. The pre-commit check
+`check_pending_shipped_code_version_gate` likewise lets staged shipped code pass without a version bump.
+The window check still guards an already-bumped, untagged version: bump that version in a commit that
+touches the shipped path, or after the shipped work, or declare release-tag intent. Bumping *before* the
+shipped commits opens a new window that those commits then fail.
 
-Enforcement starts at the commit, not after it. The local pre-commit hook used to skip this gate, and even
-skipping it would not have helped: the window only contains commits that already exist, so the commit being
-created was invisible to it. `scripts/precommit_gate.py` now runs
-`check_pending_shipped_code_version_gate`, which reads the **index** — the staged paths and the staged
-`src/app_version.py` — and fails when shipped paths are staged against a released version. A bump staged in
-the same commit passes, because it opens a new window. The window check stays a pre-push and CI gate, and is
-what catches a commit made with hooks disabled.
+`check_published_version.py --strict` in `build-container.yml` remains the online registry guard for
+published images; ordinary local fix commits do not need to touch `src/app_version.py`.
 
 Two deliberate limits:
 

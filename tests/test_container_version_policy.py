@@ -319,60 +319,26 @@ def test_evaluate_window_accepts_intent_equal_to_current() -> None:
     assert evaluate_window(commits, "0.2.141") == []
 
 
-def test_evaluate_window_rejects_intent_equal_to_current_once_released() -> None:
-    """Once the current version is published, "= current" is no longer permission.
-
-    This is the bug from 2026-10-01: `Release-tag: v<current>` counted as intent
-    forever, so a shipped commit could keep declaring the already-published
-    version and republish its container tag.
-    """
+def test_evaluate_window_allows_fixes_after_a_released_version_without_bump() -> None:
+    """The version changes only in the release commit; fix commits stay unbumped."""
     commits = [
         _commit(
             "b1c2d3e4",
-            "refactor(css)",
-            "refactor(css)\n\nRelease-tag: v0.2.141",
-            ("styles/admin.css",),
+            "fix: correct location filter",
+            "fix: correct location filter",
+            ("src/jobs/location.py",),
         )
     ]
-    failures = evaluate_window(commits, "0.2.141", current_released=True)
-    assert failures, "a released version must not be republishable via '= current' intent"
-    assert "v0.2.141" in failures[0]
+    assert evaluate_window(commits, "0.2.141", current_released=True) == []
 
 
-def test_evaluate_window_rejects_newer_intent_once_released() -> None:
-    """Even a strictly-newer declaration cannot authorise overwriting a live tag.
-
-    Declaring `v0.2.142` is correct bookkeeping for where the change should ship,
-    but it does not move the version, so the push would still overwrite the
-    published `0.2.141` image. The version has to actually move.
-    """
-    commits = [
-        _commit(
-            "c1d2e3f4",
-            "refactor(css)",
-            "refactor(css)\n\nRelease-tag: v0.2.142",
-            ("styles/admin.css",),
-        )
-    ]
-    failures = evaluate_window(commits, "0.2.141", current_released=True)
-    assert failures, "a newer Release-tag must not substitute for a version bump"
-    assert "Bump the version" in failures[0]
-
-
-def test_both_window_failures_teach_the_same_remedy_placement() -> None:
-    """Released or not, the remedy has to sit on the code it covers.
-
-    The released branch used to say only "bump", so an operator who bumped first
-    and shipped second met the same gate twice with no hint that the bump has to
-    cover the shipped commits. One shared sentence is what stops the two paths
-    teaching different lessons.
-    """
+def test_window_failure_teaches_the_unreleased_remedy_placement() -> None:
+    """An unreleased bump window still explains where the intent line belongs."""
     commits = [_commit("a1b2c3d4", "feat: adapter", "feat: adapter", ("src/jobs/x.py",))]
     untagged = evaluate_window(commits, "0.2.141")[0]
-    released = evaluate_window(commits, "0.2.141", current_released=True)[0]
     assert _WINDOW_REMEDY_RULE in untagged
-    assert _WINDOW_REMEDY_RULE in released
-    assert "tools commit outside the runtime leaf" in released
+    assert "tools commit outside the runtime leaf" in untagged
+    assert evaluate_window(commits, "0.2.141", current_released=True) == []
 
 
 def test_bump_before_the_shipped_commit_does_not_close_the_window(tmp_path: Path) -> None:
@@ -447,8 +413,8 @@ def test_gate_ignores_shipped_commits_already_inside_the_release_tag(tmp_path: P
     assert check_container_shipped_code_version_gate(repo) == []
 
 
-def test_gate_blocks_shipped_code_after_a_release_even_with_newer_intent(tmp_path: Path) -> None:
-    """The end-to-end shape of the 2026-10-01 incident, reproduced."""
+def test_gate_allows_fix_commits_after_a_released_version_without_bump(tmp_path: Path) -> None:
+    """Fix commits land on a released version; the next release commit bumps it."""
     repo = _init_git_repo(tmp_path)
     _commit_bump(repo)
     (repo / "src" / "feature.py").write_text("x = 1\n", encoding="utf-8")
@@ -456,12 +422,9 @@ def test_gate_blocks_shipped_code_after_a_release_even_with_newer_intent(tmp_pat
     _run(repo, "tag", "v0.2.141")
     (repo / "styles").mkdir(exist_ok=True)
     (repo / "styles" / "admin.css").write_text(".x { color: red }\n", encoding="utf-8")
-    _commit_all(repo, "refactor(css): delete dead rules\n\nRelease-tag: v0.2.142")
+    _commit_all(repo, "fix: repair layout")
 
-    failures = check_container_shipped_code_version_gate(repo)
-    assert failures, "shipped code after a released version must be blocked"
-    assert "v0.2.141" in failures[0]
-    assert "Bump the version" in failures[0]
+    assert check_container_shipped_code_version_gate(repo) == []
 
 
 def test_gate_allows_non_shipped_work_after_a_release(tmp_path: Path) -> None:
@@ -526,13 +489,7 @@ def test_bump_first_window_message_names_the_shipped_commit_requirement(tmp_path
 
 
 def test_bump_first_window_is_cleared_by_the_tag_that_contains_it(tmp_path: Path) -> None:
-    """Ancestry decides, end to end: the same history flips red/green/red.
-
-    Untagged, a bump-first window is a failure. Tagging that exact history makes
-    every commit an ancestor of the tag -- inside the published image -- so it
-    clears. A shipped commit after the tag reopens the window as a released-
-    version failure, which intent cannot discharge.
-    """
+    """Ancestry decides the unreleased window; fixes after the tag stay allowed."""
     repo = _init_git_repo(tmp_path)
     _commit_bump(repo)
     (repo / "src" / "feature.py").write_text("x = 1\n", encoding="utf-8")
@@ -543,11 +500,8 @@ def test_bump_first_window_is_cleared_by_the_tag_that_contains_it(tmp_path: Path
     assert check_container_shipped_code_version_gate(repo) == []
 
     (repo / "src" / "feature.py").write_text("x = 2\n", encoding="utf-8")
-    _commit_all(repo, "fix: adapter edge case\n\nRelease-tag: v0.2.142")
-    failures = check_container_shipped_code_version_gate(repo)
-    assert len(failures) == 1
-    assert "v0.2.141" in failures[0]
-    assert "Bump the version" in failures[0]
+    _commit_all(repo, "fix: adapter edge case")
+    assert check_container_shipped_code_version_gate(repo) == []
 
 
 def test_gate_passes_with_release_tag_intent(tmp_path: Path) -> None:

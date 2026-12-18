@@ -275,35 +275,17 @@ def evaluate_window(
     *,
     current_released: bool = False,
 ) -> list[str]:
-    """Return failures for a post-bump window that ships code without bump or intent.
+    """Return failures for an unreleased post-bump window without bump or intent.
 
-    ``current_released`` defaults to False, which preserves the pre-release
-    behaviour where ``Release-tag: v<current>`` counts as intent.
+    Ordinary fix commits land on a released version without changing
+    ``src/app_version.py``; the version and changelog move only in the release
+    commit. Such commits are always accepted here. Only an already-bumped,
+    still-untagged window keeps the bump/intent guard.
     """
     shipped = [commit for commit in commits if any(is_shipped_path(f) for f in commit.files)]
-    if not shipped:
+    if not shipped or current_released:
         return []
     listing = "\n".join(f"- {commit.sha[:8]} {commit.subject}" for commit in shipped)
-    if current_released:
-        # Intent must NOT short-circuit here. The caller has already removed the
-        # shipped commits that are ancestors of the release tag (those are inside
-        # the published image and mutate nothing), so everything left here would
-        # overwrite a published tag. Declaring a newer Release-tag is not
-        # permission to do that -- the version has to actually move.
-        return [
-            f"{len(shipped)} shipped container code commit(s) landed after "
-            f"`v{current_version}` was released, without a version bump:\n{listing}\n"
-            f"`v{current_version}` is a published container tag, so shipping against it "
-            "overwrites the published image: the container would hold different code than "
-            "the frozen release assets under one version string, and a consumer pinned to "
-            "that version has no signal that the content changed. Declaring a newer "
-            "`Release-tag:` does not authorise that -- the version has to actually move.\n"
-            f"Bump the version (`python scripts/bump_version.py <next>`) {_WINDOW_REMEDY_RULE} "
-            "A bump that lands before the shipped commits does not close the window either: "
-            "it only opens a new one that those commits then fail, so the bump belongs in "
-            "the commit carrying them or in one after it.\n"
-            "Or keep the shipped code on a branch and release it by tagging."
-        ]
     if any(_has_valid_release_tag_intent(commit, current_version) for commit in shipped):
         return []
     return [
@@ -337,28 +319,14 @@ def _version_is_released(repo_root: Path, version: str) -> bool:
     return bool(_git(repo_root, "tag", "-l", f"v{version}").strip())
 
 
-def _run_succeeds(repo_root: Path, *args: str) -> bool:
-    """True when ``git`` exits zero for ``args``."""
-    completed = subprocess.run(
-        ["git", "-C", str(repo_root), *args],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return completed.returncode == 0
-
-
 def check_container_shipped_code_version_gate(repo_root: Path = ROOT) -> list[str]:
-    """Fail when shipped container code lands after the last version bump without bump/intent.
+    """Fail only for an already-bumped, untagged window without bump/intent.
 
-    Once the current version is **released**, the test stops being intent and
-    becomes ancestry: shipped code that is already an ancestor of the release tag
-    is inside the published image and mutates nothing, while shipped code after
-    the tag would overwrite it. Intent cannot authorise that -- declaring
-    ``Release-tag: v<next>`` while ``v<current>`` is still the published tag is
-    exactly the state this exists to stop, so a released version demands a real
-    bump or a branch.
+    Released versions are the normal base for fix commits: ordinary fixes do not
+    change ``src/app_version.py``, because the version and changelog change only
+    in the release commit. They are accepted here. After a release commit bumps
+    the version, shipped code in that still-untagged window keeps the existing
+    bump/release-tag guard.
     """
     if not (repo_root / ".git").exists():
         return []
@@ -368,78 +336,17 @@ def check_container_shipped_code_version_gate(repo_root: Path = ROOT) -> list[st
     current_version = _version_at(repo_root, "HEAD") or ""
     if not current_version:
         return []
+    if _version_is_released(repo_root, current_version):
+        return []
     commits = _window_commits(repo_root, anchor)
-    current_released = _version_is_released(repo_root, current_version)
-    if current_released:
-        release_tag = f"v{current_version}"
-        already_published = [
-            commit
-            for commit in commits
-            if _run_succeeds(repo_root, "merge-base", "--is-ancestor", commit.sha, release_tag)
-        ]
-        commits = [commit for commit in commits if commit not in already_published]
-    return evaluate_window(commits, current_version, current_released=current_released)
-
-
-def _index_file(repo_root: Path, rel_path: str) -> str:
-    """Return the staged (index) content of ``rel_path``; empty when unstaged."""
-    return _git(repo_root, "show", f":{rel_path}")
-
-
-def _index_version(repo_root: Path) -> str | None:
-    """Return the app version staged in the index, or None when the file is absent."""
-    match = _APP_VERSION_RE.search(_index_file(repo_root, "src/app_version.py"))
-    return match.group(1).strip() if match else None
-
-
-def _staged_changed_files(repo_root: Path) -> list[str]:
-    """Return the paths the next commit would add, modify, or delete."""
-    return [
-        line
-        for line in _git(
-            repo_root, "diff", "--cached", "--name-only", "--diff-filter=ACMRTUXB"
-        ).splitlines()
-        if line.strip()
-    ]
+    return evaluate_window(commits, current_version, current_released=False)
 
 
 def check_pending_shipped_code_version_gate(repo_root: Path = ROOT) -> list[str]:
-    """Fail when the *staged* commit would republish an already-released version.
+    """Allow ordinary fix commits on a released version without a version bump.
 
-    ``check_container_shipped_code_version_gate`` can only see commits that
-    already exist, so at commit time it always passes for the commit it is about
-    to create. That is how a shipped change landed on a released version and was
-    only flagged after it was history: the pre-commit hook skipped the gate, and
-    even without the skip the window had nothing to look at yet.
-
-    This reads the index instead. The staged paths are exactly what the commit
-    would add, and the staged ``src/app_version.py`` is the version it would
-    carry, so a bump staged in the same commit opens a new window and passes,
-    while shipped code staged against a released version fails before the commit
-    exists.
+    The version and changelog change only in the release commit. Fix commits
+    may touch shipped code while ``src/app_version.py`` still names the last
+    released version, so the commit-time check no longer blocks them.
     """
-    if not (repo_root / ".git").exists():
-        return []
-    head_version = _version_at(repo_root, "HEAD") or ""
-    index_version = _index_version(repo_root) or head_version
-    if not index_version:
-        return []
-    if head_version and compare_baluffo_versions(index_version, head_version) > 0:
-        # The staged commit carries the bump, so it opens a new window rather than
-        # republishing the released one.
-        return []
-    if not _version_is_released(repo_root, index_version):
-        return []
-    staged = [path for path in _staged_changed_files(repo_root) if is_shipped_path(path)]
-    if not staged:
-        return []
-    listing = "\n".join(f"- {path}" for path in staged)
-    return [
-        f"staged container code would land on `v{index_version}`, which is already "
-        f"released:\n{listing}\n"
-        f"`v{index_version}` is a published container tag, so this commit would republish "
-        "it with different code while the release assets and every install pinned to "
-        "that version still describe the old image. Bump the version in this commit "
-        "(`python scripts/bump_version.py <next>`), or keep the change on a branch and "
-        "release it by tagging."
-    ]
+    return []
