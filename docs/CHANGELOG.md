@@ -48,6 +48,21 @@ Five rules the guardrail enforces so this cannot quietly regress:
 
 ## [Unreleased]
 
+## [0.3.095] - 2026-12-18
+
+### Added
+
+- Operations: each completed Jobs pipeline or standalone jobs fetch now runs a data-quality check on the published jobs feed. It counts non-job titles, junk locations, hostname company names, duplicate rows, blank countries, Unknown countries, and empty location summaries, with counts, percentages and up to three examples for each issue. The check records one row in Operations History, and the latest result is available as `dataQuality` in the health payloads. A feed with no issues is clean; issues below the bad limits finish with warnings; a severe issue at or above 5% of rows, or a metadata issue at or above 25% of rows, marks the check bad; a failed or timed-out check is recorded as failed.
+
+### Fixed
+
+- Sources: Riot Games now uses its canonical Greenhouse board and 11 Bit Studios uses its canonical Recruitee board in the default registry. The legacy static career-page rows for both studios are retired and recorded with a pointer to the replacement board. Existing JSON registries receive the change once at startup through a backup-first migration that verifies the read-back, restores on failure, refuses corrupt or conflicting storage, records a completion marker, and leaves later manual edits alone. No host command is needed.
+- Jobs: the automatic startup sheet cleanup now loads and plans the registry once, shares metadata reads between active and pending rows, saves only changed sheet fields, and checks its deadline during planning. A save whose read-back check finishes after the deadline is kept instead of restored, and its Operations timeout row is corrected to show the completed result. A registry with 317 sheet-tagged rows now finishes inside the 15 second limit. Regression tests cover that slow path and a failed metadata write that keeps the old state.
+
+### Notes
+
+- No data format changed: feeds, saved jobs, notes and synced rows read and write the same as in 0.3.094. On the first start after the update, the one-time source registry migration runs before sheet cleanup; the first completed pipeline or fetch run writes the new data-quality sidecar. Health payloads gain the optional `dataQuality` field. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
+
 ## [0.3.094] - 2026-12-18
 
 ### Fixed
@@ -120,23 +135,3 @@ Five rules the guardrail enforces so this cannot quietly regress:
 ### Notes
 
 - No data format changed: feeds, saved jobs, notes and synced rows read and write the same as in 0.3.090. The fetch report adds optional retirement count and source ID fields for sources retired at startup, and retired rows use the existing hidden pending bucket. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
-
-## [0.3.090] - 2026-12-15
-
-### Added
-
-- One-time retirement tool: a checked command retires the active sources that are already stuck at seven or more consecutive failures. It prints the plan first, requires the expected count before writing, backs up the state and registry files, and reads the result back. Use it only for the existing stuck rows; new failures use the automatic retirement rule.
-
-### Changed
-
-- Admin: on phone-width screens (520px and narrower), Operations History run rows show as stacked cards. Each value has its own label (Type, Status, Duration, Progress / Summary, Failed, Finished, Actions), rows grow to fit their text, and older-run rows no longer shrink inside the scrolling list. Before, the squeezed five-column layout with a fixed row height clipped or blanked values, especially with larger text.
-- Sources: a source that keeps failing after a long quarantine now leaves the active pool. The rule is general: the effective quarantine must be at least 24 hours and the source must fail once more than its failure threshold. Static sources use six failures and seven days, so they retire at seven consecutive failures; the default provider rule stays at three failures and three hours and never retires. A retired source moves to hidden pending with its reason and failure evidence, and a normal approve restores it. Discovery cannot silently re-add it in the same run.
-- Fetch report: a fetch run now reports real source coverage next to the existing totals. The active registry rows reconcile to fetched ok + failed + skipped by policy + pre-filtered, with skip reasons grouped and per-adapter counts included. Provider detail rows now keep their source identity, so rows fetched inside a provider family and provider-derived static rows count in the right bucket. Existing report fields and the Admin screens stay compatible.
-
-### Fixed
-
-- Pipeline: a static source skipped by the 12-hour empty-result window no longer has its next eligible check pushed forward by that skip. The window now expires on schedule, so a source that looked empty is checked again at the right time instead of waiting through repeated skip extensions. The 12-hour rule stays because the live run saved about 17.7 minutes of source fetch time while only 19 of 1,109 refetched empty rows regained jobs.
-
-### Notes
-
-- No data format changed: feeds, saved jobs, notes and synced rows read and write the same as in 0.3.089. The fetch report adds optional coverage and retirement fields, and retired rows use the existing hidden pending bucket. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
