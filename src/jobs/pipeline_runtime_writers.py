@@ -684,6 +684,7 @@ class _TaskStateWriter:
         self._write_text_if_changed = write_text_if_changed
         self._min_interval_s = min_interval_s
         self._deferred_lock = threading.Lock()
+        self._write_lock = threading.Lock()
         self._deferred_timer: threading.Timer | None = None
         self._closed = False
 
@@ -698,6 +699,24 @@ class _TaskStateWriter:
     ) -> None:
         if finished_at:
             self._close()
+        with self._write_lock:
+            self._write_state(
+                finished_at=finished_at,
+                force=force,
+                terminal_error_code=terminal_error_code,
+                terminal_summary=terminal_summary,
+                terminal_progress=terminal_progress,
+            )
+
+    def _write_state(
+        self,
+        *,
+        finished_at: str,
+        force: bool,
+        terminal_error_code: str,
+        terminal_summary: dict[str, Any] | None,
+        terminal_progress: dict[str, Any] | None,
+    ) -> None:
         lock = self._runtime.task_lock
         if finished_at:
             # The terminal write is the run's final state as the UI reads it, so
@@ -711,7 +730,7 @@ class _TaskStateWriter:
             )
             return
         try:
-            self._write_locked(
+            payload = self._build_payload_locked(
                 finished_at=finished_at,
                 force=force,
                 terminal_error_code=terminal_error_code,
@@ -720,6 +739,8 @@ class _TaskStateWriter:
             )
         finally:
             lock.release()
+        if payload is not None:
+            self._write_payload(payload)
 
     def _close(self) -> None:
         with self._deferred_lock:
@@ -754,7 +775,7 @@ class _TaskStateWriter:
             self._deferred_timer = timer
             timer.start()
 
-    def _write_locked(
+    def _build_payload_locked(
         self,
         *,
         finished_at: str,
@@ -762,19 +783,19 @@ class _TaskStateWriter:
         terminal_error_code: str,
         terminal_summary: dict[str, Any] | None,
         terminal_progress: dict[str, Any] | None,
-    ) -> None:
-        """Build and write the task state; the caller already holds ``task_lock``."""
+    ) -> dict[str, Any] | None:
+        """Snapshot live task state while the caller holds ``task_lock``."""
         if not finished_at and self._closed:
-            return
+            return None
         now_mono = time.perf_counter()
         min_interval_s = max(0.0, float(self._min_interval_s or 0.0))
         elapsed_s = now_mono - self._runtime.last_task_write_monotonic
         if not force and not finished_at and elapsed_s < min_interval_s:
             self._schedule_deferred_write(min_interval_s - elapsed_s)
-            return
+            return None
         self._clear_deferred_write()
         self._runtime.last_task_write_monotonic = now_mono
-        payload = self._normalize_task_state_payload(
+        return self._normalize_task_state_payload(
             build_fetch_live_task_payload(
                 runtime=self._runtime,
                 report_path=str(self._report_path),
@@ -788,6 +809,9 @@ class _TaskStateWriter:
             finished_at=finished_at,
             report_path=str(self._report_path),
         )
+
+    def _write_payload(self, payload: dict[str, Any]) -> None:
+        """Write task artifacts without ``task_lock``; ``_write_lock`` orders writers."""
         # ponytail: compact live task payload (5 s cadence) — see above.
         self._write_text_if_changed(
             self._task_state_path,
