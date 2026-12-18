@@ -44,6 +44,9 @@ def _classify(**overrides: object) -> str:
         ("Request failed with 500", SERVER_ERROR),
         ("HTTPError: 502", SERVER_ERROR),
         ("upstream returned 503", SERVER_ERROR),
+        ("HTTP response 500", SERVER_ERROR),
+        ("upstream: 503", SERVER_ERROR),
+        ("Error 500", SERVER_ERROR),
         ("time budget exceeded (90s)", TIMEOUT),
         ("request deadline exceeded (20.0s)", TIMEOUT),
         (

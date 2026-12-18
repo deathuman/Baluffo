@@ -82,6 +82,9 @@ def test_static_fetch_fallback_predicate_keeps_unexpected_runtime_errors_visible
         "Request failed with 500",
         "HTTPError: 502",
         "upstream returned 503",
+        "HTTP response 500",
+        "upstream: 503",
+        "Error 500",
     ):
         assert is_static_fetch_fallback_exception(RuntimeError(shape))
     assert not is_static_fetch_fallback_exception(RuntimeError("Unexpected URL"))
