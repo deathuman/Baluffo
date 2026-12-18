@@ -61718,86 +61718,6 @@
     "promotionReason": "cap_deferred_jobs_found"
   },
   {
-    "name": "Astragon Entertainment (GameDevMap)",
-    "studio": "Astragon Entertainment",
-    "company": "Astragon Entertainment",
-    "adapter": "static",
-    "pages": [
-      "https://astragon.com/company/vacancies"
-    ],
-    "listing_url": "https://astragon.com/company/vacancies",
-    "nlPriority": false,
-    "discoveryMethod": "gamedevmap",
-    "discoveryStage": "generic_static",
-    "careersUrl": "https://astragon.com/company/vacancies",
-    "evidenceSource": "gamedevmap",
-    "evidenceTypes": [
-      "gamedevmap_careers_url",
-      "gamedevmap_directory",
-      "gamedevmap_category",
-      "gamedevmap_ai_reviewed",
-      "gamedevmap_homepage_fetch"
-    ],
-    "evidenceScore": 40,
-    "weakSignal": false,
-    "enabledByDefault": true,
-    "sourceDirectory": "gamedevmap",
-    "sourceDirectoryUrl": "https://www.gamedevmap.com/index.php",
-    "sourceDirectoryEntryUrl": "https://www.gamedevmap.com/index.php?query=Astragon+Entertainment&exact=1&type=Publisher&country=Germany&state=North+Rhine-Westphalia&city=Dusseldorf",
-    "sourceDirectoryCategories": [
-      "Publisher"
-    ],
-    "sourceDirectoryLocation": "Dusseldorf, North Rhine-Westphalia, Germany",
-    "sourceDirectoryDuplicateCount": 1,
-    "sourceDirectoryCity": "Dusseldorf",
-    "sourceDirectoryState": "North Rhine-Westphalia",
-    "sourceDirectoryCountry": "Germany",
-    "sourceDirectoryAiResponse": "Correct (Gaming)",
-    "sourceDirectoryComments": "Verified as gaming site by Gemini.",
-    "id": "static:listing_url:https://astragon.com/company/vacancies",
-    "score": 24,
-    "reasons": [
-      "evidence_signal",
-      "live_jobs_detected"
-    ],
-    "sampleCount": 4,
-    "jobsFound": 4,
-    "confidence": "medium",
-    "discoveredAt": "2026-04-26T19:53:28.514196+00:00",
-    "lastProbedAt": "2026-04-26T19:53:28.514196+00:00",
-    "deferred": true,
-    "candidateState": "live",
-    "rankScore": 51,
-    "rankReasons": [
-      "medium_confidence",
-      "jobs_found_bonus",
-      "evidence_rank_bonus"
-    ],
-    "promotionLane": "manual_review",
-    "approvedAt": "2026-04-26T19:53:28.514196+00:00",
-    "approvedBy": "registry_migration_v2",
-    "liveAt": "2026-04-26T19:53:28.514196+00:00",
-    "quarantinedAt": "",
-    "quarantineReason": "",
-    "deferCount": 1,
-    "firstDeferredAt": "2026-04-26T20:23:21.020522+00:00",
-    "lastDeferredAt": "2026-04-26T20:23:21.020522+00:00",
-    "probeStatus": "ok",
-    "probeDurationMs": 100,
-    "prevalidatedDiscovery": true,
-    "gamedevmapAuditValidated": true,
-    "deferReason": "adapter_cap",
-    "dropStage": "deferred_by_cap",
-    "dropReason": "adapter_cap",
-    "registryState": "active",
-    "pendingReason": "",
-    "stateChangedAt": "2026-04-26T20:23:21.870094+00:00",
-    "stateChangedBy": "discovery_auto_approve",
-    "lastPromotedAt": "2026-04-26T20:23:21.870094+00:00",
-    "lastDemotedAt": "",
-    "promotionReason": "cap_deferred_jobs_found"
-  },
-  {
     "name": "AlterEyes (GameDevMap)",
     "studio": "AlterEyes",
     "company": "AlterEyes",
@@ -83862,18 +83782,18 @@
     "promotionReason": "cap_deferred_jobs_found"
   },
   {
-    "name": "Critical Reflex (GameDevMap)",
+    "name": "Critical Reflex (BambooHR)",
     "studio": "Critical Reflex",
     "company": "Critical Reflex",
-    "adapter": "static",
+    "adapter": "bamboohr",
     "pages": [
-      "https://criticalreflex.com/jobs"
+      "https://criticalreflex.bamboohr.com/careers"
     ],
-    "listing_url": "https://criticalreflex.com/jobs",
+    "listing_url": "https://criticalreflex.bamboohr.com/careers",
     "nlPriority": false,
     "discoveryMethod": "gamedevmap",
-    "discoveryStage": "generic_static",
-    "careersUrl": "https://criticalreflex.com/jobs",
+    "discoveryStage": "web_provider",
+    "careersUrl": "https://criticalreflex.bamboohr.com/careers",
     "evidenceSource": "gamedevmap",
     "evidenceTypes": [
       "gamedevmap_careers_url",
@@ -83898,7 +83818,7 @@
     "sourceDirectoryCountry": "Cyprus",
     "sourceDirectoryAiResponse": "Correct (Gaming)",
     "sourceDirectoryComments": "Verified as gaming site by Gemini.",
-    "id": "static:listing_url:https://criticalreflex.com/jobs",
+    "id": "bamboohr:listing_url:https://criticalreflex.bamboohr.com/careers",
     "score": 23,
     "reasons": [
       "evidence_signal",

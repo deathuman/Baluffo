@@ -895,7 +895,7 @@ def _apply_under_lock(
         return _failure_receipt("migration_failed", f"cannot run seed sync: {exc}")
 
 
-def run_seed_sync(
+def _run_provider_cutover_seed_sync(
     data_dir: Path | str,
     *,
     now_iso_fn: Callable[[], str] = _now_iso,
@@ -949,3 +949,49 @@ def run_seed_sync(
         metadata_cache=metadata_cache,
         storage_caches=storage_caches,
     )
+
+
+def _merge_applied_receipts(primary: dict[str, Any], secondary: dict[str, Any]) -> dict[str, Any]:
+    merged = dict(primary)
+    merged["migrationId"] = secondary["migrationId"]
+    merged["migrationIds"] = [primary["migrationId"], secondary["migrationId"]]
+    merged["changed"] = True
+    merged["changedCount"] = int(primary["changedCount"]) + int(secondary["changedCount"])
+    for key in (
+        "addedActiveRows",
+        "updatedActiveRows",
+        "removedInactiveRows",
+        "retiredRows",
+        "tombstonedIds",
+    ):
+        merged[key] = list(primary[key]) + list(secondary[key])
+    merged["backupPaths"] = [primary["backupPath"], secondary["backupPath"]]
+    merged["backupPath"] = secondary["backupPath"]
+    merged["verification"] = {"ok": True}
+    merged["errorCode"] = ""
+    merged["error"] = ""
+    return merged
+
+
+def run_seed_sync(
+    data_dir: Path | str,
+    *,
+    now_iso_fn: Callable[[], str] = _now_iso,
+    lock_timeout_s: float = DEFAULT_LOCK_TIMEOUT_S,
+) -> dict[str, Any]:
+    """Run the startup registry migrations and return a combined receipt."""
+    primary = _run_provider_cutover_seed_sync(
+        data_dir, now_iso_fn=now_iso_fn, lock_timeout_s=lock_timeout_s
+    )
+    if primary.get("ok") is False or primary.get("status") in {"failed", "timeout", "skipped"}:
+        return primary
+    from src.bridge.source_registry_data_fixes_sync import run_data_fixes_sync
+
+    secondary = run_data_fixes_sync(data_dir, now_iso_fn=now_iso_fn, lock_timeout_s=lock_timeout_s)
+    if secondary.get("status") == "applied":
+        if primary.get("status") == "applied":
+            return _merge_applied_receipts(primary, secondary)
+        return secondary
+    if secondary.get("ok") is False:
+        return secondary
+    return primary
