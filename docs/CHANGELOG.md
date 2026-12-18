@@ -48,6 +48,25 @@ Five rules the guardrail enforces so this cannot quietly regress:
 
 ## [Unreleased]
 
+## [0.3.094] - 2026-12-18
+
+### Fixed
+
+- Jobs: the automatic startup sheet cleanup now finishes inside its 15 second limit on a large registry with about 4,000 rows and 461 sheet-tagged rows. It prepares the matching lookup once, copies only changed rows, and applies the result under one write lock. It still backs up first, checks the read-back, restores the backup on failure, writes nothing on a no-op, and records one Operations Activity row when rows change.
+- Admin: a failed or timed-out automatic sheet cleanup now records one failed Operations Activity row, so the failure is visible in Operations. If the deadline passes after the save or the read-back check, the backup is restored.
+- Jobs: the remaining junk feed rows are rejected at parse, cleanup, duplicate-check and page-gating time. This covers cookie and legal rows, talent-community and apply or navigation links, news and menu titles, non-English menu text, and raw web addresses. Real jobs survive, including titles that contain "API", job links under section paths, and German Personio, Valve and CyberAgent listings.
+- Jobs: location values that contain page or site text, summaries, navigation, or invalid short country codes are blanked during parsing and final cleanup instead of being kept as a city or location.
+- Jobs: Game Jobs rows recover the studio name from the job description or fall back to "Unknown" when the company label is only a generic studio description, such as "Mobile Games Studio", "AAA Studio" or "Unannounced Game".
+
+### Changed
+
+- Release checks: ordinary fix commits on a released version no longer need a version bump. The version number and changelog change only in the release commit. The version check still protects an already-bumped version that has not been tagged yet.
+- Tests: added regression tests for live-sized startup cleanup, cleanup failure and timeout visibility, backup restore after a late timeout, junk title and link rejection, location cleanup, Game Jobs studio recovery, existing live bad rows, and the version gate rule.
+
+### Notes
+
+- No data format changed: feeds, saved jobs, notes and synced rows read and write the same as in 0.3.093. Once this build is running, the next app start runs the startup sheet cleanup by itself, and the next normal refresh clears the remaining junk rows, locations and studio labels. No host command is needed. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
+
 ## [0.3.093] - 2026-12-17
 
 ### Fixed
@@ -121,30 +140,3 @@ Five rules the guardrail enforces so this cannot quietly regress:
 ### Notes
 
 - No data format changed: feeds, saved jobs, notes and synced rows read and write the same as in 0.3.089. The fetch report adds optional coverage and retirement fields, and retired rows use the existing hidden pending bucket. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
-
-## [0.3.089] - 2026-12-15
-
-### Changed
-
-- Discovery: a finished run's report counts now follow the live registry view on every step that can move the split. The stored report is refreshed after discovery ends, after the fetch stage, and after the safe conflict automation, so it matches the app summary instead of keeping an older active and pending tally.
-- Discovery: Admin live progress and the terminal report check read only the head of the discovery report instead of loading the whole file, and the full report download reuses a cached response for an unchanged report. Report files also put progress, outputs and failure details before the long candidate list, so a bounded read keeps them even when the report is large.
-- Discovery: terminal cleanup skips full report work when the counts already match the registry or the run is still active. Report history cleanup no longer opens every stored file to find duplicates, so large histories stay quick to prune.
-- Discovery: the jobs pipeline stops with a clear failure when discovery auto-approval or registry finalization fails. Before, it could wait out the ten-minute timeout before reporting the failure.
-- Registry: the sources table cursor from a compact page response now uses the bucket-prefixed form the route expects, so the next page loads correctly. Discovery completion, pending restage and pending update now start the automatic registry sync push.
-- Sync: a manual sync pull or push is refused while the jobs pipeline is running, with a clear message. The pipeline's own sync push is still allowed.
-- Container: the container pipeline status now reports stalled and quiet child status, the same as the desktop bridge, so Admin shows the same warning in both deployments.
-- Release checks: quarantine and date parsing helpers accept an optional current time, so their tests run against a fixed time. Normal calls still read the real clock as before.
-
-### Fixed
-
-- Pipeline: a source whose last fetch failed is no longer skipped as fresh by the incremental cache. It stays on the retry, circuit-breaker and quarantine path, so a failed board is not hidden as an empty source.
-- Pipeline: a Scrapy group whose child boards all failed now marks the group as an error and retries it on the next run, instead of reporting an empty success and skipping it.
-- Pipeline: if recording the pipeline finish fails, the active run and abort state are still cleared, so the next run is not blocked behind a stuck pipeline.
-- Pipeline: a finished fetch report stamps its completion time after the lifecycle outputs and matches the task state, source policy and health baseline. The fetch source state is written before the terminal report, and the report is published before history backups, so readers never act on stale or half-finished evidence.
-- Lifecycle: a running fetch or discovery row whose report has already finished is closed from that report as succeeded or failed, not marked orphaned. A child row of a live pipeline also stays with its parent until the parent closes it.
-- Jobs: posted dates are filled in for more providers. GameJobs and Workday relative times such as "2 hours ago" become real dates; Google Sheets reads Added, Date Added, Date Posted and Published columns; Breezy reads published dates from its JSON feed; Pinpoint uses its published, posted or opened date instead of the deadline; and dates with a "UTC" suffix or a day-first form now parse correctly.
-- Jobs: the lightweight feed keeps the fetched and first-seen timestamps, so freshness information is not dropped from the light feed.
-
-### Notes
-
-- No data format changed: feeds, saved jobs, notes and synced rows read and write the same as in 0.3.088. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
