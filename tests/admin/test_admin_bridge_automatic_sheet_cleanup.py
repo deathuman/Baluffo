@@ -18,8 +18,9 @@ from unittest import mock
 from src import admin_bridge
 from src.bridge import source_registry_sheet_cleanup as sheet_cleanup_mod
 from src.bridge import source_registry_sheet_cleanup_automatic as automatic_mod
+from src.bridge.source_registry_sheet_cleanup import URL_FIXES
 from src.bridge.storage_health import close_storage_stores, get_storage_store
-from src.source_registry import load_json_array
+from src.source_registry import load_json_array, save_registry_state_atomic
 
 DEAD_URL = (
     "https://docs.google.com/spreadsheets/d/"
@@ -284,11 +285,20 @@ def test_startup_cleanup_failure_restores_storage_and_does_not_block_startup(
     assert cleanup["errorCode"] == "save_failed"
     assert "disk full" in cleanup["error"]
     assert cleanup["changed"] is False
+    assert cleanup["activityRecorded"] is True
     assert Path(cleanup["backupPath"]).is_dir()
     assert _storage_snapshot(admin_bridge_entrypoint_root) == before
     assert not (admin_bridge_entrypoint_root / "source-registry-active.jsonl").exists()
     assert continued == ["stale_cleanup"]
-    assert _startup_cleanup_rows() == []
+    rows = _startup_cleanup_rows()
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["lifecycleStatus"] == "failed"
+    assert row["terminalReason"] == "save_failed"
+    assert row["summary"]["errorCode"] == "save_failed"
+    assert "disk full" in row["summary"]["error"]
+    assert row["summary"]["backupPath"] == cleanup["backupPath"]
+    assert row["taskProgress"]["phaseKey"] == "failed"
 
 
 def test_startup_cleanup_skips_non_json_authority(
@@ -341,6 +351,33 @@ def test_automatic_cleanup_deadline_blocks_write_after_backup(
     assert status == 1
     assert receipt["errorCode"] == "cleanup_timeout"
     assert "before save" in str(receipt["error"])
+    assert _storage_snapshot(admin_bridge_entrypoint_root) == before
+    assert len(_backup_dirs(admin_bridge_entrypoint_root)) == 1
+    assert _startup_cleanup_rows() == []
+
+
+def test_automatic_cleanup_deadline_after_save_restores_backup(
+    admin_bridge_entrypoint_root: Path, monkeypatch
+) -> None:
+    _seed_fixture(admin_bridge_entrypoint_root)
+    before = _storage_snapshot(admin_bridge_entrypoint_root)
+    now = [100.0]
+    original_save = sheet_cleanup_mod.save_registry_state_atomic
+
+    def slow_save(*args: Any, **kwargs: Any) -> None:
+        original_save(*args, **kwargs)
+        now[0] = 200.0
+
+    monkeypatch.setattr(sheet_cleanup_mod, "time", mock.Mock(monotonic=lambda: now[0]))
+    monkeypatch.setattr(sheet_cleanup_mod, "save_registry_state_atomic", slow_save)
+    status, receipt = sheet_cleanup_mod.cleanup_sheet_metadata_automatic(
+        admin_bridge_entrypoint_root,
+        deadline_monotonic=150.0,
+    )
+
+    assert status == 1
+    assert receipt["errorCode"] == "cleanup_timeout"
+    assert "after save" in str(receipt["error"])
     assert _storage_snapshot(admin_bridge_entrypoint_root) == before
     assert len(_backup_dirs(admin_bridge_entrypoint_root)) == 1
     assert _startup_cleanup_rows() == []
@@ -399,3 +436,153 @@ def test_startup_cleanup_timeout_is_hard_capped(tmp_path: Path, monkeypatch) -> 
     assert result["status"] == "timeout"
     assert result["errorCode"] == "cleanup_timeout"
     assert result["changed"] is False
+    assert result["activityRecorded"] is False
+
+
+def test_startup_cleanup_timeout_records_one_failed_activity_row(
+    admin_bridge_entrypoint_root: Path, monkeypatch
+) -> None:
+    release = threading.Event()
+
+    def blocked_cleanup(*_args, **_kwargs):
+        release.wait(5.0)
+        return 0, {"ok": True, "applied": False, "changed": False, "perRowChanges": []}
+
+    monkeypatch.setattr(automatic_mod, "cleanup_sheet_metadata_automatic", blocked_cleanup)
+    try:
+        result = automatic_mod.run_automatic_sheet_cleanup(
+            admin_bridge_entrypoint_root,
+            lifecycle=admin_bridge._TASK_LIFECYCLE,  # noqa: SLF001
+            now_iso=admin_bridge.now_iso,
+            timeout_s=0.05,
+            lock_timeout_s=0.05,
+        )
+    finally:
+        release.set()
+
+    assert result["status"] == "timeout"
+    assert result["errorCode"] == "cleanup_timeout"
+    assert result["activityRecorded"] is True
+    rows = _startup_cleanup_rows()
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["lifecycleStatus"] == "failed"
+    assert row["terminalReason"] == "cleanup_timeout"
+    assert row["summary"]["errorCode"] == "cleanup_timeout"
+    assert row["taskProgress"]["phaseKey"] == "timeout"
+    time.sleep(0.05)
+    assert len(_startup_cleanup_rows()) == 1
+
+
+def test_startup_cleanup_on_live_sized_registry_finishes_and_cleans(
+    admin_bridge_entrypoint_root: Path,
+) -> None:
+    active: list[dict[str, Any]] = []
+    pending: list[dict[str, Any]] = []
+    for path in admin_bridge_entrypoint_root.glob("source-registry-*"):
+        if path.is_file():
+            path.unlink()
+    get_storage_store(admin_bridge_entrypoint_root).set_authority_mode(
+        "sourceRegistry", "json", reason="test fixture"
+    )
+    fix_items = list(URL_FIXES.items())
+    for index in range(2529):
+        if index < len(fix_items):
+            source_id, target = fix_items[index]
+            if ":listing_url:" in source_id:
+                old_url = source_id.split(":listing_url:", 1)[1]
+            else:
+                old_url = "https://old-heartmachine.example/careers"
+            active.append(_row(source_id, f"Studio {index} (Sheet)", old_url))
+        elif index < 412:
+            url = f"https://sheet{index}.example/careers"
+            active.append(_row(f"static:listing_url:{url}", f"Sheet {index} (Sheet)", url))
+        else:
+            url = f"https://static{index}.example/careers"
+            active.append(
+                {
+                    "id": f"static:listing_url:{url}",
+                    "name": f"Static {index} (static)",
+                    "adapter": "static",
+                    "registryState": "active",
+                    "evidenceSource": "gamedevmap",
+                    "careersUrl": url,
+                    "listing_url": url,
+                    "pages": [url],
+                    "sourceDirectoryEntryUrl": url,
+                    "discoveryMethod": "gamedevmap",
+                    "discoveryStage": "generic_static",
+                    "evidenceTypes": ["gamedevmap_directory"],
+                    "sourceDirectory": "gamedevmap",
+                    "sourceDirectoryUrl": "https://www.gamedevmap.com/",
+                    "notes": "live-sized registry row " * 8,
+                }
+            )
+    for index in range(1429):
+        if index == 0:
+            pending.append(
+                _row(ROBOTSQUID_ID, "Robot Squid (Sheet)", OLD_URLS[ROBOTSQUID_ID], state="pending")
+            )
+        elif index < 49:
+            url = f"https://pending{index}.example/careers"
+            pending.append(
+                _row(f"static:listing_url:{url}", f"Pending {index} (Sheet)", url, state="pending")
+            )
+        else:
+            url = f"https://pendingstatic{index}.example/careers"
+            pending.append(
+                {
+                    "id": f"static:listing_url:{url}",
+                    "name": f"Pending Static {index} (static)",
+                    "adapter": "static",
+                    "registryState": "pending",
+                    "evidenceSource": "gamedevmap",
+                    "careersUrl": url,
+                    "listing_url": url,
+                    "pages": [url],
+                    "sourceDirectoryEntryUrl": url,
+                    "discoveryMethod": "gamedevmap",
+                    "discoveryStage": "generic_static",
+                    "evidenceTypes": ["gamedevmap_directory"],
+                    "sourceDirectory": "gamedevmap",
+                    "sourceDirectoryUrl": "https://www.gamedevmap.com/",
+                }
+            )
+    save_registry_state_atomic(
+        admin_bridge_entrypoint_root / "source-registry-active.json",
+        admin_bridge_entrypoint_root / "source-registry-pending.json",
+        admin_bridge_entrypoint_root / "source-registry-rejected.json",
+        {"active": active, "pending": pending, "rejected": []},
+    )
+
+    started = time.monotonic()
+    result = automatic_mod.run_automatic_sheet_cleanup(
+        admin_bridge_entrypoint_root,
+        lifecycle=admin_bridge._TASK_LIFECYCLE,  # noqa: SLF001
+        now_iso=admin_bridge.now_iso,
+        timeout_s=15.0,
+        lock_timeout_s=10.0,
+    )
+    elapsed = time.monotonic() - started
+
+    assert elapsed < 10.0  # timing-ok: live-sized cleanup must be well inside the 15s cap
+    assert result["ok"] is True
+    assert result["status"] == "applied"
+    assert result["changedCount"] == 461
+    assert result["activeSheetRows"] == 412
+    assert result["pendingSheetRows"] == 49
+    assert result["duplicateUrlFixesSkipped"] == 2
+    assert result["unresolvedUrlFixesSkipped"] == 1
+    assert result["activityRecorded"] is True
+    assert Path(result["backupPath"]).is_dir()
+    loaded_active = load_json_array(admin_bridge_entrypoint_root / "source-registry-active.json")
+    loaded_pending = load_json_array(admin_bridge_entrypoint_root / "source-registry-pending.json")
+    assert len(loaded_active) == 2529
+    assert len(loaded_pending) == 1429
+    assert all("sourceDirectory" not in row for row in loaded_active if "(Sheet)" in row["name"])
+    rows = _startup_cleanup_rows()
+    assert len(rows) == 1
+    assert rows[0]["lifecycleStatus"] == "succeeded"
+    assert rows[0]["summary"]["changedRows"] == 461
+    assert rows[0]["summary"]["activeSheetRows"] == 412
+    assert rows[0]["summary"]["pendingSheetRows"] == 49

@@ -527,3 +527,5 @@ stop_idle_probe  # unused function (src\bridge\storage_reclaim_triggers.py) — 
 GREENHOUSE_JOBS_URL_TEMPLATE  # unused variable (src\jobs\common\greenhouse_identity.py:21) — re-exported through the jobs_fetcher lazy compatibility table, which vulture cannot follow
 failure_class_counts  # unused function (src\fetcher_metrics.py:328) — consumed by tools/fetch_failure_delta.py and tests/test_failure_class_delta.py, outside vulture's src-only scope
 compare_failure_class_counts  # unused function (src\fetcher_metrics.py:353) — consumed by tools/fetch_failure_delta.py and tests/test_failure_class_delta.py, outside vulture's src-only scope
+
+find_repoint_duplicate  # unused function (srcridge\source_registry_sheet_cleanup_repoint.py) — compatibility API consumed by tests/tools/test_source_registry_sheet_cleanup_provenance.py, outside vulture's src-only scope

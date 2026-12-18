@@ -17,7 +17,6 @@ Safety contract:
 
 from __future__ import annotations
 
-import copy
 import os
 import shutil
 import sqlite3
@@ -28,8 +27,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from src.bridge.source_registry_sheet_cleanup_repoint import find_repoint_duplicate
-from src.source_discovery.config import load_curated_coverage_boards
+from src.bridge.source_registry_sheet_cleanup_repoint import (
+    build_repoint_index,
+    find_repoint_duplicate_in_index,
+)
 from src.source_registry import REGISTRY_CORRUPT_READ_STATUSES, load_json_array_with_status
 from src.source_registry_authority_apply import (
     read_source_registry_authority_mode as _read_authority_mode,
@@ -120,7 +121,13 @@ def _repointable_urls(row: dict[str, Any]) -> set[str]:
 
 
 def _row_url_snapshot(row: dict[str, Any]) -> dict[str, Any]:
-    return {key: copy.deepcopy(row.get(key)) for key in REGISTRY_URL_KEYS if key in row}
+    snapshot: dict[str, Any] = {}
+    for key in REGISTRY_URL_KEYS:
+        if key not in row:
+            continue
+        value = row.get(key)
+        snapshot[key] = list(value) if isinstance(value, list) else value
+    return snapshot
 
 
 def _is_sheet_row(row: dict[str, Any]) -> bool:
@@ -269,22 +276,18 @@ def _duplicate_url_targets(
 ) -> dict[str, dict[str, str]]:
     active_rows = [row for row in state.get("active", []) if isinstance(row, dict)]
     pending_rows = [row for row in state.get("pending", []) if isinstance(row, dict)]
-    duplicates: dict[str, dict[str, str]] = {}
-    curated_boards: list[dict[str, Any]] | None = None
+    fix_rows: list[tuple[str, dict[str, Any], str]] = []
     for row in [*active_rows, *pending_rows]:
         row_id = str(row.get("id") or "").strip()
         target = URL_FIXES.get(row_id)
-        if not row_id or not target:
-            continue
-        if curated_boards is None:
-            curated_boards = load_curated_coverage_boards()
-        duplicate = find_repoint_duplicate(
-            row,
-            target,
-            active_rows=active_rows,
-            pending_rows=pending_rows,
-            curated_boards=curated_boards,
-        )
+        if row_id and target:
+            fix_rows.append((row_id, row, target))
+    if not fix_rows:
+        return {}
+    index = build_repoint_index(active_rows=active_rows, pending_rows=pending_rows)
+    duplicates: dict[str, dict[str, str]] = {}
+    for row_id, row, target in fix_rows:
+        duplicate = find_repoint_duplicate_in_index(row, target, index)
         if duplicate is not None:
             duplicates[row_id] = duplicate
     return duplicates
@@ -296,16 +299,19 @@ def _plan_row(
     row_id: str,
     duplicates: dict[str, dict[str, str]],
 ) -> dict[str, Any]:
-    before = copy.deepcopy(source_row)
-    row = copy.deepcopy(source_row)
-    row_is_sheet = _is_sheet_row(row)
+    before = source_row
+    row_is_sheet = _is_sheet_row(source_row)
     selected = bucket != "rejected" and row_is_sheet
+    row = source_row
     if selected:
+        row = dict(source_row)
         _clean_metadata(row)
     fix_target = URL_FIXES.get(row_id)
     unresolved_reason = UNRESOLVED_URL_FIXES.get(row_id)
     duplicate = duplicates.get(row_id) if bucket != "rejected" else None
     if bucket != "rejected" and fix_target and duplicate is None:
+        if row is source_row:
+            row = dict(source_row)
         _apply_url_fix(row, fix_target)
     fields_changed = _changed_fields(before, row)
     remaining_dead = (
@@ -470,7 +476,7 @@ def _allowed_change_fields(selected: bool, fixed: bool) -> set[str]:
 def _selected_row_problems(
     row_id: str, before: dict[str, Any], after: dict[str, Any], *, fixed: bool
 ) -> list[str]:
-    expected = copy.deepcopy(before)
+    expected = dict(before)
     _clean_metadata(expected)
     problems: list[str] = []
     if "sourceDirectory" in after or "sourceDirectoryUrl" in after:
@@ -752,6 +758,13 @@ def _apply_and_verify(
             f"cannot save registry state: {exc}",
             backup_dir=backup_dir,
         )
+    if _deadline_passed(deadline_monotonic):
+        _restore_storage(data_dir, backup_dir)
+        return 1, _error_receipt(
+            "cleanup_timeout",
+            "sheet cleanup deadline passed after save; restored backup",
+            backup_dir=backup_dir,
+        )
     try:
         problems = _verify_state(before_state, after_state, plan=plan)
     except (KeyError, TypeError, ValueError) as exc:
@@ -768,6 +781,13 @@ def _apply_and_verify(
             "; ".join(problems),
             backup_dir=backup_dir,
             verification={"ok": False, "problems": problems[:20]},
+        )
+    if _deadline_passed(deadline_monotonic):
+        _restore_storage(data_dir, backup_dir)
+        return 1, _error_receipt(
+            "cleanup_timeout",
+            "sheet cleanup deadline passed after verification; restored backup",
+            backup_dir=backup_dir,
         )
     return 0, _receipt(
         data_dir=data_dir,
@@ -887,23 +907,30 @@ def _apply_live_cleanup(
         with source_registry_write_lock(data_dir, timeout_s=effective_lock_timeout):
             if _deadline_passed(deadline_monotonic):
                 return _cleanup_timeout_receipt()
-            status, live = _run_cleanup(
-                data_dir,
-                apply=False,
-                expect_active_sheet_rows=None,
-                expect_pending_sheet_rows=None,
-                deadline_monotonic=deadline_monotonic,
-            )
-            if status != 0:
-                return status, live
-            if not live.get("perRowChanges"):
-                return 0, live
-            counts = live["sheetRows"]
-            return _run_cleanup(
-                data_dir,
-                apply=True,
-                expect_active_sheet_rows=int(counts["active"]),
-                expect_pending_sheet_rows=int(counts["pending"]),
+            authority, authority_error = _authority_or_error(data_dir)
+            if authority_error is not None:
+                return 1, authority_error
+            before_state, state_error = _state_or_error(data_dir)
+            if state_error is not None:
+                return 1, state_error
+            planned_state, plan, plan_error = _plan_or_error(before_state)
+            if plan_error is not None:
+                return 1, plan_error
+            if not plan.get("perRowChanges"):
+                return 0, _receipt(
+                    data_dir=data_dir,
+                    authority=authority,
+                    applied=False,
+                    plan=plan,
+                    backup_dir=None,
+                    verification=None,
+                )
+            return _apply_and_verify(
+                data_dir=data_dir,
+                authority=authority,
+                before_state=before_state,
+                planned_state=planned_state,
+                plan=plan,
                 deadline_monotonic=deadline_monotonic,
             )
     except SourceRegistryWriteLockTimeout as exc:
@@ -936,9 +963,6 @@ def cleanup_sheet_metadata_automatic(
     )
     if request_error is not None:
         return request_error
-    _, authority_error = _authority_or_error(data_dir)
-    if authority_error is not None:
-        return 1, authority_error
     status, initial = _run_cleanup(
         data_dir,
         apply=False,

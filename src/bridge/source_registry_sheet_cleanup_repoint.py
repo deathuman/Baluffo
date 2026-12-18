@@ -26,6 +26,11 @@ class _RepointEntry(NamedTuple):
     family: str
 
 
+class RepointIndex(NamedTuple):
+    entries: tuple[_RepointEntry, ...]
+    adapters: frozenset[str]
+
+
 def _repoint_adapter(row: Mapping[str, Any]) -> str:
     return str(row.get("adapter") or "").strip().lower()
 
@@ -75,7 +80,9 @@ def _registry_board_entries(
     return entries
 
 
-def _target_board_identities(target: str, adapters: set[str]) -> tuple[set[str], bool]:
+def _target_board_identities(
+    target: str, adapters: set[str] | frozenset[str]
+) -> tuple[set[str], bool]:
     provider_adapters = provider_adapters_for_url(target)
     identities: set[str] = set()
     candidates = [{"adapter": "static", "listing_url": target, "careersUrl": target}]
@@ -132,6 +139,49 @@ def _family_match(entries: Sequence[_RepointEntry], family: str) -> dict[str, st
     return None
 
 
+def build_repoint_index(
+    *,
+    active_rows: Sequence[Mapping[str, Any]] = (),
+    pending_rows: Sequence[Mapping[str, Any]] = (),
+    curated_boards: Sequence[Mapping[str, Any]] | None = None,
+) -> RepointIndex:
+    """Build the board index once for a batch of repoint duplicate checks."""
+    registry_entries = _registry_board_entries(active_rows, pending_rows)
+    curated_rows = load_curated_coverage_boards() if curated_boards is None else curated_boards
+    entries = (*registry_entries, *_curated_board_entries(curated_rows))
+    adapters = frozenset(entry.adapter for entry in entries if entry.adapter)
+    return RepointIndex(entries=tuple(entries), adapters=adapters)
+
+
+def find_repoint_duplicate_in_index(
+    row: Mapping[str, Any],
+    target: str,
+    index: RepointIndex,
+) -> dict[str, str] | None:
+    """Check one repoint target against an already-built board index."""
+    target = str(target or "").strip()
+    if not target:
+        return None
+    source_id = source_identity(dict(row)).casefold()
+    entries = index.entries
+    eligible = _eligible_entries(entries, source_id)
+    target_identities, is_provider_target = _target_board_identities(target, index.adapters)
+    match = _identity_match(eligible, target_identities)
+    if match is not None:
+        return match
+    if _repoint_adapter(row) != "static":
+        return None
+    target_host = _target_host(target)
+    if target_host and not is_provider_target:
+        match = _host_match(eligible, target_host)
+        if match is not None:
+            return match
+    family = source_family_key(dict(row))
+    if not family:
+        return None
+    return _family_match(eligible, family)
+
+
 def find_repoint_duplicate(
     row: Mapping[str, Any],
     target: str,
@@ -148,27 +198,11 @@ def find_repoint_duplicate(
     never match by host alone: only the same provider tenant counts there.
     Malformed unrelated rows are skipped instead of blocking cleanup.
     """
-    target = str(target or "").strip()
-    if not target:
+    if not str(target or "").strip():
         return None
-    source_id = source_identity(dict(row)).casefold()
-    registry_entries = _registry_board_entries(active_rows, pending_rows)
-    curated_rows = load_curated_coverage_boards() if curated_boards is None else curated_boards
-    entries = (*registry_entries, *_curated_board_entries(curated_rows))
-    eligible = _eligible_entries(entries, source_id)
-    adapters = {entry.adapter for entry in entries if entry.adapter}
-    target_identities, is_provider_target = _target_board_identities(target, adapters)
-    match = _identity_match(eligible, target_identities)
-    if match is not None:
-        return match
-    if _repoint_adapter(row) != "static":
-        return None
-    target_host = _target_host(target)
-    if target_host and not is_provider_target:
-        match = _host_match(eligible, target_host)
-        if match is not None:
-            return match
-    family = source_family_key(dict(row))
-    if not family:
-        return None
-    return _family_match(eligible, family)
+    index = build_repoint_index(
+        active_rows=active_rows,
+        pending_rows=pending_rows,
+        curated_boards=curated_boards,
+    )
+    return find_repoint_duplicate_in_index(row, target, index)

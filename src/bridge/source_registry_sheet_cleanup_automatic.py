@@ -3,7 +3,8 @@
 The admin route stays the manual trigger. This startup path uses the shared
 cleanup core with expected counts read from the live rows, makes one bounded
 attempt, and never lets an error escape into the startup chain. It records one
-Operations Activity row only when rows actually changed; a no-op or a skipped
+Operations Activity row when rows changed, and one failed row when the attempt
+fails or times out so the failure is visible in Operations. A no-op or a skipped
 non-JSON authority writes nothing.
 """
 
@@ -87,12 +88,14 @@ def _failure_payload(
     *,
     status: str = "failed",
     backup_path: str = "",
+    activity_recorded: bool = False,
 ) -> dict[str, Any]:
     return _payload(
         ok=False,
         status=status,
         counts=_empty_counts(),
         backup_path=backup_path,
+        activity_recorded=activity_recorded,
         error_code=error_code,
         error=error,
     )
@@ -100,23 +103,32 @@ def _failure_payload(
 
 def _record_activity(
     lifecycle: Any,
-    receipt: dict[str, Any],
     *,
+    counts: dict[str, int],
+    backup_path: str,
     started_at: str,
     finished_at: str,
+    failed: bool = False,
+    error_code: str = "",
+    error: str = "",
 ) -> bool:
     if lifecycle is None:
         return False
-    counts = _counts_summary(receipt)
     run_id = f"sheet_cleanup_{uuid.uuid4().hex[:12]}"
     summary = {
         "stage": "sheet_cleanup",
         **counts,
-        "backupPath": str(receipt.get("backupPath") or ""),
+        "backupPath": backup_path,
     }
+    if failed:
+        summary["errorCode"] = error_code
+        summary["error"] = error
+    phase_key = (
+        "completed" if not failed else "timeout" if error_code == "cleanup_timeout" else "failed"
+    )
     progress = {
         "active": False,
-        "phaseKey": "completed",
+        "phaseKey": phase_key,
         "phaseLabel": "Sheet cleanup",
         "mode": "indeterminate",
         "counts": dict(counts),
@@ -139,14 +151,24 @@ def _record_activity(
             summary=summary,
             hold_compaction=False,
         )
-        lifecycle.finish_run(
-            run_id,
-            TASK_TYPE,
-            finished_at=finished_at,
-            terminal_reason="completed",
-            summary=summary,
-            progress=progress,
-        )
+        if failed:
+            lifecycle.fail_run(
+                run_id,
+                TASK_TYPE,
+                finished_at=finished_at,
+                terminal_reason=error_code or "failed",
+                summary=summary,
+                progress=progress,
+            )
+        else:
+            lifecycle.finish_run(
+                run_id,
+                TASK_TYPE,
+                finished_at=finished_at,
+                terminal_reason="completed",
+                summary=summary,
+                progress=progress,
+            )
         return True
     except Exception:
         fail_run = getattr(lifecycle, "fail_run", None)
@@ -162,6 +184,137 @@ def _record_activity(
             except Exception:
                 pass
         return False
+
+
+class _ActivityGate:
+    def __init__(self, lifecycle: Any, started_at: str, now_iso: Callable[[], str]) -> None:
+        self._lifecycle = lifecycle
+        self._started_at = started_at
+        self._now_iso = now_iso
+        self._lock = threading.Lock()
+        self._timed_out = False
+        self._claimed = False
+
+    def mark_timed_out(self) -> None:
+        with self._lock:
+            self._timed_out = True
+
+    def _claim(self, *, timeout_claim: bool = False) -> bool:
+        with self._lock:
+            if self._claimed:
+                return False
+            if self._timed_out and not timeout_claim:
+                return False
+            self._claimed = True
+            return True
+
+    def record_success(self, receipt: dict[str, Any]) -> bool:
+        if self._lifecycle is None or not self._claim():
+            return False
+        try:
+            return _record_activity(
+                self._lifecycle,
+                counts=_counts_summary(receipt),
+                backup_path=str(receipt.get("backupPath") or ""),
+                started_at=self._started_at,
+                finished_at=str(self._now_iso() or ""),
+            )
+        except Exception:
+            return False
+
+    def record_failure(
+        self,
+        *,
+        error_code: str,
+        error: str,
+        backup_path: str,
+        timeout_claim: bool = False,
+    ) -> bool:
+        if self._lifecycle is None or not self._claim(timeout_claim=timeout_claim):
+            return False
+        try:
+            return _record_activity(
+                self._lifecycle,
+                counts=_empty_counts(),
+                backup_path=backup_path,
+                started_at=self._started_at,
+                finished_at=str(self._now_iso() or ""),
+                failed=True,
+                error_code=error_code,
+                error=error,
+            )
+        except Exception:
+            return False
+
+
+def _attempt_cleanup(
+    resolved: Path,
+    *,
+    lock_timeout: float,
+    deadline: float,
+    gate: _ActivityGate,
+    result: dict[str, Any],
+) -> None:
+    try:
+        status, receipt = cleanup_sheet_metadata_automatic(
+            resolved,
+            lock_timeout_s=lock_timeout,
+            deadline_monotonic=deadline,
+        )
+        if status == 0:
+            changed = bool(receipt.get("changed"))
+            activity_recorded = gate.record_success(receipt) if changed else False
+            result.update(
+                _payload(
+                    ok=True,
+                    status="applied" if changed else "noop",
+                    counts=_counts_summary(receipt),
+                    backup_path=str(receipt.get("backupPath") or ""),
+                    activity_recorded=activity_recorded,
+                )
+            )
+        elif str(receipt.get("errorCode") or "") == "unsupported_authority":
+            result.update(
+                _payload(
+                    ok=True,
+                    status="skipped",
+                    counts=_empty_counts(),
+                    error_code="unsupported_authority",
+                    error=str(receipt.get("error") or ""),
+                )
+            )
+        else:
+            error_code = str(receipt.get("errorCode") or "automatic_cleanup_failed")
+            error = str(receipt.get("error") or "")
+            backup_path = str(receipt.get("backupPath") or "")
+            activity_recorded = gate.record_failure(
+                error_code=error_code,
+                error=error,
+                backup_path=backup_path,
+            )
+            result.update(
+                _failure_payload(
+                    error_code,
+                    error,
+                    status="timeout" if error_code == "cleanup_timeout" else "failed",
+                    backup_path=backup_path,
+                    activity_recorded=activity_recorded,
+                )
+            )
+    except Exception as exc:  # A startup helper must not raise into startup.
+        error = str(exc)
+        activity_recorded = gate.record_failure(
+            error_code="automatic_cleanup_failed",
+            error=error,
+            backup_path="",
+        )
+        result.update(
+            _failure_payload(
+                "automatic_cleanup_failed",
+                error,
+                activity_recorded=activity_recorded,
+            )
+        )
 
 
 def run_automatic_sheet_cleanup(
@@ -180,71 +333,39 @@ def run_automatic_sheet_cleanup(
     resolved_timeout = max(0.0, float(timeout_s))
     lock_timeout = max(0.01, min(float(lock_timeout_s), max(resolved_timeout, 0.01)))
     deadline = time.monotonic() + resolved_timeout
+    gate = _ActivityGate(lifecycle, started_at, now_iso)
 
-    def attempt() -> None:
+    def worker() -> None:
         try:
-            status, receipt = cleanup_sheet_metadata_automatic(
+            _attempt_cleanup(
                 resolved,
-                lock_timeout_s=lock_timeout,
-                deadline_monotonic=deadline,
+                lock_timeout=lock_timeout,
+                deadline=deadline,
+                gate=gate,
+                result=result,
             )
-            if status == 0:
-                changed = bool(receipt.get("changed"))
-                activity_recorded = False
-                if changed and lifecycle is not None:
-                    try:
-                        activity_recorded = _record_activity(
-                            lifecycle,
-                            receipt,
-                            started_at=started_at,
-                            finished_at=str(now_iso() or ""),
-                        )
-                    except Exception:
-                        activity_recorded = False
-                result.update(
-                    _payload(
-                        ok=True,
-                        status="applied" if changed else "noop",
-                        counts=_counts_summary(receipt),
-                        backup_path=str(receipt.get("backupPath") or ""),
-                        activity_recorded=activity_recorded,
-                    )
-                )
-            elif str(receipt.get("errorCode") or "") == "unsupported_authority":
-                result.update(
-                    _payload(
-                        ok=True,
-                        status="skipped",
-                        counts=_empty_counts(),
-                        error_code="unsupported_authority",
-                        error=str(receipt.get("error") or ""),
-                    )
-                )
-            else:
-                error_code = str(receipt.get("errorCode") or "automatic_cleanup_failed")
-                result.update(
-                    _failure_payload(
-                        error_code,
-                        str(receipt.get("error") or ""),
-                        status="timeout" if error_code == "cleanup_timeout" else "failed",
-                        backup_path=str(receipt.get("backupPath") or ""),
-                    )
-                )
-        except Exception as exc:  # A startup helper must not raise into startup.
-            result.update(_failure_payload("automatic_cleanup_failed", str(exc)))
         finally:
             done.set()
 
-    worker = threading.Thread(
-        target=attempt,
+    thread = threading.Thread(
+        target=worker,
         name="baluffo-sheet-cleanup",
         daemon=True,
     )
-    worker.start()
+    thread.start()
     if not done.wait(timeout=resolved_timeout):
+        error = f"sheet cleanup did not finish within {resolved_timeout:.1f}s"
+        gate.mark_timed_out()
+        activity_recorded = gate.record_failure(
+            error_code="cleanup_timeout",
+            error=error,
+            backup_path="",
+            timeout_claim=True,
+        )
         return _failure_payload(
             "cleanup_timeout",
-            f"sheet cleanup did not finish within {resolved_timeout:.1f}s",
+            error,
             status="timeout",
+            activity_recorded=activity_recorded,
         )
     return dict(result)
