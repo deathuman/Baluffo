@@ -23,7 +23,7 @@ from src.jobs.adapters.html_parsers import (
     strip_html_text,
 )
 from src.jobs.common.no_openings import contains_no_openings_marker
-from src.jobs.common.non_job_rows import is_non_job_provider_row
+from src.jobs.common.non_job_rows import is_non_job_provider_row, looks_like_non_job_title
 from src.jobs.text_utils import clean_text
 from src.scrapers import domain_profiles
 from src.url_hosts import host_matches_domain
@@ -258,6 +258,8 @@ def looks_like_static_parser_noise_title(text: str) -> bool:
     if _looks_like_parser_code_payload(text):
         return True
     if looks_like_server_template_artifact(text):
+        return True
+    if looks_like_non_job_title(text):
         return True
     if any(
         fragment in lowered

@@ -26,6 +26,7 @@ from src.jobs.adapters.location_rules import (
     _looks_like_location_name,
     classify_city_garbage,
     is_plausibly_location_candidate,
+    site_text_location_reason,
 )
 from src.jobs.adapters.parsers.location import normalize_location_details
 from src.jobs.adapters.plugins.static import _heuristics
@@ -782,6 +783,8 @@ def _rendered_location_hint(lines: list[str], title: str) -> str:
     for line in lines:
         candidate = clean_text(strip_html_text(line))
         if not candidate or candidate == title or candidate.lower() in _IGNORED_TOKENS:
+            continue
+        if site_text_location_reason(candidate):
             continue
         if classify_city_garbage(candidate):
             return candidate

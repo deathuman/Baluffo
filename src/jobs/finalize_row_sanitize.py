@@ -14,7 +14,9 @@ from typing import Any
 from urllib.parse import urlparse
 
 from src.jobs.common.non_job_rows import (
+    gamejobs_company_from_description,
     is_non_job_provider_row,
+    looks_like_generic_gamejobs_company,
     repair_hostname_company,
 )
 from src.jobs.models import CanonicalJob
@@ -34,6 +36,11 @@ def _is_gamejobs_row(row: CanonicalJob) -> bool:
 
 
 def _repair_row_company(row: CanonicalJob) -> CanonicalJob:
+    if _is_gamejobs_row(row) and looks_like_generic_gamejobs_company(row.company):
+        recovered = gamejobs_company_from_description(row.description) or "Unknown"
+        if recovered != row.company:
+            return replace(row, company=recovered)
+        return row
     repaired = repair_hostname_company(row.company, row.jobLink, row.studio)
     if repaired and repaired != row.company:
         return replace(row, company=repaired)

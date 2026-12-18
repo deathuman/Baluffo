@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+from xml.sax.saxutils import escape as xml_escape
 
 from src.jobs.adapters.plugins.static import gamejobs_work
 from src.jobs.adapters.plugins.types import AdapterPluginContext
@@ -88,7 +89,7 @@ _RSS_XML = """<?xml version="1.0" encoding="UTF-8"?>
   <item>
     <title>Hourglass - Remote Brazilian Studio - Remote</title>
     <link>https://gamejobs.work/jobs/hourglass-22222222</link>
-    <description><![CDATA[<p>Hourglass is a puzzle game.</p>]]></description>
+    <description><![CDATA[<p>2026 was an amazing year here at Hourglass Studio.</p>]]></description>
   </item>
   <item>
     <title>Lead Character Artist - Epic Games -</title>
@@ -163,7 +164,7 @@ def test_gamejobs_plugin_reads_rss_fields_and_merges_card_contract() -> None:
 
     internship = by_link["https://gamejobs.work/jobs/3d-character-artist-internship-dbf69bd3"]
     assert internship["title"] == "3D Character Artist Internship"
-    assert internship["company"] == "German Game Dev Studio"
+    assert internship["company"] == "Unknown"
     assert internship["locationSummary"] == "Remote"
     assert internship["contractType"] == "Internship"
 
@@ -180,9 +181,8 @@ def test_gamejobs_plugin_reads_rss_fields_and_merges_card_contract() -> None:
     assert brookhaven["company"] == "Voldex"
     assert brookhaven["locationSummary"] == "Montreal, Quebec, Canada, Remote"
     assert brookhaven["workType"] == "Remote"
-    assert (
-        by_link["https://gamejobs.work/jobs/hourglass-22222222"]["company"]
-        == "Remote Brazilian Studio"
+    assert by_link["https://gamejobs.work/jobs/hourglass-22222222"]["company"] == (
+        "Hourglass Studio"
     )
     assert (
         by_link["https://gamejobs.work/jobs/lead-character-artist-epic-33333333"]["company"]
@@ -224,9 +224,7 @@ def test_gamejobs_plugin_card_fallback_when_rss_is_empty() -> None:
         "https://gamejobs.work/jobs/3d-character-artist-internship-dbf69bd3",
         "https://gamejobs.work/jobs/senior-game-3d-artist-6-month-ftc-594323c5",
     }
-    assert by_link["https://gamejobs.work/jobs/3d-artist-414787d0"]["company"] == (
-        "An Indie GameDev Collective, based in Italy. Makers of W********"
-    )
+    assert by_link["https://gamejobs.work/jobs/3d-artist-414787d0"]["company"] == "Unknown"
     assert (
         by_link["https://gamejobs.work/jobs/3d-artist-414787d0"]["locationSummary"] == "Worldwide"
     )
@@ -309,3 +307,74 @@ def test_full_static_source_flow_keeps_gamejobs_art_roles_without_game_keyword()
     assert "Hourglass" in titles
     assert "3D Art Generalist - Brookhaven" in titles
     assert all(row["company"] != "Game Jobs" for row in rows)
+
+
+def test_gamejobs_plugin_recovers_studio_names_and_falls_back_to_unknown() -> None:
+    items = [
+        (
+            "3D Artist - Game Dev Studio based in Berlin - Remote",
+            "point-blank",
+            "<p>Point Blank Games is an independent game development studio based in Berlin.</p>",
+        ),
+        (
+            "Environment Artist - Bristol-based independent studio - Remote",
+            "lo-fi",
+            "<p>Following the success of Kenshi, Bristol-based independent studio Lo-Fi Games is expanding.</p>",
+        ),
+        (
+            "3D Artist - Leading Mobile Gaming Studio - Remote",
+            "superplay",
+            "<p>SuperPlay is a leading gaming company dedicated to mobile games.</p>",
+        ),
+        (
+            "3D Animator - Unnannounced Game - Remote",
+            "supercell",
+            "<p>At Supercell, we create games.</p>",
+        ),
+        (
+            "3D Animator - Global Leader in Gaming - Remote",
+            "ubisoft",
+            "<p>Company Description THE WORLD OF UBISOFT Ubisoft is a global leader in gaming.</p>",
+        ),
+        (
+            "3D Artist & Weapon Artist - Building Game Ready Military Assets - Remote",
+            "3dma",
+            "<p>3DMA builds authentic, game-ready military assets.</p>",
+        ),
+        (
+            "Environment Artist - Portuguese Game Studio - Remote",
+            "ikonic",
+            "<p>Send your CV and portfolio to jobs@ikonic.games.</p>",
+        ),
+        (
+            "Character Artist - Mobile Games Studio - Remote",
+            "unnamed",
+            "<p>I am hiring a character artist for a mobile game studio.</p>",
+        ),
+        (
+            "Environment Artist - Asobo Studio - Bordeaux",
+            "asobo",
+            "<p>Join our team.</p>",
+        ),
+    ]
+    xml_items = "\n".join(
+        f"<item><title>{xml_escape(title)}</title>"
+        f"<link>https://gamejobs.work/jobs/{slug}</link>"
+        f"<description><![CDATA[{desc}]]></description></item>"
+        for title, slug, desc in items
+    )
+    xml = f'<?xml version="1.0"?><rss version="2.0"><channel>{xml_items}</channel></rss>'
+    rows, _ = _run_plugin(
+        {"https://gamejobs.work/jobs.rss": xml},
+        errors={"https://gamejobs.work/": RuntimeError("HTTP 500")},
+    )
+    by_slug = {row["jobLink"].rsplit("/", 1)[-1]: row for row in rows}
+    assert by_slug["point-blank"]["company"] == "Point Blank Games"
+    assert by_slug["lo-fi"]["company"] == "Lo-Fi Games"
+    assert by_slug["superplay"]["company"] == "SuperPlay"
+    assert by_slug["supercell"]["company"] == "Supercell"
+    assert by_slug["ubisoft"]["company"] == "Ubisoft"
+    assert by_slug["3dma"]["company"] == "3DMA"
+    assert by_slug["ikonic"]["company"] == "Ikonic Games"
+    assert by_slug["unnamed"]["company"] == "Unknown"
+    assert by_slug["asobo"]["company"] == "Asobo Studio"

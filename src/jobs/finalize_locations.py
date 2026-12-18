@@ -11,9 +11,19 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused pipeline finaliz
 
 from __future__ import annotations
 
+import json
+import re
 from collections import Counter
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
+from src.jobs.adapters.location_rules import site_text_location_reason
+from src.jobs.country_contract import (
+    COUNTRY_ACCEPTANCE_CONTRACT_NAME,
+    country_code_to_name,
+    resolve_contract_path,
+)
 from src.jobs.text_utils import (
     classify_city_filter_rejection,
     clean_text,
@@ -28,6 +38,22 @@ from src.jobs.text_utils import (
 _MISSING_COUNTRY_PLACEHOLDERS = {"", "unknown", "n/a", "na", "none", "null"}
 
 
+@lru_cache(maxsize=1)
+def _valid_country_codes() -> frozenset[str]:
+    raw = json.loads(
+        resolve_contract_path(COUNTRY_ACCEPTANCE_CONTRACT_NAME, anchor=Path(__file__)).read_text(
+            encoding="utf-8"
+        )
+    )
+    return frozenset(country_code_to_name(raw))
+
+
+def _is_invalid_alpha2_country(value: str) -> bool:
+    if not re.fullmatch(r"[A-Za-z]{2}", value):
+        return False
+    return value.upper() not in _valid_country_codes()
+
+
 def _is_missing_country_placeholder(value: Any) -> bool:
     return norm_text(value) in _MISSING_COUNTRY_PLACEHOLDERS
 
@@ -38,9 +64,16 @@ def _clean_final_location_entry(
     raw_city = clean_text(item.get("city"))
     raw_country = clean_text(item.get("country"))
     city, city_reason = sanitize_location_text(raw_city, field_name="city")
+    site_reason = site_text_location_reason(city) if city else ""
+    if site_reason:
+        city = ""
+        city_reason = site_reason
     country, country_reason = ("", "")
     if raw_country and not _is_missing_country_placeholder(raw_country):
         country, country_reason = sanitize_location_text(raw_country, field_name="country")
+        if _is_invalid_alpha2_country(country):
+            country = ""
+            country_reason = "invalid_country_code"
     city_options = get_city_filter_option_values(city, country) if city else []
     city_filter_reason = classify_city_filter_rejection(city) if city and not city_options else ""
     cleaned_items = [{"city": option, "country": country} for option in city_options]
@@ -60,6 +93,9 @@ def _is_high_confidence_summary_rejection(reason: str) -> bool:
         "prose_or_navigation",
         "css_fragment",
         "time_fragment",
+        "site_chrome",
+        "technical_noise",
+        "prose_bleed",
     }
 
 
@@ -142,10 +178,18 @@ def _apply_final_location_scalar_guardrail(
             continue
         value, reason = sanitize_location_text(row.get(field_name), field_name=field_name)
         if field_name == "city" and value:
+            site_reason = site_text_location_reason(value)
+            if site_reason:
+                value = ""
+                reason = site_reason
+        if field_name == "city" and value:
             filter_reason = classify_city_filter_rejection(value)
             if filter_reason:
                 value = ""
                 reason = filter_reason
+        if field_name == "country" and value and _is_invalid_alpha2_country(value):
+            value = ""
+            reason = "invalid_country_code"
         if not reason:
             continue
         _append_location_guardrail_example(
@@ -168,6 +212,8 @@ def _apply_final_location_summary_guardrail(
     examples: list[dict[str, Any]],
 ) -> None:
     summary_reason = classify_city_filter_rejection(row.get("locationSummary"))
+    if not _is_high_confidence_summary_rejection(summary_reason):
+        summary_reason = site_text_location_reason(row.get("locationSummary"))
     if not _is_high_confidence_summary_rejection(summary_reason):
         return
     replacement_summary = ", ".join(

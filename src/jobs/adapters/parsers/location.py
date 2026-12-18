@@ -19,6 +19,7 @@ from src.jobs.adapters.location_rules import (
     _REMOTEISH_LOCATION_TOKENS,
     _looks_like_location_name,
     classify_city_garbage,
+    site_text_location_reason,
 )
 from src.jobs.adapters.location_rules import (
     is_plausibly_location_candidate as _is_plausibly_location_candidate,
@@ -570,7 +571,7 @@ def _list_item_location_fragments(item: Any) -> list[str]:
     if isinstance(item, dict):
         return _dict_location_fragments(item)
     text = clean_text(item)
-    if not text:
+    if not text or site_text_location_reason(text):
         return []
     if "|" in text:
         return _split_pipe_fragments(text)
@@ -586,7 +587,7 @@ def _iter_location_fragments(location_value: Any) -> list[str]:
             fragments.extend(_list_item_location_fragments(item))
         return fragments
     text = clean_text(location_value)
-    if not text:
+    if not text or site_text_location_reason(text):
         return []
     return _split_pipe_fragments(text)
 
@@ -621,6 +622,8 @@ def _fragment_looks_like_location_value(fragment: Any) -> bool:
         return False
     if _fragment_matches_known_location(text, normalized):
         return True
+    if site_text_location_reason(text):
+        return False
     words = _fragment_words(text, normalized)
     if not words:
         return False
@@ -630,15 +633,24 @@ def _fragment_looks_like_location_value(fragment: Any) -> bool:
     return _looks_like_location_name(text, words)
 
 
-def _fragment_to_location(fragment: str) -> tuple[str, str] | None:
-    normalized = _normalize_location_key(fragment)
+def _fragment_is_rejected(fragment: str, normalized: str) -> bool:
     if (
         normalized not in _REMOTEISH_LOCATION_TOKENS
         and is_city_noise_fragment(fragment)
         and not _looks_like_country_token(fragment)
     ):
-        return None
+        return True
     if invalid_location_reason(fragment, field_name="city") and fragment.count(",") >= 3:
+        return True
+    return bool(
+        site_text_location_reason(fragment)
+        and not _fragment_matches_known_location(fragment, normalized)
+    )
+
+
+def _fragment_to_location(fragment: str) -> tuple[str, str] | None:
+    normalized = _normalize_location_key(fragment)
+    if _fragment_is_rejected(fragment, normalized):
         return None
     if not _fragment_looks_like_location_value(fragment):
         return None
@@ -764,6 +776,12 @@ def _primary_location_payload(
 
 
 def normalize_location_details(location_value: Any) -> dict[str, Any]:
+    if isinstance(location_value, str) and site_text_location_reason(location_value):
+        return {"city": "", "country": "Unknown", "locations": [], "locationSummary": ""}
+    return _normalize_location_details_impl(location_value)
+
+
+def _normalize_location_details_impl(location_value: Any) -> dict[str, Any]:
     locations: list[dict[str, str]] = []
     seen: set[str] = set()
     pending_country = ""
@@ -934,6 +952,8 @@ def _parse_generic_location_fields_impl(location_value: Any) -> tuple[str, str, 
     if not text:
         return "", "Unknown", ""
     normalized = _LOCATION_KEY_SEPARATOR_RE.sub(" ", norm_text(text)).strip()
+    if site_text_location_reason(text) and not _fragment_matches_known_location(text, normalized):
+        return "", "Unknown", ""
     remote_parse = _remote_location_parse(text, normalized)
     if remote_parse is not None:
         return remote_parse

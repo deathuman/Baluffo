@@ -59,6 +59,40 @@ def test_jobs_artifact_quality_gate_blocks_static_parser_noise_titles(
     assert report["blocked"]["parserNoiseTitleExamples"][0]["title"] == title
 
 
+@pytest.mark.parametrize(
+    "title",
+    [
+        "This website uses cookies",
+        "Unity Webshop Terms of Use",
+        "https://www.sportspired.com/legal/terms-and-conditions",
+        "Talent Community",
+        "Join Talent Community",
+        "Click here to go back to our Careers page",
+        "apply here",
+        "Was Doom really 3D or was it '2.5D'? The creators discuss their promise",
+        "Pillars of Eternity: Characters Builds, Strategies & the Unity Engine (Spoiler Warning!)",
+        "заполнить анкету",
+        "HARDWARE BUYING GUIDES",
+        "Open Games (1...e5)",
+    ],
+)
+def test_live_junk_title_rules_are_static_parser_noise(title: str) -> None:
+    assert looks_like_static_parser_noise_title(title)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "API Integration Engineer",
+        "API",
+        "Senior API Developer",
+        "Lead Programmer, API & Tools",
+    ],
+)
+def test_real_api_titles_are_not_parser_noise(title: str) -> None:
+    assert not looks_like_static_parser_noise_title(title)
+
+
 def test_jobs_artifact_quality_gate_keeps_real_static_titles(tmp_path: object) -> None:
     artifact = str(tmp_path) + "/jobs-unified.json"
     _write_json(

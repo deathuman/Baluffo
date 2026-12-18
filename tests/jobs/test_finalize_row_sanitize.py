@@ -167,9 +167,7 @@ def test_sanitize_finalize_rows_drops_bad_seeded_rows_and_repairs_companies() ->
         "https://careers.navina.ai/jobs/1",
     ]
     assert sanitized[0].company == "Gamepoint"
-    assert (
-        sanitized[1].company == "An Indie GameDev Collective, based in Italy. Makers of W********"
-    )
+    assert sanitized[1].company == "Unknown"
     assert sanitized[2].company == "Navina.ai"
 
 
@@ -189,7 +187,8 @@ def test_sanitize_finalize_rows_drops_seeded_gamejobs_when_fresh_rows_observed()
     assert observed_clean == [observed]
     assert canonical == [observed]
     kept, _ = sanitize_finalize_rows([seeded], observed_rows=[])
-    assert kept == [seeded]
+    assert [row.jobLink for row in kept] == [seeded.jobLink]
+    assert kept[0].company == "Unknown"
 
 
 def test_dedup_merge_prefers_real_company_over_hostname() -> None:

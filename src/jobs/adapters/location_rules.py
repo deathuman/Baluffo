@@ -9,6 +9,7 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused location rule te
 from __future__ import annotations
 
 import re
+import unicodedata
 from functools import lru_cache
 from typing import Any
 
@@ -16,6 +17,7 @@ from src.jobs import text_utils as _text_utils
 from src.jobs.text_utils import (
     classify_city_filter_rejection,
     clean_text,
+    is_city_noise_fragment,
     looks_like_country_token,
     norm_text,
 )
@@ -602,6 +604,230 @@ _VERSION_LIKE_RE = re.compile(r"(?i)^v\d+(?:\.\d+)+$")
 _HOURS_INFO_RE = re.compile(r"(?i)^(?:[a-z]{2}\s*\+\s*\d+\s+hours)$")
 _PHONE_LIKE_RE = re.compile(r"(?i)(?:\+?\d[\d\s().-]{6,}\d|\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4})")
 _URL_LIKE_RE = re.compile(r"(?i)\b(?:https?://|www\.)")
+_SITE_TIME_RE = re.compile(r"(?i)(?:\b\d{1,2}:\d{2}(?::\d{2})?\b|\b\d{1,2}\s*(?:am|pm)\b)")
+_SITE_TEXT_LOCATION_WORDS = frozenset(
+    {
+        "about",
+        "accept",
+        "admin",
+        "advertising",
+        "attribute",
+        "all",
+        "apply",
+        "aria",
+        "assets",
+        "back",
+        "backdrop",
+        "badge",
+        "banner",
+        "blur",
+        "border",
+        "bottom",
+        "build",
+        "button",
+        "cal",
+        "cap",
+        "career",
+        "careers",
+        "channel",
+        "channels",
+        "chevron",
+        "click",
+        "close",
+        "coaches",
+        "collaborate",
+        "column",
+        "community",
+        "components",
+        "consistency",
+        "contact",
+        "content",
+        "contextual",
+        "cookie",
+        "cookies",
+        "culture",
+        "custom",
+        "cv",
+        "data",
+        "date",
+        "decline",
+        "description",
+        "display",
+        "document",
+        "dropdown",
+        "editor",
+        "element",
+        "end",
+        "endobj",
+        "excerpt",
+        "experimentation",
+        "fact",
+        "far",
+        "feature",
+        "free",
+        "grrrr",
+        "featured",
+        "filter",
+        "filters",
+        "font",
+        "footer",
+        "group",
+        "hands",
+        "header",
+        "heading",
+        "height",
+        "here",
+        "home",
+        "icon",
+        "image",
+        "img",
+        "inner",
+        "input",
+        "item",
+        "items",
+        "job",
+        "jobs",
+        "join",
+        "label",
+        "launch",
+        "legal",
+        "link",
+        "links",
+        "list",
+        "lists",
+        "login",
+        "logout",
+        "making",
+        "margin",
+        "menu",
+        "more",
+        "nav",
+        "navigation",
+        "next",
+        "nitrous",
+        "node",
+        "object",
+        "online",
+        "open",
+        "openings",
+        "overview",
+        "padding",
+        "page",
+        "panel",
+        "path",
+        "pcgamer",
+        "pin",
+        "portfolio",
+        "posted",
+        "predictable",
+        "previous",
+        "privacy",
+        "proofing",
+        "questionnaire",
+        "read",
+        "real",
+        "register",
+        "resume",
+        "roles",
+        "row",
+        "rows",
+        "scaling",
+        "script",
+        "scroll",
+        "search",
+        "section",
+        "send",
+        "share",
+        "signin",
+        "signup",
+        "single",
+        "site",
+        "size",
+        "sort",
+        "space",
+        "spyware",
+        "stage",
+        "stretched",
+        "szkolenia",
+        "submit",
+        "subscribe",
+        "summary",
+        "svg",
+        "tab",
+        "tabs",
+        "talent",
+        "terms",
+        "text",
+        "the",
+        "thumbnail",
+        "time",
+        "title",
+        "to",
+        "touch",
+        "tweak",
+        "view",
+        "video",
+        "videos",
+        "wallet",
+        "wallets",
+        "webkit",
+        "website",
+        "widget",
+        "width",
+        "wrapper",
+    }
+)
+_SITE_TEXT_PROSE_WORDS = frozenset(
+    {
+        "always",
+        "are",
+        "aria",
+        "back",
+        "but",
+        "can",
+        "cannot",
+        "click",
+        "consistency",
+        "could",
+        "culture",
+        "description",
+        "drag",
+        "feature",
+        "has",
+        "have",
+        "here",
+        "holds",
+        "is",
+        "nitrous",
+        "not",
+        "our",
+        "resume",
+        "send",
+        "should",
+        "that",
+        "their",
+        "these",
+        "they",
+        "this",
+        "those",
+        "video",
+        "videos",
+        "was",
+        "we",
+        "were",
+        "will",
+        "width",
+        "would",
+        "you",
+        "your",
+    }
+)
+_LOCATION_ORG_WORD_RE = re.compile(
+    r"(?i)\b(?:games?|studios?|interactive|entertainment|productions?|pictures?"
+    r"|animation|software|technologies|technology|labs?|media|group|company|corporation"
+    r"|corp|inc|ltd|publishing|pcgamer|ign|gamespot|polygon|kotaku|eurogamer"
+    r"|steam|reddit|facebook|twitter|instagram|linkedin|youtube|discord)\b"
+)
 _EMAIL_LIKE_RE = re.compile(r"(?i)\b[\w.+-]+@[\w.-]+\.\w+\b")
 _CSS_LIKE_RE = re.compile(
     r"(?i)(?:--|var\(|calc\(|box-shadow|grid-gutter|padding:|border:|width:|size:|\b\d+(?:\.\d+)?(?:px|vw|vh|rem|em|%)\)?)"
@@ -648,6 +874,117 @@ def _looks_like_location_name(token: str, words: list[str]) -> bool:
     )
 
 
+def _site_text_technical_reason(text: str) -> str:
+    if any(mark in text for mark in ("®", "™", "©", "…")):
+        return "site_chrome"
+    if _URL_LIKE_RE.search(text) or _SCRIPT_LIKE_RE.search(text) or _CSS_LIKE_RE.search(text):
+        return "technical_noise"
+    if _SITE_TIME_RE.search(text):
+        return "technical_noise"
+    return ""
+
+
+def _site_text_token_reason(tokens: list[str]) -> str:
+    if not tokens:
+        return "technical_noise"
+    if len(tokens) == 1 and tokens[0] in _SITE_TEXT_LOCATION_WORDS:
+        return "site_chrome"
+    if len(tokens) <= 4 and all(token in _SITE_TEXT_LOCATION_WORDS for token in tokens):
+        return "site_chrome"
+    return ""
+
+
+def _site_text_pipe_reason(text: str) -> str:
+    if "|" not in text:
+        return ""
+    fragments = [clean_text(part) for part in re.split(r"\s*\|\s*", text) if clean_text(part)]
+    if len(fragments) >= 2 and any(site_text_location_reason(part) for part in fragments):
+        return "prose_bleed"
+    return ""
+
+
+def _site_text_dash_side_reason(sides: list[str]) -> str:
+    for side in sides:
+        side_tokens = _location_candidate_words(side)
+        if (
+            len(side_tokens) >= 2
+            and _normalized_location_name(side) not in _CITY_LOCATION_ALLOWLIST
+            and not _looks_like_location_name(side, side_tokens)
+        ):
+            return "prose_bleed"
+    return ""
+
+
+def _site_text_dash_reason(text: str) -> str:
+    if not any(dash in text for dash in ("—", "–")):
+        return ""
+    sides = [clean_text(part) for part in re.split(r"\s*[—–]\s*", text) if clean_text(part)]
+    if any(_LOCATION_ORG_WORD_RE.search(side) for side in sides):
+        return "prose_bleed"
+    return _site_text_dash_side_reason(sides)
+
+
+def _site_text_delimited_reason(text: str) -> str:
+    if "+" in text and re.search(r"[A-Za-z]{2,}\+", text):
+        return "prose_bleed"
+    pipe_reason = _site_text_pipe_reason(text)
+    if pipe_reason:
+        return pipe_reason
+    return _site_text_dash_reason(text)
+
+
+def _site_text_has_non_latin_prose(text: str, tokens: list[str]) -> bool:
+    letters = [
+        char
+        for char in unicodedata.normalize("NFKD", text)
+        if char.isalpha() and not unicodedata.combining(char)
+    ]
+    if not letters or all(char.isascii() for char in letters):
+        return False
+    return len(tokens) >= 3 and any(char.islower() for char in letters)
+
+
+def _site_text_prose_reason(text: str, normalized: str, tokens: list[str]) -> str:
+    if _site_text_has_non_latin_prose(text, tokens):
+        return "prose_bleed"
+    if len(tokens) >= 2 and any(token in _SITE_TEXT_PROSE_WORDS for token in tokens):
+        if normalized not in _CITY_LOCATION_ALLOWLIST:
+            return "prose_bleed"
+    if (
+        len(tokens) >= 3
+        and text == text.lower()
+        and all(char.isalpha() or char.isspace() or char in ",.'-" for char in text)
+    ):
+        return "prose_bleed"
+    return ""
+
+
+def site_text_location_reason(value: Any) -> str:
+    """High-confidence site-text/prose guard for city and location fields.
+
+    Conservative on purpose: real places such as ``Frankfurt am Main, DE``,
+    ``Balneário Camboriú``, ``Jakarta Selatan``, or ``Montreal – Canada`` return
+    an empty reason and stay untouched.
+    """
+    text = clean_text(value)
+    if not text:
+        return ""
+    if is_city_noise_fragment(text):
+        return ""
+    normalized = _normalized_location_name(text)
+    tokens = [token.casefold() for token in re.findall(r"[^\W_]+", normalized, flags=re.UNICODE)]
+    checks = (
+        _site_text_technical_reason(text),
+        _site_text_token_reason(tokens),
+        _site_text_delimited_reason(text),
+        _site_text_prose_reason(text, normalized, tokens),
+    )
+    for reason in checks:
+        if reason:
+            return reason
+    return ""
+
+
 def _fragment_looks_like_location_value_impl(fragment: str) -> bool:
     text = clean_text(fragment)
     if not text:
@@ -659,6 +996,8 @@ def _fragment_looks_like_location_value_impl(fragment: str) -> bool:
         return True
     if _looks_like_country_token(text):
         return True
+    if site_text_location_reason(text):
+        return False
     words = _location_candidate_words(text)
     if not words:
         return False
@@ -814,6 +1153,33 @@ def _classify_unopened_city_closer(token: str) -> str:
     return ""
 
 
+def _classify_city_filter_result(token: str) -> str:
+    rejection = classify_city_filter_rejection(token)
+    if not rejection or rejection == "semantic_location_noise":
+        return ""
+    if rejection in {"time_fragment", "css_fragment", "ambiguous_code"}:
+        return "technical_noise"
+    if rejection in {"prose_or_navigation", "compound_non_city"}:
+        return "prose_bleed"
+    return "role_category"
+
+
+def _classify_city_token(
+    token: str, normalized: str, words: list[str], alpha_words: list[str]
+) -> str:
+    result = (
+        _classify_chrome_or_label_noise(token, normalized)
+        or _classify_prose_or_role_noise(normalized)
+        or _classify_technical_city_noise(token, normalized, words)
+    )
+    if result:
+        return result
+    single_result = _classify_single_city_word(token, words)
+    if single_result is not None:
+        return single_result
+    return _classify_multi_city_words(token, words, alpha_words)
+
+
 def _classify_city_garbage_impl(value: Any) -> str:
     token = clean_text(value)
     if not token:
@@ -823,28 +1189,19 @@ def _classify_city_garbage_impl(value: Any) -> str:
     alpha_words = [word for word in words if any(char.isalpha() for char in word)]
     if _is_preserved_city_location(token, normalized):
         return ""
+    chrome_reason = _classify_chrome_or_label_noise(token, normalized)
+    if chrome_reason:
+        return chrome_reason
+    site_reason = site_text_location_reason(token)
+    if site_reason:
+        return site_reason
     closer_result = _classify_unopened_city_closer(token)
     if closer_result:
         return closer_result
-    filter_rejection = classify_city_filter_rejection(token)
-    if filter_rejection and filter_rejection != "semantic_location_noise":
-        if filter_rejection in {"time_fragment", "css_fragment", "ambiguous_code"}:
-            return "technical_noise"
-        if filter_rejection in {"prose_or_navigation", "compound_non_city"}:
-            return "prose_bleed"
-        return "role_category"
-    for classifier in (
-        lambda: _classify_chrome_or_label_noise(token, normalized),
-        lambda: _classify_prose_or_role_noise(normalized),
-        lambda: _classify_technical_city_noise(token, normalized, words),
-    ):
-        result = classifier()
-        if result:
-            return result
-    single_result = _classify_single_city_word(token, words)
-    if single_result is not None:
-        return single_result
-    return _classify_multi_city_words(token, words, alpha_words)
+    filter_result = _classify_city_filter_result(token)
+    if filter_result:
+        return filter_result
+    return _classify_city_token(token, normalized, words, alpha_words)
 
 
 _classify_city_garbage_cached = lru_cache(maxsize=_text_utils.TEXT_NORMALIZATION_CACHE_SIZE)(

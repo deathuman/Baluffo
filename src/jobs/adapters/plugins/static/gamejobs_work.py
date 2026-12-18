@@ -28,7 +28,11 @@ from src.jobs.adapters.plugins.static._runner import (
     static_job_row,
 )
 from src.jobs.adapters.provider_parsers import normalize_location_details
-from src.jobs.common.non_job_rows import GAMEJOBS_JOB_PATH_RE, repair_hostname_company
+from src.jobs.common.non_job_rows import (
+    GAMEJOBS_JOB_PATH_RE,
+    looks_like_generic_gamejobs_company,
+    repair_gamejobs_company,
+)
 from src.jobs.models import RawJob
 from src.jobs.page_gating import looks_like_static_parser_noise_title
 from src.jobs.text_utils import clean_text
@@ -78,51 +82,6 @@ _REMOTE_TOKENS = (
 )
 _RSS_ITEM_RE = re.compile(r"(?is)<item\b[^>]*>(.*?)</item>")
 _CDATA_RE = re.compile(r"(?is)^\s*<!\[CDATA\[(.*?)\]\]>\s*$")
-_TAGLINE_STARTS = (
-    "an indie",
-    "a ",
-    "an ",
-    "building ",
-    "creating ",
-    "hiring ",
-    "join ",
-    "looking for ",
-)
-_TAGLINE_ENDS = (
-    " based studio",
-    " brand",
-    " technology company",
-    " internship program",
-)
-_TAGLINE_MARKERS = ("based in", "makers of", "open-world", "virtual reality", "collective")
-_COMPANY_STOPWORDS = frozenset(
-    {
-        "a",
-        "an",
-        "and",
-        "at",
-        "first",
-        "for",
-        "here",
-        "in",
-        "it",
-        "join",
-        "last",
-        "least",
-        "on",
-        "once",
-        "our",
-        "that",
-        "the",
-        "they",
-        "this",
-        "we",
-        "when",
-        "where",
-        "with",
-        "you",
-    }
-)
 
 
 def _rss_field(item: str, tag: str, *, html_text: bool = False) -> str:
@@ -206,47 +165,8 @@ def _classify_meta(texts: list[str]) -> tuple[str, str]:
     return contract_type, location_text
 
 
-def _looks_like_tagline_company(company: str) -> bool:
-    low = clean_text(company).casefold()
-    if not low:
-        return True
-    if low.startswith(_TAGLINE_STARTS):
-        return True
-    if any(marker in low for marker in _TAGLINE_MARKERS):
-        return True
-    return any(low.endswith(suffix) for suffix in _TAGLINE_ENDS)
-
-
-def _company_from_description(description: str) -> str:
-    text = clean_text(description)[:2000]
-    if not text:
-        return ""
-    patterns = (
-        r"\bHere at ([A-Z][\w&.'’-]*(?:\s+[A-Z][\w&.'’-]*){0,5})",
-        r"\bAt ([A-Z][\w&.'’-]*(?:\s+[A-Z][\w&.'’-]*){0,5}),",
-        r"\b([A-Z][\w&.'’-]*(?:\s+[A-Z][\w&.'’-]*){0,5}) is (?:hiring|looking for|seeking|recruiting)",
-        r"\bJoin ([A-Z][\w&.'’-]*(?:\s+[A-Z][\w&.'’-]*){0,5})(?:[,.!]|$)",
-    )
-    for pattern in patterns:
-        for match in re.finditer(pattern, text):
-            candidate = clean_text(match.group(1)).strip(" .,-")
-            if not candidate or candidate.casefold() in _COMPANY_STOPWORDS:
-                continue
-            if not _looks_like_tagline_company(candidate):
-                return candidate
-    return ""
-
-
 def _company_for_row(company: str, description: str, link: str, fallback: str) -> str:
-    candidate = clean_text(company)
-    if not candidate or candidate.casefold() in {"game jobs", "game artist jobs"}:
-        candidate = _company_from_description(description) or candidate
-    elif _looks_like_tagline_company(candidate):
-        candidate = _company_from_description(description) or candidate
-    candidate = repair_hostname_company(candidate, link, fallback)
-    if not candidate or candidate.casefold() in {"game jobs", "game artist jobs"}:
-        return "Unknown"
-    return candidate
+    return repair_gamejobs_company(company, description, link, fallback)
 
 
 def _is_location_part(part: str, tokens: list[str]) -> bool:
@@ -438,9 +358,10 @@ def _parse_html(ctx: SimpleStaticContext) -> list[RawJob]:
         if not title or looks_like_static_parser_noise_title(title):
             continue
         entries = _span_entries(body)
-        company = _company_from_spans(entries, title) or "Unknown"
+        raw_company = _company_from_spans(entries, title)
+        company = _company_for_row(raw_company, "", absolute, ctx.company)
         contract_type, location_text = _classify_meta(
-            _meta_texts(entries, title=title, company=company)
+            _meta_texts(entries, title=title, company=raw_company or company)
         )
         city, country, location_summary, locations, work_type = _build_location(
             "", "", "", location_text
@@ -478,10 +399,16 @@ def _merge_row(existing: RawJob, incoming: RawJob) -> None:
             existing[key] = value
     incoming_company = clean_text(incoming.get("company"))
     existing_company = clean_text(existing.get("company"))
-    if incoming_company and incoming_company.casefold() != "unknown":
+    incoming_is_real = bool(incoming_company) and not looks_like_generic_gamejobs_company(
+        incoming_company
+    )
+    existing_is_real = bool(existing_company) and not looks_like_generic_gamejobs_company(
+        existing_company
+    )
+    if incoming_is_real:
         existing["company"] = incoming_company
-    elif not existing_company or existing_company.casefold() == "unknown":
-        existing["company"] = incoming_company or "Unknown"
+    elif not existing_is_real:
+        existing["company"] = incoming_company or existing_company or "Unknown"
     if not clean_text(existing.get("contractType")):
         existing["contractType"] = clean_text(incoming.get("contractType"))
 

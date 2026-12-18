@@ -17,7 +17,11 @@ from src.jobs.adapters.html_parsers import (
     html_fragment_lines,
     strip_html_text,
 )
-from src.jobs.adapters.location_rules import _looks_like_location_name, classify_city_garbage
+from src.jobs.adapters.location_rules import (
+    _looks_like_location_name,
+    classify_city_garbage,
+    site_text_location_reason,
+)
 from src.jobs.adapters.parsers.location import parse_generic_location_fields
 from src.jobs.adapters.plugins.static._rendered_cards import extract_rendered_card_jobs
 from src.jobs.adapters.static_detail_heuristics_filter import add_detail_link
@@ -211,7 +215,8 @@ def _sanitize_inferred_detail_location(
     city: str, country: str, *, company: str, source_name: str, source: dict[str, Any]
 ) -> tuple[str, str]:
     sanitized_city, city_reason = sanitize_location_text(city, field_name="city")
-    if city and (city_reason or not sanitized_city):
+    site_reason = site_text_location_reason(sanitized_city) if sanitized_city else ""
+    if city and (city_reason or not sanitized_city or site_reason):
         city = ""
         country = "Unknown" if country == "" else country
     else:
@@ -243,6 +248,8 @@ def _normalize_detail_job_row(
     row_city, _ = sanitize_location_text(row.get("city"), field_name="city")
     row_country, _ = sanitize_location_text(row.get("country"), field_name="country")
     row_city = "" if row_city == "Remote" else row_city
+    if row_city and site_text_location_reason(row_city):
+        row_city = ""
     row_country = "" if row_country == "Remote" else row_country
     if row_city and norm_text(company) and norm_text(row_city) == norm_text(company):
         row_city = ""

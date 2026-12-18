@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from src.jobs.pipeline_finalize import _apply_final_location_quality_guardrail
 
 
@@ -36,3 +38,92 @@ def test_final_location_quality_guardrail_cleans_dropdown_pollution_from_locatio
     assert report["fieldCounts"]["city"] == 1
     assert report["fieldCounts"]["locations.city"] == 4
     assert report["fieldCounts"]["locationSummary"] == 1
+
+
+def test_final_location_guardrail_cleans_site_text_and_invalid_country_codes() -> None:
+    rows: list[dict[str, Any]] = [
+        {
+            "title": "Environment Artist",
+            "company": "Example Games",
+            "city": "width",
+            "country": "UI",
+            "locations": [
+                {"city": "Dream Harvest Games — Brighton", "country": "IF"},
+                {"city": "Frankfurt am Main", "country": "DE"},
+                {"city": "Balneário Camboriú", "country": "BR"},
+                {"city": "Jakarta Selatan", "country": "ID"},
+            ],
+            "locationSummary": "Dream Harvest Games — Brighton, IF",
+        },
+        {
+            "title": "3D Artist",
+            "company": "Example Games",
+            "city": "но вы всегда можете отправить резюме",
+            "country": "HR",
+            "locationSummary": "но вы всегда можете отправить резюме, HR",
+        },
+        {
+            "title": "Technical Artist",
+            "company": "Example Games",
+            "city": "Montreal – Canada",
+            "country": "BY",
+            "locationSummary": "Montreal – Canada, BY",
+        },
+    ]
+
+    report = _apply_final_location_quality_guardrail(rows)
+
+    assert rows[0]["city"] == ""
+    assert rows[0]["country"] == ""
+    assert rows[0]["locations"] == [
+        {"city": "Frankfurt am Main", "country": "DE"},
+        {"city": "Balneário Camboriú", "country": "BR"},
+        {"city": "Jakarta Selatan", "country": "ID"},
+    ]
+    assert rows[0]["locationSummary"] == (
+        "Frankfurt am Main, DE | Balneário Camboriú, BR | Jakarta Selatan, ID"
+    )
+    assert rows[1]["city"] == ""
+    assert rows[1]["country"] == "HR"
+    assert rows[1]["locationSummary"] == "HR"
+    assert rows[2]["city"] == "Montreal – Canada"
+    assert rows[2]["country"] == "BY"
+    assert rows[2]["locationSummary"] == "Montreal – Canada, BY"
+    assert report["reasonCounts"]["invalid_country_code"] == 2
+    assert report["reasonCounts"]["prose_bleed"] == 3
+    assert report["reasonCounts"]["site_chrome"] == 1
+
+    second = _apply_final_location_quality_guardrail(rows)
+    assert second["invalidLocationFieldCount"] == 0
+
+
+def test_final_location_guardrail_preserves_valid_places_without_locations_list() -> None:
+    rows = [
+        {
+            "title": "Technical Artist",
+            "company": "Example Games",
+            "city": value,
+            "country": "",
+            "locationSummary": value,
+        }
+        for value in (
+            "Frankfurt am Main, DE",
+            "Balneário Camboriú",
+            "Jakarta Selatan",
+            "British Columbia",
+            "Montreal – Canada",
+            "Port St. Lucie, US",
+            "Truth or Consequences",
+        )
+    ]
+    report = _apply_final_location_quality_guardrail(rows)
+    assert report["invalidLocationFieldCount"] == 0
+    assert [row["city"] for row in rows] == [
+        "Frankfurt am Main, DE",
+        "Balneário Camboriú",
+        "Jakarta Selatan",
+        "British Columbia",
+        "Montreal – Canada",
+        "Port St. Lucie, US",
+        "Truth or Consequences",
+    ]
