@@ -321,6 +321,26 @@ def test_dashboard_health_summary_refreshes_when_fetch_report_summary_republishe
     assert len(calls) == 2
 
 
+def test_dashboard_health_summary_refreshes_when_data_quality_sidecar_changes(
+    tmp_path: Path,
+) -> None:
+    api = make_stub_bridge_api(tmp_path, FakeDesktopLocalDataStore())
+    sidecar_path = Path(api.JOBS_FETCH_REPORT_PATH).with_name("jobs-data-quality-latest.json")
+
+    def _compute() -> dict[str, Any]:
+        return cast(dict[str, Any], json.loads(sidecar_path.read_text(encoding="utf-8")))
+
+    api.compute_ops_dashboard_health_summary = _compute
+
+    sidecar_path.write_text(json.dumps({"runId": "dq-1", "status": "clean"}), encoding="utf-8")
+    first = _drive(api, "/ops/dashboard-health", "summary")
+    assert first["runId"] == "dq-1"
+
+    sidecar_path.write_text(json.dumps({"runId": "dq-2", "status": "warnings"}), encoding="utf-8")
+    second = _drive(api, "/ops/dashboard-health", "summary")
+    assert second["runId"] == "dq-2"
+
+
 def test_active_run_bypasses_caches_and_is_never_served_idle() -> None:
     api = CountingSummaryApi()
     _drive(api, "/ops/dashboard-health", "summary")

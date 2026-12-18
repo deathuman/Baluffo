@@ -39,6 +39,7 @@ from src.bridge.task_launch_bootstrap_storage import (
 from src.bridge.task_launch_bootstrap_storage import (
     snapshot_bootstrap_storage_state as _bs_snapshot_storage_state,
 )
+from src.bridge.task_launch_fetch_lifecycle import run_fetch_data_quality_check
 from src.jobs.common import config as jobs_common_config
 from src.jobs.state_lifecycle import read_job_lifecycle_state, write_job_lifecycle_state
 from src.jobs.state_source_records import read_source_state, write_source_state
@@ -664,6 +665,12 @@ class TaskLaunchApiBootstrapMixin(TaskLaunchApiState):
                     fail_lifecycle_run=fail_lifecycle_run,
                 )
                 return True
+        run_fetch_data_quality_check(
+            self._deps.run_data_quality_check,
+            run_id=run_id,
+            lifecycle_row=lifecycle_row,
+            bridge_log=self._deps.bridge_log,
+        )
         shutil.rmtree(staging_dir, ignore_errors=True)
         return True
 

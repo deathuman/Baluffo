@@ -87,6 +87,9 @@ class OpsHealthDeps:
     get_updater_status_payload: Callable[[], dict[str, Any]] = field(
         default_factory=lambda: lambda: {}
     )
+    get_data_quality_latest: Callable[[], dict[str, Any]] = field(
+        default_factory=lambda: lambda: {}
+    )
     app_version: str = ""
     startup_ready: bool = False
 
@@ -109,6 +112,16 @@ class OpsApiHealthMixin(OpsApiState):
     _ops_fetch_kpis_stable_cache: (
         tuple[float, tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]] | None
     ) = None
+
+    def get_latest_data_quality_result(self) -> dict[str, Any]:
+        from src.jobs.data_quality_check import DATA_QUALITY_LATEST_FILENAME
+
+        path = self._paths.jobs_fetch_report.with_name(DATA_QUALITY_LATEST_FILENAME)
+        try:
+            payload = self._deps.load_json_object(path, {})
+        except (OSError, TypeError, ValueError):
+            return {}
+        return payload if isinstance(payload, dict) else {}
 
     def build_ops_health_deps(self) -> OpsHealthDeps:
         return OpsHealthDeps(
@@ -145,6 +158,7 @@ class OpsApiHealthMixin(OpsApiState):
             alert_state_lock=self._deps.ops_state_lock,
             get_jobs_pipeline_schedule_ops_entry=self._pipeline_schedule_ops_entry_cached,
             get_updater_status_payload=self._deps.get_updater_status_payload,
+            get_data_quality_latest=self.get_latest_data_quality_result,
             app_version=str(self._deps.app_version or ""),
             startup_ready=True
             if not bool(self._deps.desktop_mode)
@@ -223,6 +237,7 @@ class OpsApiHealthMixin(OpsApiState):
             "alerts": [],
             "suppressedAlertsCount": 0,
             "historyCount": 0,
+            "dataQuality": self.get_latest_data_quality_result(),
         }
 
     def _summary_sidecar_inputs(self) -> _SummarySidecarInputs:
@@ -397,6 +412,8 @@ class OpsApiHealthMixin(OpsApiState):
             severity = _ops_health.derive_ops_severity(alerts)
             if not sync_ready and severity == "healthy":
                 severity = "warning"
+            with time_operation("ops.dashboard_health.summary.data_quality"):
+                data_quality = self.get_latest_data_quality_result()
             return {
                 "service": "baluffo-bridge",
                 "desktopMode": bool(self._deps.desktop_mode),
@@ -430,6 +447,7 @@ class OpsApiHealthMixin(OpsApiState):
                 "alerts": alerts,
                 "suppressedAlertsCount": suppressed_alerts_count,
                 "historyCount": len(history),
+                "dataQuality": data_quality,
                 "updater": {
                     "currentVersion": str(self._deps.app_version or ""),
                     "latestVersion": "",
@@ -685,6 +703,7 @@ class OpsApiHealthMixin(OpsApiState):
                 pipeline_schedule = {}
         if isinstance(pipeline_schedule, dict):
             schedule["pipeline"] = dict(pipeline_schedule)
+        data_quality = self.get_latest_data_quality_result()
         return {
             "service": "baluffo-bridge",
             "status": "healthy",
@@ -709,6 +728,7 @@ class OpsApiHealthMixin(OpsApiState):
                 "latestHeartbeatAt": _latest_time_text(*heartbeats),
             },
             "schedule": schedule,
+            "dataQuality": data_quality,
             "pipeline": {
                 "active": pipeline_active,
                 "runId": str(

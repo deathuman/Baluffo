@@ -85,6 +85,28 @@ class _PipelineServiceLifecycleMixin(PipelineServiceState):
                 error=type(exc).__name__,
             )
 
+    def _run_data_quality_check(self, payload: dict[str, Any] | None) -> None:
+        if not payload or not callable(self._pipeline_data_quality_callback):
+            return
+        run_id = str(payload.get("runId") or "")
+        try:
+            result = self._pipeline_data_quality_callback(dict(payload))
+            if isinstance(result, dict):
+                self._bridge_log(
+                    "info",
+                    "jobs_pipeline_data_quality_completed",
+                    runId=run_id,
+                    status=str(result.get("status") or ""),
+                    activityRecorded=bool(result.get("activityRecorded")),
+                )
+        except Exception as exc:  # A post-publish check must never fail the completed pipeline.
+            self._bridge_log(
+                "warning",
+                "jobs_pipeline_data_quality_failed",
+                runId=run_id,
+                error=str(exc),
+            )
+
     def _claim_post_publish_run(self, run_id: str, status: str) -> bool:
         if not run_id or status not in {"ok", "warning"}:
             return False
@@ -356,3 +378,4 @@ class _PipelineServiceLifecycleMixin(PipelineServiceState):
         if status != "canceled":
             self._notify_pipeline_completion(completion_notification)
         self._run_post_publish_callback(post_publish_payload)
+        self._run_data_quality_check(post_publish_payload)

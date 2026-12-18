@@ -192,6 +192,14 @@ def _dashboard_health_sidecar_cache_key(api: _OpsStatusRouteApi) -> tuple[Any, .
     signatures.append(
         _sidecar_signature(fetch_report_summary_path(report_path)) if report_path else None
     )
+    if report_path:
+        from src.jobs.data_quality_check import DATA_QUALITY_LATEST_FILENAME
+
+        signatures.append(
+            _sidecar_signature(Path(report_path).with_name(DATA_QUALITY_LATEST_FILENAME))
+        )
+    else:
+        signatures.append(None)
     return tuple(signatures)
 
 

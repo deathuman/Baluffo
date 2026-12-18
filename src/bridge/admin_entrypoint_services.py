@@ -565,6 +565,19 @@ def get_discovery_service(*, root_mod: Any) -> _DiscoveryServiceLike:
         return cast(_DiscoveryServiceLike, services.discovery_service)
 
 
+def get_data_quality_service(*, root_mod: Any) -> Any:
+    from src.bridge.data_quality_service import DataQualityService
+
+    jobs_fetch_report = Path(root_mod.JOBS_FETCH_REPORT_PATH)
+    return DataQualityService(
+        feed_path=jobs_fetch_report.with_name("jobs-unified.json"),
+        lifecycle=getattr(root_mod, "_TASK_LIFECYCLE", None),
+        now_iso=root_mod.now_iso,
+        bridge_log=root_mod.bridge_log,
+        save_json_atomic=root_mod.save_json_atomic,
+    )
+
+
 def get_task_launch_api(*, root_mod: Any) -> _TaskLaunchApiLike:
     return cast(
         _TaskLaunchApiLike,
@@ -598,6 +611,9 @@ def get_task_launch_api(*, root_mod: Any) -> _TaskLaunchApiLike:
                 load_runtime_evidence=root_mod.load_runtime_evidence,
                 process_registry=bridge_runtime_state.TASK_PROCESS_REGISTRY,
                 cancel_lifecycle_run=root_mod.cancel_lifecycle_run,
+                run_data_quality_check=lambda run_id: get_data_quality_service(
+                    root_mod=root_mod
+                ).run(run_id=run_id, task_type="fetch"),
                 get_lifecycle_row=lambda run_id, task_type: next(
                     (
                         dict(row)
@@ -732,6 +748,23 @@ def _build_pipeline_project_feed(
         )
 
     return real_project_feed
+
+
+def _pipeline_data_quality_callback(
+    root_mod: Any, *, stub_success_mode: bool
+) -> Callable[[dict[str, Any]], dict[str, Any]] | None:
+    if stub_success_mode:
+        return None
+
+    def callback(payload: dict[str, Any]) -> dict[str, Any]:
+        return cast(
+            dict[str, Any],
+            get_data_quality_service(root_mod=root_mod).run(
+                run_id=str(payload.get("runId") or ""), task_type="pipeline"
+            ),
+        )
+
+    return callback
 
 
 def get_pipeline_service(*, root_mod: Any) -> _PipelineServiceLike:
@@ -892,6 +925,9 @@ def get_pipeline_service(*, root_mod: Any) -> _PipelineServiceLike:
                 attach_lifecycle_child=root_mod.attach_lifecycle_child,
                 pipeline_completion_notifier=pipeline_completion_notifier,
                 pipeline_post_publish_callback=pipeline_post_publish_callback,
+                pipeline_data_quality_callback=_pipeline_data_quality_callback(
+                    root_mod, stub_success_mode=stub_success_mode
+                ),
                 control_data_dir=getattr(root_mod.RUNTIME_CONFIG, "data_dir", None),
                 container_mode=bool(getattr(root_mod.RUNTIME_CONFIG, "container_mode", False)),
             )

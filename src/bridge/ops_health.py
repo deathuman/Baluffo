@@ -984,6 +984,17 @@ def evaluate_alerts(
     }
 
 
+def _ops_data_quality_payload(deps: Any) -> dict[str, Any]:
+    get_data_quality = getattr(deps, "get_data_quality_latest", None)
+    if not callable(get_data_quality):
+        return {}
+    with time_operation("ops.dashboard.data_quality"):
+        try:
+            return as_json_object(get_data_quality())
+        except (OSError, TypeError, ValueError):
+            return {}
+
+
 def compute_ops_health(deps: Any) -> dict[str, Any]:
     """Build ops health payload. deps must have: get_history, get_fetch_report, get_state,
     now_iso, desktop_mode, desktop_last_activity_at, load_alert_state_fn, save_alert_state_fn,
@@ -1086,6 +1097,7 @@ def compute_ops_health(deps: Any) -> dict[str, Any]:
                 probe_lifecycle = as_json_object(get_probe_lifecycle())
             except (OSError, TypeError, ValueError):
                 probe_lifecycle = {}
+    data_quality = _ops_data_quality_payload(deps)
 
     # The page-fetch receipt rides alongside the probe receipt, never under it: they answer
     # different questions (probe-wave abandonment vs directory/web-search page fetches) and a
@@ -1211,6 +1223,7 @@ def compute_ops_health(deps: Any) -> dict[str, Any]:
             },
         },
         "schedule": schedule,
+        "dataQuality": data_quality,
         "alerts": alerts_meta["alerts"],
         "suppressedAlertsCount": int(alerts_meta["suppressedCount"]),
         "historyCount": len(history),

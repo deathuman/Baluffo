@@ -80,6 +80,7 @@ class TaskLaunchDeps:
         None
     )
     cancel_lifecycle_run: Callable[..., dict[str, Any]] = lambda *_args, **_kwargs: {}
+    run_data_quality_check: Callable[[str], Any] | None = None
 
 
 class JobsBootstrapRequest(TypedDict, total=False):

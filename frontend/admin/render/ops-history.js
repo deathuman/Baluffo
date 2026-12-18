@@ -57,7 +57,8 @@ const TASK_TYPE_LABELS = new Map([
   ["storage_maintenance", "Maintenance"],
   ["storage_rebuild", "Feed rebuild"],
   ["storage_reclaim", "Reclaim"],
-  ["registry_sheet_cleanup", "Sheet cleanup"]
+  ["registry_sheet_cleanup", "Sheet cleanup"],
+  ["data_quality", "Data quality"]
 ]);
 
 function formatRunTaskTypeLabel(value) {
@@ -82,6 +83,90 @@ function formatSheetCleanupProgressLabel(row) {
   if (duplicates > 0) parts.push(`duplicates skipped ${duplicates.toLocaleString()}`);
   if (unresolved > 0) parts.push(`unresolved ${unresolved.toLocaleString()}`);
   return parts.join(" | ");
+}
+
+const DATA_QUALITY_ISSUE_LABELS = {
+  nonJobTitles: "non-job titles",
+  junkLocations: "junk locations",
+  hostnameCompanies: "hostname companies",
+  blankCountry: "blank country",
+  emptyLocationSummary: "empty location summary",
+  unknownCountry: "unknown country",
+  duplicates: "duplicates"
+};
+
+function formatDataQualityProgressLabel(summary) {
+  const safe = summary && typeof summary === "object" && !Array.isArray(summary) ? summary : {};
+  const status = String(safe.status || "").trim().toLowerCase();
+  if (!status || status === "running") return "";
+  const parts = [status];
+  const totalRows = Math.max(0, Number(safe.totalRows || 0));
+  if (safe.emptyFeed) {
+    parts.push("empty feed");
+  } else {
+    parts.push(`${totalRows.toLocaleString()} ${totalRows === 1 ? "row" : "rows"}`);
+  }
+  const counts = safe.counts && typeof safe.counts === "object" && !Array.isArray(safe.counts)
+    ? safe.counts
+    : {};
+  const percentages = safe.percentages && typeof safe.percentages === "object" && !Array.isArray(safe.percentages)
+    ? safe.percentages
+    : {};
+  let issueCount = 0;
+  for (const [key, label] of Object.entries(DATA_QUALITY_ISSUE_LABELS)) {
+    const count = Math.max(0, Number(counts[key] || 0));
+    if (!Number.isFinite(count) || count <= 0) continue;
+    const pct = Number(percentages[key]);
+    const pctText = Number.isFinite(pct)
+      ? ` (${pct.toLocaleString("en-US", { maximumFractionDigits: 2 })}%)`
+      : "";
+    parts.push(`${label} ${count.toLocaleString()}${pctText}`);
+    issueCount += 1;
+  }
+  if (issueCount === 0 && status === "clean") parts.push("no issues");
+  if (status === "failed" && String(safe.errorCode || "").trim()) {
+    parts.push(String(safe.errorCode).trim());
+  }
+  return parts.join(" | ");
+}
+
+function dataQualityFailureSummary(summary) {
+  const status = String(summary?.status || "").trim().toLowerCase();
+  if (status === "failed") {
+    return String(summary?.error || summary?.errorCode || "data quality check failed").trim();
+  }
+  if (status === "bad") return String(summary?.statusReason || "published data quality is bad").trim();
+  return "";
+}
+
+function dataQualityWarningSummary(summary) {
+  if (String(summary?.status || "").trim().toLowerCase() !== "warnings") return "";
+  return String(summary?.statusReason || "data quality warnings").trim();
+}
+
+function buildDataQualityDiagnosticHints(summary) {
+  const safe = summary && typeof summary === "object" && !Array.isArray(summary) ? summary : {};
+  const examples = safe.examples && typeof safe.examples === "object" && !Array.isArray(safe.examples)
+    ? safe.examples
+    : {};
+  const hints = [];
+  for (const [key, label] of Object.entries(DATA_QUALITY_ISSUE_LABELS)) {
+    const items = Array.isArray(examples[key]) ? examples[key] : [];
+    for (const item of items.slice(0, 2)) {
+      const title = String(item?.title || "").trim();
+      const company = String(item?.company || "").trim();
+      const value = String(item?.value || "").trim();
+      const subject = title && company ? `"${title}" at ${company}` : (title ? `"${title}"` : company);
+      if (!subject && !value) continue;
+      const detail = value && value !== title && value !== company ? ` [${value}]` : "";
+      hints.push(`${label}: ${subject || value}${detail}`);
+    }
+  }
+  const statusReason = String(safe.statusReason || "").trim();
+  if (statusReason) hints.push(statusReason);
+  const error = String(safe.error || "").trim();
+  if (error && error !== statusReason) hints.push(error);
+  return hints.slice(0, 5);
 }
 
 function isZeroPipelineProgressLabel(value) {
@@ -304,12 +389,23 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
         displayStatus: String(row?.displayStatus || row?.status || "running").trim() || "running"
       };
     }
-    const runView = buildTaskRunView(row);
+    let runView = buildTaskRunView(row);
     const rawStatus = String(row?.displayStatus || row?.status || "unknown");
     const statusToken = rawStatus.toLowerCase();
     const summary = row?.summary || {};
     const taskProgress = row?.taskProgress || {};
     const type = String(row?.type || "unknown");
+    if (type === "data_quality") {
+      runView = {
+        ...runView,
+        title: "Data quality",
+        primaryLabel: "Data quality",
+        progressLabel: formatDataQualityProgressLabel(summary) || runView.progressLabel,
+        warningSummary: dataQualityWarningSummary(summary),
+        failureSummary: dataQualityFailureSummary(summary),
+        diagnosticHints: buildDataQualityDiagnosticHints(summary)
+      };
+    }
     const syncAction = String(summary?.action || "").trim().toLowerCase();
     const syncLabel = syncAction ? `Sync ${syncAction}` : "Sync";
     const syncCounts = hasSyncLifecycleCounts(summary)
@@ -352,6 +448,8 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
           ? `Review queue: ${Number(summary?.queuedCandidateCount || 0).toLocaleString()}`
           : row?.type === "registry_sheet_cleanup"
             ? formatSheetCleanupProgressLabel(row)
+            : row?.type === "data_quality"
+              ? (runView.progressLabel || "")
             // Normalized like the drawer and tooltip, so a top-level count in
             // taskProgress reaches the same label everywhere.
             : formatCompletedFetchProgressLabel(

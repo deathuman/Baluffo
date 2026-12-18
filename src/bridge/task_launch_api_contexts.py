@@ -114,6 +114,7 @@ class TaskLaunchApiContextsMixin(TaskLaunchApiState):
             mirror_jobs_feed_rows=lambda report: _mirror_jobs_feed_rows(
                 self._jobs_feed_context, report
             ),
+            run_data_quality_check=getattr(self._deps, "run_data_quality_check", None),
         )
 
     # ── Thin wrappers → task_launch_source_runs ──

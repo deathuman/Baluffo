@@ -148,6 +148,7 @@ class FetchLifecycleContext:
     # Mirror helpers from task_launch_source_runs / task_launch_jobs_feed
     mirror_fetch_source_runs: Callable[[dict[str, Any]], bool]
     mirror_jobs_feed_rows: Callable[[dict[str, Any]], bool]
+    run_data_quality_check: Callable[[str], Any] | None = None
 
 
 # ── pure helpers ────────────────────────────────────────────────────
@@ -306,6 +307,35 @@ def _log_fetch_close_timing(
         return
 
 
+def run_fetch_data_quality_check(
+    callback: Callable[[str], Any] | None,
+    *,
+    run_id: str,
+    lifecycle_row: dict[str, Any] | None = None,
+    bridge_log: Callable[..., None] | None = None,
+) -> Any:
+    if not callable(callback):
+        return None
+    parent_type = str((lifecycle_row or {}).get("parentTaskType") or "").strip().lower()
+    if parent_type == "pipeline":
+        # The parent pipeline runs the single data-quality check for its run.
+        return None
+    try:
+        return callback(str(run_id or ""))
+    except Exception as exc:  # A completed fetch closeout must not fail on the check boundary.
+        if callable(bridge_log):
+            try:
+                bridge_log(
+                    "warning",
+                    "jobs_fetch_data_quality_check_failed",
+                    runId=str(run_id or ""),
+                    error=str(exc),
+                )
+            except Exception:
+                pass
+        return None
+
+
 def close_fetch_lifecycle_from_report(
     ctx: FetchLifecycleContext,
     *,
@@ -391,6 +421,12 @@ def close_fetch_lifecycle_from_report(
         terminal_reason="completed",
         summary=summary,
         **progress_kwargs,
+    )
+    run_fetch_data_quality_check(
+        ctx.run_data_quality_check,
+        run_id=run_id,
+        lifecycle_row=lifecycle_row,
+        bridge_log=ctx.bridge_log,
     )
     return True
 
@@ -637,6 +673,7 @@ __all__ = [
     "fetch_summary_is_failed",
     "heartbeat_fetch_lifecycle_from_tasks",
     "reset_fetch_approval_state",
+    "run_fetch_data_quality_check",
     "start_fetch_lifecycle_watch",
     "watch_fetch_lifecycle",
     "write_fetch_launch_failure",

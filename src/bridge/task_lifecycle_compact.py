@@ -206,8 +206,11 @@ def _compact_lifecycle_progress(task_type: str, progress: dict[str, Any]) -> dic
 
 
 def _compact_lifecycle_summary(task_type: str, summary: dict[str, Any]) -> dict[str, Any]:
-    if _clean_text(task_type).lower() == "fetch":
+    task_key = _clean_text(task_type).lower()
+    if task_key == "fetch":
         return _compact_fetch_summary(summary)
+    if task_key == "data_quality":
+        return _compact_data_quality_summary(summary)
     compact: dict[str, Any] = {}
     for key, value in summary.items():
         clean_key = _clean_text(key)
@@ -216,6 +219,44 @@ def _compact_lifecycle_summary(task_type: str, summary: dict[str, Any]) -> dict[
         compacted = _compact_summary_entry(clean_key, value)
         if compacted is not None:
             compact[clean_key] = compacted
+    return compact
+
+
+def _compact_data_quality_examples(value: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    compact: dict[str, list[dict[str, Any]]] = {}
+    for issue, items in value.items():
+        clean_issue = _clean_text(issue)
+        if not clean_issue:
+            continue
+        if not isinstance(items, list):
+            continue
+        rows: list[dict[str, Any]] = []
+        for item in items[:3]:
+            if not isinstance(item, dict):
+                continue
+            row = _compact_scalar_dict(item, max_items=6)
+            if row:
+                rows.append(row)
+        compact[clean_issue] = rows
+    return compact
+
+
+def _compact_data_quality_summary(summary: dict[str, Any]) -> dict[str, Any]:
+    compact: dict[str, Any] = {}
+    for key, value in summary.items():
+        clean_key = _clean_text(key)
+        if not clean_key:
+            continue
+        if clean_key in {"counts", "percentages", "thresholds"} and isinstance(value, dict):
+            nested = _compact_scalar_dict(value)
+            if nested:
+                compact[clean_key] = nested
+            continue
+        if clean_key == "examples" and isinstance(value, dict):
+            compact[clean_key] = _compact_data_quality_examples(value)
+            continue
+        if _is_scalar(value):
+            compact[clean_key] = value
     return compact
 
 
