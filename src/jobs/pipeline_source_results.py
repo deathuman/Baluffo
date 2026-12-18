@@ -856,6 +856,10 @@ def _apply_honest_zero_status(report: dict[str, Any]) -> None:
     fetched_count = int(report.get("fetchedCount") or 0)
     kept_count = int(report.get("keptCount") or 0)
     adapter_name = norm_text(report.get("adapter"))
+    # Social feeds filter their own fetched posts, so an empty result is a valid
+    # filtered feed. Custom test/script loaders keep their historical contract.
+    if adapter_name in {"social", "custom"}:
+        return
     zero_processed = fetched_count == 0 and kept_count == 0
     zero_static_jobs = adapter_name in {"static", "scrapy_static"} and kept_count == 0
     if not (zero_processed or zero_static_jobs):
