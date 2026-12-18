@@ -35,6 +35,7 @@ from src.jobs.transport import (
     conditional_revalidate_url,
     probe_retirement_active,
 )
+from src.shared.dead_listing import mark_dead_listing_failure
 
 from .static_runtime import StaticSourceContext
 
@@ -112,16 +113,16 @@ def _finish_generic_source(ctx: StaticSourceContext, stage_state: StaticListingS
     update_source_detail_taxonomy(ctx.entry_report)
     if (
         ctx.entry_report["keptCount"] == 0
-        and int(ctx.entry_report.get("deadListingPageCount") or 0) > 0
         and not promoted_to_empty_confirmed
+        and (
+            int(ctx.entry_report.get("deadListingPageCount") or 0) > 0
+            or clean_text(ctx.entry_report.get("classification")) == "dead_listing_page"
+        )
     ):
         # S7: the guard's promoted empty-confirmed stamp must survive the
         # post-taxonomy re-stamp — a nav-only board it promoted on marker
         # evidence is observed-empty, not dead-listing evidence.
-        ctx.entry_report["classification"] = "dead_listing_page"
-        ctx.entry_report["browserFallbackRecommended"] = False
-        ctx.entry_report["browserEscalationEligible"] = False
-        ctx.entry_report.pop("browserEscalationEligibilityReason", None)
+        mark_dead_listing_failure(ctx.entry_report)
     ctx.emit_source_progress(
         phase_key="static_completed",
         phase_label="Static source completed",

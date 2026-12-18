@@ -303,6 +303,8 @@ def _source_health_int(*values: Any) -> int:
 
 
 def derive_source_health_fields(row: dict[str, Any]) -> dict[str, Any]:
+    from src.shared.dead_listing import DEAD_LISTING_HEALTH_REASON, is_dead_listing_page
+
     src = as_json_object(row)
     last_status = norm_text(src.get("lastStatus")) or norm_text(src.get("status")) or ""
     if last_status == "active":
@@ -334,9 +336,15 @@ def derive_source_health_fields(row: dict[str, Any]) -> dict[str, Any]:
         read_counter(src, "consecutiveZeroKept"),
     )
     health_score = _clamped_int(src.get("healthScore"), 0, 100)
+    dead_listing = is_dead_listing_page(src) and last_jobs_kept == 0
+    if dead_listing:
+        last_status = "error"
     if last_status == "excluded":
         health = "unknown"
         reason = "excluded"
+    elif dead_listing:
+        health = "broken"
+        reason = DEAD_LISTING_HEALTH_REASON
     elif last_status == "error" or failure_count > 0:
         health = "broken"
         reason = "latest fetch failed"

@@ -67,8 +67,7 @@ def test_plugin_funnel_promotes_before_probe_classification_too() -> None:
 
 def test_plugin_funnel_preserves_dead_listing_when_guard_declines() -> None:
     """Without the demotable error shape the guard returns False and the
-    byte-for-byte prior outcome returns: dead-listing short-circuit, ok with
-    empty error, no empty-confirmed stamp."""
+    dead-listing branch reports error, with no empty-confirmed stamp."""
     ctx = _make_static_context(fetch_text=lambda _url, _timeout: _EMPTY_CAREERS_HTML)
     ctx.entry_report["classification"] = "dead_listing_page"
     ctx.entry_report["deadListingPageCount"] = 1
@@ -78,8 +77,8 @@ def test_plugin_funnel_preserves_dead_listing_when_guard_declines() -> None:
     _record_empty_plugin_result(ctx)
 
     report = ctx.entry_report
-    assert report["status"] == "ok"
-    assert report["error"] == ""
+    assert report["status"] == "error"
+    assert report["error"] == "dead listing page"
     assert report["classification"] == "dead_listing_page"
     assert report.get("emptyConfirmed") is None
     assert report.get("emptyConfirmedEvidence") is None
@@ -99,8 +98,8 @@ def test_plugin_funnel_refuses_dead_listing_probe_with_challenge_404() -> None:
     _record_empty_plugin_result(ctx)
 
     report = ctx.entry_report
-    assert report["status"] == "ok"
-    assert report["error"] == ""
+    assert report["status"] == "error"
+    assert report["error"] == "dead listing page"
     assert report["classification"] == "dead_listing_page"
     assert report.get("emptyConfirmed") is None
     assert ctx.errors == [challenge_line]
@@ -110,8 +109,7 @@ def test_plugin_funnel_refuses_when_no_emptiness_evidence() -> None:
     """The demotion relaxes the dead-listing/detail refusals only; the
     emptiness proof must still hold on its own — a marker-free body plus no
     prior clean zero declines the guard, and the funnel falls through to the
-    unchanged dead-listing short-circuit (ok with empty error, no
-    empty-confirmed stamp, drain still sees broken zero-kept evidence)."""
+    dead-listing error status with no empty-confirmed stamp."""
     ctx = _make_konami_shaped_context(errors=[_KONAMI_DETAIL_404])
     ctx.entry_report["classification"] = "dead_listing_page"
     ctx.entry_report["deadListingPageCount"] = 1
@@ -124,12 +122,12 @@ def test_plugin_funnel_refuses_when_no_emptiness_evidence() -> None:
     update_source_detail_taxonomy(ctx.entry_report)
 
     report = ctx.entry_report
-    assert report["status"] == "ok"
-    assert report["error"] == ""
+    assert report["status"] == "error"
+    assert report["error"] == "dead listing page"
     assert report["classification"] == "dead_listing_page"
     assert report.get("emptyConfirmed") is None
     assert report.get("emptyConfirmedEvidence") is None
-    assert _source_report_missing_evidence_kind(dict(report)) == "skipped"
+    assert _source_report_missing_evidence_kind(dict(report)) == "failed"
 
 
 def test_plugin_funnel_promoted_stamp_survives_taxonomy_recompute() -> None:

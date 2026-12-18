@@ -39,6 +39,7 @@ from src.jobs.page_gating import (
     looks_like_static_parser_noise_title,
 )
 from src.jobs.text_utils import clean_text, normalize_url
+from src.shared.dead_listing import mark_dead_listing_failure
 
 from .static_runtime import StaticSourceContext, drop_non_game_rows
 
@@ -287,8 +288,7 @@ def _record_empty_plugin_result(ctx: StaticSourceContext) -> None:
     if promote_clean_zero_kept(ctx):
         return
     if classification == "dead_listing_page":
-        ctx.entry_report["status"] = "ok"
-        ctx.entry_report["error"] = ""
+        mark_dead_listing_failure(ctx.entry_report)
         return
     if empty_confirmed:
         return

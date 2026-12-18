@@ -11,6 +11,7 @@ from collections import Counter
 from typing import Any
 
 from src.bridge.registry_conflicts_row_core import _as_dict, _as_list, _clean_text, _int_value
+from src.shared.dead_listing import DEAD_LISTING_HEALTH_REASON, is_dead_listing_page
 from src.source_registry import source_identity
 from src.url_hosts import url_host_matches_domain
 
@@ -90,6 +91,9 @@ def _fetch_report_source_state_row(
 ) -> dict[str, Any]:
     status = _clean_text(detail.get("status") or parent.get("status")).lower()
     kept = _int_value(detail.get("keptCount") or detail.get("lastKeptCount"))
+    dead_listing = kept == 0 and (is_dead_listing_page(detail) or is_dead_listing_page(parent))
+    if dead_listing:
+        status = "error"
     fetched = _int_value(detail.get("fetchedCount") or detail.get("lastFetchedCount"))
     failure_count = _int_value(
         detail.get("consecutiveFailures") or parent.get("consecutiveFailures")
@@ -115,7 +119,11 @@ def _fetch_report_source_state_row(
         or parent.get("lastSeenInFetchAt")
         or observed_at
     )
-    if status == "ok" and kept > 0:
+    if dead_listing:
+        health = "broken"
+        health_reason = DEAD_LISTING_HEALTH_REASON
+        success_at = ""
+    elif status == "ok" and kept > 0:
         health = "healthy"
         health_reason = "last fetch kept jobs"
         success_at = observed_at

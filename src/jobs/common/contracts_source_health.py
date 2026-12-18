@@ -13,6 +13,7 @@ from typing import Any
 
 from src.jobs.common.numbers import _clamped_int
 from src.jobs.text_utils import clean_text, norm_text
+from src.shared.dead_listing import DEAD_LISTING_HEALTH_REASON, is_dead_listing_page
 from src.shared.json_shapes import as_json_object, json_object_rows
 from src.shared.zero_extraction import is_zero_extraction_row, zero_extraction_reason
 
@@ -51,6 +52,9 @@ _MULTI_BOARD_PROVIDER_ADAPTERS = frozenset(
 def _source_health_row(row: dict[str, Any]) -> dict[str, Any]:
     status = norm_text(row.get("status")) or "error"
     kept_count = _clamped_int(row.get("keptCount"), 0, 0)
+    dead_listing = is_dead_listing_page(row)
+    if dead_listing and kept_count == 0:
+        status = "error"
     # Canonical counters only (alias collapse Phase 5): persisted state is
     # canonical-only (Phase 4), and the wire contract no longer carries the
     # legacy alias spellings (docs/DATA_CONTRACT.md §2.5).
@@ -69,6 +73,9 @@ def _source_health_row(row: dict[str, Any]) -> dict[str, Any]:
     if status == "excluded":
         health = "unknown"
         reason = "excluded"
+    elif dead_listing and kept_count == 0:
+        health = "broken"
+        reason = DEAD_LISTING_HEALTH_REASON
     elif status == "error" or failure_count > 0:
         health = "broken"
         reason = "latest fetch failed"

@@ -55,8 +55,7 @@ def test_generic_finish_promotes_nav_only_dead_listing_with_stale_404() -> None:
 
 def test_generic_finish_declined_dead_listing_preserves_outcome() -> None:
     """Without the demotable error shape the guard declines; the widened-gate
-    shape keeps its pre-S7 outcome byte-for-byte: no error stamp, no
-    empty-confirmed evidence, and the dead-listing re-stamp still applies."""
+    shape reports the shared dead-listing error with no empty-confirmed evidence."""
     ctx = _make_konami_shaped_context()
     ctx.entry_report["classification"] = "dead_listing_page"
     ctx.link_rejections["dead_listing_page"] = 58
@@ -66,7 +65,8 @@ def test_generic_finish_declined_dead_listing_preserves_outcome() -> None:
     report = ctx.entry_report
     assert report.get("emptyConfirmed") is None
     assert report.get("emptyConfirmedEvidence") is None
-    assert "no jobs extracted" not in str(report.get("error") or "")
+    assert report["status"] == "error"
+    assert report["error"] == "dead listing page"
     assert report["classification"] == "dead_listing_page"
 
 
