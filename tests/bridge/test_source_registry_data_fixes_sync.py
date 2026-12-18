@@ -12,7 +12,7 @@ from src.bridge import source_registry_seed_sync as seed_sync
 from src.bridge.registry_tombstones import load_tombstones
 from src.bridge.storage_health import get_storage_store
 from src.source_registry import load_json_array, save_json_atomic
-from src.source_registry_io import source_registry_bucket_paths
+from src.source_registry_io import save_registry_state_atomic, source_registry_bucket_paths
 
 NOW = "2026-12-18T12:00:00+00:00"
 OLD_NOW = "2026-12-01T00:00:00+00:00"
@@ -177,7 +177,7 @@ def test_data_fixes_restore_backup_when_state_save_fails(tmp_path: Path, monkeyp
         active_path.write_text("partial", encoding="utf-8")
         raise RuntimeError("disk full")
 
-    monkeypatch.setattr(fixes, "save_registry_state_atomic", fail_save)
+    monkeypatch.setattr(seed_sync, "save_registry_state_atomic", fail_save)
     receipt = fixes.run_data_fixes_sync(tmp_path, now_iso_fn=lambda: NOW)
 
     assert receipt["ok"] is False
@@ -212,3 +212,35 @@ def test_data_fixes_rejects_unexpected_conflicting_rows(tmp_path: Path) -> None:
     ]
     assert _storage_snapshot(tmp_path) == before
     assert list(tmp_path.glob(f"{seed_sync.BACKUP_PREFIX}*")) == []
+
+
+def test_data_fixes_verification_failure_restores_backup(tmp_path: Path, monkeypatch: Any) -> None:
+    state = _upgrade_state()
+    unrelated_id = "static:listing_url:https://example.invalid/careers"
+    state["active"].append(
+        {
+            "id": unrelated_id,
+            "name": "Example Studio",
+            "adapter": "static",
+            "listing_url": "https://example.invalid/careers",
+        }
+    )
+    _write_state(tmp_path, state)
+    before = _storage_snapshot(tmp_path)
+    original_save = save_registry_state_atomic
+
+    def corrupt_save(active, pending, rejected, next_state) -> None:
+        corrupted = copy.deepcopy(next_state)
+        for row in corrupted["active"]:
+            if row.get("id") == unrelated_id:
+                row["name"] = "Corrupted Studio"
+        original_save(active, pending, rejected, corrupted)
+
+    monkeypatch.setattr(seed_sync, "save_registry_state_atomic", corrupt_save)
+    receipt = fixes.run_data_fixes_sync(tmp_path, now_iso_fn=lambda: NOW)
+
+    assert receipt["ok"] is False
+    assert receipt["errorCode"] == "verification_failed"
+    assert receipt["verification"]["ok"] is False
+    assert _storage_snapshot(tmp_path) == before
+    assert len(list(tmp_path.glob(f"{seed_sync.BACKUP_PREFIX}*"))) == 1

@@ -1,13 +1,14 @@
-"""One-time provider cutover migration for Riot Games and 11 Bit Studios.
+"""One-time startup registry migrations for provider cutovers and data fixes.
 
-Riot Games moves from the legacy static careers-page row to its native
-Greenhouse board. 11 Bit Studios stays on Recruitee, gets its missing seed row
-and display fields, and retires the dead static rows plus leftover aliases.
-The bridge startup hook runs this on the JSON runtime registry so an update
-needs no host command. It is backup-first, verifies the read-back, restores on
-failure, and is a no-op once the canonical rows and tombstones are in place.
+Riot Games moves to its native Greenhouse board; 11 Bit Studios keeps its
+Recruitee row with repaired display fields and retires the dead static rows.
+Astragon's duplicate apex row retires in favor of its www row, and Critical
+Reflex moves to its BambooHR board. The bridge startup hook runs these on the
+JSON runtime registry so an update needs no host command. Each migration is
+backup-first, verifies the read-back, restores on failure, and is a no-op once
+its canonical rows and tombstones are in place.
 
-AI boundary owns: JSON registry seed-sync migration for this provider cutover.
+AI boundary owns: JSON registry seed-sync and data-fix migrations.
 AI boundary search before contracts: registry tombstones, seed sync tests, and startup hook.
 AI boundary verify: focused seed sync tests, repo guardrails, and release preflight.
 """
@@ -211,6 +212,204 @@ _STUDIO_NAMES = frozenset({"riot games", "11 bit studios", "11bit studios"})
 _DOMAIN_TOKENS = ("riotgames.com", "11bitstudios.com", "11bitstudios.recruitee.com")
 _BUCKETS = ("active", "pending", "rejected")
 
+DATA_FIXES_MIGRATION_ID = "astragon_dedupe_and_critical_reflex_bamboohr_v1"
+ASTAGON_WWW_ID = "static:listing_url:https://www.astragon.com/company/vacancies"
+ASTAGON_APEX_ID = "static:listing_url:https://astragon.com/company/vacancies"
+CRITICAL_REFLEX_BAMBOOHR_ID = "bamboohr:listing_url:https://criticalreflex.bamboohr.com/careers"
+CRITICAL_REFLEX_STATIC_ID = "static:listing_url:https://criticalreflex.com/jobs"
+
+ASTAGON_WWW_ROW: dict[str, Any] = {
+    "name": "astragon Development (Team17) (GameDevMap)",
+    "studio": "astragon Development (Team17)",
+    "company": "astragon Development (Team17)",
+    "adapter": "static",
+    "pages": ["https://www.astragon.com/company/vacancies"],
+    "listing_url": "https://www.astragon.com/company/vacancies",
+    "nlPriority": False,
+    "discoveryMethod": "gamedevmap",
+    "discoveryStage": "generic_static",
+    "careersUrl": "https://www.astragon.com/company/vacancies",
+    "evidenceSource": "gamedevmap",
+    "evidenceTypes": [
+        "gamedevmap_careers_url",
+        "gamedevmap_directory",
+        "gamedevmap_category",
+        "gamedevmap_ai_reviewed",
+        "gamedevmap_homepage_fetch",
+    ],
+    "evidenceScore": 40,
+    "weakSignal": False,
+    "enabledByDefault": True,
+    "sourceDirectory": "gamedevmap",
+    "sourceDirectoryUrl": "https://www.gamedevmap.com/index.php",
+    "sourceDirectoryEntryUrl": (
+        "https://www.gamedevmap.com/index.php?query=astragon+Development+"
+        "%28Team17%29&exact=1&type=Developer+and+Publisher&country=Germany"
+        "&state=North+Rhine-Westphalia&city=Dusseldorf"
+    ),
+    "sourceDirectoryCategories": ["Developer and Publisher"],
+    "sourceDirectoryLocation": "Dusseldorf, North Rhine-Westphalia, Germany",
+    "sourceDirectoryDuplicateCount": 1,
+    "sourceDirectoryCity": "Dusseldorf",
+    "sourceDirectoryState": "North Rhine-Westphalia",
+    "sourceDirectoryCountry": "Germany",
+    "sourceDirectoryAiResponse": "Correct (Manual Review)",
+    "sourceDirectoryComments": "Verified as gaming site by Gemini.",
+    "id": ASTAGON_WWW_ID,
+    "score": 24,
+    "reasons": ["evidence_signal", "live_jobs_detected"],
+    "sampleCount": 4,
+    "jobsFound": 4,
+    "confidence": "medium",
+    "discoveredAt": "2026-04-26T19:53:28.514169+00:00",
+    "lastProbedAt": "2026-04-26T19:53:28.514169+00:00",
+    "deferred": True,
+    "candidateState": "live",
+    "rankScore": 51,
+    "rankReasons": ["medium_confidence", "jobs_found_bonus", "evidence_rank_bonus"],
+    "promotionLane": "manual_review",
+    "approvedAt": "2026-04-26T19:53:28.514169+00:00",
+    "approvedBy": "registry_migration_v2",
+    "liveAt": "2026-04-26T19:53:28.514169+00:00",
+    "quarantinedAt": "",
+    "quarantineReason": "",
+    "deferCount": 1,
+    "firstDeferredAt": "2026-04-26T20:23:21.020522+00:00",
+    "lastDeferredAt": "2026-04-26T20:23:21.020522+00:00",
+    "probeStatus": "ok",
+    "probeDurationMs": 89,
+    "prevalidatedDiscovery": True,
+    "gamedevmapAuditValidated": True,
+    "deferReason": "adapter_cap",
+    "dropStage": "deferred_by_cap",
+    "dropReason": "adapter_cap",
+    "registryState": "active",
+    "pendingReason": "",
+    "stateChangedAt": "2026-04-26T20:23:21.870094+00:00",
+    "stateChangedBy": "discovery_auto_approve",
+    "lastPromotedAt": "2026-04-26T20:23:21.870094+00:00",
+    "lastDemotedAt": "",
+    "promotionReason": "cap_deferred_jobs_found",
+}
+
+CRITICAL_REFLEX_BAMBOOHR_ROW: dict[str, Any] = {
+    "name": "Critical Reflex (BambooHR)",
+    "studio": "Critical Reflex",
+    "company": "Critical Reflex",
+    "adapter": "bamboohr",
+    "pages": ["https://criticalreflex.bamboohr.com/careers"],
+    "listing_url": "https://criticalreflex.bamboohr.com/careers",
+    "nlPriority": False,
+    "discoveryMethod": "gamedevmap",
+    "discoveryStage": "web_provider",
+    "careersUrl": "https://criticalreflex.bamboohr.com/careers",
+    "evidenceSource": "gamedevmap",
+    "evidenceTypes": [
+        "gamedevmap_careers_url",
+        "gamedevmap_directory",
+        "gamedevmap_category",
+        "gamedevmap_ai_reviewed",
+        "gamedevmap_homepage_fetch",
+    ],
+    "evidenceScore": 40,
+    "weakSignal": False,
+    "enabledByDefault": True,
+    "sourceDirectory": "gamedevmap",
+    "sourceDirectoryUrl": "https://www.gamedevmap.com/index.php",
+    "sourceDirectoryEntryUrl": (
+        "https://www.gamedevmap.com/index.php?query=Critical+Reflex&exact=1"
+        "&type=Publisher&country=Cyprus&state=Nicosia&city=Nicosia"
+    ),
+    "sourceDirectoryCategories": ["Publisher"],
+    "sourceDirectoryLocation": "Nicosia, Cyprus",
+    "sourceDirectoryDuplicateCount": 1,
+    "sourceDirectoryCity": "Nicosia",
+    "sourceDirectoryState": "Nicosia",
+    "sourceDirectoryCountry": "Cyprus",
+    "sourceDirectoryAiResponse": "Correct (Gaming)",
+    "sourceDirectoryComments": "Verified as gaming site by Gemini.",
+    "id": CRITICAL_REFLEX_BAMBOOHR_ID,
+    "score": 23,
+    "reasons": ["evidence_signal", "live_jobs_detected"],
+    "sampleCount": 3,
+    "jobsFound": 3,
+    "confidence": "medium",
+    "discoveredAt": "2026-04-26T19:55:05.722898+00:00",
+    "lastProbedAt": "2026-04-26T19:55:05.722898+00:00",
+    "deferred": True,
+    "candidateState": "live",
+    "rankScore": 47,
+    "rankReasons": ["medium_confidence", "jobs_found_bonus", "evidence_rank_bonus"],
+    "promotionLane": "manual_review",
+    "approvedAt": "2026-04-26T19:55:05.722898+00:00",
+    "approvedBy": "registry_migration_v2",
+    "liveAt": "2026-04-26T19:55:05.722898+00:00",
+    "quarantinedAt": "",
+    "quarantineReason": "",
+    "deferCount": 1,
+    "firstDeferredAt": "2026-04-26T20:23:21.020522+00:00",
+    "lastDeferredAt": "2026-04-26T20:23:21.020522+00:00",
+    "probeStatus": "ok",
+    "probeDurationMs": 173,
+    "prevalidatedDiscovery": True,
+    "gamedevmapAuditValidated": True,
+    "deferReason": "adapter_cap",
+    "dropStage": "deferred_by_cap",
+    "dropReason": "adapter_cap",
+    "registryState": "active",
+    "pendingReason": "",
+    "stateChangedAt": "2026-04-26T20:23:21.870094+00:00",
+    "stateChangedBy": "discovery_auto_approve",
+    "lastPromotedAt": "2026-04-26T20:23:21.870094+00:00",
+    "lastDemotedAt": "",
+    "promotionReason": "cap_deferred_jobs_found",
+}
+
+DATA_FIXES_CANONICAL_ACTIVE_ROWS: tuple[dict[str, Any], ...] = (
+    ASTAGON_WWW_ROW,
+    CRITICAL_REFLEX_BAMBOOHR_ROW,
+)
+DATA_FIXES_CANONICAL_BY_ID: dict[str, dict[str, Any]] = {
+    str(row["id"]): row for row in DATA_FIXES_CANONICAL_ACTIVE_ROWS
+}
+DATA_FIXES_RETIRED_ROWS: dict[str, dict[str, str]] = {
+    ASTAGON_APEX_ID: {
+        "coveredBySourceId": ASTAGON_WWW_ID,
+        "reason": "duplicate astragon listing covered by canonical www row",
+    },
+    CRITICAL_REFLEX_STATIC_ID: {
+        "coveredBySourceId": CRITICAL_REFLEX_BAMBOOHR_ID,
+        "reason": "Critical Reflex moved to its BambooHR board",
+    },
+}
+_DATA_FIXES_IDENTITY_FIELDS = (
+    "id",
+    "name",
+    "studio",
+    "company",
+    "listing_url",
+    "careersUrl",
+    "api_url",
+)
+_DATA_FIXES_DOMAIN_TOKENS = (
+    "astragon.com",
+    "criticalreflex.com",
+    "criticalreflex.bamboohr.com",
+)
+_DATA_FIXES_MERGE_FIELDS = (
+    "name",
+    "studio",
+    "company",
+    "adapter",
+    "slug",
+    "api_url",
+    "listing_url",
+    "careersUrl",
+    "board_url",
+    "pages",
+    "discoveryStage",
+)
+
 
 def _now_iso() -> str:
     return datetime.now(UTC).isoformat()
@@ -306,9 +505,9 @@ def _load_marker(data_dir: Path) -> dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
-def _migration_applied(data_dir: Path) -> bool:
+def _migration_applied(data_dir: Path, migration_id: str = MIGRATION_ID) -> bool:
     applied = _load_marker(data_dir).get("appliedMigrations")
-    return isinstance(applied, dict) and MIGRATION_ID in applied
+    return isinstance(applied, dict) and migration_id in applied
 
 
 def _normalize_tombstones_payload(payload: Any) -> dict[str, dict[str, Any]]:
@@ -333,7 +532,7 @@ def _load_tombstones(data_dir: Path) -> dict[str, dict[str, Any]]:
     return _normalize_tombstones_payload(payload)
 
 
-def _needs_canonical_update(row: dict[str, Any], canonical: dict[str, Any]) -> bool:
+def _provider_needs_canonical_update(row: dict[str, Any], canonical: dict[str, Any]) -> bool:
     if canonical.get("adapter") == "recruitee":
         studio = str(row.get("studio") or "").strip().lower()
         name = str(row.get("name") or "").strip().lower()
@@ -359,12 +558,44 @@ def _needs_canonical_update(row: dict[str, Any], canonical: dict[str, Any]) -> b
     return False
 
 
-def _is_conflicting_identity(row: dict[str, Any]) -> bool:
-    values = {str(row.get(field) or "").strip().lower() for field in _IDENTITY_FIELDS}
-    for value in values:
-        if value in _STUDIO_NAMES:
+def _data_fixes_needs_canonical_update(row: dict[str, Any], canonical: dict[str, Any]) -> bool:
+    for field in ("adapter", "slug", "api_url", "listing_url", "careersUrl"):
+        expected = str(canonical.get(field) or "").strip()
+        if expected and str(row.get(field) or "").strip() != expected:
             return True
-        if any(token in value for token in _DOMAIN_TOKENS):
+    expected_pages = canonical.get("pages")
+    if isinstance(expected_pages, list) and expected_pages:
+        return list(row.get("pages") or []) != expected_pages
+    return False
+
+
+def _merge_provider_canonical_row(row: dict[str, Any], canonical: dict[str, Any]) -> dict[str, Any]:
+    merged = copy.deepcopy(row)
+    merged.update(copy.deepcopy(canonical))
+    return merged
+
+
+def _merge_data_fixes_canonical_row(
+    row: dict[str, Any], canonical: dict[str, Any]
+) -> dict[str, Any]:
+    merged = copy.deepcopy(row)
+    for field in _DATA_FIXES_MERGE_FIELDS:
+        if field in canonical:
+            merged[field] = copy.deepcopy(canonical[field])
+    return merged
+
+
+def _is_conflicting_identity(row: dict[str, Any], spec: dict[str, Any]) -> bool:
+    parts = [str(row.get(field) or "").strip().lower() for field in spec["identity_fields"]]
+    if spec.get("conflict_include_pages"):
+        pages = row.get("pages")
+        if isinstance(pages, list):
+            parts.extend(str(page or "").strip().lower() for page in pages)
+    studio_names = spec.get("conflict_studio_names") or frozenset()
+    for value in parts:
+        if value in studio_names:
+            return True
+        if any(token in value for token in spec["conflict_domains"]):
             return True
     return False
 
@@ -375,12 +606,13 @@ def _failure_receipt(
     *,
     backup_path: str = "",
     status: str = "failed",
+    migration_id: str = MIGRATION_ID,
     **extra: Any,
 ) -> dict[str, Any]:
     receipt = {
         "ok": False,
         "status": status,
-        "migrationId": MIGRATION_ID,
+        "migrationId": migration_id,
         "changed": False,
         "changedCount": 0,
         "addedActiveRows": [],
@@ -402,11 +634,12 @@ def _success_receipt(
     *,
     applied: bool,
     backup_dir: Path | None = None,
+    migration_id: str = MIGRATION_ID,
 ) -> dict[str, Any]:
     return {
         "ok": True,
         "status": "applied" if applied else "noop",
-        "migrationId": MIGRATION_ID,
+        "migrationId": migration_id,
         "changed": bool(applied and plan["changedCount"]),
         "changedCount": int(plan["changedCount"]) if applied else 0,
         "addedActiveRows": plan["addedActiveRows"] if applied else [],
@@ -436,16 +669,18 @@ def _empty_plan() -> dict[str, Any]:
 def _retire_legacy_rows(
     next_state: dict[str, list[dict[str, Any]]],
     plan: dict[str, Any],
+    spec: dict[str, Any],
 ) -> dict[str, tuple[str, dict[str, Any]]]:
     removed_by_id: dict[str, tuple[str, dict[str, Any]]] = {}
+    retired_rows = spec["retired_rows"]
     for bucket in _BUCKETS:
         kept: list[dict[str, Any]] = []
         for row in next_state[bucket]:
             row_id = str(row.get("id") or "").strip()
-            if row_id not in RETIRED_ROWS:
+            if row_id not in retired_rows:
                 kept.append(row)
                 continue
-            retired = RETIRED_ROWS[row_id]
+            retired = retired_rows[row_id]
             plan["retiredRows"].append(
                 {
                     "id": row_id,
@@ -462,14 +697,16 @@ def _retire_legacy_rows(
 def _blocked_canonical_ids(
     state: dict[str, list[dict[str, Any]]],
     tombstones: dict[str, dict[str, Any]],
+    spec: dict[str, Any],
 ) -> set[str]:
+    canonical_by_id = spec["canonical_by_id"]
     blocked = {
         str(row.get("id") or "").strip()
         for bucket in ("pending", "rejected")
         for row in state[bucket]
-        if str(row.get("id") or "").strip() in CANONICAL_BY_ID
+        if str(row.get("id") or "").strip() in canonical_by_id
     }
-    blocked.update(row_id for row_id in tombstones if row_id in CANONICAL_BY_ID)
+    blocked.update(row_id for row_id in tombstones if row_id in canonical_by_id)
     return blocked
 
 
@@ -477,28 +714,25 @@ def _merge_canonical_active(
     active_rows: list[dict[str, Any]],
     blocked_canonical_ids: set[str],
     plan: dict[str, Any],
+    spec: dict[str, Any],
 ) -> tuple[list[dict[str, Any]], set[str]]:
+    canonical_by_id = spec["canonical_by_id"]
     seen_canonical: set[str] = set()
     planned_active: list[dict[str, Any]] = []
     for row in active_rows:
         row_id = str(row.get("id") or "").strip()
-        canonical = CANONICAL_BY_ID.get(row_id)
-        if canonical is None:
-            planned_active.append(row)
-            continue
-        if row_id in blocked_canonical_ids:
+        canonical = canonical_by_id.get(row_id)
+        if canonical is None or row_id in blocked_canonical_ids:
             planned_active.append(row)
             continue
         if row_id in seen_canonical:
             plan["removedInactiveRows"].append({"id": row_id, "bucket": "active"})
             continue
         seen_canonical.add(row_id)
-        if not _needs_canonical_update(row, canonical):
+        if not spec["needs_canonical_update"](row, canonical):
             planned_active.append(row)
             continue
-        merged = copy.deepcopy(row)
-        merged.update(copy.deepcopy(canonical))
-        planned_active.append(merged)
+        planned_active.append(spec["merge_canonical_row"](row, canonical))
         plan["updatedActiveRows"].append(row_id)
     return planned_active, seen_canonical
 
@@ -508,10 +742,20 @@ def _append_missing_canonical_rows(
     seen_canonical: set[str],
     blocked_canonical_ids: set[str],
     plan: dict[str, Any],
+    spec: dict[str, Any],
+    removed_by_id: dict[str, tuple[str, dict[str, Any]]],
 ) -> None:
-    for canonical in CANONICAL_ACTIVE_ROWS:
+    retired_rows = spec["retired_rows"]
+    ensured_ids = {
+        retired_rows[row_id]["coveredBySourceId"]
+        for row_id in removed_by_id
+        if row_id in retired_rows
+    }
+    for canonical in spec["canonical_active_rows"]:
         row_id = str(canonical["id"])
         if row_id in seen_canonical or row_id in blocked_canonical_ids:
+            continue
+        if not spec["add_canonical_unconditionally"] and row_id not in ensured_ids:
             continue
         seen_canonical.add(row_id)
         planned_active.append(copy.deepcopy(canonical))
@@ -524,11 +768,13 @@ def _add_retirement_tombstones(
     plan: dict[str, Any],
     *,
     now_iso: str,
+    spec: dict[str, Any],
 ) -> dict[str, dict[str, Any]]:
+    retired_rows = spec["retired_rows"]
     for row_id, (bucket, row) in removed_by_id.items():
         if row_id in next_tombstones:
             continue
-        info = RETIRED_ROWS[row_id]
+        info = retired_rows[row_id]
         next_tombstones = add_tombstone(
             row,
             deleted_at=now_iso,
@@ -539,18 +785,21 @@ def _add_retirement_tombstones(
         )
         record = next_tombstones[row_id]
         record["coveredBySourceId"] = info["coveredBySourceId"]
-        record["migrationId"] = MIGRATION_ID
+        record["migrationId"] = spec["migration_id"]
         plan["tombstonedIds"].append(row_id)
     return next_tombstones
 
 
-def _collect_conflicts(state: dict[str, list[dict[str, Any]]], plan: dict[str, Any]) -> None:
+def _collect_conflicts(
+    state: dict[str, list[dict[str, Any]]], plan: dict[str, Any], spec: dict[str, Any]
+) -> None:
+    canonical_by_id = spec["canonical_by_id"]
     for bucket in _BUCKETS:
         for row in state[bucket]:
             row_id = str(row.get("id") or "").strip()
-            if row_id in CANONICAL_BY_ID:
+            if row_id in canonical_by_id:
                 continue
-            if _is_conflicting_identity(row):
+            if _is_conflicting_identity(row, spec):
                 plan["conflicts"].append({"id": row_id, "bucket": bucket})
 
 
@@ -559,6 +808,7 @@ def _plan_migration(
     tombstones: dict[str, dict[str, Any]],
     *,
     now_iso: str,
+    spec: dict[str, Any],
 ) -> tuple[
     dict[str, list[dict[str, Any]]],
     dict[str, dict[str, Any]],
@@ -567,17 +817,19 @@ def _plan_migration(
     next_state = {bucket: copy.deepcopy(rows) for bucket, rows in state.items()}
     next_tombstones = copy.deepcopy(tombstones)
     plan = _empty_plan()
-    removed_by_id = _retire_legacy_rows(next_state, plan)
-    blocked_canonical_ids = _blocked_canonical_ids(next_state, tombstones)
+    removed_by_id = _retire_legacy_rows(next_state, plan, spec)
+    blocked_canonical_ids = _blocked_canonical_ids(next_state, tombstones, spec)
     planned_active, seen_canonical = _merge_canonical_active(
-        next_state["active"], blocked_canonical_ids, plan
+        next_state["active"], blocked_canonical_ids, plan, spec
     )
-    _append_missing_canonical_rows(planned_active, seen_canonical, blocked_canonical_ids, plan)
+    _append_missing_canonical_rows(
+        planned_active, seen_canonical, blocked_canonical_ids, plan, spec, removed_by_id
+    )
     next_state["active"] = planned_active
     next_tombstones = _add_retirement_tombstones(
-        removed_by_id, next_tombstones, plan, now_iso=now_iso
+        removed_by_id, next_tombstones, plan, now_iso=now_iso, spec=spec
     )
-    _collect_conflicts(next_state, plan)
+    _collect_conflicts(next_state, plan, spec)
     plan["changedCount"] = (
         len(plan["addedActiveRows"])
         + len(plan["updatedActiveRows"])
@@ -710,63 +962,146 @@ def _verify_written_state(
     return problems[:20]
 
 
-def _write_marker(data_dir: Path, *, now_iso: str, backup_dir: Path) -> None:
+PROVIDER_CUTOVER_SPEC: dict[str, Any] = {
+    "migration_id": MIGRATION_ID,
+    "canonical_active_rows": CANONICAL_ACTIVE_ROWS,
+    "canonical_by_id": CANONICAL_BY_ID,
+    "retired_rows": RETIRED_ROWS,
+    "needs_canonical_update": _provider_needs_canonical_update,
+    "merge_canonical_row": _merge_provider_canonical_row,
+    "identity_fields": _IDENTITY_FIELDS,
+    "conflict_studio_names": _STUDIO_NAMES,
+    "conflict_domains": _DOMAIN_TOKENS,
+    "conflict_include_pages": False,
+    "add_canonical_unconditionally": True,
+    "conflict_error": "unexpected Riot Games or 11 Bit Studios rows remain",
+    "authority_label": "seed sync",
+    "run_error": "cannot run seed sync",
+}
+DATA_FIXES_SPEC: dict[str, Any] = {
+    "migration_id": DATA_FIXES_MIGRATION_ID,
+    "canonical_active_rows": DATA_FIXES_CANONICAL_ACTIVE_ROWS,
+    "canonical_by_id": DATA_FIXES_CANONICAL_BY_ID,
+    "retired_rows": DATA_FIXES_RETIRED_ROWS,
+    "needs_canonical_update": _data_fixes_needs_canonical_update,
+    "merge_canonical_row": _merge_data_fixes_canonical_row,
+    "identity_fields": _DATA_FIXES_IDENTITY_FIELDS,
+    "conflict_studio_names": frozenset(),
+    "conflict_domains": _DATA_FIXES_DOMAIN_TOKENS,
+    "conflict_include_pages": True,
+    "add_canonical_unconditionally": False,
+    "conflict_error": "unexpected astragon or Critical Reflex rows remain",
+    "authority_label": "data fixes",
+    "run_error": "cannot run data fixes sync",
+}
+
+
+def _write_marker(
+    data_dir: Path, *, now_iso: str, backup_dir: Path, migration_id: str = MIGRATION_ID
+) -> None:
     marker = _load_marker(data_dir)
     applied = marker.get("appliedMigrations")
     migrations = dict(applied) if isinstance(applied, dict) else {}
-    migrations[MIGRATION_ID] = {"appliedAt": now_iso, "backupPath": str(backup_dir)}
+    migrations[migration_id] = {"appliedAt": now_iso, "backupPath": str(backup_dir)}
     save_json_atomic(
         _marker_path(data_dir), {**marker, "schemaVersion": 1, "appliedMigrations": migrations}
     )
     verified = _load_marker(data_dir).get("appliedMigrations")
-    if not isinstance(verified, dict) or MIGRATION_ID not in verified:
+    if not isinstance(verified, dict) or migration_id not in verified:
         raise ValueError("migration marker was not persisted")
 
 
-def _prepare_attempt(
+def _record_marker(data_dir: Path, *, now_iso: str, backup_dir: Path, spec: dict[str, Any]) -> None:
+    migration_id = spec["migration_id"]
+    if migration_id == MIGRATION_ID:
+        _write_marker(data_dir, now_iso=now_iso, backup_dir=backup_dir)
+    else:
+        _write_marker(data_dir, now_iso=now_iso, backup_dir=backup_dir, migration_id=migration_id)
+
+
+MigrationStep = tuple[
+    dict[str, Any],
+    dict[str, list[dict[str, Any]]],
+    dict[str, dict[str, Any]],
+    dict[str, Any],
+]
+
+
+def _plan_sequence(
+    pending_specs: list[dict[str, Any]],
+    state: dict[str, list[dict[str, Any]]],
+    tombstones: dict[str, dict[str, Any]],
+    *,
+    now_iso: str,
+) -> tuple[list[MigrationStep] | None, dict[str, Any] | None]:
+    sequence: list[MigrationStep] = []
+    current_state = state
+    current_tombstones = tombstones
+    for spec in pending_specs:
+        try:
+            next_state, next_tombstones, plan = _plan_migration(
+                current_state, current_tombstones, now_iso=now_iso, spec=spec
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            return None, _failure_receipt(
+                "plan_failed",
+                f"cannot build migration plan: {exc}",
+                migration_id=spec["migration_id"],
+            )
+        if plan["conflicts"]:
+            return None, _failure_receipt(
+                "unexpected_conflicting_rows",
+                spec["conflict_error"],
+                migration_id=spec["migration_id"],
+                conflicts=plan["conflicts"][:20],
+            )
+        if plan["changedCount"]:
+            sequence.append((spec, next_state, next_tombstones, plan))
+            current_state = next_state
+            current_tombstones = next_tombstones
+    return sequence, None
+
+
+def _prepare_sequence(
     data_dir: Path,
+    specs: list[dict[str, Any]],
     *,
     now_iso: str,
     metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
     storage_caches: dict[str, dict[str, Any]] | None = None,
-) -> tuple[
-    tuple[
-        dict[str, list[dict[str, Any]]],
-        dict[str, dict[str, Any]],
-        dict[str, Any],
+) -> tuple[list[MigrationStep] | None, dict[str, Any] | None]:
+    first_id = specs[0]["migration_id"]
+    pending_specs = [
+        spec for spec in specs if not _migration_applied(data_dir, spec["migration_id"])
     ]
-    | None,
-    dict[str, Any] | None,
-]:
-    if _migration_applied(data_dir):
-        return None, _success_receipt(_empty_plan(), applied=False)
+    if not pending_specs:
+        return None, _success_receipt(_empty_plan(), applied=False, migration_id=first_id)
     try:
         state, statuses = _load_state(
-            data_dir,
-            metadata_cache=metadata_cache,
-            storage_caches=storage_caches,
+            data_dir, metadata_cache=metadata_cache, storage_caches=storage_caches
         )
     except (EOFError, KeyError, OSError, TypeError, ValueError) as exc:
-        return None, _failure_receipt("read_failed", f"cannot read registry state: {exc}")
+        return None, _failure_receipt(
+            "read_failed",
+            f"cannot read registry state: {exc}",
+            migration_id=pending_specs[0]["migration_id"],
+        )
     if all(status == "absent" for status in statuses.values()):
-        return None, _success_receipt(_empty_plan(), applied=False)
+        return None, _success_receipt(_empty_plan(), applied=False, migration_id=first_id)
     try:
         tombstones = _load_tombstones(data_dir)
     except (OSError, TypeError, ValueError) as exc:
-        return None, _failure_receipt("read_failed", f"cannot read tombstones: {exc}")
-    try:
-        next_state, next_tombstones, plan = _plan_migration(state, tombstones, now_iso=now_iso)
-    except (KeyError, TypeError, ValueError) as exc:
-        return None, _failure_receipt("plan_failed", f"cannot build migration plan: {exc}")
-    if plan["conflicts"]:
         return None, _failure_receipt(
-            "unexpected_conflicting_rows",
-            "unexpected Riot Games or 11 Bit Studios rows remain",
-            conflicts=plan["conflicts"][:20],
+            "read_failed",
+            f"cannot read tombstones: {exc}",
+            migration_id=pending_specs[0]["migration_id"],
         )
-    if not plan["changedCount"]:
-        return None, _success_receipt(plan, applied=False)
-    return (next_state, next_tombstones, plan), None
+    sequence, early_receipt = _plan_sequence(pending_specs, state, tombstones, now_iso=now_iso)
+    if early_receipt is not None:
+        return None, early_receipt
+    if not sequence:
+        return None, _success_receipt(_empty_plan(), applied=False, migration_id=first_id)
+    return sequence, None
 
 
 def _apply_attempt(
@@ -778,11 +1113,18 @@ def _apply_attempt(
     now_iso: str,
     metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
     storage_snapshot: dict[str, dict[str, Any]] | None = None,
+    spec: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    migration_spec = spec or PROVIDER_CUTOVER_SPEC
+    migration_id = migration_spec["migration_id"]
     try:
         backup_dir = _backup_storage(data_dir)
     except OSError as exc:
-        return _failure_receipt("backup_failed", f"cannot back up registry storage: {exc}")
+        return _failure_receipt(
+            "backup_failed",
+            f"cannot back up registry storage: {exc}",
+            migration_id=migration_id,
+        )
     captured_writes: dict[str, Any] = {}
     try:
         with capture_registry_writes() as captured:
@@ -805,6 +1147,7 @@ def _apply_attempt(
             "save_failed",
             f"cannot save registry state: {exc}",
             backup_path=str(backup_dir),
+            migration_id=migration_id,
         )
     try:
         problems = _verify_written_state(
@@ -821,6 +1164,7 @@ def _apply_attempt(
             f"cannot verify registry state: {exc}",
             backup_path=str(backup_dir),
             verification={"ok": False, "problems": [str(exc)]},
+            migration_id=migration_id,
         )
     if problems:
         _restore_storage(data_dir, backup_dir)
@@ -829,95 +1173,133 @@ def _apply_attempt(
             "; ".join(problems),
             backup_path=str(backup_dir),
             verification={"ok": False, "problems": problems},
+            migration_id=migration_id,
         )
     try:
-        _write_marker(data_dir, now_iso=now_iso, backup_dir=backup_dir)
+        _record_marker(data_dir, now_iso=now_iso, backup_dir=backup_dir, spec=migration_spec)
     except (EOFError, OSError, TypeError, ValueError) as exc:
         _restore_storage(data_dir, backup_dir)
         return _failure_receipt(
             "marker_failed",
             f"cannot record migration marker: {exc}",
             backup_path=str(backup_dir),
+            migration_id=migration_id,
         )
-    return _success_receipt(plan, applied=True, backup_dir=backup_dir)
+    return _success_receipt(plan, applied=True, backup_dir=backup_dir, migration_id=migration_id)
 
 
-def _apply_under_lock(
+def _apply_sequence(
+    data_dir: Path,
+    sequence: list[MigrationStep],
+    *,
+    now_iso: str,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    storage_caches: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    storage_snapshot = (
+        _storage_snapshot_for(data_dir, storage_caches) if len(sequence) == 1 else None
+    )
+    receipts: list[dict[str, Any]] = []
+    for spec, next_state, next_tombstones, plan in sequence:
+        receipt = _apply_attempt(
+            data_dir,
+            next_state,
+            next_tombstones,
+            plan,
+            now_iso=now_iso,
+            metadata_cache=metadata_cache,
+            storage_snapshot=storage_snapshot,
+            spec=spec,
+        )
+        if receipt.get("ok") is not True:
+            return receipt
+        receipts.append(receipt)
+    merged = receipts[0]
+    for receipt in receipts[1:]:
+        merged = _merge_applied_receipts(merged, receipt)
+    return merged
+
+
+def _apply_sequence_under_lock(
     data_dir: Path,
     *,
     now_iso: str,
     lock_timeout_s: float,
-    prepared: tuple[
-        dict[str, list[dict[str, Any]]],
-        dict[str, dict[str, Any]],
-        dict[str, Any],
-    ]
-    | None = None,
+    specs: list[dict[str, Any]],
+    prepared_sequence: list[MigrationStep] | None = None,
     prepared_signature: tuple[tuple[str, int, int], ...] | None = None,
     metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
     storage_caches: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    first_id = specs[0]["migration_id"]
     try:
         with source_registry_write_lock(data_dir, timeout_s=max(0.01, float(lock_timeout_s))):
             if (
-                prepared is not None
+                prepared_sequence is not None
                 and prepared_signature is not None
                 and _seed_sync_storage_signature(data_dir) == prepared_signature
             ):
-                next_state, next_tombstones, plan = prepared
+                sequence = prepared_sequence
                 attempt_metadata_cache = metadata_cache
                 attempt_storage_caches = storage_caches
             else:
                 attempt_metadata_cache = {}
                 attempt_storage_caches = {}
-                prepared_inside, early_receipt = _prepare_attempt(
+                sequence_inside, early_receipt = _prepare_sequence(
                     data_dir,
+                    specs,
                     now_iso=now_iso,
                     metadata_cache=attempt_metadata_cache,
                     storage_caches=attempt_storage_caches,
                 )
                 if early_receipt is not None:
                     return early_receipt
-                assert prepared_inside is not None
-                next_state, next_tombstones, plan = prepared_inside
-            return _apply_attempt(
+                assert sequence_inside is not None
+                sequence = sequence_inside
+            return _apply_sequence(
                 data_dir,
-                next_state,
-                next_tombstones,
-                plan,
+                sequence,
                 now_iso=now_iso,
                 metadata_cache=attempt_metadata_cache,
-                storage_snapshot=_storage_snapshot_for(data_dir, attempt_storage_caches),
+                storage_caches=attempt_storage_caches,
             )
     except SourceRegistryWriteLockTimeout as exc:
-        return _failure_receipt("lock_timeout", str(exc), status="timeout")
+        return _failure_receipt("lock_timeout", str(exc), status="timeout", migration_id=first_id)
     except (OSError, RuntimeError, sqlite3.Error, TypeError, ValueError) as exc:
-        return _failure_receipt("migration_failed", f"cannot run seed sync: {exc}")
+        return _failure_receipt(
+            "migration_failed", f"{specs[0]['run_error']}: {exc}", migration_id=first_id
+        )
 
 
-def _run_provider_cutover_seed_sync(
+def _run_migration_sequence(
     data_dir: Path | str,
+    specs: list[dict[str, Any]],
     *,
     now_iso_fn: Callable[[], str] = _now_iso,
     lock_timeout_s: float = DEFAULT_LOCK_TIMEOUT_S,
 ) -> dict[str, Any]:
-    """Apply the Riot/11 Bit seed sync to a JSON registry and return a receipt."""
+    first = specs[0]
+    first_id = first["migration_id"]
     resolved = Path(data_dir).expanduser().resolve()
     if not resolved.is_dir():
-        return _failure_receipt("data_dir_missing", f"data dir does not exist: {resolved}")
+        return _failure_receipt(
+            "data_dir_missing", f"data dir does not exist: {resolved}", migration_id=first_id
+        )
     try:
         authority = _read_authority_mode(resolved)
     except (OSError, RuntimeError, sqlite3.Error, TypeError, ValueError) as exc:
-        return _failure_receipt("authority_read_failed", f"cannot read storage authority: {exc}")
+        return _failure_receipt(
+            "authority_read_failed", f"cannot read storage authority: {exc}", migration_id=first_id
+        )
     if authority != "json":
-        receipt = _success_receipt(_empty_plan(), applied=False)
+        receipt = _success_receipt(_empty_plan(), applied=False, migration_id=first_id)
         receipt.update(
             {
                 "status": "skipped",
                 "errorCode": "unsupported_authority",
                 "error": (
                     f"unsupported storage authority {authority!r}; "
-                    "seed sync writes the JSON registry only"
+                    f"{first['authority_label']} write the JSON registry only"
                 ),
             }
         )
@@ -925,12 +1307,15 @@ def _run_provider_cutover_seed_sync(
     try:
         now_iso = str(now_iso_fn() or "")
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
-        return _failure_receipt("clock_failed", f"cannot read current time: {exc}")
+        return _failure_receipt(
+            "clock_failed", f"cannot read current time: {exc}", migration_id=first_id
+        )
     metadata_cache: dict[str, tuple[dict[str, Any], str]] = {}
     storage_caches: dict[str, dict[str, Any]] = {}
     signature_before = _seed_sync_storage_signature(resolved)
-    prepared, early_receipt = _prepare_attempt(
+    prepared_sequence, early_receipt = _prepare_sequence(
         resolved,
+        specs,
         now_iso=now_iso,
         metadata_cache=metadata_cache,
         storage_caches=storage_caches,
@@ -940,11 +1325,12 @@ def _run_provider_cutover_seed_sync(
     prepared_signature = (
         signature_before if signature_before == _seed_sync_storage_signature(resolved) else None
     )
-    return _apply_under_lock(
+    return _apply_sequence_under_lock(
         resolved,
         now_iso=now_iso,
         lock_timeout_s=lock_timeout_s,
-        prepared=prepared,
+        specs=specs,
+        prepared_sequence=prepared_sequence,
         prepared_signature=prepared_signature,
         metadata_cache=metadata_cache,
         storage_caches=storage_caches,
@@ -973,6 +1359,18 @@ def _merge_applied_receipts(primary: dict[str, Any], secondary: dict[str, Any]) 
     return merged
 
 
+def run_data_fixes_sync(
+    data_dir: Path | str,
+    *,
+    now_iso_fn: Callable[[], str] = _now_iso,
+    lock_timeout_s: float = DEFAULT_LOCK_TIMEOUT_S,
+) -> dict[str, Any]:
+    """Apply the astragon/Critical Reflex data fixes to a JSON registry."""
+    return _run_migration_sequence(
+        data_dir, [DATA_FIXES_SPEC], now_iso_fn=now_iso_fn, lock_timeout_s=lock_timeout_s
+    )
+
+
 def run_seed_sync(
     data_dir: Path | str,
     *,
@@ -980,18 +1378,9 @@ def run_seed_sync(
     lock_timeout_s: float = DEFAULT_LOCK_TIMEOUT_S,
 ) -> dict[str, Any]:
     """Run the startup registry migrations and return a combined receipt."""
-    primary = _run_provider_cutover_seed_sync(
-        data_dir, now_iso_fn=now_iso_fn, lock_timeout_s=lock_timeout_s
+    return _run_migration_sequence(
+        data_dir,
+        [PROVIDER_CUTOVER_SPEC, DATA_FIXES_SPEC],
+        now_iso_fn=now_iso_fn,
+        lock_timeout_s=lock_timeout_s,
     )
-    if primary.get("ok") is False or primary.get("status") in {"failed", "timeout", "skipped"}:
-        return primary
-    from src.bridge.source_registry_data_fixes_sync import run_data_fixes_sync
-
-    secondary = run_data_fixes_sync(data_dir, now_iso_fn=now_iso_fn, lock_timeout_s=lock_timeout_s)
-    if secondary.get("status") == "applied":
-        if primary.get("status") == "applied":
-            return _merge_applied_receipts(primary, secondary)
-        return secondary
-    if secondary.get("ok") is False:
-        return secondary
-    return primary
