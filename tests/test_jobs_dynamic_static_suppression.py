@@ -278,7 +278,7 @@ def test_explicit_static_selection_bypasses_dynamic_suppression():
 
         assert calls["static"] == 1
         row = next(item for item in report["sources"] if item["name"] == STATIC_SOURCE_NAME)
-        assert row["status"] == "ok"
+        assert row["status"] == "error"
         assert row.get("exclusionReason", "") != "dynamic_redundant_provider"
 
 
@@ -307,7 +307,7 @@ def test_provider_failure_later_allows_static_source_to_run_again():
 
             assert calls["static"] == 1
             row = next(item for item in report["sources"] if item["name"] == STATIC_SOURCE_NAME)
-            assert row["status"] == "ok"
+            assert row["status"] == "error"
             assert row.get("exclusionReason", "") != "dynamic_redundant_provider"
     finally:
         jf.default_source_loaders = previous_default_loaders

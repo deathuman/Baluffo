@@ -704,7 +704,7 @@ def test_stage_reclassifies_zero_kept_static_manual_no_jobs_sources(monkeypatch)
     )
 
     report = source_reports[0]
-    assert report["status"] == "ok"
+    assert report["status"] == "error"
     assert report["keptCount"] == 0
     assert report["failureBucket"] == "js_required"
     assert report["zeroKeptClassification"] == "broken_extraction"

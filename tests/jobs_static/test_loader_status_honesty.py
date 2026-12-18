@@ -65,3 +65,22 @@ def test_static_plugin_zero_jobs_without_meta_is_not_ok() -> None:
     report = ctx.entry_report
     assert report["status"] == "error"
     assert report["error"]
+
+
+def test_static_plugin_jobs_without_meta_still_report_ok() -> None:
+    ctx = _make_static_context()
+    job = {
+        "title": "Game Programmer",
+        "jobLink": "https://example.com/careers/jobs/1",
+        "company": "Empty Board Studio",
+        "studio": "Empty Board Studio",
+        "source": "Empty Board Studio",
+        "adapter": "static",
+    }
+
+    _finalize_plugin_fast_path(ctx, [job], None, plugin_name="littlechicken")
+
+    report = ctx.entry_report
+    assert report["status"] == "ok"
+    assert report["keptCount"] == 1
+    assert report["error"] == ""

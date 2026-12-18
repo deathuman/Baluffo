@@ -213,7 +213,7 @@ def test_run_pipeline_writes_parser_regression_queue_for_top_level_site_changed_
         assert str(queue_rows[0].get("source") or "") == "Site Changed Studio"
         assert str(queue_rows[0].get("oldUrl") or "") == "https://example.com/careers"
         assert str(queue_rows[0].get("currentUrl") or "") == "https://example.com/careers/updated"
-        assert str(queue_rows[0].get("lastStatus") or "") == "ok"
+        assert str(queue_rows[0].get("lastStatus") or "") == "error"
         assert str(queue_rows[0].get("classification") or "") == "site_changed"
         assert str((report.get("outputs") or {}).get("parserRegressionQueue") or "") == str(
             queue_path

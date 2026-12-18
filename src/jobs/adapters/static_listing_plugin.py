@@ -435,17 +435,13 @@ def _finalize_plugin_fast_path(
     rejected_static_artifacts = max(0, original_plugin_count - len(plugin_jobs))
     if rejected_static_artifacts:
         ctx.entry_report["staticArtifactRowsRejected"] = rejected_static_artifacts
-    if plugin_meta is None:
-        ctx.entry_report["status"] = "error"
-        if not ctx.entry_report.get("error"):
-            ctx.entry_report["error"] = "no jobs extracted from source pages"
-        return
-    _apply_static_plugin_meta(ctx, plugin_meta)
+    if plugin_meta is not None:
+        _apply_static_plugin_meta(ctx, plugin_meta)
     if plugin_jobs:
         ctx.entry_report["status"] = "ok"
         ctx.entry_report["error"] = ""
         return
-    if original_plugin_count and rejected_static_artifacts:
+    if plugin_meta is None or (original_plugin_count and rejected_static_artifacts):
         ctx.entry_report["status"] = "error"
         if not ctx.entry_report.get("error"):
             ctx.entry_report["error"] = "no jobs extracted from source pages"
