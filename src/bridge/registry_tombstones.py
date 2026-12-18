@@ -121,7 +121,7 @@ def add_tombstone(
     bucket: str,
     tombstones: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    records = dict(tombstones or load_tombstones())
+    records = dict(tombstones) if tombstones is not None else load_tombstones()
     source_row = canonicalize_registry_row(row, bucket=bucket)
     source_id = source_identity(source_row)
     records[source_id] = _normalize_tombstone_record(

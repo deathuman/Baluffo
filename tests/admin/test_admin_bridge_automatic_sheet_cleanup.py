@@ -124,6 +124,15 @@ def _startup_mocks():
             "_get_discovery_service",
             return_value=mock.Mock(drain_pending_registry_reconciliation=mock.Mock(return_value=0)),
         ),
+        mock.patch(
+            "src.bridge.admin_task_runtime.run_seed_sync",
+            return_value={
+                "ok": True,
+                "status": "noop",
+                "changed": False,
+                "changedCount": 0,
+            },
+        ),
     )
 
 

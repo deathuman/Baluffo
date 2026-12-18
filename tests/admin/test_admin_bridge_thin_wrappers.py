@@ -100,6 +100,10 @@ def test_on_bridge_started_runs_lifecycle_cleanup_before_startup_sync_without_le
         calls.append("startup_sync")
         return {"ok": True, "scheduled": True}
 
+    def startup_seed_sync(*_args, **_kwargs) -> dict[str, object]:
+        calls.append("seed_sync")
+        return {"ok": True, "status": "noop"}
+
     def startup_sheet_cleanup(*_args, **_kwargs) -> dict[str, object]:
         calls.append("sheet_cleanup")
         return {
@@ -133,6 +137,10 @@ def test_on_bridge_started_runs_lifecycle_cleanup_before_startup_sync_without_le
             side_effect=registry_compact,
         ),
         mock.patch(
+            "src.bridge.admin_task_runtime.run_seed_sync",
+            side_effect=startup_seed_sync,
+        ),
+        mock.patch(
             "src.bridge.admin_task_runtime.run_automatic_sheet_cleanup",
             side_effect=startup_sheet_cleanup,
         ),
@@ -149,6 +157,7 @@ def test_on_bridge_started_runs_lifecycle_cleanup_before_startup_sync_without_le
     assert calls == [
         "runtime_cleanup",
         "registry_compact",
+        "seed_sync",
         "sheet_cleanup",
         "cleanup",
         "startup_sync",
@@ -171,6 +180,7 @@ def test_on_bridge_started_runs_lifecycle_cleanup_before_startup_sync_without_le
             "skipped": [],
             "errors": [],
         },
+        "seedSync": {"ok": True, "status": "noop"},
         "sheetCleanup": {
             "ok": True,
             "status": "noop",
@@ -407,6 +417,7 @@ def test_on_bridge_started_records_each_startup_step_metric(
             "src.bridge.admin_task_runtime.compact_registry_journals",
             return_value={"checked": 0, "compacted": [], "errors": []},
         ),
+        mock.patch("src.bridge.admin_task_runtime.run_seed_sync", return_value={"ok": True}),
         mock.patch.object(admin_bridge, "cleanup_stale_startup_tasks", return_value={}),
         mock.patch.object(admin_bridge, "schedule_startup_sync_pull", return_value={}),
         mock.patch.object(
@@ -426,6 +437,7 @@ def test_on_bridge_started_records_each_startup_step_metric(
         "compaction_hold_seed",
         "runtime_evidence_journal_cleanup",
         "registry_journal_compaction",
+        "registry_seed_sync",
         "registry_sheet_cleanup",
         "stale_task_cleanup",
         "discovery_reconciliation_retry_drain",
@@ -504,6 +516,7 @@ def test_on_bridge_started_seeds_the_compaction_hold_before_startup_steps(
             "src.bridge.admin_task_runtime.compact_registry_journals",
             return_value={"checked": 0, "compacted": [], "errors": []},
         ),
+        mock.patch("src.bridge.admin_task_runtime.run_seed_sync", return_value={"ok": True}),
         mock.patch.object(admin_bridge, "cleanup_stale_startup_tasks", return_value={}),
         mock.patch.object(admin_bridge, "schedule_startup_sync_pull", return_value={}),
         mock.patch.object(

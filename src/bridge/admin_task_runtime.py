@@ -13,6 +13,7 @@ from src.bridge.fetch_report_summary import FETCH_REPORT_SUMMARY_FILE_NAME
 from src.bridge.job_availability_service import refresh_priority_manifest_in_background
 from src.bridge.lifecycle_reaper import start_lifecycle_reaper
 from src.bridge.report_normalizer import safe_int
+from src.bridge.source_registry_seed_sync import run_seed_sync
 from src.bridge.source_registry_sheet_cleanup_automatic import run_automatic_sheet_cleanup
 from src.shared.fetch_report_identity import fetch_report_identity
 from src.shared.fetch_report_progress import FINAL_OUTPUT_KEYS, resolve_final_output_count
@@ -329,6 +330,72 @@ def _run_startup_sheet_cleanup(root_mod: Any) -> JsonObject:
     return payload
 
 
+def _startup_seed_sync_metric_fields(result: Any) -> JsonObject:
+    payload = result if isinstance(result, dict) else {}
+    return {
+        "status": str(payload.get("status") or ""),
+        "changed": bool(payload.get("changed")),
+        "changedCount": _safe_startup_int(payload.get("changedCount")),
+        "addedCount": len(payload.get("addedActiveRows") or []),
+        "retiredCount": len(payload.get("retiredRows") or []),
+        "errorCode": str(payload.get("errorCode") or ""),
+    }
+
+
+def _run_startup_seed_sync(root_mod: Any) -> JsonObject:
+    """Run the one-time provider cutover seed sync; never block startup on failure."""
+    try:
+        data_dir = Path(root_mod.RUNTIME_CONFIG.data_dir).resolve()
+        result = run_seed_sync(data_dir, now_iso_fn=root_mod.now_iso)
+    except Exception as exc:
+        result = {
+            "ok": False,
+            "status": "failed",
+            "changed": False,
+            "changedCount": 0,
+            "addedActiveRows": [],
+            "updatedActiveRows": [],
+            "removedInactiveRows": [],
+            "retiredRows": [],
+            "tombstonedIds": [],
+            "backupPath": "",
+            "verification": None,
+            "errorCode": "startup_seed_sync_failed",
+            "error": str(exc),
+        }
+    payload = result if isinstance(result, dict) else {}
+    status = str(payload.get("status") or "")
+    try:
+        if status in {"failed", "timeout"}:
+            root_mod.bridge_log(
+                "warn",
+                "registry_seed_sync_startup_failed",
+                status=status,
+                errorCode=payload.get("errorCode"),
+                error=payload.get("error"),
+            )
+        elif status == "skipped":
+            root_mod.bridge_log(
+                "info",
+                "registry_seed_sync_startup_skipped",
+                errorCode=payload.get("errorCode"),
+                error=payload.get("error"),
+            )
+        elif status == "applied":
+            root_mod.bridge_log(
+                "info",
+                "registry_seed_sync_startup_applied",
+                migrationId=payload.get("migrationId"),
+                changedCount=payload.get("changedCount"),
+                addedCount=len(payload.get("addedActiveRows") or []),
+                retiredCount=len(payload.get("retiredRows") or []),
+                backupPath=payload.get("backupPath"),
+            )
+    except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+        pass
+    return payload
+
+
 def _defer_startup_sync_pull(root_mod: Any) -> JsonObject:
     """Queue the startup pull behind the first-paint barrier.
 
@@ -397,6 +464,12 @@ def on_bridge_started(*, root_mod: Any) -> JsonObject:
             compacted=len(registry_journals.get("compacted") or []),
             errors=len(registry_journals.get("errors") or []),
         )
+    seed_sync = _run_startup_step(
+        root_mod,
+        "registry_seed_sync",
+        lambda: _run_startup_seed_sync(root_mod),
+        summarize=_startup_seed_sync_metric_fields,
+    )
     sheet_cleanup = _run_startup_step(
         root_mod,
         "registry_sheet_cleanup",
@@ -438,6 +511,7 @@ def on_bridge_started(*, root_mod: Any) -> JsonObject:
         "compactionHold": compaction_hold,
         "runtimeEvidenceJournals": runtime_journals,
         "registryJournals": registry_journals,
+        "seedSync": seed_sync,
         "sheetCleanup": sheet_cleanup,
         "cleanup": cleanup,
         "discoveryReconciliation": discovery_retries,

@@ -41,7 +41,7 @@ The tracked registry defaults live under `data/defaults/`:
 - `data/defaults/source-registry-active.seed.json`
 - `data/defaults/source-registry-pending.seed.json`
 
-Runtime active/pending registry files override those seeds locally. Admin actions, discovery approval, migration link apply/clear, and source-sync reconciliation write the runtime files, not the seeds.
+Runtime active/pending registry files override those seeds locally. Admin actions, discovery approval, migration link apply/clear, and source-sync reconciliation write the runtime files, not the seeds. The bridge startup also runs the one-time Riot Games Greenhouse / 11 Bit Studios Recruitee seed sync on the JSON runtime registry (`registry_seed_sync`; see `docs/DATA_CONTRACT.md` section 5) so an existing runtime registry receives the canonical rows and legacy static tombstones without a host command.
 
 ## Baseline Evidence
 
