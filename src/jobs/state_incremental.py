@@ -205,15 +205,26 @@ def compute_next_eligible_check_at(entry: dict[str, Any], *, adapter: str, check
     return (checked_dt + timedelta(minutes=max(1, int(window_minutes or 1)))).isoformat()
 
 
+def _is_rate_limit_cooldown(entry: dict[str, Any]) -> bool:
+    persisted_reason = norm_text(entry.get("cooldownReason"))
+    if persisted_reason in {"http_429", "429", "rate_limit", "rate_limit_cooldown"}:
+        return True
+    last_error = norm_text(entry.get("lastError"))
+    return (
+        "429" in last_error
+        or "too many requests" in last_error
+        or "rate limit" in last_error
+        or "rate_limit" in last_error
+    )
+
+
 def _quarantine_decision(entry: dict[str, Any], now_dt: datetime) -> dict[str, str] | None:
     quarantined_until = parse_datetime(entry.get("quarantinedUntilAt"))
     if quarantined_until and quarantined_until > now_dt:
         # A provider board's circuit breaker lives on its own state row.  The
         # family loader still runs, but this board does no network work.
         reason = (
-            "rate_limit_cooldown"
-            if "429" in norm_text(entry.get("lastError"))
-            else "circuit_breaker_active"
+            "rate_limit_cooldown" if _is_rate_limit_cooldown(entry) else "circuit_breaker_active"
         )
         return {"cacheDecision": "cooldown_skip", "cacheDecisionReason": reason}
     return None

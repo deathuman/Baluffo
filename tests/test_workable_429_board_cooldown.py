@@ -12,7 +12,8 @@ import pytest
 from src.jobs.adapters import provider_api
 from src.jobs.adapters.plugins.provider_api import json_feed as json_feed_runner
 from src.jobs.pipeline_source_results import _apply_partial_errors_and_low_confidence
-from src.jobs.state_source_state import update_source_state_rows
+from src.jobs.state_incremental import get_incremental_cache_decision
+from src.jobs.state_source_state import normalize_source_state_payload, update_source_state_rows
 from tests.helpers.job_fixtures import _fixture
 
 
@@ -190,6 +191,15 @@ def test_workable_429_cooldown_skips_only_the_rate_limited_board_next_run(
     )
     assert state["Limited A (Workable)"]["quarantinedUntilAt"]
     assert state["Limited B (Workable)"]["quarantinedUntilAt"]
+    assert state["Limited A (Workable)"]["cooldownReason"] == "http_429"
+    assert state["Limited B (Workable)"]["cooldownReason"] == "http_429"
+    reloaded = normalize_source_state_payload(
+        {"sources": json.loads(json.dumps(state))},
+        updated_at=datetime.now(UTC).isoformat(),
+    )
+    state = reloaded["sources"]
+    assert state["Limited A (Workable)"]["cooldownReason"] == "http_429"
+    assert state["Limited B (Workable)"]["cooldownReason"] == "http_429"
     state.pop("Good Studios (Workable)", None)
 
     deps.fetched_urls.clear()
@@ -218,3 +228,53 @@ def test_workable_429_cooldown_skips_only_the_rate_limited_board_next_run(
     assert {detail["cacheDecision"] for detail in skipped} == {"cooldown_skip"}
     assert {detail["cacheDecisionReason"] for detail in skipped} == {"rate_limit_cooldown"}
     assert captured["family_status"] == "partial"
+
+
+@pytest.mark.parametrize(
+    "error_text",
+    ["Too Many Requests", "HTTP 429 Too Many Requests"],
+)
+def test_workable_rate_limit_quarantine_reason_is_consistent_for_both_error_shapes(
+    error_text: str,
+) -> None:
+    now = datetime.now(UTC)
+    entry = {
+        "quarantinedUntilAt": (now + timedelta(minutes=30)).isoformat(),
+        "lastError": error_text,
+    }
+    decision = get_incremental_cache_decision(
+        "Limited A (Workable)",
+        {"Limited A (Workable)": entry},
+        adapter="workable",
+        respect_quarantine=True,
+    )
+    assert decision == {
+        "cacheDecision": "cooldown_skip",
+        "cacheDecisionReason": "rate_limit_cooldown",
+    }
+
+
+def test_workable_cooldown_reason_survives_reload_without_429_error_text() -> None:
+    now = datetime.now(UTC)
+    payload = {
+        "sources": {
+            "Limited A (Workable)": {
+                "quarantinedUntilAt": (now + timedelta(minutes=30)).isoformat(),
+                "lastError": "upstream unavailable",
+                "cooldownReason": "http_429",
+            }
+        }
+    }
+    reloaded = normalize_source_state_payload(payload, updated_at=now.isoformat())
+    entry = reloaded["sources"]["Limited A (Workable)"]
+    assert entry["cooldownReason"] == "http_429"
+    decision = get_incremental_cache_decision(
+        "Limited A (Workable)",
+        reloaded["sources"],
+        adapter="workable",
+        respect_quarantine=True,
+    )
+    assert decision == {
+        "cacheDecision": "cooldown_skip",
+        "cacheDecisionReason": "rate_limit_cooldown",
+    }

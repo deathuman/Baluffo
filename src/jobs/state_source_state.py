@@ -193,6 +193,9 @@ def _copy_report_quarantine(entry: dict[str, Any], report: dict[str, Any]) -> No
     quarantined_until = clean_text(report.get("quarantinedUntilAt"))
     if quarantined_until:
         entry["quarantinedUntilAt"] = quarantined_until
+    cooldown_reason = clean_text(report.get("cooldownReason"))
+    if cooldown_reason:
+        entry["cooldownReason"] = cooldown_reason
 
 
 def _copy_report_fields(

@@ -511,6 +511,7 @@ def normalize_source_state_payload(
             "consecutiveFailures": _clamped_int(entry_src.get("consecutiveFailures"), 0, 0),
             "consecutiveZeroKept": _clamped_int(entry_src.get("consecutiveZeroKept"), 0, 0),
             "quarantinedUntilAt": clean_text(entry_src.get("quarantinedUntilAt")),
+            "cooldownReason": clean_text(entry_src.get("cooldownReason")),
             "lastFailureAt": clean_text(entry_src.get("lastFailureAt")),
             "lastError": clean_text(entry_src.get("lastError")),
             "lastZeroExtractionAt": clean_text(entry_src.get("lastZeroExtractionAt")),
