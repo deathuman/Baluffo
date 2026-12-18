@@ -25,7 +25,7 @@ PROOF_PAGE = """<!doctype html>
  "hiringOrganization": {"@type": "Organization", "name": "Runtime Pins Studio"},
  "jobLocation": {"@type": "Place", "address": {"@type": "PostalAddress",
    "addressLocality": "Remote", "addressCountry": "Remote"}},
- "url": "/jobs", "description": "Runtime pins proof job."}
+ "url": "/jobs/runtime-pins-animator", "description": "Runtime pins proof job."}
 </script>
 <script>fetch('/js-proof').catch(function () {});</script>
 </head><body><h1>Runtime Pins Proof</h1></body></html>
