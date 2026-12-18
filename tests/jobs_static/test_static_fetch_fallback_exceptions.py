@@ -78,6 +78,12 @@ def test_static_fetch_fallback_predicate_keeps_unexpected_runtime_errors_visible
     assert is_static_fetch_fallback_exception(RuntimeError("HTTP 429 Too Many Requests"))
     assert is_static_fetch_fallback_exception(RuntimeError("Network error for https://example.com"))
     assert is_static_fetch_fallback_exception(TimeoutError("timed out"))
+    for shape in (
+        "Request failed with 500",
+        "HTTPError: 502",
+        "upstream returned 503",
+    ):
+        assert is_static_fetch_fallback_exception(RuntimeError(shape))
     assert not is_static_fetch_fallback_exception(RuntimeError("Unexpected URL"))
 
 

@@ -16,6 +16,7 @@ from src.jobs.adapters.static_runtime_support import (
 )
 from src.jobs.common.browser_fallback_policy import (
     browser_fallback_decision,
+    is_http_5xx_error,
     is_json_api_url,
 )
 
@@ -34,6 +35,13 @@ def test_static_browser_fallback_keeps_403_and_blocks_non_browser_failures() -> 
         False,
         "http_5xx",
     )
+    for shape in (
+        "Request failed with 500",
+        "HTTPError: 502",
+        "upstream returned 503",
+    ):
+        assert is_http_5xx_error(shape)
+        assert _should_try_listing_browser_fallback(url, shape) == (False, "http_5xx")
     assert _should_try_listing_browser_fallback(
         "https://studio.example/api/jobs?format=json", "HTTP 403 Forbidden"
     ) == (False, "json_api_url")

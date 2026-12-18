@@ -13,7 +13,6 @@ static queue allowlist names it.
 
 from __future__ import annotations
 
-import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -24,6 +23,7 @@ from src.jobs.common.config import (
 )
 from src.jobs.common.datetime_utils import parse_datetime
 from src.jobs.text_utils import clean_text
+from src.shared.failure_class import is_http_5xx_error_text
 
 NON_BROWSER_FIXABLE_CLASSIFICATIONS = frozenset(
     {"dns_error", "ssl_certificate_error", "http_5xx", "server_error"}
@@ -66,20 +66,12 @@ _NON_BROWSER_FIXABLE_ERROR_MARKERS = (
     "request deadline exceeded",
     "total batch deadline exceeded",
 )
-_HTTP_5XX_PATTERNS = (
-    re.compile(r"\bhttp(?:\s+error)?\s+5\d\d\b"),
-    re.compile(r"\bstatus(?:\s*code)?\s*[:=]?\s*5\d\d\b"),
-    re.compile(
-        r"\b5\d\d\s+(?:internal server error|bad gateway|service unavailable|gateway timeout)\b"
-    ),
-)
 _JSON_API_QUERY_KEYS = frozenset({"format", "output", "alt"})
 SOURCE_BROWSER_FALLBACK_COOLDOWN_REASON = "source_cooldown_active"
 
 
 def is_http_5xx_error(error: Any) -> bool:
-    text = clean_text(error).lower()
-    return any(pattern.search(text) for pattern in _HTTP_5XX_PATTERNS)
+    return is_http_5xx_error_text(clean_text(error))
 
 
 def is_dns_error(error: Any) -> bool:

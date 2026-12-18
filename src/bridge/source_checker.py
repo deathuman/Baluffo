@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlparse
 
+from src.shared.failure_class import is_http_5xx_error_text
 from src.shared.json_shapes import as_json_list as _as_list
 from src.source_discovery.provider_inference import infer_web_candidate
 from src.source_registry import normalize_source_url
@@ -34,7 +35,9 @@ def _is_expected_embedded_fetch_error(exc: Exception) -> bool:
     if not isinstance(exc, RuntimeError):
         return False
     msg = str(exc or "")
-    return any(token in msg for token in _EXPECTED_EMBEDDED_FETCH_RUNTIME_ERROR_TOKENS)
+    return is_http_5xx_error_text(msg) or any(
+        token in msg for token in _EXPECTED_EMBEDDED_FETCH_RUNTIME_ERROR_TOKENS
+    )
 
 
 def _append_embedded_fetch_error(errors: list[str], label: str, exc: Exception) -> None:

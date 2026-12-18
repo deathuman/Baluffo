@@ -19,6 +19,7 @@ from src.shared.failure_class import (
     NO_JOBS,
     RATE_LIMITED,
     REDIRECT_LOOP,
+    SERVER_ERROR,
     TIMEOUT,
     _class_for_http_status,
     classify_source_failure,
@@ -40,6 +41,9 @@ def _classify(**overrides: object) -> str:
         ("HTTP 410 Gone", DEAD_BOARD),
         ("HTTP 403 forbidden", BLOCKED),
         ("HTTP 429 Too Many Requests", RATE_LIMITED),
+        ("Request failed with 500", SERVER_ERROR),
+        ("HTTPError: 502", SERVER_ERROR),
+        ("upstream returned 503", SERVER_ERROR),
         ("time budget exceeded (90s)", TIMEOUT),
         ("request deadline exceeded (20.0s)", TIMEOUT),
         (
@@ -65,7 +69,7 @@ def test_deterministic_classes_are_not_retryable(name: str) -> None:
     assert not is_retryable_failure_class(name)
 
 
-@pytest.mark.parametrize("name", [BLOCKED, RATE_LIMITED, TIMEOUT, NO_JOBS])
+@pytest.mark.parametrize("name", [BLOCKED, RATE_LIMITED, SERVER_ERROR, TIMEOUT, NO_JOBS])
 def test_transient_classes_stay_retryable(name: str) -> None:
     assert is_retryable_failure_class(name)
 

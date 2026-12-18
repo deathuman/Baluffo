@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from src.exceptions import AdapterValidationError
 from src.jobs.common.http import HttpStatusError
+from src.shared.failure_class import is_http_5xx_error_text
 
 EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS = (
     AdapterValidationError,
@@ -40,7 +41,9 @@ def is_provider_api_source_exception(exc: Exception) -> bool:
     if not isinstance(exc, RuntimeError):
         return False
     message = str(exc or "")
-    return any(token in message for token in _EXPECTED_RUNTIME_ERROR_TOKENS)
+    return is_http_5xx_error_text(message) or any(
+        token in message for token in _EXPECTED_RUNTIME_ERROR_TOKENS
+    )
 
 
 def reraise_unexpected_provider_api_source_exception(exc: Exception) -> None:

@@ -60,6 +60,27 @@ RETRYABLE_FAILURE_CLASSES = frozenset(
 
 ALL_FAILURE_CLASSES = NON_RETRYABLE_FAILURE_CLASSES | RETRYABLE_FAILURE_CLASSES
 
+# Shared 5xx detection used by failure classification and browser-fallback policy.
+HTTP_5XX_ERROR_PATTERN = (
+    r"(?:"
+    r"\bhttp\w*\s*[:=]?\s*5\d\d\b"
+    r"|\bhttp/\d(?:\.\d)?\s+5\d\d\b"
+    r"|\bstatus(?:\s*code)?\s*[:=]?\s*5\d\d\b"
+    r"|\brequest\s+failed(?:\s+with)?\s*[:=]?\s*(?:http\s+)?5\d\d\b"
+    r"|\b(?:upstream|server|origin|endpoint|api|host|service)\s+"
+    r"(?:returned|responded(?:\s+with)?|answered)\s+(?:http\s+)?5\d\d\b"
+    r"|\berror(?:\s+code)?\s*[:=]\s*5\d\d\b"
+    r"|\b5\d\d\s+(?:internal\s+server\s+error|server\s+error|bad\s+gateway"
+    r"|service\s+unavailable|gateway\s+timeout)\b"
+    r")"
+)
+HTTP_5XX_ERROR_RE = re.compile(HTTP_5XX_ERROR_PATTERN, re.IGNORECASE)
+
+
+def is_http_5xx_error_text(value: Any) -> bool:
+    return bool(HTTP_5XX_ERROR_RE.search(str(value or "")))
+
+
 # Ordered most-specific first. ``time budget exceeded`` must win over the generic
 # ``timeout`` spelling, and the 4xx checks must not read a 504 as a 5xx timeout.
 _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -87,7 +108,8 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         SERVER_ERROR,
         re.compile(
-            r"http\s+5\d\d\b|internal\s+server\s+error|bad\s+gateway|service\s+unavailable",
+            HTTP_5XX_ERROR_PATTERN
+            + r"|internal\s+server\s+error|bad\s+gateway|service\s+unavailable",
             re.IGNORECASE,
         ),
     ),
@@ -318,7 +340,10 @@ __all__ = [
     "SITE_CHANGED",
     "TIMEOUT",
     "UNKNOWN",
+    "HTTP_5XX_ERROR_PATTERN",
+    "HTTP_5XX_ERROR_RE",
     "classify_source_failure",
+    "is_http_5xx_error_text",
     "is_retryable_failure_class",
     "is_retryable_source_row",
     "normalize_failure_class",

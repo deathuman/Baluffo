@@ -31,6 +31,7 @@ from src.jobs.common.taxonomy import (
 from src.jobs.text_utils import clean_text, norm_text, normalize_url
 from src.shared.utils import coerce_int, env_flag
 
+from ...shared.failure_class import is_http_5xx_error_text
 from ..common import config as common_config
 from ..common.browser_fallback_policy import is_non_browser_fixable_failure
 from .static_cookie_retry import (
@@ -172,7 +173,7 @@ def is_static_fetch_fallback_exception(exc: Exception) -> bool:
     if not isinstance(exc, RuntimeError):
         return False
     msg = str(exc or "")
-    return any(
+    return is_http_5xx_error_text(msg) or any(
         token in msg
         for token in (
             "HTTP 4",
