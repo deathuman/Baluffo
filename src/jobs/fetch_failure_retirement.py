@@ -190,6 +190,13 @@ def _quarantine_open_skip_reason(
     return ""
 
 
+def _is_single_403_or_429_failure(entry: Mapping[str, Any], failure_count: int) -> bool:
+    if failure_count > 1:
+        return False
+    error = clean_text(entry.get("lastError")).lower()
+    return any(token in error for token in ("403", "forbidden", "429", "too many requests"))
+
+
 def _retirement_skip_reason(
     *,
     policy: Mapping[str, int],
@@ -204,6 +211,8 @@ def _retirement_skip_reason(
     entry: Mapping[str, Any],
     now_dt: datetime,
 ) -> str:
+    if _is_single_403_or_429_failure(entry, failure_count):
+        return "single_403_or_429"
     if policy["retirementThreshold"] <= 0:
         return "quarantine_below_retirement_policy"
     if failure_count < policy["retirementThreshold"]:

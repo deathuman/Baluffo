@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.jobs.common.browser_fallback_policy import apply_source_browser_fallback_cooldown
 from src.jobs.text_utils import clean_text, normalize_url
 from src.shared.zero_extraction import zero_extraction_reason
 
@@ -287,6 +288,11 @@ def _apply_browser_state(
         report=report,
         finished_at=finished_at,
         circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
+    )
+    apply_source_browser_fallback_cooldown(
+        entry,
+        report=report,
+        finished_at=finished_at,
     )
     if entry["lastKeptCount"] > 0:
         for key in (

@@ -72,11 +72,6 @@ def build_browser_fallback_queue(
             if not bool(item.get("browserFallbackRecommended")):
                 continue
             classification = norm_text(item.get("classification"))
-            if not is_browser_fallback_queue_eligible(
-                classification=classification,
-                error=item.get("error"),
-            ):
-                continue
             source_id = clean_text(item.get("sourceId"))
             name = clean_text(item.get("name"))
             studio = clean_text(item.get("studio"))
@@ -85,6 +80,12 @@ def build_browser_fallback_queue(
             ]
             canonical = pick_canonical_listing_url(clean_pages) if clean_pages else None
             if not canonical:
+                continue
+            if not is_browser_fallback_queue_eligible(
+                classification=classification,
+                error=item.get("error"),
+                url=canonical,
+            ):
                 continue
             profile = domain_profile_for_url(canonical)
             if clean_text(profile.get("job_provider")):

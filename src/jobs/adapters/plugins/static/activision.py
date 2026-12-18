@@ -11,6 +11,7 @@ from src.jobs.adapters.plugins.static._runner import (
     SimpleStaticContext,
     SimpleStaticPlugin,
     simple_static_run,
+    try_static_plugin_browser_fallback,
 )
 from src.jobs.adapters.plugins.types import AdapterPluginContext
 from src.jobs.models import RawJob
@@ -94,7 +95,9 @@ def run(
         if rows:
             return rows
         if callable(try_playwright):
-            browser_html, _ = try_playwright(ctx.page_url, max(3, min(timeout_s, 20)))
+            browser_html, _ = try_static_plugin_browser_fallback(
+                try_playwright, ctx.page_url, max(3, min(timeout_s, 20))
+            )
             if browser_html:
                 rows = parser(
                     browser_html,

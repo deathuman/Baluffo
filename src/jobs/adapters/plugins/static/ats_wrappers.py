@@ -7,6 +7,7 @@ from typing import Any
 
 from src.jobs.adapters.plugins.static import _heuristics
 from src.jobs.adapters.plugins.static._rendered_cards import extract_rendered_card_jobs
+from src.jobs.adapters.plugins.static._runner import try_static_plugin_browser_fallback
 from src.jobs.adapters.plugins.types import AdapterPluginContext
 from src.jobs.adapters.static_runtime_support import is_static_fetch_fallback_exception
 from src.jobs.models import RawJob
@@ -91,7 +92,9 @@ def run(
         allow_any_anchor=True,
     )
     if not rows and callable(try_playwright):
-        browser_html, _ = try_playwright(page_url, max(3, min(timeout_s, 25)))
+        browser_html, _ = try_static_plugin_browser_fallback(
+            try_playwright, page_url, max(3, min(timeout_s, 25))
+        )
         if browser_html:
             html = browser_html
             rows = extract_rendered_card_jobs(

@@ -85,6 +85,7 @@ def _read_scrapy_browser_queue() -> list[dict[str, Any]]:
         if not isinstance(row, dict) or not is_browser_fallback_queue_eligible(
             classification=row.get("classification"),
             error=row.get("reason"),
+            url=row.get("page"),
         ):
             continue
         # Legacy queues may still carry the same canonical page under more than

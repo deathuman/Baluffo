@@ -27,6 +27,7 @@ from src.jobs.adapters.static_runtime_support import (
     is_static_fetch_fallback_exception,
     safe_page_urljoin,
 )
+from src.jobs.common.browser_fallback_policy import browser_fallback_block_reason
 from src.jobs.models import RawJob
 from src.jobs.page_gating import (
     classify_job_page,
@@ -407,6 +408,21 @@ def generic_parser_then_detail_links(
     )
 
 
+def try_static_plugin_browser_fallback(
+    try_playwright: Callable[[str, int], tuple[str, str]] | None,
+    page_url: str,
+    timeout_s: int,
+    *,
+    error: str = "",
+) -> tuple[str, str]:
+    """Call a static plugin's browser fallback only when policy allows it."""
+    if not callable(try_playwright):
+        return "", ""
+    if browser_fallback_block_reason(page_url, error=error):
+        return "", ""
+    return try_playwright(page_url, timeout_s)
+
+
 def _fetch_html(
     fetch_text: Callable[[str, int], str],
     page_url: str,
@@ -420,8 +436,11 @@ def _fetch_html(
     except _EXPECTED_STATIC_PLUGIN_FETCH_EXCEPTIONS as exc:
         if not is_static_fetch_fallback_exception(exc):
             raise
-        if spec.playwright_on_fetch_error and try_playwright:
-            html, _ = try_playwright(page_url, max(3, min(timeout_s, 30)))
+        blocked = browser_fallback_block_reason(page_url, error=str(exc))
+        if spec.playwright_on_fetch_error and try_playwright and not blocked:
+            html, _ = try_static_plugin_browser_fallback(
+                try_playwright, page_url, max(3, min(timeout_s, 30)), error=str(exc)
+            )
             if html:
                 return html
         if spec.parser_stale_hint:
@@ -429,13 +448,15 @@ def _fetch_html(
             _meta(
                 source_row,
                 classification,
-                browser_fallback_recommended=bool(recommend),
+                browser_fallback_recommended=bool(recommend) and not blocked,
                 extractor_hint="fetch_failed",
                 error=str(exc),
             )
         return ""
     if spec.playwright_on_js_shell and try_playwright and _heuristics.detect_js_shell(html):
-        rendered_html, _ = try_playwright(page_url, max(3, min(timeout_s, 30)))
+        rendered_html, _ = try_static_plugin_browser_fallback(
+            try_playwright, page_url, max(3, min(timeout_s, 30))
+        )
         return rendered_html or html
     return html
 
@@ -458,7 +479,9 @@ def _blocked_by_page_gate(
         return False
     if gate_reason == "dead_listing_page":
         if try_playwright:
-            rendered_html, _ = try_playwright(page_url, max(3, min(timeout_s, 30)))
+            rendered_html, _ = try_static_plugin_browser_fallback(
+                try_playwright, page_url, max(3, min(timeout_s, 30))
+            )
             if rendered_html and rendered_html != html:
                 job_like2, _ = classify_job_page(
                     rendered_html,

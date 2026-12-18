@@ -16,6 +16,7 @@ from src.jobs.adapters.plugins.static._runner import (
     stamp_static_plugin_rows,
     static_plugin_blocked_by_js_shell,
     static_plugin_context_values,
+    try_static_plugin_browser_fallback,
 )
 from src.jobs.adapters.plugins.types import AdapterPluginContext
 from src.jobs.adapters.provider_parsers import parse_generic_location_fields
@@ -95,7 +96,9 @@ def run(
             source_id=source_id,
         )
     if not rows and callable(try_playwright):
-        browser_html, _ = try_playwright(page_url, max(3, min(timeout_s, 30)))
+        browser_html, _ = try_static_plugin_browser_fallback(
+            try_playwright, page_url, max(3, min(timeout_s, 30))
+        )
         if browser_html:
             rows = _collect_blizzard_jobs(
                 fetch_text=fetch_text,

@@ -34,6 +34,7 @@ from src.jobs.adapters.static_runtime_support import (
     static_deadline_error_token,
 )
 from src.jobs.adapters.static_zero_kept_guard import promote_clean_zero_kept
+from src.jobs.common.browser_fallback_policy import browser_fallback_decision
 from src.jobs.page_gating import (
     classify_job_page,
     looks_like_static_parser_noise_title,
@@ -113,7 +114,7 @@ def _invoke_static_plugin(
             parse_jobpostings_from_html=_sl.parse_jobpostings_from_html,
             fetch_html_cached=fetch_html_cached,
             maybe_fetch_kojima_job_listing_html=_sl.maybe_fetch_kojima_job_listing_html,
-            try_playwright=ctx.run_deps.try_playwright,
+            try_playwright=ctx.guarded_try_playwright(),
         )
     )
     record_listing_read_validators(ctx, captured)
@@ -488,19 +489,14 @@ def _should_try_listing_browser_fallback(
     error_text: str,
     *,
     anti_bot_browser_retry: bool = False,
+    source_state: dict[str, Any] | None = None,
 ) -> tuple[bool, str]:
-    err_str = str(error_text or "")
-    err_lower = err_str.lower()
-    linked_in_throttle = "linkedin" in f"{url} {err_str}".lower()
-    if "403" in err_str:
-        return True, "403"
-    if anti_bot_browser_retry and ("429" in err_str or "too many requests" in err_lower):
-        return True, "429"
-    if linked_in_throttle and "429" in err_str:
-        return True, "429"
-    if "timeout" in err_lower or "timed out" in err_lower:
-        return True, "timeout"
-    return False, ""
+    return browser_fallback_decision(
+        url,
+        error_text,
+        anti_bot_browser_retry=anti_bot_browser_retry,
+        source_state=source_state,
+    )
 
 
 # pure — reads ctx field

@@ -41,6 +41,7 @@ def _row_eligible(row: dict[str, Any], classification: str) -> bool:
     return is_browser_fallback_queue_eligible(
         classification=classification,
         error=row.get("reason"),
+        url=row.get("page"),
     )
 
 

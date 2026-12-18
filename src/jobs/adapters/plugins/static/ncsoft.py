@@ -10,11 +10,13 @@ from typing import Any
 from src.jobs.adapters.html_parsers import strip_html_text
 from src.jobs.adapters.parsers.location import normalize_location_details
 from src.jobs.adapters.plugins.static import _heuristics
+from src.jobs.adapters.plugins.static._runner import try_static_plugin_browser_fallback
 from src.jobs.adapters.plugins.types import AdapterPluginContext
 from src.jobs.adapters.static_runtime_support import (
     is_static_fetch_fallback_exception,
     safe_page_urljoin,
 )
+from src.jobs.common.browser_fallback_policy import browser_fallback_block_reason
 from src.jobs.models import RawJob
 from src.jobs.text_utils import clean_text, normalize_url
 
@@ -203,12 +205,15 @@ def _listing_html(
         if not is_static_fetch_fallback_exception(exc):
             raise
         classification, recommend = _heuristics.classify_fetch_exception(exc)
-        if callable(try_playwright) and recommend:
-            html, _ = try_playwright(page_url, max(3, min(timeout_s, 25)))
+        blocked = browser_fallback_block_reason(page_url, error=str(exc))
+        if callable(try_playwright) and recommend and not blocked:
+            html, _ = try_static_plugin_browser_fallback(
+                try_playwright, page_url, max(3, min(timeout_s, 25)), error=str(exc)
+            )
             return html
         source_row["_staticPluginMeta"] = _heuristics.build_static_plugin_meta(
             classification,
-            browser_fallback_recommended=bool(recommend),
+            browser_fallback_recommended=bool(recommend) and not blocked,
             extractor_hint="fetch_failed",
             error=str(exc),
         )
@@ -289,7 +294,9 @@ def run(
 
     links = _job_links(html, page_url)
     if not links and callable(try_playwright):
-        browser_html, _ = try_playwright(page_url, max(3, min(timeout_s, 25)))
+        browser_html, _ = try_static_plugin_browser_fallback(
+            try_playwright, page_url, max(3, min(timeout_s, 25))
+        )
         if browser_html:
             html = browser_html
             links = _job_links(html, page_url)

@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from src.jobs.common.browser_fallback_policy import browser_fallback_block_reason
 from src.jobs.game_detection import looks_like_game_job
 from src.jobs.models import RawJob
 from src.jobs.state_incremental import get_incremental_cache_decision
@@ -159,6 +160,31 @@ class StaticSourceContext:
     # host's verifications for the remainder of this source's run; reset
     # naturally when the next pass builds a fresh context.
     detail_shell_strikes: dict[str, int] = field(default_factory=dict)
+
+    def guarded_try_playwright(
+        self,
+    ) -> Callable[[str, int], tuple[str, str]] | None:
+        """Wrap the browser helper with source cooldown and URL policy checks."""
+        try_playwright = self.run_deps.try_playwright
+        if try_playwright is None:
+            return None
+
+        def _guarded(url: str, timeout_s: int) -> tuple[str, str]:
+            blocked = browser_fallback_block_reason(url, source_state=self.state_entry)
+            if blocked:
+                self.entry_report["browserFallbackSkippedReason"] = blocked
+                return "", f"browser fallback skipped ({blocked})"
+            self.entry_report["browserFallbackAttempted"] = True
+            result = try_playwright(url, timeout_s)
+            html = result[0] if result else ""
+            error = result[1] if result and len(result) > 1 else ""
+            if html:
+                self.entry_report["browserFallbackUsed"] = True
+            if error:
+                self.entry_report["browserFallbackAttemptError"] = clean_text(error)
+            return result
+
+        return _guarded
 
     def __post_init__(self) -> None:
         if not self.pagination_budget_floor_s:

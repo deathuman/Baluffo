@@ -8,7 +8,10 @@ from typing import Any
 
 from src.jobs.adapters.html_parsers import html_fragment_lines, strip_html_text
 from src.jobs.adapters.plugins.static import _heuristics
-from src.jobs.adapters.plugins.static._runner import static_listing_job_row
+from src.jobs.adapters.plugins.static._runner import (
+    static_listing_job_row,
+    try_static_plugin_browser_fallback,
+)
 from src.jobs.adapters.plugins.types import AdapterPluginContext
 from src.jobs.adapters.provider_parsers import (
     normalize_location_details,
@@ -286,7 +289,9 @@ def run(
 
     rows = _extract_jobs(html, page_url=page_url, company=company, source_id=source_id)
     if not rows and callable(try_playwright):
-        browser_html, _ = try_playwright(page_url, max(3, min(timeout_s, 25)))
+        browser_html, _ = try_static_plugin_browser_fallback(
+            try_playwright, page_url, max(3, min(timeout_s, 25))
+        )
         if browser_html:
             html = browser_html
             rows = _extract_jobs(html, page_url=page_url, company=company, source_id=source_id)

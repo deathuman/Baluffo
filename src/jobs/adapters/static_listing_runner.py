@@ -62,6 +62,7 @@ from src.jobs.adapters.static_runtime_support import (
     is_terminal_static_redirect,
     static_source_budget_exhausted,
 )
+from src.jobs.common.browser_fallback_policy import browser_fallback_block_reason
 from src.jobs.common.config import STATIC_ASSET_URL_FILTER_ENABLED
 from src.jobs.common.fetch import fetch_with_retries
 from src.jobs.common.http import HttpStatusError
@@ -420,7 +421,17 @@ class StaticFetchRunner:
             url,
             err_str,
             anti_bot_browser_retry=self.anti_bot_browser_retry,
+            source_state=self.ctx.state_entry,
         )
+        if reason in {
+            "dns_error",
+            "ssl_certificate_error",
+            "http_5xx",
+            "json_api_url",
+            "source_cooldown_active",
+            "non_browser_fixable",
+        }:
+            self.entry_report["browserFallbackSkippedReason"] = reason
         try_playwright = self.deps.try_playwright
         browser_budget_s = 0
         if should_fallback and try_playwright is not None:
@@ -435,6 +446,8 @@ class StaticFetchRunner:
             result = try_playwright(url, browser_budget_s)
             html, fallback_error = result
             self.entry_report["browserFallbackAttempted"] = True
+            if reason in {"403", "429", "timeout"}:
+                self.entry_report["browserFallbackTrigger"] = reason
             if html:
                 self.entry_report["browserFallbackUsed"] = True
             if fallback_error:
@@ -767,6 +780,10 @@ class StaticFetchRunner:
 
         try_playwright = self.deps.try_playwright
         if try_playwright is None or not condition or not html:
+            return html
+        blocked = browser_fallback_block_reason(page_url, source_state=self.ctx.state_entry)
+        if blocked:
+            self.entry_report["browserFallbackSkippedReason"] = blocked
             return html
         fallback_timeout_s = effective_timeout_for_remaining_budget(
             timeout_s=max(1, timeout_s),

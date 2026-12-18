@@ -36,6 +36,7 @@ from src.jobs.adapters.plugins.static._runner import (
     record_static_plugin_empty_parse,
     stamp_static_plugin_rows,
     static_plugin_context_values,
+    try_static_plugin_browser_fallback,
 )
 from src.jobs.adapters.plugins.types import AdapterPluginContext
 from src.jobs.adapters.provider_parsers import parse_generic_location_fields
@@ -231,7 +232,9 @@ def run(
         # The bundle shape is the site's real source of truth, so a render is only
         # worth trying when it yielded nothing at all. The rendered DOM carries the
         # same strings, so the same extractor reads it.
-        rendered_html, _ = try_playwright(page_url, max(3, min(timeout_s, 30)))
+        rendered_html, _ = try_static_plugin_browser_fallback(
+            try_playwright, page_url, max(3, min(timeout_s, 30))
+        )
         if rendered_html:
             rows = _opening_rows(
                 js=rendered_html, page_url=page_url, company=company, source_id=source_id

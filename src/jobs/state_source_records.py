@@ -492,6 +492,16 @@ def normalize_source_state_payload(
             "browserEscalationQuarantinedUntilAt": clean_text(
                 entry_src.get("browserEscalationQuarantinedUntilAt")
             ),
+            "browserFallbackCooldownUntilAt": clean_text(
+                entry_src.get("browserFallbackCooldownUntilAt")
+            ),
+            "browserFallbackCooldownReason": clean_text(
+                entry_src.get("browserFallbackCooldownReason")
+            ),
+            "browserFallbackLastAttemptAt": clean_text(
+                entry_src.get("browserFallbackLastAttemptAt")
+            ),
+            "browserFallbackTrigger": clean_text(entry_src.get("browserFallbackTrigger")),
             "consecutiveFailures": _clamped_int(entry_src.get("consecutiveFailures"), 0, 0),
             "consecutiveZeroKept": _clamped_int(entry_src.get("consecutiveZeroKept"), 0, 0),
             "quarantinedUntilAt": clean_text(entry_src.get("quarantinedUntilAt")),

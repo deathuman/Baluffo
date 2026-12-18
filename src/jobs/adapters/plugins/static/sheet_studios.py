@@ -11,6 +11,7 @@ from src.jobs.adapters.plugins.static._rendered_cards import extract_rendered_ca
 from src.jobs.adapters.plugins.static._runner import (
     static_plugin_blocked_by_js_shell,
     static_plugin_context_values,
+    try_static_plugin_browser_fallback,
 )
 from src.jobs.adapters.plugins.types import AdapterPluginContext
 from src.jobs.adapters.static_detail_heuristics import (
@@ -318,7 +319,9 @@ def _rendered_rows(html, page_url, company, source_id, timeout_s, try_playwright
     )
     if rows or not callable(try_playwright):
         return rows, html
-    browser_html, _ = try_playwright(page_url, max(3, min(timeout_s, 25)))
+    browser_html, _ = try_static_plugin_browser_fallback(
+        try_playwright, page_url, max(3, min(timeout_s, 25))
+    )
     if not browser_html:
         return rows, html
     return (

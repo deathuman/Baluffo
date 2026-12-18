@@ -160,7 +160,9 @@ def classify_static_fetch_exception(
         classification = "timeout"
     return classification, (
         classification in common_config.STATIC_CLASSIFICATIONS_FOR_BROWSER_QUEUE
-        and not is_non_browser_fixable_failure(classification=classification, error=msg)
+        and not is_non_browser_fixable_failure(
+            classification=classification, error=msg, url=target_url
+        )
     )
 
 
