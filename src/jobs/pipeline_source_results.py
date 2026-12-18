@@ -835,10 +835,43 @@ def _apply_static_detail_evidence_to_report(
         report["failureBucket"] = FailureBucket.DETAILS_BROKEN.value
 
 
+def _report_has_empty_confirmation(report: dict[str, Any]) -> bool:
+    if bool(report.get("emptyConfirmed")) or (
+        norm_text(report.get("classification")) == "empty_confirmed"
+    ):
+        return True
+    for detail in as_json_list(report.get("details")):
+        if not isinstance(detail, dict):
+            continue
+        if bool(detail.get("emptyConfirmed")) or (
+            norm_text(detail.get("classification")) == "empty_confirmed"
+        ):
+            return True
+    return False
+
+
+def _apply_honest_zero_status(report: dict[str, Any]) -> None:
+    if report.get("status") != "ok" or _report_has_empty_confirmation(report):
+        return
+    fetched_count = int(report.get("fetchedCount") or 0)
+    kept_count = int(report.get("keptCount") or 0)
+    adapter_name = norm_text(report.get("adapter"))
+    zero_processed = fetched_count == 0 and kept_count == 0
+    zero_static_jobs = adapter_name in {"static", "scrapy_static"} and kept_count == 0
+    if not (zero_processed or zero_static_jobs):
+        return
+    report["status"] = "error"
+    if not clean_text(report.get("error")):
+        report["error"] = (
+            "no entries processed" if zero_processed else "no jobs extracted from source pages"
+        )
+
+
 def _classify_report_outcome(
     *,
     report: dict[str, Any],
 ) -> None:
+    _apply_honest_zero_status(report)
     cls_context = classification_context_from_source_detail(report)
     zero_kept_classification = classify_zero_kept(cls_context)
     failure_bucket = map_error_to_failure_bucket(cls_context)

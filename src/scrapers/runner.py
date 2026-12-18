@@ -293,6 +293,20 @@ def _validate_input(payload: Any) -> tuple[dict[str, Any] | None, str]:
     }, ""
 
 
+def _apply_zero_job_failure(
+    *,
+    ok: bool,
+    kept_count: int,
+    source_name: str,
+    error_text: str,
+    partial_errors: list[str],
+) -> tuple[bool, str, list[str]]:
+    if ok and kept_count == 0:
+        message = f"{source_name}: no entries processed"
+        return False, message, [*partial_errors, message]
+    return ok, error_text, partial_errors
+
+
 def _run_scrapy(validated: dict[str, Any]) -> dict[str, Any]:
     source = validated["source"]
     runtime = validated["runtime"]
@@ -317,17 +331,17 @@ def _run_scrapy(validated: dict[str, Any]) -> dict[str, Any]:
     # Test-only deterministic path that avoids network and Scrapy runtime.
     if _clean_text(os.getenv("BALUFFO_SCRAPY_RUNNER_SELFTEST")) == "1":
         return {
-            "ok": True,
+            "ok": False,
             "jobs": [],
             "details": [
                 {
                     "adapter": "scrapy_static",
                     "studio": studio,
                     "name": source_name,
-                    "status": "ok",
+                    "status": "error",
                     "fetchedCount": 0,
                     "keptCount": 0,
-                    "error": "",
+                    "error": f"{source_name}: no entries processed",
                     "classification": "needs_review",
                     "browserFallbackRecommended": False,
                     "top_reject_reasons": [],
@@ -452,6 +466,13 @@ def _run_scrapy(validated: dict[str, Any]) -> dict[str, Any]:
     stats = _stats_subset(crawler_stats)
     fetched_count = _to_int(stats.get("downloader/response_count"))
     kept_count = len(jobs)
+    ok, error_text, partial_errors = _apply_zero_job_failure(
+        ok=ok,
+        kept_count=kept_count,
+        source_name=source_name,
+        error_text=error_text,
+        partial_errors=partial_errors,
+    )
     classification = _classify_result(
         ok=ok,
         fetched_count=fetched_count,

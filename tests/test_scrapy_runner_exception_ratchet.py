@@ -83,6 +83,17 @@ def _validated_source() -> dict[str, Any]:
     }
 
 
+def test_scrapy_runner_marks_zero_jobs_crawl_as_not_ok() -> None:
+    with _fake_scrapy(None):
+        envelope = runner._run_scrapy(_validated_source())
+
+    assert envelope["ok"] is False
+    detail = envelope["details"][0]
+    assert detail["status"] == "error"
+    assert detail["keptCount"] == 0
+    assert detail["error"]
+
+
 def test_scrapy_runner_records_expected_crawl_failure() -> None:
     with _fake_scrapy(RuntimeError("crawler runtime failed")):
         envelope = runner._run_scrapy(_validated_source())
