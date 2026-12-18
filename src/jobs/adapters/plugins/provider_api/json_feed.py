@@ -16,7 +16,7 @@ import urllib.parse
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from typing import Any
 
@@ -54,6 +54,8 @@ SourceSlug = Callable[[dict[str, object]], str]
 JSON_FEED_SOURCE_FETCH_CONCURRENCY = 6
 WORKABLE_SOURCE_FETCH_CONCURRENCY = 1
 WORKABLE_REQUEST_MIN_INTERVAL_S = 1.0
+WORKABLE_429_COOLDOWN_MINUTES = 60
+WORKABLE_429_MIN_COOLDOWN_S = 60.0
 _RETRY_AFTER_CAP_S = 120.0
 
 
@@ -87,6 +89,35 @@ def _retry_after_header_value(exc: Exception) -> str:
             value = next((item for item in value if clean_text(item)), "")
         return clean_text(value)
     return ""
+
+
+def _is_rate_limit_error(exc: Exception) -> bool:
+    status_code = getattr(exc, "status_code", None)
+    try:
+        if int(status_code or 0) == 429:
+            return True
+    except (TypeError, ValueError, OverflowError):
+        pass
+    text = str(exc).lower()
+    return bool(re.search(r"\b429\b", text)) or "too many requests" in text
+
+
+def _workable_429_cooldown_until(exc: Exception) -> str:
+    retry_after_s = _retry_after_seconds(exc)
+    cooldown_s = (
+        max(WORKABLE_429_MIN_COOLDOWN_S, retry_after_s)
+        if retry_after_s > 0
+        else WORKABLE_429_COOLDOWN_MINUTES * 60.0
+    )
+    return (datetime.now(UTC) + timedelta(seconds=cooldown_s)).isoformat()
+
+
+def _apply_workable_429_cooldown(
+    entry_report: dict[str, object], adapter_name: str, exc: Exception
+) -> None:
+    if adapter_name == "workable" and _is_rate_limit_error(exc):
+        entry_report["quarantinedUntilAt"] = _workable_429_cooldown_until(exc)
+        entry_report["cooldownReason"] = "http_429"
 
 
 def _retry_after_seconds(exc: Exception) -> float:
@@ -598,6 +629,7 @@ def _run_json_feed_sources(
             reraise_unexpected_provider_api_source_exception(exc)
             entry_report["status"] = "error"
             entry_report["error"] = str(exc)
+            _apply_workable_429_cooldown(entry_report, adapter_name, exc)
             error_provider_url = endpoint
             error = f"{registry_adapter}:{source_name}: {exc}"
         entry_report["durationMs"] = _elapsed_ms(source_started)
@@ -626,12 +658,32 @@ def _run_json_feed_sources(
         provider_url=provider_url,
         details=details,
         errors=errors,
+        family_status=_family_status(details, errors),
     )
     if jobs:
         return jobs
     if errors:
         raise AdapterValidationError.from_errors(errors)
     return []
+
+
+def _family_status(details: list[dict[str, object]], errors: list[str]) -> str:
+    total = len(details)
+    if total <= 1:
+        return ""
+    failed = len(errors)
+    succeeded = sum(1 for detail in details if clean_text(detail.get("status")).lower() == "ok")
+    cooling_down = sum(
+        1
+        for detail in details
+        if clean_text(detail.get("status")).lower() == "excluded"
+        and clean_text(detail.get("cacheDecision")) == "cooldown_skip"
+    )
+    if (failed or cooling_down) and (succeeded or cooling_down):
+        return "partial"
+    if failed >= total:
+        return "failed"
+    return ""
 
 
 def _emit_json_feed_diagnostics(
@@ -641,6 +693,7 @@ def _emit_json_feed_diagnostics(
     provider_url: str,
     details: list[dict[str, object]],
     errors: list[str],
+    family_status: str = "",
 ) -> None:
     partial_failure = _partial_failure_summary(details, errors)
     if partial_failure is not None:
@@ -652,6 +705,7 @@ def _emit_json_feed_diagnostics(
             details=details,
             partial_errors=errors,
             partial_failure=partial_failure,
+            family_status=family_status,
         )
         return
     set_source_diagnostics(
@@ -661,6 +715,7 @@ def _emit_json_feed_diagnostics(
         provider_url=provider_url,
         details=details,
         partial_errors=errors,
+        family_status=family_status,
     )
 
 

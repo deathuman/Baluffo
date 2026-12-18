@@ -729,6 +729,9 @@ def _apply_partial_errors_and_low_confidence(
     partial_failure = as_json_object(diag.get("partialFailure"))
     if partial_failure:
         report["partialFailure"] = partial_failure
+    family_status = clean_text(diag.get("familyStatus"))
+    if family_status:
+        report["familyStatus"] = family_status
     if partial_errors:
         report["partialErrors"] = partial_errors
         summary = clean_text(partial_failure.get("summary"))

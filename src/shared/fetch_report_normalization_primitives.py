@@ -127,6 +127,9 @@ def _partial_failure_fields(source: dict[str, Any]) -> dict[str, Any]:
     ]
     if partial_errors:
         fields["partialErrors"] = partial_errors
+    family_status = _clean_text(source.get("familyStatus")).lower()
+    if family_status:
+        fields["familyStatus"] = family_status
     raw = as_json_object(source.get("partialFailure"))
     if raw:
         clean: dict[str, Any] = {}
@@ -456,5 +459,15 @@ def coerce_fetch_report_detail_row(detail: Any) -> dict[str, Any] | None:
     source_id = _clean_text(candidate.get("sourceId"))
     if source_id:
         row["sourceId"] = source_id
+    for key in (
+        "quarantinedUntilAt",
+        "cooldownReason",
+        "cacheDecision",
+        "cacheDecisionReason",
+        "exclusionReason",
+    ):
+        value = _clean_text(candidate.get(key))
+        if value:
+            row[key] = value
     row.update(_parser_accounting_fields(candidate))
     return row

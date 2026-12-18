@@ -17,6 +17,7 @@ def set_source_diagnostics(
     details: list[dict[str, Any]] | None = None,
     partial_errors: list[str] | None = None,
     partial_failure: dict[str, Any] | None = None,
+    family_status: str = "",
 ) -> None:
     payload: dict[str, Any] = {
         "adapter": clean_text(adapter) or "unknown",
@@ -27,6 +28,8 @@ def set_source_diagnostics(
     }
     if partial_failure:
         payload["partialFailure"] = partial_failure
+    if clean_text(family_status):
+        payload["familyStatus"] = clean_text(family_status)
     SOURCE_DIAGNOSTICS[source_name] = payload
 
 

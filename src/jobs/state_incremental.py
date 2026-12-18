@@ -210,7 +210,12 @@ def _quarantine_decision(entry: dict[str, Any], now_dt: datetime) -> dict[str, s
     if quarantined_until and quarantined_until > now_dt:
         # A provider board's circuit breaker lives on its own state row.  The
         # family loader still runs, but this board does no network work.
-        return {"cacheDecision": "cooldown_skip", "cacheDecisionReason": "circuit_breaker_active"}
+        reason = (
+            "rate_limit_cooldown"
+            if "429" in norm_text(entry.get("lastError"))
+            else "circuit_breaker_active"
+        )
+        return {"cacheDecision": "cooldown_skip", "cacheDecisionReason": reason}
     return None
 
 

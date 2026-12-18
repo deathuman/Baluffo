@@ -100,6 +100,21 @@ def normalize_fetch_report_detail_stats(
     }
 
 
+def _copy_detail_cooldown_fields(
+    clean_item: dict[str, Any], item: dict[str, Any], clean_text_func: Any
+) -> None:
+    for key in (
+        "quarantinedUntilAt",
+        "cooldownReason",
+        "cacheDecision",
+        "cacheDecisionReason",
+        "exclusionReason",
+    ):
+        value = clean_text_func(item.get(key))
+        if value:
+            clean_item[key] = value
+
+
 def normalize_jobs_fetch_report_detail_item(
     item: dict[str, Any],
     *,
@@ -176,6 +191,7 @@ def normalize_jobs_fetch_report_detail_item(
     source_id = clean_text_func(item.get("sourceId"))
     if source_id:
         clean_item["sourceId"] = source_id
+    _copy_detail_cooldown_fields(clean_item, item, clean_text_func)
     slug = clean_text_func(item.get("slug"))
     if slug:
         clean_item["slug"] = slug

@@ -188,6 +188,12 @@ def _store_fetch_provenance(entry: dict[str, Any], report: dict[str, Any]) -> No
         entry["lastFetchUrl"] = normalize_url(fetch_url)
 
 
+def _copy_report_quarantine(entry: dict[str, Any], report: dict[str, Any]) -> None:
+    quarantined_until = clean_text(report.get("quarantinedUntilAt"))
+    if quarantined_until:
+        entry["quarantinedUntilAt"] = quarantined_until
+
+
 def _copy_report_fields(
     entry: dict[str, Any],
     report: dict[str, Any],
@@ -205,6 +211,7 @@ def _copy_report_fields(
     entry["lastFetchedCount"] = int(report.get("fetchedCount") or 0)
     entry["lastKeptCount"] = int(report.get("keptCount") or 0)
     entry["lastJobsFound"] = int(report.get("keptCount") or 0)
+    _copy_report_quarantine(entry, report)
     entry["cacheDecision"] = clean_text(report.get("cacheDecision")) or clean_text(
         entry.get("cacheDecision")
     )
