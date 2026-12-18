@@ -13,6 +13,9 @@ import gzip
 import json
 import os
 import time
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -57,6 +60,28 @@ from src.storage_metrics import duration_ms, record_json_write
 # data/discovery-report-history/ (shared invariant: src/report_history_slots.py).
 _DISCOVERY_REPORT_HISTORY_NAMES = {"source-discovery-report.json"}
 _REGISTRY_QUARANTINE_DIR_NAME = "source-registry-quarantine"
+_UNSET = object()
+_WRITE_CAPTURE: ContextVar[dict[str, Any] | None] = ContextVar(
+    "baluffo_registry_write_capture", default=None
+)
+
+
+@contextmanager
+def capture_registry_writes() -> Iterator[dict[str, Any]]:
+    """Capture logical payloads written on this thread for in-memory verification."""
+    captured: dict[str, Any] = {}
+    token = _WRITE_CAPTURE.set(captured)
+    try:
+        yield captured
+    finally:
+        _WRITE_CAPTURE.reset(token)
+
+
+def _capture_write(path: Path, payload: Any) -> None:
+    captured = _WRITE_CAPTURE.get()
+    if captured is None:
+        return
+    captured[str(Path(path).resolve())] = _json_journal_image_payload(payload)
 
 
 def _snapshot_discovery_report_history(path: Path, payload: Any) -> None:
@@ -195,9 +220,17 @@ def _remove_stale_plain_json_storage_file(path: Path) -> None:
         pass
 
 
-def _json_payload_matches_existing(path: Path, payload: Any) -> bool:
+def _json_payload_matches_existing(
+    path: Path, payload: Any, *, existing_payload: Any = _UNSET
+) -> bool:
+    if existing_payload is not _UNSET and isinstance(payload, (list, dict)):
+        if isinstance(payload, list):
+            return bool(existing_payload == _json_journal_image_payload(payload))
+        return bool(existing_payload == dict(payload))
     if not _uses_json_journal(path):
-        return _canonical_json_payload_matches_existing(path, payload)
+        return _canonical_json_payload_matches_existing(
+            path, payload, existing_payload=existing_payload
+        )
     if isinstance(payload, list):
         if not any(candidate.exists() for candidate in _json_storage_candidates(path)) and not (
             _json_journal_path_for(path).exists()
@@ -216,7 +249,11 @@ def _json_payload_matches_existing(path: Path, payload: Any) -> bool:
     return bool(_load_json_payload_from_file(target) == payload)
 
 
-def _canonical_json_payload_matches_existing(path: Path, payload: Any) -> bool:
+def _canonical_json_payload_matches_existing(
+    path: Path, payload: Any, *, existing_payload: Any = _UNSET
+) -> bool:
+    if existing_payload is not _UNSET:
+        return bool(existing_payload == _json_journal_image_payload(payload))
     existing = next(
         (candidate for candidate in _json_storage_candidates(path) if candidate.exists()),
         None,
@@ -229,33 +266,45 @@ def _canonical_json_payload_matches_existing(path: Path, payload: Any) -> bool:
         return False
 
 
-def save_json_atomic(path: Path, payload: Any) -> None:
+def save_json_atomic(
+    path: Path,
+    payload: Any,
+    *,
+    existing_payload: Any = _UNSET,
+    journal_base_payload: Any = _UNSET,
+) -> None:
     from src import source_registry_io as _srio
 
     path = Path(path)
+    _capture_write(path, payload)
     if _is_runtime_evidence_file(path):
-        if _canonical_json_payload_matches_existing(path, payload):
+        if _canonical_json_payload_matches_existing(
+            path, payload, existing_payload=existing_payload
+        ):
             return
         _snapshot_discovery_report_history(path, payload)
         _srio._write_json_payload_atomic(path, _json_journal_image_payload(payload))
         return
     if not _uses_json_journal(path):
-        if _canonical_json_payload_matches_existing(path, payload):
+        if _canonical_json_payload_matches_existing(
+            path, payload, existing_payload=existing_payload
+        ):
             return
         _srio._write_json_payload_atomic(path, _json_journal_image_payload(payload))
         return
-    if _json_payload_matches_existing(path, payload):
+    if _json_payload_matches_existing(path, payload, existing_payload=existing_payload):
         if _uses_gzip_storage(path) and _gzip_path_for(path).exists():
             _remove_stale_plain_json_storage_file(path)
         return
     journal_payload = _json_journal_image_payload(payload)
+    base_payload = None if journal_base_payload is _UNSET else journal_base_payload
     if (
         _is_lean_registry_entrypoint(path)
         and isinstance(journal_payload, list)
         and all(isinstance(row, dict) for row in journal_payload)
     ):
         core_rows, metadata_map = _prepare_lean_registry_rows_for_write(path, journal_payload)
-        _srio._append_json_journal_record(path, journal_payload)
+        _srio._append_json_journal_record(path, journal_payload, base_payload=base_payload)
         _srio._write_json_payload_atomic(path, core_rows)
         metadata_path = _registry_metadata_path_for(path)
         if metadata_path is not None:
@@ -266,7 +315,7 @@ def save_json_atomic(path: Path, payload: Any) -> None:
             )
         _compact_json_journal_if_needed(path, journal_payload)
         return
-    _srio._append_json_journal_record(path, journal_payload)
+    _srio._append_json_journal_record(path, journal_payload, base_payload=base_payload)
     _srio._write_json_payload_atomic(path, journal_payload)
     _compact_json_journal_if_needed(path, journal_payload)
 
@@ -295,36 +344,83 @@ def _replace_journal_for_metadata_change(
     )
 
 
+def _registry_snapshot_value(
+    snapshot: Mapping[str, Mapping[str, Any]] | None, bucket: str, key: str
+) -> tuple[Any, bool]:
+    entry = (snapshot or {}).get(bucket)
+    if isinstance(entry, Mapping) and key in entry:
+        return entry[key], True
+    return None, False
+
+
+def _rejected_save_kwargs(
+    snapshot: Mapping[str, Mapping[str, Any]] | None,
+) -> dict[str, Any]:
+    existing, has_existing = _registry_snapshot_value(snapshot, "rejected", "loaded_payload")
+    base, has_base = _registry_snapshot_value(snapshot, "rejected", "base_payload")
+    status, _ = _registry_snapshot_value(snapshot, "rejected", "status")
+    kwargs: dict[str, Any] = {}
+    if has_existing and status != "absent":
+        kwargs["existing_payload"] = existing
+    if has_base and status != "absent":
+        kwargs["journal_base_payload"] = base
+    return kwargs
+
+
+def _existing_lean_registry_core(
+    snapshot: Mapping[str, Mapping[str, Any]] | None, bucket: str, path: Path
+) -> list[Any] | None:
+    existing, has_raw = _registry_snapshot_value(snapshot, bucket, "raw_rows")
+    if not has_raw:
+        return _existing_registry_core_rows(path)
+    if isinstance(existing, list):
+        return existing
+    return None
+
+
+def _state_payload_rows(rows: Any) -> list[dict[str, Any]]:
+    return [dict(row) for row in list(rows or []) if isinstance(row, dict)]
+
+
 def save_registry_state_atomic(
     active_path: Path,
     pending_path: Path,
     rejected_path: Path,
     state: dict[str, list[dict[str, Any]]],
+    *,
+    storage_snapshot: Mapping[str, Mapping[str, Any]] | None = None,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
 ) -> None:
     from src import source_registry_io as _srio
 
-    active_payload = [dict(row) for row in list(state.get("active") or []) if isinstance(row, dict)]
-    pending_payload = [
-        dict(row) for row in list(state.get("pending") or []) if isinstance(row, dict)
-    ]
-    rejected_payload = [
-        dict(row) for row in list(state.get("rejected") or []) if isinstance(row, dict)
-    ]
+    active_payload = _state_payload_rows(state.get("active"))
+    pending_payload = _state_payload_rows(state.get("pending"))
+    rejected_payload = _state_payload_rows(state.get("rejected"))
+    _capture_write(active_path, active_payload)
+    _capture_write(pending_path, pending_payload)
+    _capture_write(rejected_path, rejected_payload)
+    rejected_kwargs = _rejected_save_kwargs(storage_snapshot)
+
     if not (
         _is_lean_registry_entrypoint(active_path) and _is_lean_registry_entrypoint(pending_path)
     ):
         save_json_atomic(active_path, active_payload)
         save_json_atomic(pending_path, pending_payload)
-        save_json_atomic(rejected_path, rejected_payload)
+        save_json_atomic(rejected_path, rejected_payload, **rejected_kwargs)
         return
     active_core, pending_core, metadata_map = _prepare_lean_registry_rows_for_batch_write(
         active_payload,
         pending_payload,
     )
-    if (
-        _existing_registry_core_rows(active_path) == active_core
-        and _existing_registry_core_rows(pending_path) == pending_core
-    ):
+    existing_active_core = _existing_lean_registry_core(storage_snapshot, "active", active_path)
+    existing_pending_core = _existing_lean_registry_core(storage_snapshot, "pending", pending_path)
+    active_base, has_active_base = _registry_snapshot_value(
+        storage_snapshot, "active", "base_payload"
+    )
+    pending_base, has_pending_base = _registry_snapshot_value(
+        storage_snapshot, "pending", "base_payload"
+    )
+    if existing_active_core == active_core and existing_pending_core == pending_core:
         # Metadata-only edits (such as sheet cleanup) leave both lean cores
         # byte-equivalent. Write the shared sidecar first so a failed write
         # leaves the old journal and old state intact, then replace any stale
@@ -342,11 +438,21 @@ def save_registry_state_atomic(
                 raise OSError("cannot save source registry metadata sidecar")
             _replace_journal_for_metadata_change(active_path, active_payload)
             _replace_journal_for_metadata_change(pending_path, pending_payload)
-            save_json_atomic(rejected_path, rejected_payload)
+            save_json_atomic(rejected_path, rejected_payload, **rejected_kwargs)
             return
-    metadata_cache: dict[str, tuple[dict[str, Any], str]] = {}
-    _srio._append_json_journal_record(active_path, active_payload, metadata_cache=metadata_cache)
-    _srio._append_json_journal_record(pending_path, pending_payload, metadata_cache=metadata_cache)
+    shared_metadata_cache = metadata_cache if metadata_cache is not None else {}
+    _srio._append_json_journal_record(
+        active_path,
+        active_payload,
+        base_payload=active_base if has_active_base else None,
+        metadata_cache=shared_metadata_cache,
+    )
+    _srio._append_json_journal_record(
+        pending_path,
+        pending_payload,
+        base_payload=pending_base if has_pending_base else None,
+        metadata_cache=shared_metadata_cache,
+    )
     _srio._write_json_payload_atomic(active_path, active_core)
     _srio._write_json_payload_atomic(pending_path, pending_core)
     metadata_path = _registry_metadata_path_for(active_path)
@@ -364,5 +470,6 @@ def save_registry_state_atomic(
             path,
             payload,
             base_payload=payload if metadata_written else None,
+            metadata_cache=shared_metadata_cache,
         )
-    save_json_atomic(rejected_path, rejected_payload)
+    save_json_atomic(rejected_path, rejected_payload, **rejected_kwargs)

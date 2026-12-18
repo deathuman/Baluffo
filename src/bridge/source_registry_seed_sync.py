@@ -24,12 +24,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from src.bridge.registry_tombstones import add_tombstone, load_tombstones
+from src.bridge.registry_tombstones import add_tombstone, normalize_tombstones
 from src.source_registry import (
     REGISTRY_CORRUPT_READ_STATUSES,
     load_json_array_with_status,
     load_json_object,
     save_json_atomic,
+    source_identity,
 )
 from src.source_registry_authority_apply import (
     read_source_registry_authority_mode as _read_authority_mode,
@@ -41,7 +42,12 @@ from src.source_registry_io import (
 )
 from src.source_registry_io_journal import _json_journal_path_for
 from src.source_registry_io_load import _load_json_object_from_storage_checked
-from src.source_registry_io_paths import _json_storage_candidates
+from src.source_registry_io_paths import (
+    _json_storage_candidates,
+    _registry_metadata_path_for,
+    callable_accepts_kwarg,
+)
+from src.source_registry_io_save import capture_registry_writes
 from src.source_registry_write_lock import (
     SourceRegistryWriteLockTimeout,
     source_registry_write_lock,
@@ -218,6 +224,9 @@ def _runtime_bucket_present(path: Path) -> bool:
 
 def _load_state(
     data_dir: Path,
+    *,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    storage_caches: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str]]:
     state: dict[str, list[dict[str, Any]]] = {}
     statuses: dict[str, str] = {}
@@ -226,12 +235,59 @@ def _load_state(
             statuses[bucket] = "absent"
             state[bucket] = []
             continue
-        rows, status = load_json_array_with_status(path, [])
+        if metadata_cache is not None and storage_caches is not None:
+            cache = storage_caches.setdefault(str(path.resolve()), {})
+            try:
+                rows, status = load_json_array_with_status(
+                    path,
+                    [],
+                    metadata_cache=metadata_cache,
+                    storage_cache=cache,
+                )
+            except TypeError:
+                rows, status = load_json_array_with_status(path, [])
+        else:
+            rows, status = load_json_array_with_status(path, [])
         if status in REGISTRY_CORRUPT_READ_STATUSES:
             raise ValueError(f"{path.name} is {status}")
         statuses[bucket] = status
         state[bucket] = [dict(row) for row in rows]
     return state, statuses
+
+
+def _seed_sync_storage_signature(data_dir: Path) -> tuple[tuple[str, int, int], ...]:
+    active, pending, rejected = source_registry_bucket_paths(data_dir)
+    candidates: list[Path] = []
+    for base in (active, pending, rejected):
+        candidates.extend(_json_storage_candidates(base))
+        candidates.append(_json_journal_path_for(base))
+    metadata_path = _registry_metadata_path_for(active)
+    if metadata_path is not None:
+        candidates.extend(_json_storage_candidates(metadata_path))
+    candidates.extend((_tombstone_path(data_dir), _marker_path(data_dir)))
+    signature: list[tuple[str, int, int]] = []
+    for path in dict.fromkeys(candidates):
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        signature.append((str(path), stat.st_mtime_ns, stat.st_size))
+    signature.sort()
+    return tuple(signature)
+
+
+def _storage_snapshot_for(
+    data_dir: Path, storage_caches: dict[str, dict[str, Any]] | None
+) -> dict[str, dict[str, Any]] | None:
+    if not storage_caches:
+        return None
+    active, pending, rejected = source_registry_bucket_paths(data_dir)
+    snapshot: dict[str, dict[str, Any]] = {}
+    for bucket, path in zip(_BUCKETS, (active, pending, rejected), strict=True):
+        cache = storage_caches.get(str(path.resolve()))
+        if cache is not None:
+            snapshot[bucket] = cache
+    return snapshot or None
 
 
 def _tombstone_path(data_dir: Path) -> Path:
@@ -255,12 +311,26 @@ def _migration_applied(data_dir: Path) -> bool:
     return isinstance(applied, dict) and MIGRATION_ID in applied
 
 
+def _normalize_tombstones_payload(payload: Any) -> dict[str, dict[str, Any]]:
+    if isinstance(payload, dict):
+        return normalize_tombstones(payload)
+    if isinstance(payload, list):
+        return normalize_tombstones(
+            {
+                source_identity(row): row
+                for row in payload
+                if isinstance(row, dict) and source_identity(row)
+            }
+        )
+    return {}
+
+
 def _load_tombstones(data_dir: Path) -> dict[str, dict[str, Any]]:
     path = _tombstone_path(data_dir)
-    _payload, status = _load_json_object_from_storage_checked(path, {})
+    payload, status = _load_json_object_from_storage_checked(path, {})
     if status in REGISTRY_CORRUPT_READ_STATUSES:
         raise ValueError(f"{path.name} is {status}")
-    return load_tombstones(path)
+    return _normalize_tombstones_payload(payload)
 
 
 def _needs_canonical_update(row: dict[str, Any], canonical: dict[str, Any]) -> bool:
@@ -611,9 +681,29 @@ def _verify_written_state(
     expected_state: dict[str, list[dict[str, Any]]],
     expected_tombstones: dict[str, dict[str, Any]],
     plan: dict[str, Any],
+    captured_writes: dict[str, Any] | None = None,
 ) -> list[str]:
-    actual_state, _statuses = _load_state(data_dir)
-    actual_tombstones = _load_tombstones(data_dir)
+    actual_state: dict[str, list[dict[str, Any]]] | None = None
+    actual_tombstones: dict[str, dict[str, Any]] | None = None
+    if captured_writes:
+        active, pending, rejected = source_registry_bucket_paths(data_dir)
+        state_keys = {
+            bucket: str(path.resolve())
+            for bucket, path in zip(_BUCKETS, (active, pending, rejected), strict=True)
+        }
+        tombstone_key = str(_tombstone_path(data_dir).resolve())
+        if (
+            all(key in captured_writes for key in state_keys.values())
+            and tombstone_key in captured_writes
+        ):
+            actual_state = {
+                bucket: [dict(row) for row in captured_writes[key] if isinstance(row, dict)]
+                for bucket, key in state_keys.items()
+            }
+            actual_tombstones = _normalize_tombstones_payload(captured_writes[tombstone_key])
+    if actual_state is None or actual_tombstones is None:
+        actual_state, _statuses = _load_state(data_dir)
+        actual_tombstones = _load_tombstones(data_dir)
     problems = _verify_state_rows(expected_state, actual_state)
     problems.extend(_verify_retired_rows(actual_state, actual_tombstones, plan))
     problems.extend(_verify_tombstone_fields(actual_tombstones, expected_tombstones, plan))
@@ -634,7 +724,11 @@ def _write_marker(data_dir: Path, *, now_iso: str, backup_dir: Path) -> None:
 
 
 def _prepare_attempt(
-    data_dir: Path, *, now_iso: str
+    data_dir: Path,
+    *,
+    now_iso: str,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    storage_caches: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[
     tuple[
         dict[str, list[dict[str, Any]]],
@@ -647,7 +741,11 @@ def _prepare_attempt(
     if _migration_applied(data_dir):
         return None, _success_receipt(_empty_plan(), applied=False)
     try:
-        state, statuses = _load_state(data_dir)
+        state, statuses = _load_state(
+            data_dir,
+            metadata_cache=metadata_cache,
+            storage_caches=storage_caches,
+        )
     except (EOFError, KeyError, OSError, TypeError, ValueError) as exc:
         return None, _failure_receipt("read_failed", f"cannot read registry state: {exc}")
     if all(status == "absent" for status in statuses.values()):
@@ -678,15 +776,29 @@ def _apply_attempt(
     plan: dict[str, Any],
     *,
     now_iso: str,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    storage_snapshot: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     try:
         backup_dir = _backup_storage(data_dir)
     except OSError as exc:
         return _failure_receipt("backup_failed", f"cannot back up registry storage: {exc}")
+    captured_writes: dict[str, Any] = {}
     try:
-        save_json_atomic(_tombstone_path(data_dir), next_tombstones)
-        active, pending, rejected = source_registry_bucket_paths(data_dir)
-        save_registry_state_atomic(active, pending, rejected, next_state)
+        with capture_registry_writes() as captured:
+            captured_writes = captured
+            save_json_atomic(_tombstone_path(data_dir), next_tombstones)
+            active, pending, rejected = source_registry_bucket_paths(data_dir)
+            save_kwargs: dict[str, Any] = {}
+            if storage_snapshot is not None and callable_accepts_kwarg(
+                save_registry_state_atomic, "storage_snapshot"
+            ):
+                save_kwargs["storage_snapshot"] = storage_snapshot
+            if metadata_cache is not None and callable_accepts_kwarg(
+                save_registry_state_atomic, "metadata_cache"
+            ):
+                save_kwargs["metadata_cache"] = metadata_cache
+            save_registry_state_atomic(active, pending, rejected, next_state, **save_kwargs)
     except (EOFError, KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
         _restore_storage(data_dir, backup_dir)
         return _failure_receipt(
@@ -695,7 +807,13 @@ def _apply_attempt(
             backup_path=str(backup_dir),
         )
     try:
-        problems = _verify_written_state(data_dir, next_state, next_tombstones, plan)
+        problems = _verify_written_state(
+            data_dir,
+            next_state,
+            next_tombstones,
+            plan,
+            captured_writes=captured_writes,
+        )
     except (EOFError, KeyError, OSError, TypeError, ValueError) as exc:
         _restore_storage(data_dir, backup_dir)
         return _failure_receipt(
@@ -724,15 +842,53 @@ def _apply_attempt(
     return _success_receipt(plan, applied=True, backup_dir=backup_dir)
 
 
-def _apply_under_lock(data_dir: Path, *, now_iso: str, lock_timeout_s: float) -> dict[str, Any]:
+def _apply_under_lock(
+    data_dir: Path,
+    *,
+    now_iso: str,
+    lock_timeout_s: float,
+    prepared: tuple[
+        dict[str, list[dict[str, Any]]],
+        dict[str, dict[str, Any]],
+        dict[str, Any],
+    ]
+    | None = None,
+    prepared_signature: tuple[tuple[str, int, int], ...] | None = None,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    storage_caches: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     try:
         with source_registry_write_lock(data_dir, timeout_s=max(0.01, float(lock_timeout_s))):
-            prepared, early_receipt = _prepare_attempt(data_dir, now_iso=now_iso)
-            if early_receipt is not None:
-                return early_receipt
-            assert prepared is not None
-            next_state, next_tombstones, plan = prepared
-            return _apply_attempt(data_dir, next_state, next_tombstones, plan, now_iso=now_iso)
+            if (
+                prepared is not None
+                and prepared_signature is not None
+                and _seed_sync_storage_signature(data_dir) == prepared_signature
+            ):
+                next_state, next_tombstones, plan = prepared
+                attempt_metadata_cache = metadata_cache
+                attempt_storage_caches = storage_caches
+            else:
+                attempt_metadata_cache = {}
+                attempt_storage_caches = {}
+                prepared_inside, early_receipt = _prepare_attempt(
+                    data_dir,
+                    now_iso=now_iso,
+                    metadata_cache=attempt_metadata_cache,
+                    storage_caches=attempt_storage_caches,
+                )
+                if early_receipt is not None:
+                    return early_receipt
+                assert prepared_inside is not None
+                next_state, next_tombstones, plan = prepared_inside
+            return _apply_attempt(
+                data_dir,
+                next_state,
+                next_tombstones,
+                plan,
+                now_iso=now_iso,
+                metadata_cache=attempt_metadata_cache,
+                storage_snapshot=_storage_snapshot_for(data_dir, attempt_storage_caches),
+            )
     except SourceRegistryWriteLockTimeout as exc:
         return _failure_receipt("lock_timeout", str(exc), status="timeout")
     except (OSError, RuntimeError, sqlite3.Error, TypeError, ValueError) as exc:
@@ -770,7 +926,26 @@ def run_seed_sync(
         now_iso = str(now_iso_fn() or "")
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         return _failure_receipt("clock_failed", f"cannot read current time: {exc}")
-    _prepared, early_receipt = _prepare_attempt(resolved, now_iso=now_iso)
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] = {}
+    storage_caches: dict[str, dict[str, Any]] = {}
+    signature_before = _seed_sync_storage_signature(resolved)
+    prepared, early_receipt = _prepare_attempt(
+        resolved,
+        now_iso=now_iso,
+        metadata_cache=metadata_cache,
+        storage_caches=storage_caches,
+    )
     if early_receipt is not None:
         return early_receipt
-    return _apply_under_lock(resolved, now_iso=now_iso, lock_timeout_s=lock_timeout_s)
+    prepared_signature = (
+        signature_before if signature_before == _seed_sync_storage_signature(resolved) else None
+    )
+    return _apply_under_lock(
+        resolved,
+        now_iso=now_iso,
+        lock_timeout_s=lock_timeout_s,
+        prepared=prepared,
+        prepared_signature=prepared_signature,
+        metadata_cache=metadata_cache,
+        storage_caches=storage_caches,
+    )

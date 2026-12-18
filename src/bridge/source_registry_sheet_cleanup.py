@@ -40,6 +40,8 @@ from src.source_registry_io import (
     save_registry_state_atomic,
     source_registry_bucket_paths,
 )
+from src.source_registry_io_paths import callable_accepts_kwarg
+from src.source_registry_io_save import capture_registry_writes
 from src.source_registry_write_lock import (
     SourceRegistryWriteLockTimeout,
     source_registry_write_lock,
@@ -86,21 +88,46 @@ UNRESOLVED_URL_FIXES: dict[str, str] = {
 }
 
 
-def _load_state(data_dir: Path) -> dict[str, list[dict[str, Any]]]:
+def _load_state(
+    data_dir: Path,
+    *,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    storage_caches: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, list[dict[str, Any]]]:
     state: dict[str, list[dict[str, Any]]] = {}
-    metadata_cache: dict[str, tuple[dict[str, Any], str]] = {}
+    effective_metadata_cache = metadata_cache if metadata_cache is not None else {}
     for bucket, path in zip(
         ("active", "pending", "rejected"),
         source_registry_bucket_paths(data_dir),
         strict=True,
     ):
-        rows, status = load_json_array_with_status(path, [], metadata_cache=metadata_cache)
+        load_kwargs: dict[str, Any] = {"metadata_cache": effective_metadata_cache}
+        if storage_caches is not None:
+            load_kwargs["storage_cache"] = storage_caches.setdefault(str(path.resolve()), {})
+        rows, status = load_json_array_with_status(path, [], **load_kwargs)
         if status in REGISTRY_CORRUPT_READ_STATUSES or (
             bucket != "rejected" and status not in {"ok", "journal"}
         ):
             raise ValueError(f"{path.name} is {status}")
         state[bucket] = [dict(row) for row in rows]
     return state
+
+
+def _storage_snapshot_for(
+    data_dir: Path, storage_caches: dict[str, dict[str, Any]] | None
+) -> dict[str, dict[str, Any]] | None:
+    if not storage_caches:
+        return None
+    snapshot: dict[str, dict[str, Any]] = {}
+    for bucket, path in zip(
+        ("active", "pending", "rejected"),
+        source_registry_bucket_paths(data_dir),
+        strict=True,
+    ):
+        cache = storage_caches.get(str(path.resolve()))
+        if cache is not None:
+            snapshot[bucket] = cache
+    return snapshot or None
 
 
 def _norm_url(value: Any) -> str:
@@ -708,9 +735,19 @@ def _authority_or_error(data_dir: Path) -> tuple[str, dict[str, Any] | None]:
 
 def _state_or_error(
     data_dir: Path,
+    *,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    storage_caches: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any] | None]:
     try:
-        return _load_state(data_dir), None
+        return (
+            _load_state(
+                data_dir,
+                metadata_cache=metadata_cache,
+                storage_caches=storage_caches,
+            ),
+            None,
+        )
     except (EOFError, KeyError, OSError, TypeError, ValueError) as exc:
         return {}, _error_receipt("read_failed", f"cannot read registry state: {exc}")
 
@@ -748,6 +785,42 @@ def _deadline_passed(deadline_monotonic: float | None) -> bool:
     return deadline_monotonic is not None and time.monotonic() >= deadline_monotonic
 
 
+def _cleanup_save_kwargs(
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None,
+    storage_snapshot: dict[str, dict[str, Any]] | None,
+) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {}
+    if storage_snapshot is not None and callable_accepts_kwarg(
+        save_registry_state_atomic, "storage_snapshot"
+    ):
+        kwargs["storage_snapshot"] = storage_snapshot
+    if metadata_cache is not None and callable_accepts_kwarg(
+        save_registry_state_atomic, "metadata_cache"
+    ):
+        kwargs["metadata_cache"] = metadata_cache
+    return kwargs
+
+
+def _captured_cleanup_readback(
+    data_dir: Path, captured_writes: dict[str, Any]
+) -> dict[str, list[dict[str, Any]]]:
+    active, pending, rejected = source_registry_bucket_paths(data_dir)
+    state_keys = {
+        bucket: str(path.resolve())
+        for bucket, path in zip(
+            ("active", "pending", "rejected"),
+            (active, pending, rejected),
+            strict=True,
+        )
+    }
+    if all(key in captured_writes for key in state_keys.values()):
+        return {
+            bucket: [dict(row) for row in captured_writes[key] if isinstance(row, dict)]
+            for bucket, key in state_keys.items()
+        }
+    return _load_state(data_dir)
+
+
 def _apply_and_verify(
     *,
     data_dir: Path,
@@ -756,6 +829,8 @@ def _apply_and_verify(
     planned_state: dict[str, list[dict[str, Any]]],
     plan: dict[str, Any],
     deadline_monotonic: float | None = None,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    storage_snapshot: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[int, dict[str, Any]]:
     if _deadline_passed(deadline_monotonic):
         return 1, _error_receipt("cleanup_timeout", "sheet cleanup deadline passed")
@@ -769,10 +844,14 @@ def _apply_and_verify(
             "sheet cleanup deadline passed before save",
             backup_dir=backup_dir,
         )
+    captured_writes: dict[str, Any] = {}
     try:
         active, pending, rejected = source_registry_bucket_paths(data_dir)
-        save_registry_state_atomic(active, pending, rejected, planned_state)
-        after_state = _load_state(data_dir)
+        save_kwargs = _cleanup_save_kwargs(metadata_cache, storage_snapshot)
+        with capture_registry_writes() as captured:
+            captured_writes = captured
+            save_registry_state_atomic(active, pending, rejected, planned_state, **save_kwargs)
+        after_state = _captured_cleanup_readback(data_dir, captured_writes)
     except (EOFError, KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
         _restore_storage(data_dir, backup_dir)
         return 1, _error_receipt(
@@ -823,7 +902,13 @@ def _run_cleanup(
     authority, authority_error = _authority_or_error(data_dir)
     if authority_error is not None:
         return 1, authority_error
-    before_state, state_error = _state_or_error(data_dir)
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] = {}
+    storage_caches: dict[str, dict[str, Any]] = {}
+    before_state, state_error = _state_or_error(
+        data_dir,
+        metadata_cache=metadata_cache,
+        storage_caches=storage_caches,
+    )
     if state_error is not None:
         return 1, state_error
     planned_state, plan, plan_error = _plan_or_error(before_state)
@@ -857,6 +942,8 @@ def _run_cleanup(
         planned_state=planned_state,
         plan=plan,
         deadline_monotonic=deadline_monotonic,
+        metadata_cache=metadata_cache,
+        storage_snapshot=_storage_snapshot_for(data_dir, storage_caches),
     )
 
 
@@ -941,6 +1028,8 @@ def _apply_prepared_cleanup(
     planned_state: dict[str, list[dict[str, Any]]],
     plan: dict[str, Any],
     deadline_monotonic: float | None,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    storage_snapshot: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[int, dict[str, Any]]:
     if not plan.get("perRowChanges"):
         return 0, _receipt(
@@ -958,34 +1047,49 @@ def _apply_prepared_cleanup(
         planned_state=planned_state,
         plan=plan,
         deadline_monotonic=deadline_monotonic,
+        metadata_cache=metadata_cache,
+        storage_snapshot=storage_snapshot,
     )
 
 
-def _reload_and_apply_live_cleanup(
+def _prepare_live_cleanup_outside_lock(
     data_dir: Path,
     *,
-    authority: str,
     deadline_monotonic: float | None,
-) -> tuple[int, dict[str, Any]]:
+) -> tuple[
+    dict[str, Any] | None,
+    tuple[int, dict[str, Any]] | None,
+]:
+    """Reload and replan after a concurrent change, without holding the lock."""
     if _deadline_passed(deadline_monotonic):
-        return _cleanup_timeout_receipt()
-    before_state, state_error = _state_or_error(data_dir)
+        return None, _cleanup_timeout_receipt()
+    before_signature = _storage_signature(data_dir)
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] = {}
+    storage_caches: dict[str, dict[str, Any]] = {}
+    before_state, state_error = _state_or_error(
+        data_dir,
+        metadata_cache=metadata_cache,
+        storage_caches=storage_caches,
+    )
     if state_error is not None:
-        return 1, state_error
+        return None, (1, state_error)
     planned_state, plan, plan_error = _plan_or_error(
         before_state, deadline_monotonic=deadline_monotonic
     )
     if plan_error is not None:
-        return 1, plan_error
+        return None, (1, plan_error)
     if _deadline_passed(deadline_monotonic):
-        return _cleanup_timeout_receipt("sheet cleanup deadline passed before apply")
-    return _apply_prepared_cleanup(
-        data_dir,
-        authority=authority,
-        before_state=before_state,
-        planned_state=planned_state,
-        plan=plan,
-        deadline_monotonic=deadline_monotonic,
+        return None, _cleanup_timeout_receipt("sheet cleanup deadline passed before apply")
+    return (
+        {
+            "before_signature": before_signature,
+            "before_state": before_state,
+            "planned_state": planned_state,
+            "plan": plan,
+            "metadata_cache": metadata_cache,
+            "storage_snapshot": _storage_snapshot_for(data_dir, storage_caches),
+        },
+        None,
     )
 
 
@@ -998,45 +1102,62 @@ def _apply_live_cleanup(
     before_state: dict[str, list[dict[str, Any]]] | None = None,
     planned_state: dict[str, list[dict[str, Any]]] | None = None,
     plan: dict[str, Any] | None = None,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    storage_snapshot: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[int, dict[str, Any]]:
-    if _deadline_passed(deadline_monotonic):
-        return _cleanup_timeout_receipt()
-    effective_lock_timeout = _remaining_lock_timeout(lock_timeout_s, deadline_monotonic)
-    if effective_lock_timeout is None:
-        return _cleanup_timeout_receipt()
-    try:
-        with source_registry_write_lock(data_dir, timeout_s=effective_lock_timeout):
-            if _deadline_passed(deadline_monotonic):
-                return _cleanup_timeout_receipt()
-            authority, authority_error = _authority_or_error(data_dir)
-            if authority_error is not None:
-                return 1, authority_error
-            prepared = _matched_prepared_plan(
-                data_dir,
-                before_signature=before_signature,
-                before_state=before_state,
-                planned_state=planned_state,
-                plan=plan,
-            )
-            if prepared is not None:
-                matched_before, matched_planned, matched_plan = prepared
-                return _apply_prepared_cleanup(
+    for _attempt in range(3):
+        if _deadline_passed(deadline_monotonic):
+            return _cleanup_timeout_receipt()
+        effective_lock_timeout = _remaining_lock_timeout(lock_timeout_s, deadline_monotonic)
+        if effective_lock_timeout is None:
+            return _cleanup_timeout_receipt()
+        try:
+            with source_registry_write_lock(data_dir, timeout_s=effective_lock_timeout):
+                if _deadline_passed(deadline_monotonic):
+                    return _cleanup_timeout_receipt()
+                authority, authority_error = _authority_or_error(data_dir)
+                if authority_error is not None:
+                    return 1, authority_error
+                prepared = _matched_prepared_plan(
                     data_dir,
-                    authority=authority,
-                    before_state=matched_before,
-                    planned_state=matched_planned,
-                    plan=matched_plan,
-                    deadline_monotonic=deadline_monotonic,
+                    before_signature=before_signature,
+                    before_state=before_state,
+                    planned_state=planned_state,
+                    plan=plan,
                 )
-            return _reload_and_apply_live_cleanup(
-                data_dir,
-                authority=authority,
-                deadline_monotonic=deadline_monotonic,
-            )
-    except SourceRegistryWriteLockTimeout as exc:
-        return 1, _error_receipt("lock_timeout", str(exc))
-    except (OSError, RuntimeError, sqlite3.Error, TypeError, ValueError) as exc:
-        return 1, _error_receipt("automatic_cleanup_failed", f"cannot run cleanup: {exc}")
+                if prepared is not None:
+                    matched_before, matched_planned, matched_plan = prepared
+                    return _apply_prepared_cleanup(
+                        data_dir,
+                        authority=authority,
+                        before_state=matched_before,
+                        planned_state=matched_planned,
+                        plan=matched_plan,
+                        deadline_monotonic=deadline_monotonic,
+                        metadata_cache=metadata_cache,
+                        storage_snapshot=storage_snapshot,
+                    )
+        except SourceRegistryWriteLockTimeout as exc:
+            return 1, _error_receipt("lock_timeout", str(exc))
+        except (OSError, RuntimeError, sqlite3.Error, TypeError, ValueError) as exc:
+            return 1, _error_receipt("automatic_cleanup_failed", f"cannot run cleanup: {exc}")
+        reloaded, reload_error = _prepare_live_cleanup_outside_lock(
+            data_dir,
+            deadline_monotonic=deadline_monotonic,
+        )
+        if reload_error is not None:
+            return reload_error
+        assert reloaded is not None
+        before_signature = reloaded["before_signature"]
+        before_state = reloaded["before_state"]
+        planned_state = reloaded["planned_state"]
+        plan = reloaded["plan"]
+        metadata_cache = reloaded["metadata_cache"]
+        storage_snapshot = reloaded["storage_snapshot"]
+    return 1, _error_receipt(
+        "concurrent_change",
+        "registry kept changing during automatic sheet cleanup",
+    )
 
 
 def cleanup_sheet_metadata_automatic(
@@ -1049,8 +1170,8 @@ def cleanup_sheet_metadata_automatic(
 
     The state is loaded and planned once. A no-op returns before the write lock
     is created. When rows need changes, the write lock reuses that plan if the
-    storage signature is unchanged, otherwise it reloads and rebuilds the plan
-    under the lock so a concurrent write cannot be overwritten with stale data.
+    storage signature is unchanged, otherwise it releases the lock, reloads and
+    rebuilds the plan, and retries so a concurrent write cannot be overwritten.
     """
     data_dir = Path(data_dir).expanduser().resolve()
     if _deadline_passed(deadline_monotonic):
@@ -1067,7 +1188,13 @@ def cleanup_sheet_metadata_automatic(
     if authority_error is not None:
         return 1, authority_error
     before_signature = _storage_signature(data_dir)
-    before_state, state_error = _state_or_error(data_dir)
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] = {}
+    storage_caches: dict[str, dict[str, Any]] = {}
+    before_state, state_error = _state_or_error(
+        data_dir,
+        metadata_cache=metadata_cache,
+        storage_caches=storage_caches,
+    )
     if state_error is not None:
         return 1, state_error
     if _deadline_passed(deadline_monotonic):
@@ -1096,4 +1223,6 @@ def cleanup_sheet_metadata_automatic(
         before_state=before_state,
         planned_state=planned_state,
         plan=plan,
+        metadata_cache=metadata_cache,
+        storage_snapshot=_storage_snapshot_for(data_dir, storage_caches),
     )

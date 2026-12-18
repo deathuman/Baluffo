@@ -539,6 +539,10 @@ def get_discovery_service(*, root_mod: Any) -> _DiscoveryServiceLike:
                     normalize_discovery_report_contract=root_mod.normalize_discovery_report_contract,
                     load_state=root_mod.load_state,
                     persist_state_and_auto_sync=root_mod.persist_state_and_auto_sync,
+                    registry_operation=lambda: root_mod._get_registry_service().operation(),
+                    registry_storage_signature=lambda: (
+                        root_mod._get_registry_service().registry_storage_signature()
+                    ),
                     load_sync_runtime_state=root_mod.load_sync_runtime_state,
                     maybe_trigger_auto_sync_push=root_mod._maybe_trigger_auto_sync_push,
                     mark_discovery_sync_finished=root_mod._mark_discovery_sync_finished,

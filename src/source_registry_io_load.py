@@ -181,6 +181,7 @@ def load_json_array_with_status(
     default: list[dict[str, Any]] | None = None,
     *,
     metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    storage_cache: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], str]:
     """Load a registry array and report how it was read.
 
@@ -198,7 +199,10 @@ def load_json_array_with_status(
             f'"{_storage_base_name(path)}" instead.'
         )
     rows, status = _load_json_array_from_storage_checked(
-        path, fallback, metadata_cache=metadata_cache
+        path,
+        fallback,
+        metadata_cache=metadata_cache,
+        storage_cache=storage_cache,
     )
     if rows is None:
         rows = [dict(row) for row in fallback]
@@ -207,20 +211,32 @@ def load_json_array_with_status(
         (candidate for candidate in _json_storage_candidates(path) if candidate.exists()),
         None,
     )
+    final_rows = rows
+    final_status = status
     if _uses_json_journal(path) and _json_journal_should_overlay_base(path, existing):
         journal_rows = _load_json_journal_latest_payload(path, base_payload=rows)
         if isinstance(journal_rows, list):
-            return (
-                [dict(row) for row in journal_rows if isinstance(row, dict)],
-                _READ_STATUS_JOURNAL,
-            )
-    return rows, status
+            final_rows = [dict(row) for row in journal_rows if isinstance(row, dict)]
+            final_status = _READ_STATUS_JOURNAL
+    if storage_cache is not None:
+        storage_cache["loaded_payload"] = [dict(row) for row in final_rows if isinstance(row, dict)]
+        storage_cache["status"] = final_status
+    return final_rows, final_status
 
 
 def load_json_array(
-    path: Path, default: list[dict[str, Any]] | None = None
+    path: Path,
+    default: list[dict[str, Any]] | None = None,
+    *,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    storage_cache: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    rows, _status = load_json_array_with_status(path, default)
+    rows, _status = load_json_array_with_status(
+        path,
+        default,
+        metadata_cache=metadata_cache,
+        storage_cache=storage_cache,
+    )
     return rows
 
 
@@ -250,11 +266,18 @@ def _summary_pending_is_duplicate(row: dict[str, Any]) -> bool:
     )
 
 
-def _merge_summary_storage_metadata(source_path: Path, payload: list[Any]) -> list[Any]:
+def _merge_summary_storage_metadata(
+    source_path: Path,
+    payload: list[Any],
+    *,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+) -> list[Any]:
     metadata_path = _registry_metadata_path_for(source_path)
     if metadata_path is None:
         return payload
-    metadata_payload, metadata_status = _load_json_object_from_storage_checked(metadata_path, {})
+    metadata_payload, metadata_status = _load_registry_metadata_checked(
+        metadata_path, metadata_cache
+    )
     if (
         metadata_status in REGISTRY_CORRUPT_READ_STATUSES
         or not isinstance(metadata_payload, dict)
@@ -270,7 +293,10 @@ def _merge_summary_storage_metadata(source_path: Path, payload: list[Any]) -> li
 
 
 def summarize_json_array_storage(
-    path: Path, default: list[dict[str, Any]] | None = None
+    path: Path,
+    default: list[dict[str, Any]] | None = None,
+    *,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
 ) -> dict[str, Any]:
     """Return cheap storage metadata for a registry JSON array.
 
@@ -297,7 +323,9 @@ def summarize_json_array_storage(
     if not isinstance(payload, list):
         payload = fallback
     if status == "ready":
-        payload = _merge_summary_storage_metadata(source_path, payload)
+        payload = _merge_summary_storage_metadata(
+            source_path, payload, metadata_cache=metadata_cache
+        )
     if _uses_json_journal(source_path) and _json_journal_should_overlay_base(source_path, existing):
         journal_payload = _load_json_journal_latest_payload(source_path, base_payload=payload)
         if isinstance(journal_payload, list):
@@ -487,10 +515,15 @@ def _load_json_array_rows_from_path_checked(
     fallback: list[dict[str, Any]],
     *,
     metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    storage_cache: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], str]:
     rows, status = _load_json_array_from_file_checked(source_path, fallback)
+    raw_rows = [dict(row) for row in rows] if status == _READ_STATUS_OK else None
     metadata_path = _registry_metadata_path_for(registry_path)
     if metadata_path is None or status != _READ_STATUS_OK:
+        if storage_cache is not None:
+            storage_cache["raw_rows"] = raw_rows
+            storage_cache["base_payload"] = rows if status == _READ_STATUS_OK else None
         return rows, status
     metadata_payload, metadata_status = _load_registry_metadata_checked(
         metadata_path, metadata_cache
@@ -498,9 +531,15 @@ def _load_json_array_rows_from_path_checked(
     if metadata_status in REGISTRY_CORRUPT_READ_STATUSES:
         # The lean overlay is part of the registry: a corrupt sidecar taints the read
         # rather than silently dropping the fields it carries.
+        if storage_cache is not None:
+            storage_cache["raw_rows"] = None
+            storage_cache["base_payload"] = None
         return rows, metadata_status
     if metadata_payload:
-        return _merge_lean_registry_rows(rows, metadata_payload), status
+        rows = _merge_lean_registry_rows(rows, metadata_payload)
+    if storage_cache is not None:
+        storage_cache["raw_rows"] = raw_rows
+        storage_cache["base_payload"] = rows if status == _READ_STATUS_OK else None
     return rows, status
 
 
@@ -524,17 +563,32 @@ def _load_json_array_from_storage_checked(
     fallback: list[dict[str, Any]],
     *,
     metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    storage_cache: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]] | None, str]:
     for candidate in _json_storage_candidates(path):
         if candidate.exists():
             return _load_json_array_rows_from_path_checked(
-                path, candidate, fallback, metadata_cache=metadata_cache
+                path,
+                candidate,
+                fallback,
+                metadata_cache=metadata_cache,
+                storage_cache=storage_cache,
             )
     seed_path = registry_seed_path_for(path)
     if seed_path is not None and seed_path.exists():
-        return _load_json_array_rows_from_path_checked(
-            path, seed_path, fallback, metadata_cache=metadata_cache
+        rows, status = _load_json_array_rows_from_path_checked(
+            path,
+            seed_path,
+            fallback,
+            metadata_cache=metadata_cache,
         )
+        if storage_cache is not None:
+            storage_cache["raw_rows"] = None
+            storage_cache["base_payload"] = rows if status == _READ_STATUS_OK else None
+        return rows, status
+    if storage_cache is not None:
+        storage_cache["raw_rows"] = None
+        storage_cache["base_payload"] = None
     return None, _READ_STATUS_ABSENT
 
 
@@ -543,9 +597,13 @@ def _load_json_array_from_storage(
     fallback: list[dict[str, Any]],
     *,
     metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    storage_cache: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]] | None:
     rows, _status = _load_json_array_from_storage_checked(
-        path, fallback, metadata_cache=metadata_cache
+        path,
+        fallback,
+        metadata_cache=metadata_cache,
+        storage_cache=storage_cache,
     )
     return rows
 

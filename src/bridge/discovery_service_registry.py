@@ -10,7 +10,10 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +41,7 @@ from src.source_registry import (
 from src.source_registry import (
     _pending_row_is_auto_approvable as registry_pending_row_is_auto_approvable,
 )
+from src.source_registry_authority_apply import registry_storage_signature
 from src.source_registry_pending_merge import merge_run_pending_rows
 from src.source_registry_write_lock import (
     SourceRegistryWriteLockTimeout,
@@ -245,12 +249,16 @@ class DiscoveryServiceRegistryMixin(DiscoveryServiceState):
         stored report takes the read-view counts here, without a report read and
         without reconciling or syncing the registry.
         """
+        token = self._reconciliation_storage_token()
+        current_state = self._deps.load_state() if token is not None else None
         try:
             with source_registry_write_lock(
                 Path(self._paths.pending).parent,
                 timeout_s=_REGISTRY_REPORT_COUNTS_LOCK_TIMEOUT_S,
             ):
-                return self._refresh_terminal_discovery_report_counts_locked()
+                if current_state is None or self._reconciliation_storage_token() != token:
+                    current_state = self._deps.load_state()
+                return self._refresh_terminal_discovery_report_counts_locked(current_state)
         except SourceRegistryWriteLockTimeout:
             self._deps.bridge_log(
                 "warn",
@@ -258,7 +266,9 @@ class DiscoveryServiceRegistryMixin(DiscoveryServiceState):
             )
             return False
 
-    def _refresh_terminal_discovery_report_counts_locked(self) -> bool:
+    def _refresh_terminal_discovery_report_counts_locked(
+        self, current_state: dict[str, list[dict[str, Any]]]
+    ) -> bool:
         raw = self._read_discovery_report()
         if not isinstance(raw, dict) or not raw:
             return False
@@ -271,7 +281,7 @@ class DiscoveryServiceRegistryMixin(DiscoveryServiceState):
         # rewriting its counts would make that reconciliation a no-op.
         if str(finalization.get("status") or "").strip().lower() != "completed":
             return False
-        changed = self._record_registry_finalization_counts(raw, self._deps.load_state())
+        changed = self._record_registry_finalization_counts(raw, current_state)
         if not changed:
             return False
         self._deps.save_json_atomic(self._paths.report, raw)
@@ -865,35 +875,45 @@ class DiscoveryServiceRegistryMixin(DiscoveryServiceState):
             )
         return len(entries)
 
-    def _reconcile_terminal_discovery_registry_state(
+    def _reconciliation_storage_token(self) -> Any | None:
+        signature_fn = getattr(self._deps, "registry_storage_signature", None)
+        try:
+            if callable(signature_fn):
+                token = signature_fn()
+                if token is not None:
+                    return token
+            root = Path(self._paths.pending).parent
+            return registry_storage_signature(
+                root / "source-registry-active.json",
+                Path(self._paths.pending),
+                root / "source-registry-rejected.json",
+            )
+        except _RECONCILE_RETRY_ERRORS:
+            return None
+
+    def _resolve_saved_config_enabled(self, saved_config_enabled: bool | None) -> bool:
+        if saved_config_enabled is not None:
+            return bool(saved_config_enabled)
+        saved_config = self.get_saved_discovery_config_payload()
+        return bool(saved_config.get("autoApproveHealthyPendingOnComplete"))
+
+    def _run_reconciliation_commit(
         self,
         *,
         run_id: str,
         finished_at: str,
         report: dict[str, Any],
-        saved_config_enabled: bool | None = None,
-        write_report: bool = True,
-    ) -> tuple[dict[str, Any], int, bool]:
-        """Reconcile the registry under the registry write lock.
-
-        The reconciliation loads the authority, merges the run's rows, and
-        persists a whole state. Without the lock an admin mutation that lands in
-        between is overwritten by this write. A retry drain passes
-        ``write_report=False``: its snapshot must not replace a newer terminal
-        report, but its state merge still persists.
-        """
+        token: Any | None,
+        commit: Callable[[], Any] | None = None,
+    ) -> tuple[str, Any]:
         try:
             with source_registry_write_lock(
                 Path(self._paths.pending).parent,
                 timeout_s=_REGISTRY_RECONCILE_LOCK_TIMEOUT_S,
             ):
-                return self._reconcile_terminal_discovery_registry_state_locked(
-                    run_id=run_id,
-                    finished_at=finished_at,
-                    report=report,
-                    saved_config_enabled=saved_config_enabled,
-                    write_report=write_report,
-                )
+                if token is None or self._reconciliation_storage_token() != token:
+                    return "changed", None
+                return "ok", commit() if commit is not None else None
         except SourceRegistryWriteLockTimeout:
             self._record_reconciliation_retry(
                 run_id=run_id,
@@ -908,9 +928,39 @@ class DiscoveryServiceRegistryMixin(DiscoveryServiceState):
                 finishedAt=finished_at,
                 retryRecorded=True,
             )
-            return report, 0, False
+            return "timeout", None
 
-    def _reconcile_terminal_discovery_registry_state_locked(
+    def _log_reconciliation_count_mismatch(
+        self,
+        *,
+        run_id: str,
+        finished_at: str,
+        auto_approved: int,
+        finalization_counts: dict[str, int] | None,
+        next_state: dict[str, list[dict[str, Any]]],
+    ) -> None:
+        if self._state_matches_registry_finalization(next_state, finalization_counts):
+            return
+        # The report's counts are a start-of-run snapshot: a concurrent admin
+        # change can legitimately make them disagree with the merged state.
+        # Persist the merge anyway; dropping it here loses this run's rows.
+        self._deps.bridge_log(
+            "warn",
+            "discovery_registry_reconciliation_count_mismatch",
+            runId=run_id,
+            finishedAt=finished_at,
+            approved=int(auto_approved),
+            expectedCounts=finalization_counts,
+            reconciledCounts=self._state_bucket_counts(next_state),
+        )
+
+    def _mark_recovered_running_if_needed(
+        self, report: dict[str, Any], recovered_running: bool
+    ) -> None:
+        if recovered_running:
+            self._mark_recovered_running_report(report)
+
+    def _reconcile_terminal_discovery_registry_state(
         self,
         *,
         run_id: str,
@@ -919,111 +969,145 @@ class DiscoveryServiceRegistryMixin(DiscoveryServiceState):
         saved_config_enabled: bool | None = None,
         write_report: bool = True,
     ) -> tuple[dict[str, Any], int, bool]:
+        """Reconcile the registry without holding the write lock for slow work.
+
+        The authority read, merge and planning happen outside the lock. The lock
+        only re-checks the storage token and persists the prepared state; report
+        writes and counts happen after it is released. A concurrent change retries
+        from a fresh read so no admin mutation is overwritten by a stale plan.
+        """
         if not str(
             finished_at or ""
         ).strip() or not self._discovery_report_finalization_recoverable(report):
             return report, 0, False
 
-        if saved_config_enabled is None:
-            saved_config = self.get_saved_discovery_config_payload()
-            saved_config_enabled = bool(saved_config.get("autoApproveHealthyPendingOnComplete"))
-
         auto_approve_enabled = self._terminal_report_auto_approval_enabled(
             report,
-            saved_config_enabled=bool(saved_config_enabled),
+            saved_config_enabled=self._resolve_saved_config_enabled(saved_config_enabled),
         )
-        current_state = self._deps.load_state()
-        before_signature = self._state_bucket_identity_signature(current_state)
-        finalization_counts = self._registry_finalization_counts(report)
-        if finalization_counts is not None and self._state_matches_registry_finalization(
-            current_state, finalization_counts
-        ):
-            return report, 0, False
-        recovered_running = self._running_report_is_stale(report)
+        operation_factory = getattr(self._deps, "registry_operation", None)
+        for _attempt in range(3):
+            operation = operation_factory() if callable(operation_factory) else nullcontext()
+            with operation:
+                token = self._reconciliation_storage_token()
+                current_state = self._deps.load_state()
+                before_signature = self._state_bucket_identity_signature(current_state)
+                finalization_counts = self._registry_finalization_counts(report)
+                if finalization_counts is not None and self._state_matches_registry_finalization(
+                    current_state, finalization_counts
+                ):
+                    return report, 0, False
+                recovered_running = self._running_report_is_stale(report)
 
-        staged_state, merge, routing_conflict_ids = self._stage_failed_publish_pending(
-            current_state, report
-        )
-        self._log_pending_merge_audit(run_id=run_id, finished_at=finished_at, merge=merge)
-        report_declares_auto_approval = self._report_declares_auto_approval(report)
-        next_state, auto_approved = apply_discovery_auto_approval(
-            staged_state,
-            report,
-            auto_approve_enabled=auto_approve_enabled,
-            approval_state_path=self._paths.approval_state,
-            record_approval_state=not report_declares_auto_approval,
-            blocked_ids=routing_conflict_ids,
-            now_iso_fn=self._deps.now_iso,
-        )
-        next_state, auto_approved = self._apply_declared_auto_approval_fallback(
-            next_state=next_state,
-            auto_approved=auto_approved,
-            current_state=current_state,
-            report=report,
-            finished_at=finished_at,
-            before_signature=before_signature,
-            finalization_counts=finalization_counts,
-            report_declares_auto_approval=report_declares_auto_approval,
-        )
-        after_signature = self._state_bucket_identity_signature(next_state)
-        state_changed = before_signature != after_signature or merge.updated > 0
-        if not state_changed:
-            return self._finish_unchanged_registry_reconciliation(
-                run_id=run_id,
-                finished_at=finished_at,
-                report=report,
-                current_state=current_state,
-                finalization_counts=finalization_counts,
-                recovered_running=recovered_running,
-                merge=merge,
-                auto_approve_enabled=auto_approve_enabled,
-                auto_approved=auto_approved,
-                write_report=write_report,
-            )
+                staged_state, merge, routing_conflict_ids = self._stage_failed_publish_pending(
+                    current_state, report
+                )
+                self._log_pending_merge_audit(run_id=run_id, finished_at=finished_at, merge=merge)
+                report_declares_auto_approval = self._report_declares_auto_approval(report)
+                next_state, auto_approved = apply_discovery_auto_approval(
+                    staged_state,
+                    report,
+                    auto_approve_enabled=auto_approve_enabled,
+                    approval_state_path=self._paths.approval_state,
+                    record_approval_state=not report_declares_auto_approval,
+                    blocked_ids=routing_conflict_ids,
+                    now_iso_fn=self._deps.now_iso,
+                )
+                next_state, auto_approved = self._apply_declared_auto_approval_fallback(
+                    next_state=next_state,
+                    auto_approved=auto_approved,
+                    current_state=current_state,
+                    report=report,
+                    finished_at=finished_at,
+                    before_signature=before_signature,
+                    finalization_counts=finalization_counts,
+                    report_declares_auto_approval=report_declares_auto_approval,
+                )
+                after_signature = self._state_bucket_identity_signature(next_state)
+                state_changed = before_signature != after_signature or merge.updated > 0
+                if not state_changed:
+                    commit_outcome, _ = self._run_reconciliation_commit(
+                        run_id=run_id,
+                        finished_at=finished_at,
+                        report=report,
+                        token=token,
+                    )
+                    if commit_outcome == "changed":
+                        continue
+                    if commit_outcome == "timeout":
+                        return report, 0, False
+                    return self._finish_unchanged_registry_reconciliation(
+                        run_id=run_id,
+                        finished_at=finished_at,
+                        report=report,
+                        current_state=current_state,
+                        finalization_counts=finalization_counts,
+                        recovered_running=recovered_running,
+                        merge=merge,
+                        auto_approve_enabled=auto_approve_enabled,
+                        auto_approved=auto_approved,
+                        write_report=write_report,
+                    )
 
-        if not self._state_matches_registry_finalization(next_state, finalization_counts):
-            # The report's counts are a start-of-run snapshot: a concurrent admin
-            # change can legitimately make them disagree with the merged state.
-            # Persist the merge anyway; dropping it here loses this run's rows.
-            self._deps.bridge_log(
-                "warn",
-                "discovery_registry_reconciliation_count_mismatch",
-                runId=run_id,
-                finishedAt=finished_at,
-                approved=int(auto_approved),
-                expectedCounts=finalization_counts,
-                reconciledCounts=self._state_bucket_counts(next_state),
-            )
-
-        if recovered_running:
-            self._mark_recovered_running_report(report)
-        self._mark_pending_merge(report, merge)
-        persisted_state = self._deps.persist_state_and_auto_sync(
-            next_state,
-            reason=self._pending_merge_reason(merge),
-        )
-        # Re-read the stored registry through the reader instead of counting the
-        # merge input: the report must carry the counts every summary serves.
-        self._record_registry_finalization_counts(report, self._deps.load_state())
-        if write_report:
-            self._deps.save_json_atomic(self._paths.report, report)
-        self._log_pending_merge(
-            report,
+                self._log_reconciliation_count_mismatch(
+                    run_id=run_id,
+                    finished_at=finished_at,
+                    auto_approved=auto_approved,
+                    finalization_counts=finalization_counts,
+                    next_state=next_state,
+                )
+                commit_outcome, persisted_state = self._run_reconciliation_commit(
+                    run_id=run_id,
+                    finished_at=finished_at,
+                    report=report,
+                    token=token,
+                    commit=partial(
+                        self._deps.persist_state_and_auto_sync,
+                        next_state,
+                        reason=self._pending_merge_reason(merge),
+                    ),
+                )
+                if commit_outcome == "changed":
+                    continue
+                if commit_outcome == "timeout":
+                    return report, 0, False
+                final_state = persisted_state if isinstance(persisted_state, dict) else next_state
+                self._mark_recovered_running_if_needed(report, recovered_running)
+                self._mark_pending_merge(report, merge)
+                self._record_registry_finalization_counts(report, final_state)
+                if write_report:
+                    self._deps.save_json_atomic(self._paths.report, report)
+                self._log_pending_merge(
+                    report,
+                    run_id=run_id,
+                    finished_at=finished_at,
+                    merge=merge,
+                    pending_count=len(next_state.get("pending") or []),
+                )
+                self._deps.bridge_log(
+                    "info",
+                    "discovery_registry_reconciled_from_terminal_report",
+                    runId=run_id,
+                    finishedAt=finished_at,
+                    approved=int(auto_approved),
+                    expectedCounts=finalization_counts or {},
+                    persistedCounts=self._state_bucket_counts(final_state),
+                )
+                return report, int(auto_approved), True
+        self._record_reconciliation_retry(
             run_id=run_id,
             finished_at=finished_at,
-            merge=merge,
-            pending_count=len(next_state.get("pending") or []),
+            report=report,
+            reason="concurrent_registry_change",
         )
         self._deps.bridge_log(
-            "info",
-            "discovery_registry_reconciled_from_terminal_report",
+            "warn",
+            "discovery_registry_reconciliation_concurrent_change",
             runId=run_id,
             finishedAt=finished_at,
-            approved=int(auto_approved),
-            expectedCounts=finalization_counts or {},
-            persistedCounts=self._state_bucket_counts(persisted_state),
+            retryRecorded=True,
         )
-        return report, int(auto_approved), True
+        return report, 0, False
 
     def _apply_declared_auto_approval_fallback(
         self,

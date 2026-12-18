@@ -8,6 +8,7 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused jobs pipeline te
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,6 +23,7 @@ from src.jobs.canonicalize import (
 )
 from src.jobs.common import config as common_config
 from src.jobs.common import social as common_social
+from src.jobs.common import sources as common_sources
 from src.jobs.common.config import SOURCE_DIAGNOSTICS
 from src.jobs.common.contracts_fetch_report import normalize_fetch_report_payload
 from src.jobs.common.contracts_registry_repair_review import (
@@ -258,6 +260,28 @@ def _streamed_seed_metadata(json_path: Path) -> tuple[int, set[str]] | None:
     return count, names
 
 
+def _invoke_runtime_registry_refresh(
+    callback: Callable[..., Any], active_rows: list[dict[str, Any]] | None
+) -> None:
+    try:
+        parameters = inspect.signature(callback).parameters
+        accepts_rows = any(
+            parameter.kind
+            in (
+                inspect.Parameter.POSITIONAL_ONLY,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                inspect.Parameter.VAR_POSITIONAL,
+            )
+            for parameter in parameters.values()
+        )
+    except (TypeError, ValueError):
+        accepts_rows = False
+    if active_rows is not None and accepts_rows:
+        callback(common_sources.filter_runtime_registry_rows(active_rows))
+    else:
+        callback()
+
+
 def _retire_stuck_static_at_startup(
     *,
     active_path: Path,
@@ -268,8 +292,9 @@ def _retire_stuck_static_at_startup(
     circuit_breaker_failures: int,
     circuit_breaker_cooldown_minutes: int,
     started_at: str,
-    refresh_runtime_registry: Callable[[], Any] | None,
+    refresh_runtime_registry: Callable[..., Any] | None,
 ) -> dict[str, Any]:
+    applied_state: dict[str, Any] = {}
     try:
         retirement_result = retire_stuck_static_sources(
             active_path=active_path,
@@ -283,6 +308,7 @@ def _retire_stuck_static_at_startup(
             apply=True,
             retired_by="jobs_pipeline_startup",
             backup_dir=active_path.parent / "backups",
+            applied_state_out=applied_state,
         )
         startup_retirement = dict(retirement_result.get("summary") or {})
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
@@ -296,7 +322,14 @@ def _retire_stuck_static_at_startup(
         startup_retirement["error"] = clean_text(str(exc))
     if startup_retirement.get("retired") and callable(refresh_runtime_registry):
         try:
-            refresh_runtime_registry()
+            applied = applied_state.get("state")
+            active_rows = applied.get("active") if isinstance(applied, dict) else None
+            _invoke_runtime_registry_refresh(
+                refresh_runtime_registry,
+                [dict(row) for row in active_rows if isinstance(row, dict)]
+                if isinstance(active_rows, list)
+                else None,
+            )
         except (OSError, RuntimeError, TypeError, ValueError) as exc:
             # The loader filter below still keeps retired rows out of this run.
             startup_retirement["refreshError"] = clean_text(str(exc))

@@ -630,6 +630,19 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
             if auto_approve_enabled
             else "Staging discovery pending rows through the registry authority."
         )
+        publish_kwargs: dict[str, Any] = {}
+        if getattr(state, "registry_storage_signature", None) is not None:
+            storage_state = getattr(state, "registry_storage_state", None)
+            if not isinstance(storage_state, dict):
+                storage_state = {
+                    "active": [dict(row) for row in state.active if isinstance(row, dict)],
+                    "pending": [
+                        dict(row) for row in state.pending_existing if isinstance(row, dict)
+                    ],
+                    "rejected": [dict(row) for row in state.rejected if isinstance(row, dict)],
+                }
+            publish_kwargs["current_state"] = storage_state
+            publish_kwargs["current_state_signature"] = state.registry_storage_signature
         published_state, auto_approved, registry_authority = (
             orchestrator.apply_discovery_approval_to_authority(
                 active_path=source_registry_module.ACTIVE_PATH,
@@ -644,6 +657,7 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
                 merge_audit=merge_audit,
                 merge_conflicts=merge_conflicts,
                 active_merge_conflicts=active_merge_conflicts,
+                **publish_kwargs,
             )
         )
         runtime_payload = _as_dict(report.get("runtime"))

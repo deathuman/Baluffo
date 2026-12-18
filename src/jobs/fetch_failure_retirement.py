@@ -461,6 +461,7 @@ def apply_retirement_candidates(
     retired_at: str,
     reason: str = REGISTRY_REASON_FETCH_FAILURE_RETIRE,
     source_state_payload: Mapping[str, Any] | None = None,
+    snapshot: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Transition candidates and publish the retirement delta to the authority."""
     retired_rows = [
@@ -472,6 +473,19 @@ def apply_retirement_candidates(
         )
         for candidate in candidates
     ]
+    delta_kwargs: dict[str, Any] = {}
+    if snapshot:
+        delta_kwargs = {
+            "current_state": snapshot.get("current"),
+            "current_tombstones": snapshot.get("tombstones"),
+            "current_state_signature": snapshot.get("signature"),
+            "current_generation": snapshot.get("generation"),
+            "current_storage_snapshot": snapshot.get("storage_snapshot"),
+            "current_metadata_cache": snapshot.get("metadata_cache"),
+            "current_source_state_payload": snapshot.get("source_state_payload"),
+        }
+        if snapshot.get("source_state_payload") is not None:
+            source_state_payload = snapshot.get("source_state_payload")
     next_state, result, authority = apply_registry_retirement_delta_to_authority(
         active_path=active_path,
         pending_path=pending_path,
@@ -479,6 +493,7 @@ def apply_retirement_candidates(
         retired_rows=retired_rows,
         reason=reason,
         source_state_payload=source_state_payload,
+        **delta_kwargs,
     )
     return {
         "retiredRows": retired_rows,
@@ -568,6 +583,23 @@ def _readback_error(
     return ""
 
 
+def _validate_retirement_apply_request(
+    *,
+    apply: bool,
+    require_expect_count: bool,
+    expect_count: int | None,
+    candidates: Sequence[Mapping[str, Any]],
+) -> None:
+    if not apply:
+        return
+    if require_expect_count and expect_count is None:
+        raise ValueError("--apply requires --expect-count <n>")
+    if expect_count is not None and int(expect_count) != len(candidates):
+        raise ValueError(
+            f"plan size {len(candidates)} does not match --expect-count {expect_count}"
+        )
+
+
 def retire_stuck_static_sources(
     *,
     active_path: Path,
@@ -584,6 +616,7 @@ def retire_stuck_static_sources(
     retired_by: str = "jobs_pipeline_startup",
     reason: str = REGISTRY_REASON_FETCH_FAILURE_RETIRE,
     backup_dir: Path | None = None,
+    applied_state_out: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Shared start-of-run/tool entrypoint for stuck static-source retirement.
 
@@ -598,11 +631,13 @@ def retire_stuck_static_sources(
     pending_path = Path(pending_path)
     rejected_path = Path(rejected_path)
     source_state_payload = {"sources": source_state_rows}
+    snapshot: dict[str, Any] = {}
     view_before, authority_before = load_registry_read_view(
         active_path=active_path,
         pending_path=pending_path,
         rejected_path=rejected_path,
         source_state_payload=source_state_payload,
+        snapshot_out=snapshot,
     )
     active_rows = [dict(row) for row in view_before.get("active") or [] if isinstance(row, Mapping)]
     candidates, skipped = select_stuck_static_retirement_candidates(
@@ -629,13 +664,12 @@ def retire_stuck_static_sources(
         "authorityAfter": authority_before,
         "applied": False,
     }
-    if apply:
-        if require_expect_count and expect_count is None:
-            raise ValueError("--apply requires --expect-count <n>")
-        if expect_count is not None and int(expect_count) != len(candidates):
-            raise ValueError(
-                f"plan size {len(candidates)} does not match --expect-count {expect_count}"
-            )
+    _validate_retirement_apply_request(
+        apply=apply,
+        require_expect_count=require_expect_count,
+        expect_count=expect_count,
+        candidates=candidates,
+    )
     if not apply or not candidates:
         return result_payload
     backup_path = ""
@@ -659,6 +693,7 @@ def retire_stuck_static_sources(
         retired_at=retired_at,
         reason=reason,
         source_state_payload=source_state_payload,
+        snapshot=snapshot,
     )
     result = applied["result"]
     matched_identities = {clean_text(identity) for identity in result.get("matchedSourceIds") or []}
@@ -667,12 +702,10 @@ def retire_stuck_static_sources(
         for candidate in candidates
         if source_identity(candidate["row"]) in matched_identities
     ]
-    readback_view, authority_after = load_registry_read_view(
-        active_path=active_path,
-        pending_path=pending_path,
-        rejected_path=rejected_path,
-        source_state_payload=source_state_payload,
-    )
+    readback_view = applied["nextState"]
+    authority_after = applied["authority"]
+    if applied_state_out is not None:
+        applied_state_out["state"] = readback_view
     summary["retired"] = int(result.get("retired") or 0)
     summary["retiredSourceIds"] = retired_source_ids
     summary["after"] = registry_view_counts(readback_view)

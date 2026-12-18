@@ -63,6 +63,8 @@ class DiscoveryDeps:
     # Terminates the registered discovery child so a stalled run leaves no
     # second writer behind. Returns the process registry's terminate result.
     abort_discovery_owner: Callable[[str], dict[str, Any]] | None = None
+    registry_operation: Callable[[], Any] | None = None
+    registry_storage_signature: Callable[[], Any] | None = None
 
 
 class DiscoveryServiceState:

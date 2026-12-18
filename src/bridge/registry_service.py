@@ -15,8 +15,9 @@ import json
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, cast
@@ -44,7 +45,6 @@ from src.source_registry import (
     ensure_source_id,
     hide_repeated_zero_job_pending,
     is_hidden_from_default,
-    load_json_array,
     load_json_array_with_status,
     load_json_object,
     normalize_source_url,
@@ -56,6 +56,7 @@ from src.source_registry import (
     summarize_json_array_storage,
     unique_sources,
 )
+from src.source_registry_io_paths import _registry_metadata_path_for
 from src.source_registry_read_view import time_safe_demotion_protected_ids
 from src.source_registry_review import (
     PendingReviewIndex,
@@ -126,6 +127,19 @@ class RegistryPaths:
     rejected: Any
 
 
+@dataclass
+class _RegistryOperation:
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] = field(default_factory=dict)
+    storage_caches: dict[str, dict[str, Any]] = field(default_factory=dict)
+    bucket_rows: dict[str, tuple[list[dict[str, Any]], str]] = field(default_factory=dict)
+    tombstones: dict[str, dict[str, Any]] | None = None
+    tombstones_loaded: bool = False
+    json_tombstones: dict[str, dict[str, Any]] | None = None
+    json_tombstones_loaded: bool = False
+    source_state_payload: dict[str, Any] | None = None
+    source_state_loaded: bool = False
+
+
 class RegistryService:
     def __init__(
         self,
@@ -155,12 +169,115 @@ class RegistryService:
             | None
         ) = None
         self._review_index_cache: tuple[str, PendingReviewIndex] | None = None
+        self._json_review_index_cache: (
+            tuple[tuple[tuple[str, int, int], ...], PendingReviewIndex] | None
+        ) = None
+        self._operation_local = threading.local()
         self._last_auto_heal_report: dict[str, Any] = {
             "autoHealed": False,
             "duplicateSourceIdCount": 0,
             "duplicates": [],
             "safeAutomation": self._empty_safe_automation_report(),
         }
+
+    @contextmanager
+    def operation(self) -> Iterator[_RegistryOperation]:
+        """Share one registry read/save cache across a single logical operation."""
+        stack = getattr(self._operation_local, "stack", None)
+        if stack is None:
+            stack = []
+            self._operation_local.stack = stack
+        if stack:
+            yield stack[-1]
+            return
+        operation = _RegistryOperation()
+        stack.append(operation)
+        try:
+            yield operation
+        finally:
+            stack.pop()
+
+    def _current_operation(self) -> _RegistryOperation | None:
+        stack = getattr(self._operation_local, "stack", None)
+        return stack[-1] if stack else None
+
+    def _metadata_cache(self) -> dict[str, tuple[dict[str, Any], str]] | None:
+        operation = self._current_operation()
+        return operation.metadata_cache if operation is not None else None
+
+    def _storage_cache_for_path(self, path: Any) -> dict[str, Any] | None:
+        operation = self._current_operation()
+        if operation is None:
+            return None
+        key = str(Path(path).resolve())
+        cache = operation.storage_caches.get(key)
+        if cache is None:
+            cache = {}
+            operation.storage_caches[key] = cache
+        return cache
+
+    def _storage_snapshot(self) -> dict[str, dict[str, Any]] | None:
+        operation = self._current_operation()
+        if operation is None:
+            return None
+        return {
+            "active": self._storage_cache_for_path(self._paths.active) or {},
+            "pending": self._storage_cache_for_path(self._paths.pending) or {},
+            "rejected": self._storage_cache_for_path(self._paths.rejected) or {},
+        }
+
+    def _invalidate_operation_cache(self) -> None:
+        operation = self._current_operation()
+        if operation is not None:
+            operation.metadata_cache.clear()
+            operation.storage_caches.clear()
+            operation.bucket_rows.clear()
+            operation.tombstones = None
+            operation.tombstones_loaded = False
+            operation.json_tombstones = None
+            operation.json_tombstones_loaded = False
+            operation.source_state_payload = None
+            operation.source_state_loaded = False
+        self._table_state_cache = None
+
+    def _load_array_with_cache(
+        self,
+        path: Any,
+        default: list[dict[str, Any]] | None = None,
+        *,
+        metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+        storage_cache: dict[str, Any] | None = None,
+    ) -> tuple[list[dict[str, Any]], str]:
+        effective_metadata_cache = (
+            metadata_cache if metadata_cache is not None else self._metadata_cache()
+        )
+        effective_storage_cache = (
+            storage_cache if storage_cache is not None else self._storage_cache_for_path(path)
+        )
+        if effective_metadata_cache is None and effective_storage_cache is None:
+            return load_json_array_with_status(path, default)
+        operation = self._current_operation()
+        if operation is not None:
+            key = str(Path(path).resolve())
+            cached = operation.bucket_rows.get(key)
+            if cached is not None:
+                if storage_cache is not None and not storage_cache:
+                    previous = operation.storage_caches.get(key)
+                    if previous is not None:
+                        storage_cache.update(previous)
+                return [dict(row) for row in cached[0]], cached[1]
+        rows, status = load_json_array_with_status(
+            path,
+            default,
+            metadata_cache=effective_metadata_cache,
+            storage_cache=effective_storage_cache,
+        )
+        if operation is not None:
+            operation.bucket_rows[str(Path(path).resolve())] = (
+                [dict(row) for row in rows],
+                status,
+            )
+        return rows, status
 
     def _runtime_store(self) -> SourceRegistryRuntimeStore:
         if self._runtime_store_factory is not None:
@@ -219,7 +336,18 @@ class RegistryService:
         return service_path
 
     def _load_tombstones_json(self) -> dict[str, dict[str, Any]]:
-        return load_registry_tombstones(self._tombstones_path())
+        operation = self._current_operation()
+        if (
+            operation is not None
+            and operation.json_tombstones_loaded
+            and operation.json_tombstones is not None
+        ):
+            return operation.json_tombstones
+        tombstones = load_registry_tombstones(self._tombstones_path())
+        if operation is not None:
+            operation.json_tombstones = tombstones
+            operation.json_tombstones_loaded = True
+        return tombstones
 
     def _save_tombstones_json(
         self, tombstones: dict[str, dict[str, Any]]
@@ -232,7 +360,21 @@ class RegistryService:
             self._paths.pending,
             self._paths.rejected,
             state,
+            storage_snapshot=self._storage_snapshot(),
+            metadata_cache=self._metadata_cache(),
         )
+
+    def _json_review_index_for(
+        self,
+        state: dict[str, list[dict[str, Any]]],
+        signature: tuple[tuple[str, int, int], ...],
+    ) -> PendingReviewIndex:
+        cached = self._json_review_index_cache
+        if cached is not None and cached[0] == signature:
+            return cached[1]
+        index = build_pending_review_index(state)
+        self._json_review_index_cache = (signature, index)
+        return index
 
     def _json_file_exists(self, path: Any) -> bool:
         raw_path = Path(path)
@@ -269,7 +411,18 @@ class RegistryService:
                 except OSError:
                     continue
                 signature.append((str(candidate), stat.st_mtime_ns, stat.st_size))
+        metadata_path = _registry_metadata_path_for(Path(self._paths.active))
+        if metadata_path is not None:
+            for candidate in (metadata_path, metadata_path.with_suffix("")):
+                try:
+                    stat = candidate.stat()
+                except OSError:
+                    continue
+                signature.append((str(candidate), stat.st_mtime_ns, stat.st_size))
         return tuple(signature)
+
+    def registry_storage_signature(self) -> tuple[tuple[str, int, int], ...]:
+        return self._json_state_signature()
 
     def _json_table_state(self) -> dict[str, list[dict[str, Any]]]:
         """Normalized, demotion-applied JSON state for the compact table.
@@ -388,8 +541,18 @@ class RegistryService:
             },
         }
 
-    def ensure_active_registry(self) -> list[dict[str, Any]]:
-        rows, status = load_json_array_with_status(self._paths.active, [])
+    def ensure_active_registry(
+        self,
+        *,
+        metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+        storage_cache: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        rows, status = self._load_array_with_cache(
+            self._paths.active,
+            [],
+            metadata_cache=metadata_cache,
+            storage_cache=storage_cache,
+        )
         if status == REGISTRY_ABSENT_READ_STATUS:
             return self._seed_default_active_registry()
         if status not in REGISTRY_CORRUPT_READ_STATUSES:
@@ -399,7 +562,12 @@ class RegistryService:
         # writer lock and re-check before touching anything: another process may have
         # repaired or seeded it while this one decided.
         with source_registry_write_lock(self._data_dir):
-            rows, status = load_json_array_with_status(self._paths.active, [])
+            rows, status = self._load_array_with_cache(
+                self._paths.active,
+                [],
+                metadata_cache=metadata_cache,
+                storage_cache=storage_cache,
+            )
             if status == REGISTRY_ABSENT_READ_STATUS:
                 return self._seed_default_active_registry_locked()
             if status not in REGISTRY_CORRUPT_READ_STATUSES:
@@ -409,7 +577,7 @@ class RegistryService:
 
     def _seed_default_active_registry(self) -> list[dict[str, Any]]:
         with source_registry_write_lock(self._data_dir):
-            rows, status = load_json_array_with_status(self._paths.active, [])
+            rows, status = self._load_array_with_cache(self._paths.active, [])
             if status == REGISTRY_ABSENT_READ_STATUS:
                 return self._seed_default_active_registry_locked()
             if status in REGISTRY_CORRUPT_READ_STATUSES:
@@ -451,6 +619,20 @@ class RegistryService:
         )
 
     def load_tombstones(self) -> dict[str, dict[str, Any]]:
+        operation = self._current_operation()
+        if (
+            operation is not None
+            and operation.tombstones_loaded
+            and operation.tombstones is not None
+        ):
+            return operation.tombstones
+        tombstones = self._load_tombstones_uncached()
+        if operation is not None:
+            operation.tombstones = tombstones
+            operation.tombstones_loaded = True
+        return tombstones
+
+    def _load_tombstones_uncached(self) -> dict[str, dict[str, Any]]:
         if self._authority_mode() == "sqlite":
             try:
                 runtime_store = self._runtime_store()
@@ -480,6 +662,18 @@ class RegistryService:
 
     def save_tombstones(self, tombstones: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
         normalized = normalize_registry_tombstones(tombstones)
+        saved = self._save_tombstones_uncached(normalized)
+        operation = self._current_operation()
+        if operation is not None:
+            operation.tombstones = saved
+            operation.tombstones_loaded = True
+            operation.json_tombstones = saved
+            operation.json_tombstones_loaded = True
+        return saved
+
+    def _save_tombstones_uncached(
+        self, normalized: dict[str, dict[str, Any]]
+    ) -> dict[str, dict[str, Any]]:
         mode = self._authority_mode()
         if mode == "sqlite":
             state = self.load_state()
@@ -548,8 +742,15 @@ class RegistryService:
         return normalized
 
     def _load_source_state_payload(self) -> dict[str, Any]:
+        operation = self._current_operation()
+        if operation is not None and operation.source_state_loaded:
+            return dict(operation.source_state_payload or {})
         source_state_path = Path(self._paths.active).with_name("jobs-source-state.json")
-        return load_json_object(source_state_path, {})
+        payload = load_json_object(source_state_path, {})
+        if operation is not None:
+            operation.source_state_payload = dict(payload)
+            operation.source_state_loaded = True
+        return payload
 
     @staticmethod
     def _load_time_safe_demotion_protected_ids(
@@ -583,6 +784,9 @@ class RegistryService:
         return cast(dict[str, list[dict[str, Any]]], result["state"])
 
     def load_state(self) -> dict[str, list[dict[str, Any]]]:
+        if self._current_operation() is None:
+            with self.operation():
+                return self.load_state()
         if self._authority_mode() == "sqlite":
             return self._load_state_from_sqlite()
         return self._load_json_state_normalized()
@@ -596,10 +800,31 @@ class RegistryService:
         is deterministic from the files just read and every consumer uses the returned
         value, so the next explicit mutation persists it instead.
         """
+        if self._current_operation() is None:
+            with self.operation():
+                return self._load_json_state_normalized()
+        metadata_cache = self._metadata_cache()
+        active_cache = self._storage_cache_for_path(self._paths.active)
+        pending_cache = self._storage_cache_for_path(self._paths.pending)
+        rejected_cache = self._storage_cache_for_path(self._paths.rejected)
+        pending, _pending_status = self._load_array_with_cache(
+            self._paths.pending,
+            [],
+            metadata_cache=metadata_cache,
+            storage_cache=pending_cache,
+        )
+        rejected, _rejected_status = self._load_array_with_cache(
+            self._paths.rejected,
+            [],
+            metadata_cache=metadata_cache,
+            storage_cache=rejected_cache,
+        )
         state = {
-            "active": self.ensure_active_registry(),
-            "pending": load_json_array(self._paths.pending, []),
-            "rejected": load_json_array(self._paths.rejected, []),
+            "active": self.ensure_active_registry(
+                metadata_cache=metadata_cache, storage_cache=active_cache
+            ),
+            "pending": pending,
+            "rejected": rejected,
         }
         normalized = self.normalize_state(state)
         return self._apply_safe_conflict_demotions(normalized)
@@ -655,7 +880,7 @@ class RegistryService:
                             "jsonStateHash": json_hash,
                         },
                     )
-                    return self._load_json_state_normalized()
+                    return json_state
             # A read returns the normalized view; persisting it belongs to the next
             # explicit mutation. Saving here was the same unguarded read-modify-write
             # the JSON path no longer performs.
@@ -709,7 +934,13 @@ class RegistryService:
         )
 
     def _load_json_state_for_summary_exact(self) -> dict[str, list[dict[str, Any]]]:
-        active = load_json_array(self._paths.active, [])
+        metadata_cache = self._metadata_cache()
+        active, _active_status = self._load_array_with_cache(
+            self._paths.active,
+            [],
+            metadata_cache=metadata_cache,
+            storage_cache=self._storage_cache_for_path(self._paths.active),
+        )
         if active:
             active = filter_tombstoned_rows(active, self._load_tombstones_json())
         else:
@@ -717,11 +948,19 @@ class RegistryService:
                 canonicalize_registry_row(dict(row), bucket="active")
                 for row in self._default_active
             ]
-        state = {
-            "active": active,
-            "pending": load_json_array(self._paths.pending, []),
-            "rejected": load_json_array(self._paths.rejected, []),
-        }
+        pending, _pending_status = self._load_array_with_cache(
+            self._paths.pending,
+            [],
+            metadata_cache=metadata_cache,
+            storage_cache=self._storage_cache_for_path(self._paths.pending),
+        )
+        rejected, _rejected_status = self._load_array_with_cache(
+            self._paths.rejected,
+            [],
+            metadata_cache=metadata_cache,
+            storage_cache=self._storage_cache_for_path(self._paths.rejected),
+        )
+        state = {"active": active, "pending": pending, "rejected": rejected}
         normalized = self.normalize_state(state)
         return self._apply_safe_conflict_demotions(normalized)
 
@@ -751,6 +990,9 @@ class RegistryService:
         return self._load_json_state_for_summary_exact(), "json" if mode == "sqlite" else mode
 
     def get_exact_summary_payload(self) -> dict[str, Any]:
+        if self._current_operation() is None:
+            with self.operation():
+                return self.get_exact_summary_payload()
         mode = self._authority_mode()
         state, authority_mode = self._load_state_for_summary_exact(mode)
         pending_rows = [row for row in state.get("pending", []) if isinstance(row, dict)]
@@ -782,9 +1024,16 @@ class RegistryService:
         }
 
     def _cheap_json_summary_payload(self, *, reason: str) -> dict[str, Any]:
-        active_summary = summarize_json_array_storage(self._paths.active, self._default_active)
-        pending_summary = summarize_json_array_storage(self._paths.pending, [])
-        rejected_summary = summarize_json_array_storage(self._paths.rejected, [])
+        metadata_cache = self._metadata_cache()
+        active_summary = summarize_json_array_storage(
+            self._paths.active, self._default_active, metadata_cache=metadata_cache
+        )
+        pending_summary = summarize_json_array_storage(
+            self._paths.pending, [], metadata_cache=metadata_cache
+        )
+        rejected_summary = summarize_json_array_storage(
+            self._paths.rejected, [], metadata_cache=metadata_cache
+        )
         tombstones = self._load_tombstones_json()
         evidence = {
             "active": active_summary,
@@ -825,6 +1074,9 @@ class RegistryService:
         }
 
     def get_summary_payload(self) -> dict[str, Any]:
+        if self._current_operation() is None:
+            with self.operation():
+                return self.get_summary_payload()
         mode = self._authority_mode()
         if mode == "sqlite":
             try:
@@ -1105,7 +1357,12 @@ class RegistryService:
                 },
             }
         pending_rows = [dict(row) for row in state.get("pending") or [] if isinstance(row, dict)]
-        review_index = build_pending_review_index(state)
+        signature = (
+            self._table_state_cache[0]
+            if self._table_state_cache is not None
+            else self._json_state_signature()
+        )
+        review_index = self._json_review_index_for(state, signature)
         if not include_hidden_pending:
             pending_rows = [row for row in pending_rows if not is_hidden_from_default(row)]
         row_sources: dict[str, list[dict[str, Any]]] = {
@@ -1170,13 +1427,27 @@ class RegistryService:
             "nextCursor": (str(source_identity(dict(kept[-1])) or "") if kept and has_more else ""),
         }
 
+    def load_state_with_source_state(
+        self,
+    ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
+        if self._current_operation() is None:
+            with self.operation():
+                state = self.load_state()
+                return state, self._load_source_state_payload()
+        state = self.load_state()
+        return state, self._load_source_state_payload()
+
     def persist_state(
         self, state: dict[str, list[dict[str, Any]]]
     ) -> dict[str, list[dict[str, Any]]]:
+        if self._current_operation() is None:
+            with self.operation():
+                return self.persist_state(state)
         with source_registry_write_lock(self._data_dir):
             self._quarantine_corrupt_state_files()
             normalized = self.normalize_state(state)
             self._save_state(normalized)
+            self._invalidate_operation_cache()
         return normalized
 
     def _quarantine_corrupt_state_files(self) -> None:
@@ -1187,7 +1458,11 @@ class RegistryService:
         ``ensure_active_registry``; these two have no reader that would notice the loss.
         """
         for path in (self._paths.pending, self._paths.rejected):
-            _rows, status = load_json_array_with_status(path, [])
+            storage_cache = self._storage_cache_for_path(path)
+            if storage_cache is not None and "status" in storage_cache:
+                status = str(storage_cache.get("status") or "")
+            else:
+                _rows, status = self._load_array_with_cache(path, [], storage_cache=storage_cache)
             if status in REGISTRY_CORRUPT_READ_STATUSES:
                 self._quarantine_corrupt_registry(
                     path, status=status, code="source_registry_state_corrupt"

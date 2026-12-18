@@ -93,6 +93,8 @@ class DiscoveryRunState:
     pending_existing: list[dict[str, Any]] = field(default_factory=list)
     rejected: list[dict[str, Any]] = field(default_factory=list)
     tombstones: Any = field(default_factory=list)
+    registry_storage_signature: Any | None = None
+    registry_storage_state: Any | None = None
     prior_review_candidates_by_id: dict[str, dict[str, Any]] = field(default_factory=dict)
     ranking_registry_rows: list[dict[str, Any]] = field(default_factory=list)
     source_state_rows: dict[str, dict[str, Any]] = field(default_factory=dict)

@@ -560,6 +560,7 @@ class SyncService:
             message="Applying remote sync results.",
         )
 
+        summary_state = local_state
         if bool(result.get("changed")):
             emit_progress(
                 phase_key="persist_state",
@@ -569,7 +570,8 @@ class SyncService:
                 message="Persisting merged registry state.",
             )
             with timing.record_stage("applyLocal"):
-                self._persist_state(merged_state)
+                persisted_state = self._persist_state(merged_state)
+            summary_state = persisted_state if isinstance(persisted_state, dict) else merged_state
 
         self.set_sync_status(
             action="pull",
@@ -586,7 +588,7 @@ class SyncService:
             self._sync_state.save_sync_runtime_state({"counters": counters})
 
         with timing.record_stage("summarizeLocal"):
-            summary = self._summarize_state(self._load_state())
+            summary = self._summarize_state(summary_state)
         timing_record = timing.finish(
             {
                 "action": "pull",

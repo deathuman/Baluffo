@@ -12,6 +12,7 @@ exports exactly like ``RegistryService._save_state`` does.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,12 @@ from typing import Any
 from src import source_registry_io as _registry_io
 from src.source_registry_auto_approval import apply_discovery_auto_approval
 from src.source_registry_identity import source_identity
+from src.source_registry_io_journal import _json_journal_path_for
+from src.source_registry_io_paths import (
+    _json_storage_candidates,
+    _registry_metadata_path_for,
+    callable_accepts_kwarg,
+)
 from src.source_registry_pending_merge import merge_run_pending_rows
 from src.source_registry_read_view import apply_registry_read_view, load_source_state_payload
 from src.source_registry_state import transition_fetch_failure_retire
@@ -42,24 +49,133 @@ _AUTHORITY_ERRORS = (BaluffoStoreError, OSError, RuntimeError, TypeError, ValueE
 JsonState = dict[str, list[dict[str, Any]]]
 
 
+def _loader_accepts_cache_kwargs(loader: Callable[..., Any]) -> bool:
+    try:
+        parameters = inspect.signature(loader).parameters
+    except (TypeError, ValueError):
+        return False
+    return "metadata_cache" in parameters or any(
+        parameter.kind == inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()
+    )
+
+
+def _load_bucket_rows(
+    loader: Callable[..., Any],
+    path: Path,
+    *,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None,
+    storage_cache: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    if metadata_cache is not None and _loader_accepts_cache_kwargs(loader):
+        rows = loader(
+            path,
+            [],
+            metadata_cache=metadata_cache,
+            storage_cache=storage_cache,
+        )
+    else:
+        rows = loader(path, [])
+    return [dict(row) for row in rows if isinstance(row, Mapping)]
+
+
 def _json_bucket_state(
     *,
     active_path: Path,
     pending_path: Path,
     rejected_path: Path,
     load_json_array: Callable[..., Any],
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    storage_caches: dict[str, dict[str, Any]] | None = None,
 ) -> JsonState:
+    def _cache_for(path: Path) -> dict[str, Any] | None:
+        if storage_caches is None:
+            return None
+        return storage_caches.setdefault(str(Path(path).resolve()), {})
+
     return {
-        "active": [
-            dict(row) for row in load_json_array(active_path, []) if isinstance(row, Mapping)
-        ],
-        "pending": [
-            dict(row) for row in load_json_array(pending_path, []) if isinstance(row, Mapping)
-        ],
-        "rejected": [
-            dict(row) for row in load_json_array(rejected_path, []) if isinstance(row, Mapping)
-        ],
+        "active": _load_bucket_rows(
+            load_json_array,
+            active_path,
+            metadata_cache=metadata_cache,
+            storage_cache=_cache_for(active_path),
+        ),
+        "pending": _load_bucket_rows(
+            load_json_array,
+            pending_path,
+            metadata_cache=metadata_cache,
+            storage_cache=_cache_for(pending_path),
+        ),
+        "rejected": _load_bucket_rows(
+            load_json_array,
+            rejected_path,
+            metadata_cache=metadata_cache,
+            storage_cache=_cache_for(rejected_path),
+        ),
     }
+
+
+def _bucket_storage_snapshot(
+    active_path: Path,
+    pending_path: Path,
+    rejected_path: Path,
+    storage_caches: Mapping[str, Mapping[str, Any]] | None,
+) -> dict[str, Mapping[str, Any]] | None:
+    if not storage_caches:
+        return None
+    snapshot: dict[str, Mapping[str, Any]] = {}
+    for bucket, path in (
+        ("active", active_path),
+        ("pending", pending_path),
+        ("rejected", rejected_path),
+    ):
+        cache = storage_caches.get(str(Path(path).resolve()))
+        if cache is not None:
+            snapshot[bucket] = cache
+    return snapshot or None
+
+
+def _registry_json_storage_signature(
+    active_path: Path,
+    pending_path: Path,
+    rejected_path: Path,
+) -> tuple[tuple[str, int, int], ...]:
+    signature: list[tuple[str, int, int]] = []
+    paths = [Path(active_path), Path(pending_path), Path(rejected_path)]
+    tombstones_path = Path(active_path).with_name("source-registry-tombstones.json")
+    try:
+        tombstones_stat = tombstones_path.stat()
+    except OSError:
+        pass
+    else:
+        signature.append(
+            (str(tombstones_path), tombstones_stat.st_mtime_ns, tombstones_stat.st_size)
+        )
+    metadata_path = _registry_metadata_path_for(Path(active_path))
+    if metadata_path is not None:
+        for candidate in (metadata_path, metadata_path.with_suffix("")):
+            try:
+                stat = candidate.stat()
+            except OSError:
+                continue
+            signature.append((str(candidate), stat.st_mtime_ns, stat.st_size))
+    for base in paths:
+        candidates = [*_json_storage_candidates(base), _json_journal_path_for(base)]
+        for candidate in candidates:
+            try:
+                stat = candidate.stat()
+            except OSError:
+                continue
+            signature.append((str(candidate), stat.st_mtime_ns, stat.st_size))
+    signature.sort()
+    return tuple(signature)
+
+
+def registry_storage_signature(
+    active_path: Path,
+    pending_path: Path,
+    rejected_path: Path,
+) -> tuple[tuple[str, int, int], ...]:
+    return _registry_json_storage_signature(active_path, pending_path, rejected_path)
 
 
 def _open_store(data_dir: Path) -> BaluffoStore | None:
@@ -135,6 +251,24 @@ def _merge_pending_rows(
     return merged
 
 
+def _shared_bucket_state(
+    current_state: Mapping[str, Any] | None,
+) -> JsonState:
+    source_state = current_state or {}
+
+    def _rows(key: str) -> list[dict[str, Any]]:
+        value = source_state.get(key)
+        if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+            return []
+        return [dict(row) for row in value if isinstance(row, Mapping)]
+
+    return {
+        "active": _rows("active"),
+        "pending": _rows("pending"),
+        "rejected": _rows("rejected"),
+    }
+
+
 def _write_json_exports(
     *,
     active_path: Path,
@@ -144,8 +278,19 @@ def _write_json_exports(
     tombstones: dict[str, dict[str, Any]],
     save_registry_state_atomic: Callable[..., Any],
     save_json_atomic: Callable[..., Any],
+    storage_snapshot: Mapping[str, Mapping[str, Any]] | None = None,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
 ) -> None:
-    save_registry_state_atomic(active_path, pending_path, rejected_path, state)
+    save_kwargs: dict[str, Any] = {}
+    if storage_snapshot is not None and callable_accepts_kwarg(
+        save_registry_state_atomic, "storage_snapshot"
+    ):
+        save_kwargs["storage_snapshot"] = storage_snapshot
+    if metadata_cache is not None and callable_accepts_kwarg(
+        save_registry_state_atomic, "metadata_cache"
+    ):
+        save_kwargs["metadata_cache"] = metadata_cache
+    save_registry_state_atomic(active_path, pending_path, rejected_path, state, **save_kwargs)
     save_json_atomic(Path(active_path).with_name("source-registry-tombstones.json"), tombstones)
 
 
@@ -167,6 +312,8 @@ def apply_discovery_approval_to_authority(
     merge_conflicts: list[dict[str, Any]] | None = None,
     active_merge_conflicts: list[dict[str, Any]] | None = None,
     lock_timeout_s: float | None = None,
+    current_state: Mapping[str, Any] | None = None,
+    current_state_signature: Any | None = None,
 ) -> tuple[JsonState, int, str]:
     """Merge and publish a discovery run; return (state, approved, authority).
 
@@ -190,26 +337,48 @@ def apply_discovery_approval_to_authority(
             current: JsonState
             current_tombstones: dict[str, dict[str, Any]] = {}
             authority = "json"
-            if store is not None and store.get_authority_modes().get("sourceRegistry") == "sqlite":
+            metadata_cache: dict[str, tuple[dict[str, Any], str]] = {}
+            storage_caches: dict[str, dict[str, Any]] = {}
+            sqlite_authority = (
+                store is not None and store.get_authority_modes().get("sourceRegistry") == "sqlite"
+            )
+            shared_signature_ok = current_state is not None and (
+                current_state_signature is None
+                or current_state_signature
+                == _registry_json_storage_signature(active_path, pending_path, rejected_path)
+            )
+            if sqlite_authority and store is not None:
                 runtime = SourceRegistryRuntimeStore(store)
                 if runtime.current_generation():
                     current = runtime.current_state()
                     current_tombstones = runtime.current_tombstones()
                     authority = "sqlite"
+                elif shared_signature_ok:
+                    current = _shared_bucket_state(current_state)
                 else:
                     current = _json_bucket_state(
                         active_path=active_path,
                         pending_path=pending_path,
                         rejected_path=rejected_path,
                         load_json_array=load_json_array,
+                        metadata_cache=metadata_cache,
+                        storage_caches=storage_caches,
                     )
+            elif shared_signature_ok:
+                current = _shared_bucket_state(current_state)
             else:
                 current = _json_bucket_state(
                     active_path=active_path,
                     pending_path=pending_path,
                     rejected_path=rejected_path,
                     load_json_array=load_json_array,
+                    metadata_cache=metadata_cache,
+                    storage_caches=storage_caches,
                 )
+            publish_storage_snapshot = _bucket_storage_snapshot(
+                active_path, pending_path, rejected_path, storage_caches
+            )
+            publish_metadata_cache = metadata_cache if storage_caches else None
 
             merged_tombstones = {
                 **dict(tombstones or {}),
@@ -275,6 +444,8 @@ def apply_discovery_approval_to_authority(
                 tombstones=merged_tombstones,
                 save_registry_state_atomic=save_registry_state_atomic,
                 save_json_atomic=save_json_atomic,
+                storage_snapshot=publish_storage_snapshot,
+                metadata_cache=publish_metadata_cache,
             )
             return next_state, approved, authority
         finally:
@@ -288,6 +459,8 @@ def _load_current_state_under_lock(
     pending_path: Path,
     rejected_path: Path,
     load_json_array: Callable[..., Any],
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    storage_caches: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[
     JsonState,
     dict[str, dict[str, Any]],
@@ -314,8 +487,57 @@ def _load_current_state_under_lock(
             pending_path=pending_path,
             rejected_path=rejected_path,
             load_json_array=load_json_array,
+            metadata_cache=metadata_cache,
+            storage_caches=storage_caches,
         )
     return current, current_tombstones, authority, store, runtime
+
+
+def load_registry_read_view_with_snapshot(
+    *,
+    active_path: Path,
+    pending_path: Path,
+    rejected_path: Path,
+    source_state_payload: Mapping[str, Any] | None = None,
+    load_json_array: Callable[..., Any] | None = None,
+) -> tuple[JsonState, str, dict[str, Any]]:
+    """Load the reader view and keep the raw state read for a delta apply."""
+    loader = load_json_array or _registry_io.load_json_array
+    signature = _registry_json_storage_signature(active_path, pending_path, rejected_path)
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] = {}
+    storage_caches: dict[str, dict[str, Any]] = {}
+    current, tombstones, authority, store, runtime = _load_current_state_under_lock(
+        active_path=active_path,
+        pending_path=pending_path,
+        rejected_path=rejected_path,
+        load_json_array=loader,
+        metadata_cache=metadata_cache,
+        storage_caches=storage_caches,
+    )
+    try:
+        generation = runtime.current_generation() if runtime is not None else None
+        payload = (
+            source_state_payload
+            if source_state_payload is not None
+            else load_source_state_payload(active_path)
+        )
+        view = apply_registry_read_view(current, payload)
+        snapshot: dict[str, Any] = {
+            "current": current,
+            "tombstones": tombstones,
+            "authority": authority,
+            "signature": signature,
+            "generation": generation,
+            "storage_snapshot": _bucket_storage_snapshot(
+                active_path, pending_path, rejected_path, storage_caches
+            ),
+            "metadata_cache": metadata_cache if storage_caches else None,
+            "source_state_payload": payload,
+        }
+        return view, authority, snapshot
+    finally:
+        if store is not None:
+            store.close()
 
 
 def load_registry_read_view(
@@ -325,26 +547,19 @@ def load_registry_read_view(
     rejected_path: Path,
     source_state_payload: Mapping[str, Any] | None = None,
     load_json_array: Callable[..., Any] | None = None,
+    snapshot_out: dict[str, Any] | None = None,
 ) -> tuple[JsonState, str]:
     """Load the current authority's reader view without mutating it."""
-    loader = load_json_array or _registry_io.load_json_array
-    current, _tombstones, authority, store, _runtime = _load_current_state_under_lock(
+    view, authority, snapshot = load_registry_read_view_with_snapshot(
         active_path=active_path,
         pending_path=pending_path,
         rejected_path=rejected_path,
-        load_json_array=loader,
+        source_state_payload=source_state_payload,
+        load_json_array=load_json_array,
     )
-    try:
-        payload = (
-            source_state_payload
-            if source_state_payload is not None
-            else load_source_state_payload(active_path)
-        )
-        view = apply_registry_read_view(current, payload)
-        return view, authority
-    finally:
-        if store is not None:
-            store.close()
+    if snapshot_out is not None:
+        snapshot_out.update(snapshot)
+    return view, authority
 
 
 def _retired_row_on_current(
@@ -372,6 +587,60 @@ def _retired_row_on_current(
     return updated
 
 
+def _resolve_retirement_authority_state(
+    *,
+    active_path: Path,
+    pending_path: Path,
+    rejected_path: Path,
+    loader: Callable[..., Any],
+    store: BaluffoStore | None,
+    current_state: Mapping[str, Any] | None,
+    current_tombstones: Mapping[str, Any] | None,
+    current_state_signature: Any | None,
+    current_generation: Any | None,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]],
+    storage_caches: dict[str, dict[str, Any]],
+) -> tuple[JsonState, dict[str, dict[str, Any]], SourceRegistryRuntimeStore | None]:
+    if store is not None and store.get_authority_modes().get("sourceRegistry") == "sqlite":
+        runtime = SourceRegistryRuntimeStore(store)
+        runtime_generation = runtime.current_generation()
+        if runtime_generation:
+            if (
+                current_state is not None
+                and current_generation is not None
+                and str(runtime_generation) == str(current_generation)
+            ):
+                return (
+                    _shared_bucket_state(current_state),
+                    dict(current_tombstones or {}),
+                    runtime,
+                )
+            return runtime.current_state(), runtime.current_tombstones(), runtime
+    shared_signature_ok = current_state is not None and (
+        current_state_signature is None
+        or current_state_signature
+        == _registry_json_storage_signature(active_path, pending_path, rejected_path)
+    )
+    if shared_signature_ok:
+        return (
+            _shared_bucket_state(current_state),
+            dict(current_tombstones or {}),
+            None,
+        )
+    return (
+        _json_bucket_state(
+            active_path=active_path,
+            pending_path=pending_path,
+            rejected_path=rejected_path,
+            load_json_array=loader,
+            metadata_cache=metadata_cache,
+            storage_caches=storage_caches,
+        ),
+        {},
+        None,
+    )
+
+
 def apply_registry_retirement_delta_to_authority(
     *,
     active_path: Path,
@@ -384,6 +653,13 @@ def apply_registry_retirement_delta_to_authority(
     save_registry_state_atomic: Callable[..., Any] | None = None,
     save_json_atomic: Callable[..., Any] | None = None,
     lock_timeout_s: float | None = None,
+    current_state: Mapping[str, Any] | None = None,
+    current_tombstones: Mapping[str, Any] | None = None,
+    current_state_signature: Any | None = None,
+    current_generation: Any | None = None,
+    current_storage_snapshot: Mapping[str, Mapping[str, Any]] | None = None,
+    current_metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    current_source_state_payload: Mapping[str, Any] | None = None,
 ) -> tuple[JsonState, dict[str, Any], str]:
     """Move active rows to hidden pending under the authority lock and publish.
 
@@ -404,13 +680,35 @@ def apply_registry_retirement_delta_to_authority(
             retired_lookup[identity] = row
     data_dir = Path(active_path).resolve().parent
     with source_registry_write_lock(data_dir, timeout_s=lock_timeout_s):
-        current, tombstones, _current_authority, store, runtime = _load_current_state_under_lock(
-            active_path=active_path,
-            pending_path=pending_path,
-            rejected_path=rejected_path,
-            load_json_array=loader,
-        )
+        store = _open_store(data_dir)
+        metadata_cache = dict(current_metadata_cache or {})
+        storage_caches: dict[str, dict[str, Any]] = {}
         try:
+            current, tombstones, runtime = _resolve_retirement_authority_state(
+                active_path=active_path,
+                pending_path=pending_path,
+                rejected_path=rejected_path,
+                loader=loader,
+                store=store,
+                current_state=current_state,
+                current_tombstones=current_tombstones,
+                current_state_signature=current_state_signature,
+                current_generation=current_generation,
+                metadata_cache=metadata_cache,
+                storage_caches=storage_caches,
+            )
+            publish_storage_snapshot = (
+                current_storage_snapshot
+                if current_storage_snapshot is not None and not storage_caches
+                else _bucket_storage_snapshot(
+                    active_path, pending_path, rejected_path, storage_caches
+                )
+            )
+            publish_metadata_cache = (
+                current_metadata_cache
+                if current_storage_snapshot is not None and not storage_caches
+                else (metadata_cache if storage_caches else None)
+            )
             fallback_at = str(next(iter(retired_lookup.values()), {}).get("retiredAt") or "")
             kept_active: list[dict[str, Any]] = []
             moved: list[dict[str, Any]] = []
@@ -436,11 +734,15 @@ def apply_registry_retirement_delta_to_authority(
             payload = (
                 source_state_payload
                 if source_state_payload is not None
-                else load_source_state_payload(active_path)
+                else (
+                    current_source_state_payload
+                    if current_source_state_payload is not None
+                    else load_source_state_payload(active_path)
+                )
             )
             next_state = apply_registry_read_view(raw_state, payload)
             publish_error: Exception | None = None
-            authority = "json"
+            publish_authority = "json"
             if runtime is not None:
                 try:
                     _publish_authority_state(
@@ -449,7 +751,7 @@ def apply_registry_retirement_delta_to_authority(
                         tombstones=tombstones,
                         reason=reason,
                     )
-                    authority = "sqlite"
+                    publish_authority = "sqlite"
                 except _AUTHORITY_ERRORS as exc:
                     publish_error = exc
             if publish_error is not None and store is not None:
@@ -458,7 +760,7 @@ def apply_registry_retirement_delta_to_authority(
                     "json",
                     reason=f"{reason}_write_failed",
                 )
-                authority = "json"
+                publish_authority = "json"
             _write_json_exports(
                 active_path=active_path,
                 pending_path=pending_path,
@@ -467,6 +769,8 @@ def apply_registry_retirement_delta_to_authority(
                 tombstones=tombstones,
                 save_registry_state_atomic=save_state,
                 save_json_atomic=save_json,
+                storage_snapshot=publish_storage_snapshot,
+                metadata_cache=publish_metadata_cache,
             )
             missing_active_ids = sorted(
                 source_id
@@ -481,7 +785,7 @@ def apply_registry_retirement_delta_to_authority(
                     "matchedSourceIds": sorted(matched_ids),
                     "missingActiveIds": missing_active_ids,
                 },
-                authority,
+                publish_authority,
             )
         finally:
             if store is not None:

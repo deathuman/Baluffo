@@ -902,13 +902,17 @@ def handle_post(
     handler: BridgeResponseWriter, *, api: _AdminPostRouteApi, path: str, payload: Any
 ) -> bool:
     """Dispatch a POST, serializing registry read-modify-write mutations."""
+    is_registry_mutation = path in _REGISTRY_MUTATION_PATHS
+    operation_factory = getattr(api, "registry_operation", None) if is_registry_mutation else None
+    operation = operation_factory() if callable(operation_factory) else nullcontext()
     lock = (
         source_registry_write_lock(Path(api.APPROVAL_STATE_PATH).resolve().parent)
-        if path in _REGISTRY_MUTATION_PATHS
+        if is_registry_mutation
         else nullcontext()
     )
-    with lock:
-        return _dispatch_post(handler, api=api, path=path, payload=payload)
+    with operation:
+        with lock:
+            return _dispatch_post(handler, api=api, path=path, payload=payload)
 
 
 def _handle_registry_delete_post(
@@ -1130,12 +1134,16 @@ def _dispatch_post(
             )
             return True
 
-        state = api.load_state()
+        loader = getattr(api, "load_registry_state_with_source_state", None)
+        if callable(loader):
+            state, source_state_payload = loader()
+        else:
+            state = api.load_state()
+            source_state_path = Path(api.JOBS_FETCH_REPORT_PATH).with_name("jobs-source-state.json")
+            source_state_payload = api.load_json_object(source_state_path, {})
         requested_ids = {
             str(item).strip() for item in as_json_list(data.get("ids")) if str(item).strip()
         }
-        source_state_path = Path(api.JOBS_FETCH_REPORT_PATH).with_name("jobs-source-state.json")
-        source_state_payload = api.load_json_object(source_state_path, {})
         result = apply_registry_conflict_safe_demotions(
             state,
             source_state_payload,

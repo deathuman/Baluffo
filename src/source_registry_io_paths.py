@@ -10,8 +10,10 @@ leaf resolves it through the coordinator at call time.
 
 from __future__ import annotations
 
+import inspect
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +39,17 @@ _REGISTRY_SEED_NAMES = {
     "source-registry-active.json": "source-registry-active.seed.json",
     "source-registry-pending.json": "source-registry-pending.seed.json",
 }
+
+
+def callable_accepts_kwarg(fn: Callable[..., Any], name: str) -> bool:
+    try:
+        parameters = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    if name in parameters:
+        return True
+    return any(parameter.kind == inspect.Parameter.VAR_KEYWORD for parameter in parameters.values())
+
 
 _LEAN_REGISTRY_ENTRYPOINT_NAMES = {
     "source-registry-active.json",

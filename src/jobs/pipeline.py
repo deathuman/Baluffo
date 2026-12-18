@@ -178,6 +178,16 @@ def run_pipeline(
     startup_retirement_sink: dict[str, Any] = {}
     finalization_started = False
     output_dir_path = Path(output_dir)
+
+    def refresh_runtime_registry(
+        rows: list[dict[str, Any]] | None = None,
+    ) -> list[dict[str, Any]]:
+        if rows is None:
+            return jobs_registry.load_runtime_studio_source_registry(
+                output_dir_path / "source-registry-active.json"
+            )
+        return jobs_registry.replace_studio_source_registry([dict(row) for row in rows])
+
     previous_studio_source_registry: list[dict[str, Any]] | None = None
     previous_include_pending = jobs_registry.set_include_pending_provider_migration(
         include_pending_provider_migration
@@ -221,11 +231,7 @@ def run_pipeline(
             include_pending_provider_migration=include_pending_provider_migration,
             default_source_loaders=default_source_loaders,
             build_redirect_resolver_fn=build_redirect_resolver,
-            refresh_runtime_registry=lambda: jobs_registry.replace_studio_source_registry(
-                jobs_registry.load_runtime_studio_source_registry(
-                    output_dir_path / "source-registry-active.json"
-                )
-            ),
+            refresh_runtime_registry=refresh_runtime_registry,
             startup_retirement_sink=startup_retirement_sink,
         )
         phase_clock.close("setup")

@@ -113,6 +113,10 @@ def build_bridge_api(
         runtime_config=config,
         app_version=app_version,
         registry=registry,
+        registry_operation=getattr(registry, "operation", None),
+        load_registry_state_with_source_state=getattr(
+            registry, "load_state_with_source_state", None
+        ),
         sync=sync,
         pipeline=pipeline,
         discovery=discovery,

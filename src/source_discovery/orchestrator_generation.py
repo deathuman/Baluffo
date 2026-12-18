@@ -371,10 +371,33 @@ def _prepare_runtime_registry(
         "gamedevmap": _discovery_stage_enabled(deps.effective_config, "gamedevmap"),
         "webSearch": _discovery_stage_enabled(deps.effective_config, "webSearch"),
     }
-    state.active = load_json_array(source_registry_module.ACTIVE_PATH, [])
-    state.pending_existing = load_json_array(source_registry_module.PENDING_PATH, [])
-    state.rejected = load_json_array(source_registry_module.REJECTED_PATH, [])
+    from src.source_registry_authority_apply import registry_storage_signature
+
+    active_path = source_registry_module.ACTIVE_PATH
+    pending_path = source_registry_module.PENDING_PATH
+    rejected_path = source_registry_module.REJECTED_PATH
+    signature_before = registry_storage_signature(active_path, pending_path, rejected_path)
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] = {}
+
+    def _load_rows(path: Path) -> list[dict[str, Any]]:
+        try:
+            return load_json_array(path, [], metadata_cache=metadata_cache)
+        except TypeError:
+            return load_json_array(path, [])
+
+    state.active = _load_rows(active_path)
+    state.pending_existing = _load_rows(pending_path)
+    state.rejected = _load_rows(rejected_path)
+    signature_after = registry_storage_signature(active_path, pending_path, rejected_path)
+    state.registry_storage_signature = (
+        signature_before if signature_before == signature_after else None
+    )
     state.tombstones = load_tombstones()
+    state.registry_storage_state = {
+        "active": [dict(row) for row in state.active if isinstance(row, dict)],
+        "pending": [dict(row) for row in state.pending_existing if isinstance(row, dict)],
+        "rejected": [dict(row) for row in state.rejected if isinstance(row, dict)],
+    }
     state.active = filter_tombstoned_rows(state.active, state.tombstones)
     state.pending_existing = filter_tombstoned_rows(state.pending_existing, state.tombstones)
     state.rejected = filter_tombstoned_rows(state.rejected, state.tombstones)

@@ -408,6 +408,10 @@ class BridgeApi:
     repair_update: Callable[[], JsonObject] = _not_started_noarg
 
     load_state: LoadStateFunc = _empty_registry_state
+    load_registry_state_with_source_state: (
+        Callable[[], tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]] | None
+    ) = None
+    registry_operation: Callable[[], Any] | None = None
     summarize_state: SummarizeStateFunc = _empty_state_summary
     get_registry_summary_payload: Callable[[], JsonObject] = _empty_registry_summary_payload
     get_registry_exact_summary_payload: Callable[[], JsonObject] = _empty_registry_summary_payload
@@ -532,6 +536,11 @@ class BridgeApi:
             return
         registry_bindings = (
             ("load_state", self.registry.load_state),
+            (
+                "load_registry_state_with_source_state",
+                getattr(self.registry, "load_state_with_source_state", None),
+            ),
+            ("registry_operation", getattr(self.registry, "operation", None)),
             ("summarize_state", self.registry.summarize_state),
             (
                 "get_registry_summary_payload",

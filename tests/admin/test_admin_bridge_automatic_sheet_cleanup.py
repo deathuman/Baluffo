@@ -715,7 +715,7 @@ def test_startup_cleanup_317_sheet_rows_with_repoint_index_meets_deadline(
     virtual_elapsed = now[0] - started_virtual
 
     assert virtual_elapsed < 15.0
-    assert len(metadata_loads) == 2
+    assert len(metadata_loads) == 1
     assert len(repoint_builds) == 1
     assert result["ok"] is True
     assert result["status"] == "applied"

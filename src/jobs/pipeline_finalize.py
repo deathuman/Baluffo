@@ -591,20 +591,24 @@ def _failed_source_ids_for_retirement(
     return failed
 
 
-def _load_finalize_registry_view(
+def _load_finalize_registry_view_with_snapshot(
     paths: Any,
     source_state_rows: Mapping[str, Any],
-) -> tuple[dict[str, list[dict[str, Any]]], str]:
+    *,
+    snapshot_out: dict[str, Any] | None = None,
+) -> tuple[dict[str, list[dict[str, Any]]], str, dict[str, Any]]:
+    snapshot = snapshot_out if snapshot_out is not None else {}
     try:
         view, _authority = load_registry_read_view(
             active_path=Path(paths.output_dir) / "source-registry-active.json",
             pending_path=Path(paths.pending_registry_path),
             rejected_path=Path(paths.output_dir) / "source-registry-rejected.json",
             source_state_payload={"sources": source_state_rows},
+            snapshot_out=snapshot,
         )
-        return view, ""
+        return view, "", snapshot
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
-        return {"active": [], "pending": [], "rejected": []}, clean_text(str(exc))
+        return {"active": [], "pending": [], "rejected": []}, clean_text(str(exc)), snapshot
 
 
 def _apply_fetch_failure_retirement(
@@ -618,6 +622,7 @@ def _apply_fetch_failure_retirement(
     circuit_breaker_failures: int,
     circuit_breaker_cooldown_minutes: int,
     finished_at: str,
+    snapshot: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     failed_ids = _failed_source_ids_for_retirement(report_rows, active_rows)
     candidates, skipped = select_fetch_failure_retirement_candidates(
@@ -650,6 +655,7 @@ def _apply_fetch_failure_retirement(
             retired_at=finished_at,
             reason=REGISTRY_REASON_FETCH_FAILURE_RETIRE,
             source_state_payload={"sources": source_state_rows},
+            snapshot=snapshot,
         )
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         summary["error"] = clean_text(str(exc))
@@ -684,8 +690,8 @@ def _attach_source_coverage_and_retirement(
     finished_at: str,
     startup_retirement: Mapping[str, Any] | None = None,
 ) -> None:
-    registry_view_before, registry_view_error = _load_finalize_registry_view(
-        paths, source_state_rows
+    registry_view_before, registry_view_error, registry_snapshot = (
+        _load_finalize_registry_view_with_snapshot(paths, source_state_rows)
     )
     active_registry_rows = [
         dict(row) for row in registry_view_before.get("active") or [] if isinstance(row, Mapping)
@@ -713,6 +719,7 @@ def _attach_source_coverage_and_retirement(
         circuit_breaker_failures=circuit_breaker_failures,
         circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
         finished_at=finished_at,
+        snapshot=registry_snapshot,
     )
     if registry_view_error:
         retirement["registryViewError"] = registry_view_error

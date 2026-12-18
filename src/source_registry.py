@@ -137,9 +137,9 @@ def cleanup_runtime_evidence_journals(data_dir: Path | None = None) -> dict[str,
     return _io.cleanup_runtime_evidence_journals(DATA_DIR if data_dir is None else data_dir)
 
 
-def save_json_atomic(path: Path, payload: Any) -> None:
+def save_json_atomic(path: Path, payload: Any, **kwargs: Any) -> None:
     _sync_io_paths()
-    _io.save_json_atomic(path, payload)
+    _io.save_json_atomic(path, payload, **kwargs)
 
 
 def save_registry_state_atomic(
@@ -147,9 +147,10 @@ def save_registry_state_atomic(
     pending_path: Path,
     rejected_path: Path,
     state: dict[str, list[dict[str, Any]]],
+    **kwargs: Any,
 ) -> None:
     _sync_io_paths()
-    _io.save_registry_state_atomic(active_path, pending_path, rejected_path, state)
+    _io.save_registry_state_atomic(active_path, pending_path, rejected_path, state, **kwargs)
 
 
 def apply_discovery_auto_approval(
@@ -188,6 +189,8 @@ def apply_discovery_approval_to_authority(
     merge_conflicts: list[dict[str, Any]] | None = None,
     active_merge_conflicts: list[dict[str, Any]] | None = None,
     lock_timeout_s: float | None = None,
+    current_state: dict[str, Any] | None = None,
+    current_state_signature: Any | None = None,
 ) -> tuple[dict[str, list[dict[str, Any]]], int, str]:
     _sync_io_paths()
     return _authority_apply.apply_discovery_approval_to_authority(
@@ -207,6 +210,8 @@ def apply_discovery_approval_to_authority(
         merge_conflicts=merge_conflicts,
         active_merge_conflicts=active_merge_conflicts,
         lock_timeout_s=lock_timeout_s,
+        current_state=current_state,
+        current_state_signature=current_state_signature,
     )
 
 

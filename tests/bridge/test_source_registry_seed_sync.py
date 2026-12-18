@@ -124,6 +124,24 @@ def _backup_dirs(root: Path) -> list[Path]:
     return sorted(root.glob(f"{seed_sync.BACKUP_PREFIX}*"))
 
 
+def test_seed_sync_first_run_loads_each_bucket_once(tmp_path: Path, monkeypatch: Any) -> None:
+    _write_state(tmp_path)
+    loads: list[str] = []
+    original_load = seed_sync.load_json_array_with_status
+
+    def counting_load(path: Path, default: Any = None, **kwargs: Any) -> Any:
+        loads.append(Path(path).name)
+        return original_load(path, default, **kwargs)
+
+    monkeypatch.setattr(seed_sync, "load_json_array_with_status", counting_load)
+    receipt = seed_sync.run_seed_sync(tmp_path, now_iso_fn=lambda: NOW)
+
+    assert receipt["ok"] is True
+    assert receipt["status"] == "applied"
+    assert receipt["changedCount"] == 7
+    assert len(loads) == 3
+
+
 def test_seed_sync_migrates_live_shape_and_is_idempotent(tmp_path: Path) -> None:
     _write_state(tmp_path)
     before = _storage_snapshot(tmp_path)
