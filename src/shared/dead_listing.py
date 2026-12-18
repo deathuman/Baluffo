@@ -7,6 +7,7 @@ from typing import Any
 DEAD_LISTING_CLASSIFICATION = "dead_listing_page"
 DEAD_LISTING_ERROR = "dead listing page"
 DEAD_LISTING_HEALTH_REASON = "dead listing page"
+DEAD_LISTING_HEALTH = "broken"
 
 
 def is_dead_listing_page(row: dict[str, Any]) -> bool:
@@ -22,6 +23,32 @@ def is_dead_listing_page(row: dict[str, Any]) -> bool:
         return int(row.get("deadListingPageCount") or 0) > 0
     except (TypeError, ValueError, OverflowError):
         return False
+
+
+def _dead_listing_kept_count(row: dict[str, Any]) -> int:
+    for key in ("keptCount", "lastKeptCount"):
+        if key in row and row.get(key) not in (None, ""):
+            try:
+                return int(row.get(key) or 0)
+            except (TypeError, ValueError, OverflowError):
+                continue
+    return 0
+
+
+def dead_listing_health_fields(row: dict[str, Any]) -> dict[str, Any]:
+    """Canonical status and health fields for a dead-listing row with no jobs.
+
+    Health, registry, and state views call this after shaping their row so a stale
+    ``lastStatus``, ``health`` or ``healthReason`` can never disagree between them.
+    """
+    if not is_dead_listing_page(row) or _dead_listing_kept_count(row) > 0:
+        return {}
+    return {
+        "status": "error",
+        "lastStatus": "error",
+        "health": DEAD_LISTING_HEALTH,
+        "healthReason": DEAD_LISTING_HEALTH_REASON,
+    }
 
 
 def mark_dead_listing_failure(row: dict[str, Any]) -> dict[str, Any]:

@@ -11,7 +11,12 @@ from collections import Counter
 from typing import Any
 
 from src.bridge.registry_conflicts_row_core import _as_dict, _as_list, _clean_text, _int_value
-from src.shared.dead_listing import DEAD_LISTING_HEALTH_REASON, is_dead_listing_page
+from src.shared.dead_listing import (
+    DEAD_LISTING_CLASSIFICATION,
+    DEAD_LISTING_HEALTH_REASON,
+    dead_listing_health_fields,
+    is_dead_listing_page,
+)
 from src.source_registry import source_identity
 from src.url_hosts import url_host_matches_domain
 
@@ -159,6 +164,12 @@ def _fetch_report_source_state_row(
         value = _clean_text(detail.get(key) or parent.get(key))
         if value:
             row[key] = value
+    if dead_listing:
+        row.update(
+            dead_listing_health_fields(
+                {"classification": DEAD_LISTING_CLASSIFICATION, "keptCount": kept}
+            )
+        )
     return row
 
 

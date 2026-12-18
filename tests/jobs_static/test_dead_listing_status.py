@@ -68,3 +68,28 @@ def test_dead_listing_status_matches_registry_and_health() -> None:
     assert derived["lastStatus"] == "error"
     assert derived["health"] == "broken"
     assert derived["healthReason"] == "dead listing page"
+
+
+def test_dead_listing_stale_healthy_fields_are_canonicalized_across_views() -> None:
+    stale = {
+        "name": "Stale Dead Listing",
+        "adapter": "static",
+        "status": "ok",
+        "lastStatus": "ok",
+        "keptCount": 0,
+        "lastKeptCount": 0,
+        "classification": "dead_listing_page",
+        "error": "dead listing page",
+        "health": "healthy",
+        "healthReason": "last fetch kept jobs",
+    }
+    health_row = _source_health_row(dict(stale))
+    registry_row = _fetch_report_source_state_row(dict(stale), dict(stale), {})
+    derived = derive_source_health_fields(dict(stale))
+
+    for view in (health_row, registry_row, derived):
+        assert view["lastStatus"] == "error"
+        assert view["health"] == "broken"
+        assert view["healthReason"] == "dead listing page"
+    assert health_row["status"] == "error"
+    assert registry_row["lastStatus"] == "error"

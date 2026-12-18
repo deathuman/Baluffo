@@ -13,7 +13,11 @@ from typing import Any
 
 from src.jobs.common.numbers import _clamped_int
 from src.jobs.text_utils import clean_text, norm_text
-from src.shared.dead_listing import DEAD_LISTING_HEALTH_REASON, is_dead_listing_page
+from src.shared.dead_listing import (
+    DEAD_LISTING_HEALTH_REASON,
+    dead_listing_health_fields,
+    is_dead_listing_page,
+)
 from src.shared.json_shapes import as_json_object, json_object_rows
 from src.shared.zero_extraction import is_zero_extraction_row, zero_extraction_reason
 
@@ -91,7 +95,7 @@ def _source_health_row(row: dict[str, Any]) -> dict[str, Any]:
     else:
         health = "unknown"
         reason = "no fetch history"
-    return {
+    source_health = {
         "name": clean_text(row.get("name")),
         "adapter": clean_text(row.get("adapter")),
         "status": status,
@@ -140,6 +144,8 @@ def _source_health_row(row: dict[str, Any]) -> dict[str, Any]:
         ),
         "migrationSourceIdentity": clean_text(row.get("migrationSourceIdentity")),
     }
+    source_health.update(dead_listing_health_fields(source_health))
+    return source_health
 
 
 def _breakdown_rows(counter: Counter[str], examples: dict[str, list[str]]) -> list[dict[str, Any]]:
