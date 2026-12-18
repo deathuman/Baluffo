@@ -69,8 +69,10 @@ class _FakeDeps:
         provider_url: str = "",
         details: list,
         partial_errors: list,
+        partial_failure: dict[str, Any] | None = None,
+        family_status: str = "",
     ) -> None:
-        self.SOURCE_DIAGNOSTICS[name] = {
+        payload: dict[str, Any] = {
             "adapter": adapter,
             "studio": studio,
             "providerUrl": provider_url,
@@ -78,6 +80,11 @@ class _FakeDeps:
             "partialErrors": partial_errors,
             "lowConfidenceDropped": 0,
         }
+        if partial_failure:
+            payload["partialFailure"] = partial_failure
+        if family_status:
+            payload["familyStatus"] = family_status
+        self.SOURCE_DIAGNOSTICS[name] = payload
 
     # Parsing helpers used by provider_api
     def parse_teamtailor_listing_links(self, listing_html: str, *, base_url: str) -> list[str]:
