@@ -16,6 +16,8 @@ from typing import Any
 from unittest import mock
 
 from src import admin_bridge
+from src import source_registry_io as source_registry_io_mod
+from src import source_registry_io_load as source_registry_io_load_mod
 from src.bridge import source_registry_sheet_cleanup as sheet_cleanup_mod
 from src.bridge import source_registry_sheet_cleanup_automatic as automatic_mod
 from src.bridge.source_registry_sheet_cleanup import URL_FIXES
@@ -365,11 +367,10 @@ def test_automatic_cleanup_deadline_blocks_write_after_backup(
     assert _startup_cleanup_rows() == []
 
 
-def test_automatic_cleanup_deadline_after_save_restores_backup(
+def test_automatic_cleanup_deadline_after_save_keeps_verified_work(
     admin_bridge_entrypoint_root: Path, monkeypatch
 ) -> None:
     _seed_fixture(admin_bridge_entrypoint_root)
-    before = _storage_snapshot(admin_bridge_entrypoint_root)
     now = [100.0]
     original_save = sheet_cleanup_mod.save_registry_state_atomic
 
@@ -384,12 +385,16 @@ def test_automatic_cleanup_deadline_after_save_restores_backup(
         deadline_monotonic=150.0,
     )
 
-    assert status == 1
-    assert receipt["errorCode"] == "cleanup_timeout"
-    assert "after save" in str(receipt["error"])
-    assert _storage_snapshot(admin_bridge_entrypoint_root) == before
+    assert status == 0
+    assert receipt["ok"] is True
+    assert receipt["changed"] is True
+    assert receipt["changedCount"] == 5
     assert len(_backup_dirs(admin_bridge_entrypoint_root)) == 1
     assert _startup_cleanup_rows() == []
+    active = load_json_array(admin_bridge_entrypoint_root / "source-registry-active.json")
+    rows = {row["id"]: row for row in active}
+    assert rows[MAGLAB_ID]["careersUrl"] == MAGLAB_TARGET
+    assert "sourceDirectory" not in rows[MAGLAB_ID]
 
 
 def test_activity_failure_does_not_hide_applied_cleanup(
@@ -595,3 +600,194 @@ def test_startup_cleanup_on_live_sized_registry_finishes_and_cleans(
     assert rows[0]["summary"]["changedRows"] == 461
     assert rows[0]["summary"]["activeSheetRows"] == 412
     assert rows[0]["summary"]["pendingSheetRows"] == 49
+
+
+def _normal_registry_row(index: int, state: str) -> dict[str, Any]:
+    url = f"https://catalog{index}.example/careers"
+    return {
+        "id": f"static:listing_url:{url}",
+        "name": f"Catalog {index} (static)",
+        "adapter": "static",
+        "studio": f"Catalog {index}",
+        "registryState": state,
+        "pendingReason": "",
+        "evidenceSource": "gamedevmap",
+        "careersUrl": url,
+        "listing_url": url,
+        "pages": [url],
+        "sourceDirectoryEntryUrl": url,
+        "discoveryMethod": "gamedevmap",
+        "discoveryStage": "generic_static",
+        "evidenceTypes": ["gamedevmap_directory"],
+        "sourceDirectory": "gamedevmap",
+        "sourceDirectoryUrl": "https://www.gamedevmap.com/",
+        "keepMe": "unchanged",
+    }
+
+
+def test_startup_cleanup_317_sheet_rows_with_repoint_index_meets_deadline(
+    admin_bridge_entrypoint_root: Path, monkeypatch
+) -> None:
+    active: list[dict[str, Any]] = []
+    pending: list[dict[str, Any]] = []
+    for path in admin_bridge_entrypoint_root.glob("source-registry-*"):
+        if path.is_file():
+            path.unlink()
+    get_storage_store(admin_bridge_entrypoint_root).set_authority_mode(
+        "sourceRegistry", "json", reason="test slow sheet cleanup"
+    )
+    for index in range(2529):
+        if index == 0:
+            active.append(
+                _row(MAGLAB_ID, "MagicLab Game Technologies (Sheet)", OLD_URLS[MAGLAB_ID])
+            )
+        elif index < 280:
+            url = f"https://sheetstudio{index}.example/careers"
+            active.append(_row(f"static:listing_url:{url}", f"Sheet Studio {index} (Sheet)", url))
+        else:
+            active.append(_normal_registry_row(index, "active"))
+    for index in range(1429):
+        if index < 37:
+            url = f"https://sheetpending{index}.example/careers"
+            pending.append(
+                _row(
+                    f"static:listing_url:{url}",
+                    f"Sheet Pending {index} (Sheet)",
+                    url,
+                    state="pending",
+                )
+            )
+        else:
+            pending.append(_normal_registry_row(10000 + index, "pending"))
+    save_registry_state_atomic(
+        admin_bridge_entrypoint_root / "source-registry-active.json",
+        admin_bridge_entrypoint_root / "source-registry-pending.json",
+        admin_bridge_entrypoint_root / "source-registry-rejected.json",
+        {"active": active, "pending": pending, "rejected": []},
+    )
+
+    now = [100.0]
+    metadata_loads: list[int] = []
+    repoint_builds: list[int] = []
+    original_metadata_load = source_registry_io_load_mod._load_json_object_from_storage_checked  # noqa: SLF001
+
+    def slow_metadata_load(path: Path, fallback: dict[str, Any]) -> tuple[dict[str, Any], str]:
+        if Path(path).name == "source-registry-metadata.json.gz":
+            metadata_loads.append(1)
+            now[0] += 1.9
+        return original_metadata_load(path, fallback)
+
+    original_write = source_registry_io_mod._write_json_payload_atomic  # noqa: SLF001
+
+    def slow_metadata_write(path: Path, payload: Any, **kwargs: Any) -> bool:
+        if Path(path).name in {
+            "source-registry-metadata.json",
+            "source-registry-metadata.json.gz",
+        }:
+            now[0] += 1.5
+        return original_write(path, payload, **kwargs)
+
+    original_build = sheet_cleanup_mod.build_repoint_index
+
+    def slow_repoint_build(**kwargs: Any) -> Any:
+        repoint_builds.append(1)
+        now[0] += 1.0
+        return original_build(**kwargs)
+
+    monkeypatch.setattr(sheet_cleanup_mod, "time", mock.Mock(monotonic=lambda: now[0]))
+    monkeypatch.setattr(automatic_mod, "time", mock.Mock(monotonic=lambda: now[0]))
+    monkeypatch.setattr(
+        source_registry_io_load_mod,
+        "_load_json_object_from_storage_checked",
+        slow_metadata_load,
+    )
+    monkeypatch.setattr(source_registry_io_mod, "_write_json_payload_atomic", slow_metadata_write)
+    monkeypatch.setattr(sheet_cleanup_mod, "build_repoint_index", slow_repoint_build)
+
+    started_virtual = now[0]
+    result = automatic_mod.run_automatic_sheet_cleanup(
+        admin_bridge_entrypoint_root,
+        lifecycle=admin_bridge._TASK_LIFECYCLE,  # noqa: SLF001
+        now_iso=admin_bridge.now_iso,
+        timeout_s=15.0,
+        lock_timeout_s=10.0,
+    )
+    virtual_elapsed = now[0] - started_virtual
+
+    assert virtual_elapsed < 15.0
+    assert len(metadata_loads) == 2
+    assert len(repoint_builds) == 1
+    assert result["ok"] is True
+    assert result["status"] == "applied"
+    assert result["changedCount"] == 317
+    assert result["activeSheetRows"] == 280
+    assert result["pendingSheetRows"] == 37
+    assert result["activityRecorded"] is True
+    loaded_active = load_json_array(admin_bridge_entrypoint_root / "source-registry-active.json")
+    loaded_pending = load_json_array(admin_bridge_entrypoint_root / "source-registry-pending.json")
+    active_by_id = {row["id"]: row for row in loaded_active}
+    pending_by_id = {row["id"]: row for row in loaded_pending}
+    assert len(loaded_active) == 2529
+    assert len(loaded_pending) == 1429
+    assert active_by_id[MAGLAB_ID]["careersUrl"] == MAGLAB_TARGET
+    for row in [*active_by_id.values(), *pending_by_id.values()]:
+        if "(Sheet)" not in str(row.get("name") or ""):
+            continue
+        assert "sourceDirectory" not in row
+        assert "sourceDirectoryUrl" not in row
+        assert row["evidenceSource"] == "url"
+        assert row["discoveryMethod"] == "seed"
+        assert row["discoveryStage"] == "curated_seed"
+        assert row["evidenceTypes"] == ["seed_curated"]
+        assert row["keepMe"] == "unchanged"
+    assert (
+        active_by_id["static:listing_url:https://catalog1000.example/careers"]["sourceDirectory"]
+        == "gamedevmap"
+    )
+
+
+def test_startup_cleanup_keeps_late_verified_save_and_repairs_timeout_row(
+    admin_bridge_entrypoint_root: Path, monkeypatch
+) -> None:
+    _seed_fixture(admin_bridge_entrypoint_root)
+    save_started = threading.Event()
+    release = threading.Event()
+    original_save = sheet_cleanup_mod.save_registry_state_atomic
+
+    def slow_save(*args: Any, **kwargs: Any) -> None:
+        save_started.set()
+        release.wait(2.0)
+        original_save(*args, **kwargs)
+
+    monkeypatch.setattr(sheet_cleanup_mod, "save_registry_state_atomic", slow_save)
+    try:
+        result = automatic_mod.run_automatic_sheet_cleanup(
+            admin_bridge_entrypoint_root,
+            lifecycle=admin_bridge._TASK_LIFECYCLE,  # noqa: SLF001
+            now_iso=admin_bridge.now_iso,
+            timeout_s=0.2,
+            lock_timeout_s=0.1,
+        )
+        assert save_started.wait(2.0)
+    finally:
+        release.set()
+
+    assert result["status"] == "timeout"
+    assert result["errorCode"] == "cleanup_timeout"
+    deadline = time.monotonic() + 3.0
+    rows: list[dict[str, Any]] = []
+    while time.monotonic() < deadline:
+        rows = _startup_cleanup_rows()
+        if rows and rows[0].get("lifecycleStatus") == "succeeded":
+            break
+        time.sleep(0.02)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["lifecycleStatus"] == "succeeded"
+    assert row["terminalReason"] == "completed"
+    assert row["summary"]["changedRows"] == 5
+    assert row["summary"].get("errorCode") in {"", None}
+    loaded = load_json_array(admin_bridge_entrypoint_root / "source-registry-active.json")
+    rows_by_id = {item["id"]: item for item in loaded}
+    assert rows_by_id[MAGLAB_ID]["careersUrl"] == MAGLAB_TARGET
+    assert "sourceDirectory" not in rows_by_id[MAGLAB_ID]

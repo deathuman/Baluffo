@@ -228,11 +228,15 @@ def _json_journal_timestamp() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def _registry_journal_base_payload(path: Path) -> Any:
+def _registry_journal_base_payload(
+    path: Path,
+    *,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+) -> Any:
     from src import source_registry_io as _srio
 
     if _registry_journal_expects_array(path):
-        rows = _srio._load_json_array_from_storage(path, [])
+        rows = _srio._load_json_array_from_storage(path, [], metadata_cache=metadata_cache)
         return rows if rows is not None else []
     return _srio._load_json_object_from_storage(path, {})
 
@@ -253,9 +257,27 @@ def _json_journal_array_delta_record(
 ) -> dict[str, Any] | None:
     if not isinstance(base_payload, list) or not isinstance(current_payload, list):
         return None
-    base_rows = [dict(row) for row in base_payload if isinstance(row, dict)]
     current_rows = [dict(row) for row in current_payload if isinstance(row, dict)]
-    if len(base_rows) != len(base_payload) or len(current_rows) != len(current_payload):
+    if len(current_rows) != len(current_payload):
+        return None
+    if base_payload is current_payload:
+        row_ids = [str(row["id"]) for row in current_rows if row.get("id")]
+        if len(row_ids) != len(current_rows):
+            return None
+        content_hash = _json_journal_payload_hash(current_rows)
+        return {
+            "schemaVersion": _JSON_JOURNAL_DELTA_SCHEMA_VERSION,
+            "kind": "array_delta",
+            "baseContentHash": content_hash,
+            "contentHash": content_hash,
+            "changed": [],
+            "removed": [],
+            "rowIds": row_ids,
+            "rowCount": len(current_rows),
+            "timestamp": _json_journal_timestamp(),
+        }
+    base_rows = [dict(row) for row in base_payload if isinstance(row, dict)]
+    if len(base_rows) != len(base_payload):
         return None
     base_by_id = _registry_rows_by_id(base_rows)
     current_by_id = _registry_rows_by_id(current_rows)
@@ -301,9 +323,18 @@ def _json_journal_object_delta_record(
     }
 
 
-def _registry_journal_record(path: Path, payload: Any) -> dict[str, Any]:
+def _registry_journal_record(
+    path: Path,
+    payload: Any,
+    *,
+    base_payload: Any | None = None,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+) -> dict[str, Any]:
     image_payload = _json_journal_image_payload(payload)
-    base_payload = _registry_journal_base_payload(path)
+    if base_payload is payload:
+        base_payload = image_payload
+    elif base_payload is None:
+        base_payload = _registry_journal_base_payload(path, metadata_cache=metadata_cache)
     if isinstance(image_payload, list):
         delta_record = _json_journal_array_delta_record(base_payload, image_payload)
     elif isinstance(image_payload, dict):
@@ -313,10 +344,21 @@ def _registry_journal_record(path: Path, payload: Any) -> dict[str, Any]:
     return delta_record if delta_record is not None else _json_journal_record(image_payload)
 
 
-def _registry_journal_record_text(path: Path, payload: Any) -> str:
+def _registry_journal_record_text(
+    path: Path,
+    payload: Any,
+    *,
+    base_payload: Any | None = None,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+) -> str:
     return (
         json.dumps(
-            _registry_journal_record(path, payload),
+            _registry_journal_record(
+                path,
+                payload,
+                base_payload=base_payload,
+                metadata_cache=metadata_cache,
+            ),
             ensure_ascii=False,
             separators=(",", ":"),
         )
@@ -366,7 +408,13 @@ def _write_text_atomic(
             pass
 
 
-def _append_json_journal_record(path: Path, payload: Any) -> None:
+def _append_json_journal_record(
+    path: Path,
+    payload: Any,
+    *,
+    base_payload: Any | None = None,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+) -> None:
     from src import source_registry_io as _srio
 
     if _is_runtime_evidence_file(path):
@@ -380,7 +428,12 @@ def _append_json_journal_record(path: Path, payload: Any) -> None:
     journal_path = _json_journal_path_for(path)
     journal_path.parent.mkdir(parents=True, exist_ok=True)
     ensure_data_dir()
-    record_text = _registry_journal_record_text(path, payload)
+    record_text = _registry_journal_record_text(
+        path,
+        payload,
+        base_payload=base_payload,
+        metadata_cache=metadata_cache,
+    )
     record_bytes = len(record_text.encode("utf-8"))
     try:
         journal_bytes = journal_path.stat().st_size if journal_path.exists() else 0
@@ -412,7 +465,13 @@ def _append_json_journal_record(path: Path, payload: Any) -> None:
     )
 
 
-def _compact_json_journal_if_needed(path: Path, payload: Any) -> None:
+def _compact_json_journal_if_needed(
+    path: Path,
+    payload: Any,
+    *,
+    base_payload: Any | None = None,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+) -> None:
     from src import source_registry_io as _srio
 
     if not _uses_json_journal(path):
@@ -428,6 +487,11 @@ def _compact_json_journal_if_needed(path: Path, payload: Any) -> None:
         return
     _srio._write_text_atomic(
         journal_path,
-        _registry_journal_record_text(path, payload),
+        _registry_journal_record_text(
+            path,
+            payload,
+            base_payload=base_payload,
+            metadata_cache=metadata_cache,
+        ),
         policy=_WRITE_POLICY_REQUIRED,
     )

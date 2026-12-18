@@ -24,6 +24,7 @@ from src.source_registry_io_journal import (
     _compact_json_journal_if_needed,
     _json_journal_image_payload,
     _json_journal_path_for,
+    _registry_journal_record_text,
 )
 from src.source_registry_io_load import (
     _load_json_payload_from_file,
@@ -270,6 +271,30 @@ def save_json_atomic(path: Path, payload: Any) -> None:
     _compact_json_journal_if_needed(path, journal_payload)
 
 
+def _existing_registry_core_rows(path: Path) -> list[Any] | None:
+    for candidate in _json_storage_candidates(path):
+        if candidate.exists():
+            payload = _load_json_payload_from_file(candidate)
+            return payload if isinstance(payload, list) else None
+    return None
+
+
+def _replace_journal_for_metadata_change(
+    path: Path,
+    payload: list[dict[str, Any]],
+) -> None:
+    from src import source_registry_io as _srio
+
+    journal_path = _json_journal_path_for(path)
+    if not journal_path.exists():
+        return
+    _srio._write_text_atomic(
+        journal_path,
+        _registry_journal_record_text(path, payload, base_payload=payload),
+        policy=_WRITE_POLICY_REQUIRED,
+    )
+
+
 def save_registry_state_atomic(
     active_path: Path,
     pending_path: Path,
@@ -296,17 +321,48 @@ def save_registry_state_atomic(
         active_payload,
         pending_payload,
     )
-    _srio._append_json_journal_record(active_path, active_payload)
-    _srio._append_json_journal_record(pending_path, pending_payload)
+    if (
+        _existing_registry_core_rows(active_path) == active_core
+        and _existing_registry_core_rows(pending_path) == pending_core
+    ):
+        # Metadata-only edits (such as sheet cleanup) leave both lean cores
+        # byte-equivalent. Write the shared sidecar first so a failed write
+        # leaves the old journal and old state intact, then replace any stale
+        # journal with a valid no-op delta against the new base.
+        metadata_path = _registry_metadata_path_for(active_path)
+        if metadata_path is not None:
+            metadata_saved = bool(
+                _srio._write_json_payload_atomic(
+                    metadata_path,
+                    metadata_map,
+                    policy=_WRITE_POLICY_BEST_EFFORT,
+                )
+            )
+            if not metadata_saved:
+                raise OSError("cannot save source registry metadata sidecar")
+            _replace_journal_for_metadata_change(active_path, active_payload)
+            _replace_journal_for_metadata_change(pending_path, pending_payload)
+            save_json_atomic(rejected_path, rejected_payload)
+            return
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] = {}
+    _srio._append_json_journal_record(active_path, active_payload, metadata_cache=metadata_cache)
+    _srio._append_json_journal_record(pending_path, pending_payload, metadata_cache=metadata_cache)
     _srio._write_json_payload_atomic(active_path, active_core)
     _srio._write_json_payload_atomic(pending_path, pending_core)
     metadata_path = _registry_metadata_path_for(active_path)
+    metadata_written = True
     if metadata_path is not None:
-        _srio._write_json_payload_atomic(
-            metadata_path,
-            metadata_map,
-            policy=_WRITE_POLICY_BEST_EFFORT,
+        metadata_written = bool(
+            _srio._write_json_payload_atomic(
+                metadata_path,
+                metadata_map,
+                policy=_WRITE_POLICY_BEST_EFFORT,
+            )
         )
-    _compact_json_journal_if_needed(active_path, active_payload)
-    _compact_json_journal_if_needed(pending_path, pending_payload)
+    for path, payload in ((active_path, active_payload), (pending_path, pending_payload)):
+        _compact_json_journal_if_needed(
+            path,
+            payload,
+            base_payload=payload if metadata_written else None,
+        )
     save_json_atomic(rejected_path, rejected_payload)

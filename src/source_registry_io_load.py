@@ -177,7 +177,10 @@ def load_runtime_evidence_array(
 
 
 def load_json_array_with_status(
-    path: Path, default: list[dict[str, Any]] | None = None
+    path: Path,
+    default: list[dict[str, Any]] | None = None,
+    *,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
 ) -> tuple[list[dict[str, Any]], str]:
     """Load a registry array and report how it was read.
 
@@ -194,7 +197,9 @@ def load_json_array_with_status(
             "Use load_runtime_evidence or load_runtime_evidence_array for "
             f'"{_storage_base_name(path)}" instead.'
         )
-    rows, status = _load_json_array_from_storage_checked(path, fallback)
+    rows, status = _load_json_array_from_storage_checked(
+        path, fallback, metadata_cache=metadata_cache
+    )
     if rows is None:
         rows = [dict(row) for row in fallback]
     # Determine the canonical file that was loaded so we can compare mtimes.
@@ -477,13 +482,19 @@ def _load_json_journal_record_payload(
 
 
 def _load_json_array_rows_from_path_checked(
-    registry_path: Path, source_path: Path, fallback: list[dict[str, Any]]
+    registry_path: Path,
+    source_path: Path,
+    fallback: list[dict[str, Any]],
+    *,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
 ) -> tuple[list[dict[str, Any]], str]:
     rows, status = _load_json_array_from_file_checked(source_path, fallback)
     metadata_path = _registry_metadata_path_for(registry_path)
     if metadata_path is None or status != _READ_STATUS_OK:
         return rows, status
-    metadata_payload, metadata_status = _load_json_object_from_storage_checked(metadata_path, {})
+    metadata_payload, metadata_status = _load_registry_metadata_checked(
+        metadata_path, metadata_cache
+    )
     if metadata_status in REGISTRY_CORRUPT_READ_STATUSES:
         # The lean overlay is part of the registry: a corrupt sidecar taints the read
         # rather than silently dropping the fields it carries.
@@ -493,22 +504,49 @@ def _load_json_array_rows_from_path_checked(
     return rows, status
 
 
+def _load_registry_metadata_checked(
+    metadata_path: Path,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None,
+) -> tuple[dict[str, Any], str]:
+    if metadata_cache is None:
+        return _load_json_object_from_storage_checked(metadata_path, {})
+    key = str(Path(metadata_path))
+    cached = metadata_cache.get(key)
+    if cached is not None:
+        return cached
+    loaded = _load_json_object_from_storage_checked(metadata_path, {})
+    metadata_cache[key] = loaded
+    return loaded
+
+
 def _load_json_array_from_storage_checked(
-    path: Path, fallback: list[dict[str, Any]]
+    path: Path,
+    fallback: list[dict[str, Any]],
+    *,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
 ) -> tuple[list[dict[str, Any]] | None, str]:
     for candidate in _json_storage_candidates(path):
         if candidate.exists():
-            return _load_json_array_rows_from_path_checked(path, candidate, fallback)
+            return _load_json_array_rows_from_path_checked(
+                path, candidate, fallback, metadata_cache=metadata_cache
+            )
     seed_path = registry_seed_path_for(path)
     if seed_path is not None and seed_path.exists():
-        return _load_json_array_rows_from_path_checked(path, seed_path, fallback)
+        return _load_json_array_rows_from_path_checked(
+            path, seed_path, fallback, metadata_cache=metadata_cache
+        )
     return None, _READ_STATUS_ABSENT
 
 
 def _load_json_array_from_storage(
-    path: Path, fallback: list[dict[str, Any]]
+    path: Path,
+    fallback: list[dict[str, Any]],
+    *,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
 ) -> list[dict[str, Any]] | None:
-    rows, _status = _load_json_array_from_storage_checked(path, fallback)
+    rows, _status = _load_json_array_from_storage_checked(
+        path, fallback, metadata_cache=metadata_cache
+    )
     return rows
 
 

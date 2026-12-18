@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 import src.source_registry_io as registry_io
 
 
@@ -112,3 +114,47 @@ def test_legacy_full_payload_journal_record_remains_readable(tmp_path: Path) -> 
     )
 
     assert registry_io._load_json_journal_latest_payload(path, base_payload=[]) == payload
+
+
+def test_metadata_only_registry_save_failure_preserves_old_state(
+    tmp_path: Path, monkeypatch
+) -> None:
+    active_path = tmp_path / "source-registry-active.json"
+    pending_path = tmp_path / "source-registry-pending.json"
+    rejected_path = tmp_path / "source-registry-rejected.json"
+    before = {
+        "id": "source-a",
+        "name": "Source A",
+        "adapter": "static",
+        "registryState": "active",
+    }
+    registry_io.save_registry_state_atomic(
+        active_path,
+        pending_path,
+        rejected_path,
+        {"active": [before], "pending": [], "rejected": []},
+    )
+    original_replace = registry_io._replace_path_with_retry
+
+    def fail_metadata_replace(
+        tmp: Path,
+        target: Path,
+        *,
+        policy: str = registry_io._WRITE_POLICY_REQUIRED,
+    ) -> bool:
+        if target.name == "source-registry-metadata.json.gz":
+            return registry_io._finish_write_failure(PermissionError("locked metadata"), policy)
+        return original_replace(tmp, target, policy=policy)
+
+    monkeypatch.setattr(registry_io, "_replace_path_with_retry", fail_metadata_replace)
+    changed = {**before, "meta": "new"}
+
+    with pytest.raises(OSError, match="metadata sidecar"):
+        registry_io.save_registry_state_atomic(
+            active_path,
+            pending_path,
+            rejected_path,
+            {"active": [changed], "pending": [], "rejected": []},
+        )
+
+    assert registry_io.load_json_array(active_path, []) == [before]

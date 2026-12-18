@@ -88,12 +88,13 @@ UNRESOLVED_URL_FIXES: dict[str, str] = {
 
 def _load_state(data_dir: Path) -> dict[str, list[dict[str, Any]]]:
     state: dict[str, list[dict[str, Any]]] = {}
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] = {}
     for bucket, path in zip(
         ("active", "pending", "rejected"),
         source_registry_bucket_paths(data_dir),
         strict=True,
     ):
-        rows, status = load_json_array_with_status(path, [])
+        rows, status = load_json_array_with_status(path, [], metadata_cache=metadata_cache)
         if status in REGISTRY_CORRUPT_READ_STATUSES or (
             bucket != "rejected" and status not in {"ok", "journal"}
         ):
@@ -378,10 +379,19 @@ def _url_fix_result(bucket: str, row_id: str, row_plan: dict[str, Any]) -> dict[
     return item
 
 
+def _raise_on_deadline(deadline_monotonic: float | None, message: str) -> None:
+    if _deadline_passed(deadline_monotonic):
+        raise TimeoutError(message)
+
+
 def _plan_state(
     state: dict[str, list[dict[str, Any]]],
+    *,
+    deadline_monotonic: float | None = None,
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
+    _raise_on_deadline(deadline_monotonic, "sheet cleanup deadline passed before planning")
     duplicates = _duplicate_url_targets(state)
+    _raise_on_deadline(deadline_monotonic, "sheet cleanup deadline passed after repoint check")
     planned: dict[str, list[dict[str, Any]]] = {"active": [], "pending": [], "rejected": []}
     sheet_counts = {"active": 0, "pending": 0}
     changes: list[dict[str, Any]] = []
@@ -398,7 +408,11 @@ def _plan_state(
     fixed_ids: set[str] = set()
     url_fix_results: dict[str, dict[str, Any]] = {}
     for bucket in ("active", "pending", "rejected"):
-        for source_row in state.get(bucket, []):
+        for row_index, source_row in enumerate(state.get(bucket, [])):
+            if row_index % 64 == 0:
+                _raise_on_deadline(
+                    deadline_monotonic, "sheet cleanup deadline passed while planning"
+                )
             row_id = _validated_row_id(bucket, source_row)
             row_plan = _plan_row(bucket, source_row, row_id, duplicates)
             planned[bucket].append(row_plan["row"])
@@ -703,9 +717,17 @@ def _state_or_error(
 
 def _plan_or_error(
     before_state: dict[str, list[dict[str, Any]]],
+    *,
+    deadline_monotonic: float | None = None,
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any], dict[str, Any] | None]:
     try:
-        planned_state, plan = _plan_state(before_state)
+        planned_state, plan = _plan_state(before_state, deadline_monotonic=deadline_monotonic)
+    except TimeoutError:
+        return (
+            {},
+            {},
+            _error_receipt("cleanup_timeout", "sheet cleanup deadline passed while planning"),
+        )
     except (KeyError, TypeError, ValueError) as exc:
         return {}, {}, _error_receipt("plan_failed", f"cannot build plan: {exc}")
     residual = plan.get("residualDeadSheetRefs") or []
@@ -758,13 +780,6 @@ def _apply_and_verify(
             f"cannot save registry state: {exc}",
             backup_dir=backup_dir,
         )
-    if _deadline_passed(deadline_monotonic):
-        _restore_storage(data_dir, backup_dir)
-        return 1, _error_receipt(
-            "cleanup_timeout",
-            "sheet cleanup deadline passed after save; restored backup",
-            backup_dir=backup_dir,
-        )
     try:
         problems = _verify_state(before_state, after_state, plan=plan)
     except (KeyError, TypeError, ValueError) as exc:
@@ -782,13 +797,9 @@ def _apply_and_verify(
             backup_dir=backup_dir,
             verification={"ok": False, "problems": problems[:20]},
         )
-    if _deadline_passed(deadline_monotonic):
-        _restore_storage(data_dir, backup_dir)
-        return 1, _error_receipt(
-            "cleanup_timeout",
-            "sheet cleanup deadline passed after verification; restored backup",
-            backup_dir=backup_dir,
-        )
+    # A save that finished and verified cleanly is kept even if it crossed the
+    # deadline: restoring it would throw away the completed cleanup and make
+    # every later startup repeat the same slow work.
     return 0, _receipt(
         data_dir=data_dir,
         authority=authority,
@@ -892,11 +903,101 @@ def _remaining_lock_timeout(
     return min(float(lock_timeout_s), max(0.01, remaining))
 
 
+def _storage_signature(data_dir: Path) -> tuple[tuple[str, int, int], ...]:
+    signature: list[tuple[str, int, int]] = []
+    for path in registry_storage_files(data_dir):
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        signature.append((path.name, int(stat.st_size), int(stat.st_mtime_ns)))
+    return tuple(sorted(signature))
+
+
+def _matched_prepared_plan(
+    data_dir: Path,
+    *,
+    before_signature: tuple[tuple[str, int, int], ...] | None,
+    before_state: dict[str, list[dict[str, Any]]] | None,
+    planned_state: dict[str, list[dict[str, Any]]] | None,
+    plan: dict[str, Any] | None,
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]], dict[str, Any]] | None:
+    if (
+        before_signature is None
+        or before_state is None
+        or planned_state is None
+        or plan is None
+        or _storage_signature(data_dir) != before_signature
+    ):
+        return None
+    return before_state, planned_state, plan
+
+
+def _apply_prepared_cleanup(
+    data_dir: Path,
+    *,
+    authority: str,
+    before_state: dict[str, list[dict[str, Any]]],
+    planned_state: dict[str, list[dict[str, Any]]],
+    plan: dict[str, Any],
+    deadline_monotonic: float | None,
+) -> tuple[int, dict[str, Any]]:
+    if not plan.get("perRowChanges"):
+        return 0, _receipt(
+            data_dir=data_dir,
+            authority=authority,
+            applied=False,
+            plan=plan,
+            backup_dir=None,
+            verification=None,
+        )
+    return _apply_and_verify(
+        data_dir=data_dir,
+        authority=authority,
+        before_state=before_state,
+        planned_state=planned_state,
+        plan=plan,
+        deadline_monotonic=deadline_monotonic,
+    )
+
+
+def _reload_and_apply_live_cleanup(
+    data_dir: Path,
+    *,
+    authority: str,
+    deadline_monotonic: float | None,
+) -> tuple[int, dict[str, Any]]:
+    if _deadline_passed(deadline_monotonic):
+        return _cleanup_timeout_receipt()
+    before_state, state_error = _state_or_error(data_dir)
+    if state_error is not None:
+        return 1, state_error
+    planned_state, plan, plan_error = _plan_or_error(
+        before_state, deadline_monotonic=deadline_monotonic
+    )
+    if plan_error is not None:
+        return 1, plan_error
+    if _deadline_passed(deadline_monotonic):
+        return _cleanup_timeout_receipt("sheet cleanup deadline passed before apply")
+    return _apply_prepared_cleanup(
+        data_dir,
+        authority=authority,
+        before_state=before_state,
+        planned_state=planned_state,
+        plan=plan,
+        deadline_monotonic=deadline_monotonic,
+    )
+
+
 def _apply_live_cleanup(
     data_dir: Path,
     *,
     lock_timeout_s: float,
     deadline_monotonic: float | None,
+    before_signature: tuple[tuple[str, int, int], ...] | None = None,
+    before_state: dict[str, list[dict[str, Any]]] | None = None,
+    planned_state: dict[str, list[dict[str, Any]]] | None = None,
+    plan: dict[str, Any] | None = None,
 ) -> tuple[int, dict[str, Any]]:
     if _deadline_passed(deadline_monotonic):
         return _cleanup_timeout_receipt()
@@ -910,27 +1011,26 @@ def _apply_live_cleanup(
             authority, authority_error = _authority_or_error(data_dir)
             if authority_error is not None:
                 return 1, authority_error
-            before_state, state_error = _state_or_error(data_dir)
-            if state_error is not None:
-                return 1, state_error
-            planned_state, plan, plan_error = _plan_or_error(before_state)
-            if plan_error is not None:
-                return 1, plan_error
-            if not plan.get("perRowChanges"):
-                return 0, _receipt(
-                    data_dir=data_dir,
-                    authority=authority,
-                    applied=False,
-                    plan=plan,
-                    backup_dir=None,
-                    verification=None,
-                )
-            return _apply_and_verify(
-                data_dir=data_dir,
-                authority=authority,
+            prepared = _matched_prepared_plan(
+                data_dir,
+                before_signature=before_signature,
                 before_state=before_state,
                 planned_state=planned_state,
                 plan=plan,
+            )
+            if prepared is not None:
+                matched_before, matched_planned, matched_plan = prepared
+                return _apply_prepared_cleanup(
+                    data_dir,
+                    authority=authority,
+                    before_state=matched_before,
+                    planned_state=matched_planned,
+                    plan=matched_plan,
+                    deadline_monotonic=deadline_monotonic,
+                )
+            return _reload_and_apply_live_cleanup(
+                data_dir,
+                authority=authority,
                 deadline_monotonic=deadline_monotonic,
             )
     except SourceRegistryWriteLockTimeout as exc:
@@ -947,10 +1047,10 @@ def cleanup_sheet_metadata_automatic(
 ) -> tuple[int, dict[str, Any]]:
     """Run the cleanup with expected counts computed from the live rows.
 
-    A dry-run precheck keeps a no-op from creating the write-lock file. When rows
-    need changes, the plan is rebuilt under the registry write lock and applied
-    with the counts from that live state, so fixed counts from another snapshot
-    cannot gate the write.
+    The state is loaded and planned once. A no-op returns before the write lock
+    is created. When rows need changes, the write lock reuses that plan if the
+    storage signature is unchanged, otherwise it reloads and rebuilds the plan
+    under the lock so a concurrent write cannot be overwritten with stale data.
     """
     data_dir = Path(data_dir).expanduser().resolve()
     if _deadline_passed(deadline_monotonic):
@@ -963,19 +1063,37 @@ def cleanup_sheet_metadata_automatic(
     )
     if request_error is not None:
         return request_error
-    status, initial = _run_cleanup(
-        data_dir,
-        apply=False,
-        expect_active_sheet_rows=None,
-        expect_pending_sheet_rows=None,
-        deadline_monotonic=deadline_monotonic,
+    authority, authority_error = _authority_or_error(data_dir)
+    if authority_error is not None:
+        return 1, authority_error
+    before_signature = _storage_signature(data_dir)
+    before_state, state_error = _state_or_error(data_dir)
+    if state_error is not None:
+        return 1, state_error
+    if _deadline_passed(deadline_monotonic):
+        return _cleanup_timeout_receipt("sheet cleanup deadline passed after load")
+    planned_state, plan, plan_error = _plan_or_error(
+        before_state, deadline_monotonic=deadline_monotonic
     )
-    if status != 0:
-        return status, initial
-    if not initial.get("perRowChanges"):
-        return 0, initial
+    if plan_error is not None:
+        return 1, plan_error
+    if _deadline_passed(deadline_monotonic):
+        return _cleanup_timeout_receipt("sheet cleanup deadline passed after planning")
+    if not plan.get("perRowChanges"):
+        return 0, _receipt(
+            data_dir=data_dir,
+            authority=authority,
+            applied=False,
+            plan=plan,
+            backup_dir=None,
+            verification=None,
+        )
     return _apply_live_cleanup(
         data_dir,
         lock_timeout_s=lock_timeout_s,
         deadline_monotonic=deadline_monotonic,
+        before_signature=before_signature,
+        before_state=before_state,
+        planned_state=planned_state,
+        plan=plan,
     )

@@ -101,6 +101,10 @@ def _failure_payload(
     )
 
 
+def _new_run_id() -> str:
+    return f"sheet_cleanup_{uuid.uuid4().hex[:12]}"
+
+
 def _record_activity(
     lifecycle: Any,
     *,
@@ -111,10 +115,11 @@ def _record_activity(
     failed: bool = False,
     error_code: str = "",
     error: str = "",
+    run_id: str = "",
 ) -> bool:
     if lifecycle is None:
         return False
-    run_id = f"sheet_cleanup_{uuid.uuid4().hex[:12]}"
+    run_id = run_id or _new_run_id()
     summary = {
         "stage": "sheet_cleanup",
         **counts,
@@ -186,6 +191,46 @@ def _record_activity(
         return False
 
 
+def _repair_late_activity(
+    lifecycle: Any,
+    *,
+    run_id: str,
+    receipt: dict[str, Any],
+    finished_at: str,
+) -> bool:
+    repair = getattr(lifecycle, "repair_terminal_run", None)
+    if not callable(repair):
+        return False
+    counts = _counts_summary(receipt)
+    summary = {
+        "stage": "sheet_cleanup",
+        **counts,
+        "backupPath": str(receipt.get("backupPath") or ""),
+        "completedAfterTimeout": True,
+        "errorCode": "",
+        "error": "",
+    }
+    progress = {
+        "active": False,
+        "phaseKey": "completed",
+        "phaseLabel": "Sheet cleanup",
+        "mode": "indeterminate",
+        "counts": dict(counts),
+        "updatedAt": finished_at,
+    }
+    repair(
+        run_id,
+        TASK_TYPE,
+        status="succeeded",
+        finished_at=finished_at,
+        terminal_reason="completed",
+        summary=summary,
+        progress=progress,
+        repair_reason="cleanup_completed_after_startup_timeout",
+    )
+    return True
+
+
 class _ActivityGate:
     def __init__(self, lifecycle: Any, started_at: str, now_iso: Callable[[], str]) -> None:
         self._lifecycle = lifecycle
@@ -194,30 +239,75 @@ class _ActivityGate:
         self._lock = threading.Lock()
         self._timed_out = False
         self._claimed = False
+        self._timeout_run_id = ""
+        self._late_repaired = False
+        self._late_receipt: dict[str, Any] | None = None
 
     def mark_timed_out(self) -> None:
         with self._lock:
             self._timed_out = True
 
-    def _claim(self, *, timeout_claim: bool = False) -> bool:
+    def _repair_pending_late_receipt(self) -> bool:
         with self._lock:
-            if self._claimed:
+            receipt = self._late_receipt
+            if (
+                receipt is None
+                or self._late_repaired
+                or not self._timeout_run_id
+                or not callable(getattr(self._lifecycle, "repair_terminal_run", None))
+            ):
                 return False
-            if self._timed_out and not timeout_claim:
-                return False
-            self._claimed = True
-            return True
+            self._late_repaired = True
+            self._late_receipt = None
+            run_id = self._timeout_run_id
+        try:
+            return _repair_late_activity(
+                self._lifecycle,
+                run_id=run_id,
+                receipt=receipt,
+                finished_at=str(self._now_iso() or ""),
+            )
+        except Exception:
+            return False
 
     def record_success(self, receipt: dict[str, Any]) -> bool:
-        if self._lifecycle is None or not self._claim():
+        if self._lifecycle is None:
             return False
+        with self._lock:
+            if not self._claimed and not self._timed_out:
+                self._claimed = True
+                run_id = ""
+                late = False
+            elif (
+                self._timed_out
+                and not self._late_repaired
+                and callable(getattr(self._lifecycle, "repair_terminal_run", None))
+            ):
+                if self._timeout_run_id:
+                    self._late_repaired = True
+                    run_id = self._timeout_run_id
+                else:
+                    self._late_receipt = dict(receipt)
+                    return False
+                late = True
+            else:
+                return False
         try:
+            finished_at = str(self._now_iso() or "")
+            if late:
+                return _repair_late_activity(
+                    self._lifecycle,
+                    run_id=run_id,
+                    receipt=receipt,
+                    finished_at=finished_at,
+                )
             return _record_activity(
                 self._lifecycle,
                 counts=_counts_summary(receipt),
                 backup_path=str(receipt.get("backupPath") or ""),
                 started_at=self._started_at,
-                finished_at=str(self._now_iso() or ""),
+                finished_at=finished_at,
+                run_id=run_id,
             )
         except Exception:
             return False
@@ -230,10 +320,19 @@ class _ActivityGate:
         backup_path: str,
         timeout_claim: bool = False,
     ) -> bool:
-        if self._lifecycle is None or not self._claim(timeout_claim=timeout_claim):
+        if self._lifecycle is None:
             return False
+        with self._lock:
+            if self._claimed:
+                return False
+            if self._timed_out and not timeout_claim:
+                return False
+            self._claimed = True
+            run_id = _new_run_id()
+            if timeout_claim:
+                self._timeout_run_id = run_id
         try:
-            return _record_activity(
+            recorded = _record_activity(
                 self._lifecycle,
                 counts=_empty_counts(),
                 backup_path=backup_path,
@@ -242,9 +341,13 @@ class _ActivityGate:
                 failed=True,
                 error_code=error_code,
                 error=error,
+                run_id=run_id,
             )
         except Exception:
             return False
+        if recorded and timeout_claim:
+            self._repair_pending_late_receipt()
+        return recorded
 
 
 def _attempt_cleanup(
