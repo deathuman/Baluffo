@@ -337,6 +337,7 @@ def _apply_status_state(
             circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
             circuit_breaker_zero_kept=circuit_breaker_zero_kept,
             reason=zero_reason,
+            preserve_failure_count=not clean_text(entry.get("lastNonEmptyAt")),
         )
     elif entry["lastStatus"] == "ok":
         apply_successful_source_state(

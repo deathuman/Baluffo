@@ -41,6 +41,7 @@ from src.storage.sqlite_backup import copy_sqlite_database
 
 __all__ = [
     "FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES",
+    "ZERO_KEPT_RETIREMENT_THRESHOLD",
     "apply_retirement_candidates",
     "backup_registry_retirement_files",
     "mark_retirement_backup_applied",
@@ -58,6 +59,9 @@ _STATIC_SOURCE_PREFIX = "static_source::"
 # the source fails again. The default provider policy is 3 failures / 3 hours, so it
 # does not qualify; the static policy is 6 failures / 7 days, so it retires at 7.
 FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES = 24 * 60
+# A source that never kept a job and has returned zero jobs for 24 consecutive runs
+# (the live audit population) retires without waiting for the normal 7-failure path.
+ZERO_KEPT_RETIREMENT_THRESHOLD = 24
 
 
 def fetch_failure_retirement_policy(
@@ -214,9 +218,12 @@ def _retirement_skip_reason(
     state_key: str,
     entry: Mapping[str, Any],
     now_dt: datetime,
+    zero_kept_retirement: bool = False,
 ) -> str:
     if _is_single_403_or_429_failure(entry, failure_count):
         return "single_403_or_429"
+    if zero_kept_retirement:
+        return ""
     if policy["retirementThreshold"] <= 0:
         return "quarantine_below_retirement_policy"
     if failure_count < policy["retirementThreshold"]:
@@ -248,6 +255,7 @@ def _retirement_candidate(
     entry: Mapping[str, Any],
     failure_count: int,
     policy: Mapping[str, int],
+    zero_kept_retirement: bool = False,
 ) -> dict[str, Any]:
     name = clean_text(row.get("name"))
     return {
@@ -264,6 +272,12 @@ def _retirement_candidate(
             "sourceStateKey": state_key,
             "sourceStateKeySource": state_key_source,
             "consecutiveFailures": failure_count,
+            "consecutiveZeroKept": int(entry.get("consecutiveZeroKept") or 0),
+            "zeroKeptRetirementThreshold": ZERO_KEPT_RETIREMENT_THRESHOLD,
+            "retirementSignal": (
+                "zero_kept_chronic" if zero_kept_retirement else "consecutive_failures"
+            ),
+            "lastNonEmptyAt": clean_text(entry.get("lastNonEmptyAt")),
             "retirementThreshold": policy["retirementThreshold"],
             "circuitBreakerThreshold": policy["circuitBreakerThreshold"],
             "circuitBreakerCooldownMinutes": policy["circuitBreakerCooldownMinutes"],
@@ -349,6 +363,11 @@ def select_fetch_failure_retirement_candidates(
         policy = fetch_failure_retirement_policy(
             policy_source_name, failures=failures, cooldown_minutes=cooldown_minutes
         )
+        zero_kept_retirement = (
+            is_static
+            and not clean_text(entry.get("lastNonEmptyAt"))
+            and int(entry.get("consecutiveZeroKept") or 0) >= ZERO_KEPT_RETIREMENT_THRESHOLD
+        )
         skip_reason = _retirement_skip_reason(
             policy=policy,
             failure_count=failure_count,
@@ -361,6 +380,7 @@ def select_fetch_failure_retirement_candidates(
             state_key=state_key,
             entry=entry,
             now_dt=now_dt,
+            zero_kept_retirement=zero_kept_retirement,
         )
         if skip_reason:
             skipped[source_id] = skip_reason
@@ -375,6 +395,7 @@ def select_fetch_failure_retirement_candidates(
                 entry=entry,
                 failure_count=failure_count,
                 policy=policy,
+                zero_kept_retirement=zero_kept_retirement,
             )
         )
     return candidates, skipped
@@ -590,6 +611,7 @@ def build_fetch_failure_retirement_summary(
         "policy": {
             "reason": REGISTRY_REASON_FETCH_FAILURE_RETIRE,
             "minimumQuarantineMinutes": FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES,
+            "zeroKeptRetirementThreshold": ZERO_KEPT_RETIREMENT_THRESHOLD,
             **policy,
         },
         "requested": len(candidates),

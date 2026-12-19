@@ -76,15 +76,15 @@ def test_zero_extraction_writer_does_not_set_a_fetch_failure() -> None:
     entry = _update(prior, _report())
 
     assert entry["lastStatus"] == "ok"
-    assert entry["consecutiveFailures"] == 0
+    assert entry["consecutiveFailures"] == 5
     assert entry["lastZeroExtractionAt"] == FINISHED_AT
     assert entry["lastZeroExtractionReason"] == "js_required"
     assert entry["zeroExtractionCount"] == 1
     assert "lastError" not in entry
     assert "quarantinedUntilAt" not in entry
     assert entry["nextCheckAt"]
-    assert entry["health"] == "warning"
-    assert entry["healthReason"] == "latest fetch extracted zero jobs"
+    assert entry["health"] == "broken"
+    assert entry["healthReason"] == "latest fetch failed"
 
 
 def test_zero_extraction_does_not_trip_the_static_breaker() -> None:
@@ -192,7 +192,19 @@ def test_zero_extraction_fields_survive_state_normalization(tmp_path) -> None:
     assert loaded["lastZeroExtractionAt"] == FINISHED_AT
     assert loaded["lastZeroExtractionReason"] == "js_required"
     assert loaded["zeroExtractionCount"] == 1
-    assert loaded["consecutiveFailures"] == 0
+    assert loaded["consecutiveFailures"] == 5
+
+
+def test_zero_extraction_resets_failure_count_for_a_source_that_kept_before() -> None:
+    prior = {
+        "consecutiveFailures": 5,
+        "lastStatus": "error",
+        "lastNonEmptyAt": "2026-12-01T00:00:00+00:00",
+    }
+    entry = _update(prior, _report())
+
+    assert entry["lastStatus"] == "ok"
+    assert entry["consecutiveFailures"] == 0
 
 
 def test_blocked_classification_is_not_zero_extraction() -> None:

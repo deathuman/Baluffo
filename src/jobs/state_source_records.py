@@ -982,6 +982,7 @@ def apply_successful_source_state(
     circuit_breaker_cooldown_minutes: int,
     circuit_breaker_zero_kept: int,
     zero_extraction_reason: str = "",
+    preserve_failure_count: bool = False,
 ) -> None:
     entry["lastSuccessAt"] = finished_at
     _record_kept_outcome(
@@ -998,7 +999,8 @@ def apply_successful_source_state(
         canonical_rows=canonical_rows,
         finished_at=finished_at,
     )
-    entry["consecutiveFailures"] = 0
+    if not preserve_failure_count:
+        entry["consecutiveFailures"] = 0
     for key in ("quarantinedUntilAt", "lastFailureAt", "lastError"):
         entry.pop(key, None)
     failure_bucket = report.get("failureBucket")
@@ -1024,6 +1026,7 @@ def apply_zero_extraction_source_state(
     circuit_breaker_cooldown_minutes: int,
     circuit_breaker_zero_kept: int,
     reason: str,
+    preserve_failure_count: bool = False,
 ) -> None:
     """Record a completed read that yielded no postings as a non-failure outcome."""
     entry["lastStatus"] = "ok"
@@ -1036,6 +1039,7 @@ def apply_zero_extraction_source_state(
         circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
         circuit_breaker_zero_kept=circuit_breaker_zero_kept,
         zero_extraction_reason=reason,
+        preserve_failure_count=preserve_failure_count,
     )
 
 
