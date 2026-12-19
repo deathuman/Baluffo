@@ -28,7 +28,10 @@ from urllib.request import Request, build_opener, urlopen
 from src.exceptions import AdapterValidationError
 from src.jobs.adapters import provider_parsers as _provider_parsers
 from src.jobs.adapters.html_parsers import parse_jobpostings_from_html, strip_html_text
-from src.jobs.adapters.parsers.location import parse_generic_location_fields
+from src.jobs.adapters.parsers.location import (
+    normalize_location_details,
+    parse_generic_location_fields,
+)
 from src.jobs.adapters.plugins.provider_api.lifecycle import (
     apply_provider_cache_decision as _apply_structured_cache_decision,
 )
@@ -42,8 +45,10 @@ from src.jobs.common.fetch import _retry_sleep_s, fetch_with_retries
 from src.jobs.common.http import HttpStatusError
 from src.jobs.common.non_job_rows import is_ats_hostname_company, repair_hostname_company
 from src.jobs.game_detection import looks_like_game_job
+from src.jobs.location_lookup import is_valid_country_code
+from src.jobs.normalizers import normalize_country
 from src.jobs.registry import registry_entries
-from src.jobs.text_utils import clean_text, normalize_url
+from src.jobs.text_utils import clean_text, norm_text, normalize_url
 
 certifi: ModuleType | None
 try:
@@ -240,9 +245,10 @@ def _bamboohr_location_fields(posting: dict[str, Any]) -> tuple[str, str, str]:
     state = clean_text(loc.get("state") or loc.get("province")) or clean_text(
         ats.get("state") or ats.get("province")
     )
-    country = clean_text(loc.get("country") or loc.get("addressCountry")) or clean_text(
+    raw_country = clean_text(loc.get("country") or loc.get("addressCountry")) or clean_text(
         ats.get("country")
     )
+    country = _bamboohr_country(raw_country, f"{city}, {state}, {raw_country}")
     summary = clean_text(loc.get("name") or loc.get("label"))
     if not summary and isinstance(location, str):
         summary = clean_text(location)
@@ -255,7 +261,21 @@ def _bamboohr_location_fields(posting: dict[str, Any]) -> tuple[str, str, str]:
                 seen.add(key)
                 parts.append(part)
         summary = ", ".join(parts)
+    parsed_city, parsed_country, _ = parse_generic_location_fields(summary or raw_country)
+    city = city or parsed_city
+    country = country or parsed_country
     return city, country, summary
+
+
+def _bamboohr_country(raw_country: str, location_text: str) -> str:
+    if not raw_country:
+        _, inferred, _ = parse_generic_location_fields(location_text)
+        return inferred
+    if norm_text(raw_country) in {"unknown", "n/a", "na", "none", "remote"}:
+        return ""
+    if len(raw_country) == 2 and raw_country.isalpha() and not is_valid_country_code(raw_country):
+        return ""
+    return normalize_country(raw_country)
 
 
 def _bamboohr_api_job_row(
@@ -292,7 +312,7 @@ def _bamboohr_api_job_row(
         "jobLink": detail_url,
         "sector": "Game",
         "postedAt": "",
-        "locations": [location_summary] if location_summary else [],
+        "locations": [{"city": city, "country": country}] if city or country else [],
         "locationSummary": location_summary,
         "department": department,
         "_skipDetailFetch": True,
@@ -500,11 +520,11 @@ def _workday_api_job_row(
     location_text = clean_text(posting.get("locationsText")) or (
         bullet_values[0] if bullet_values else ""
     )
-    city, country, _region = parse_generic_location_fields(location_text)
-    normalized_country = "" if country == "Unknown" else country
-    locations = []
-    if city or normalized_country:
-        locations.append({"city": city, "country": normalized_country})
+    location_details = normalize_location_details(location_text)
+    city = clean_text(location_details.get("city"))
+    country = clean_text(location_details.get("country"))
+    locations = location_details.get("locations") or []
+    location_summary = clean_text(location_details.get("locationSummary"))
     time_type = clean_text(posting.get("timeType"))
     remote_type = clean_text(posting.get("remoteType"))
     posted_text = clean_text(posting.get("postedOn"))
@@ -514,14 +534,14 @@ def _workday_api_job_row(
         "title": title,
         "company": clean_text(fallback_company) or "Unknown",
         "city": city,
-        "country": normalized_country or "Unknown",
+        "country": country,
         "workType": remote_type,
         "contractType": time_type,
         "jobLink": detail_url,
         "sector": "Game",
         "postedAt": posted_at,
         "locations": locations,
-        "locationSummary": location_text,
+        "locationSummary": location_summary,
         "_skipDetailFetch": True,
     }
 
@@ -697,17 +717,14 @@ def _parse_text_detail_location(detail_html: str, detail_url: str) -> dict[str, 
             city, country, _ = parse_generic_location_fields(candidate)
             if clean_text(city).lower().startswith(("in ", "at ")):
                 continue
-            if not city and country == "Unknown":
+            if not city and not country:
                 continue
-            normalized_country = country if country != "Unknown" else ""
-            locations = []
-            if city or normalized_country:
-                locations.append({"city": city, "country": normalized_country})
+            locations = [{"city": city, "country": country}] if city or country else []
             return {
                 "city": city,
-                "country": normalized_country,
+                "country": country,
                 "locations": locations,
-                "locationSummary": ", ".join(part for part in [city, normalized_country] if part),
+                "locationSummary": ", ".join(part for part in [city, country] if part),
                 "workType": "Onsite" if "in person" in text.lower() else "",
             }
     return {}

@@ -151,7 +151,7 @@ def _nintendo_job_row(
         title=title,
         company=company,
         city=clean_text(location_details.get("city")),
-        country=clean_text(location_details.get("country")) or "Unknown",
+        country=clean_text(location_details.get("country")),
         work_type=work_type,
         contract_type=contract_type,
         locations=location_details.get("locations") or [],

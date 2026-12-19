@@ -62,7 +62,7 @@ def test_css_and_site_chrome_residue_is_not_misread_as_a_city() -> None:
         assert classify_city_garbage(value) == expected_category
         assert invalid_location_reason(value, field_name="city") == "invalid_city_semantic_noise"
         assert not _is_plausibly_location_candidate(value)
-        assert parse_generic_location_fields(value) == ("", "Unknown", "")
+        assert parse_generic_location_fields(value) == ("", "", "")
 
 
 def test_city_noise_contract_rejects_known_static_page_labels() -> None:
@@ -141,4 +141,4 @@ def test_city_noise_contract_rejects_known_static_page_labels() -> None:
         "Execution of blockouts for levels",
     ):
         assert invalid_location_reason(value, field_name="city") == "invalid_city_semantic_noise"
-        assert parse_generic_location_fields(value) == ("", "Unknown", "")
+        assert parse_generic_location_fields(value) == ("", "", "")

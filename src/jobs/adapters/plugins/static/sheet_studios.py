@@ -85,11 +85,7 @@ def _sanitize_pair(
 ) -> tuple[str, str]:
     row_city, _ = sanitize_location_text(city, field_name="city")
     row_country, _ = sanitize_location_text(country, field_name="country")
-    if row_country == "Remote":
-        row_country = ""
-    if row_city == "Remote":
-        row_city = ""
-    if row_country in {"", "Unknown"} and _is_one_man_studio_noise_city(
+    if not row_country and _is_one_man_studio_noise_city(
         row_city,
         source_name=source_name,
         source=source,
@@ -113,8 +109,8 @@ def _sanitize_locations(
             source_name=source_name,
             source=source,
         )
-        if city or country not in {"", "Unknown"}:
-            sanitized.append({"city": city, "country": country if country != "Unknown" else ""})
+        if city or country:
+            sanitized.append({"city": city, "country": country})
     return sanitized
 
 
@@ -124,7 +120,7 @@ def _apply_location_payload(
     if locations:
         primary = locations[0]
         row["city"] = primary.get("city", "")
-        row["country"] = primary.get("country", "") or "Unknown"
+        row["country"] = primary.get("country", "")
         row["locations"] = locations
         row["locationSummary"] = " | ".join(
             ", ".join(part for part in [item.get("city", ""), item.get("country", "")] if part)
@@ -133,11 +129,9 @@ def _apply_location_payload(
         return
     row["city"] = city
     row["country"] = country
-    if city or country not in {"", "Unknown"}:
-        row["locations"] = [{"city": city, "country": country if country != "Unknown" else ""}]
-        row["locationSummary"] = ", ".join(
-            part for part in [city, country if country != "Unknown" else ""] if part
-        )
+    if city or country:
+        row["locations"] = [{"city": city, "country": country}]
+        row["locationSummary"] = ", ".join(part for part in [city, country] if part)
     else:
         row["locations"] = []
         row["locationSummary"] = ""

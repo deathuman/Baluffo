@@ -53,7 +53,7 @@ def _activision_anchor_rows(*, html: str, company: str, source_id: str) -> list[
                 "title": title,
                 "company": company,
                 "city": "",
-                "country": "Unknown",
+                "country": "",
                 "workType": "",
                 "contractType": "",
                 "jobLink": href,

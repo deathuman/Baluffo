@@ -24,6 +24,11 @@ from src.jobs.adapters.location_rules import (
 from src.jobs.adapters.location_rules import (
     is_plausibly_location_candidate as _is_plausibly_location_candidate,
 )
+from src.jobs.location_lookup import (
+    is_valid_country_code,
+    lookup_city_country,
+    lookup_region_country,
+)
 from src.jobs.normalizers import normalize_country
 from src.jobs.text_utils import (
     COUNTRY_TOKEN_ALIASES,
@@ -38,6 +43,19 @@ from src.jobs.text_utils import (
 
 _LOCATION_KEY_SEPARATOR_RE = re.compile(r"[\s_-]+")
 _LOCATION_KEY_NON_ALNUM_RE = re.compile(r"[^a-z0-9 ]+")
+_LOCATION_PART_SPLIT_RE = re.compile(r"\s*[,/|;]\s*|\s+[–—]\s+|\s+-\s+")
+_WORK_QUALIFIER_RE = re.compile(
+    r"(?i)(?<![a-z])(?:fully\s+remote|remote(?:[-\s]first)?|hybrid(?:[-\s]remote)?"
+    r"|remote[-\s]hybrid|anywhere|worldwide|global|on[-\s]?site|onsite)(?![a-z])"
+)
+_WORK_QUALIFIER_PAREN_RE = re.compile(
+    r"(?i)\(\s*[^)]*\b(?:remote|hybrid|on[-\s]?site|onsite)\b[^)]*\)"
+)
+_WORK_QUALIFIER_STRIP_RE = re.compile(
+    r"(?i)(?<![a-z])(?:fully\s+remote|remote(?:[-\s]first)?|hybrid(?:[-\s]remote)?"
+    r"|remote[-\s]hybrid|anywhere|worldwide|global|on[-\s]?site|onsite)(?![a-z])"
+)
+_PLACEHOLDER_TOKENS = {"unknown", "n/a", "na", "none", "null", "blank"}
 # The combining range NFKD decomposition overwhelmingly produces; anything outside it falls back
 # to the per-character check, so this table only ever shortens the common path.
 _COMBINING_MARKS_0300_036F: dict[int, None] = {code: None for code in range(0x300, 0x370)}
@@ -424,23 +442,43 @@ def _looks_like_country_token(value: str) -> bool:
 
 def _normalize_country_fragment(value: Any) -> str:
     text = clean_text(value)
-    if not text:
+    if not text or norm_text(text) in _PLACEHOLDER_TOKENS | {
+        "remote",
+        "worldwide",
+        "global",
+        "anywhere",
+    }:
         return ""
+    if len(text) == 2 and text.isascii() and text.isalpha() and text.isupper():
+        if not is_valid_country_code(text):
+            return ""
     if _looks_like_country_token(text):
-        return normalize_country(text)
+        normalized = normalize_country(text)
+        if normalized in {"Unknown", "Remote"}:
+            return ""
+        if (
+            len(normalized) == 2
+            and normalized.isascii()
+            and normalized.isalpha()
+            and normalized.isupper()
+            and not is_valid_country_code(normalized)
+        ):
+            return ""
+        return normalized
     if "(" not in text and "[" not in text:
         return ""
-    prefix = clean_text(re.split(r"[\(\[]", text, maxsplit=1)[0]).strip(" ,;:/-")
+    prefix = clean_text(re.split(r"[\(\[]", text, maxsplit=1)[0]).strip(" ,;:/-–—")
     if not prefix or prefix == text:
         return ""
     if _looks_like_country_token(prefix):
-        return normalize_country(prefix)
+        normalized = normalize_country(prefix)
+        return "" if normalized in {"Unknown", "Remote"} else normalized
     return ""
 
 
 def _looks_like_region_token(value: Any) -> bool:
     token = _normalize_location_key(value)
-    return token in _REGION_KEY_HINTS
+    return token in _REGION_KEY_HINTS or bool(lookup_region_country(value))
 
 
 def parse_greenhouse_location(location_name: Any) -> tuple[str, str, str]:
@@ -504,6 +542,9 @@ def _normalize_country_key(value: Any) -> str:
 
 
 def _infer_country_from_city(value: Any) -> str:
+    looked_up = lookup_city_country(value)
+    if looked_up:
+        return normalize_country(looked_up)
     key = _normalize_city_key(value)
     if not key:
         return ""
@@ -514,6 +555,9 @@ def _infer_country_from_city(value: Any) -> str:
 
 
 def _infer_country_from_region(value: Any) -> str:
+    looked_up = lookup_region_country(value)
+    if looked_up:
+        return normalize_country(looked_up)
     key = _normalize_location_key(value)
     if not key:
         return ""
@@ -545,25 +589,24 @@ def _dict_location_fragments(location_value: dict[str, Any]) -> list[str]:
     if text and "|" in text:
         return _split_pipe_fragments(text)
     normalized_text = _normalize_location_key(text)
+    valid_country = _normalize_country_fragment(country)
     if (
         text
         and country
+        and normalized_text not in _REMOTEISH_LOCATION_TOKENS
         and (
-            normalized_text not in _REMOTEISH_LOCATION_TOKENS
-            and (
-                is_city_noise_fragment(text)
-                or classify_city_filter_rejection(text)
-                or classify_city_garbage(text)
-            )
+            is_city_noise_fragment(text)
+            or classify_city_filter_rejection(text)
+            or classify_city_garbage(text)
         )
     ):
-        return [country]
-    if text and country:
-        return [f"{text}, {country}"]
+        return [valid_country] if valid_country else []
+    if text and valid_country:
+        return [f"{text}, {valid_country}"]
     if text:
         return [text]
-    if country:
-        return [country]
+    if valid_country:
+        return [valid_country]
     return []
 
 
@@ -597,20 +640,26 @@ def _fragment_words(text: str, normalized: str) -> list[str]:
     normalized_words = re.findall(r"[a-z0-9']+", normalized) if normalized else []
     if not normalized_words:
         return words
-    original_signature = "".join(word.lower() for word in words)
-    normalized_signature = "".join(normalized_words)
-    if not words or original_signature != normalized_signature:
+    folded_words = [
+        unicodedata.normalize("NFKD", word).encode("ascii", "ignore").decode("ascii").lower()
+        for word in words
+    ]
+    if not words or folded_words != normalized_words:
         return normalized_words
     return words
 
 
 def _fragment_matches_known_location(text: str, normalized: str) -> bool:
-    if normalized in _REMOTEISH_LOCATION_TOKENS:
+    if normalized in _REMOTEISH_LOCATION_TOKENS or bool(lookup_city_country(text)):
         return True
     normalized_city = _normalize_city_key(text)
     if normalized_city in _CITY_COUNTRY_HINTS or normalized_city in _AMBIGUOUS_CITY_COUNTRY_HINTS:
         return True
-    return bool(_normalize_country_fragment(text) or _looks_like_country_token(text))
+    if "remote" in normalized:
+        remote_parse = _remote_location_parse(text, normalized)
+        if remote_parse is not None and remote_parse[1]:
+            return True
+    return bool(_normalize_country_fragment(text))
 
 
 def _fragment_looks_like_location_value(fragment: Any) -> bool:
@@ -627,9 +676,9 @@ def _fragment_looks_like_location_value(fragment: Any) -> bool:
     words = _fragment_words(text, normalized)
     if not words:
         return False
-    if any(separator in text for separator in (",", "/", "-")):
+    if any(separator in text for separator in (",", "/", "-", "|", "–", "—", "(", ")")):
         city, country, work_type = parse_generic_location_fields(text)
-        return bool(city or country != "Unknown" or work_type)
+        return bool(city or country or work_type)
     return _looks_like_location_name(text, words)
 
 
@@ -655,16 +704,23 @@ def _fragment_to_location(fragment: str) -> tuple[str, str] | None:
     if not _fragment_looks_like_location_value(fragment):
         return None
     city, country, _ = parse_generic_location_fields(fragment)
-    if not city and country != "Unknown" and "," in fragment:
+    if not city and country and "," in fragment:
         candidate_city = clean_text(fragment.rsplit(",", 1)[0])
-        if get_city_filter_option_values(candidate_city, country):
+        if (
+            candidate_city
+            and not any(separator in candidate_city for separator in (",", ";", "|"))
+            and not _looks_like_country_token(candidate_city)
+            and get_city_filter_option_values(candidate_city, country)
+        ):
             city = candidate_city
-    inferred_country = _infer_country_from_city(fragment) or _infer_country_from_region(fragment)
-    if city and country == "Unknown" and inferred_country:
+    inferred_country = _infer_country_from_city(city or fragment) or _infer_country_from_region(
+        fragment
+    )
+    if city and not country and inferred_country:
         country = inferred_country
     if (
         not city
-        and country != "Unknown"
+        and country
         and inferred_country
         and (
             not _looks_like_country_token(fragment)
@@ -672,13 +728,13 @@ def _fragment_to_location(fragment: str) -> tuple[str, str] | None:
         )
     ):
         return clean_text(fragment), inferred_country
-    if not city and (not country or country == "Unknown"):
+    if not city and not country:
         return None
     return city, country
 
 
 def _country_key(country: str) -> str:
-    return _normalize_country_key(country) if country != "Unknown" else ""
+    return _normalize_country_key(country) if country else ""
 
 
 def _merge_location_with_existing_blank_country(
@@ -713,26 +769,25 @@ def _append_location_entry(
     country: str,
 ) -> bool:
     if _normalize_location_key(city) in _REMOTEISH_LOCATION_TOKENS:
-        country = country if country != "Unknown" else "Remote"
-    else:
-        city_options = get_city_filter_option_values(city, country) if city else []
-        if city and not city_options:
-            return False
-        if len(city_options) > 1:
-            appended = False
-            for city_option in city_options:
-                appended = (
-                    _append_location_entry(
-                        locations=locations,
-                        seen=seen,
-                        city=city_option,
-                        country=country,
-                    )
-                    or appended
+        city = ""
+    city_options = get_city_filter_option_values(city, country) if city else []
+    if city and not city_options:
+        return False
+    if len(city_options) > 1:
+        appended = False
+        for city_option in city_options:
+            appended = (
+                _append_location_entry(
+                    locations=locations,
+                    seen=seen,
+                    city=city_option,
+                    country=country,
                 )
-            return appended
-        if city_options:
-            city = city_options[0]
+                or appended
+            )
+        return appended
+    if city_options:
+        city = city_options[0]
     country_key = _country_key(country)
     city_key = _normalize_city_key(city)
     key = "|".join([city_key, country_key])
@@ -753,7 +808,7 @@ def _append_location_entry(
     ):
         return False
     seen.add(key)
-    locations.append({"city": city, "country": country if country != "Unknown" else ""})
+    locations.append({"city": city, "country": country})
     return True
 
 
@@ -777,8 +832,54 @@ def _primary_location_payload(
 
 def normalize_location_details(location_value: Any) -> dict[str, Any]:
     if isinstance(location_value, str) and site_text_location_reason(location_value):
-        return {"city": "", "country": "Unknown", "locations": [], "locationSummary": ""}
+        return {"city": "", "country": "", "locations": [], "locationSummary": ""}
     return _normalize_location_details_impl(location_value)
+
+
+def _location_work_types(value: Any) -> set[str]:
+    work_types: set[str] = set()
+    texts: list[str] = []
+    if isinstance(value, str):
+        texts = [value]
+    elif isinstance(value, dict):
+        text, country = _extract_location_text_and_country(value)
+        texts = [f"{text}, {country}" if text and country else (text or country)]
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            work_types.update(_location_work_types(item))
+        return work_types
+    for text in texts:
+        if not clean_text(text):
+            continue
+        work_type = _detect_work_type(text)
+        if work_type:
+            work_types.add(work_type)
+    return work_types
+
+
+def _consume_country_only_fragment(
+    *,
+    locations: list[dict[str, str]],
+    seen: set[str],
+    pending_country: str,
+    pending_compound_city: str,
+    fallback_country: str,
+    country: str,
+) -> tuple[str, str, str]:
+    appended = False
+    if pending_compound_city and not locations:
+        appended = _append_location_entry(
+            locations=locations,
+            seen=seen,
+            city=pending_compound_city,
+            country=country,
+        )
+        pending_compound_city = ""
+    if not locations:
+        return country, pending_compound_city, country
+    if appended:
+        fallback_country = country
+    return pending_country, pending_compound_city, fallback_country
 
 
 def _normalize_location_details_impl(location_value: Any) -> dict[str, Any]:
@@ -792,23 +893,19 @@ def _normalize_location_details_impl(location_value: Any) -> dict[str, Any]:
         if parsed is None:
             continue
         city, country = parsed
-        if not city and country != "Unknown":
-            if pending_compound_city and not locations:
-                if _append_location_entry(
+        if not city and country:
+            pending_country, pending_compound_city, fallback_country = (
+                _consume_country_only_fragment(
                     locations=locations,
                     seen=seen,
-                    city=pending_compound_city,
+                    pending_country=pending_country,
+                    pending_compound_city=pending_compound_city,
+                    fallback_country=fallback_country,
                     country=country,
-                ):
-                    pending_compound_city = ""
-                    fallback_country = country
-                else:
-                    pending_compound_city = ""
-            if not locations:
-                pending_country = country
-                fallback_country = country
+                )
+            )
             continue
-        if country == "Unknown" and pending_country and not locations:
+        if not country and pending_country and not locations:
             country = pending_country
         appended = _append_location_entry(
             locations=locations,
@@ -819,33 +916,76 @@ def _normalize_location_details_impl(location_value: Any) -> dict[str, Any]:
         if (
             not appended
             and city
-            and country == "Unknown"
+            and not country
             and classify_city_filter_rejection(city) == "compound_non_city"
         ):
             pending_compound_city = city
-        if appended and country != "Unknown":
+        if appended and country:
             pending_country = ""
 
     primary_city, primary_country, location_summary = _primary_location_payload(
         locations=locations,
         fallback_country=fallback_country,
     )
+    work_types = _location_work_types(location_value)
+    if not locations and "Remote" in work_types:
+        location_summary = f"Remote, {primary_country}" if primary_country else "Remote"
     return {
         "city": primary_city,
-        "country": primary_country or "Unknown",
+        "country": primary_country,
         "locations": locations,
         "locationSummary": location_summary,
     }
 
 
-def _remote_location_parse(text: str, normalized: str) -> tuple[str, str, str] | None:
-    if "remote" in norm_text(text) or normalized in _REMOTEISH_LOCATION_TOKENS:
-        return "Remote", "Remote", "Remote"
+def _detect_work_type(text: str) -> str:
+    lowered = norm_text(text)
+    normalized = _LOCATION_KEY_SEPARATOR_RE.sub(" ", lowered).strip()
+    if normalized in _PLACEHOLDER_TOKENS or normalized in {"full", "part"}:
+        return ""
+    if (
+        "remote" in lowered
+        or normalized in _REMOTEISH_LOCATION_TOKENS
+        or normalized in {"work from home", "wfh"}
+    ):
+        return "Remote"
+    if "hybrid" in lowered:
+        return "Hybrid"
+    if normalized in {"on-site", "on site", "onsite"}:
+        return clean_text(text)
     if normalized in _LOCATION_WORK_TYPE_TOKENS:
-        return "", "Unknown", clean_text(text)
-    if normalized in {"full", "part"}:
-        return "", "Unknown", ""
-    return None
+        return clean_text(text)
+    return ""
+
+
+def _strip_work_qualifiers(text: str) -> str:
+    cleaned = _WORK_QUALIFIER_PAREN_RE.sub(" ", text)
+    cleaned = _WORK_QUALIFIER_STRIP_RE.sub(" ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,;:/|-–—()[]")
+    return re.sub(r"(?i)^(?:in|from|based in)\s+", "", cleaned).strip()
+
+
+def _remote_location_parse(text: str, normalized: str) -> tuple[str, str, str] | None:
+    work_type = _detect_work_type(text)
+    if not work_type:
+        if normalized in _LOCATION_WORK_TYPE_TOKENS:
+            return "", "", clean_text(text)
+        if normalized in {"full", "part"}:
+            return "", "", ""
+        return None
+    remainder = _strip_work_qualifiers(text)
+    if not remainder:
+        return "", "", work_type
+    remainder_country = _normalize_country_fragment(remainder)
+    if remainder_country:
+        return "", remainder_country, work_type
+    remainder_region = lookup_region_country(remainder)
+    if remainder_region:
+        return "", normalize_country(remainder_region), work_type
+    city, country, _ = _parse_plain_location_text(remainder)
+    if city or country:
+        return city, country, work_type
+    return "", "", work_type
 
 
 def _country_from_invalid_parts(parts: list[str]) -> str:
@@ -875,7 +1015,7 @@ def _invalid_text_result(text: str, parts: list[str]) -> tuple[str, str, str] | 
     country_part = _country_from_invalid_parts(parts)
     if country_part:
         return "", country_part, ""
-    return "", "Unknown", ""
+    return "", "", ""
 
 
 def _pick_city_candidate(values: list[str]) -> str:
@@ -886,14 +1026,27 @@ def _pick_city_candidate(values: list[str]) -> str:
 
 
 def _single_part_location(token: str) -> tuple[str, str, str]:
+    if norm_text(token) in _PLACEHOLDER_TOKENS:
+        return "", "", ""
     if invalid_location_reason(token, field_name="city") and not _normalize_country_fragment(token):
-        return "", "Unknown", ""
+        return "", "", ""
     country = _normalize_country_fragment(token)
     if country:
         return "", country, ""
+    words = token.split()
+    if len(words) > 1:
+        for split_at in range(len(words) - 1, 0, -1):
+            suffix_country = _normalize_country_fragment(" ".join(words[split_at:]))
+            prefix = " ".join(words[:split_at]).strip(" ,;:/|-–—")
+            if suffix_country and prefix and _is_plausibly_location_candidate(prefix):
+                inferred = _infer_country_from_city(prefix)
+                return prefix, inferred or suffix_country, ""
+    city_country = _infer_country_from_city(token) or lookup_region_country(token)
+    if city_country:
+        return token, normalize_country(city_country), ""
     if _is_plausibly_location_candidate(token):
-        return token, "Unknown", ""
-    return "", "Unknown", ""
+        return token, "", ""
+    return "", "", ""
 
 
 def _first_country_location(parts: list[str]) -> tuple[str, str, str] | None:
@@ -901,6 +1054,20 @@ def _first_country_location(parts: list[str]) -> tuple[str, str, str] | None:
     if not first_country:
         return None
     return _pick_city_candidate(parts[1:]), first_country, ""
+
+
+def _two_letter_region_location(
+    city: str, city_country: str, last: str, last_region_country: str
+) -> tuple[str, str, str]:
+    last_code = last.upper()
+    if is_valid_country_code(last_code):
+        if city_country == last_code:
+            return city, city_country, ""
+        if city_country == last_region_country:
+            return city, last_region_country, ""
+        if not city_country:
+            return city, normalize_country(last_code), ""
+    return city, last_region_country, ""
 
 
 def _region_country_location(parts: list[str]) -> tuple[str, str, str] | None:
@@ -911,12 +1078,20 @@ def _region_country_location(parts: list[str]) -> tuple[str, str, str] | None:
     city = _pick_city_candidate(parts[:-1])
     city_key = _normalize_city_key(city)
     last_key = _normalize_location_key(last)
-    if city and (
+    if not city:
+        return None
+    city_country = _infer_country_from_city(city)
+    if len(last) == 2 and last.isascii() and last.isalpha():
+        return _two_letter_region_location(city, city_country, last, last_region_country)
+    if last_key in _REGION_COUNTRY_CODE_COLLISIONS and city_country:
+        if city_country == last_region_country:
+            return city, city_country, ""
+    if (
         (
             city_key in _AMBIGUOUS_CITY_COUNTRY_HINTS
             and last_key not in _REGION_COUNTRY_CODE_COLLISIONS
         )
-        or _infer_country_from_city(city) == last_region_country
+        or city_country == last_region_country
         or not _looks_like_country_token(last)
     ):
         return city, last_region_country, ""
@@ -944,28 +1119,34 @@ def _multi_part_location(parts: list[str]) -> tuple[str, str, str]:
         parsed = parser(parts)
         if parsed is not None:
             return parsed
-    return _pick_city_candidate(parts), _normalize_country_fragment(parts[-1]) or "Unknown", ""
+    city = _pick_city_candidate(parts)
+    country = _normalize_country_fragment(parts[-1])
+    return city, country or _infer_country_from_city(city), ""
 
 
-def _parse_generic_location_fields_impl(location_value: Any) -> tuple[str, str, str]:
-    text = clean_text(location_value)
-    if not text:
-        return "", "Unknown", ""
-    normalized = _LOCATION_KEY_SEPARATOR_RE.sub(" ", norm_text(text)).strip()
-    if site_text_location_reason(text) and not _fragment_matches_known_location(text, normalized):
-        return "", "Unknown", ""
-    remote_parse = _remote_location_parse(text, normalized)
-    if remote_parse is not None:
-        return remote_parse
-    parts = [clean_text(part) for part in re.split(r"[,/|-]", text) if clean_text(part)]
+def _parse_plain_location_text(text: str) -> tuple[str, str, str]:
+    parts = [clean_text(part) for part in _LOCATION_PART_SPLIT_RE.split(text) if clean_text(part)]
     if not parts:
-        return "", "Unknown", ""
+        return "", "", ""
     invalid_result = _invalid_text_result(text, parts)
     if invalid_result is not None:
         return invalid_result
     if len(parts) == 1:
         return _single_part_location(parts[0])
     return _multi_part_location(parts)
+
+
+def _parse_generic_location_fields_impl(location_value: Any) -> tuple[str, str, str]:
+    text = clean_text(location_value)
+    if not text or norm_text(text) in _PLACEHOLDER_TOKENS:
+        return "", "", ""
+    normalized = _LOCATION_KEY_SEPARATOR_RE.sub(" ", norm_text(text)).strip()
+    if site_text_location_reason(text) and not _fragment_matches_known_location(text, normalized):
+        return "", "", ""
+    remote_parse = _remote_location_parse(text, normalized)
+    if remote_parse is not None:
+        return remote_parse
+    return _parse_plain_location_text(text)
 
 
 _parse_generic_location_fields_cached = lru_cache(

@@ -457,9 +457,9 @@ def test_static_detail_fallback_enriches_unknown_rows_from_tokyo_detail_block() 
     assert len(result["rows"]) == 1
     row = result["rows"][0]
     assert row["city"] == "Tokyo"
-    assert row["country"] == "Japan"
-    assert row["locationSummary"] == "Tokyo, Japan"
-    assert row["locations"] == [{"city": "Tokyo", "country": "Japan"}]
+    assert row["country"] == "JP"
+    assert row["locationSummary"] == "Tokyo, JP"
+    assert row["locations"] == [{"city": "Tokyo", "country": "JP"}]
 
 
 def test_static_detail_fallback_ignores_grid_noise_before_office_location() -> None:
@@ -497,9 +497,9 @@ def test_static_detail_fallback_ignores_grid_noise_before_office_location() -> N
     assert len(result["rows"]) == 1
     row = result["rows"][0]
     assert row["city"] == "Tokyo"
-    assert row["country"] == "Japan"
-    assert row["locationSummary"] == "Tokyo, Japan"
-    assert row["locations"] == [{"city": "Tokyo", "country": "Japan"}]
+    assert row["country"] == "JP"
+    assert row["locationSummary"] == "Tokyo, JP"
+    assert row["locations"] == [{"city": "Tokyo", "country": "JP"}]
 
 
 def test_static_detail_fallback_ignores_gutenify_css_noise_on_one_man_studio_page() -> None:
@@ -528,7 +528,7 @@ def test_static_detail_fallback_ignores_gutenify_css_noise_on_one_man_studio_pag
     assert len(result["rows"]) == 1
     row = result["rows"][0]
     assert row["city"] == ""
-    assert row["country"] == "Unknown"
+    assert row["country"] == ""
     assert row["locationSummary"] == ""
     assert row["locations"] == []
     assert row["workType"] == "Remote"
@@ -767,7 +767,7 @@ def test_static_detail_fallback_treats_remote_only_text_as_work_type_not_locatio
     assert len(result["rows"]) == 1
     row = result["rows"][0]
     assert row["city"] == ""
-    assert row["country"] == "Unknown"
+    assert row["country"] == ""
     assert row["locationSummary"] == ""
     assert row["locations"] == []
     assert row["workType"] == "Remote"
@@ -808,9 +808,9 @@ def test_static_detail_fallback_understands_team_asobi_japanese_location_block()
     assert len(result["rows"]) == 1
     row = result["rows"][0]
     assert row["city"] == "Tokyo"
-    assert row["country"] == "Japan"
-    assert row["locationSummary"] == "Tokyo, Japan"
-    assert row["locations"] == [{"city": "Tokyo", "country": "Japan"}]
+    assert row["country"] == ""
+    assert row["locationSummary"] == "Tokyo"
+    assert row["locations"] == [{"city": "Tokyo", "country": ""}]
 
 
 def test_run_static_frontier_source_skips_non_location_dd_values() -> None:
@@ -842,7 +842,7 @@ def test_run_static_frontier_source_skips_non_location_dd_values() -> None:
     row = rows[0]
     assert row["title"] == "Senior Gameplay Programmer"
     assert row["city"] == "Tokyo"
-    assert row["country"] == "Japan"
+    assert row["country"] == "JP"
 
 
 def test_run_static_studio_pages_source_text_detail_page_overrides_listing_category_city() -> None:
@@ -925,4 +925,4 @@ def test_run_static_studio_pages_source_kojima_blank_city_for_noise_trailing_lin
     row = rows[0]
     assert row["title"] == "Senior Programmer"
     assert row["city"] == ""
-    assert row["country"] == "Japan"
+    assert row["country"] == ""

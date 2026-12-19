@@ -51,7 +51,7 @@ def _parse_html(ctx: SimpleStaticContext) -> list[RawJob]:
                 link=link,
                 title=title,
                 city=clean_text(location_details.get("city")),
-                country=clean_text(location_details.get("country")) or "Unknown",
+                country=clean_text(location_details.get("country")),
                 summary=" | ".join(pieces[1:3]),
                 locations=location_details.get("locations") or [],
                 locationSummary=clean_text(location_details.get("locationSummary")),

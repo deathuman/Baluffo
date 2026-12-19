@@ -79,11 +79,7 @@ def _tokyo_detail_fields(
     parsed_city, parsed_country, parsed_work_type = parse_generic_location_fields(candidate)
     if parsed_work_type and not work_type:
         work_type = parsed_work_type
-    return (
-        parsed_city or "Tokyo",
-        "Japan" if parsed_country == "Unknown" else parsed_country,
-        work_type,
-    )
+    return (parsed_city or "Tokyo", parsed_country, work_type)
 
 
 def _consume_detail_candidate(candidate: str, state: dict[str, Any]) -> bool:
@@ -114,25 +110,16 @@ def _parsed_detail_candidate_fields(
         return None
     if parsed_work_type and not state["work_type"]:
         state["work_type"] = parsed_work_type
-    if parsed_city == "Remote" and parsed_country == "Remote":
+    if parsed_work_type == "Remote" and not parsed_city and not parsed_country:
         state["work_type"] = state["work_type"] or "Remote"
         state["remote_preferred"] = True
         return None
-    if parsed_city and parsed_country == "Unknown":
-        if parsed_city == "Tokyo" or "tokyo" in normalized_candidate or "\u6771\u4eac" in candidate:
-            parsed_country = "Japan"
-    if not parsed_city and parsed_country == "Unknown":
+    if not parsed_city and not parsed_country:
         if "tokyo" in normalized_candidate or "\u6771\u4eac" in candidate:
-            parsed_city, parsed_country = "Tokyo", "Japan"
+            parsed_city = "Tokyo"
         elif not (state["remote_preferred"] or state["work_type"] or state["contract_type"]):
             return None
-    if (
-        not parsed_city
-        and parsed_country == "Unknown"
-        and not (state["remote_preferred"] or state["work_type"] or state["contract_type"])
-    ):
-        return None
-    return (parsed_city, parsed_country) if parsed_city or parsed_country != "Unknown" else None
+    return (parsed_city, parsed_country) if parsed_city or parsed_country else None
 
 
 def _infer_detail_candidate_fields(candidate: str, state: dict[str, Any]) -> tuple[str, str] | None:
@@ -168,7 +155,7 @@ def _infer_detail_page_fields(detail_html: str, detail_title: str) -> tuple[str,
                 city, country = parsed_fields
                 return city, country, state["work_type"], state["contract_type"]
     fallback_work_type = state["work_type"] or ("Remote" if state["remote_preferred"] else "")
-    return "", "Unknown", fallback_work_type, state["contract_type"]
+    return "", "", fallback_work_type, state["contract_type"]
 
 
 def _is_one_man_studio_noise_city(
@@ -218,20 +205,17 @@ def _sanitize_inferred_detail_location(
     site_reason = site_text_location_reason(sanitized_city) if sanitized_city else ""
     if city and (city_reason or not sanitized_city or site_reason):
         city = ""
-        country = "Unknown" if country == "" else country
     else:
         city = sanitized_city
     if city and norm_text(company) and norm_text(city) == norm_text(company):
         city = ""
-        country = "Unknown" if country == "" else country
     if _is_one_man_studio_noise_city(city, source_name=source_name, source=source):
         city = ""
-        country = "Unknown" if country == "" else country
     return city, country
 
 
 def _location_summary(city: str, country: str) -> str:
-    return ", ".join(part for part in [city, country if country != "Unknown" else ""] if part)
+    return ", ".join(part for part in [city, country] if part)
 
 
 def _normalize_detail_job_row(
@@ -253,30 +237,23 @@ def _normalize_detail_job_row(
     row_country = "" if row_country == "Remote" else row_country
     if row_city and norm_text(company) and norm_text(row_city) == norm_text(company):
         row_city = ""
-    if row_country in {"", "Unknown"} and _is_one_man_studio_noise_city(
+    if not row_country and _is_one_man_studio_noise_city(
         row_city, source_name=source_name, source=source
     ):
         row_city = ""
     row["city"] = row_city
     row["country"] = row_country
-    if (not row_city or row_country in {"", "Unknown"}) and (
-        inferred_city or inferred_country != "Unknown"
-    ):
+    if (not row_city or not row_country) and (inferred_city or inferred_country):
         row["city"] = row_city or inferred_city
-        row["country"] = row_country if row_country not in {"", "Unknown"} else inferred_country
+        row["country"] = row_country or inferred_country
     if not clean_text(row.get("workType")) and inferred_work_type:
         row["workType"] = inferred_work_type
     if not clean_text(row.get("contractType")) and inferred_contract_type:
         row["contractType"] = inferred_contract_type
     updated_city = clean_text(row.get("city"))
     updated_country = clean_text(row.get("country"))
-    if updated_city or (updated_country and updated_country != "Unknown"):
-        row["locations"] = [
-            {
-                "city": updated_city,
-                "country": updated_country if updated_country != "Unknown" else "",
-            }
-        ]
+    if updated_city or updated_country:
+        row["locations"] = [{"city": updated_city, "country": updated_country}]
         row["locationSummary"] = _location_summary(updated_city, updated_country)
     else:
         row["locations"] = []
@@ -456,10 +433,7 @@ def _fallback_detail_rows(
         "studio": clean_text(source.get("studio")) or company or source_name,
     }
     inferred_available = (
-        inferred_city
-        or inferred_country != "Unknown"
-        or inferred_work_type
-        or inferred_contract_type
+        inferred_city or inferred_country or inferred_work_type or inferred_contract_type
     )
     if inferred_available:
         row.update(
@@ -467,13 +441,8 @@ def _fallback_detail_rows(
                 "title": title,
                 "city": inferred_city,
                 "country": inferred_country,
-                "locations": [
-                    {
-                        "city": inferred_city,
-                        "country": inferred_country if inferred_country != "Unknown" else "",
-                    }
-                ]
-                if inferred_city or inferred_country != "Unknown"
+                "locations": [{"city": inferred_city, "country": inferred_country}]
+                if inferred_city or inferred_country
                 else [],
                 "locationSummary": _location_summary(inferred_city, inferred_country),
                 "workType": inferred_work_type
@@ -490,7 +459,7 @@ def _fallback_detail_rows(
             {
                 "title": title.title(),
                 "city": "",
-                "country": "Unknown",
+                "country": "",
                 "workType": "",
                 "contractType": "",
             }

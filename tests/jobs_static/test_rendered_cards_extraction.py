@@ -175,8 +175,8 @@ def test_extract_rendered_card_jobs_handles_table_row_manual_website_cards() -> 
         "https://example.com/jobs/environment-artist",
         "https://example.com/jobs/technical-artist",
     }
-    assert {row["city"] for row in rows} == {"Remote", "Berlin"}
-    assert {row["country"] for row in rows} == {"Remote", "DE"}
+    assert {row["city"] for row in rows} == {"", "Berlin"}
+    assert {row["country"] for row in rows} == {"", "DE"}
 
 
 def test_extract_rendered_card_jobs_keeps_tether_category_openings() -> None:

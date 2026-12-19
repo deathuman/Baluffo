@@ -56,7 +56,6 @@ def _parse_html(ctx: SimpleStaticContext) -> list[dict[str, object]]:
                 ctx,
                 link=link,
                 title=title,
-                country="Remote",
                 work_type="Remote",
             )
         )

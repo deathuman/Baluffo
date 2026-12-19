@@ -181,6 +181,12 @@ from .finalize_lifecycle import (
 from .finalize_locations import (
     _apply_final_location_quality_guardrail as _apply_final_location_quality_guardrail,
 )
+from .finalize_locations import (
+    _merge_location_quality_audits as _merge_location_quality_audits,
+)
+from .finalize_locations import (
+    _merge_refreshed_location_audit as _merge_refreshed_location_audit,
+)
 from .finalize_output import _completed_task_progress as _completed_task_progress
 from .finalize_output import (
     _export_source_policy_recommendations as _export_source_policy_recommendations,
@@ -942,6 +948,9 @@ def finalize_pipeline_run(
                 canonical_rows=deduped_rows,
                 payload_rows=deduped_payload_rows,
                 lifecycle_fingerprint_at_setup=lifecycle_state_fingerprint,
+            )
+            location_quality_audit = _merge_refreshed_location_audit(
+                deduped_payload_rows, location_quality_audit
             )
             dedup_stats["outputCount"] = len(deduped_payload_rows)
             tombstones = reconcile_availability_tombstones(

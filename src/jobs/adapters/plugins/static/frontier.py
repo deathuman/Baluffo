@@ -118,7 +118,7 @@ def _frontier_dd_kind(value: str) -> tuple[str, str]:
         return "contract", ""
     if any(token in lower for token in ("remote", "hybrid", "onsite", "on site", "in person")):
         return "work_type", ""
-    if city or country != "Unknown":
+    if city or country:
         return "location", ""
     if any(
         token in lower for token in ("contract", "permanent", "temporary", "fixed term", "intern")
@@ -173,7 +173,7 @@ def _frontier_job_row(
         title=title,
         company=company,
         city=clean_text(location_details.get("city")),
-        country=clean_text(location_details.get("country")) or "Unknown",
+        country=clean_text(location_details.get("country")),
         work_type=work_type,
         contract_type=contract_type,
     )
@@ -242,7 +242,7 @@ def _extract_jobs(html: str, *, page_url: str, company: str, source_id: str) -> 
                 title=title,
                 company=company,
                 city=clean_text(location_details.get("city")),
-                country=clean_text(location_details.get("country")) or "Unknown",
+                country=clean_text(location_details.get("country")),
                 work_type=work_type,
                 contract_type=contract_type,
             )

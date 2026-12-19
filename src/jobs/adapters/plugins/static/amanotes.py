@@ -65,7 +65,7 @@ def _amanotes_row(
         "title": title,
         "company": company,
         "city": location_details["city"],
-        "country": "" if location_details["country"] == "Unknown" else location_details["country"],
+        "country": location_details["country"],
         "locations": location_details["locations"],
         "locationSummary": location_details["locationSummary"],
         "workType": work_type,

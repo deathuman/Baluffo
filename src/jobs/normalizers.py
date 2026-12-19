@@ -92,14 +92,12 @@ def _has_positive_game_evidence(
 
 def normalize_country(value: Any) -> str:
     text = _clean_text(value)
-    if not text:
-        return "Unknown"
-    if text == "Remote":
-        return "Remote"
+    if not text or text == "Remote":
+        return ""
     if len(text) == 2 and text.isalpha() and text.isascii():
         return US_STATE_CODE_TO_COUNTRY.get(text.upper(), text.upper())
     if _is_non_script_garbage_country(text):
-        return "Unknown"
+        return ""
     lower = text.lower()
     return COUNTRY_NAME_TO_CODE.get(lower, text)
 

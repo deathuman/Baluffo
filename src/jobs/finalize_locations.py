@@ -11,18 +11,20 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused pipeline finaliz
 
 from __future__ import annotations
 
-import json
 import re
 from collections import Counter
 from functools import lru_cache
-from pathlib import Path
 from typing import Any
 
 from src.jobs.adapters.location_rules import site_text_location_reason
-from src.jobs.country_contract import (
-    COUNTRY_ACCEPTANCE_CONTRACT_NAME,
-    country_code_to_name,
-    resolve_contract_path,
+from src.jobs.adapters.parsers.location import (
+    normalize_location_details,
+    parse_generic_location_fields,
+)
+from src.jobs.location_lookup import (
+    is_valid_country_code,
+    lookup_city_country,
+    valid_country_codes,
 )
 from src.jobs.text_utils import (
     classify_city_filter_rejection,
@@ -35,68 +37,314 @@ from src.jobs.text_utils import (
     location_summary_from_entries as _location_summary_from_clean_entries,
 )
 
-_MISSING_COUNTRY_PLACEHOLDERS = {"", "unknown", "n/a", "na", "none", "null"}
+_MISSING_COUNTRY_PLACEHOLDERS = {
+    "",
+    "unknown",
+    "n/a",
+    "na",
+    "none",
+    "null",
+    "blank",
+    "undefined",
+}
+_REMOTE_WORK_TYPES = {"", "onsite", "on-site", "on site"}
+_REMOTE_LOCATION_TOKENS = {
+    "remote",
+    "fully remote",
+    "remote first",
+    "work from home",
+    "wfh",
+    "worldwide",
+    "anywhere",
+    "global",
+}
+_REMOTE_PHRASE_RE = re.compile(r"\bremote(?:[- ]first)?\b", re.I)
+_LOCATION_SEPARATOR_RE = re.compile(r"\s*[,/|;]\s*|\s+[–—-]\s+")
 
 
 @lru_cache(maxsize=1)
 def _valid_country_codes() -> frozenset[str]:
-    raw = json.loads(
-        resolve_contract_path(COUNTRY_ACCEPTANCE_CONTRACT_NAME, anchor=Path(__file__)).read_text(
-            encoding="utf-8"
-        )
-    )
-    return frozenset(country_code_to_name(raw))
+    return frozenset(valid_country_codes())
 
 
 def _is_invalid_alpha2_country(value: str) -> bool:
     if not re.fullmatch(r"[A-Za-z]{2}", value):
         return False
-    return value.upper() not in _valid_country_codes()
+    return not is_valid_country_code(value.upper())
 
 
 def _is_missing_country_placeholder(value: Any) -> bool:
     return norm_text(value) in _MISSING_COUNTRY_PLACEHOLDERS
 
 
-def _clean_final_location_entry(
-    item: dict[str, Any],
-) -> tuple[list[dict[str, str]], dict[str, str]]:
-    raw_city = clean_text(item.get("city"))
-    raw_country = clean_text(item.get("country"))
-    city, city_reason = sanitize_location_text(raw_city, field_name="city")
-    site_reason = site_text_location_reason(city) if city else ""
+def _is_remote_marker(value: Any) -> bool:
+    text = norm_text(value)
+    if not text:
+        return False
+    if text in _REMOTE_LOCATION_TOKENS:
+        return True
+    return bool(_REMOTE_PHRASE_RE.search(text))
+
+
+def _has_remote_location_marker(row: dict[str, Any]) -> bool:
+    raw_locations = row.get("locations")
+    values = [
+        row.get("city"),
+        row.get("country"),
+        row.get("locationSummary"),
+        row.get("workType"),
+    ]
+    if isinstance(raw_locations, list):
+        for item in raw_locations:
+            if isinstance(item, dict):
+                values.extend((item.get("city"), item.get("country")))
+            else:
+                values.append(item)
+    return any(_is_remote_marker(value) for value in values)
+
+
+def _usable_country_text(value: Any) -> tuple[str, str]:
+    raw = clean_text(value)
+    if not raw or _is_missing_country_placeholder(raw) or _is_remote_marker(raw):
+        return "", ""
+    cleaned, reason = sanitize_location_text(raw, field_name="country")
+    if not cleaned:
+        return "", reason or "cleaned_country"
+    if _is_invalid_alpha2_country(cleaned):
+        return "", "invalid_country_code"
+    if norm_text(cleaned) in {"hybrid", "onsite", "on-site"}:
+        return "", "invalid_country_semantic_noise"
+    site_reason = site_text_location_reason(cleaned)
     if site_reason:
-        city = ""
-        city_reason = site_reason
-    country, country_reason = ("", "")
-    if raw_country and not _is_missing_country_placeholder(raw_country):
-        country, country_reason = sanitize_location_text(raw_country, field_name="country")
-        if _is_invalid_alpha2_country(country):
-            country = ""
-            country_reason = "invalid_country_code"
-    city_options = get_city_filter_option_values(city, country) if city else []
-    city_filter_reason = classify_city_filter_rejection(city) if city and not city_options else ""
-    cleaned_items = [{"city": option, "country": country} for option in city_options]
-    if not cleaned_items and country:
-        cleaned_items = [{"city": "", "country": country}]
-    reasons: dict[str, str] = {}
-    if raw_city and (not city_options or city_options != [city]):
-        reasons["city"] = city_reason or city_filter_reason or "split_compound_city"
-    if raw_country and raw_country != country and not _is_missing_country_placeholder(raw_country):
-        reasons["country"] = country_reason or "cleaned_country"
-    return cleaned_items, reasons
+        return "", site_reason
+    return cleaned, ""
 
 
-def _is_high_confidence_summary_rejection(reason: str) -> bool:
-    return reason in {
-        "known_non_city",
-        "prose_or_navigation",
-        "css_fragment",
-        "time_fragment",
-        "site_chrome",
-        "technical_noise",
-        "prose_bleed",
-    }
+def _city_matches_company(city: str, row: dict[str, Any]) -> bool:
+    company = clean_text(row.get("company"))
+    if not company or norm_text(company) in {"unknown", "unknown studio"}:
+        return False
+    city_key = norm_text(city)
+    company_key = norm_text(company)
+    if not city_key or not company_key:
+        return False
+    if city_key == company_key:
+        return True
+    if lookup_city_country(city):
+        return False
+    city_tokens = set(city_key.split())
+    company_tokens = set(company_key.split())
+    if len(city_tokens) == 1 and city_tokens <= company_tokens:
+        return True
+    return company_key in city_key
+
+
+def _clean_city_candidate(city: Any, row: dict[str, Any]) -> tuple[str, str]:
+    raw = clean_text(city)
+    if not raw or _is_missing_country_placeholder(raw) or _is_remote_marker(raw):
+        return "", ""
+    if any(separator in raw for separator in (",", ";", "|")):
+        return "", "invalid_city_semantic_noise"
+    cleaned, reason = sanitize_location_text(raw, field_name="city")
+    if not cleaned:
+        return "", reason or "cleaned_city"
+    if site_text_location_reason(cleaned):
+        return "", site_text_location_reason(cleaned)
+    filter_reason = classify_city_filter_rejection(cleaned)
+    if filter_reason:
+        return "", filter_reason
+    if _city_matches_company(cleaned, row):
+        return "", "company_bleed"
+    return cleaned, ""
+
+
+def _expand_city_options(city: str, country: str) -> list[str]:
+    if not city:
+        return [""]
+    if classify_city_filter_rejection(city) != "compound_non_city":
+        return [city]
+    options = get_city_filter_option_values(city, country)
+    return options or [city]
+
+
+def _country_for_city(city: str, country: str) -> str:
+    if country:
+        return country
+    looked_up = lookup_city_country(city)
+    if looked_up and is_valid_country_code(looked_up):
+        return looked_up
+    return ""
+
+
+def _parse_pair_entries(
+    raw_city: Any,
+    raw_country: Any,
+    row: dict[str, Any],
+    work_state: dict[str, Any],
+) -> list[dict[str, str]]:
+    city_text = clean_text(raw_city)
+    country_text = clean_text(raw_country)
+    usable_country, _ = _usable_country_text(country_text)
+    parsed_locations: list[dict[str, Any]] = []
+    parsed_work = ""
+    if city_text:
+        city_details = normalize_location_details(city_text)
+        combined_text = (
+            f"{city_text}, {usable_country}" if city_text and usable_country else city_text
+        )
+        combined_details = normalize_location_details(combined_text)
+        _, _, combined_work = parse_generic_location_fields(combined_text)
+        _, _, city_work = parse_generic_location_fields(city_text)
+        parsed_work = combined_work or city_work
+        city_entries = city_details.get("locations") or []
+        combined_entries = combined_details.get("locations") or []
+        if (
+            city_entries
+            and _LOCATION_SEPARATOR_RE.search(city_text)
+            and any(clean_text(item.get("country")) for item in city_entries)
+        ):
+            parsed_locations = city_entries
+        else:
+            parsed_locations = combined_entries or city_entries
+        if not parsed_locations:
+            city_country, _ = _usable_country_text(city_details.get("country"))
+            if city_country:
+                parsed_locations = [{"city": "", "country": city_country}]
+    if parsed_work:
+        work_state["parsed_work"] = parsed_work
+    if not parsed_locations and usable_country:
+        parsed_locations = [{"city": "", "country": usable_country}]
+    return _clean_parsed_entries(parsed_locations, row)
+
+
+def _clean_parsed_entries(
+    parsed_locations: list[dict[str, Any]],
+    row: dict[str, Any],
+) -> list[dict[str, str]]:
+    entries: list[dict[str, str]] = []
+    for item in parsed_locations:
+        if not isinstance(item, dict):
+            continue
+        raw_city = clean_text(item.get("city"))
+        raw_country = clean_text(item.get("country"))
+        country, _ = _usable_country_text(raw_country)
+        for option in _expand_city_options(raw_city, country):
+            city, _ = _clean_city_candidate(option, row)
+            entry_country = _country_for_city(city, country)
+            if city or entry_country:
+                entries.append({"city": city, "country": entry_country})
+    return _dedupe_location_entries(entries)
+
+
+def _dedupe_location_entries(entries: list[dict[str, str]]) -> list[dict[str, str]]:
+    result: list[dict[str, str]] = []
+    for entry in entries:
+        city = clean_text(entry.get("city"))
+        country = clean_text(entry.get("country"))
+        if not city and not country:
+            continue
+        key = "|".join([norm_text(city), norm_text(country)])
+        if any(
+            "|".join([norm_text(existing.get("city")), norm_text(existing.get("country"))]) == key
+            for existing in result
+        ):
+            continue
+        if city and not country:
+            matching_with_country = next(
+                (
+                    existing
+                    for existing in result
+                    if norm_text(existing.get("city")) == norm_text(city)
+                    and clean_text(existing.get("country"))
+                ),
+                None,
+            )
+            if matching_with_country:
+                continue
+        if city and country:
+            blank_match = next(
+                (
+                    existing
+                    for existing in result
+                    if norm_text(existing.get("city")) == norm_text(city)
+                    and not clean_text(existing.get("country"))
+                ),
+                None,
+            )
+            if blank_match is not None:
+                blank_match["country"] = country
+                continue
+        result.append({"city": city, "country": country})
+    return result
+
+
+def _raw_location_pairs(raw_locations: Any) -> list[tuple[Any, Any]]:
+    if not isinstance(raw_locations, list):
+        return []
+    pairs: list[tuple[Any, Any]] = []
+    for item in raw_locations:
+        if isinstance(item, dict):
+            pairs.append((item.get("city"), item.get("country")))
+        elif clean_text(item):
+            pairs.append((item, ""))
+    return pairs
+
+
+def _entries_from_pairs(
+    pairs: list[tuple[Any, Any]],
+    row: dict[str, Any],
+    work_state: dict[str, Any],
+) -> list[dict[str, str]]:
+    entries: list[dict[str, str]] = []
+    for city, country in pairs:
+        entries.extend(_parse_pair_entries(city, country, row, work_state))
+    return _dedupe_location_entries(entries)
+
+
+def _target_summary(entries: list[dict[str, str]], pure_remote: bool) -> str:
+    if pure_remote:
+        country = next(
+            (clean_text(item.get("country")) for item in entries if item.get("country")),
+            "",
+        )
+        return f"Remote, {country}" if country else "Remote"
+    return _location_summary_from_clean_entries(entries)
+
+
+def _is_pure_remote(
+    entries: list[dict[str, str]],
+    work_state: dict[str, Any],
+    remote_marker: bool,
+) -> bool:
+    has_city = any(clean_text(item.get("city")) for item in entries)
+    if has_city:
+        return False
+    if remote_marker or work_state.get("remote") or work_state.get("parsed_work") == "Remote":
+        return True
+    return False
+
+
+def _rebuild_row_locations(
+    row: dict[str, Any],
+) -> tuple[list[dict[str, str]], str, str, str, str]:
+    raw_locations = row.get("locations")
+    raw_city = clean_text(row.get("city"))
+    raw_country = clean_text(row.get("country"))
+    raw_summary = clean_text(row.get("locationSummary"))
+    work_state: dict[str, Any] = {"remote": False}
+    pairs = _raw_location_pairs(raw_locations)
+    entries: list[dict[str, str]] = []
+    if pairs:
+        entries = _entries_from_pairs(pairs, row, work_state)
+    if not entries:
+        entries = _entries_from_pairs([(raw_city, raw_country)], row, work_state)
+    if not entries and raw_summary:
+        entries = _entries_from_pairs([(raw_summary, "")], row, work_state)
+    remote_marker = _has_remote_location_marker(row)
+    pure_remote = _is_pure_remote(entries, work_state, remote_marker)
+    summary = _target_summary(entries, pure_remote)
+    primary = entries[0] if entries else {"city": "", "country": ""}
+    return entries, primary["city"], primary["country"], summary, "Remote" if pure_remote else ""
 
 
 def _append_location_guardrail_example(
@@ -122,117 +370,140 @@ def _append_location_guardrail_example(
     )
 
 
-def _apply_final_locations_list_guardrail(
+def _country_change_reason(old_country: Any, new_country: str) -> str:
+    raw = clean_text(old_country)
+    if _is_invalid_alpha2_country(raw):
+        return "invalid_country_code"
+    if _is_remote_marker(raw):
+        return "remote_country_removed"
+    if _is_missing_country_placeholder(raw):
+        return "cleaned_country_placeholder"
+    if new_country:
+        return "lookup_country"
+    _, reason = _usable_country_text(raw)
+    return reason or "cleaned_country"
+
+
+def _city_change_reason(old_city: Any, row: dict[str, Any], new_city: str) -> str:
+    raw = clean_text(old_city)
+    if not raw:
+        return "rebuilt_from_locations"
+    if not new_city:
+        _, reason = _clean_city_candidate(raw, row)
+        if reason:
+            return reason
+    return "cleaned_city"
+
+
+def _record_locations_diff(
     row: dict[str, Any],
-    raw_locations: list[Any],
+    old_locations: Any,
+    new_locations: list[dict[str, str]],
     *,
     field_counts: Counter[str],
     reason_counts: Counter[str],
     examples: list[dict[str, Any]],
 ) -> None:
-    cleaned_locations: list[dict[str, str]] = []
-    seen_locations: set[str] = set()
-    for item in raw_locations:
-        if not isinstance(item, dict):
-            continue
-        cleaned_items, item_reasons = _clean_final_location_entry(item)
-        for nested_field, reason in item_reasons.items():
-            field_name = f"locations.{nested_field}"
-            field_counts[field_name] += 1
-            reason_counts[reason] += 1
-            _append_location_guardrail_example(
-                examples,
-                row,
-                field=field_name,
-                reason=reason,
-                value=item.get(nested_field),
-            )
-        for cleaned_item in cleaned_items:
-            key = "|".join(
-                [norm_text(cleaned_item.get("city")), norm_text(cleaned_item.get("country"))]
-            )
-            if key in seen_locations:
-                continue
-            seen_locations.add(key)
-            cleaned_locations.append(cleaned_item)
-    if cleaned_locations != raw_locations:
-        row["locations"] = cleaned_locations
-    rebuilt_summary = _location_summary_from_clean_entries(cleaned_locations)
-    if clean_text(row.get("locationSummary")) == rebuilt_summary:
+    if old_locations == new_locations:
         return
-    if clean_text(row.get("locationSummary")):
-        field_counts["locationSummary"] += 1
-        reason_counts["rebuilt_from_clean_locations"] += 1
-    row["locationSummary"] = rebuilt_summary
+    old_list = old_locations if isinstance(old_locations, list) else []
+    field_counts["locations"] += 1
+    reason_counts["cleaned_locations"] += 1
+    _append_location_guardrail_example(
+        examples,
+        row,
+        field="locations",
+        reason="cleaned_locations",
+        value=old_locations,
+    )
+    for index, old_item in enumerate(old_list):
+        old_city = clean_text(old_item.get("city")) if isinstance(old_item, dict) else ""
+        old_country = clean_text(old_item.get("country")) if isinstance(old_item, dict) else ""
+        new_item = (
+            new_locations[index] if index < len(new_locations) else {"city": "", "country": ""}
+        )
+        if old_city and old_city != new_item.get("city"):
+            reason = _city_change_reason(old_city, row, new_item.get("city", ""))
+            field_counts["locations.city"] += 1
+            reason_counts[reason] += 1
+        if old_country and old_country != new_item.get("country"):
+            reason = _country_change_reason(old_country, new_item.get("country", ""))
+            field_counts["locations.country"] += 1
+            reason_counts[reason] += 1
 
 
-def _apply_final_location_scalar_guardrail(
+def _apply_row_location_target(
     row: dict[str, Any],
     *,
+    entries: list[dict[str, str]],
+    city: str,
+    country: str,
+    summary: str,
+    remote_work_type: str,
     field_counts: Counter[str],
     reason_counts: Counter[str],
     examples: list[dict[str, Any]],
 ) -> None:
-    for field_name in ("city", "country"):
-        if field_name == "country" and _is_missing_country_placeholder(row.get(field_name)):
+    old_locations = row.get("locations")
+    if isinstance(old_locations, list) or "locations" in row:
+        _record_locations_diff(
+            row,
+            old_locations,
+            entries,
+            field_counts=field_counts,
+            reason_counts=reason_counts,
+            examples=examples,
+        )
+        if old_locations != entries:
+            row["locations"] = [dict(item) for item in entries]
+    for field_name, new_value in (("city", city), ("country", country)):
+        old_value = clean_text(row.get(field_name))
+        if old_value == new_value:
             continue
-        value, reason = sanitize_location_text(row.get(field_name), field_name=field_name)
-        if field_name == "city" and value:
-            site_reason = site_text_location_reason(value)
-            if site_reason:
-                value = ""
-                reason = site_reason
-        if field_name == "city" and value:
-            filter_reason = classify_city_filter_rejection(value)
-            if filter_reason:
-                value = ""
-                reason = filter_reason
-        if field_name == "country" and value and _is_invalid_alpha2_country(value):
-            value = ""
-            reason = "invalid_country_code"
-        if not reason:
-            continue
+        reason = (
+            _city_change_reason(row.get(field_name), row, new_value)
+            if field_name == "city"
+            else _country_change_reason(row.get(field_name), new_value)
+        )
+        old_field_value = row.get(field_name)
+        row[field_name] = new_value
+        field_counts[field_name] += 1
+        reason_counts[reason] += 1
         _append_location_guardrail_example(
             examples,
             row,
             field=field_name,
             reason=reason,
-            value=row.get(field_name),
+            value=old_field_value,
         )
-        row[field_name] = value
-        field_counts[field_name] += 1
+    old_summary = clean_text(row.get("locationSummary"))
+    if old_summary != summary:
+        row["locationSummary"] = summary
+        reason = (
+            "remote_summary" if summary.startswith("Remote") else "rebuilt_from_clean_locations"
+        )
+        field_counts["locationSummary"] += 1
         reason_counts[reason] += 1
-
-
-def _apply_final_location_summary_guardrail(
-    row: dict[str, Any],
-    *,
-    field_counts: Counter[str],
-    reason_counts: Counter[str],
-    examples: list[dict[str, Any]],
-) -> None:
-    summary_reason = classify_city_filter_rejection(row.get("locationSummary"))
-    if not _is_high_confidence_summary_rejection(summary_reason):
-        summary_reason = site_text_location_reason(row.get("locationSummary"))
-    if not _is_high_confidence_summary_rejection(summary_reason):
-        return
-    replacement_summary = ", ".join(
-        part
-        for part in [clean_text(row.get("city")), clean_text(row.get("country"))]
-        if part and not _is_missing_country_placeholder(part)
-    )
-    if clean_text(row.get("locationSummary")) == replacement_summary:
-        return
-    _append_location_guardrail_example(
-        examples,
-        row,
-        field="locationSummary",
-        reason=summary_reason,
-        value=row.get("locationSummary"),
-    )
-    row["locationSummary"] = replacement_summary
-    field_counts["locationSummary"] += 1
-    reason_counts[summary_reason] += 1
+        _append_location_guardrail_example(
+            examples,
+            row,
+            field="locationSummary",
+            reason=reason,
+            value=old_summary,
+        )
+    if remote_work_type and norm_text(row.get("workType")) in _REMOTE_WORK_TYPES:
+        old_work_type = clean_text(row.get("workType"))
+        if old_work_type != remote_work_type:
+            row["workType"] = remote_work_type
+            field_counts["workType"] += 1
+            reason_counts["remote_work_type"] += 1
+            _append_location_guardrail_example(
+                examples,
+                row,
+                field="workType",
+                reason="remote_work_type",
+                value=old_work_type,
+            )
 
 
 def _apply_final_location_quality_guardrail(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -242,32 +513,50 @@ def _apply_final_location_quality_guardrail(rows: list[dict[str, Any]]) -> dict[
     for row in rows:
         if not isinstance(row, dict):
             continue
-        raw_locations = row.get("locations")
-        if isinstance(raw_locations, list):
-            _apply_final_locations_list_guardrail(
-                row,
-                raw_locations,
-                field_counts=field_counts,
-                reason_counts=reason_counts,
-                examples=examples,
-            )
-        _apply_final_location_scalar_guardrail(
+        entries, city, country, summary, remote_work_type = _rebuild_row_locations(row)
+        _apply_row_location_target(
             row,
+            entries=entries,
+            city=city,
+            country=country,
+            summary=summary,
+            remote_work_type=remote_work_type,
             field_counts=field_counts,
             reason_counts=reason_counts,
             examples=examples,
         )
-        if not isinstance(raw_locations, list):
-            _apply_final_location_summary_guardrail(
-                row,
-                field_counts=field_counts,
-                reason_counts=reason_counts,
-                examples=examples,
-            )
     return {
         "totalRows": len(rows),
         "invalidLocationFieldCount": int(sum(field_counts.values())),
         "fieldCounts": dict(field_counts),
         "reasonCounts": dict(reason_counts),
         "examples": examples,
+    }
+
+
+def _merge_refreshed_location_audit(
+    rows: list[dict[str, Any]], audit: dict[str, Any]
+) -> dict[str, Any]:
+    refreshed = _apply_final_location_quality_guardrail(rows)
+    if not int(refreshed.get("invalidLocationFieldCount") or 0):
+        return audit
+    return _merge_location_quality_audits(audit, refreshed)
+
+
+def _merge_location_quality_audits(first: dict[str, Any], second: dict[str, Any]) -> dict[str, Any]:
+    field_counts: Counter[str] = Counter(first.get("fieldCounts") or {})
+    field_counts.update(second.get("fieldCounts") or {})
+    reason_counts: Counter[str] = Counter(first.get("reasonCounts") or {})
+    reason_counts.update(second.get("reasonCounts") or {})
+    examples = list(first.get("examples") or [])
+    examples.extend(list(second.get("examples") or []))
+    return {
+        "totalRows": max(int(first.get("totalRows") or 0), int(second.get("totalRows") or 0)),
+        "invalidLocationFieldCount": int(
+            int(first.get("invalidLocationFieldCount") or 0)
+            + int(second.get("invalidLocationFieldCount") or 0)
+        ),
+        "fieldCounts": dict(field_counts),
+        "reasonCounts": dict(reason_counts),
+        "examples": examples[:20],
     }

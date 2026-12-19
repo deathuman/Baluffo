@@ -17,6 +17,7 @@ from src.jobs.adapters.html_parsers import (
     iter_anchor_fragments,
     strip_html_text,
 )
+from src.jobs.adapters.location_rules import site_text_location_reason
 from src.jobs.game_detection import looks_like_game_job
 from src.jobs.models import RawJob
 from src.jobs.text_utils import clean_text, normalize_url
@@ -70,15 +71,14 @@ def _ashby_structured_job(
         for item in _as_list(posting.get("secondaryLocations"))
         if isinstance(item, dict)
     )
-    location = "; ".join(part for part in location_parts if part)
     location_details = normalize_location_details(location_parts)
     contract_type = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", clean_text(posting.get("employmentType")))
     return {
         "sourceJobId": f"ashby:{posting_id}",
         "title": title,
         "company": company,
-        "city": clean_text(location_details.get("city")) or location,
-        "country": clean_text(location_details.get("country")) or "Unknown",
+        "city": clean_text(location_details.get("city")),
+        "country": clean_text(location_details.get("country")),
         "workType": clean_text(posting.get("workplaceType")),
         "contractType": contract_type,
         "jobLink": f"{normalized_board_url.rstrip('/')}/{posting_id}",
@@ -134,7 +134,7 @@ def _ashby_link_job(link: str, anchor_text: str, fallback_company: str) -> RawJo
         "title": title,
         "company": company,
         "city": "",
-        "country": "Unknown",
+        "country": "",
         "workType": "",
         "contractType": "",
         "jobLink": link,
@@ -194,12 +194,12 @@ def _breezy_meta_text(body_html: str, class_name: str) -> str:
 def _breezy_location_fields(
     *, context_window: str, context_text: str, location_text: str
 ) -> tuple[str, str, str]:
-    if "WORLDWIDE" in context_window.upper() or "remote" in context_text.lower():
-        return "Remote", "Remote", "Remote"
-    if location_text:
-        city, country, _region = parse_generic_location_fields(location_text)
-        return city, country, ""
-    return "", "Unknown", ""
+    parsed_city, parsed_country, parsed_work_type = (
+        parse_generic_location_fields(location_text) if location_text else ("", "", "")
+    )
+    is_remote = "WORLDWIDE" in context_window.upper() or "remote" in context_text.lower()
+    work_type = parsed_work_type or ("Remote" if is_remote else "")
+    return parsed_city, parsed_country, work_type
 
 
 def breezy_published_dates_from_payload(payload: object) -> dict[str, str]:
@@ -272,6 +272,16 @@ def parse_breezy_jobs_html(
     return jobs
 
 
+def _jazzhr_location_line(lines: list[str]) -> str:
+    for line in lines[:8]:
+        if "@" in line or site_text_location_reason(line):
+            continue
+        city, country, work_type = parse_generic_location_fields(line)
+        if city or country or work_type == "Remote":
+            return line
+    return ""
+
+
 def parse_jazzhr_jobs_html(
     html_text: str,
     board_url: str,
@@ -297,11 +307,11 @@ def parse_jazzhr_jobs_html(
         context_window = html_text[match.end() : match.end() + 500]
         context_text = clean_text(strip_html_text(context_window))
         lines = [clean_text(line) for line in context_text.splitlines() if clean_text(line)]
-        location_value = lines[0] if lines else ""
+        location_value = _jazzhr_location_line(lines)
         city, country, work_type = parse_generic_location_fields(location_value)
         location_details = normalize_location_details(location_value)
-        if any("remote" in line.lower() for line in lines[:3]):
-            city, country, work_type = "Remote", "Remote", "Remote"
+        if not work_type and any("remote" in line.lower() for line in lines[:3]):
+            work_type = "Remote"
         contract_match = re.search(
             r"\b(Full\s+Time|Part\s+Time|Contract|Temporary|Internship)\b",
             context_text,

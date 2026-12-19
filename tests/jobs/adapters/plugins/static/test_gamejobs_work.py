@@ -225,9 +225,7 @@ def test_gamejobs_plugin_card_fallback_when_rss_is_empty() -> None:
         "https://gamejobs.work/jobs/senior-game-3d-artist-6-month-ftc-594323c5",
     }
     assert by_link["https://gamejobs.work/jobs/3d-artist-414787d0"]["company"] == "Unknown"
-    assert (
-        by_link["https://gamejobs.work/jobs/3d-artist-414787d0"]["locationSummary"] == "Worldwide"
-    )
+    assert by_link["https://gamejobs.work/jobs/3d-artist-414787d0"]["locationSummary"] == "Remote"
     assert source_row["_staticPluginMeta"]["classification"] == "ok_with_jobs"
 
 

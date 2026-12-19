@@ -66,7 +66,7 @@ def _teamtailor_fallback_job(
         "title": title,
         "company": fallback_company or "Unknown",
         "city": "",
-        "country": "Unknown",
+        "country": "",
         "workType": "",
         "contractType": "",
         "jobLink": job_link,

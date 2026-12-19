@@ -73,7 +73,7 @@ def test_immersity_extracts_company_careers_blocks() -> None:
         "https://immersity.ai/company-careers/senior-machine-learning-engineer",
     ]
     assert rows[0]["city"] == ""
-    assert rows[0]["country"] == "Unknown"
+    assert rows[0]["country"] == ""
 
 
 def test_perfectgarbage_extracts_all_workwithindies_links_and_strips_hiring_prefix() -> None:

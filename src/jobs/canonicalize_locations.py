@@ -254,7 +254,7 @@ def _has_structured_location(details: dict[str, Any]) -> bool:
             if isinstance(item, dict)
         )
         or clean_text(details.get("city"))
-        or clean_text(details.get("country")) not in {"", "Unknown"}
+        or clean_text(details.get("country"))
     )
 
 
@@ -375,9 +375,11 @@ def _resolve_city_country_values(
         )
     ):
         city_value = primary_location["city"]
-    if (
-        not country_value or country_reason or norm_text(country_value) == "unknown"
-    ) and primary_location.get("country"):
+    if primary_location.get("country") and (
+        not country_value
+        or country_reason
+        or norm_text(country_value) != norm_text(primary_location["country"])
+    ):
         country_value = primary_location["country"]
         country_reason = ""
     if not country_value and norm_text(raw.get("city")) not in REMOTEISH_TOKENS:

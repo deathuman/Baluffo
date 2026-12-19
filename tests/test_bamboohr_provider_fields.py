@@ -114,10 +114,10 @@ def test_bamboohr_provider_reads_ats_location_location_type_and_site_name(
     assert by_id["bamboohr:262"]["locationSummary"] == "Krakow, Malopolskie, Poland"
     assert by_id["bamboohr:263"]["workType"] == "Onsite"
     assert by_id["bamboohr:263"]["city"] == "Culver City"
-    assert by_id["bamboohr:263"]["country"] == ""
+    assert by_id["bamboohr:263"]["country"] == "US"
     assert by_id["bamboohr:264"]["workType"] == "Hybrid"
     assert by_id["bamboohr:264"]["city"] == "London"
-    assert by_id["bamboohr:264"]["country"] == "Canada"
+    assert by_id["bamboohr:264"]["country"] == "CA"
 
 
 def test_bamboohr_provider_repairs_hostname_company_without_site_name(

@@ -544,8 +544,8 @@ def _pick_location_and_terms(lines: list[str], title: str) -> tuple[str, str, st
         if normalized in {"full", "part"}:
             continue
         if not location:
-            parsed_city, parsed_country, _ = parse_generic_location_fields(candidate)
-            if parsed_city or parsed_country != "Unknown":
+            parsed_city, parsed_country, parsed_work_type = parse_generic_location_fields(candidate)
+            if parsed_city or parsed_country:
                 location = candidate
                 continue
         if not work_type and (normalized in _WORK_TYPE_NOISE_TOKENS or normalized in {"remote"}):
@@ -573,7 +573,7 @@ def _looks_like_location_cell(text: str) -> bool:
     if normalized in _WORK_TYPE_NOISE_TOKENS:
         return False
     city, country, work_type = parse_generic_location_fields(candidate)
-    if city or country != "Unknown":
+    if city or country:
         if any(token in lowered for token in _JOB_TITLE_HINT_TOKENS) and not any(
             delimiter in candidate for delimiter in (",", "/", "-")
         ):
@@ -763,10 +763,8 @@ def _rendered_card_location_fields(
             or clean_text(location_details.get("city", ""))
             or location
         )
-        country = (
-            clean_text(primary_location.get("country", ""))
-            or clean_text(location_details.get("country", ""))
-            or "Unknown"
+        country = clean_text(primary_location.get("country", "")) or clean_text(
+            location_details.get("country", "")
         )
         return (
             city,
@@ -778,10 +776,10 @@ def _rendered_card_location_fields(
         )
     location_details = normalize_location_details(location)
     city = clean_text(location_details.get("city", ""))
-    country = clean_text(location_details.get("country", "")) or "Unknown"
+    country = clean_text(location_details.get("country", ""))
     locations = location_details.get("locations") or []
     location = clean_text(location_details.get("locationSummary")) or location
-    if not city and country == "Unknown":
+    if not city and not country:
         location = ""
     return city, country, work_type, contract_type, locations, location
 

@@ -28,8 +28,9 @@ def test_parse_jobpostings_from_html_teamtailor_fixture() -> None:
     )
     assert len(rows) == 1
     assert rows[0]["title"] == "Game Programmer"
-    assert rows[0]["city"] == ""
-    assert rows[0]["country"] == "Unknown"
+    assert rows[0]["city"] == "Delft"
+    assert rows[0]["country"] == "NL"
+    assert rows[0]["locationSummary"] == "Delft, NL"
 
 
 def test_parse_wellfound_html_fixture() -> None:

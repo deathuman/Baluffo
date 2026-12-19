@@ -78,7 +78,7 @@ def _parse_html(ctx: SimpleStaticContext) -> list[dict[str, Any]]:
             title=title,
             company=ctx.company,
             city=clean_text(location_details.get("city")),
-            country=clean_text(location_details.get("country")) or "Unknown",
+            country=clean_text(location_details.get("country")),
             workType="",
             contractType="",
             postedAt="",

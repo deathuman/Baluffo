@@ -1,0 +1,124 @@
+"""Track C parser, lookup and Remote/Unknown/blank rules."""
+
+from __future__ import annotations
+
+import pytest
+
+from src.jobs.adapters.parsers.location import (
+    normalize_location_details,
+    parse_generic_location_fields,
+)
+from src.jobs.location_lookup import lookup_city_country, lookup_region_country
+
+
+@pytest.mark.parametrize(
+    ("city", "expected"),
+    [
+        ("Delft", "NL"),
+        ("Balneário Camboriú", "BR"),
+        ("Gent", "BE"),
+        ("Mountain View", "US"),
+        ("Truth or Consequences", "US"),
+        ("Xi'an", "CN"),
+    ],
+)
+def test_track_c_lookup_covers_common_game_and_edge_cities(city: str, expected: str) -> None:
+    assert lookup_city_country(city) == expected
+
+
+@pytest.mark.parametrize(
+    ("region", "expected"),
+    [("Punjab", "IN"), ("Warwickshire", "GB"), ("Newfoundland and Labrador", "CA")],
+)
+def test_track_c_lookup_region_country(region: str, expected: str) -> None:
+    assert lookup_region_country(region) == expected
+
+
+def test_track_c_lookup_never_guesses_unknown_city() -> None:
+    assert lookup_city_country("Atlantis") == ""
+    assert lookup_city_country("Estela Corbellini") == ""
+    assert lookup_city_country("Ubisoft") == ""
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("Berlin, Germany", ("Berlin", "DE", "")),
+        ("Taylor, Texas, United States", ("Taylor", "US", "")),
+        ("Austin, Texas, United States", ("Austin", "US", "")),
+        ("Toronto, Ontario, Canada", ("Toronto", "CA", "")),
+        ("Irvine, CA", ("Irvine", "US", "")),
+        ("Vancouver, CA", ("Vancouver", "CA", "")),
+        ("Delft, NL", ("Delft", "NL", "")),
+        ("London, ON", ("London", "CA", "")),
+        ("Paris, TX", ("Paris", "US", "")),
+        ("Dublin, OH", ("Dublin", "US", "")),
+        ("Athens, GA", ("Athens", "US", "")),
+        ("Richmond, BC", ("Richmond", "CA", "")),
+        ("Cambridge, MA", ("Cambridge", "US", "")),
+        ("Troy, MI", ("Troy", "US", "")),
+        ("Vancouver, WA", ("Vancouver", "US", "")),
+        ("Remote", ("", "", "Remote")),
+        ("Remote (US)", ("", "US", "Remote")),
+        ("Berlin / Remote", ("Berlin", "DE", "Remote")),
+        ("Berlin (Hybrid)", ("Berlin", "DE", "Hybrid")),
+        ("width | tweak", ("", "", "")),
+        ("Dream Harvest Games — Brighton", ("", "", "")),
+        ("Company Careers", ("", "", "")),
+        ("но вы всегда можете отправить резюме", ("", "", "")),
+    ],
+)
+def test_track_c_parser_handles_location_formats_and_non_locations(
+    value: str, expected: tuple[str, str, str]
+) -> None:
+    assert parse_generic_location_fields(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "city", "country", "summary"),
+    [
+        ("Berlin, Germany", "Berlin", "DE", "Berlin, DE"),
+        ("Delft, NL", "Delft", "NL", "Delft, NL"),
+        ("Remote (US)", "", "US", "Remote, US"),
+        ("Remote, Germany", "", "DE", "Remote, DE"),
+        ("US Remote", "", "US", "Remote, US"),
+        ("Remote in US", "", "US", "Remote, US"),
+        ("Remote", "", "", "Remote"),
+        ("Springfield, Unknown", "Springfield", "", "Springfield"),
+        ("Unknown", "", "", ""),
+        ("", "", "", ""),
+    ],
+)
+def test_track_c_normalized_details_keep_public_contract(
+    value: str, city: str, country: str, summary: str
+) -> None:
+    details = normalize_location_details(value)
+    assert details["city"] == city
+    assert details["country"] == country
+    assert details["locationSummary"] == summary
+
+
+def test_track_c_blank_unknown_remote_rules_never_invent_country() -> None:
+    for value in ("", "   ", "Unknown", "N/A", "Remote"):
+        details = normalize_location_details(value)
+        assert details["country"] == ""
+        assert details["locations"] == [] or all(
+            entry.get("country") == "" for entry in details["locations"]
+        )
+
+    remote = normalize_location_details("Remote")
+    assert remote["city"] == ""
+    assert remote["country"] == ""
+    assert remote["locationSummary"] == "Remote"
+
+    hybrid = normalize_location_details("Berlin (Hybrid)")
+    assert hybrid["city"] == "Berlin"
+    assert hybrid["country"] == "DE"
+    assert hybrid["locationSummary"] == "Berlin, DE"
+
+
+def test_track_c_normalizer_drops_compound_country_list_city() -> None:
+    details = normalize_location_details("United States, Canada, Spain")
+    assert details["city"] == ""
+    assert details["locations"] == []
+    assert details["country"] == "US"

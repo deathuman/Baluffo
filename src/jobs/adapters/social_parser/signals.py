@@ -12,11 +12,20 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
+from src.jobs.adapters.parsers.location import parse_generic_location_fields
 from src.jobs.game_detection import looks_like_game_job
 from src.jobs.text_utils import clean_text as _clean_text_impl
 from src.jobs.text_utils import norm_text as _norm_text_impl
 from src.jobs.text_utils import normalize_url
 from src.shared.regex import find_urls_in_text
+
+
+def social_location_fields(text: str) -> tuple[str, str, str]:
+    city, country, work_type = parse_generic_location_fields(text)
+    if not work_type and "remote" in _norm_text_impl(text):
+        work_type = "Remote"
+    return city, country, work_type
+
 
 SOCIAL_HIRING_KEYWORDS = {
     "hiring",

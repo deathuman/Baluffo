@@ -164,7 +164,7 @@ def parse_jobposting_location_details(job_location: Any) -> dict[str, Any]:
 
 def parse_jobposting_locations(job_location: Any) -> tuple[str, str]:
     details = parse_jobposting_location_details(job_location)
-    return clean_text(details.get("city")), clean_text(details.get("country")) or "Unknown"
+    return clean_text(details.get("city")), clean_text(details.get("country"))
 
 
 def parse_jobposting_company(hiring_org: Any, fallback_company: str = "") -> str:
@@ -252,15 +252,7 @@ def parse_jobpostings_from_html(
             company = parse_jobposting_company(
                 row.get("hiringOrganization"), fallback_company=fallback_company
             )
-            job_location = row.get("jobLocation")
-            if (
-                clean_text(fallback_source_id_prefix).startswith("teamtailor:")
-                and isinstance(job_location, dict)
-                and isinstance(job_location.get("address"), dict)
-            ):
-                location_details = normalize_location_details("")
-            else:
-                location_details = parse_jobposting_location_details(job_location)
+            location_details = parse_jobposting_location_details(row.get("jobLocation"))
             source_id = parse_jobposting_source_id(
                 row.get("identifier"),
                 fallback=f"{fallback_source_id_prefix}-{counter}"
@@ -472,7 +464,7 @@ def _gamesindustry_link_row(
         "title": title,
         "company": (strip_html_text(company_match.group(1)) if company_match else "") or "Unknown",
         "city": clean_text(location_details.get("city")),
-        "country": clean_text(location_details.get("country")) or "Unknown",
+        "country": clean_text(location_details.get("country")),
         "locations": location_details.get("locations") or [],
         "locationSummary": clean_text(location_details.get("locationSummary")),
         "workType": "",
@@ -497,7 +489,7 @@ def _gamesindustry_fallback_row(href: str, inner: str, base_url: str) -> RawJob 
         "title": title,
         "company": "Unknown",
         "city": "",
-        "country": "Unknown",
+        "country": "",
         "locations": [],
         "locationSummary": "",
         "workType": "",
@@ -571,13 +563,12 @@ def parse_wellfound_candidate(node: dict[str, Any], base_url: str) -> RawJob | N
     location_text = clean_text(node.get("location") or node.get("locationName") or "")
     is_remote = bool(node.get("remote")) or "remote" in norm_text(location_text)
     city = ""
-    country = "Unknown"
+    country = ""
     if location_text:
         city, country, _ = parse_generic_location_fields(location_text)
     if is_remote:
-        city = "Remote"
-        country = "Remote"
-    work_type = "Remote" if is_remote else (location_text if city or country != "Unknown" else "")
+        city = ""
+    work_type = "Remote" if is_remote else (location_text if city or country else "")
     return {
         "sourceJobId": clean_text(node.get("id") or node.get("jobId")),
         "title": title,
@@ -639,7 +630,7 @@ def _wellfound_anchor_row(href: str, inner: str, base_url: str) -> RawJob | None
         "title": title,
         "company": "Unknown",
         "city": "",
-        "country": "Unknown",
+        "country": "",
         "workType": "",
         "contractType": "",
         "jobLink": urljoin(base_url, href),

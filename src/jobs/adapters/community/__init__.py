@@ -564,10 +564,7 @@ def parse_gracklehq_html(
 def _location_fields(location_text: str) -> tuple[str, str, str]:
     text = clean_text(location_text)
     if not text:
-        return "", "Unknown", ""
-    lower = text.lower()
-    if any(token in lower for token in {"remote", "anywhere", "worldwide"}):
-        return "Remote", "Remote", "Remote"
+        return "", "", ""
     return parse_generic_location_fields(text)
 
 

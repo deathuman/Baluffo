@@ -829,6 +829,9 @@ _LOCATION_ORG_WORD_RE = re.compile(
     r"|steam|reddit|facebook|twitter|instagram|linkedin|youtube|discord)\b"
 )
 _EMAIL_LIKE_RE = re.compile(r"(?i)\b[\w.+-]+@[\w.-]+\.\w+\b")
+_COMPANY_SUFFIX_RE = re.compile(
+    r"(?i)\b(?:limited|ltd|llc|inc|incorporated|corp|corporation|gmbh|plc|pty|s\.a\.?|s\.r\.l\.?|srl|b\.v\.?|bv|a\.b\.?|oy|as|aps|sp\.? z o\.?o\.?)\b"
+)
 _CSS_LIKE_RE = re.compile(
     r"(?i)(?:--|var\(|calc\(|box-shadow|grid-gutter|padding:|border:|width:|size:|\b\d+(?:\.\d+)?(?:px|vw|vh|rem|em|%)\)?)"
 )
@@ -863,6 +866,10 @@ def _looks_like_location_name(token: str, words: list[str]) -> bool:
     if len(words) <= 3 and len(set(lower_words)) < len(lower_words):
         return True
     if _normalized_location_name(token) in _CITY_LOCATION_ALLOWLIST:
+        return True
+    from src.jobs.location_lookup import lookup_city_country, lookup_region_country
+
+    if lookup_city_country(token) or lookup_region_country(token):
         return True
     if lower_words[-1] in _CITY_LOCATION_SUFFIX_WORDS and len(words) <= 4:
         return all(
@@ -973,6 +980,8 @@ def site_text_location_reason(value: Any) -> str:
         return ""
     normalized = _normalized_location_name(text)
     tokens = [token.casefold() for token in re.findall(r"[^\W_]+", normalized, flags=re.UNICODE)]
+    if _COMPANY_SUFFIX_RE.search(text):
+        return "prose_bleed"
     checks = (
         _site_text_technical_reason(text),
         _site_text_token_reason(tokens),

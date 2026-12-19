@@ -102,7 +102,7 @@ def _new_detail_row(row, link, company, source_id):
         "title": clean_text(row.get("title")),
         "company": clean_text(row.get("company")) or company,
         "city": clean_text(row.get("city")),
-        "country": clean_text(row.get("country")) or "Unknown",
+        "country": clean_text(row.get("country")),
         "workType": clean_text(row.get("workType")),
         "contractType": clean_text(row.get("contractType")),
         "jobLink": link,

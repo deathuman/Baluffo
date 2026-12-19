@@ -222,7 +222,7 @@ def test_dedup_prefers_recovered_company_over_generic_gamejobs_label() -> None:
 )
 def test_site_text_location_guard_rejects_live_junk_locations(value: str) -> None:
     assert site_text_location_reason(value)
-    assert parse_generic_location_fields(value) == ("", "Unknown", "")
+    assert parse_generic_location_fields(value) == ("", "", "")
     assert normalize_location_details(value)["locations"] == []
 
 

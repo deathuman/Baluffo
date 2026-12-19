@@ -68,9 +68,9 @@ def test_deduplicate_jobs_merges_sparse_stellar_variants_into_richer_rows(
     assert payload["title"] == rich_title
     assert payload["company"] == "Stellar Entertainment"
     assert payload["city"] == "Guildford"
-    assert payload["country"] == "England"
+    assert payload["country"] == "GB"
     assert payload["locations"] == [
-        {"city": "Guildford", "country": "England"},
+        {"city": "Guildford", "country": "GB"},
         {"city": "Utrecht", "country": "NL"},
     ]
-    assert payload["locationSummary"] == "Guildford, England | Utrecht, NL"
+    assert payload["locationSummary"] == "Guildford, GB | Utrecht, NL"

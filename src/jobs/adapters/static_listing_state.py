@@ -178,11 +178,7 @@ def _apply_one_man_studio_cleanup(
             continue
         row_city, _ = sanitize_location_text(row.get("city"), field_name="city")
         row_country, _ = sanitize_location_text(row.get("country"), field_name="country")
-        if row_country == "Remote":
-            row_country = ""
-        if row_city == "Remote":
-            row_city = ""
-        if row_country in {"", "Unknown"} and _is_one_man_studio_noise_city(
+        if not row_country and _is_one_man_studio_noise_city(
             row_city,
             source_name=ctx.source_name,
             source=ctx.source,
@@ -190,16 +186,9 @@ def _apply_one_man_studio_cleanup(
             row_city = ""
         row["city"] = row_city
         row["country"] = row_country
-        if row_city or row_country not in {"", "Unknown"}:
-            row["locations"] = [
-                {
-                    "city": row_city,
-                    "country": row_country if row_country != "Unknown" else "",
-                }
-            ]
-            row["locationSummary"] = ", ".join(
-                part for part in [row_city, row_country if row_country != "Unknown" else ""] if part
-            )
+        if row_city or row_country:
+            row["locations"] = [{"city": row_city, "country": row_country}]
+            row["locationSummary"] = ", ".join(part for part in [row_city, row_country] if part)
         else:
             row["locations"] = []
             row["locationSummary"] = ""

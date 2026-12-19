@@ -22,10 +22,12 @@ from src.shared.json_shapes import as_json_object as _as_dict
 from .signals import (
     _clean_text,
     _increment_reason,
-    _norm_text,
     social_evaluate_post,
     social_extract_apply_url,
     social_infer_company,
+)
+from .signals import (
+    social_location_fields as _social_location_fields,
 )
 
 
@@ -66,14 +68,15 @@ def parse_mastodon_payload(
         account_name = _clean_text(account.get("display_name") or account.get("acct"))
         company = social_infer_company(text, fallback=account_name)
         post_source_id = f"mastodon:{_clean_text(urlparse(instance).netloc)}:{post_id or hashlib.sha1((post_url or text).encode('utf-8')).hexdigest()[:12]}"
+        city, country, work_type = _social_location_fields(text)
         out.append(
             {
                 "sourceJobId": post_source_id,
                 "title": _clean_text(text[:180]),
                 "company": company,
-                "city": "Remote" if "remote" in _norm_text(text) else "",
-                "country": "Remote" if "remote" in _norm_text(text) else "Unknown",
-                "workType": "Remote" if "remote" in _norm_text(text) else "",
+                "city": city,
+                "country": country,
+                "workType": work_type,
                 "contractType": _clean_text(tag),
                 "jobLink": apply_url or post_url,
                 "sector": "Game",

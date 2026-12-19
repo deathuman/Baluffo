@@ -28,6 +28,9 @@ from .signals import (
     social_extract_apply_url,
     social_infer_company,
 )
+from .signals import (
+    social_location_fields as _social_location_fields,
+)
 
 
 def parse_x_payload(
@@ -70,14 +73,15 @@ def parse_x_payload(
         permalink = normalize_url(f"https://x.com/i/web/status/{post_id}") if post_id else ""
         company = social_infer_company(text, fallback="Unknown Studio")
         post_source_id = f"x:{post_id or hashlib.sha1(text.encode('utf-8')).hexdigest()[:12]}"
+        city, country, work_type = _social_location_fields(text)
         out.append(
             {
                 "sourceJobId": post_source_id,
                 "title": _clean_text(text[:180]),
                 "company": company,
-                "city": "Remote" if "remote" in _norm_text(text) else "",
-                "country": "Remote" if "remote" in _norm_text(text) else "Unknown",
-                "workType": "Remote" if "remote" in _norm_text(text) else "",
+                "city": city,
+                "country": country,
+                "workType": work_type,
                 "contractType": _clean_text(query_label),
                 "jobLink": apply_url or permalink,
                 "sector": "Game",
@@ -148,9 +152,9 @@ def parse_x_rss_payload(
                 "sourceJobId": source_job_id,
                 "title": _clean_text(title[:180]),
                 "company": company,
-                "city": "Remote" if "remote" in _norm_text(text) else "",
-                "country": "Remote" if "remote" in _norm_text(text) else "Unknown",
-                "workType": "Remote" if "remote" in _norm_text(text) else "",
+                "city": "",
+                "country": "",
+                "workType": _social_location_fields(text)[2],
                 "contractType": _clean_text(query_label),
                 "jobLink": apply_url or link,
                 "sector": "Game",

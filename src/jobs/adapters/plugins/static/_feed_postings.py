@@ -200,7 +200,7 @@ def _parse_items(
                 "jobLink": link,
                 "sourceJobId": f"static:{ctx_source_id}:{link}",
                 "city": "",
-                "country": "Unknown",
+                "country": "",
                 "workType": "",
                 "contractType": "",
                 "sector": "Game",

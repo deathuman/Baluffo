@@ -202,8 +202,6 @@ def _parse_kojima_listing_rows(
         country = ""
         if len(lines) >= 3:
             city, country, _ = parse_generic_location_fields(lines[-1])
-            if not city and country == "Unknown":
-                country = "Japan"
         source_job_id = path.rstrip("/").split("/")[-1] or f"{source_id}-{len(rows) + 1}"
         rows.append(
             {
@@ -211,7 +209,7 @@ def _parse_kojima_listing_rows(
                 "title": title,
                 "company": company,
                 "city": city,
-                "country": country or "Japan",
+                "country": country,
                 "workType": "",
                 "contractType": "",
                 "jobLink": absolute,

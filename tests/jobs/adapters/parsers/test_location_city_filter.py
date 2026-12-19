@@ -54,7 +54,7 @@ def test_city_filter_compound_values_split_only_with_matching_country_hints() ->
     assert get_city_filter_option_values("Tokyo or Fukuoka", "Japan") == ["Tokyo", "Fukuoka"]
     assert get_city_filter_option_values("Tokyo or Fukuoka", "") == []
     assert get_city_filter_option_values("New York or London", "US") == []
-    assert get_city_filter_option_values("S.F. or North America", "Unknown") == []
+    assert get_city_filter_option_values("S.F. or North America", "") == []
 
 
 def test_normalize_location_details_splits_same_country_compound_city() -> None:
@@ -68,17 +68,18 @@ def test_normalize_location_details_splits_same_country_compound_city() -> None:
     assert details["locationSummary"] == "Tokyo, Japan | Fukuoka, Japan"
 
 
-def test_normalize_location_details_preserves_remote_locality_with_country() -> None:
+def test_normalize_location_details_keeps_remote_qualifier_out_of_city_and_country() -> None:
     details = normalize_location_details({"addressLocality": "Remote", "addressCountry": "US"})
 
-    assert details["city"] == "Remote"
-    assert details["country"] == "Remote"
-    assert details["locations"] == [{"city": "Remote", "country": "Remote"}]
+    assert details["city"] == ""
+    assert details["country"] == "US"
+    assert details["locations"] == []
+    assert details["locationSummary"] == "Remote, US"
 
 
 @pytest.mark.parametrize(
     ("value", "expected_country"),
-    [("New York or London, US", "US"), ("S.F. or North America", "Unknown")],
+    [("New York or London, US", "US"), ("S.F. or North America", "")],
 )
 def test_normalize_location_details_drops_unsafe_compound_city_values(
     value: str, expected_country: str

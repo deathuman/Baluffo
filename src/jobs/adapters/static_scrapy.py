@@ -210,7 +210,7 @@ def _normalize_job(raw: Any, source_row: dict[str, Any]) -> RawJob | None:
         "title": title,
         "company": company,
         "city": clean_text(raw.get("city")),
-        "country": clean_text(raw.get("country")) or "Unknown",
+        "country": clean_text(raw.get("country")),
         "workType": clean_text(raw.get("workType")),
         "contractType": clean_text(raw.get("contractType")),
         "jobLink": job_link,

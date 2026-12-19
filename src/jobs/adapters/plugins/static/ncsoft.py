@@ -171,7 +171,7 @@ def _row(
         "title": title,
         "company": company,
         "city": clean_text(location_details.get("city")),
-        "country": clean_text(location_details.get("country")) or "Unknown",
+        "country": clean_text(location_details.get("country")),
         "workType": "",
         "contractType": "",
         "jobLink": link,

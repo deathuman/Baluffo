@@ -182,7 +182,7 @@ def test_the_title_is_the_api_title_and_never_the_slug() -> None:
     [
         ([{"name": "London, United Kingdom"}], "HYBRID", "London"),
         ([{"name": "Tokyo, Japan"}, {"name": "London, United Kingdom"}], "ONSITE", "Tokyo"),
-        ([], "REMOTE", "Remote"),
+        ([], "REMOTE", ""),
     ],
 )
 def test_location_comes_from_the_primary_entry_or_the_workplace_type(
@@ -213,7 +213,7 @@ def test_work_type_is_the_raw_dover_workplace_type() -> None:
     )
 
     assert rows[0]["workType"] == "REMOTE"
-    assert rows[0]["city"] == "Remote"
+    assert rows[0]["city"] == ""
 
 
 def test_a_bare_list_payload_is_accepted() -> None:

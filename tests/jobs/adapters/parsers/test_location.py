@@ -242,7 +242,7 @@ def test_normalize_location_details_deduplicates_countryless_same_city_after_cou
 
 
 def test_normalize_location_details_rejects_illustrator_role_token() -> None:
-    assert parse_generic_location_fields("Illustrator") == ("", "Unknown", "")
+    assert parse_generic_location_fields("Illustrator") == ("", "", "")
 
     details = normalize_location_details(
         [
@@ -277,7 +277,7 @@ def test_normalize_location_details_rejects_illustrator_role_token() -> None:
         ("Kuala Lumpur", "Kuala Lumpur", "MY"),
         ("Shanghai", "Shanghai", "CN"),
         ("Stockholm", "Stockholm", "SE"),
-        ("Tokyo", "Tokyo", "Japan"),
+        ("Tokyo", "Tokyo", "JP"),
         ("Bucharest", "Bucharest", "RO"),
         ("Dublin", "Dublin", "IE"),
         ("Melbourne", "Melbourne", "AU"),
@@ -330,25 +330,25 @@ def test_normalize_location_details_infers_country_from_city_only_values(
     assert details["locationSummary"] == f"{expected_city}, {expected_country}"
 
 
-def test_normalize_location_details_leaves_ambiguous_city_unknown() -> None:
-    assert normalize_location_details("HCMC")["country"] == "Unknown"
+def test_normalize_location_details_uses_lookup_and_keeps_unknown_city_country_blank() -> None:
+    assert normalize_location_details("HCMC")["country"] == "VN"
     details = normalize_location_details("Springfield")
-    assert details["city"] == "Springfield"
-    assert details["country"] == "Unknown"
+    assert (details["city"], details["country"]) == ("Springfield", "")
     assert details["locations"] == [{"city": "Springfield", "country": ""}]
     assert details["locationSummary"] == "Springfield"
 
 
 @pytest.mark.parametrize(
-    "value",
-    ["Cambridge", "London", "Vancouver"],
+    ("value", "expected_country"), [("Cambridge", "GB"), ("London", "GB"), ("Vancouver", "CA")]
 )
-def test_normalize_location_details_keeps_ambiguous_city_hints_unknown(value: str) -> None:
+def test_normalize_location_details_resolves_ambiguous_city_hints_with_lookup(
+    value: str, expected_country: str
+) -> None:
     details = normalize_location_details(value)
     assert details["city"] == value
-    assert details["country"] == "Unknown"
-    assert details["locations"] == [{"city": value, "country": ""}]
-    assert details["locationSummary"] == value
+    assert details["country"] == expected_country
+    assert details["locations"] == [{"city": value, "country": expected_country}]
+    assert details["locationSummary"] == f"{value}, {expected_country}"
 
 
 @pytest.mark.parametrize(
@@ -400,10 +400,10 @@ def test_common_city_phrases_stay_out_of_city_garbage_audit(value: str) -> None:
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
-        ("Hybrid", ("", "Unknown", "Hybrid")),
-        ("On-site", ("", "Unknown", "On-site")),
-        ("Onsite", ("", "Unknown", "Onsite")),
-        ("Full-time", ("", "Unknown", "Full-time")),
+        ("Hybrid", ("", "", "Hybrid")),
+        ("On-site", ("", "", "On-site")),
+        ("Onsite", ("", "", "Onsite")),
+        ("Full-time", ("", "", "Full-time")),
     ],
 )
 def test_parse_generic_location_fields_extracts_standalone_work_type_labels(
@@ -457,15 +457,15 @@ def test_parse_generic_location_fields_prefers_city_over_cdmx_region_triplet() -
 def test_parse_generic_location_fields_prefers_trailing_city_in_address_like_strings() -> None:
     assert parse_generic_location_fields(
         "7F NTF Takebashi Building, 3-15 Kanda Nishiki-cho, Chiyoda-ku, Tokyo"
-    ) == ("Tokyo", "Unknown", "")
+    ) == ("Tokyo", "JP", "")
 
 
 def test_parse_generic_location_fields_rejects_scroll_noise() -> None:
-    assert parse_generic_location_fields("Scroll") == ("", "Unknown", "")
+    assert parse_generic_location_fields("Scroll") == ("", "", "")
 
 
 def test_trailing_role_residue_is_not_misread_as_a_city() -> None:
     for value in ("Principal)", "Lead)"):
         assert classify_city_garbage(value) == "role_category"
         assert not _is_plausibly_location_candidate(value)
-        assert parse_generic_location_fields(value) == ("", "Unknown", "")
+        assert parse_generic_location_fields(value) == ("", "", "")

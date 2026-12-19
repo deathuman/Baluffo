@@ -28,6 +28,7 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 
 from src.exceptions import AdapterValidationError
+from src.jobs.adapters.parsers.location import parse_generic_location_fields
 from src.jobs.adapters.recovery import run_recoverable_adapter_attempt
 from src.jobs.common.fetch import fetch_with_retries
 from src.jobs.common.parsing import normalize_contract_type
@@ -157,18 +158,26 @@ def _organization(node: dict[str, Any]) -> dict[str, str]:
 def _location_fields(node: dict[str, Any]) -> tuple[str, str, str]:
     """`(city, country, workType)` from the schema.org location blocks."""
     if clean_text(node.get("jobLocationType")).upper() == "TELECOMMUTE":
-        return "Remote", "Remote", "Remote"
+        return "", "", "Remote"
     place = node.get("jobLocation")
     if isinstance(place, list):
         place = next((item for item in place if isinstance(item, dict)), None)
     address = place.get("address") if isinstance(place, dict) else None
     if not isinstance(address, dict):
-        return "", "Unknown", ""
+        return "", "", ""
     locality = address.get("addressLocality")
     if isinstance(locality, list):
         locality = next((item for item in locality if clean_text(item)), "")
-    city = clean_text(locality) or clean_text(address.get("addressRegion"))
-    country = clean_text(address.get("addressCountry")) or "Unknown"
+    region = clean_text(address.get("addressRegion"))
+    raw = ", ".join(
+        part
+        for part in (
+            clean_text(locality) or region,
+            clean_text(address.get("addressCountry")),
+        )
+        if part
+    )
+    city, country, _ = parse_generic_location_fields(raw)
     return city, country, ""
 
 

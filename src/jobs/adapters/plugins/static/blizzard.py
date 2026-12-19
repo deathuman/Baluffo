@@ -196,7 +196,7 @@ def _parse_blizzard_search_results(*, html: str, company: str, source_id: str) -
                 "title": title,
                 "company": company,
                 "city": city,
-                "country": country or "Unknown",
+                "country": country,
                 "workType": "",
                 "contractType": "",
                 "jobLink": absolute,

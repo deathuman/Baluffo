@@ -347,6 +347,8 @@ def _resolve_company_name(
 def _normalize_sheet_location(city_value: Any, country_value: Any) -> dict[str, Any]:
     city_text = clean_text(city_value)
     country_text = clean_text(country_value)
+    if norm_text(country_text) in {"unknown", "n/a", "na", "none", "null"}:
+        country_text = ""
     if city_text and "|" in city_text:
         return normalize_location_details(city_text)
     if city_text and country_text:
@@ -440,7 +442,7 @@ def _google_sheets_column_indexes(headers: Sequence[str]) -> dict[str, Any]:
 def _google_sheets_default_country(csv_text: str, country_idx: int) -> str:
     if country_idx < 0 and "german games industry" in norm_text(csv_text[:3000]):
         return "Germany"
-    return "Unknown"
+    return ""
 
 
 def _cell(row: Sequence[str], index: int, default: str = "") -> str:
@@ -464,19 +466,21 @@ def _google_sheets_row_to_job(
         company = extracted
     if not company:
         return None
-    location_details = _normalize_sheet_location(
-        _cell(row, columns["city"]),
-        _cell(row, columns["country"], default_country),
-    )
+    raw_city = clean_text(_cell(row, columns["city"]))
+    raw_country = clean_text(_cell(row, columns["country"], default_country))
+    location_details = _normalize_sheet_location(raw_city, raw_country)
+    city = clean_text(location_details.get("city"))
+    country = clean_text(location_details.get("country"))
+    work_type = clean_text(_cell(row, columns["location"], "On-site"))
+    if not work_type and clean_text(location_details.get("locationSummary")) == "Remote":
+        work_type = "Remote"
     return {
         "sourceJobId": f"sheet-{idx}",
         "title": title,
         "company": company,
-        "city": clean_text(location_details.get("city")) or clean_text(_cell(row, columns["city"])),
-        "country": clean_text(location_details.get("country"))
-        or clean_text(_cell(row, columns["country"], default_country))
-        or default_country,
-        "workType": clean_text(_cell(row, columns["location"], "On-site")),
+        "city": city,
+        "country": country,
+        "workType": work_type,
         "contractType": clean_text(_cell(row, columns["contract"])),
         "jobLink": job_link,
         "sector": clean_text(_cell(row, columns["sector"])),

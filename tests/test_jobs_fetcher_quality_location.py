@@ -47,7 +47,7 @@ def test_canonicalize_job_with_reason_normalizes_raw_city_blob_without_locations
     assert payload["locations"] == [{"city": "Los Angeles", "country": "US"}]
 
 
-def test_canonicalize_job_with_reason_preserves_city_only_unknown_country_summary() -> None:
+def test_canonicalize_job_with_reason_resolves_city_only_unknown_country_with_lookup() -> None:
     row, reason = jf.canonicalize_job_with_reason(
         {
             "title": "Tools Programmer",
@@ -65,9 +65,9 @@ def test_canonicalize_job_with_reason_preserves_city_only_unknown_country_summar
     assert row is not None
     payload = row if isinstance(row, dict) else row.to_dict()
     assert payload["city"] == "Cambridge"
-    assert payload["country"] == ""
-    assert payload["locations"] == [{"city": "Cambridge", "country": ""}]
-    assert payload["locationSummary"] == "Cambridge"
+    assert payload["country"] == "GB"
+    assert payload["locations"] == [{"city": "Cambridge", "country": "GB"}]
+    assert payload["locationSummary"] == "Cambridge, GB"
 
 
 def test_canonicalize_job_with_reason_promotes_country_only_raw_city_value() -> None:
@@ -91,7 +91,7 @@ def test_canonicalize_job_with_reason_promotes_country_only_raw_city_value() -> 
     assert payload["locations"] == [{"city": "", "country": "Japan"}]
 
 
-def test_final_location_quality_guardrail_keeps_unknown_country_placeholders() -> None:
+def test_final_location_quality_guardrail_cleans_unknown_country_placeholders() -> None:
     rows = [
         {
             "title": "Tools Programmer",
@@ -113,9 +113,13 @@ def test_final_location_quality_guardrail_keeps_unknown_country_placeholders() -
 
     report = _apply_final_location_quality_guardrail(rows)
 
-    assert int(report["invalidLocationFieldCount"]) == 0
-    assert rows[0]["country"] == "Unknown"
-    assert rows[1]["country"] == "N/A"
+    assert int(report["invalidLocationFieldCount"]) == 4
+    assert int(report["fieldCounts"]["country"]) == 2
+    assert rows[0]["country"] == "GB"
+    assert rows[1]["country"] == "JP"
+    assert rows[0]["locationSummary"] == "Cambridge, GB"
+    assert rows[1]["locationSummary"] == "Tokyo, JP"
+    assert _apply_final_location_quality_guardrail(rows)["invalidLocationFieldCount"] == 0
 
 
 def test_final_location_quality_guardrail_still_blanks_invalid_country_noise() -> None:
@@ -140,10 +144,12 @@ def test_final_location_quality_guardrail_still_blanks_invalid_country_noise() -
 
     report = _apply_final_location_quality_guardrail(rows)
 
-    assert int(report["invalidLocationFieldCount"]) == 2
+    assert int(report["invalidLocationFieldCount"]) == 4
     assert int(report["fieldCounts"]["country"]) == 2
-    assert rows[0]["country"] == ""
-    assert rows[1]["country"] == ""
+    assert int(report["fieldCounts"]["locationSummary"]) == 2
+    assert rows[0]["country"] == "DE"
+    assert rows[1]["country"] == "FR"
+    assert _apply_final_location_quality_guardrail(rows)["invalidLocationFieldCount"] == 0
 
 
 def test_public_text_quality_report_includes_city_garbage_audit() -> None:

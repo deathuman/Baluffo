@@ -27,7 +27,8 @@ def test_final_location_quality_guardrail_cleans_dropdown_pollution_from_locatio
 
     report = _apply_final_location_quality_guardrail(rows)
 
-    assert rows[0]["city"] == ""
+    assert rows[0]["city"] == "McLean"
+    assert rows[0]["country"] == "US"
     assert rows[0]["locations"] == [
         {"city": "McLean", "country": "US"},
         {"city": "Tokyo", "country": "Japan"},
@@ -36,8 +37,10 @@ def test_final_location_quality_guardrail_cleans_dropdown_pollution_from_locatio
     ]
     assert rows[0]["locationSummary"] == "McLean, US | Tokyo, Japan | Fukuoka, Japan | US"
     assert report["fieldCounts"]["city"] == 1
-    assert report["fieldCounts"]["locations.city"] == 4
+    assert report["fieldCounts"]["country"] == 1
+    assert report["fieldCounts"]["locations.city"] == 5
     assert report["fieldCounts"]["locationSummary"] == 1
+    assert _apply_final_location_quality_guardrail(rows)["invalidLocationFieldCount"] == 0
 
 
 def test_final_location_guardrail_cleans_site_text_and_invalid_country_codes() -> None:
@@ -73,8 +76,8 @@ def test_final_location_guardrail_cleans_site_text_and_invalid_country_codes() -
 
     report = _apply_final_location_quality_guardrail(rows)
 
-    assert rows[0]["city"] == ""
-    assert rows[0]["country"] == ""
+    assert rows[0]["city"] == "Frankfurt am Main"
+    assert rows[0]["country"] == "DE"
     assert rows[0]["locations"] == [
         {"city": "Frankfurt am Main", "country": "DE"},
         {"city": "Balneário Camboriú", "country": "BR"},
@@ -86,18 +89,18 @@ def test_final_location_guardrail_cleans_site_text_and_invalid_country_codes() -
     assert rows[1]["city"] == ""
     assert rows[1]["country"] == "HR"
     assert rows[1]["locationSummary"] == "HR"
-    assert rows[2]["city"] == "Montreal – Canada"
-    assert rows[2]["country"] == "BY"
-    assert rows[2]["locationSummary"] == "Montreal – Canada, BY"
+    assert rows[2]["city"] == "Montreal"
+    assert rows[2]["country"] == "CA"
+    assert rows[2]["locationSummary"] == "Montreal, CA"
     assert report["reasonCounts"]["invalid_country_code"] == 2
-    assert report["reasonCounts"]["prose_bleed"] == 3
-    assert report["reasonCounts"]["site_chrome"] == 1
+    assert report["reasonCounts"]["prose_bleed"] == 1
+    assert report["reasonCounts"]["cleaned_city"] == 6
 
     second = _apply_final_location_quality_guardrail(rows)
     assert second["invalidLocationFieldCount"] == 0
 
 
-def test_final_location_guardrail_preserves_valid_places_without_locations_list() -> None:
+def test_final_location_guardrail_normalizes_valid_places_without_locations_list() -> None:
     rows = [
         {
             "title": "Technical Artist",
@@ -117,13 +120,23 @@ def test_final_location_guardrail_preserves_valid_places_without_locations_list(
         )
     ]
     report = _apply_final_location_quality_guardrail(rows)
-    assert report["invalidLocationFieldCount"] == 0
-    assert [row["city"] for row in rows] == [
-        "Frankfurt am Main, DE",
-        "Balneário Camboriú",
-        "Jakarta Selatan",
-        "British Columbia",
-        "Montreal – Canada",
-        "Port St. Lucie, US",
-        "Truth or Consequences",
+    assert report["invalidLocationFieldCount"] == 15
+    assert [(row["city"], row["country"]) for row in rows] == [
+        ("Frankfurt am Main", "DE"),
+        ("Balneário Camboriú", "BR"),
+        ("Jakarta Selatan", "ID"),
+        ("British Columbia", "CA"),
+        ("Montreal", "CA"),
+        ("Port St. Lucie", "US"),
+        ("Truth or Consequences", "US"),
     ]
+    assert [row["locationSummary"] for row in rows] == [
+        "Frankfurt am Main, DE",
+        "Balneário Camboriú, BR",
+        "Jakarta Selatan, ID",
+        "British Columbia, CA",
+        "Montreal, CA",
+        "Port St. Lucie, US",
+        "Truth or Consequences, US",
+    ]
+    assert _apply_final_location_quality_guardrail(rows)["invalidLocationFieldCount"] == 0

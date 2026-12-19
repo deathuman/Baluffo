@@ -279,7 +279,7 @@ def _row_from_node(node: dict[str, Any], *, board_url: str, fallback_company: st
         "title": title,
         "company": company,
         "city": clean_text(location_details.get("city")) or location_text,
-        "country": clean_text(location_details.get("country")) or "Unknown",
+        "country": clean_text(location_details.get("country")),
         "workType": "",
         "contractType": _first_text(lower, _EMPLOYMENT_KEYS),
         "jobLink": link,

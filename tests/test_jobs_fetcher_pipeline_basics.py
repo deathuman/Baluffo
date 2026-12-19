@@ -422,7 +422,7 @@ def test_pipeline_reads_previous_output_in_packaged_layout_with_shared_contract_
         output = read_json(output_dir / "jobs-unified.json", [])
         assert len(output) == 1
         assert output[0]["city"] == ""
-        assert output[0]["country"] == "Unknown"
+        assert output[0]["country"] == ""
         assert output[0]["locations"] == []
         assert int(report["summary"].get("outputCount") or 0) == 1
 

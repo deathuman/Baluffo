@@ -202,7 +202,7 @@ def extract_phapp_job_meta(
     if not title:
         return None
     city, country, _locations = (
-        parse_generic_location_fields(location_text) if location_text else ("", "Unknown", "")
+        parse_generic_location_fields(location_text) if location_text else ("", "", "")
     )
     job_code = ""
     code_match = re.search(r"/job/([^/]+)/", job_url)
@@ -211,7 +211,7 @@ def extract_phapp_job_meta(
     return {
         "title": title,
         "city": city,
-        "country": country or "Unknown",
+        "country": country,
         "jobLink": job_url,
         "sourceJobId": f"phapp:{job_code}" if job_code else f"phapp:{job_url}",
         "company": company,

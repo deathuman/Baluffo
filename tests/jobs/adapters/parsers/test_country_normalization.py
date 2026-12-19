@@ -60,8 +60,8 @@ def test_normalize_country_maps_non_iso_us_states_only(value: str, expected: str
         "大阪",
     ],
 )
-def test_normalize_country_maps_non_latin_garbage_to_unknown(value: str) -> None:
-    assert normalize_country(value) == "Unknown"
+def test_normalize_country_maps_non_latin_garbage_to_blank(value: str) -> None:
+    assert normalize_country(value) == ""
 
 
 @pytest.mark.parametrize(
@@ -74,7 +74,6 @@ def test_normalize_country_maps_non_latin_garbage_to_unknown(value: str) -> None
         "MY",
         "TR",
         "HK",
-        "Remote",
         "US",
         "GB",
     ],
@@ -83,8 +82,12 @@ def test_normalize_country_keeps_real_country_values(value: str) -> None:
     assert (
         normalize_country(value) == value
         if len(value) == 2
-        else normalize_country(value) in {"TR", "CI", "Remote"}
+        else normalize_country(value) in {"TR", "CI"}
     )
+
+
+def test_normalize_country_treats_remote_as_missing_not_a_country() -> None:
+    assert normalize_country("Remote") == ""
 
 
 @pytest.mark.parametrize(

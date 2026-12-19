@@ -249,16 +249,10 @@ def _build_location(
         return city, country, summary, locations, work_type
     if not location_text:
         return "", "", "", [], work_type
-    lowered = location_text.casefold()
-    if lowered in {"remote", "worldwide", "anywhere", "global", "télétravail", "teletravail"}:
-        return "", "", location_text, [], work_type
     details = normalize_location_details(location_text)
     city = clean_text(details.get("city"))
     country = clean_text(details.get("country"))
-    city = "" if city.casefold() == "remote" else city
-    country = "" if country.casefold() in {"remote", "unknown"} else country
     summary = clean_text(details.get("locationSummary")) or location_text
-    summary = location_text if summary.casefold() == "remote, remote" else summary
     locations = [{"city": city, "country": country}] if city or country else []
     return city, country, summary, locations, work_type
 
@@ -321,7 +315,7 @@ def _parse_rss(feed_text: str, ctx: SimpleStaticContext) -> list[RawJob]:
                 link=absolute,
                 title=title,
                 city=city,
-                country=country or "Unknown",
+                country=country,
                 work_type=work_type,
                 contract_type=contract_type,
                 company=company,
@@ -373,7 +367,7 @@ def _parse_html(ctx: SimpleStaticContext) -> list[RawJob]:
                 link=absolute,
                 title=title,
                 city=city,
-                country=country or "Unknown",
+                country=country,
                 work_type=work_type,
                 contract_type=contract_type,
                 company=company,

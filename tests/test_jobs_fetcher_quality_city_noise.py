@@ -176,7 +176,7 @@ def test_canonicalize_job_with_reason_blanks_structural_city_noise_values() -> N
             "static_source::noise",
             "https://example.com/country-noise",
             "Tokyo",
-            "Japan",
+            "JP",
             id="country-work-type-noise",
         ),
         pytest.param(
@@ -237,9 +237,9 @@ def test_canonicalize_job_with_reason_promotes_first_meaningful_multi_location_e
     assert row is not None
     payload = row if isinstance(row, dict) else row.to_dict()
     assert payload["city"] == "Guildford"
-    assert payload["country"] == "England"
-    assert payload["locationSummary"] == "Guildford, England | Utrecht, NL"
-    assert payload["locations"][0] == {"city": "Guildford", "country": "England"}
+    assert payload["country"] == "GB"
+    assert payload["locationSummary"] == "Guildford, GB | Utrecht, NL"
+    assert payload["locations"][0] == {"city": "Guildford", "country": "GB"}
 
 
 def test_canonicalize_job_with_reason_rebuilds_location_summary_from_surviving_entries() -> None:

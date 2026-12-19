@@ -84,7 +84,7 @@ def _infer_workable_location_details(
     location_details = _normalized_location_details(location_details_source)
     location_city = clean_text(location_details.get("city"))
     location_country = clean_text(location_details.get("country"))
-    if (location_city or location_country != "Unknown") or not description_text:
+    if (location_city or location_country) or not description_text:
         return location_details
     description_candidate = ""
     for pattern in (
@@ -109,23 +109,14 @@ def _infer_workable_location_details(
     ):
         return description_details
     desc_city, desc_country, desc_work_type = parse_generic_location_fields(description_source)
-    if desc_city or desc_country != "Unknown" or desc_work_type:
+    if desc_city or desc_country or desc_work_type:
         return {
             "city": desc_city,
             "country": desc_country,
-            "locations": [
-                {
-                    "city": desc_city,
-                    "country": desc_country if desc_country != "Unknown" else "",
-                }
-            ]
-            if desc_city or desc_country != "Unknown"
+            "locations": [{"city": desc_city, "country": desc_country}]
+            if desc_city or desc_country
             else [],
-            "locationSummary": ", ".join(
-                part
-                for part in [desc_city, desc_country if desc_country != "Unknown" else ""]
-                if part
-            ),
+            "locationSummary": ", ".join(part for part in [desc_city, desc_country] if part),
         }
     return location_details
 
@@ -167,38 +158,23 @@ def _infer_location_details_from_text(text: Any) -> dict[str, Any]:
 
     location_source = content_candidate or content_text
     content_details = _normalized_location_details(location_source)
-    if (
-        clean_text(content_details.get("city"))
-        or clean_text(content_details.get("country")) != "Unknown"
-    ):
+    if clean_text(content_details.get("city")) or clean_text(content_details.get("country")):
         return content_details
 
     city, country, _ = parse_generic_location_fields(location_source)
-    if city or country != "Unknown":
+    if city or country:
         return {
             "city": city,
             "country": country,
-            "locations": [
-                {
-                    "city": city,
-                    "country": country if country != "Unknown" else "",
-                }
-            ]
-            if city or country != "Unknown"
-            else [],
-            "locationSummary": ", ".join(
-                part for part in [city, country if country != "Unknown" else ""] if part
-            ),
+            "locations": [{"city": city, "country": country}] if city or country else [],
+            "locationSummary": ", ".join(part for part in [city, country] if part),
         }
     return content_details
 
 
 def _infer_greenhouse_location_details(row: dict[str, Any], location_name: str) -> dict[str, Any]:
     location_details = _normalized_location_details(location_name)
-    if (
-        clean_text(location_details.get("city"))
-        or clean_text(location_details.get("country")) != "Unknown"
-    ):
+    if clean_text(location_details.get("city")) or clean_text(location_details.get("country")):
         return location_details
     content_details = _infer_location_details_from_text(
         row.get("content")
@@ -207,10 +183,7 @@ def _infer_greenhouse_location_details(row: dict[str, Any], location_name: str) 
         or row.get("content_html")
         or row.get("contentHtml")
     )
-    if (
-        clean_text(content_details.get("city"))
-        or clean_text(content_details.get("country")) != "Unknown"
-    ):
+    if clean_text(content_details.get("city")) or clean_text(content_details.get("country")):
         return content_details
     return location_details
 
@@ -528,9 +501,8 @@ def parse_lever_jobs_payload_with_stats(
         location_text = clean_text(categories.get("location") or row.get("location"))
         city, country, work_type = parse_generic_location_fields(location_text)
         location_details = _normalized_location_details(location_text)
-        if (
-            not clean_text(location_details.get("city"))
-            and clean_text(location_details.get("country")) == "Unknown"
+        if not clean_text(location_details.get("city")) and not clean_text(
+            location_details.get("country")
         ):
             location_details = _infer_location_details_from_text(
                 row.get("descriptionPlain") or row.get("description")
@@ -594,9 +566,8 @@ def parse_smartrecruiters_jobs_payload_with_stats(
             continue
         location_obj = _as_dict(row.get("location"))
         location_details = _normalized_location_details(location_obj)
-        if (
-            not clean_text(location_details.get("city"))
-            and clean_text(location_details.get("country")) == "Unknown"
+        if not clean_text(location_details.get("city")) and not clean_text(
+            location_details.get("country")
         ):
             location_details = _infer_location_details_from_text(
                 row.get("description")
@@ -625,7 +596,7 @@ def parse_smartrecruiters_jobs_payload_with_stats(
                 "title": title,
                 "company": company,
                 "city": city,
-                "country": country or "Unknown",
+                "country": country,
                 "workType": work_type,
                 "contractType": clean_text(row.get("typeOfEmployment")),
                 "jobLink": link or f"https://jobs.smartrecruiters.com/{company_id}/{posting_id}",
@@ -691,7 +662,7 @@ def parse_workable_jobs_payload_with_stats(
             description_text=description_text,
         )
         if bool(location.get("telecommuting")) or bool(row.get("telecommuting")):
-            city, country, work_type = "Remote", "Remote", "Remote"
+            work_type = "Remote"
         tags = " ".join(
             [
                 clean_text(row.get("department")),
@@ -770,10 +741,7 @@ def _epic_location_text(row: dict[str, Any]) -> str:
 
 def _epic_location_details(row: dict[str, Any], location_text: str) -> dict[str, Any]:
     location_details = _normalized_location_details(location_text)
-    if (
-        clean_text(location_details.get("city"))
-        or clean_text(location_details.get("country")) != "Unknown"
-    ):
+    if clean_text(location_details.get("city")) or clean_text(location_details.get("country")):
         return location_details
     return _infer_location_details_from_text(
         row.get("description") or row.get("body") or row.get("content")
@@ -795,7 +763,7 @@ def _epic_games_job_row(row: dict[str, Any], company: str) -> RawJob | None:
     city, country, work_type = parse_generic_location_fields(location_text)
     location_details = _epic_location_details(row, location_text)
     if bool(row.get("remote")):
-        city, country, work_type = "Remote", "Remote", "Remote"
+        work_type = "Remote"
     tags = " ".join(
         clean_text(row.get(key)) for key in ("department", "product", "type", "filterText")
     )
@@ -857,15 +825,14 @@ def parse_recruitee_jobs_payload_with_stats(
         ).strip()
         city, country, work_type = parse_generic_location_fields(location_text)
         location_details = _normalized_location_details(location_text)
-        if (
-            not clean_text(location_details.get("city"))
-            and clean_text(location_details.get("country")) == "Unknown"
+        if not clean_text(location_details.get("city")) and not clean_text(
+            location_details.get("country")
         ):
             location_details = _infer_location_details_from_text(
                 row.get("description") or row.get("requirements")
             )
         if bool(row.get("remote")):
-            city, country, work_type = "Remote", "Remote", "Remote"
+            work_type = "Remote"
         department = _as_dict(row.get("department"))
         tags = " ".join(
             [
@@ -939,9 +906,8 @@ def parse_pinpoint_jobs_payload_with_stats(
         location_text = clean_text(location_obj.get("name"))
         city, country, work_type = parse_generic_location_fields(location_text)
         location_details = _normalized_location_details(location_text)
-        if (
-            not clean_text(location_details.get("city"))
-            and clean_text(location_details.get("country")) == "Unknown"
+        if not clean_text(location_details.get("city")) and not clean_text(
+            location_details.get("country")
         ):
             location_details = _infer_location_details_from_text(
                 row.get("description") or row.get("content") or row.get("summary")
@@ -950,7 +916,7 @@ def parse_pinpoint_jobs_payload_with_stats(
             row.get("workplace_type_text") or row.get("workplace_type")
         )
         if "remote" in workplace_type_text.lower():
-            city, country, work_type = "Remote", "Remote", "Remote"
+            work_type = "Remote"
         job_obj = _as_dict(row.get("job"))
         department = _as_dict(job_obj.get("department"))
         tags = " ".join(

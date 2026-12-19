@@ -160,19 +160,15 @@ def _parse_intervieweb_rows(
         if category_match:
             category = clean_text(category_match.group(1))
         parsed_city, parsed_country, _ = parse_generic_location_fields(location)
-        if parsed_city or parsed_country != "Unknown":
-            city = parsed_city
-            country = parsed_country
-        else:
-            city = ""
-            country = "Italy" if location else ""
+        city = parsed_city
+        country = parsed_country
         rows.append(
             {
                 "sourceJobId": source_job_id,
                 "title": title,
                 "company": company,
                 "city": city,
-                "country": country or "Unknown",
+                "country": country,
                 "workType": "",
                 "contractType": "",
                 "jobLink": link,

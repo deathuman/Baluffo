@@ -170,7 +170,7 @@ def _opening_rows(*, js: str, page_url: str, company: str, source_id: str) -> li
                 "title": title,
                 "company": company,
                 "city": city,
-                "country": country or "Unknown",
+                "country": country,
                 "workType": "",
                 "contractType": contract,
                 "jobLink": link,

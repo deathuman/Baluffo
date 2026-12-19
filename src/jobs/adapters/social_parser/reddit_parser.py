@@ -21,12 +21,14 @@ from src.jobs.text_utils import normalize_url
 from .signals import (
     _clean_text,
     _increment_reason,
-    _norm_text,
     social_evaluate_post,
     social_extract_apply_url,
     social_infer_company,
     social_is_content_only_url,
     social_should_reject_non_job_reddit_post,
+)
+from .signals import (
+    social_location_fields as _social_location_fields,
 )
 
 REDDIT_ANCHOR_PATTERN = re.compile(r"(?is)<a\b[^>]*href\s*=\s*(['\"])(.*?)\1[^>]*>(.*?)</a>")
@@ -102,14 +104,15 @@ def parse_reddit_json_payload(
             _increment_reason(reject_reasons, reject_reason)
             continue
         post_source_id = f"reddit:{_clean_text(subreddit)}:{post_id or hashlib.sha1(job_link.encode('utf-8')).hexdigest()[:12]}"
+        city, country, work_type = _social_location_fields(f"{title} {body}")
         out.append(
             {
                 "sourceJobId": post_source_id,
                 "title": title,
                 "company": company,
-                "city": "Remote" if "remote" in _norm_text(f"{title} {body}") else "",
-                "country": "Remote" if "remote" in _norm_text(f"{title} {body}") else "Unknown",
-                "workType": "Remote" if "remote" in _norm_text(f"{title} {body}") else "",
+                "city": city,
+                "country": country,
+                "workType": work_type,
                 "contractType": _clean_text(flair),
                 "jobLink": job_link,
                 "sector": "Game",
@@ -333,12 +336,10 @@ def parse_reddit_rss_payload(
                 "sourceJobId": post_source_id,
                 "title": title,
                 "company": company,
-                "city": "Remote" if "remote" in _norm_text(f"{title} {description}") else "",
-                "country": "Remote"
-                if "remote" in _norm_text(f"{title} {description}")
-                else "Unknown",
-                "workType": "Remote" if "remote" in _norm_text(f"{title} {description}") else "",
-                "contractType": "Unknown",
+                "city": "",
+                "country": "",
+                "workType": _social_location_fields(f"{title} {description}")[2],
+                "contractType": "",
                 "jobLink": apply_url or link,
                 "sector": "Game",
                 "postedAt": _clean_text(item.findtext("pubDate")),

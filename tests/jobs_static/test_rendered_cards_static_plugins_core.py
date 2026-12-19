@@ -456,7 +456,7 @@ def test_run_static_studio_pages_source_amanotes_plugin_preserves_remote_as_work
     assert rows[0]["city"] == ""
     assert rows[0]["country"] == ""
     assert rows[0]["locations"] == []
-    assert rows[0]["locationSummary"] == ""
+    assert rows[0]["locationSummary"] == "Remote"
     assert rows[0]["workType"] == "Remote"
 
 

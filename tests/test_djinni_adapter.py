@@ -76,7 +76,7 @@ def test_parse_djinni_jsonld_maps_a_posting() -> None:
     assert row["postedAt"] == "2026-12-11T22:08:07.055785"
     assert row["contractType"] == "Full-time"
     assert row["workType"] == "Remote"
-    assert (row["city"], row["country"]) == ("Remote", "Remote")
+    assert (row["city"], row["country"]) == ("", "")
     assert row["sector"] == "Game"
     assert row["description"] == "Remote-only consulting studio."
 

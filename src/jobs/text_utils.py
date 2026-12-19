@@ -691,10 +691,8 @@ def _resolved_country_label(text: str, resolved: str) -> tuple[str, str]:
 
 def sanitize_country_text(value: Any) -> tuple[str, str]:
     text = sanitize_public_text(value)
-    if not text:
+    if not text or norm_text(text) in {"unknown", "n/a", "na", "none", "null", "remote"}:
         return "", ""
-    if text == "Remote":
-        return "Remote", ""
     if len(text) == 2 and text.isascii() and text.isalpha() and text == text.upper():
         return normalize_country(text), ""
     resolved = resolve_country_acceptance_value(text)
