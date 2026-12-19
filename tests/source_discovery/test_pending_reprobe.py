@@ -291,8 +291,8 @@ def test_active_host_duplicate_blocks_static_auto_approval(tmp_path: Path) -> No
         "registryState": "pending",
     }
     active = {
-        "id": "static:listing_url:https://studio.example/careers",
-        "adapter": "static",
+        "id": "greenhouse:slug:studio",
+        "adapter": "greenhouse",
         "name": "Studio",
         "listing_url": "https://studio.example/careers",
         "careersUrl": "https://studio.example/careers",

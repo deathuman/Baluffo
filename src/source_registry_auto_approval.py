@@ -254,15 +254,7 @@ def row_has_weak_signal(row: dict[str, Any], report_row: dict[str, Any] | None =
         .strip()
         .lower()
     )
-    if confidence and confidence != "high":
-        return True
-    # Gamedevmap's short evidence list is the weak shape this directory produces;
-    # keep those rows review-only even when a stale stored flag was cleared.
-    if is_gamedevmap_row(row):
-        jobs = _discovery_jobs_count(row, report)
-        if jobs <= 2:
-            return True
-    return False
+    return bool(confidence and confidence != "high")
 
 
 def _pending_row_is_auto_approvable(

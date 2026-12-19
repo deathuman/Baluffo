@@ -434,12 +434,12 @@ def board_hosts(row: Mapping[str, Any]) -> tuple[str, ...]:
 def find_active_host_duplicate(
     row: Mapping[str, Any], *, active_rows: Sequence[Mapping[str, Any]] = ()
 ) -> dict[str, Any] | None:
-    """Return the first active row sharing a host with a static pending row.
+    """Return the first active provider row sharing a host with a static pending row.
 
-    Provider tenants are separated by :func:`board_identity`; for static rows a
-    shared host is the remaining duplicate shape (the same careers host served
-    twice, or a static page on an active provider host).  Non-static rows are
-    left to board identity so two tenants on one shared ATS host stay distinct.
+    A static page on an active provider host is the remaining duplicate shape;
+    provider tenants are separated by :func:`board_identity`.  Non-static rows
+    are left to board identity so two tenants on one shared ATS host stay
+    distinct, and static studio pages with separate paths on one host stay apart.
     """
     if _adapter(row) != "static":
         return None
@@ -448,6 +448,9 @@ def find_active_host_duplicate(
         return None
     for candidate in active_rows:
         if not isinstance(candidate, Mapping):
+            continue
+        candidate_adapter = _adapter(candidate)
+        if not candidate_adapter or candidate_adapter == "static":
             continue
         if hosts & set(board_hosts(candidate)):
             return dict(candidate)
