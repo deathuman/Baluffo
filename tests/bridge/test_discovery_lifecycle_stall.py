@@ -442,8 +442,16 @@ def test_progressing_discovery_report_beats_past_the_cap_and_completes(
         ),
     )
 
+    real_sleep = time.sleep
+    watcher_thread = threading.current_thread()
+
     def progressing_sleep(seconds: float) -> None:
         nonlocal probed
+        # `time.sleep` is patched on the shared module object, so a watcher
+        # thread leaked by another test must not advance this fake clock.
+        if threading.current_thread() is not watcher_thread:
+            real_sleep(seconds)
+            return
         clock.sleeps += 1
         if clock.sleeps > 200:
             raise AssertionError("discovery watcher did not converge")
