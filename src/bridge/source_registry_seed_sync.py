@@ -832,7 +832,13 @@ def _plan_pending_cleanup_removals(
     if not retire_entries and not merge_entries:
         return next_tombstones
     plan["pendingCleanup"] = cleanup["counts"]
-    plan["mergedChainCount"] = int(cleanup["counts"].get("merge_chains", 0))
+    plan["mergedChainCount"] = len(
+        {
+            str(entry.get("chainKey") or "")
+            for entry in merge_entries.values()
+            if str(entry.get("chainKey") or "")
+        }
+    )
     for bucket in _BUCKETS:
         kept: list[dict[str, Any]] = []
         for row in next_state[bucket]:
@@ -997,6 +1003,19 @@ def _verify_retired_rows(
             problems.append(f"retired row {row_id} is still present")
         if row_id not in actual_tombstones:
             problems.append(f"retired row {row_id} has no tombstone")
+    merged_canonical_ids = {
+        str(entry.get("coveredBySourceId") or "").strip()
+        for entry in plan.get("mergedRows", [])
+        if str(entry.get("coveredBySourceId") or "").strip()
+    }
+    present_ids = {
+        str(row.get("id") or "").strip()
+        for bucket in _BUCKETS
+        for row in actual_state.get(bucket, [])
+    }
+    for canonical_id in sorted(merged_canonical_ids):
+        if canonical_id in actual_tombstones or canonical_id not in present_ids:
+            problems.append(f"merged canonical row {canonical_id} is not live")
     return problems
 
 

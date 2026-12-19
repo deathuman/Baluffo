@@ -136,6 +136,25 @@ def test_startup_sequence_retires_dead_page_and_merges_chain_with_backup_marker(
     assert sorted(tmp_path.glob(f"{seed_sync.BACKUP_PREFIX}*")) == backups
 
 
+def test_merged_row_verification_requires_the_canonical_row_to_stay_live() -> None:
+    plan = {
+        "retiredRows": [],
+        "mergedRows": [{"id": DUPLICATE_ID, "coveredBySourceId": CANONICAL_ID}],
+        "tombstonedIds": [DUPLICATE_ID],
+    }
+    tombstones = {DUPLICATE_ID: {"coveredBySourceId": CANONICAL_ID}}
+    live_state: dict[str, list[dict[str, Any]]] = {
+        "active": [],
+        "pending": [{**_row(CANONICAL_URL), "id": CANONICAL_ID}],
+        "rejected": [],
+    }
+    assert seed_sync._verify_retired_rows(live_state, tombstones, plan) == []
+
+    missing_state: dict[str, list[dict[str, Any]]] = {"active": [], "pending": [], "rejected": []}
+    problems = seed_sync._verify_retired_rows(missing_state, tombstones, plan)
+    assert problems == [f"merged canonical row {CANONICAL_ID} is not live"]
+
+
 def test_pending_cleanup_restores_backup_when_state_save_fails(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
