@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.jobs.common.contracts_source_reports import normalize_source_report_row
 from src.jobs.pipeline_source_results import _classify_report_outcome
 
 
@@ -82,3 +83,30 @@ def test_detail_error_zero_row_still_becomes_error() -> None:
 
     assert report["status"] == "error"
     assert report["error"]
+    assert report["failureBucket"] == "dead_listing_page"
+    assert report["failureClass"] == "dead_listing_page"
+    assert report["detailStatus"] == "error"
+
+
+def test_detail_status_is_carried_on_pipeline_and_normalized_rows() -> None:
+    report = _zero_report(
+        details=[
+            {
+                "status": "ok",
+                "classification": "needs_review",
+                "httpStatus": 200,
+                "error": "",
+            }
+        ]
+    )
+
+    _classify_report_outcome(report=report)
+    normalized = normalize_source_report_row(report)
+    derived = normalize_source_report_row(
+        {key: value for key, value in report.items() if key != "detailStatus"}
+    )
+
+    assert report["status"] == "ok"
+    assert report["detailStatus"] == "ok"
+    assert normalized["detailStatus"] == "ok"
+    assert derived["detailStatus"] == "ok"

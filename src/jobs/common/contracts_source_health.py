@@ -54,6 +54,17 @@ _MULTI_BOARD_PROVIDER_ADAPTERS = frozenset(
 )
 
 
+def _detail_status(row: dict[str, Any]) -> str:
+    explicit = norm_text(row.get("detailStatus"))
+    if explicit:
+        return explicit
+    for detail in json_object_rows(row.get("details")):
+        status = norm_text(detail.get("status"))
+        if status:
+            return status
+    return ""
+
+
 def _source_health_row(row: dict[str, Any]) -> dict[str, Any]:
     status = norm_text(row.get("status")) or "error"
     kept_count = _clamped_int(row.get("keptCount"), 0, 0)
@@ -120,6 +131,7 @@ def _source_health_row(row: dict[str, Any]) -> dict[str, Any]:
         "healthReason": clean_text(row.get("healthReason")) or reason,
         "failureBucket": clean_text(row.get("failureBucket")),
         "failureClass": clean_text(row.get("failureClass")),
+        "detailStatus": _detail_status(row),
         "classification": clean_text(row.get("classification")),
         "lastZeroExtractionAt": clean_text(row.get("lastZeroExtractionAt")),
         "lastZeroExtractionReason": clean_text(row.get("lastZeroExtractionReason")),

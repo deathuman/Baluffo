@@ -29,6 +29,7 @@ NETWORK = "network"
 REDIRECT_LOOP = "redirect_loop"
 INVALID_URL = "invalid_url"
 ATS_MISREGISTERED = "ats_misregistered"
+DEAD_LISTING_PAGE = "dead_listing_page"
 NO_JOBS = "no_jobs"
 UNKNOWN = "unknown"
 
@@ -43,6 +44,7 @@ NON_RETRYABLE_FAILURE_CLASSES = frozenset(
         REDIRECT_LOOP,
         INVALID_URL,
         ATS_MISREGISTERED,
+        DEAD_LISTING_PAGE,
     }
 )
 
@@ -97,6 +99,7 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     (DEAD_BOARD, re.compile(r"http\s+(?:404|410)\b|\b410\s+gone\b", re.IGNORECASE)),
+    (DEAD_LISTING_PAGE, re.compile(r"dead\s+listing\s+page", re.IGNORECASE)),
     (
         BLOCKED,
         re.compile(
@@ -152,6 +155,7 @@ _TIE_PREFERENCE: tuple[str, ...] = (
     SERVER_ERROR,
     NETWORK,
     DEAD_BOARD,
+    DEAD_LISTING_PAGE,
     SITE_CHANGED,
     REDIRECT_LOOP,
     INVALID_URL,
@@ -170,6 +174,7 @@ _BUCKET_TO_CLASS = {
     "details_broken": NO_JOBS,
     "needs_review": NO_JOBS,
     "site_changed": SITE_CHANGED,
+    "dead_listing_page": DEAD_LISTING_PAGE,
 }
 
 _STATUS_TO_CLASS = {
@@ -237,6 +242,11 @@ def _detail_votes(details: Any) -> dict[str, int]:
         status = str(detail.get("status") or "").strip().lower()
         error = str(detail.get("error") or "")
         class_name = _class_for_http_status(detail.get("httpStatus")) or ""
+        if (
+            not class_name
+            and str(detail.get("classification") or "").strip().lower() == DEAD_LISTING_PAGE
+        ):
+            class_name = DEAD_LISTING_PAGE
         if not class_name:
             text_votes = _text_votes(error)
             class_name = _dominant(text_votes)
@@ -333,6 +343,7 @@ __all__ = [
     "ATS_MISREGISTERED",
     "BLOCKED",
     "DEAD_BOARD",
+    "DEAD_LISTING_PAGE",
     "INVALID_URL",
     "NETWORK",
     "NON_RETRYABLE_FAILURE_CLASSES",

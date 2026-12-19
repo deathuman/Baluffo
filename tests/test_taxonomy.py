@@ -73,6 +73,11 @@ def test_map_error_to_failure_bucket_contract_cases() -> None:
             ctx(status="error", error="", classification="parse_error"),
             FailureBucket.PARSER_EMPTY,
         ),
+        (
+            "dead-listing-page",
+            ctx(status="error", error="dead listing page", classification="dead_listing_page"),
+            FailureBucket.DEAD_LISTING_PAGE,
+        ),
     ]
     for case_id, context, expected in cases:
         assert map_error_to_failure_bucket(context) == expected, case_id

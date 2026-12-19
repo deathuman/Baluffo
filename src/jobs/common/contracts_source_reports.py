@@ -113,5 +113,13 @@ def normalize_source_report_row(row: dict[str, Any]) -> dict[str, Any]:
         clean_text_func=clean_text,
         normalize_text_func=norm_text,
     )
+    detail_status = norm_text(src.get("detailStatus"))
+    if not detail_status:
+        for detail in normalized.get("details") or []:
+            if isinstance(detail, dict) and norm_text(detail.get("status")):
+                detail_status = norm_text(detail.get("status"))
+                break
+    if detail_status:
+        normalized["detailStatus"] = detail_status
 
     return normalized

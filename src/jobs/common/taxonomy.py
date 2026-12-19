@@ -18,6 +18,7 @@ class FailureBucket(StrEnum):
     TIMEOUT = "timeout"
     SEED_INVALID = "seed_invalid"
     DETAILS_BROKEN = "details_broken"
+    DEAD_LISTING_PAGE = "dead_listing_page"
     UNKNOWN = "unknown"
 
 
@@ -300,6 +301,8 @@ def _error_text_failure_bucket(error_lower: str) -> FailureBucket | None:
         return FailureBucket.ANTI_BOT_OR_CHALLENGE
     if _is_linkedin_throttle_error(error_lower):
         return FailureBucket.ANTI_BOT_OR_CHALLENGE
+    if "dead listing page" in error_lower:
+        return FailureBucket.DEAD_LISTING_PAGE
     if _has_site_changed_signal(error_lower):
         return FailureBucket.SITE_CHANGED
     if _has_js_signal(error_lower, False):
@@ -323,7 +326,7 @@ def _status_classification_failure_bucket(
     if classification in ("parse_error", "parser_stale"):
         return FailureBucket.PARSER_EMPTY
     if classification == "dead_listing_page":
-        return FailureBucket.NEEDS_REVIEW
+        return FailureBucket.DEAD_LISTING_PAGE
     return None
 
 

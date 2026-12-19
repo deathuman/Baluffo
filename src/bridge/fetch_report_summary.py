@@ -91,6 +91,7 @@ _SUMMARY_KEYS = (
 _SOURCE_ROW_KEYS = (
     "name",
     "status",
+    "detailStatus",
     "adapter",
     "fetchStrategy",
     "studio",

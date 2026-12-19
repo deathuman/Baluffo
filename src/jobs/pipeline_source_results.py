@@ -900,10 +900,34 @@ def _apply_honest_zero_status(report: dict[str, Any]) -> None:
         )
 
 
+def _first_detail_row(report: Mapping[str, Any]) -> Mapping[str, Any]:
+    for detail in as_json_list(report.get("details")):
+        if isinstance(detail, Mapping):
+            return detail
+    return {}
+
+
+def _first_detail_status(report: Mapping[str, Any]) -> str:
+    detail = _first_detail_row(report)
+    return norm_text(detail.get("status")) if detail else norm_text(report.get("detailStatus"))
+
+
 def _classify_report_outcome(
     *,
     report: dict[str, Any],
 ) -> None:
+    detail = _first_detail_row(report)
+    detail_status = _first_detail_status(report)
+    if detail_status:
+        report["detailStatus"] = detail_status
+    if detail and not clean_text(report.get("classification")):
+        detail_classification = clean_text(detail.get("classification"))
+        if detail_classification:
+            report["classification"] = detail_classification
+    if detail and detail_status == "error" and not clean_text(report.get("error")):
+        detail_error = clean_text(detail.get("error"))
+        if detail_error:
+            report["error"] = detail_error
     _apply_honest_zero_status(report)
     cls_context = classification_context_from_source_detail(report)
     zero_kept_classification = classify_zero_kept(cls_context)
