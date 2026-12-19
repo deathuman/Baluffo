@@ -15,6 +15,7 @@ from src.source_registry_pending_cleanup import (
     classify_weak_probe,
     load_weak_probes_csv,
     reprobe_weak_static_page,
+    reprobe_weak_static_pages,
 )
 
 _JOB_CARDS_HTML = """
@@ -49,7 +50,9 @@ def test_weak_probe_classification_distinguishes_healthy_from_dead_and_reprobe()
     assert classify_weak_probe("200", 0) == "empty_healthy"
     assert classify_weak_probe("200", 3) == "reprobe"
     assert classify_weak_probe("202", 0) == "review"
-    for status in ("404", "403", "421", "500", "503", "302", "0", ""):
+    assert classify_weak_probe("", 0) == "review"
+    assert classify_weak_probe(None, 0) == "review"
+    for status in ("404", "403", "421", "500", "503", "302", "0"):
         assert classify_weak_probe(status, 0) == "retire", status
     assert classify_weak_probe("404", 1, control_ok=False) == "review"
     assert classify_weak_probe("200", 0, control_ok=False) == "empty_healthy"
@@ -160,6 +163,22 @@ def test_reprobe_falls_back_to_browser_when_http_is_blocked() -> None:
     assert result["jobs"] == 2
 
 
+def test_reprobe_weak_static_pages_runs_a_batch_with_recorded_decisions() -> None:
+    rows = [
+        {"id": "static:listing_url:https://a.example/careers", "url": "https://a.example/careers"},
+        {"id": "static:listing_url:https://b.example/careers", "url": "https://b.example/careers"},
+    ]
+
+    results = reprobe_weak_static_pages(
+        rows, fetch_html=lambda url, _timeout: _JOB_CARDS_HTML if "a." in url else "<html></html>"
+    )
+
+    assert [(item["id"], item["decision"], item["jobs"]) for item in results] == [
+        ("static:listing_url:https://a.example/careers", "keep", 2),
+        ("static:listing_url:https://b.example/careers", "empty_healthy", 0),
+    ]
+
+
 def test_reprobe_200_with_zero_cards_is_empty_but_healthy() -> None:
     row = _static("https://studio.example/careers", jobsFound=2)
 
@@ -185,6 +204,12 @@ def test_live_snapshot_plan_matches_audit_counts() -> None:
         "rejected": [],
     }
     probes = load_weak_probes_csv(root / "retire_candidates.csv")
+    csv_retire_ids = {
+        source_id
+        for source_id, probe in probes.items()
+        if classify_weak_probe(probe["http"], probe["jobs"]) == "retire"
+    }
+    assert csv_retire_ids == set(WEAK_STATIC_DEAD_IDS)
 
     plan = build_pending_cleanup_plan(state, weak_probes=probes)
 

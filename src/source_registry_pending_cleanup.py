@@ -29,8 +29,6 @@ from src.source_registry_board_identity import (
 from src.source_registry_identity import canonicalize_careers_url, static_listing_url_alias
 
 MIGRATION_ID = "pending_weak_and_chain_cleanup_v1"
-ACTOR = "registry_pending_cleanup"
-WEAK_ACTIONS = frozenset({"retire", "empty_healthy", "reprobe", "review"})
 
 # The audit's 45 dead or blocked weak static pages (HTTP not 200/202, with a
 # passing known-good control).  The live rows carry older probe evidence, so
@@ -112,10 +110,10 @@ def classify_weak_probe(http_status: Any, jobs: Any, *, control_ok: bool = True)
     """
     code = str(http_status if http_status is not None else "").strip().lower()
     job_count = _coerce_int(jobs) or 0
+    if not code:
+        return "review"
     if code == "200":
-        if job_count > 0:
-            return "reprobe"
-        return "empty_healthy"
+        return "reprobe" if job_count > 0 else "empty_healthy"
     if code == "202":
         return "review"
     return "retire" if control_ok else "review"
@@ -447,7 +445,7 @@ def _browser_probe(
 ) -> tuple[str, int | None, str]:
     try:
         browser_html, browser_error = try_browser(url, int(timeout_s))
-    except (OSError, RuntimeError, TimeoutError, ValueError) as exc:
+    except (OSError, RuntimeError, TimeoutError, ValueError, OverflowError) as exc:
         return "", None, str(exc)
     if not browser_html:
         return "", None, str(browser_error or "")
@@ -486,7 +484,7 @@ def reprobe_weak_static_page(
     try:
         html = str(fetch_html(url, int(timeout_s)) or "")
         method = "card_extractor"
-    except (OSError, RuntimeError, TimeoutError, ValueError) as exc:
+    except (OSError, RuntimeError, TimeoutError, ValueError, OverflowError) as exc:
         error = str(exc)
     jobs = _html_job_count(row, html, url) if html else None
     if try_browser is not None and (jobs is None or jobs == 0):
@@ -503,14 +501,53 @@ def reprobe_weak_static_page(
     return _reprobe_result(row_id, url, decision=decision, jobs=jobs, method=method)
 
 
+def _default_browser_probe(url: str, timeout_s: int) -> tuple[str, str]:
+    try:
+        from src.jobs.pipeline_source_loop import resolve_fetch_browser_fallback_helper
+
+        helper = resolve_fetch_browser_fallback_helper()
+    except ImportError:
+        return "", "browser fallback unavailable"
+    if helper is None:
+        return "", "browser fallback unavailable"
+    try:
+        return helper(url, int(timeout_s))
+    except (OSError, RuntimeError, TimeoutError, ValueError, OverflowError) as exc:
+        return "", str(exc)
+
+
+def reprobe_weak_static_pages(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    fetch_html: Callable[[str, int], str] | None = None,
+    try_browser: Callable[[str, int], tuple[str, str]] | None = None,
+    timeout_s: int = 10,
+    browser_fallback: bool = False,
+) -> list[dict[str, Any]]:
+    """Run the card/browser re-probe over the past-jobs weak page rows."""
+    browser = try_browser
+    if browser is None and browser_fallback:
+        browser = _default_browser_probe
+    results: list[dict[str, Any]] = []
+    for entry in rows:
+        row = dict(entry)
+        if not row.get("listing_url") and row.get("url"):
+            row["listing_url"] = row["url"]
+        results.append(
+            reprobe_weak_static_page(
+                row, fetch_html=fetch_html, try_browser=browser, timeout_s=timeout_s
+            )
+        )
+    return results
+
+
 __all__ = [
-    "ACTOR",
     "MIGRATION_ID",
-    "WEAK_ACTIONS",
     "WEAK_STATIC_DEAD_IDS",
     "build_pending_cleanup_plan",
     "build_same_studio_chains",
     "classify_weak_probe",
     "load_weak_probes_csv",
     "reprobe_weak_static_page",
+    "reprobe_weak_static_pages",
 ]

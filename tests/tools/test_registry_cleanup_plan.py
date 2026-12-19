@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from tests.tools.registry_cleanup_plan_helpers import (
@@ -198,6 +200,82 @@ def test_pending_cleanup_plan_classifies_snapshot_without_writing(tmp_path: Path
     assert plan["counts"]["merge_rows"] == 1
     assert plan["chains"][0]["canonicalId"] == "static:listing_url:https://studio.example/careers"
     assert snapshot.read_bytes() == before
+
+
+def test_pending_cleanup_reprobe_cli_runs_card_extractor_on_past_jobs_pages(
+    tmp_path: Path,
+) -> None:
+    job_cards = (
+        b'<html><body><table class="jobs-table"><tbody>'
+        b'<tr class="job-row"><td><a href="/jobs/1">Gameplay Engineer</a></td>'
+        b"<td>Remote</td></tr></tbody></table></body></html>"
+    )
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            body = job_cards if self.path == "/jobs" else b"<html><body>empty</body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, _format: str, *_args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        jobs_url = f"http://127.0.0.1:{port}/jobs"
+        empty_url = f"http://127.0.0.1:{port}/empty"
+        jobs_id = f"static:listing_url:{jobs_url}"
+        empty_id = f"static:listing_url:{empty_url}"
+        snapshot = tmp_path / "snapshot.json"
+        snapshot.write_text(
+            json.dumps(
+                {
+                    "active_all": [],
+                    "pending_all": [
+                        {"id": jobs_id, "adapter": "static", "listing_url": jobs_url},
+                        {"id": empty_id, "adapter": "static", "listing_url": empty_url},
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        csv_path = tmp_path / "weak.csv"
+        csv_path.write_text(
+            "category,source_id,adapter,url,http,jobs,reason\n"
+            f"weak_static,{jobs_id},static,{jobs_url},200,2,reprobe\n"
+            f"weak_static,{empty_id},static,{empty_url},200,2,reprobe\n",
+            encoding="utf-8",
+        )
+        results_path = tmp_path / "reprobe.json"
+        result = _run(
+            "--pending-cleanup",
+            "--snapshot",
+            str(snapshot),
+            "--retire-candidates",
+            str(csv_path),
+            "--reprobe",
+            "--no-browser-reprobe",
+            "--reprobe-out",
+            str(results_path),
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert result.returncode == 0, result.stderr
+    assert "REPROBE RESULTS - 2 (keep 1, empty_healthy 1, failed 0)" in result.stdout
+    results = {item["id"]: item for item in json.loads(results_path.read_text(encoding="utf-8"))}
+    assert results[jobs_id]["decision"] == "keep"
+    assert results[jobs_id]["jobs"] == 1
+    assert results[jobs_id]["method"] == "card_extractor"
+    assert results[empty_id]["decision"] == "empty_healthy"
+    assert results[empty_id]["jobs"] == 0
 
 
 def test_host_matching_beats_the_registered_path(tmp_path: Path) -> None:

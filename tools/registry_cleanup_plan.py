@@ -71,6 +71,7 @@ from src.source_registry_io import load_json_array  # noqa: E402
 from src.source_registry_pending_cleanup import (  # noqa: E402
     build_pending_cleanup_plan,
     load_weak_probes_csv,
+    reprobe_weak_static_pages,
 )
 from src.source_registry_io_save import save_registry_state_atomic  # noqa: E402
 from src.source_registry_state import (  # noqa: E402
@@ -816,6 +817,24 @@ def render_pending_plan(
             f"  {chain['label']:<34} keep {chain['canonicalId']}  "
             f"remove {len(chain['removedIds'])}/{len(chain['duplicateIds'])}"
         )
+    reprobes = plan.get("reprobeResults")
+    if reprobes is not None:
+        summary = {
+            key: sum(1 for item in reprobes if item["decision"] == key)
+            for key in ("keep", "empty_healthy", "failed")
+        }
+        lines.extend(
+            [
+                "",
+                f"REPROBE RESULTS - {len(reprobes)} (keep {summary['keep']}, "
+                f"empty_healthy {summary['empty_healthy']}, failed {summary['failed']})",
+            ]
+        )
+        for item in reprobes:
+            lines.append(
+                f"  {item['id']}  decision={item['decision']}  jobs={item['jobs']}  "
+                f"method={item['method'] or '-'}  {item['error']}"
+            )
     lines.append("")
     lines.append("live changes apply through the app startup cleanup migration, not --apply here")
     return "\n".join(lines)
@@ -845,6 +864,17 @@ def _run_pending_cleanup(args: argparse.Namespace) -> int:
     registry_counts = {bucket: len(rows) for bucket, rows in state.items()}
     plan["registryCounts"] = registry_counts
     plan["apply"] = False
+    if args.reprobe:
+        results = reprobe_weak_static_pages(
+            plan["weak"]["reprobe"],
+            timeout_s=args.reprobe_timeout,
+            browser_fallback=not args.no_browser_reprobe,
+        )
+        plan["reprobeResults"] = results
+        if args.reprobe_out is not None:
+            args.reprobe_out.write_text(
+                json.dumps(results, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            )
     if args.json_out:
         args.json_out.write_text(
             json.dumps(plan, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
@@ -872,6 +902,23 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=None,
         help="audit retire_candidates.csv with weak_static HTTP/jobs evidence",
+    )
+    parser.add_argument(
+        "--reprobe",
+        action="store_true",
+        help="re-probe past-jobs weak pages with the card extractor or browser (network)",
+    )
+    parser.add_argument(
+        "--reprobe-out",
+        type=Path,
+        default=None,
+        help="write re-probe results JSON for the past-jobs weak pages",
+    )
+    parser.add_argument("--reprobe-timeout", type=int, default=10)
+    parser.add_argument(
+        "--no-browser-reprobe",
+        action="store_true",
+        help="skip the browser fallback during --reprobe (card extractor only)",
     )
     parser.add_argument("--verdicts", type=Path, default=DEFAULT_VERDICTS)
     parser.add_argument("--repoint-map", type=Path, default=None)
