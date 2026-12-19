@@ -32,7 +32,7 @@ def _json_error(exc: Exception) -> dict[str, Any]:
 
 
 class _DesktopLocalDataStore(Protocol):
-    def export_profile_data(self, uid: str, *, include_files: bool = False) -> dict[str, Any]: ...
+    def export_profile_data(self, uid: str, *, include_files: bool = True) -> dict[str, Any]: ...
 
     def get_attachment_blob(
         self, uid: str, job_key: str, attachment_id: str
@@ -154,8 +154,8 @@ def _handle_backup_export_file_route(
 ) -> bool:
     def _send_export_file() -> None:
         uid = (query.get("uid") or [""])[0]
-        include_files_raw = str((query.get("includeFiles") or ["0"])[0]).strip().lower()
-        include_files = include_files_raw in {"1", "true", "yes", "on"}
+        include_files_raw = str((query.get("includeFiles") or ["1"])[0]).strip().lower()
+        include_files = include_files_raw not in {"0", "false", "no", "off"}
         payload = api.desktop_local_data_store().export_profile_data(
             uid, include_files=include_files
         )

@@ -196,7 +196,7 @@ def _restore_source_policy_artifacts(
 
 
 def export_profile_data(
-    paths: LocalDataPaths, uid: str, include_files: bool = False
+    paths: LocalDataPaths, uid: str, include_files: bool = True
 ) -> dict[str, Any]:
     require_current_user(paths, uid)
     with LOCK:

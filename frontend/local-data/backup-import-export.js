@@ -52,7 +52,7 @@ export function parseBackupPayload(payload) {
 }
 
 export function buildProfileBackupPayload(uid, context) {
-  const includeFiles = Boolean(context.includeFiles);
+  const includeFiles = context.includeFiles !== false;
   const exportedAt = context.nowIso();
   const savedJobs = context.savedJobs
     .map(row => context.normalizeSavedJobRecord(uid, row))

@@ -162,7 +162,7 @@ class LocalDataStore:
             self.paths, uid, job_key, attachment_id
         )
 
-    def export_profile_data(self, uid: str, include_files: bool = False) -> dict[str, Any]:
+    def export_profile_data(self, uid: str, include_files: bool = True) -> dict[str, Any]:
         return local_data_store_backup_mod.export_profile_data(self.paths, uid, include_files)
 
     def import_profile_data(self, uid: str, payload: dict[str, Any]) -> dict[str, Any]:

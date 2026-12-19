@@ -40,7 +40,7 @@ class _DesktopLocalDataPostStore(Protocol):
 
     def delete_attachment_for_job(self, uid: str, job_key: str, attachment_id: str) -> None: ...
 
-    def export_profile_data(self, uid: str, include_files: bool = False) -> dict[str, Any]: ...
+    def export_profile_data(self, uid: str, include_files: bool = True) -> dict[str, Any]: ...
 
     def get_admin_overview(self, *, detail: str = "full") -> dict[str, Any]: ...
 
@@ -391,9 +391,10 @@ def handle_post(
     if path == "/desktop-local-data/backup/export":
 
         def _payload() -> dict[str, Any]:
+            options = _as_dict(payload_dict.get("options"))
             result = api.desktop_local_data_store().export_profile_data(
                 str(payload_dict.get("uid") or ""),
-                bool(_as_dict(payload_dict.get("options")).get("includeFiles")),
+                options.get("includeFiles", True) is not False,
             )
             return {"ok": True, "payload": result}
 

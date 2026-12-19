@@ -227,7 +227,22 @@ def test_backup_export_file_route_sends_json_or_zip(tmp_path: Path) -> None:
             "includeFiles": True,
             "rows": [1],
         }
+
+    default_handler = _CaptureBytesHandler()
+    assert (
+        handle_get(
+            default_handler,
+            api=api,
+            path="/desktop-local-data/backup/export-file",
+            query={"uid": ["user 1"]},
+        )
+        is True
+    )
+    default_response = default_handler.bytes_sent[-1]
+    assert default_response["content_type"] == "application/zip"
+    assert default_response["headers"]["filename"].endswith(".zip")
     assert store.calls == [
         ("export_profile_data", ("user 1", False)),
+        ("export_profile_data", ("user 1", True)),
         ("export_profile_data", ("user 1", True)),
     ]

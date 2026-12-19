@@ -142,6 +142,8 @@ test("desktop local-data client conforms to shared runtime contract", async () =
   assert.equal(typeof api.getAttachmentOpenUrl("u1", "job_1", "att_1"), "string");
   assert.equal(typeof api.getAttachmentDownloadUrl("u1", "job_1", "att_1"), "string");
   assert.equal(typeof api.getBackupExportUrl("u1"), "string");
+  assert.match(api.getBackupExportUrl("u1"), /includeFiles=1/);
+  assert.match(api.getBackupExportUrl("u1", { includeFiles: false }), /includeFiles=0/);
   assert.equal(global.window.JobAppLocalData, api);
   assert.ok(fetchCalls.some(url => url.includes("/ops/task-state?view=summary")));
 });

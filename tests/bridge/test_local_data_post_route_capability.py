@@ -199,6 +199,13 @@ def test_local_data_post_routes_accept_minimal_capability_object() -> None:
     )
     assert export.sent[-1]["payload"]["payload"]["includeFiles"] is True
 
+    default_export = _post(
+        api,
+        "/desktop-local-data/backup/export",
+        {"uid": "user-1"},
+    )
+    assert default_export.sent[-1]["payload"]["payload"]["includeFiles"] is True
+
     imported = _post(
         api,
         "/desktop-local-data/backup/import",

@@ -251,7 +251,9 @@ export function createSavedBoot(deps) {
     await runExportBackupFromModule({
       currentUser: deps.viewState.currentUser,
       savedPageService: deps.savedPageService,
-      includeFiles: Boolean(deps.dom.exportIncludeFilesEl?.checked),
+      includeFiles: deps.dom.exportIncludeFilesEl
+        ? Boolean(deps.dom.exportIncludeFilesEl.checked)
+        : true,
       showToast
     });
   }

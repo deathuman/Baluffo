@@ -474,7 +474,7 @@ export function createDesktopLocalDataApi({ onDesktopSessionLost = null } = {}) 
     getBackupExportUrl(uid, options = {}) {
       const query = new URLSearchParams({
         uid: String(uid || ""),
-        includeFiles: options?.includeFiles ? "1" : "0"
+        includeFiles: options?.includeFiles === false ? "0" : "1"
       });
       return `${BASE_URL}/backup/export-file?${query.toString()}`;
     },

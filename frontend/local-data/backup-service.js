@@ -65,7 +65,7 @@ export function createBackupDomain(deps) {
     const profiles = readProfiles();
     const profile = profiles.find(p => p.id === uid);
     const savedJobs = await listSavedJobs(uid);
-    const includeFiles = Boolean(options.includeFiles);
+    const includeFiles = options.includeFiles !== false;
     const attachments = await listAttachmentMetadata(uid);
     const serializedAttachments = includeFiles
       ? await Promise.all(attachments.map(row => serializeAttachmentWithBlob(row, stripAttachmentPk)))
