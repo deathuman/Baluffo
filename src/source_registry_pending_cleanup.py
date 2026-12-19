@@ -99,7 +99,7 @@ def _coerce_int(value: Any) -> int | None:
         return None
     try:
         return int(float(text))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
