@@ -16,6 +16,7 @@ from typing import Any
 
 from src.bridge import active_task_snapshot as _active_snapshot
 from src.bridge import ops_health as _ops_health
+from src.bridge import runtime_backup as _runtime_backup
 from src.bridge import storage_health as _storage_health
 from src.bridge.discovery_audit_artifacts import (
     load_page_fetch_lifecycle_receipt as load_page_fetch_lifecycle_receipt,
@@ -93,6 +94,7 @@ class OpsHealthDeps:
     get_source_quality_payload: Callable[[], dict[str, Any]] = field(
         default_factory=lambda: lambda: {}
     )
+    get_runtime_backup_age: Callable[[], dict[str, Any]] = field(default_factory=lambda: lambda: {})
     app_version: str = ""
     startup_ready: bool = False
 
@@ -139,6 +141,11 @@ class OpsApiHealthMixin(OpsApiState):
 
         return build_source_quality_summary(self.get_latest_source_quality_payload())
 
+    def _runtime_backup_age_status(self) -> dict[str, Any]:
+        return _runtime_backup.runtime_backup_age_status(
+            self._paths.jobs_fetch_report.parent, now=self._deps.now_utc()
+        )
+
     def build_ops_health_deps(self) -> OpsHealthDeps:
         return OpsHealthDeps(
             get_history=lambda: self.get_projected_run_history().rows,
@@ -176,6 +183,7 @@ class OpsApiHealthMixin(OpsApiState):
             get_updater_status_payload=self._deps.get_updater_status_payload,
             get_data_quality_latest=self.get_latest_data_quality_result,
             get_source_quality_payload=self.get_latest_source_quality_payload,
+            get_runtime_backup_age=self._runtime_backup_age_status,
             app_version=str(self._deps.app_version or ""),
             startup_ready=True
             if not bool(self._deps.desktop_mode)
@@ -672,6 +680,7 @@ class OpsApiHealthMixin(OpsApiState):
                     "latestHeartbeatAt": "",
                 },
                 "schedule": {},
+                "backup": self._runtime_backup_age_status(),
             }
 
     def compute_ops_health(self) -> dict[str, Any]:
@@ -755,6 +764,7 @@ class OpsApiHealthMixin(OpsApiState):
             "schedule": schedule,
             "dataQuality": data_quality,
             "sourceQuality": source_quality,
+            "backup": self._runtime_backup_age_status(),
             "pipeline": {
                 "active": pipeline_active,
                 "runId": str(

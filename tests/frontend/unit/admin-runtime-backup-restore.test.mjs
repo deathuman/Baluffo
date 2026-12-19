@@ -116,6 +116,63 @@ test("storage controller lists runtime backups and posts confirmed restore witho
   assert.match(status.textContent, /active pipeline/);
 });
 
+test("storage controller warns when the kept backup is older than 48 hours", async () => {
+  const select = createElement();
+  const downloadBtn = createElement({ hidden: true });
+  const downloadMeta = createElement();
+  const status = createElement();
+  const controller = createStorageBreakdownController({
+    refs: {
+      adminStorageBackupSelectEl: select,
+      adminStorageBackupDownloadBtnEl: downloadBtn,
+      adminStorageBackupDownloadMetaEl: downloadMeta,
+      adminStorageBackupStatusEl: status
+    },
+    getBridge: async () => ({
+      ok: true,
+      backups: [
+        {
+          backupId: "runtime-backup-20261217T100000Z",
+          createdAt: "2026-12-17T10:00:00Z",
+          appVersion: "1.2.3",
+          fileCount: 4,
+          bytes: 2048,
+          kept: true
+        }
+      ],
+      count: 1,
+      keptBackupId: "runtime-backup-20261217T100000Z",
+      keptBackup: {
+        backupId: "runtime-backup-20261217T100000Z",
+        createdAt: "2026-12-17T10:00:00Z",
+        appVersion: "1.2.3",
+        fileCount: 4,
+        bytes: 2048,
+        kept: true
+      },
+      backupAge: {
+        lastBackupAt: "2026-12-17T10:00:00Z",
+        age: "50h 0m",
+        ageHours: 50,
+        stale: true,
+        warning: "Last backup is older than 48 hours."
+      }
+    }),
+    formatBytes: value => `${value} B`,
+    confirmDelete: () => true
+  });
+
+  await controller.loadRuntimeBackups();
+
+  assert.equal(downloadBtn.hidden, false);
+  assert.match(downloadMeta.textContent, /Made 2026-12-17T10:00:00Z/);
+  assert.match(downloadMeta.textContent, /age 50h 0m/);
+  assert.match(status.textContent, /Kept backup: 2026-12-17T10:00:00Z/);
+  assert.match(status.textContent, /age 50h 0m/);
+  assert.match(status.textContent, /older than 48 hours/);
+  assert.equal(status.attributes["data-tone"], "warning");
+});
+
 test("storage controller previews an uploaded backup file and confirms the summary", async () => {
   const postCalls = [];
   const confirmations = [];

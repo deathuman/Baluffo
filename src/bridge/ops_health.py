@@ -1008,6 +1008,16 @@ def _ops_source_quality_payload(deps: Any) -> dict[str, Any]:
     return build_source_quality_summary(raw) if raw else {}
 
 
+def _ops_backup_status(deps: Any) -> dict[str, Any]:
+    get_backup_age = getattr(deps, "get_runtime_backup_age", None)
+    if not callable(get_backup_age):
+        return {}
+    try:
+        return as_json_object(get_backup_age())
+    except (OSError, TypeError, ValueError):
+        return {}
+
+
 def compute_ops_health(deps: Any) -> dict[str, Any]:
     """Build ops health payload. deps must have: get_history, get_fetch_report, get_state,
     now_iso, desktop_mode, desktop_last_activity_at, load_alert_state_fn, save_alert_state_fn,
@@ -1243,6 +1253,7 @@ def compute_ops_health(deps: Any) -> dict[str, Any]:
         "alerts": alerts_meta["alerts"],
         "suppressedAlertsCount": int(alerts_meta["suppressedCount"]),
         "historyCount": len(history),
+        "backup": _ops_backup_status(deps),
         "updater": {
             "currentVersion": str(updater_status.get("currentVersion") or app_version),
             "latestVersion": str(updater_status.get("latestVersion") or ""),

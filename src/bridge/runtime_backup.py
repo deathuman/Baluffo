@@ -47,6 +47,7 @@ RUNTIME_BACKUP_KEEP_COUNT = 1
 DAILY_KEEP_COUNT = RUNTIME_BACKUP_KEEP_COUNT
 WEEKLY_KEEP_COUNT = RUNTIME_BACKUP_KEEP_COUNT
 PRE_CHANGE_RETENTION_DAYS = 30
+BACKUP_AGE_WARNING_HOURS = 48
 BACKUP_SCHEMA_VERSION = 1
 _LOCAL_USER_DATA_DIR = "local-user-data"
 _RESTORE_MARKER_PREFIX = ".restore-active-"
@@ -506,6 +507,64 @@ def iter_runtime_backup_zip_chunks(
     yield eocd
 
 
+def _format_backup_age(seconds: int) -> str:
+    if seconds < 60:
+        return f"{seconds}s"
+    minutes = seconds // 60
+    if minutes < 60:
+        return f"{minutes}m"
+    hours = minutes // 60
+    if hours < 24:
+        return f"{hours}h {minutes % 60}m"
+    return f"{hours // 24}d {hours % 24}h"
+
+
+def runtime_backup_age_status(
+    data_dir: Path | str, *, now: datetime | None = None
+) -> dict[str, Any]:
+    rows = list_runtime_backups(data_dir)
+    currently = now or datetime.now(UTC)
+    if currently.tzinfo is None:
+        currently = currently.replace(tzinfo=UTC)
+    if not rows:
+        return {
+            "lastBackupAt": "",
+            "lastBackupId": "",
+            "ageSeconds": None,
+            "ageHours": None,
+            "age": "never",
+            "stale": True,
+            "olderThan48Hours": True,
+            "warning": "No automatic backup found.",
+            "thresholdHours": BACKUP_AGE_WARNING_HOURS,
+        }
+    latest = rows[0]
+    created_at = str(latest.get("createdAt") or "")
+    try:
+        created = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=UTC)
+        age_seconds = max(0, int((currently - created).total_seconds()))
+    except ValueError:
+        age_seconds = 0
+    age_hours = round(age_seconds / 3600, 1)
+    stale = age_seconds > BACKUP_AGE_WARNING_HOURS * 3600
+    warning = ""
+    if stale:
+        warning = f"Last backup is older than {BACKUP_AGE_WARNING_HOURS} hours."
+    return {
+        "lastBackupAt": created_at,
+        "lastBackupId": str(latest.get("backupId") or ""),
+        "ageSeconds": age_seconds,
+        "ageHours": age_hours,
+        "age": _format_backup_age(age_seconds),
+        "stale": stale,
+        "olderThan48Hours": stale,
+        "warning": warning,
+        "thresholdHours": BACKUP_AGE_WARNING_HOURS,
+    }
+
+
 def runtime_backup_download_info(data_dir: Path | str, backup_id: str = "") -> dict[str, Any]:
     rows = list_runtime_backups(data_dir)
     wanted = str(backup_id or "").strip()
@@ -538,6 +597,7 @@ def runtime_backups_payload(data_dir: Path | str) -> dict[str, Any]:
     kept_id = str(kept.get("backupId") or "") if kept else ""
     for row in rows:
         row["kept"] = bool(kept_id and row.get("backupId") == kept_id)
+    backup_age = runtime_backup_age_status(data_dir)
     kept_download_bytes = 0
     if kept:
         try:
@@ -553,6 +613,7 @@ def runtime_backups_payload(data_dir: Path | str) -> dict[str, Any]:
         "keptBackup": kept,
         "keptAt": str(kept.get("createdAt") or "") if kept else "",
         "keptDownloadBytes": kept_download_bytes,
+        "backupAge": backup_age,
         "policy": {
             "keepCount": RUNTIME_BACKUP_KEEP_COUNT,
             "dailyKeep": DAILY_KEEP_COUNT,

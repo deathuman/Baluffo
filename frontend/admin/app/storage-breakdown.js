@@ -269,6 +269,7 @@ export function createStorageBreakdownController({
   let rebuildPollTimer = null;
   let rebuildPollStartedAt = 0;
   let runtimeBackups = [];
+  let runtimeBackupAge = null;
   let backupRestoreInFlight = false;
 
   function backupEl(name) {
@@ -330,8 +331,9 @@ export function createStorageBreakdownController({
     const meta = backupEl("adminStorageBackupDownloadMetaEl");
     if (meta) {
       const kept = runtimeBackups[0] || null;
+      const ageText = runtimeBackupAge?.age ? ` · age ${runtimeBackupAge.age}` : "";
       meta.textContent = kept
-        ? `Made ${String(kept.createdAt || "unknown time")} · ${formatBytes(Math.max(0, Number(kept.downloadBytes ?? kept.bytes) || 0))}`
+        ? `Made ${String(kept.createdAt || "unknown time")}${ageText} · ${formatBytes(Math.max(0, Number(kept.downloadBytes ?? kept.bytes) || 0))}`
         : "";
     }
   }
@@ -362,19 +364,27 @@ export function createStorageBreakdownController({
         affectsReachability: false
       });
       runtimeBackups = Array.isArray(payload?.backups) ? payload.backups : [];
+      runtimeBackupAge = payload?.backupAge || null;
       renderBackupControls();
       const kept = payload?.keptBackup || runtimeBackups[0] || null;
       if (!runtimeBackups.length || !kept) {
-        setBackupStatus("No automatic backups yet");
+        const warning = String(runtimeBackupAge?.warning || "");
+        setBackupStatus(warning ? `No automatic backups yet · ${warning}` : "No automatic backups yet", warning ? "warning" : "");
       } else {
         const made = String(kept.createdAt || kept.backupId || "unknown time");
         const files = Math.max(0, Number(kept.fileCount) || 0);
         const size = formatBytes(Number(kept.bytes) || 0);
-        setBackupStatus(`Kept backup: ${made} · ${files} files · ${size}`);
+        const age = runtimeBackupAge?.age ? ` · age ${runtimeBackupAge.age}` : "";
+        const warning = String(runtimeBackupAge?.warning || "");
+        setBackupStatus(
+          `Kept backup: ${made} · ${files} files · ${size}${age}${warning ? ` · Warning: ${warning}` : ""}`,
+          warning ? "warning" : ""
+        );
       }
       return runtimeBackups;
     } catch (err) {
       runtimeBackups = [];
+      runtimeBackupAge = null;
       renderBackupControls();
       setBackupStatus(`Could not load backups: ${err?.message || err || "unknown error"}`, "warning");
       return null;
