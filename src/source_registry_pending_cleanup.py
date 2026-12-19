@@ -15,6 +15,7 @@ AI boundary verify: ``python -m pytest tests/test_source_registry_pending_cleanu
 from __future__ import annotations
 
 import csv
+import re
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -83,8 +84,56 @@ WEAK_STATIC_DEAD_IDS = frozenset(
         "static:listing_url:https://www.paradoxinteractive.com/careers",
     }
 )
+# The audit's 41 past-jobs weak static pages (HTTP 200 with jobs > 0).  Startup
+# auto-reprobe re-probes these rows with the card extractor or browser fallback.
+WEAK_STATIC_REPROBE_IDS = frozenset(
+    {
+        "static:listing_url:http://www.ekosystem.com",
+        "static:listing_url:https://athinkingape.com/careers/",
+        "static:listing_url:https://bethesdagamestudios.com/#careers",
+        "static:listing_url:https://bkomstudios.com/careers",
+        "static:listing_url:https://bkomstudios.com/jobs",
+        "static:listing_url:https://careers.draftkings.com/jobs/",
+        "static:listing_url:https://careers.dsdambuster.com/vacancies",
+        "static:listing_url:https://careers.epam.com/en/jobs",
+        "static:listing_url:https://careers.miniclip.com/careers?locale=en_gb",
+        "static:listing_url:https://careers.miniclip.com/jobs?locale=en_gb",
+        "static:listing_url:https://careers.playstation.com/#listings",
+        "static:listing_url:https://fusegames.com/careers",
+        "static:listing_url:https://hangar13games.com/careers/",
+        "static:listing_url:https://joinbytedance.com/search",
+        "static:listing_url:https://jyammagames.com/careers-art/",
+        "static:listing_url:https://lilsnack.co/company/jobs",
+        "static:listing_url:https://midwestgames.com/jobs",
+        "static:listing_url:https://nocodestudio.com/jobs",
+        "static:listing_url:https://outfit7.com/careers",
+        "static:listing_url:https://playags.com",
+        "static:listing_url:https://recruit.kakaogames.com/en/",
+        "static:listing_url:https://softrains.games",
+        "static:listing_url:https://tempogames.com/careers",
+        "static:listing_url:https://www.artstation.com/jobs/c/scansmatter",
+        "static:listing_url:https://www.bandainamcoent.com/careers#join",
+        "static:listing_url:https://www.cipsoft.com/de/karriere/stellenangebote",
+        "static:listing_url:https://www.crazylabs.com/careers/remote/",
+        "static:listing_url:https://www.crystald.com/careers",
+        "static:listing_url:https://www.gamecity.ne.jp/recruit/202305/",
+        "static:listing_url:https://www.grampus.co/career/insidegrampus",
+        "static:listing_url:https://www.matrixgames.com/careers",
+        "static:listing_url:https://www.matrixgames.com/jobs",
+        "static:listing_url:https://www.mobilityware.com/jobs/",
+        "static:listing_url:https://www.ninjatheory.com/careers/opportunities",
+        "static:listing_url:https://www.playtika.com/careers/all/",
+        "static:listing_url:https://www.pocketsizedhands.com/studio",
+        "static:listing_url:https://www.refold.io/index.html",
+        "static:listing_url:https://www.slitherine.com",
+        "static:listing_url:https://www.slitherine.com/careers",
+        "static:listing_url:https://www.slitherine.com/jobs",
+        "static:listing_url:https://www.spekter.games",
+    }
+)
 _RETIRE_REASON = "dead_or_blocked_weak_static_page"
 _MERGE_REASON = "same_studio_duplicate_page"
+_TERMINAL_BROWSER_STATUSES = frozenset({404, 410})
 
 
 def _row_id(row: Mapping[str, Any]) -> str:
@@ -417,6 +466,15 @@ def _html_job_count(row: Mapping[str, Any], html: str, url: str) -> int | None:
     return len(jobs)
 
 
+def http_status_from_error(error: str) -> int | None:
+    text = str(error or "")
+    match = re.search(r"\b(?:HTTP Error|HTTP)\s+([1-5]\d{2})\b", text, re.IGNORECASE)
+    if match:
+        return int(match.group(1))
+    match = re.search(r"(?<![:/\d])([45]\d{2})(?!\d)", text)
+    return int(match.group(1)) if match else None
+
+
 def _reprobe_result(
     row_id: str,
     url: str,
@@ -425,6 +483,7 @@ def _reprobe_result(
     jobs: int,
     method: str,
     error: str = "",
+    http_status: int | None = None,
 ) -> dict[str, Any]:
     return {
         "id": row_id,
@@ -434,6 +493,7 @@ def _reprobe_result(
         "jobs": jobs,
         "method": method,
         "error": error if decision == "failed" else "",
+        "httpStatus": http_status,
     }
 
 
@@ -481,27 +541,46 @@ def reprobe_weak_static_page(
     html = ""
     error = ""
     method = ""
+    http_status: int | None = None
     try:
         html = str(fetch_html(url, int(timeout_s)) or "")
         method = "card_extractor"
+        if html:
+            http_status = 200
     except (OSError, RuntimeError, TimeoutError, ValueError, OverflowError) as exc:
         error = str(exc)
+        http_status = http_status_from_error(error)
     jobs = _html_job_count(row, html, url) if html else None
-    if try_browser is not None and (jobs is None or jobs == 0):
+    if (
+        try_browser is not None
+        and (jobs is None or jobs == 0)
+        and http_status not in _TERMINAL_BROWSER_STATUSES
+    ):
         browser_html, browser_jobs, browser_error = _browser_probe(row, url, try_browser, timeout_s)
         if browser_jobs is not None:
             html, jobs, method, error = browser_html, browser_jobs, "browser_card_extractor", ""
+            http_status = 200
         elif not error:
             error = browser_error
+            if http_status is None:
+                http_status = http_status_from_error(browser_error)
     if not html or jobs is None:
         return _reprobe_result(
-            row_id, url, decision="failed", jobs=0, method=method, error=error or "no usable HTML"
+            row_id,
+            url,
+            decision="failed",
+            jobs=0,
+            method=method,
+            error=error or "no usable HTML",
+            http_status=http_status,
         )
     decision = "keep" if jobs > 0 else "empty_healthy"
-    return _reprobe_result(row_id, url, decision=decision, jobs=jobs, method=method)
+    return _reprobe_result(
+        row_id, url, decision=decision, jobs=jobs, method=method, http_status=http_status
+    )
 
 
-def _default_browser_probe(url: str, timeout_s: int) -> tuple[str, str]:
+def default_browser_probe(url: str, timeout_s: int) -> tuple[str, str]:
     try:
         from src.jobs.pipeline_source_loop import resolve_fetch_browser_fallback_helper
 
@@ -527,7 +606,7 @@ def reprobe_weak_static_pages(
     """Run the card/browser re-probe over the past-jobs weak page rows."""
     browser = try_browser
     if browser is None and browser_fallback:
-        browser = _default_browser_probe
+        browser = default_browser_probe
     results: list[dict[str, Any]] = []
     for entry in rows:
         row = dict(entry)
@@ -544,9 +623,12 @@ def reprobe_weak_static_pages(
 __all__ = [
     "MIGRATION_ID",
     "WEAK_STATIC_DEAD_IDS",
+    "WEAK_STATIC_REPROBE_IDS",
     "build_pending_cleanup_plan",
     "build_same_studio_chains",
     "classify_weak_probe",
+    "default_browser_probe",
+    "http_status_from_error",
     "load_weak_probes_csv",
     "reprobe_weak_static_page",
     "reprobe_weak_static_pages",

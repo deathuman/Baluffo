@@ -1499,16 +1499,89 @@ def run_data_fixes_sync(
     )
 
 
+def _run_startup_auto_reprobe(
+    data_dir: Path | str, *, now_iso_fn: Callable[[], str] = _now_iso
+) -> dict[str, Any]:
+    try:
+        from src.bridge import source_registry_pending_auto_reprobe as auto_reprobe
+
+        return auto_reprobe.run_pending_auto_reprobe(data_dir, now_iso_fn=now_iso_fn)
+    except Exception as exc:  # startup cleanup must never fail the whole seed sync
+        return {
+            "ok": False,
+            "status": "failed",
+            "migrationId": "pending_weak_auto_reprobe_v1",
+            "changed": False,
+            "changedCount": 0,
+            "probedCount": 0,
+            "approvedCount": 0,
+            "retiredCount": 0,
+            "keptPendingCount": 0,
+            "failedCount": 0,
+            "skippedRecentCount": 0,
+            "skippedLimitCount": 0,
+            "skippedTimeCount": 0,
+            "results": [],
+            "addedActiveRows": [],
+            "approvedRows": [],
+            "updatedPendingRows": [],
+            "retiredRows": [],
+            "tombstonedIds": [],
+            "backupPath": "",
+            "verification": None,
+            "statePath": "",
+            "errorCode": "pending_auto_reprobe_failed",
+            "error": str(exc),
+        }
+
+
+def _merge_auto_reprobe_receipt(
+    receipt: dict[str, Any], auto_reprobe: dict[str, Any]
+) -> dict[str, Any]:
+    if not auto_reprobe.get("changed"):
+        return receipt
+    receipt["status"] = "applied"
+    receipt["changed"] = True
+    receipt["changedCount"] = int(receipt.get("changedCount") or 0) + int(
+        auto_reprobe.get("changedCount") or 0
+    )
+    for key in (
+        "addedActiveRows",
+        "approvedRows",
+        "updatedPendingRows",
+        "retiredRows",
+        "tombstonedIds",
+    ):
+        receipt[key] = list(receipt.get(key) or []) + list(auto_reprobe.get(key) or [])
+    backup_path = str(auto_reprobe.get("backupPath") or "")
+    if backup_path:
+        backup_paths = list(receipt.get("backupPaths") or [])
+        previous_backup = str(receipt.get("backupPath") or "")
+        if previous_backup:
+            backup_paths.append(previous_backup)
+        backup_paths.append(backup_path)
+        receipt["backupPaths"] = backup_paths
+        receipt["backupPath"] = backup_path
+    receipt["verification"] = {"ok": True}
+    return receipt
+
+
 def run_seed_sync(
     data_dir: Path | str,
     *,
     now_iso_fn: Callable[[], str] = _now_iso,
     lock_timeout_s: float = DEFAULT_LOCK_TIMEOUT_S,
 ) -> dict[str, Any]:
-    """Run the startup registry migrations and return a combined receipt."""
-    return _run_migration_sequence(
+    """Run startup registry migrations, then the bounded pending target re-probe."""
+    receipt = _run_migration_sequence(
         data_dir,
         [PROVIDER_CUTOVER_SPEC, DATA_FIXES_SPEC, PENDING_CLEANUP_SPEC],
         now_iso_fn=now_iso_fn,
         lock_timeout_s=lock_timeout_s,
     )
+    if receipt.get("ok") is True and receipt.get("status") in {"applied", "noop"}:
+        auto_reprobe = _run_startup_auto_reprobe(data_dir, now_iso_fn=now_iso_fn)
+        receipt["autoReprobe"] = auto_reprobe
+        if auto_reprobe.get("changed"):
+            _merge_auto_reprobe_receipt(receipt, auto_reprobe)
+    return receipt

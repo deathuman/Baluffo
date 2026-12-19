@@ -332,14 +332,58 @@ def _run_startup_sheet_cleanup(root_mod: Any) -> JsonObject:
 
 def _startup_seed_sync_metric_fields(result: Any) -> JsonObject:
     payload = result if isinstance(result, dict) else {}
+    auto = payload.get("autoReprobe")
+    auto_reprobe = auto if isinstance(auto, dict) else {}
     return {
         "status": str(payload.get("status") or ""),
         "changed": bool(payload.get("changed")),
         "changedCount": _safe_startup_int(payload.get("changedCount")),
         "addedCount": len(payload.get("addedActiveRows") or []),
         "retiredCount": len(payload.get("retiredRows") or []),
+        "reprobeStatus": str(auto_reprobe.get("status") or ""),
+        "reprobeProbed": _safe_startup_int(auto_reprobe.get("probedCount")),
+        "reprobeApproved": _safe_startup_int(auto_reprobe.get("approvedCount")),
+        "reprobeRetired": _safe_startup_int(auto_reprobe.get("retiredCount")),
+        "reprobeKeptPending": _safe_startup_int(auto_reprobe.get("keptPendingCount")),
+        "reprobeFailed": _safe_startup_int(auto_reprobe.get("failedCount")),
+        "reprobeSkippedRecent": _safe_startup_int(auto_reprobe.get("skippedRecentCount")),
+        "reprobeSkippedLimit": _safe_startup_int(auto_reprobe.get("skippedLimitCount")),
+        "reprobeSkippedTime": _safe_startup_int(auto_reprobe.get("skippedTimeCount")),
+        "reprobeErrorCode": str(auto_reprobe.get("errorCode") or ""),
+        "reprobeError": str(auto_reprobe.get("error") or ""),
+        "reprobeResults": list(auto_reprobe.get("results") or []),
+        "reprobeStatePath": str(auto_reprobe.get("statePath") or ""),
         "errorCode": str(payload.get("errorCode") or ""),
     }
+
+
+def _log_startup_auto_reprobe(root_mod: Any, payload: dict[str, Any]) -> None:
+    auto = payload.get("autoReprobe")
+    auto_reprobe = auto if isinstance(auto, dict) else {}
+    if not auto_reprobe:
+        return
+    if auto_reprobe.get("ok") is False:
+        root_mod.bridge_log(
+            "warn",
+            "registry_pending_reprobe_startup_failed",
+            errorCode=auto_reprobe.get("errorCode"),
+            error=auto_reprobe.get("error"),
+            statePath=auto_reprobe.get("statePath"),
+        )
+    elif _safe_startup_int(auto_reprobe.get("targetCount")) > 0:
+        root_mod.bridge_log(
+            "info",
+            "registry_pending_reprobe_startup_recorded",
+            probedCount=auto_reprobe.get("probedCount"),
+            approvedCount=auto_reprobe.get("approvedCount"),
+            retiredCount=auto_reprobe.get("retiredCount"),
+            keptPendingCount=auto_reprobe.get("keptPendingCount"),
+            failedCount=auto_reprobe.get("failedCount"),
+            skippedRecentCount=auto_reprobe.get("skippedRecentCount"),
+            skippedLimitCount=auto_reprobe.get("skippedLimitCount"),
+            skippedTimeCount=auto_reprobe.get("skippedTimeCount"),
+            statePath=auto_reprobe.get("statePath"),
+        )
 
 
 def _run_startup_seed_sync(root_mod: Any) -> JsonObject:
@@ -382,6 +426,8 @@ def _run_startup_seed_sync(root_mod: Any) -> JsonObject:
                 error=payload.get("error"),
             )
         elif status == "applied":
+            auto = payload.get("autoReprobe")
+            auto_reprobe = auto if isinstance(auto, dict) else {}
             root_mod.bridge_log(
                 "info",
                 "registry_seed_sync_startup_applied",
@@ -390,7 +436,12 @@ def _run_startup_seed_sync(root_mod: Any) -> JsonObject:
                 addedCount=len(payload.get("addedActiveRows") or []),
                 retiredCount=len(payload.get("retiredRows") or []),
                 backupPath=payload.get("backupPath"),
+                reprobeProbed=auto_reprobe.get("probedCount", 0),
+                reprobeApproved=auto_reprobe.get("approvedCount", 0),
+                reprobeRetired=auto_reprobe.get("retiredCount", 0),
+                reprobeStatePath=auto_reprobe.get("statePath", ""),
             )
+        _log_startup_auto_reprobe(root_mod, payload)
     except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
         pass
     return payload
