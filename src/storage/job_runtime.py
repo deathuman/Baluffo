@@ -652,6 +652,58 @@ class JobRuntimeStore:
             unique.append(payload)
         return unique
 
+    def current_source_publication_stats(self) -> list[dict[str, Any]] | None:
+        """Distinct published jobs and duplicate/conflict share per source.
+
+        ``None`` means no current generation is published, so callers should
+        fall back to the JSON feed artifact. An empty list is authoritative.
+        """
+        generation = self.current_generation()
+        if not generation:
+            return None
+        rows = self.store.execute_read(
+            """
+            WITH per_job AS (
+                SELECT job_key, COUNT(*) AS source_entry_count
+                FROM job_sources
+                WHERE feed_generation = ?
+                GROUP BY job_key
+            ),
+            grouped AS (
+                SELECT
+                    COALESCE(
+                        NULLIF(lower(trim(js.source_name)), ''),
+                        NULLIF(lower(trim(js.source_id)), '')
+                    ) AS source_token,
+                    js.job_key,
+                    pj.source_entry_count
+                FROM job_sources js
+                JOIN per_job pj ON pj.job_key = js.job_key
+                WHERE js.feed_generation = ?
+            )
+            SELECT
+                source_token,
+                COUNT(DISTINCT job_key) AS published_row_count,
+                COUNT(
+                    DISTINCT CASE WHEN source_entry_count > 1 THEN job_key END
+                ) AS duplicate_or_conflict_count
+            FROM grouped
+            WHERE source_token IS NOT NULL AND source_token <> ''
+            GROUP BY source_token
+            ORDER BY published_row_count DESC, source_token ASC
+            """,
+            (generation, generation),
+        )
+        return [
+            {
+                "sourceKey": _clean_text(row.get("source_token")),
+                "publishedRowCount": int_or_default(row.get("published_row_count")),
+                "duplicateOrConflictCount": int_or_default(row.get("duplicate_or_conflict_count")),
+            }
+            for row in rows
+            if _clean_text(row.get("source_token"))
+        ]
+
     def rows_for_generation(self, generation: str) -> list[dict[str, Any]]:
         feed_generation = _clean_text(generation)
         if not feed_generation:

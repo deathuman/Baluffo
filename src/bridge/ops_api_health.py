@@ -90,6 +90,9 @@ class OpsHealthDeps:
     get_data_quality_latest: Callable[[], dict[str, Any]] = field(
         default_factory=lambda: lambda: {}
     )
+    get_source_quality_payload: Callable[[], dict[str, Any]] = field(
+        default_factory=lambda: lambda: {}
+    )
     app_version: str = ""
     startup_ready: bool = False
 
@@ -122,6 +125,19 @@ class OpsApiHealthMixin(OpsApiState):
         except (OSError, TypeError, ValueError):
             return {}
         return payload if isinstance(payload, dict) else {}
+
+    def get_latest_source_quality_payload(self) -> dict[str, Any]:
+        from src.bridge.source_quality import load_source_quality_payload
+
+        try:
+            return load_source_quality_payload(self._paths.jobs_fetch_report.parent)
+        except (OSError, TypeError, ValueError):
+            return {}
+
+    def get_latest_source_quality_summary(self) -> dict[str, Any]:
+        from src.bridge.source_quality import build_source_quality_summary
+
+        return build_source_quality_summary(self.get_latest_source_quality_payload())
 
     def build_ops_health_deps(self) -> OpsHealthDeps:
         return OpsHealthDeps(
@@ -159,6 +175,7 @@ class OpsApiHealthMixin(OpsApiState):
             get_jobs_pipeline_schedule_ops_entry=self._pipeline_schedule_ops_entry_cached,
             get_updater_status_payload=self._deps.get_updater_status_payload,
             get_data_quality_latest=self.get_latest_data_quality_result,
+            get_source_quality_payload=self.get_latest_source_quality_payload,
             app_version=str(self._deps.app_version or ""),
             startup_ready=True
             if not bool(self._deps.desktop_mode)
@@ -207,6 +224,7 @@ class OpsApiHealthMixin(OpsApiState):
         startup_ready = (
             True if not bool(self._deps.desktop_mode) else bool(owner_state.get("startedAt"))
         )
+        source_quality = self.get_latest_source_quality_summary()
         return {
             "service": "baluffo-bridge",
             "desktopMode": bool(self._deps.desktop_mode),
@@ -233,12 +251,13 @@ class OpsApiHealthMixin(OpsApiState):
             "fetchKpisDelayedDuringActiveRun": True,
             "alertsEvaluated": False,
             "alertBasis": "active-run-deferred",
-            "kpis": {},
+            "kpis": {"sourceQuality": source_quality},
             "schedule": {},
             "alerts": [],
             "suppressedAlertsCount": 0,
             "historyCount": 0,
             "dataQuality": self.get_latest_data_quality_result(),
+            "sourceQuality": source_quality,
         }
 
     def _summary_sidecar_inputs(self) -> _SummarySidecarInputs:
@@ -415,6 +434,7 @@ class OpsApiHealthMixin(OpsApiState):
                 severity = "warning"
             with time_operation("ops.dashboard_health.summary.data_quality"):
                 data_quality = self.get_latest_data_quality_result()
+            source_quality = self.get_latest_source_quality_summary()
             return {
                 "service": "baluffo-bridge",
                 "desktopMode": bool(self._deps.desktop_mode),
@@ -441,6 +461,7 @@ class OpsApiHealthMixin(OpsApiState):
                     "pendingApprovalsCount": pending_count,
                     "sourcePolicyRecommendationExport": {},
                     "registrySync": registry_sync,
+                    "sourceQuality": source_quality,
                     "probeLifecycle": probe_lifecycle,
                     "pageFetchLifecycle": page_fetch_lifecycle,
                 },
@@ -449,6 +470,7 @@ class OpsApiHealthMixin(OpsApiState):
                 "suppressedAlertsCount": suppressed_alerts_count,
                 "historyCount": len(history),
                 "dataQuality": data_quality,
+                "sourceQuality": source_quality,
                 "updater": {
                     "currentVersion": str(self._deps.app_version or ""),
                     "latestVersion": "",
@@ -705,6 +727,7 @@ class OpsApiHealthMixin(OpsApiState):
         if isinstance(pipeline_schedule, dict):
             schedule["pipeline"] = dict(pipeline_schedule)
         data_quality = self.get_latest_data_quality_result()
+        source_quality = self.get_latest_source_quality_summary()
         return {
             "service": "baluffo-bridge",
             "status": "healthy",
@@ -731,6 +754,7 @@ class OpsApiHealthMixin(OpsApiState):
             },
             "schedule": schedule,
             "dataQuality": data_quality,
+            "sourceQuality": source_quality,
             "pipeline": {
                 "active": pipeline_active,
                 "runId": str(

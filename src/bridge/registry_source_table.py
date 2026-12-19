@@ -37,6 +37,9 @@ _REGISTRY_SOURCE_TABLE_SCALAR_FIELDS = {
     "name",
     "pendingReason",
     "primaryBlocker",
+    "qualityBand",
+    "qualityScore",
+    "qualityUpdatedAt",
     "quarantineReason",
     "registryState",
     "retiredAt",
@@ -57,6 +60,7 @@ _REGISTRY_SOURCE_TABLE_SCALAR_FIELDS = {
 _REGISTRY_SOURCE_TABLE_ARRAY_FIELDS = {
     "approvalBlockers",
     "approvalBlockerLabels",
+    "qualityReasons",
     "rankReasons",
     "reasons",
 }

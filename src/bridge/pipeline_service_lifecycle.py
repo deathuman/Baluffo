@@ -107,6 +107,27 @@ class _PipelineServiceLifecycleMixin(PipelineServiceState):
                 error=str(exc),
             )
 
+    def _run_source_quality_refresh(self, payload: dict[str, Any] | None) -> None:
+        if not callable(self._pipeline_source_quality_callback):
+            return
+        run_id = str((payload or {}).get("runId") or "")
+        try:
+            result = self._pipeline_source_quality_callback(dict(payload or {}))
+            total_sources = len(result.get("sources") or {}) if isinstance(result, dict) else 0
+            self._bridge_log(
+                "info",
+                "jobs_pipeline_source_quality_completed",
+                runId=run_id,
+                totalSources=total_sources,
+            )
+        except Exception as exc:  # Quality scoring must never fail a terminal pipeline.
+            self._bridge_log(
+                "warning",
+                "jobs_pipeline_source_quality_failed",
+                runId=run_id,
+                error=str(exc),
+            )
+
     def _claim_post_publish_run(self, run_id: str, status: str) -> bool:
         if not run_id or status not in {"ok", "warning"}:
             return False
@@ -377,5 +398,15 @@ class _PipelineServiceLifecycleMixin(PipelineServiceState):
             clear_abort_request(self._control_data_dir, run_id)
         if status != "canceled":
             self._notify_pipeline_completion(completion_notification)
+        source_quality_payload = (
+            dict(post_publish_payload)
+            if isinstance(post_publish_payload, dict)
+            else {
+                "runId": run_id,
+                "status": status,
+                "finishedAt": finished_at,
+            }
+        )
         self._run_post_publish_callback(post_publish_payload)
         self._run_data_quality_check(post_publish_payload)
+        self._run_source_quality_refresh(source_quality_payload)

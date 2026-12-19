@@ -9,6 +9,7 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused source runtime s
 from __future__ import annotations
 
 import re
+import sqlite3
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
@@ -362,6 +363,91 @@ class SourceRuntimeStore:
             (*params, normalized_limit, normalized_offset),
         )
         return [_source_run_from_sql(row) for row in rows]
+
+    def recent_source_runs(self, *, run_limit: int = 10) -> list[dict[str, Any]]:
+        """Compact quality-relevant rows from the newest source-run batches."""
+        limit = max(1, int(run_limit or 10))
+        recent_cte = """
+            WITH recent_runs AS (
+                SELECT run_id,
+                       MAX(
+                           COALESCE(
+                               NULLIF(finished_at, ''),
+                               NULLIF(started_at, ''),
+                               updated_at
+                           )
+                       ) AS run_at
+                FROM source_runs
+                GROUP BY run_id
+                ORDER BY run_at DESC, run_id DESC
+                LIMIT ?
+            )
+        """
+        sql_with_json = f"""
+            {recent_cte}
+            SELECT sr.run_id, sr.source_key, sr.source_name, sr.status,
+                   sr.started_at, sr.finished_at, sr.fetched_count, sr.kept_count,
+                   sr.error,
+                   json_extract(sr.payload_json, '$.classification') AS classification,
+                   json_extract(
+                       sr.payload_json, '$.zeroKeptClassification'
+                   ) AS zero_kept_classification,
+                   json_extract(sr.payload_json, '$.failureBucket') AS failure_bucket,
+                   json_extract(
+                       sr.payload_json, '$.deadListingPageCount'
+                   ) AS dead_listing_page_count,
+                   COALESCE(
+                       json_extract(sr.payload_json, '$.lastHttpStatus'),
+                       json_extract(sr.payload_json, '$.httpStatus')
+                   ) AS last_http_status,
+                   json_extract(sr.payload_json, '$.sourceId') AS payload_source_id,
+                   json_extract(
+                       sr.payload_json, '$.sourceIdentity'
+                   ) AS payload_source_identity,
+                   json_extract(sr.payload_json, '$.weakSignal') AS weak_signal,
+                   json_extract(sr.payload_json, '$.jobsFound') AS jobs_found
+            FROM source_runs sr
+            JOIN recent_runs rr ON rr.run_id = sr.run_id
+            ORDER BY rr.run_at DESC, sr.ordinal ASC, sr.source_name ASC
+        """
+        try:
+            rows = self.store.execute_read(sql_with_json, (limit,))
+        except sqlite3.OperationalError:
+            rows = self.store.execute_read(
+                f"""
+                {recent_cte}
+                SELECT sr.run_id, sr.source_key, sr.source_name, sr.status,
+                       sr.started_at, sr.finished_at, sr.fetched_count, sr.kept_count,
+                       sr.error
+                FROM source_runs sr
+                JOIN recent_runs rr ON rr.run_id = sr.run_id
+                ORDER BY rr.run_at DESC, sr.ordinal ASC, sr.source_name ASC
+                """,
+                (limit,),
+            )
+        return [
+            {
+                "runId": _clean_text(row.get("run_id")),
+                "sourceKey": _clean_text(row.get("source_key")),
+                "name": _clean_text(row.get("source_name")) or _clean_text(row.get("source_key")),
+                "status": _clean_text(row.get("status")),
+                "startedAt": _clean_text(row.get("started_at")),
+                "finishedAt": _clean_text(row.get("finished_at")),
+                "fetchedCount": _coerce_int(row.get("fetched_count")),
+                "keptCount": _coerce_int(row.get("kept_count")),
+                "error": _clean_text(row.get("error")),
+                "classification": _clean_text(row.get("classification")),
+                "zeroKeptClassification": _clean_text(row.get("zero_kept_classification")),
+                "failureBucket": _clean_text(row.get("failure_bucket")),
+                "deadListingPageCount": _coerce_int(row.get("dead_listing_page_count")),
+                "lastHttpStatus": _coerce_int(row.get("last_http_status")),
+                "sourceId": _clean_text(row.get("payload_source_id")),
+                "sourceIdentity": _clean_text(row.get("payload_source_identity")),
+                "weakSignal": bool(row.get("weak_signal")),
+                "jobsFound": _coerce_int(row.get("jobs_found")),
+            }
+            for row in rows
+        ]
 
     def source_runs_for_parity(self, *, run_id: str, expected_count: int) -> list[dict[str, Any]]:
         """Read the full terminal report population for mirror parity checks.

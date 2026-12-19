@@ -17,6 +17,7 @@ from typing import Any
 
 from src.bridge.performance_profile import time_operation
 from src.bridge.registry_sync_summary import derive_registry_sync_summary
+from src.bridge.source_quality import build_source_quality_summary
 from src.shared.coerce import as_float as _safe_float
 from src.shared.fetch_report_progress import (
     resolve_final_output_count,
@@ -995,6 +996,18 @@ def _ops_data_quality_payload(deps: Any) -> dict[str, Any]:
             return {}
 
 
+def _ops_source_quality_payload(deps: Any) -> dict[str, Any]:
+    get_source_quality = getattr(deps, "get_source_quality_payload", None)
+    if not callable(get_source_quality):
+        return {}
+    with time_operation("ops.dashboard.source_quality"):
+        try:
+            raw = as_json_object(get_source_quality())
+        except (OSError, TypeError, ValueError):
+            return {}
+    return build_source_quality_summary(raw) if raw else {}
+
+
 def compute_ops_health(deps: Any) -> dict[str, Any]:
     """Build ops health payload. deps must have: get_history, get_fetch_report, get_state,
     now_iso, desktop_mode, desktop_last_activity_at, load_alert_state_fn, save_alert_state_fn,
@@ -1098,6 +1111,7 @@ def compute_ops_health(deps: Any) -> dict[str, Any]:
             except (OSError, TypeError, ValueError):
                 probe_lifecycle = {}
     data_quality = _ops_data_quality_payload(deps)
+    source_quality = _ops_source_quality_payload(deps)
 
     # The page-fetch receipt rides alongside the probe receipt, never under it: they answer
     # different questions (probe-wave abandonment vs directory/web-search page fetches) and a
@@ -1176,6 +1190,7 @@ def compute_ops_health(deps: Any) -> dict[str, Any]:
             "conservativeStaticCleanupProposals": conservative_static_cleanup_proposals,
             "sourcePolicyRecommendationExport": source_policy_recommendation_export,
             "registrySync": registry_sync,
+            "sourceQuality": source_quality,
             "probeLifecycle": probe_lifecycle,
             "pageFetchLifecycle": page_fetch_lifecycle,
             "socialExperiment": {
@@ -1224,6 +1239,7 @@ def compute_ops_health(deps: Any) -> dict[str, Any]:
         },
         "schedule": schedule,
         "dataQuality": data_quality,
+        "sourceQuality": source_quality,
         "alerts": alerts_meta["alerts"],
         "suppressedAlertsCount": int(alerts_meta["suppressedCount"]),
         "historyCount": len(history),

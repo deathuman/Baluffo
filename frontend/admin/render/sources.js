@@ -1,6 +1,13 @@
 import { escapeHtml, tooltipAttrs } from "../../shared/ui/index.js";
 import { ACTION_CENTER_ICONS } from "./action-center.js";
 
+const SOURCE_QUALITY_TONE_CLASS = {
+  good: "healthy",
+  watch: "warning",
+  weak: "critical",
+  dead: "critical"
+};
+
 // The source-ID affordance used to render a literal ASCII `i` in a 14px circle —
 // the last ASCII glyph on the page, where every other icon is a monochrome inline
 // SVG. Same `viewBox`/`currentColor` contract as the Action Center's icons, so it
@@ -175,6 +182,23 @@ export function renderSourcesTableHtml(
             : normalizedStatus === "warning" || normalizedStatus === "not_run" || normalizedStatus === "n/a"
               ? "warning"
               : "healthy";
+        const qualityBand = String(row?.qualityBand || "").trim().toLowerCase();
+        const qualityScore = Number(row?.qualityScore);
+        const qualityReasons = Array.isArray(row?.qualityReasons)
+          ? row.qualityReasons.map(value => String(value || "").trim()).filter(Boolean)
+          : [];
+        const qualityUpdatedAt = String(row?.qualityUpdatedAt || "").trim();
+        const qualityBandClass = ["good", "watch", "weak", "dead"].includes(qualityBand)
+          ? qualityBand
+          : "watch";
+        const qualityToneClass = SOURCE_QUALITY_TONE_CLASS[qualityBandClass] || "warning";
+        const qualityTitle = [
+          qualityReasons.join("; "),
+          qualityUpdatedAt ? `Updated ${qualityUpdatedAt}` : ""
+        ].filter(Boolean).join(" · ");
+        const qualityHtml = qualityBand && Number.isFinite(qualityScore)
+          ? `<span class="admin-status-chip admin-source-quality-chip ${qualityBandClass} ${qualityToneClass}"${tooltipAttrs(`Source quality ${qualityScore}/100 (${qualityBand})${qualityTitle ? `: ${qualityTitle}` : ""}`)}>Quality ${escapeHtml(String(qualityScore))} · ${escapeHtml(qualityBand)}</span>`
+          : "";
         const jobsFound = formatSourceJobsFound(row);
         const approvalStatus = typeof resolveSourceApprovalStatus === "function"
           ? resolveSourceApprovalStatus(row, mode)
@@ -262,7 +286,7 @@ export function renderSourcesTableHtml(
             <div class="admin-cell admin-source-name-cell" data-label="Name"><span class="admin-source-name-text">${name}</span>${evidenceHtml}</div>
             <div class="admin-cell" data-label="Adapter">${adapter}</div>
             <div class="admin-cell admin-source-url-cell" data-label="URL"><span class="admin-uid"${tooltipAttrs(sourceUrlRaw)}>${sourceUrl || "—"}</span></div>
-            <div class="admin-cell" data-label="Status"><span class="admin-status-chip ${statusClass}"${statusTitle}>${status}</span></div>
+            <div class="admin-cell admin-source-status-cell" data-label="Status"><span class="admin-source-status-stack"><span class="admin-status-chip ${statusClass}"${statusTitle}>${status}</span>${qualityHtml}</span></div>
             <div class="admin-cell" data-label="Jobs">${jobsFound}</div>
             <div class="admin-cell admin-source-approval-cell" data-label="Approval"><span class="admin-status-chip ${approvalClass}"${approvalTitle}>${approvalLabel}</span>${chainLineHtml}${chainActionsHtml}</div>
           </div>

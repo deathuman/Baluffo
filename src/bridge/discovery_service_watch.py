@@ -358,6 +358,7 @@ class DiscoveryServiceWatchMixin(DiscoveryServiceState):
             lastProgressAt=last_progress_at,
             ownerAbort=owner_abort,
         )
+        self._refresh_source_quality_scores()
 
     def _discovery_report_finished_since(self, report: dict[str, Any], started_dt: Any) -> bool:
         finished_at = str(report.get("finishedAt") or "")
@@ -417,6 +418,7 @@ class DiscoveryServiceWatchMixin(DiscoveryServiceState):
             report,
             finished_at=failed_at,
         )
+        self._refresh_source_quality_scores()
 
     def _stalled_discovery_watch_done(
         self,
@@ -679,3 +681,4 @@ class DiscoveryServiceWatchMixin(DiscoveryServiceState):
                 reason="discovery_completed",
                 error=str(exc),
             )
+        self._refresh_source_quality_scores()

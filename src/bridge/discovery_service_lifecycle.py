@@ -121,6 +121,7 @@ class DiscoveryServiceLifecycleMixin(DiscoveryServiceState):
                 ],
                 snapshot_at=str(report.get("finishedAt") or canceled_at),
             )
+        self._refresh_source_quality_scores()
         return report
 
     def _read_discovery_report(self) -> dict[str, Any]:

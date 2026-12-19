@@ -117,6 +117,7 @@ class PipelineService(
         pipeline_completion_notifier: Callable[[dict[str, Any]], Any] | None = None,
         pipeline_post_publish_callback: Callable[[dict[str, Any]], Any] | None = None,
         pipeline_data_quality_callback: Callable[[dict[str, Any]], Any] | None = None,
+        pipeline_source_quality_callback: Callable[[dict[str, Any]], Any] | None = None,
         control_data_dir: Path | None = None,
         container_mode: bool = False,
     ) -> None:
@@ -158,6 +159,7 @@ class PipelineService(
         self._completion_notification_run_id = ""
         self._pipeline_post_publish_callback = pipeline_post_publish_callback
         self._pipeline_data_quality_callback = pipeline_data_quality_callback
+        self._pipeline_source_quality_callback = pipeline_source_quality_callback
         self._post_publish_run_id = ""
         self._control_data_dir = Path(control_data_dir) if control_data_dir is not None else None
         self._container_mode = bool(container_mode)

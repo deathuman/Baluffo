@@ -81,6 +81,7 @@ class _SyncServiceLike(Protocol):
 
 class _RegistryServiceLike(Protocol):
     def ensure_active_registry(self) -> list[JsonObject]: ...
+    def load_state(self) -> dict[str, list[JsonObject]]: ...
 
 
 class _DiscoveryServiceLike(Protocol):
@@ -519,6 +520,28 @@ def get_registry_service(*, root_mod: Any) -> _RegistryServiceLike:
         return cast(_RegistryServiceLike, services.registry_service)
 
 
+def _source_quality_refresh_callback(
+    root_mod: Any, *, stub_success_mode: bool = False
+) -> Callable[[], JsonObject] | None:
+    if stub_success_mode:
+        return None
+
+    def callback() -> JsonObject:
+        from src.bridge.source_quality import refresh_source_quality_scores
+
+        return cast(
+            JsonObject,
+            refresh_source_quality_scores(
+                data_dir=Path(root_mod.RUNTIME_CONFIG.data_dir),
+                registry_state=get_registry_service(root_mod=root_mod).load_state(),
+                now_iso=root_mod.now_iso,
+                now_utc=root_mod.now_utc,
+            ),
+        )
+
+    return callback
+
+
 def get_discovery_service(*, root_mod: Any) -> _DiscoveryServiceLike:
     current_paths = (
         Path(root_mod.DISCOVERY_REPORT_PATH),
@@ -568,6 +591,7 @@ def get_discovery_service(*, root_mod: Any) -> _DiscoveryServiceLike:
                     registry_storage_signature=lambda: (
                         root_mod._get_registry_service().registry_storage_signature()
                     ),
+                    refresh_source_quality=_source_quality_refresh_callback(root_mod),
                     load_sync_runtime_state=root_mod.load_sync_runtime_state,
                     maybe_trigger_auto_sync_push=root_mod._maybe_trigger_auto_sync_push,
                     mark_discovery_sync_finished=root_mod._mark_discovery_sync_finished,
@@ -796,6 +820,19 @@ def _pipeline_data_quality_callback(
     return callback
 
 
+def _pipeline_source_quality_callback(
+    root_mod: Any, *, stub_success_mode: bool
+) -> Callable[[dict[str, Any]], JsonObject] | None:
+    refresh = _source_quality_refresh_callback(root_mod, stub_success_mode=stub_success_mode)
+    if refresh is None:
+        return None
+
+    def callback(_payload: dict[str, Any]) -> JsonObject:
+        return refresh()
+
+    return callback
+
+
 def get_pipeline_service(*, root_mod: Any) -> _PipelineServiceLike:
     services = root_mod.BRIDGE_SERVICES
     with services.pipeline_service_lock:
@@ -956,6 +993,9 @@ def get_pipeline_service(*, root_mod: Any) -> _PipelineServiceLike:
                 pipeline_completion_notifier=pipeline_completion_notifier,
                 pipeline_post_publish_callback=pipeline_post_publish_callback,
                 pipeline_data_quality_callback=_pipeline_data_quality_callback(
+                    root_mod, stub_success_mode=stub_success_mode
+                ),
+                pipeline_source_quality_callback=_pipeline_source_quality_callback(
                     root_mod, stub_success_mode=stub_success_mode
                 ),
                 control_data_dir=getattr(root_mod.RUNTIME_CONFIG, "data_dir", None),

@@ -63,6 +63,7 @@ RUNTIME_STATE_FILES: tuple[str, ...] = (
     "source-discovery-report.json",
     "source-policy-recommendations.json",
     "source-policy-review-state.json",
+    "source-quality-scores.json",
     "source-sync-runtime.json",
     "source-sync-config.json",
     "sync-live-task.json",

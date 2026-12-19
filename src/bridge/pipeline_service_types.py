@@ -76,6 +76,7 @@ class PipelineServiceState:
     _completion_notification_run_id: str
     _pipeline_post_publish_callback: Callable[[dict[str, Any]], Any] | None
     _pipeline_data_quality_callback: Callable[[dict[str, Any]], Any] | None
+    _pipeline_source_quality_callback: Callable[[dict[str, Any]], Any] | None
     _post_publish_run_id: str
     _control_data_dir: Path | None
     _container_mode: bool

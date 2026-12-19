@@ -29,6 +29,12 @@ from src.bridge.registry_tombstones import filter_tombstoned_rows
 from src.bridge.registry_tombstones import load_tombstones as load_registry_tombstones
 from src.bridge.registry_tombstones import normalize_tombstones as normalize_registry_tombstones
 from src.bridge.registry_tombstones import save_tombstones as save_registry_tombstones
+from src.bridge.source_quality import (
+    SOURCE_QUALITY_FILENAME,
+    apply_source_quality_to_registry_row,
+    load_source_quality_payload,
+    source_quality_lookup_index,
+)
 from src.bridge.storage_health import (
     get_storage_store,
 )
@@ -179,6 +185,9 @@ class RegistryService:
             "duplicates": [],
             "safeAutomation": self._empty_safe_automation_report(),
         }
+        self._source_quality_cache: (
+            tuple[tuple[int, int, str], dict[str, dict[str, Any]]] | None
+        ) = None
 
     @contextmanager
     def operation(self) -> Iterator[_RegistryOperation]:
@@ -1206,6 +1215,13 @@ class RegistryService:
         )
         if "pending" in rows and review_index is not None:
             rows["pending"] = apply_pending_review_annotations(rows["pending"], review_index)
+        quality_index = self._source_quality_lookup_index()
+        rows = {
+            bucket: [
+                apply_source_quality_to_registry_row(row, quality_index) for row in bucket_rows
+            ]
+            for bucket, bucket_rows in rows.items()
+        }
         return {
             "ok": True,
             "summaryView": True,
@@ -1379,8 +1395,14 @@ class RegistryService:
             )
             for bucket in buckets
         }
+        quality_index = self._source_quality_lookup_index()
         compact_sources = {
-            bucket: [compact_registry_source_table_row(row) for row in pages[bucket]["rows"]]
+            bucket: [
+                compact_registry_source_table_row(
+                    apply_source_quality_to_registry_row(row, quality_index)
+                )
+                for row in pages[bucket]["rows"]
+            ]
             for bucket in buckets
         }
         if "pending" in compact_sources:
@@ -1404,6 +1426,27 @@ class RegistryService:
                 **self._table_paging_meta(summary_counts, pages),
             },
         }
+
+    def _source_quality_lookup_index(self) -> dict[str, dict[str, Any]]:
+        try:
+            path = self._data_dir / SOURCE_QUALITY_FILENAME
+            if not path.is_file():
+                self._source_quality_cache = None
+                return {}
+            stat = path.stat()
+            signature = (
+                int(stat.st_mtime_ns),
+                int(stat.st_size),
+                sha256(path.read_bytes()).hexdigest(),
+            )
+            cached = self._source_quality_cache
+            if cached is not None and cached[0] == signature:
+                return cached[1]
+            index = source_quality_lookup_index(load_source_quality_payload(self._data_dir))
+            self._source_quality_cache = (signature, index)
+            return index
+        except _STORAGE_OPERATION_ERRORS:
+            return {}
 
     @staticmethod
     def _json_table_page(

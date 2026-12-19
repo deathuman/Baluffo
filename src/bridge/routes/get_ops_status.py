@@ -21,6 +21,7 @@ from src.bridge.discovery_audit_artifacts import (
 from src.bridge.fetch_report_summary import fetch_report_summary_path
 from src.bridge.performance_profile import time_operation
 from src.bridge.routes.response_writer import BridgeResponseWriter
+from src.bridge.source_quality import SOURCE_QUALITY_FILENAME
 from src.shared.hashing import sha256_file
 
 # ponytail: idle-device Pi measurements put the uncached summary chains at
@@ -176,9 +177,10 @@ def _dashboard_health_sidecar_cache_key(api: _OpsStatusRouteApi) -> tuple[Any, .
     """Content identity for the sidecars the dashboard summary payload embeds.
 
     `compute_ops_dashboard_health_summary` reads the probe-wave receipt, the
-    page-fetch lifecycle sidecar and the fetch-report summary (the browser
-    alert's source) on every compute, so a republished, removed or recreated
-    sidecar must invalidate the TTL entry instead of waiting out the window.
+    page-fetch lifecycle sidecar, the fetch-report summary (the browser
+    alert's source), and the source-quality scores on every compute, so a
+    republished, removed or recreated sidecar must invalidate the TTL entry
+    instead of waiting out the window.
     Storage health is a live cached read, not a file, so it is not keyed here.
     """
     discovery_report = getattr(api, "DISCOVERY_REPORT_PATH", None)
@@ -186,7 +188,11 @@ def _dashboard_health_sidecar_cache_key(api: _OpsStatusRouteApi) -> tuple[Any, .
         return None
     data_dir = Path(discovery_report).parent
     signatures: list[Any] = []
-    for filename in (PROBE_LIFECYCLE_RECEIPT_FILENAME, PAGE_FETCH_LIFECYCLE_SIDECAR_FILENAME):
+    for filename in (
+        PROBE_LIFECYCLE_RECEIPT_FILENAME,
+        PAGE_FETCH_LIFECYCLE_SIDECAR_FILENAME,
+        SOURCE_QUALITY_FILENAME,
+    ):
         signatures.append(_sidecar_signature(data_dir / filename))
     report_path = getattr(api, "JOBS_FETCH_REPORT_PATH", None)
     signatures.append(

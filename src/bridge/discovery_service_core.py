@@ -65,6 +65,7 @@ class DiscoveryDeps:
     abort_discovery_owner: Callable[[str], dict[str, Any]] | None = None
     registry_operation: Callable[[], Any] | None = None
     registry_storage_signature: Callable[[], Any] | None = None
+    refresh_source_quality: Callable[[], Any] | None = None
 
 
 class DiscoveryServiceState:
@@ -72,6 +73,19 @@ class DiscoveryServiceState:
 
     _paths: DiscoveryPaths
     _deps: DiscoveryDeps
+
+    def _refresh_source_quality_scores(self) -> None:
+        callback = self._deps.refresh_source_quality
+        if not callable(callback):
+            return
+        try:
+            callback()
+        except Exception as exc:  # Quality scoring must never fail discovery finalization.
+            self._deps.bridge_log(
+                "warning",
+                "discovery_source_quality_refresh_failed",
+                error=str(exc),
+            )
 
     def get_saved_discovery_config_payload(self) -> dict[str, Any]:
         raise NotImplementedError
