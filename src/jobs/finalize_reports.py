@@ -143,9 +143,12 @@ def _write_review_queue_artifacts(
     source_reports: list[dict[str, Any]],
     lifecycle_finished_at: str,
     redirect_resolver: Any,
+    retired_source_ids: set[str] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     browser_fallback_queue_rows = build_browser_fallback_queue(
-        source_reports, generated_at=lifecycle_finished_at
+        source_reports,
+        generated_at=lifecycle_finished_at,
+        retired_source_ids=retired_source_ids,
     )
     write_text_if_changed(
         paths.browser_fallback_queue_path,

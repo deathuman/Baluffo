@@ -259,7 +259,13 @@ def derive_source_health(source_rows: Any) -> dict[str, Any]:
     zero_review_nonfailed_rows = [row for row in zero_review_rows if row["status"] != "error"]
     browser_rows = [row for row in rows if row["browserFallbackRecommended"]]
     browser_attempted_rows = [row for row in rows if row["browserFallbackAttempted"]]
-    browser_failed_rows = [row for row in browser_attempted_rows if not row["browserFallbackUsed"]]
+    browser_failed_rows = [
+        row
+        for row in browser_attempted_rows
+        if row["status"] == "error"
+        and not row["browserFallbackUsed"]
+        and row["detailStatus"] != "ok"
+    ]
     browser_environment_blocked_rows = [
         row for row in browser_attempted_rows if _browser_fallback_environment_blocked(row)
     ]

@@ -687,6 +687,42 @@ def _apply_fetch_failure_retirement(
     return summary
 
 
+def _write_post_retirement_review_queues(
+    *,
+    paths: Any,
+    report_payload: dict[str, Any],
+    source_reports: list[dict[str, Any]],
+    lifecycle_finished_at: str,
+    redirect_resolver: Any,
+    runtime_payload: dict[str, Any],
+) -> list[dict[str, Any]]:
+    retirement_section = report_payload.get("registryRetirement")
+    retired_source_ids = (
+        {
+            clean_text(source_id)
+            for source_id in retirement_section.get("retiredSourceIds") or []
+            if clean_text(source_id)
+        }
+        if isinstance(retirement_section, dict)
+        else set()
+    )
+    # Build the browser fallback queue only after retirement, so rows retired by
+    # this run do not stay in the queue for the next browser attempt.
+    browser_fallback_queue_rows, parser_regression_queue_rows = _write_review_queue_artifacts(
+        paths=paths,
+        source_reports=source_reports,
+        lifecycle_finished_at=lifecycle_finished_at,
+        redirect_resolver=redirect_resolver,
+        retired_source_ids=retired_source_ids,
+    )
+    runtime_payload["browserFallbackQueueCount"] = len(browser_fallback_queue_rows)
+    report_runtime = report_payload.get("runtime")
+    if isinstance(report_runtime, dict):
+        report_runtime["browserFallbackQueueCount"] = len(browser_fallback_queue_rows)
+    _log_rss("after review queues")
+    return parser_regression_queue_rows
+
+
 def _attach_source_coverage_and_retirement(
     *,
     paths: Any,
@@ -996,16 +1032,6 @@ def finalize_pipeline_run(
         wrote_availability_sweep_plan = availability["wroteSweep"]
         _log_rss("after availability artifacts")
         json_bytes, light_json_bytes = _output_sizes(paths)
-        _browser_fallback_queue_rows, parser_regression_queue_rows = _write_review_queue_artifacts(
-            paths=paths,
-            source_reports=source_reports,
-            lifecycle_finished_at=lifecycle_finished_at,
-            redirect_resolver=redirect_resolver,
-        )
-        # The queue is deduplicated by canonical page, so this count is unique
-        # queue pages, not fallback calls or unique source report rows.
-        runtime_payload["browserFallbackQueueCount"] = len(_browser_fallback_queue_rows)
-        _log_rss("after review queues")
         social_review_payload, social_review_path = _write_social_review_artifact(
             paths=paths,
             deduped_rows=deduped_rows,
@@ -1192,6 +1218,14 @@ def finalize_pipeline_run(
         finished_at=finished_at,
         startup_retirement=startup_retirement,
     )
+    parser_regression_queue_rows = _write_post_retirement_review_queues(
+        paths=paths,
+        report_payload=report_payload,
+        source_reports=source_reports,
+        lifecycle_finished_at=lifecycle_finished_at,
+        redirect_resolver=redirect_resolver,
+        runtime_payload=runtime_payload,
+    )
     snapshot_redirect_cache = getattr(redirect_resolver, "snapshot_cache", None)
     if callable(snapshot_redirect_cache):
         persisted_redirect_cache = {
@@ -1269,9 +1303,9 @@ def finalize_pipeline_run(
     # terminal write; the write and terminal-artifact segments are logged below.
     finalization_timings.update(_tail_segment_timings(tail_marks))
     finalization_timings["tailAssemblyMs"] = _tail_elapsed_ms(tail_marks)
-    report_runtime = report_payload.get("runtime")
-    if isinstance(report_runtime, dict):
-        report_runtime["finalizationTiming"] = dict(finalization_timings)
+    report_runtime_final = report_payload.get("runtime")
+    if isinstance(report_runtime_final, dict):
+        report_runtime_final["finalizationTiming"] = dict(finalization_timings)
     # Write the fetch evidence before the terminal report: readers act on the
     # report turning terminal (the pipeline refreshes the discovery report's
     # read-view counts there), so the source state must already be final.

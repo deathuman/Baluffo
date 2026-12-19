@@ -64,15 +64,23 @@ def build_browser_fallback_queue(
     source_reports: Sequence[dict[str, Any]],
     *,
     generated_at: str,
+    retired_source_ids: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     seen = set()
+    retired_ids = {
+        clean_text(value) for value in (retired_source_ids or set()) if clean_text(value)
+    }
     for report in json_object_rows(list(source_reports)):
+        if clean_text(report.get("sourceId")) in retired_ids:
+            continue
         for item in json_object_rows(report.get("details")):
             if not bool(item.get("browserFallbackRecommended")):
                 continue
             classification = norm_text(item.get("classification"))
             source_id = clean_text(item.get("sourceId"))
+            if source_id and source_id in retired_ids:
+                continue
             name = clean_text(item.get("name"))
             studio = clean_text(item.get("studio"))
             clean_pages = [

@@ -236,6 +236,46 @@ def test_split_brain_stale_aliases_do_not_override_fresh_counters() -> None:
     assert "zeroJobStreak" not in merged
 
 
+def test_browser_fallback_failed_counts_only_error_rows_not_ok_details() -> None:
+    rows = [
+        {
+            "name": "error_with_ok_detail",
+            "adapter": "static",
+            "status": "error",
+            "detailStatus": "ok",
+            "keptCount": 0,
+            "browserFallbackRecommended": True,
+            "browserFallbackAttempted": True,
+            "browserFallbackUsed": False,
+        },
+        {
+            "name": "ok_row",
+            "adapter": "static",
+            "status": "ok",
+            "details": [{"status": "ok"}],
+            "keptCount": 0,
+            "browserFallbackRecommended": True,
+            "browserFallbackAttempted": True,
+            "browserFallbackUsed": False,
+        },
+        {
+            "name": "error_row",
+            "adapter": "static",
+            "status": "error",
+            "detailStatus": "error",
+            "keptCount": 0,
+            "browserFallbackRecommended": True,
+            "browserFallbackAttempted": True,
+            "browserFallbackUsed": False,
+        },
+    ]
+
+    health = derive_source_health(rows)
+
+    assert health["browserFallbackAttemptedSources"] == 3
+    assert health["browserFallbackFailedSources"] == 1
+
+
 def test_derive_source_health_counts_environment_blocked_browser_sources() -> None:
     rows = [
         {
