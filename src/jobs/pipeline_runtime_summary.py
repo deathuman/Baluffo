@@ -425,6 +425,36 @@ def record_completed_source_report(
             completed_order.append(name)
 
 
+@dataclass(frozen=True)
+class FetchTaskPayloadSnapshot:
+    """Live task-state fields copied under ``task_lock`` for lock-free payload building."""
+
+    run_id: str
+    started_at: str
+    rows_snapshot: list[dict[str, Any]]
+    current_output_count: int
+    seeded_output_count: int
+    current_phase_key: str
+    current_phase_label: str
+    setup_progress_counts: dict[str, Any]
+    recent_events: list[dict[str, Any]]
+
+
+def capture_fetch_task_payload_snapshot(runtime: PipelineTaskRuntime) -> FetchTaskPayloadSnapshot:
+    """Copy the live task fields; the caller holds ``task_lock`` while this runs."""
+    return FetchTaskPayloadSnapshot(
+        run_id=str(getattr(runtime, "run_id", "") or ""),
+        started_at=str(getattr(runtime, "started_at", "") or ""),
+        rows_snapshot=snapshot_task_rows(runtime.task_rows),
+        current_output_count=max(0, int(getattr(runtime, "current_output_count", 0) or 0)),
+        seeded_output_count=max(0, int(getattr(runtime, "seeded_output_count", 0) or 0)),
+        current_phase_key=str(getattr(runtime, "current_phase_key", "") or ""),
+        current_phase_label=str(getattr(runtime, "current_phase_label", "") or ""),
+        setup_progress_counts=dict(getattr(runtime, "setup_progress_counts", {}) or {}),
+        recent_events=[dict(event) for event in list(getattr(runtime, "recent_events", []) or [])],
+    )
+
+
 def build_fetch_live_task_payload(
     *,
     runtime: PipelineTaskRuntime,
@@ -434,10 +464,29 @@ def build_fetch_live_task_payload(
     terminal_summary: dict[str, Any] | None = None,
     terminal_progress: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    rows_snapshot = snapshot_task_rows(runtime.task_rows)
+    return build_fetch_live_task_payload_from_snapshot(
+        capture_fetch_task_payload_snapshot(runtime),
+        report_path=report_path,
+        finished_at=finished_at,
+        terminal_error_code=terminal_error_code,
+        terminal_summary=terminal_summary,
+        terminal_progress=terminal_progress,
+    )
+
+
+def build_fetch_live_task_payload_from_snapshot(
+    snapshot: FetchTaskPayloadSnapshot,
+    *,
+    report_path: str,
+    finished_at: str = "",
+    terminal_error_code: str = "",
+    terminal_summary: dict[str, Any] | None = None,
+    terminal_progress: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    rows_snapshot = snapshot.rows_snapshot
     running = split_running_output_count(
-        runtime.current_output_count,
-        getattr(runtime, "seeded_output_count", 0),
+        snapshot.current_output_count,
+        snapshot.seeded_output_count,
     )
     summary = {
         "queued": sum(1 for row in rows_snapshot if row.get("status") == "queued"),
@@ -455,20 +504,20 @@ def build_fetch_live_task_payload(
     if terminal_summary:
         summary.update(dict(terminal_summary))
     error_code = str(terminal_error_code or "").strip()
-    setup_progress_counts = runtime.setup_progress_counts
+    setup_progress_counts = snapshot.setup_progress_counts
     task_progress = (
         dict(terminal_progress)
         if terminal_progress
         else build_fetch_task_progress_payload(
-            phase_key="completed" if finished_at else runtime.current_phase_key,
-            phase_label="Completed" if finished_at else runtime.current_phase_label,
+            phase_key="completed" if finished_at else snapshot.current_phase_key,
+            phase_label="Completed" if finished_at else snapshot.current_phase_label,
             task_rows={
                 str(row.get("name") or ""): row
                 for row in rows_snapshot
                 if str(row.get("name") or "").strip()
             },
-            output_count=runtime.current_output_count,
-            seeded_output_count=getattr(runtime, "seeded_output_count", 0),
+            output_count=snapshot.current_output_count,
+            seeded_output_count=snapshot.seeded_output_count,
             finished=bool(finished_at),
             extra_counts=dict(setup_progress_counts) if setup_progress_counts else None,
         )
@@ -492,15 +541,15 @@ def build_fetch_live_task_payload(
         build_live_task_payload(
             task_type="fetch",
             active=not bool(finished_at),
-            run_id=runtime.run_id,
-            started_at=runtime.started_at,
+            run_id=snapshot.run_id,
+            started_at=snapshot.started_at,
             finished_at=finished_at,
             heartbeat_at=now_iso(),
             status="error" if finished_at and error_code else ("ok" if finished_at else "running"),
             task_progress=task_progress,
             summary=summary,
             work_items=rows_snapshot,
-            recent_events=list(runtime.recent_events),
+            recent_events=list(snapshot.recent_events),
             outputs={"report": str(report_path)},
         ),
     )

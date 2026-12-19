@@ -10,6 +10,7 @@ reconcile_lifecycle_from_legacy  # unused variable (src\admin_bridge.py:464)
 migrate_legacy_task_state_to_lifecycle  # unused variable (src\admin_bridge.py:540)
 migrate_legacy_task_state_to_lifecycle  # unused function (src\bridge\admin_task_runtime.py:248)
 browserFallbackMaxWorkers  # unused variable (src\bridge\task_launch_fetcher_args.py:31)
+build_fetch_live_task_payload  # unused function (src\jobs\pipeline_runtime_summary.py) — direct tests
 active_run_id  # unused variable (src\bridge\pipeline_service.py:18)
 active_thread  # unused variable (src\bridge\pipeline_service.py:19)
 _.active_run_id  # unused attribute (src\bridge\pipeline_service.py:136)

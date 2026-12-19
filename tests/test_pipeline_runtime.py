@@ -430,9 +430,6 @@ def test_interim_task_state_write_skips_but_the_terminal_write_waits(
     from src.jobs import pipeline_runtime_writers
 
     monkeypatch.setattr(pipeline_runtime_writers, "TASK_STATE_LOCK_TIMEOUT_S", 0.2)
-    monkeypatch.setattr(
-        pipeline_runtime_writers, "build_fetch_live_task_payload", lambda **_kwargs: {}
-    )
     runtime = PipelineTaskRuntime(task_rows={})
     task_state_path = tmp_path / "task-state.json"
     write_task_state = make_task_state_writer(

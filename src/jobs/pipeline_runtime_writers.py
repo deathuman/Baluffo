@@ -29,11 +29,13 @@ from src.shared.live_task import (
 from src.shared.utils import now_iso
 
 from .pipeline_runtime_summary import (
+    FetchTaskPayloadSnapshot,
     PipelineTaskRuntime,
     build_active_pipeline_summary,
     build_active_source_rows,
-    build_fetch_live_task_payload,
+    build_fetch_live_task_payload_from_snapshot,
     build_fetch_task_progress_payload,
+    capture_fetch_task_payload_snapshot,
     snapshot_task_rows,
     update_fetch_runtime_phase,
     update_fetch_work_item_progress,
@@ -730,17 +732,26 @@ class _TaskStateWriter:
             )
             return
         try:
-            payload = self._build_payload_locked(
+            snapshot = self._snapshot_locked(finished_at=finished_at, force=force)
+        finally:
+            lock.release()
+        if snapshot is None:
+            return
+        payload = self._normalize_task_state_payload(
+            build_fetch_live_task_payload_from_snapshot(
+                snapshot,
+                report_path=str(self._report_path),
                 finished_at=finished_at,
-                force=force,
                 terminal_error_code=terminal_error_code,
                 terminal_summary=terminal_summary,
                 terminal_progress=terminal_progress,
-            )
-        finally:
-            lock.release()
-        if payload is not None:
-            self._write_payload(payload)
+            ),
+            run_id=self._run_id,
+            started_at=self._started_at,
+            finished_at=finished_at,
+            report_path=str(self._report_path),
+        )
+        self._write_payload(payload)
 
     def _close(self) -> None:
         with self._deferred_lock:
@@ -775,16 +786,13 @@ class _TaskStateWriter:
             self._deferred_timer = timer
             timer.start()
 
-    def _build_payload_locked(
+    def _snapshot_locked(
         self,
         *,
         finished_at: str,
         force: bool,
-        terminal_error_code: str,
-        terminal_summary: dict[str, Any] | None,
-        terminal_progress: dict[str, Any] | None,
-    ) -> dict[str, Any] | None:
-        """Snapshot live task state while the caller holds ``task_lock``."""
+    ) -> FetchTaskPayloadSnapshot | None:
+        """Copy live task state while the caller holds ``task_lock``."""
         if not finished_at and self._closed:
             return None
         now_mono = time.perf_counter()
@@ -795,20 +803,7 @@ class _TaskStateWriter:
             return None
         self._clear_deferred_write()
         self._runtime.last_task_write_monotonic = now_mono
-        return self._normalize_task_state_payload(
-            build_fetch_live_task_payload(
-                runtime=self._runtime,
-                report_path=str(self._report_path),
-                finished_at=finished_at,
-                terminal_error_code=terminal_error_code,
-                terminal_summary=terminal_summary,
-                terminal_progress=terminal_progress,
-            ),
-            run_id=self._run_id,
-            started_at=self._started_at,
-            finished_at=finished_at,
-            report_path=str(self._report_path),
-        )
+        return capture_fetch_task_payload_snapshot(self._runtime)
 
     def _write_payload(self, payload: dict[str, Any]) -> None:
         """Write task artifacts without ``task_lock``; ``_write_lock`` orders writers."""
