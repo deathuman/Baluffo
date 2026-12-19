@@ -55,6 +55,26 @@ def test_audit_counts_dropped_rows_duplicates_and_skipped_observations() -> None
     }
 
 
+def test_fresh_run_carries_defer_count_with_the_other_observations() -> None:
+    current = {
+        **_CURRENT,
+        "jobsFound": 0,
+        "deferCount": 0,
+        "lastProbedAt": "2026-07-01T09:00:00+00:00",
+    }
+    run = {
+        **_CURRENT,
+        "jobsFound": 0,
+        "deferCount": 4,
+        "lastProbedAt": "2026-07-01T10:00:00+00:00",
+    }
+
+    merged, restaged, updated = merge_run_pending_rows([current], [run])
+
+    assert (restaged, updated) == (0, 1)
+    assert merged[0]["deferCount"] == 4
+
+
 def test_stale_run_cannot_refill_a_field_the_authority_cleared() -> None:
     current = {
         **_CURRENT,

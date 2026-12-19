@@ -48,6 +48,7 @@ RUN_OBSERVATION_FIELDS = (
     "weakSignal",
     "deferred",
     "deferReason",
+    "deferCount",
     "promotionLane",
 )
 
