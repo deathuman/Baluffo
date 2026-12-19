@@ -154,6 +154,14 @@ _CITY_LOCATION_ALLOWLIST = {
     "boca raton",
     "beverly hills",
     "bien hoa",
+    "hà nội",
+    "ha noi",
+    "hồ chí minh",
+    "ho chi minh",
+    "quảng ngãi",
+    "quang ngai",
+    "vũng tàu",
+    "vung tau",
     "broken arrow",
     "burgess hill",
     "bad homburg",
@@ -967,7 +975,7 @@ def _looks_like_country_token(value: str) -> bool:
 
 
 def _location_candidate_words(value: str) -> list[str]:
-    return re.findall(r"[A-Za-zÀ-ÿ0-9']+", value)
+    return re.findall(r"[A-Za-z\u00C0-\u024F\u1E00-\u1EFF0-9']+", value)
 
 
 def _normalized_location_name(token: str) -> str:
@@ -1348,8 +1356,14 @@ def _classify_multi_city_words(token: str, words: list[str], alpha_words: list[s
         return "role_category"
     if "&" in token:
         return "role_category"
-    if "," in token and any(
-        word.islower() and word.lower() not in _CITY_LOCATION_PREFIX_WORDS for word in alpha_words
+    if (
+        "," in token
+        and sum(
+            1
+            for word in alpha_words
+            if word.islower() and word.lower() not in _CITY_LOCATION_PREFIX_WORDS
+        )
+        >= 2
     ):
         return "prose_bleed"
     if len(alpha_words) > 6 and not any(delimiter in token for delimiter in (",", "/", "-")):
