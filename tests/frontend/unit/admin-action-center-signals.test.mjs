@@ -100,11 +100,11 @@ test("failed-source copy separates zero-yield and browser-fallback counts", asyn
   await controller.pollActionCenter({ includeStorage: false });
 
   const html = refs.actionCenterItemsEl.innerHTML;
-  assert.match(html, /391 sources failed in the last fetch/);
+  assert.match(html, /391 sources had hard errors in the last fetch/);
   assert.match(html, /1,207 other zero-kept sources need review/);
   assert.match(
     html,
-    /391 sources failed in the last fetch; 1,207 other zero-kept sources need review; 206 sources need browser fallback; 48 sources attempted fallback; 35 of them failed/
+    /391 sources had hard errors in the last fetch; 1,207 other zero-kept sources need review; 206 sources need browser fallback; 48 sources attempted fallback; 35 of them failed/
   );
   assert.doesNotMatch(html, /2,055 kept zero jobs/);
   assert.equal((html.match(/class="action-center-signal /g) || []).length, 1);

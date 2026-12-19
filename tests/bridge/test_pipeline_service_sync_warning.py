@@ -69,7 +69,10 @@ def test_fetch_failure_warning_uses_defined_threshold() -> None:
     assert warning is not None
     assert warning["kind"] == "fetch_sources_failed"
     assert warning["threshold"] == 1
-    assert warning["message"] == "1 of 10 sources failed during fetch."
+    assert warning["message"] == (
+        "1 of 10 sources had hard errors during fetch; 0 sources kept zero jobs; "
+        "0 skipped or excluded."
+    )
 
 
 def test_pipeline_completes_with_warning_for_fetch_failures_and_snapshot_size() -> None:

@@ -362,29 +362,50 @@ class _PipelineServiceChildCoordinationMixin(PipelineServiceState):
     def _fetch_failure_warning(report: dict[str, Any]) -> dict[str, Any] | None:
         summary_value = report.get("summary")
         summary = summary_value if isinstance(summary_value, dict) else {}
-        try:
-            failed_sources = max(0, int(summary.get("failedSources") or 0))
-        except (TypeError, ValueError, OverflowError):
-            failed_sources = 0
-        if failed_sources < PIPELINE_FETCH_FAILURE_WARN_THRESHOLD:
+
+        def _count(*keys: str) -> int:
+            for key in keys:
+                if key not in summary:
+                    continue
+                try:
+                    return max(0, int(summary.get(key) or 0))
+                except (TypeError, ValueError, OverflowError):
+                    return 0
+            return 0
+
+        reported_failed = _count("failedSources")
+        hardness = _count("hardFailedSources", "failedSources")
+        if hardness < PIPELINE_FETCH_FAILURE_WARN_THRESHOLD:
             return None
-        try:
-            source_count = max(0, int(summary.get("sourceCount") or 0))
-        except (TypeError, ValueError, OverflowError):
-            source_count = 0
+        zero_jobs_kept = _count("zeroJobsKeptSources")
+        skipped_or_excluded = _count("skippedOrExcludedSources", "excludedSources")
+        source_count = _count("sourceCount")
         source_scope = (
-            f"{failed_sources} of {source_count} sources"
+            f"{hardness} of {source_count} sources had hard errors during fetch"
             if source_count > 0
-            else f"{failed_sources} source" + ("s" if failed_sources != 1 else "")
+            else f"{hardness} source"
+            + (
+                "s had hard errors during fetch"
+                if hardness != 1
+                else " had a hard error during fetch"
+            )
+        )
+        message = (
+            f"{source_scope}; {zero_jobs_kept} source"
+            f"{'s' if zero_jobs_kept != 1 else ''} kept zero jobs; "
+            f"{skipped_or_excluded} skipped or excluded."
         )
         return {
             "kind": FETCH_SOURCE_FAILURE_WARNING_KIND,
             "stage": "fetch",
-            "message": f"{source_scope} failed during fetch.",
-            "failedSources": failed_sources,
+            "message": message,
+            "failedSources": reported_failed if "failedSources" in summary else hardness,
+            "hardFailedSources": hardness,
+            "zeroJobsKeptSources": zero_jobs_kept,
+            "skippedOrExcludedSources": skipped_or_excluded,
             "sourceCount": source_count,
             "threshold": PIPELINE_FETCH_FAILURE_WARN_THRESHOLD,
-            "recommendedAction": "Review the failed sources in the fetch report before the next run.",
+            "recommendedAction": "Review the source errors in the fetch report before the next run.",
             "blocking": False,
             "clearedBy": "a later pipeline fetch below the failed-source warning threshold",
         }

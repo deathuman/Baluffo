@@ -4,8 +4,15 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.bridge.fetch_report_summary import compact_source_health_summary
+from src.jobs.common.contracts_source_health import (
+    derive_source_health,
+    normalize_source_health_payload,
+    source_outcome_split,
+)
 from src.jobs.common.contracts_source_reports import normalize_source_report_row
 from src.jobs.pipeline_source_results import _classify_report_outcome
+from src.jobs.reporting_summary import build_pipeline_summary
 
 
 def _zero_report(**overrides: Any) -> dict[str, Any]:
@@ -110,3 +117,71 @@ def test_detail_status_is_carried_on_pipeline_and_normalized_rows() -> None:
     assert report["detailStatus"] == "ok"
     assert normalized["detailStatus"] == "ok"
     assert derived["detailStatus"] == "ok"
+
+
+def test_outcome_split_matches_summary_source_health_and_compact_kpis() -> None:
+    rows = [
+        _zero_report(
+            name="hard-error",
+            status="error",
+            keptCount=0,
+            detailStatus="error",
+            details=[{"status": "error", "error": "dead listing page"}],
+        ),
+        _zero_report(
+            name="zero-kept",
+            status="ok",
+            keptCount=0,
+            detailStatus="ok",
+            details=[{"status": "ok", "error": ""}],
+        ),
+        _zero_report(
+            name="skipped-cached",
+            status="ok",
+            keptCount=0,
+            detailStatus="excluded",
+            details=[{"status": "excluded", "httpStatus": 304}],
+        ),
+        _zero_report(name="skipped-top", status="excluded", keptCount=0),
+        _zero_report(
+            name="no-detail-zero",
+            status="error",
+            keptCount=0,
+            adapter="oracle_hcm",
+        ),
+        _zero_report(
+            name="healthy",
+            status="ok",
+            keptCount=3,
+            detailStatus="ok",
+            details=[{"status": "ok", "keptCount": 3}],
+        ),
+    ]
+
+    summary = build_pipeline_summary(
+        {},
+        [],
+        rows,
+        canonical_count=3,
+        preserved_previous=False,
+        active_source_count=6,
+        pending_source_count=0,
+        newly_approved_since_last_run=0,
+        json_bytes=0,
+        light_json_bytes=0,
+    )
+    health = derive_source_health(rows)
+    normalized_health = normalize_source_health_payload(health, rows)
+    compact = compact_source_health_summary(normalized_health)
+
+    expected = {
+        "hardFailedSources": 1,
+        "zeroJobsKeptSources": 2,
+        "skippedOrExcludedSources": 2,
+    }
+    assert source_outcome_split(rows) == expected
+    for key, value in expected.items():
+        assert summary[key] == value
+        assert health[key] == value
+        assert normalized_health[key] == value
+        assert compact[key] == value

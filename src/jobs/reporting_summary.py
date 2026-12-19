@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from src.jobs.common.contracts_fetch_report import count_skipped_sources, count_source_statuses
+from src.jobs.common.contracts_source_health import source_outcome_split
 from src.jobs.common.registry import registry_entries
 from src.jobs.common.registry_defaults import REDUNDANT_STATIC_IF_PROVIDER
 from src.jobs.models import CanonicalJob
@@ -101,6 +102,7 @@ def build_pipeline_summary(
             cache_decision_counts[decision] = int(cache_decision_counts.get(decision, 0)) + 1
     source_count_rows = json_object_rows(list(summary_source_rows or source_reports))
     status_counts = count_source_statuses(source_count_rows)
+    outcome_split = source_outcome_split(source_count_rows)
     zero_extraction_rows = [row for row in source_count_rows if is_zero_extraction_row(row)]
     zero_extraction_reasons: dict[str, int] = {}
     for row in zero_extraction_rows:
@@ -179,6 +181,7 @@ def build_pipeline_summary(
         "okCleanSources": max(0, ok_source_count - ok_with_warning_count),
         "okWithWarningSources": ok_with_warning_count,
         "failedSources": status_counts["failedSources"],
+        **outcome_split,
         "fetchFailedSources": max(0, status_counts["failedSources"] - zero_extraction_failed_count),
         "zeroExtractionSources": len(zero_extraction_rows),
         "zeroExtractionByReason": dict(sorted(zero_extraction_reasons.items())),

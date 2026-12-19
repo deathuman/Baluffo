@@ -574,37 +574,69 @@ function evaluateFailedSources(healthData) {
   // and kept nothing. The bounded sourceOutcomeSummary comes from the report
   // sidecar, so this distinction costs no full-report read on the poll path.
   const outcome = kpis.sourceOutcomeSummary || {};
-  const failedSources = Number(outcome.failedSources || 0);
+  const hardSources = Number.isFinite(Number(outcome.hardFailedSources))
+    ? Number(outcome.hardFailedSources)
+    : Number(outcome.failedSources || 0);
+  const zeroJobsKept = Number.isFinite(Number(outcome.zeroJobsKeptSources))
+    ? Number(outcome.zeroJobsKeptSources)
+    : 0;
+  const skippedOrExcluded = Number.isFinite(Number(outcome.skippedOrExcludedSources))
+    ? Number(outcome.skippedOrExcludedSources)
+    : Number(outcome.excludedSources || 0);
   const zeroReviewFallback = Math.max(
     0,
-    Number(outcome.zeroKeptNeedsReviewSources || 0) - failedSources
+    Number(outcome.zeroKeptNeedsReviewSources || 0) - hardSources
   );
   const zeroReview = Number.isFinite(Number(outcome.zeroKeptNeedsReviewNonFailedSources))
     ? Number(outcome.zeroKeptNeedsReviewNonFailedSources)
     : zeroReviewFallback;
-  if (failedRatio <= 0 && failedSources <= 0 && zeroReview <= 0) return null;
+  if (
+    failedRatio <= 0
+    && hardSources <= 0
+    && zeroJobsKept <= 0
+    && skippedOrExcluded <= 0
+    && zeroReview <= 0
+  ) {
+    return null;
+  }
 
+  const headlineParts = [];
+  if (hardSources > 0) {
+    headlineParts.push(
+      `${formatCount(hardSources)} source${hardSources === 1 ? "" : "s"} had hard errors in the last fetch`
+    );
+  }
+  if (zeroJobsKept > 0) {
+    headlineParts.push(
+      `${formatCount(zeroJobsKept)} source${zeroJobsKept === 1 ? "" : "s"} kept zero jobs`
+    );
+  }
+  if (skippedOrExcluded > 0) {
+    headlineParts.push(
+      `${formatCount(skippedOrExcluded)} source${skippedOrExcluded === 1 ? "" : "s"} were skipped or excluded`
+    );
+  }
   const details = [];
-  if (failedSources > 0 && zeroReview > 0) {
+  if (hardSources > 0 && zeroReview > 0) {
     details.push(`${formatCount(zeroReview)} other zero-kept sources need review`);
   }
   const browserFallbackCopy = browserFallbackSourceCopy(outcome);
   if (browserFallbackCopy) details.push(browserFallbackCopy);
   const demandCopy = browserFallbackDemandCopy(kpis.browserFallbackDemand);
   if (demandCopy) details.push(demandCopy);
-  const breakdown = details.length ? `; ${details.join("; ")}` : "";
+  const detailBreakdown = details.length ? `; ${details.join("; ")}` : "";
 
   const pct = Math.round(failedRatio * 100);
-  const failedCopy = failedSources > 0
-    ? `${formatCount(failedSources)} source${failedSources === 1 ? "" : "s"} failed in the last fetch`
+  const failedCopy = headlineParts.length
+    ? headlineParts.join("; ")
     : zeroReview > 0
       ? `${formatCount(zeroReview)} zero-kept source${zeroReview === 1 ? "" : "s"} need review`
-      : `${pct}% of sources failed in the last fetch`;
+      : `${pct}% of sources had fetch errors in the last fetch`;
   return {
     id: "failed_sources",
     severity: "warning",
-    summary: `${failedCopy}${breakdown}`,
-    actions: failedSources > 0
+    summary: `${failedCopy}${detailBreakdown}`,
+    actions: hardSources > 0
       ? ["review", "retry_failed", "dismiss"]
       : ["review", "dismiss"]
   };

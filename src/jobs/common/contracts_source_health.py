@@ -65,6 +65,38 @@ def _detail_status(row: dict[str, Any]) -> str:
     return ""
 
 
+def source_outcome_split(source_rows: Any) -> dict[str, int]:
+    """Disjoint report buckets: hard errors, zero-kept sources, skipped/excluded."""
+    hard = 0
+    zero_jobs_kept = 0
+    skipped_or_excluded = 0
+    for row in json_object_rows(source_rows):
+        status = norm_text(row.get("status"))
+        detail_status = _detail_status(row)
+        kept_count = _clamped_int(row.get("keptCount"), 0, 0)
+        if status == "excluded" or detail_status == "excluded":
+            skipped_or_excluded += 1
+            continue
+        if detail_status == "error":
+            hard += 1
+            continue
+        if status == "error" and detail_status == "ok":
+            # Honest detail-ok rows are zero-kept review rows, not hard errors.
+            if kept_count == 0:
+                zero_jobs_kept += 1
+            continue
+        if status == "error" and kept_count > 0:
+            hard += 1
+            continue
+        if kept_count == 0:
+            zero_jobs_kept += 1
+    return {
+        "hardFailedSources": hard,
+        "zeroJobsKeptSources": zero_jobs_kept,
+        "skippedOrExcludedSources": skipped_or_excluded,
+    }
+
+
 def _source_health_row(row: dict[str, Any]) -> dict[str, Any]:
     status = norm_text(row.get("status")) or "error"
     kept_count = _clamped_int(row.get("keptCount"), 0, 0)
@@ -321,10 +353,12 @@ def derive_source_health(source_rows: Any) -> dict[str, Any]:
         )
     )
 
+    outcome_split = source_outcome_split(raw_rows)
     return {
         "totalSources": status_counts["sourceCount"],
         "okSources": status_counts["successfulSources"],
         "failedSources": status_counts["failedSources"],
+        **outcome_split,
         "fetchFailedSources": max(
             0, status_counts["failedSources"] - len(zero_extraction_failed_rows)
         ),
@@ -382,6 +416,9 @@ def normalize_source_health_payload(payload: Any, source_rows: Any) -> dict[str,
         "totalSources",
         "okSources",
         "failedSources",
+        "hardFailedSources",
+        "zeroJobsKeptSources",
+        "skippedOrExcludedSources",
         "excludedSources",
         "skippedSources",
         "dynamicRedundantStaticSources",
