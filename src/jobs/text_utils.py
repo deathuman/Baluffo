@@ -694,6 +694,8 @@ def sanitize_country_text(value: Any) -> tuple[str, str]:
     if not text or norm_text(text) in {"unknown", "n/a", "na", "none", "null", "remote"}:
         return "", ""
     if len(text) == 2 and text.isascii() and text.isalpha() and text == text.upper():
+        if text == "UK":
+            return text, ""
         return normalize_country(text), ""
     resolved = resolve_country_acceptance_value(text)
     alias = _resolved_country_label(text, resolved)

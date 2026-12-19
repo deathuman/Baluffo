@@ -1202,6 +1202,12 @@ def _classify_prose_or_role_noise(normalized: str) -> str:
     return ""
 
 
+def _has_technical_bracket_noise(token: str) -> bool:
+    return any(char in token for char in ("[", "]", "{", "}", "<", ">", "=", "|")) or (
+        "(" in token and ")" not in token
+    )
+
+
 def _classify_technical_city_noise(token: str, normalized: str, words: list[str]) -> str:
     if _URL_LIKE_RE.search(token) or _EMAIL_LIKE_RE.search(token):
         return "technical_noise"
@@ -1217,7 +1223,7 @@ def _classify_technical_city_noise(token: str, normalized: str, words: list[str]
         token
     ):
         return "technical_noise"
-    if any(char in token for char in ("[", "]", "{", "}", "<", ">", "=", "|")):
+    if _has_technical_bracket_noise(token):
         return "technical_noise"
     if "?" in token or token.startswith((".", "*", "+", "@", "#", "!")):
         return "technical_noise"
@@ -1280,6 +1286,18 @@ def _split_city_country_suffix(token: str) -> tuple[str, str]:
     return city_part, country_part
 
 
+def _is_city_country_company_name(token: str) -> bool:
+    city_part, _country_part = _split_city_country_suffix(token)
+    if not city_part:
+        return False
+    alpha_words = [
+        word
+        for word in _location_candidate_words(city_part)
+        if any(char.isalpha() for char in word)
+    ]
+    return _is_company_name_location(city_part, alpha_words)
+
+
 def _has_city_place_noise_word(alpha_words: list[str], normalized: str) -> bool:
     if any(fragment in normalized for fragment in _LOCATION_FRAGMENT_NOISE):
         return True
@@ -1312,9 +1330,7 @@ def _is_plain_city_place_name(city_part: str) -> bool:
 
     if lookup_city_country(city_part):
         return True
-    if any(mark in city_part for mark in ("|", ";", "/", ":", "(", ")", "[", "]", "{", "}", "@")):
-        return False
-    if any(char.isdigit() for char in city_part):
+    if any(not (char.isalpha() or char.isspace() or char in ".'’-") for char in city_part):
         return False
     words = _location_candidate_words(city_part)
     alpha_words = [word for word in words if any(char.isalpha() for char in word)]
@@ -1330,6 +1346,12 @@ def _is_plain_city_place_name(city_part: str) -> bool:
 def _classify_multi_city_words(token: str, words: list[str], alpha_words: list[str]) -> str:
     if any(word.lower() in _CITY_GARBAGE_SINGLE_TOKEN_KEYWORDS for word in alpha_words):
         return "role_category"
+    if "&" in token:
+        return "role_category"
+    if "," in token and any(
+        word.islower() and word.lower() not in _CITY_LOCATION_PREFIX_WORDS for word in alpha_words
+    ):
+        return "prose_bleed"
     if len(alpha_words) > 6 and not any(delimiter in token for delimiter in (",", "/", "-")):
         return "prose_bleed"
     if alpha_words and all(word.islower() for word in alpha_words):
@@ -1413,6 +1435,8 @@ def _classify_city_garbage_impl(value: Any) -> str:
     normalized = _normalized_location_name(token)
     words = _location_candidate_words(token)
     alpha_words = [word for word in words if any(char.isalpha() for char in word)]
+    if _is_city_country_company_name(token):
+        return ""
     if _is_preserved_city_location(token, normalized):
         return ""
     if _is_company_name_location(token, alpha_words):
@@ -1446,7 +1470,7 @@ def classify_city_garbage(value: Any) -> str:
 
 
 def _is_company_or_compound_location_token(token: str) -> bool:
-    if ";" in token:
+    if ";" in token or _is_city_country_company_name(token):
         return True
     alpha_words = [
         word for word in _location_candidate_words(token) if any(char.isalpha() for char in word)

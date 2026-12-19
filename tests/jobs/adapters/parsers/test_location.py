@@ -206,7 +206,8 @@ def test_country_labels_are_promoted_from_city_fields(
 ) -> None:
     assert sanitize_location_text(value, field_name="city") == ("", "invalid_city_semantic_noise")
     assert sanitize_location_text(value, field_name="country") == (expected_country, "")
-    assert parse_generic_location_fields(value) == ("", expected_country, "")
+    parsed_country = "GB" if expected_country == "UK" else expected_country
+    assert parse_generic_location_fields(value) == ("", parsed_country, "")
 
 
 def test_normalize_location_details_deduplicates_bilingual_location_variants() -> None:

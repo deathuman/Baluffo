@@ -69,7 +69,6 @@ def test_normalize_country_maps_non_latin_garbage_to_blank(value: str) -> None:
     [
         "Türkiye",
         "Côte d'Ivoire",
-        "UK",
         "MX",
         "MY",
         "TR",
@@ -84,6 +83,11 @@ def test_normalize_country_keeps_real_country_values(value: str) -> None:
         if len(value) == 2
         else normalize_country(value) in {"TR", "CI"}
     )
+
+
+def test_normalize_country_normalizes_uk_alias_to_gb() -> None:
+    assert normalize_country("UK") == "GB"
+    assert normalize_country("uk") == "GB"
 
 
 def test_normalize_country_treats_remote_as_missing_not_a_country() -> None:

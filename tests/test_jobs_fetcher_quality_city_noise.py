@@ -114,7 +114,7 @@ def test_canonicalize_job_with_reason_blanks_shared_city_noise_contract_fragment
 
     for city, expected_country in [
         ("EU & NA", "EU & NA"),
-        ("UK", "UK"),
+        ("UK", "GB"),
     ]:
         row, reason = jf.canonicalize_job_with_reason(
             {
@@ -263,6 +263,6 @@ def test_canonicalize_job_with_reason_rebuilds_location_summary_from_surviving_e
     assert row is not None
     payload = row if isinstance(row, dict) else row.to_dict()
     assert payload["city"] == "Guildford"
-    assert payload["country"] == "UK"
-    assert payload["locationSummary"] == "Guildford, UK"
-    assert payload["locations"] == [{"city": "Guildford", "country": "UK"}]
+    assert payload["country"] == "GB"
+    assert payload["locationSummary"] == "Guildford, GB"
+    assert payload["locations"] == [{"city": "Guildford", "country": "GB"}]

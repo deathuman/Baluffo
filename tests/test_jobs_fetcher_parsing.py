@@ -744,8 +744,8 @@ def test_scrapy_runner_jobylon_v1_extracts_jobs() -> None:
         (
             {"addressLocality": "Guildford", "addressCountry": "UK"},
             "Guildford",
-            "UK",
-            "Guildford, UK",
+            "GB",
+            "Guildford, GB",
         ),
     ],
 )
@@ -769,9 +769,9 @@ def test_parse_jobposting_location_details_rebuilds_summary_from_surviving_entri
         ]
     )
     assert details["city"] == "Guildford"
-    assert details["country"] == "UK"
-    assert details["locations"] == [{"city": "Guildford", "country": "UK"}]
-    assert details["locationSummary"] == "Guildford, UK"
+    assert details["country"] == "GB"
+    assert details["locations"] == [{"city": "Guildford", "country": "GB"}]
+    assert details["locationSummary"] == "Guildford, GB"
 
 
 def test_parse_jobposting_location_details_deduplicates_variants_and_drops_role_bleed() -> None:

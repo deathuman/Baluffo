@@ -12,6 +12,7 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused pipeline finaliz
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
 from functools import lru_cache
 from typing import Any
@@ -170,6 +171,45 @@ _PIPE_FRAGMENT_CONNECTORS = frozenset(
         "y",
     }
 )
+_CITY_FOLD_TABLE = str.maketrans(
+    {
+        "ø": "o",
+        "Ø": "O",
+        "ł": "l",
+        "Ł": "L",
+        "đ": "d",
+        "Đ": "D",
+        "ð": "d",
+        "Ð": "D",
+        "æ": "ae",
+        "Æ": "ae",
+        "œ": "oe",
+        "Œ": "oe",
+        "ß": "ss",
+    }
+)
+_CITY_NAME_EQUIVALENCE = {
+    "kobenhavn": "copenhagen",
+    "kjobenhavn": "copenhagen",
+    "munchen": "munich",
+    "muenchen": "munich",
+    "warszawa": "warsaw",
+    "praha": "prague",
+    "wien": "vienna",
+    "roma": "rome",
+    "lisboa": "lisbon",
+    "bruxelles": "brussels",
+    "brussel": "brussels",
+    "goteborg": "gothenburg",
+    "geneve": "geneva",
+}
+
+
+def _canonical_city_name_key(city: str) -> str:
+    folded = unicodedata.normalize("NFKD", city.translate(_CITY_FOLD_TABLE)).lower()
+    folded = "".join(char for char in folded if not unicodedata.combining(char))
+    key = re.sub(r"[^a-z0-9]+", " ", folded).strip()
+    return _CITY_NAME_EQUIVALENCE.get(key, key)
 
 
 def _has_unbalanced_location_brackets(text: str) -> bool:
@@ -411,7 +451,7 @@ def _is_pure_remote(
     return False
 
 
-def _pipe_summary_is_duplicate_pair(raw_summary: str, raw_city: str) -> bool:
+def _pipe_summary_is_duplicate_pair(raw_summary: str) -> bool:
     if "|" not in raw_summary:
         return False
     fragments = [clean_text(part) for part in raw_summary.split("|") if clean_text(part)]
@@ -420,13 +460,8 @@ def _pipe_summary_is_duplicate_pair(raw_summary: str, raw_city: str) -> bool:
     parsed = [parse_generic_location_fields(part) for part in fragments]
     if not all(city for city, _country, _work in parsed):
         return False
-    city_source = _first_clean_pipe_fragment(raw_city) or raw_city
-    raw_city_parsed, _raw_country, _raw_work = parse_generic_location_fields(city_source)
-    if not raw_city_parsed or norm_text(parsed[0][0]) != norm_text(raw_city_parsed):
-        return False
-    cities = {norm_text(city) for city, _country, _work in parsed}
-    countries = {norm_text(country) for _city, country, _work in parsed}
-    return len(cities) == 1 or len(countries) == 1
+    city_keys = {_canonical_city_name_key(city) for city, _country, _work in parsed}
+    return len(city_keys) == 1
 
 
 def _rebuild_row_locations(
@@ -441,7 +476,7 @@ def _rebuild_row_locations(
     entries: list[dict[str, str]] = []
     if pairs:
         entries = _entries_from_pairs(pairs, row, work_state)
-    if entries and _pipe_summary_is_duplicate_pair(raw_summary, raw_city):
+    if entries and _pipe_summary_is_duplicate_pair(raw_summary):
         first_summary = _first_clean_pipe_fragment(raw_summary)
         collapsed = (
             _entries_from_pairs([(first_summary, "")], row, work_state) if first_summary else []

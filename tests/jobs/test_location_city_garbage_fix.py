@@ -49,19 +49,26 @@ def test_frankfurt_city_country_parses_as_frankfurt_germany() -> None:
         "Acme Games",
         "Riot Games",
         "London Rocksteady Studios Limited",
+        "Riot Games, UK",
+        "Acme Games, Germany",
     ],
 )
 def test_company_names_are_not_city_garbage_and_not_location_candidates(value: str) -> None:
     assert classify_city_garbage(value) == ""
     assert not _is_plausibly_location_candidate(value)
-    assert parse_generic_location_fields(value) == ("", "", "")
+    city, _country, work_type = parse_generic_location_fields(value)
+    assert city == ""
+    assert work_type == ""
 
 
 @pytest.mark.parametrize(
     "value",
     [
         "Brand Activation & Live",
+        "Brand Activation & Live, UK",
         "Poland; Wrocław, Poland",
+        "related fields (VC",
+        "related fields (VC, UK",
         "Dream Harvest Games — Brighton",
         "Estela Corbellini",
         "TW | plus December 30 & 31",

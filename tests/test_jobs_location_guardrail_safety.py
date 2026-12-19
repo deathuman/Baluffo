@@ -59,6 +59,26 @@ def _dirty_rows() -> list[dict[str, Any]]:
             locationSummary="London, UK",
             jobLink="https://example.com/jobs/6",
         ),
+        _row(
+            city="",
+            country="",
+            locations=[
+                {"city": "København", "country": "DK"},
+                {"city": "Copenhagen", "country": "DK"},
+            ],
+            locationSummary="København, DK | Copenhagen, DK",
+            jobLink="https://example.com/jobs/7",
+        ),
+        _row(
+            city="",
+            country="",
+            locations=[
+                {"city": "Wrocław", "country": "PL"},
+                {"city": "Wrocław", "country": "Poland"},
+            ],
+            locationSummary="Wrocław, PL | Wrocław, Poland",
+            jobLink="https://example.com/jobs/8",
+        ),
     ]
 
 
@@ -124,6 +144,16 @@ def _correct_rows() -> list[dict[str, Any]]:
             workType="Remote",
             jobLink="https://example.com/jobs/17",
         ),
+        _row(
+            city="Tokyo",
+            country="JP",
+            locations=[
+                {"city": "Tokyo", "country": "JP"},
+                {"city": "Osaka", "country": "JP"},
+            ],
+            locationSummary="Tokyo, JP | Osaka, JP",
+            jobLink="https://example.com/jobs/18",
+        ),
     ]
 
 
@@ -131,6 +161,10 @@ def test_guardrail_stays_idempotent_after_pipe_cleanup() -> None:
     rows = _dirty_rows()
     first = _apply_final_location_quality_guardrail(rows)
     assert first["invalidLocationFieldCount"] > 0
+    assert rows[5]["city"] == "København"
+    assert rows[5]["locations"] == [{"city": "København", "country": "DK"}]
+    assert rows[6]["city"] == "Wrocław"
+    assert rows[6]["locations"] == [{"city": "Wrocław", "country": "PL"}]
     snapshot = copy.deepcopy(rows)
 
     second = _apply_final_location_quality_guardrail(rows)

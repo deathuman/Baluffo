@@ -70,7 +70,7 @@
     { "input": "Palo Alto", "expectedCity": "Palo Alto", "expectedCountry": "US", "expectedWorkType": "" },
     { "input": "Quebec City", "expectedCity": "Quebec City", "expectedCountry": "CA", "expectedWorkType": "" },
     { "input": "Salt Lake City", "expectedCity": "Salt Lake City", "expectedCountry": "US", "expectedWorkType": "" },
-    { "input": "Guildford, UK", "expectedCity": "Guildford", "expectedCountry": "UK", "expectedWorkType": "" },
+    { "input": "Guildford, UK", "expectedCity": "Guildford", "expectedCountry": "GB", "expectedWorkType": "" },
     { "input": "Xi'an", "expectedCity": "Xi'an", "expectedCountry": "CN", "expectedWorkType": "" },
     { "input": "Tokyo", "expectedCity": "Tokyo", "expectedCountry": "JP", "expectedWorkType": "" },
     { "input": "Remote", "expectedCity": "", "expectedCountry": "", "expectedWorkType": "Remote" },

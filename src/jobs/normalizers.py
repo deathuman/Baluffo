@@ -95,7 +95,10 @@ def normalize_country(value: Any) -> str:
     if not text or text == "Remote":
         return ""
     if len(text) == 2 and text.isalpha() and text.isascii():
-        return US_STATE_CODE_TO_COUNTRY.get(text.upper(), text.upper())
+        code = text.upper()
+        if code == "UK":
+            return "GB"
+        return US_STATE_CODE_TO_COUNTRY.get(code, code)
     if _is_non_script_garbage_country(text):
         return ""
     lower = text.lower()

@@ -116,9 +116,9 @@ def test_parsers_keep_extraction_raw_and_dedup_accepts_typed_records() -> None:
     assert "profession" not in rows[0]
     assert rows[0]["locations"] == [
         {"city": "Utrecht", "country": "NL"},
-        {"city": "Guildford", "country": "UK"},
+        {"city": "Guildford", "country": "GB"},
     ]
-    assert rows[0]["locationSummary"] == "Utrecht, NL | Guildford, UK"
+    assert rows[0]["locationSummary"] == "Utrecht, NL | Guildford, GB"
 
     typed_rows = [
         canonicalize.canonicalize_job(
@@ -135,9 +135,9 @@ def test_parsers_keep_extraction_raw_and_dedup_accepts_typed_records() -> None:
     assert isinstance(merged[0], CanonicalJob)
     assert merged[0].locations == [
         {"city": "Utrecht", "country": "NL"},
-        {"city": "Guildford", "country": "UK"},
+        {"city": "Guildford", "country": "GB"},
     ]
-    assert merged[0].locationSummary == "Utrecht, NL | Guildford, UK"
+    assert merged[0].locationSummary == "Utrecht, NL | Guildford, GB"
 
 
 def test_extracted_adapter_registry_exposes_moved_families() -> None:

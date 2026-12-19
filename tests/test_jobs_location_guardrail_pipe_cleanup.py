@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 
+from src.jobs.adapters.parsers.location import parse_generic_location_fields
 from src.jobs.pipeline_finalize import _apply_final_location_quality_guardrail
 
 
@@ -155,3 +156,8 @@ def test_country_code_uk_is_normalized_to_gb(
     assert rows[0]["locationSummary"] == expected_summary
     if "locations" in rows[0] and rows[0]["locations"]:
         assert all(item["country"] == "GB" for item in rows[0]["locations"])
+
+
+def test_location_parser_normalizes_uk_country_code_to_gb() -> None:
+    assert parse_generic_location_fields("London, UK") == ("London", "GB", "")
+    assert parse_generic_location_fields("Guildford, United Kingdom") == ("Guildford", "GB", "")

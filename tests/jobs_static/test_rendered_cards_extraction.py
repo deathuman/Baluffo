@@ -236,12 +236,12 @@ def test_extract_rendered_card_jobs_parses_stellar_structured_anchor_cells() -> 
     row = rows[0]
     assert row["title"] == "Technical Artist"
     assert row["city"] == "Guildford"
-    assert row["country"] == "UK"
+    assert row["country"] == "GB"
     assert row["locations"] == [
-        {"city": "Guildford", "country": "UK"},
+        {"city": "Guildford", "country": "GB"},
         {"city": "Utrecht", "country": "NL"},
     ]
-    assert row["locationSummary"] == "Guildford, UK | Utrecht, NL"
+    assert row["locationSummary"] == "Guildford, GB | Utrecht, NL"
     assert (
         row["jobLink"]
         == "https://jobs.ashbyhq.com/stellarentertainment/4526ffd2-860e-4e2d-8743-4e637ca0ced6"
