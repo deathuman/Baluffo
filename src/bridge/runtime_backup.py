@@ -349,6 +349,22 @@ def list_runtime_backups(data_dir: Path | str) -> list[dict[str, Any]]:
     return rows
 
 
+def runtime_backups_payload(data_dir: Path | str) -> dict[str, Any]:
+    """Ops listing payload for ``GET /ops/backups``."""
+    rows = list_runtime_backups(data_dir)
+    return {
+        "ok": True,
+        "backups": rows,
+        "count": len(rows),
+        "policy": {
+            "dailyKeep": DAILY_KEEP_COUNT,
+            "weeklyKeep": WEEKLY_KEEP_COUNT,
+            "preChangeRetentionDays": PRE_CHANGE_RETENTION_DAYS,
+            "automaticTriggers": ["startup", "pipeline"],
+        },
+    }
+
+
 def _backup_moment(manifest: Mapping[str, Any]) -> datetime | None:
     return _parse_iso(manifest.get("createdAt"))
 

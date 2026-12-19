@@ -212,7 +212,11 @@ test("storage breakdown reads when opened even while active work is known", asyn
   // An operator opening the panel must still see the hold ledger; only the
   // automatic maintenance and rebuild polls may defer.
   assert.deepEqual(seen, []);
-  assert.deepEqual(f.calls.map(call => call.path), ["/ops/storage-health", "/ops/storage-reclaim"]);
+  assert.deepEqual(f.calls.map(call => call.path), [
+    "/ops/storage-health",
+    "/ops/backups",
+    "/ops/storage-reclaim"
+  ]);
   assert.notEqual(f.refs.adminStorageTablesStatusEl.textContent, "Deferred");
 });
 
@@ -226,8 +230,8 @@ test("storage breakdown reads on first open, not at init", async () => {
   f.listeners.toggle();
   await new Promise(resolve => setImmediate(resolve));
 
-  assert.equal(f.calls.length, 2);
-  assert.equal(f.calls[1].path, "/ops/storage-reclaim");
+  assert.equal(f.calls.length, 3);
+  assert.equal(f.calls[2].path, "/ops/storage-reclaim");
 });
 
 test("storage breakdown reuses the first read and keeps refresh as the override", async () => {

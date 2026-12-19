@@ -636,7 +636,7 @@ test("Advanced groups follow the order of consequence", () => {
     match => match[1]
   );
 
-  assert.deepEqual(labels, ["Cleanup", "Shrink", "Rebuild", "Audit"]);
+      assert.deepEqual(labels, ["Cleanup", "Shrink", "Rebuild", "Backups", "Audit"]);
   assert.match(adminHtml, /Cleanup, shrink, rebuild, rollback, delete, and the full audit/);
   assert.match(
     adminHtml,

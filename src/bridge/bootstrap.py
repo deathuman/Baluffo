@@ -100,6 +100,8 @@ def build_bridge_api(
     get_current_task_state_summary_payload: Callable[[], dict[str, Any]] | None = None,
     abort_task: Callable[[dict[str, Any] | None], tuple[int, dict[str, Any]]] | None = None,
     abort_task_async: Callable[[dict[str, Any] | None], tuple[int, dict[str, Any]]] | None = None,
+    list_runtime_backups: Callable[[], dict[str, Any]] | None = None,
+    restore_runtime_backup: Callable[..., dict[str, Any]] | None = None,
 ) -> BridgeApi:
     def _empty_fetch_kpis_summary() -> dict[str, Any]:
         return {
@@ -211,6 +213,16 @@ def build_bridge_api(
         ),
         get_storage_rebuild_payload=get_storage_rebuild_payload
         or (lambda: {"ok": True, "storageRebuild": None}),
+        list_runtime_backups=list_runtime_backups
+        or (lambda: {"ok": True, "backups": [], "count": 0, "policy": {}}),
+        restore_runtime_backup=restore_runtime_backup
+        or (
+            lambda _backup_id="", *, confirm=False: {
+                "ok": False,
+                "error": "runtime backup restore not available",
+                "errorCode": "not_implemented",
+            }
+        ),
         get_storage_reclaim_payload=get_storage_reclaim_payload
         or (lambda **_kwargs: {"ok": True, "storageReclaim": None}),
         start_storage_reclaim=start_storage_reclaim

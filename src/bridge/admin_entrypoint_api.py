@@ -4,6 +4,8 @@ from pathlib import Path
 from typing import Any
 
 from src.bridge import bootstrap as bridge_bootstrap
+from src.bridge import runtime_backup as runtime_backup_mod
+from src.bridge import runtime_restore as runtime_restore_mod
 from src.bridge import storage_diagnostic as storage_diagnostic_mod
 from src.bridge import storage_health as storage_health_mod
 from src.bridge import storage_rebuild as storage_rebuild_mod
@@ -21,6 +23,49 @@ def _warm_desktop_update_artifact(service: Any) -> None:
         warm()
     except (OSError, RuntimeError, TypeError, ValueError):
         return
+
+
+def _restore_runtime_backup_for_root(
+    root_mod: Any, data_dir: Path, backup_id: str, *, confirm: bool
+) -> dict[str, Any]:
+    def extra_busy() -> list[dict[str, str]]:
+        reasons: list[dict[str, str]] = []
+        get_pipeline = getattr(root_mod, "get_jobs_pipeline_status_payload", None)
+        if callable(get_pipeline):
+            pipeline = get_pipeline()
+            if isinstance(pipeline, dict) and bool(pipeline.get("active")):
+                reasons.append(
+                    {
+                        "kind": "pipeline",
+                        "taskType": "pipeline",
+                        "runId": str(pipeline.get("runId") or ""),
+                    }
+                )
+        get_runs = getattr(root_mod, "get_lifecycle_current_runs", None)
+        if callable(get_runs):
+            for row in get_runs() or []:
+                if not isinstance(row, dict):
+                    continue
+                status = str(row.get("status") or "").strip().lower()
+                if not bool(row.get("active")) and status not in {"queued", "running"}:
+                    continue
+                reasons.append(
+                    {
+                        "kind": "task",
+                        "taskType": str(row.get("taskType") or row.get("type") or ""),
+                        "runId": str(row.get("runId") or row.get("id") or ""),
+                    }
+                )
+        return reasons
+
+    result = runtime_restore_mod.restore_runtime_backup(
+        data_dir,
+        backup_id,
+        confirm=confirm,
+        extra_busy=extra_busy,
+    )
+    storage_health_mod.close_storage_stores()
+    return result
 
 
 def build_bridge_api(config: Any, *, root_mod: Any) -> BridgeApi:
@@ -125,6 +170,12 @@ def build_bridge_api(config: Any, *, root_mod: Any) -> BridgeApi:
         ),
         get_storage_rebuild_payload=lambda: storage_rebuild_mod.get_storage_rebuild_payload(
             Path(config.data_dir).resolve()
+        ),
+        list_runtime_backups=lambda: runtime_backup_mod.runtime_backups_payload(
+            Path(config.data_dir).resolve()
+        ),
+        restore_runtime_backup=lambda backup_id, *, confirm=False: _restore_runtime_backup_for_root(
+            root_mod, Path(config.data_dir).resolve(), backup_id, confirm=confirm
         ),
         get_storage_reclaim_payload=lambda *, refresh=False, scope="modal": (
             storage_reclaim_mod.get_storage_reclaim_payload(

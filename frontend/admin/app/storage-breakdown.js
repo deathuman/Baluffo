@@ -28,6 +28,15 @@ const STORAGE_DIAGNOSTIC_ROUTE = "/ops/storage-diagnostic";
 const STORAGE_MAINTENANCE_ROUTE = "/ops/storage-maintenance";
 const STORAGE_MAINTENANCE_PREVIEW_ROUTE = "/ops/storage-maintenance/preview";
 const STORAGE_REBUILD_ROUTE = "/ops/storage-rebuild";
+const RUNTIME_BACKUPS_ROUTE = "/ops/backups";
+const RUNTIME_BACKUP_RESTORE_ROUTE = "/ops/backups/restore";
+const RUNTIME_BACKUP_RESTORE_TIMEOUT_MS = 120000;
+const BACKUP_ELEMENT_IDS = {
+  adminStorageBackupSelectEl: "admin-storage-backup-select",
+  adminStorageBackupRefreshBtnEl: "admin-storage-backup-refresh-btn",
+  adminStorageBackupRestoreBtnEl: "admin-storage-backup-restore-btn",
+  adminStorageBackupStatusEl: "admin-storage-backup-status"
+};
 const DEFAULT_STORAGE_HEALTH_TIMEOUT_MS = 5000;
 // The preview reads cached generation stats and bounded 200-row samples, then
 // stays under the container gateway's existing 60 s heavy-route budget.
@@ -204,7 +213,9 @@ export function createStorageBreakdownController({
   state = {},
   shouldDefer = options => stateShouldDefer(state, options),
   timeoutMs = DEFAULT_STORAGE_HEALTH_TIMEOUT_MS,
-  downloadJson = downloadStorageDiagnosticJson
+  downloadJson = downloadStorageDiagnosticJson,
+  requestAdminToken = () =>
+    globalThis.prompt?.("Admin token (BALUFFO_ADMIN_TOKEN) to restore this backup:") || ""
 }) {
   let inFlight = false;
   // Set once a storage-health payload has rendered, so opening the panel a
@@ -253,6 +264,134 @@ export function createStorageBreakdownController({
   let rebuildStatusInFlight = false;
   let rebuildPollTimer = null;
   let rebuildPollStartedAt = 0;
+  let runtimeBackups = [];
+  let backupRestoreInFlight = false;
+
+  function backupEl(name) {
+    const injected = refs?.[name];
+    if (injected) return injected;
+    const id = BACKUP_ELEMENT_IDS[name];
+    return id ? globalThis.document?.getElementById?.(id) || null : null;
+  }
+
+  function escapeBackupText(value) {
+    return String(value ?? "").replace(
+      /[&<>"']/g,
+      char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char])
+    );
+  }
+
+  function setBackupStatus(text, tone = "") {
+    const statusEl = backupEl("adminStorageBackupStatusEl");
+    if (!statusEl) return;
+    statusEl.textContent = text;
+    statusEl.setAttribute?.("data-tone", tone);
+  }
+
+  function backupOptionLabel(row) {
+    const created = String(row?.createdAt || row?.backupId || "backup");
+    const version = String(row?.appVersion || "");
+    const files = Math.max(0, Number(row?.fileCount) || 0);
+    return `${created}${version ? ` · v${version}` : ""} · ${files} files`;
+  }
+
+  function renderBackupControls() {
+    const select = backupEl("adminStorageBackupSelectEl");
+    const restoreBtn = backupEl("adminStorageBackupRestoreBtnEl");
+    if (select) {
+      const previous = String(select.value || "");
+      if (!runtimeBackups.length) {
+        select.innerHTML = '<option value="">No backups available</option>';
+        select.disabled = true;
+      } else {
+        select.innerHTML = '<option value="">Select a backup</option>' + runtimeBackups
+          .map(row => `<option value="${escapeBackupText(row.backupId)}">${escapeBackupText(backupOptionLabel(row))}</option>`)
+          .join("");
+        select.disabled = backupRestoreInFlight;
+        if (runtimeBackups.some(row => row.backupId === previous)) select.value = previous;
+      }
+    }
+    if (restoreBtn) {
+      restoreBtn.hidden = !runtimeBackups.length;
+      restoreBtn.disabled = backupRestoreInFlight || !String(select?.value || "");
+    }
+  }
+
+  async function loadRuntimeBackups() {
+    if (typeof getBridge !== "function") return null;
+    setBackupStatus("Loading backups…");
+    try {
+      const payload = await getBridge(RUNTIME_BACKUPS_ROUTE, {
+        timeoutMs,
+        affectsReachability: false
+      });
+      runtimeBackups = Array.isArray(payload?.backups) ? payload.backups : [];
+      renderBackupControls();
+      setBackupStatus(
+        runtimeBackups.length ? `${runtimeBackups.length} backup${runtimeBackups.length === 1 ? "" : "s"} available` : "No automatic backups yet"
+      );
+      return runtimeBackups;
+    } catch (err) {
+      runtimeBackups = [];
+      renderBackupControls();
+      setBackupStatus(`Could not load backups: ${err?.message || err || "unknown error"}`, "warning");
+      return null;
+    }
+  }
+
+  async function restoreRuntimeBackup() {
+    if (backupRestoreInFlight || typeof postBridge !== "function") return null;
+    const select = backupEl("adminStorageBackupSelectEl");
+    const backupId = String(select?.value || "").trim();
+    if (!backupId) {
+      setBackupStatus("Select a backup to restore.", "warning");
+      return null;
+    }
+    const confirmed = confirmDelete(
+      `Restore runtime backup ${backupId}? This replaces the live database, registry JSON, runtime state, schedule config, and local-user-data.`
+    );
+    if (!confirmed) {
+      setBackupStatus("Restore cancelled; nothing changed.");
+      return null;
+    }
+    const token = String(requestAdminToken() || "").trim();
+    if (!token) {
+      setBackupStatus("Restore cancelled; admin token is required.", "warning");
+      return null;
+    }
+    backupRestoreInFlight = true;
+    renderBackupControls();
+    setBackupStatus("Restoring backup…");
+    try {
+      const payload = await postBridge(
+        RUNTIME_BACKUP_RESTORE_ROUTE,
+        { backupId, confirm: true },
+        {
+          headers: { "X-Admin-Token": token },
+          timeoutMs: RUNTIME_BACKUP_RESTORE_TIMEOUT_MS,
+          affectsReachability: false,
+          allowStatuses: [400, 401, 404, 409, 500, 501]
+        }
+      );
+      if (!payload?.ok) {
+        const detail = String(payload?.error || payload?.errorCode || "unknown error");
+        setBackupStatus(`Restore refused: ${detail}`, "warning");
+        return payload;
+      }
+      const count = Math.max(0, Number(payload.fileCount) || 0);
+      await load({ refreshVerdict: true, reloadBackups: false });
+      await loadRuntimeBackups();
+      setBackupStatus(`Restored ${backupId} (${count} files).`);
+      notify(`Restored runtime backup ${backupId}`, "success");
+      return payload;
+    } catch (err) {
+      setBackupStatus(`Restore failed: ${err?.message || err || "unknown error"}`, "warning");
+      return null;
+    } finally {
+      backupRestoreInFlight = false;
+      renderBackupControls();
+    }
+  }
   // Rehearse / Run / Stop and the panel's status all render from the reclaim
   // route's payload. The controller owns the copy never and the timer only while
   // a run is live: the bridge is still the run's owner.
@@ -1502,6 +1641,7 @@ export function createStorageBreakdownController({
       });
       const tableSizes = acceptStorageHealth(payload);
       if (refs.adminStorageRebuildBodyEl) void refreshRebuildStatus();
+      if (options.reloadBackups !== false) void loadRuntimeBackups();
       // A plain read reuses the cached verdict; Refresh asks for a fresh one.
       await refreshReclaimHealth({ refreshVerdict: options.refreshVerdict === true });
       if (!tableSizes) {
@@ -1564,6 +1704,15 @@ export function createStorageBreakdownController({
     refs.adminStorageDiagnosticExportBtnEl?.addEventListener?.("click", () =>
       exportExactDiagnostic()
     );
+    backupEl("adminStorageBackupRefreshBtnEl")?.addEventListener?.("click", () =>
+      loadRuntimeBackups()
+    );
+    backupEl("adminStorageBackupRestoreBtnEl")?.addEventListener?.("click", () =>
+      restoreRuntimeBackup()
+    );
+    backupEl("adminStorageBackupSelectEl")?.addEventListener?.("change", () =>
+      renderBackupControls()
+    );
   }
 
   return {
@@ -1588,6 +1737,8 @@ export function createStorageBreakdownController({
     startQuickCheck,
     startExactDiagnostic,
     cancelExactDiagnostic,
-    exportExactDiagnostic
+    exportExactDiagnostic,
+    loadRuntimeBackups,
+    restoreRuntimeBackup
   };
 }

@@ -165,6 +165,21 @@ def _empty_storage_rebuild_payload() -> JsonObject:
     return {"ok": True, "storageRebuild": None}
 
 
+def _empty_runtime_backups_payload() -> JsonObject:
+    return {"ok": True, "backups": [], "count": 0, "policy": {}}
+
+
+def _runtime_backup_restore_not_available(
+    _backup_id: str = "", *, confirm: bool = False
+) -> JsonObject:
+    _ = confirm
+    return {
+        "ok": False,
+        "error": "runtime backup restore not available",
+        "errorCode": "not_implemented",
+    }
+
+
 def _abort_not_available(_payload: JsonObject | None = None) -> tuple[int, JsonObject]:
     return 400, {"ok": False, "error": "task_abort_not_available"}
 
@@ -467,6 +482,8 @@ class BridgeApi:
     start_storage_maintenance: Callable[[], JsonObject] = _not_started_noarg
     cancel_storage_maintenance: Callable[[str], JsonObject] = _not_started_run_id
     get_storage_rebuild_payload: Callable[[], JsonObject] = _empty_storage_rebuild_payload
+    list_runtime_backups: Callable[[], JsonObject] = _empty_runtime_backups_payload
+    restore_runtime_backup: Callable[..., JsonObject] = _runtime_backup_restore_not_available
     get_storage_reclaim_payload: Callable[..., JsonObject] = lambda **_kwargs: {
         "ok": True,
         "storageReclaim": None,

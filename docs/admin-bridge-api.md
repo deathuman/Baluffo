@@ -150,6 +150,8 @@ When `sourceRegistry=sqlite`, the registry GET routes and POST mutations read an
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET | `/ops/health` | Full bridge health check |
+| GET | `/ops/backups` | List automatic runtime backups newest first (`{ok, backups, count, policy}`). Each row carries `backupId`, `createdAt`, `appVersion`, `build`, `trigger`, `fileCount`, `bytes`, and `sqliteQuickCheck`. Policy reports newest 7 daily and 4 weekly retention and 30-day pruning for applied pre-change retirement backups |
+| POST | `/ops/backups/restore` | Restore one runtime backup. Body `{backupId, confirm: true}`; requires `BALUFFO_ADMIN_TOKEN` (`Authorization: Bearer <token>` or `X-Admin-Token`, 401 otherwise), returns 400 without confirmation or for an invalid/checksum-failed backup, 404 for a missing backup, and 409 while any task, pipeline, or storage rebuild/reclaim is active. Restores the SQLite database through the SQLite backup API with `quick_check`, verifies every manifest SHA-256, replaces backed-up registry/runtime/config files and `local-user-data/`, closes cached storage stores, and returns the restored file list |
 | GET | `/app/ready` | Minimal readiness check for UI liveness/status badges. In container mode this is served by the public gateway; it does not read lifecycle, schedule, registry, dashboard, history, reports, or SQLite-backed data |
 | GET | `/ops/health?view=ready` | Lightweight bridge readiness check for startup/status badges. It avoids dashboard/support projections |
 | GET | `/ops/dashboard-health` | Full Admin dashboard health payload with alerts, KPIs, schedule state, and source-policy/dedup review indicators |

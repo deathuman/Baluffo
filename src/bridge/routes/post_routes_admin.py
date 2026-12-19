@@ -30,6 +30,7 @@ from src.bridge.routes.error_boundary import (
     send_json_boundary,
 )
 from src.bridge.routes.response_writer import BridgeResponseWriter
+from src.bridge.runtime_backup import RuntimeBackupError
 from src.bridge.source_policy_migration_links import apply_source_policy_migration_link_action
 from src.bridge.source_registry_sheet_cleanup import cleanup_sheet_metadata
 from src.bridge.storage_health import storage_reclaim_hold_status
@@ -664,6 +665,113 @@ def _handle_ops_storage_copy_post(
     return False
 
 
+def _runtime_backup_restore_error_status(code: str) -> int:
+    if code == "backup_busy":
+        return 409
+    if code == "backup_not_found":
+        return 404
+    if code in {
+        "confirmation_required",
+        "invalid_backup_id",
+        "backup_invalid",
+        "backup_checksum_mismatch",
+        "backup_quick_check_failed",
+    }:
+        return 400
+    return 500
+
+
+def _handle_runtime_backup_restore_post(
+    handler: BridgeResponseWriter,
+    *,
+    api: _AdminPostRouteApi,
+    data: dict[str, Any],
+) -> None:
+    token_ok, error_code, error_message = _admin_token_check(handler)
+    if not token_ok:
+        handler.send_json(
+            {"ok": False, "error": error_message, "errorCode": error_code}, status=401
+        )
+        return
+    if data.get("confirm") is not True:
+        handler.send_json(
+            {
+                "ok": False,
+                "error": "restore requires confirm: true",
+                "errorCode": "confirmation_required",
+            },
+            status=400,
+        )
+        return
+    raw_id = data.get("backupId")
+    backup_id = raw_id.strip() if isinstance(raw_id, str) else ""
+    if not backup_id:
+        handler.send_json(
+            {"ok": False, "error": "backupId is required", "errorCode": "invalid_backup_id"},
+            status=400,
+        )
+        return
+    restore_fn = getattr(api, "restore_runtime_backup", None)
+    if not callable(restore_fn):
+        handler.send_json(
+            {
+                "ok": False,
+                "error": "runtime backup restore not available",
+                "errorCode": "not_implemented",
+            },
+            status=501,
+        )
+        return
+    try:
+        result = restore_fn(backup_id, confirm=True)
+    except RuntimeBackupError as exc:
+        status = _runtime_backup_restore_error_status(exc.code)
+        api.bridge_log(
+            "warning",
+            "runtime_backup_restore_failed",
+            backupId=backup_id,
+            errorCode=exc.code,
+            status=status,
+        )
+        handler.send_json(
+            {
+                "ok": False,
+                "error": str(exc),
+                "errorCode": exc.code,
+                **exc.details,
+            },
+            status=status,
+        )
+        return
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        api.bridge_log(
+            "warning",
+            "runtime_backup_restore_failed",
+            backupId=backup_id,
+            errorCode="restore_failed",
+            error=str(exc),
+        )
+        handler.send_json(
+            {"ok": False, "error": str(exc), "errorCode": "restore_failed"}, status=500
+        )
+        return
+    if not isinstance(result, dict):
+        result = {}
+    if not bool(result.get("ok")):
+        code = str(result.get("errorCode") or "restore_failed")
+        status = 501 if code == "not_implemented" else 409
+        handler.send_json({**result, "ok": False, "errorCode": code}, status=status)
+        return
+    api.bridge_log(
+        "info",
+        "runtime_backup_restored",
+        backupId=backup_id,
+        fileCount=result.get("fileCount"),
+        sqliteQuickCheck=result.get("sqliteQuickCheck"),
+    )
+    handler.send_json(result, status=200)
+
+
 def _handle_ops_admin_post(
     handler: BridgeResponseWriter,
     *,
@@ -671,6 +779,10 @@ def _handle_ops_admin_post(
     path: str,
     data: dict[str, Any],
 ) -> bool:
+    if path == "/ops/backups/restore":
+        _handle_runtime_backup_restore_post(handler, api=api, data=data)
+        return True
+
     if path == "/ops/storage-diagnostic":
         mode = "quick" if str(data.get("mode") or "").strip().lower() == "quick" else "exact"
         result = api.start_storage_diagnostic(mode)

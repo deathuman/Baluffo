@@ -291,6 +291,15 @@ def _handle_ops_fetch_kpis_route(
     return True
 
 
+def _handle_ops_backups_route(handler: BridgeResponseWriter, *, api: _OpsStatusRouteApi) -> bool:
+    lister = getattr(api, "list_runtime_backups", None)
+    payload = (
+        lister() if callable(lister) else {"ok": True, "backups": [], "count": 0, "policy": {}}
+    )
+    handler.send_json(payload)
+    return True
+
+
 def _handle_ops_task_live_route(
     handler: BridgeResponseWriter,
     *,
@@ -354,6 +363,9 @@ def handle_ops_status_routes(
                 payload = api.get_current_task_state_payload()
         handler.send_json(payload)
         return True
+
+    if path == "/ops/backups":
+        return _handle_ops_backups_route(handler, api=api)
 
     if _handle_ops_task_live_route(handler, api=api, path=path, query=query):
         return True
