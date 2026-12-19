@@ -13,7 +13,9 @@ from src.jobs.data_quality_check import (
     check_published_jobs_feed,
     evaluate_published_rows,
     failed_data_quality_result,
+    partial_data_quality_result,
 )
+from src.pipeline_io import write_pipeline_rows_sidecar
 
 
 def _row(**overrides: Any) -> dict[str, Any]:
@@ -262,4 +264,80 @@ def test_failed_result_has_the_complete_shape() -> None:
     assert result["statusReason"] == "boom"
     assert result["counts"] == {key: 0 for key in DATA_QUALITY_ISSUE_KEYS}
     assert result["examples"] == {key: [] for key in DATA_QUALITY_ISSUE_KEYS}
+    assert result["partial"] is False
     assert DATA_QUALITY_LATEST_FILENAME == "jobs-data-quality-latest.json"
+
+
+def test_partial_timeout_result_is_a_warning_with_counts() -> None:
+    result = partial_data_quality_result(
+        checked_at="2026-12-18T10:00:00+00:00",
+        run_id="pipeline_slow",
+        source_task_type="pipeline",
+        counts={"junkLocations": 3, "duplicates": 2},
+        processed_rows=4000,
+        timeout_s=120.0,
+    )
+
+    assert result["status"] == "warnings"
+    assert result["partial"] is True
+    assert result["errorCode"] == "check_timeout"
+    assert result["totalRows"] == 4000
+    assert result["counts"]["junkLocations"] == 3
+    assert result["counts"]["duplicates"] == 2
+    assert result["counts"]["blankCountry"] == 0
+    assert result["percentages"]["junkLocations"] == 0.07
+    assert "partial" in result["statusReason"].lower()
+    assert "120.0s" in result["statusReason"]
+
+
+def test_live_scale_rows_evaluate_and_report_progress() -> None:
+    total_rows = 39_573
+    progress_calls: list[tuple[int, dict[str, int]]] = []
+
+    def make_rows():
+        for index in range(total_rows):
+            yield _row(
+                title=f"Gameplay Engineer {index}",
+                company=f"Studio {index}",
+                jobLink=f"https://example.test/jobs/{index}",
+            )
+
+    result = evaluate_published_rows(
+        make_rows(),
+        checked_at="2026-12-19T11:00:00+00:00",
+        run_id="pipeline_live_scale",
+        progress=lambda processed, counts: progress_calls.append((processed, counts)),
+    )
+
+    assert result["totalRows"] == total_rows
+    assert result["status"] == "clean"
+    assert result["partial"] is False
+    assert progress_calls[-1][0] == total_rows
+    assert len(progress_calls) >= 2
+    assert progress_calls[-1][1] == result["counts"]
+
+
+def test_fresh_rows_sidecar_streams_the_published_feed(tmp_path: Path) -> None:
+    feed_path = tmp_path / "jobs-unified.json"
+    feed_path.write_text(json.dumps([_row(company="Studio Feed")]), encoding="utf-8")
+    sidecar_rows = [
+        _row(
+            company=f"Studio {index}",
+            title=f"Role {index}",
+            jobLink=f"https://example.test/{index}",
+        )
+        for index in range(3)
+    ]
+    write_pipeline_rows_sidecar(feed_path, sidecar_rows)
+    progress_calls: list[int] = []
+
+    result = check_published_jobs_feed(
+        feed_path,
+        checked_at="2026-12-19T11:00:00+00:00",
+        run_id="pipeline_sidecar",
+        progress=lambda processed, _counts: progress_calls.append(processed),
+    )
+
+    assert result["totalRows"] == 3
+    assert result["status"] == "clean"
+    assert progress_calls[-1] == 3

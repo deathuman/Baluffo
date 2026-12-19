@@ -30,7 +30,7 @@ Thresholds (also carried in every result under ``thresholds``):
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -38,6 +38,7 @@ from urllib.parse import urlparse
 from src.jobs.adapters.location_rules import classify_city_garbage, site_text_location_reason
 from src.jobs.common.non_job_rows import is_ats_hostname_company, is_non_job_provider_row
 from src.jobs.text_utils import clean_text, norm_text
+from src.pipeline_io import open_pipeline_rows_sidecar
 from src.shared.json_io import existing_json_candidate, read_json
 
 DATA_QUALITY_SCHEMA_VERSION = 1
@@ -90,6 +91,10 @@ _HOSTNAME_COMPANY_PREFIXES = (
     "recruiting.",
     "hire.",
 )
+
+
+ProgressCallback = Callable[[int, dict[str, int]], None]
+_PROGRESS_INTERVAL_ROWS = 500
 
 
 def _zero_counts() -> dict[str, int]:
@@ -218,6 +223,51 @@ def failed_data_quality_result(
         "thresholds": dict(DATA_QUALITY_THRESHOLDS),
         "errorCode": clean_text(error_code) or "data_quality_failed",
         "error": clean_error,
+        "partial": False,
+    }
+
+
+def partial_data_quality_result(
+    *,
+    checked_at: str,
+    run_id: str = "",
+    source_task_type: str = "",
+    counts: Mapping[str, Any] | None,
+    processed_rows: int,
+    timeout_s: float,
+) -> dict[str, Any]:
+    """Build a warning result from the counts collected before a timeout."""
+    total_rows = max(0, int(processed_rows))
+    normalized_counts = _zero_counts()
+    if isinstance(counts, Mapping):
+        for key in DATA_QUALITY_ISSUE_KEYS:
+            try:
+                normalized_counts[key] = max(0, int(counts.get(key) or 0))
+            except (TypeError, ValueError, OverflowError):
+                normalized_counts[key] = 0
+    checked = clean_text(checked_at)
+    return {
+        "schemaVersion": DATA_QUALITY_SCHEMA_VERSION,
+        "status": "warnings",
+        "statusReason": (
+            f"data quality check timed out after {timeout_s:.1f}s; "
+            f"counts are partial ({total_rows} rows processed before timeout)"
+        ),
+        "checkedAt": checked,
+        "runId": clean_text(run_id),
+        "sourceTaskType": clean_text(source_task_type).lower(),
+        "totalRows": total_rows,
+        "emptyFeed": False,
+        "counts": normalized_counts,
+        "percentages": _percentage_map(normalized_counts, total_rows),
+        "examples": _empty_examples(),
+        "thresholds": dict(DATA_QUALITY_THRESHOLDS),
+        "errorCode": "check_timeout",
+        "error": (
+            f"data quality check did not finish within {timeout_s:.1f}s; "
+            f"counts reflect {total_rows} rows processed before timeout"
+        ),
+        "partial": True,
     }
 
 
@@ -316,23 +366,46 @@ def _classify_status(counts: dict[str, int], total_rows: int) -> tuple[str, str]
     return "clean", "all checked data quality rules passed"
 
 
+def _fresh_rows_sidecar(path: Path, candidate: Path) -> Any | None:
+    reader = open_pipeline_rows_sidecar(path)
+    if reader is None:
+        return None
+    try:
+        sidecar_path = path.with_name(path.name + ".rows.jsonl.gz")
+        if sidecar_path.stat().st_mtime < candidate.stat().st_mtime:
+            reader.close()
+            return None
+    except OSError:
+        reader.close()
+        return None
+    return reader
+
+
 def evaluate_published_rows(
     rows: Iterable[Mapping[str, Any]] | None,
     *,
     checked_at: str = "",
     run_id: str = "",
     source_task_type: str = "",
+    progress: ProgressCallback | None = None,
 ) -> dict[str, Any]:
-    """Evaluate already-loaded published rows and return the check result."""
-    row_items = [dict(row) for row in rows if isinstance(row, Mapping)] if rows is not None else []
-    total_rows = len(row_items)
+    """Evaluate published rows lazily and return the check result."""
     counts = _zero_counts()
     raw_examples: dict[str, list[dict[str, str]]] = {key: [] for key in DATA_QUALITY_ISSUE_KEYS}
     seen_identities: set[tuple[str, str, str]] = set()
-    for row in row_items:
+    total_rows = 0
+    iterable = rows if rows is not None else ()
+    for row in iterable:
+        if not isinstance(row, Mapping):
+            continue
+        total_rows += 1
         _check_row_titles_and_locations(row, counts, raw_examples)
         _check_row_company_and_metadata(row, counts, raw_examples)
         _check_row_duplicate(row, counts, raw_examples, seen_identities)
+        if progress is not None and total_rows % _PROGRESS_INTERVAL_ROWS == 0:
+            progress(total_rows, dict(counts))
+    if progress is not None:
+        progress(total_rows, dict(counts))
     percentages = _percentage_map(counts, total_rows)
     status, status_reason = _classify_status(counts, total_rows)
 
@@ -351,6 +424,7 @@ def evaluate_published_rows(
         "thresholds": dict(DATA_QUALITY_THRESHOLDS),
         "errorCode": "",
         "error": "",
+        "partial": False,
     }
 
 
@@ -360,6 +434,7 @@ def check_published_jobs_feed(
     checked_at: str,
     run_id: str = "",
     source_task_type: str = "",
+    progress: ProgressCallback | None = None,
 ) -> dict[str, Any]:
     """Read the published feed once and return its data-quality result."""
     path = Path(feed_path)
@@ -381,6 +456,21 @@ def check_published_jobs_feed(
             error_code="feed_missing",
             error=f"published jobs feed not found: {path.name}",
         )
+    sidecar = _fresh_rows_sidecar(path, candidate)
+    if sidecar is not None:
+        try:
+            with sidecar:
+                result = evaluate_published_rows(
+                    sidecar,
+                    checked_at=checked_at,
+                    run_id=run_id,
+                    source_task_type=source_task_type,
+                    progress=progress,
+                )
+            if not sidecar.damaged:
+                return result
+        except Exception:
+            pass
     sentinel = object()
     try:
         payload = read_json(path, sentinel)
@@ -417,6 +507,7 @@ def check_published_jobs_feed(
         checked_at=checked_at,
         run_id=run_id,
         source_task_type=source_task_type,
+        progress=progress,
     )
 
 
@@ -433,4 +524,5 @@ __all__ = [
     "check_published_jobs_feed",
     "evaluate_published_rows",
     "failed_data_quality_result",
+    "partial_data_quality_result",
 ]

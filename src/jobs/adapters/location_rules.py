@@ -966,13 +966,7 @@ def _site_text_prose_reason(text: str, normalized: str, tokens: list[str]) -> st
     return ""
 
 
-def site_text_location_reason(value: Any) -> str:
-    """High-confidence site-text/prose guard for city and location fields.
-
-    Conservative on purpose: real places such as ``Frankfurt am Main, DE``,
-    ``Balneário Camboriú``, ``Jakarta Selatan``, or ``Montreal – Canada`` return
-    an empty reason and stay untouched.
-    """
+def _site_text_location_reason_impl(value: Any) -> str:
     text = clean_text(value)
     if not text:
         return ""
@@ -992,6 +986,23 @@ def site_text_location_reason(value: Any) -> str:
         if reason:
             return reason
     return ""
+
+
+_site_text_location_reason_cached = lru_cache(maxsize=_text_utils.TEXT_NORMALIZATION_CACHE_SIZE)(
+    _site_text_location_reason_impl
+)
+
+
+def site_text_location_reason(value: Any) -> str:
+    """High-confidence site-text/prose guard for city and location fields.
+
+    Conservative on purpose: real places such as ``Frankfurt am Main, DE``,
+    ``Balneário Camboriú``, ``Jakarta Selatan``, or ``Montreal – Canada`` return
+    an empty reason and stay untouched.
+    """
+    if isinstance(value, str) and not _text_utils.LEGACY_NORMALIZATION:
+        return _site_text_location_reason_cached(value)
+    return _site_text_location_reason_impl(value)
 
 
 def _fragment_looks_like_location_value_impl(fragment: str) -> bool:

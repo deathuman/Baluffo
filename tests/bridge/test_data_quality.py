@@ -236,10 +236,16 @@ def test_bad_and_warning_results_record_expected_statuses(tmp_path: Path) -> Non
     assert warning_row["terminalReason"] == "completed_with_warnings"
 
 
-def test_check_timeout_is_visible_as_failed_result(tmp_path: Path) -> None:
+def test_live_scale_check_timeout_is_a_warning_with_partial_counts(tmp_path: Path) -> None:
     gate = threading.Event()
+    total_rows = 39_573
 
-    def slow_check(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+    def slow_check(*_args: Any, progress: Any = None, **_kwargs: Any) -> dict[str, Any]:
+        assert callable(progress)
+        counts = {key: 0 for key in DATA_QUALITY_ISSUE_KEYS}
+        counts["junkLocations"] = 142
+        counts["duplicates"] = 37
+        progress(total_rows, counts)
         gate.wait(0.5)
         return {"status": "clean"}
 
@@ -251,13 +257,25 @@ def test_check_timeout_is_visible_as_failed_result(tmp_path: Path) -> None:
     finally:
         gate.set()
 
-    assert result["status"] == "failed"
+    assert result["status"] == "warnings"
+    assert result["partial"] is True
     assert result["errorCode"] == "check_timeout"
+    assert result["totalRows"] == total_rows
+    assert result["counts"]["junkLocations"] == 142
+    assert result["counts"]["duplicates"] == 37
+    assert result["percentages"]["junkLocations"] == 0.36
+    assert "timed out" in result["statusReason"].lower()
+    assert "partial" in result["statusReason"].lower()
     assert result["activityRecorded"] is True
-    assert _latest(tmp_path)["errorCode"] == "check_timeout"
+    assert _latest(tmp_path)["status"] == "warnings"
+    assert _latest(tmp_path)["partial"] is True
     row = lifecycle.rows()[0]
-    assert row["status"] == "failed"
-    assert row["terminalReason"] == "check_timeout"
+    assert row["status"] == "succeeded"
+    assert row["terminalReason"] == "completed_with_warnings"
+    assert row["summary"]["partial"] is True
+    assert row["summary"]["counts"]["junkLocations"] == 142
+    assert lifecycle.calls[-1][3]["progress"]["phaseKey"] == "timeout"
+    assert "partial" in lifecycle.calls[-1][3]["progress"]["phaseLabel"].lower()
 
 
 def test_check_exception_is_visible_as_failed_result(tmp_path: Path) -> None:
@@ -574,6 +592,6 @@ def test_ops_api_data_quality_is_empty_without_sidecar(tmp_path: Path) -> None:
 
 def test_data_quality_constants_are_final() -> None:
     assert TASK_TYPE == "data_quality"
-    assert DATA_QUALITY_CHECK_TIMEOUT_S > 0
+    assert DATA_QUALITY_CHECK_TIMEOUT_S >= 120.0
     assert data_quality_activity_run_id("abc") == "data_quality_abc"
     assert data_quality_activity_run_id("") == "data_quality_unspecified"

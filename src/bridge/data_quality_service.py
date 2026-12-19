@@ -8,6 +8,7 @@ failed results and failed activity rows instead of disappearing silently.
 
 from __future__ import annotations
 
+import inspect
 import json
 import threading
 import time
@@ -23,12 +24,13 @@ from src.jobs.data_quality_check import (
     DATA_QUALITY_THRESHOLDS,
     check_published_jobs_feed,
     failed_data_quality_result,
+    partial_data_quality_result,
 )
 from src.jobs.text_utils import clean_text
 from src.shared.utils import coerce_non_negative_int
 
 TASK_TYPE = "data_quality"
-DATA_QUALITY_CHECK_TIMEOUT_S = 30.0
+DATA_QUALITY_CHECK_TIMEOUT_S = 120.0
 _EXPECTED_ERRORS = (OSError, RuntimeError, TypeError, ValueError)
 _EXISTING_ROW_STATUSES = frozenset({"succeeded", "failed", "canceled", "orphaned"})
 
@@ -144,6 +146,7 @@ class DataQualityService:
             "thresholds": thresholds,
             "errorCode": clean_text(raw.get("errorCode")),
             "error": clean_text(raw.get("error")),
+            "partial": bool(raw.get("partial")),
             "durationMs": coerce_non_negative_int(raw.get("durationMs")),
             "activityRecorded": False,
             "deduplicated": True,
@@ -262,6 +265,7 @@ class DataQualityService:
             "thresholds": dict(result.get("thresholds") or DATA_QUALITY_THRESHOLDS),
             "errorCode": clean_text(result.get("errorCode")),
             "error": clean_text(result.get("error")),
+            "partial": bool(result.get("partial")),
             "checkedAt": clean_text(result.get("checkedAt")),
             "durationMs": duration_ms,
         }
@@ -294,12 +298,16 @@ class DataQualityService:
             if error_code == "check_timeout"
             else ("failed" if failed_activity else "completed")
         )
-        phase_label = {
-            "clean": "Data quality check clean",
-            "warnings": "Data quality check completed with warnings",
-            "bad": "Data quality check found bad data",
-            "failed": "Data quality check failed",
-        }.get(status, "Data quality check completed")
+        phase_label = (
+            "Data quality check timed out with partial counts"
+            if error_code == "check_timeout"
+            else {
+                "clean": "Data quality check clean",
+                "warnings": "Data quality check completed with warnings",
+                "bad": "Data quality check found bad data",
+                "failed": "Data quality check failed",
+            }.get(status, "Data quality check completed")
+        )
         summary = self._activity_summary(
             result,
             source_run_id=source_run_id,
@@ -340,6 +348,16 @@ class DataQualityService:
             )
             return False
 
+    def _check_accepts_progress(self) -> bool:
+        try:
+            parameters = inspect.signature(self._check_fn).parameters.values()
+        except (TypeError, ValueError):
+            return False
+        return any(
+            parameter.name == "progress" or parameter.kind is inspect.Parameter.VAR_KEYWORD
+            for parameter in parameters
+        )
+
     def _run_check(
         self,
         *,
@@ -350,15 +368,24 @@ class DataQualityService:
     ) -> dict[str, Any]:
         done = threading.Event()
         holder: dict[str, Any] = {}
+        progress_lock = threading.Lock()
+        progress_state: dict[str, Any] = {"processedRows": 0, "counts": {}}
+
+        def on_progress(processed_rows: int, counts: dict[str, int]) -> None:
+            with progress_lock:
+                progress_state["processedRows"] = max(0, int(processed_rows))
+                progress_state["counts"] = dict(counts)
 
         def worker() -> None:
             try:
-                holder["result"] = self._check_fn(
-                    self._feed_path,
-                    checked_at=checked_at,
-                    run_id=source_run_id,
-                    source_task_type=source_task_type,
-                )
+                kwargs: dict[str, Any] = {
+                    "checked_at": checked_at,
+                    "run_id": source_run_id,
+                    "source_task_type": source_task_type,
+                }
+                if self._check_accepts_progress():
+                    kwargs["progress"] = on_progress
+                holder["result"] = self._check_fn(self._feed_path, **kwargs)
             except Exception as exc:  # A check crash must surface as a failed result.
                 holder["error"] = exc
             finally:
@@ -371,12 +398,16 @@ class DataQualityService:
         )
         thread.start()
         if not done.wait(timeout_s):
-            return failed_data_quality_result(
+            with progress_lock:
+                processed_rows = int(progress_state.get("processedRows") or 0)
+                counts = dict(progress_state.get("counts") or {})
+            return partial_data_quality_result(
                 checked_at=checked_at,
                 run_id=source_run_id,
                 source_task_type=source_task_type,
-                error_code="check_timeout",
-                error=f"data quality check did not finish within {timeout_s:.1f}s",
+                counts=counts,
+                processed_rows=processed_rows,
+                timeout_s=timeout_s,
             )
         error = holder.get("error")
         if error is not None:
