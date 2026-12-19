@@ -853,8 +853,34 @@ def _report_has_empty_confirmation(report: dict[str, Any]) -> bool:
     return False
 
 
+def _is_not_modified_304(entry: Mapping[str, Any]) -> bool:
+    if int(entry.get("httpStatus") or 0) == 304:
+        return True
+    reason = norm_text(entry.get("cacheDecisionReason"))
+    if reason == "not_modified_304":
+        return True
+    return norm_text(entry.get("error")) == "not_modified_304"
+
+
+def _detail_rows_have_honest_status(report: Mapping[str, Any]) -> bool:
+    details = [item for item in as_json_list(report.get("details")) if isinstance(item, Mapping)]
+    if not details:
+        return False
+    statuses = [norm_text(detail.get("status")) for detail in details]
+    return bool(statuses) and all(status in {"ok", "excluded"} for status in statuses)
+
+
 def _apply_honest_zero_status(report: dict[str, Any]) -> None:
     if report.get("status") != "ok" or _report_has_empty_confirmation(report):
+        return
+    # A cached 304 or a row whose detail returned ok/excluded did not fail. Promoting
+    # those rows to error is what turned 1,467 cached/empty sources into "failures".
+    if _detail_rows_have_honest_status(report):
+        return
+    if _is_not_modified_304(report) or any(
+        isinstance(detail, Mapping) and _is_not_modified_304(detail)
+        for detail in as_json_list(report.get("details"))
+    ):
         return
     fetched_count = int(report.get("fetchedCount") or 0)
     kept_count = int(report.get("keptCount") or 0)
