@@ -49,6 +49,12 @@ from src.source_registry_io_paths import (
     callable_accepts_kwarg,
 )
 from src.source_registry_io_save import capture_registry_writes
+from src.source_registry_pending_cleanup import (
+    MIGRATION_ID as PENDING_CLEANUP_MIGRATION_ID,
+)
+from src.source_registry_pending_cleanup import (
+    build_pending_cleanup_plan,
+)
 from src.source_registry_write_lock import (
     SourceRegistryWriteLockTimeout,
     source_registry_write_lock,
@@ -619,6 +625,9 @@ def _failure_receipt(
         "updatedActiveRows": [],
         "removedInactiveRows": [],
         "retiredRows": [],
+        "mergedRows": [],
+        "mergedChainCount": 0,
+        "pendingCleanup": None,
         "tombstonedIds": [],
         "backupPath": backup_path,
         "verification": None,
@@ -646,6 +655,9 @@ def _success_receipt(
         "updatedActiveRows": plan["updatedActiveRows"] if applied else [],
         "removedInactiveRows": plan["removedInactiveRows"] if applied else [],
         "retiredRows": plan["retiredRows"] if applied else [],
+        "mergedRows": plan.get("mergedRows", []) if applied else [],
+        "mergedChainCount": int(plan.get("mergedChainCount", 0)) if applied else 0,
+        "pendingCleanup": plan.get("pendingCleanup") if applied else None,
         "tombstonedIds": plan["tombstonedIds"] if applied else [],
         "backupPath": str(backup_dir) if backup_dir else "",
         "verification": {"ok": True} if applied else None,
@@ -661,6 +673,9 @@ def _empty_plan() -> dict[str, Any]:
         "updatedActiveRows": [],
         "removedInactiveRows": [],
         "retiredRows": [],
+        "mergedRows": [],
+        "mergedChainCount": 0,
+        "pendingCleanup": None,
         "tombstonedIds": [],
         "conflicts": [],
     }
@@ -803,6 +818,72 @@ def _collect_conflicts(
                 plan["conflicts"].append({"id": row_id, "bucket": bucket})
 
 
+def _plan_pending_cleanup_removals(
+    next_state: dict[str, list[dict[str, Any]]],
+    next_tombstones: dict[str, dict[str, Any]],
+    plan: dict[str, Any],
+    *,
+    now_iso: str,
+    spec: dict[str, Any],
+) -> dict[str, dict[str, Any]]:
+    cleanup = build_pending_cleanup_plan(next_state, weak_probes=None)
+    retire_entries = {entry["id"]: entry for entry in cleanup["retireRows"]}
+    merge_entries = {entry["id"]: entry for entry in cleanup["mergeRows"]}
+    if not retire_entries and not merge_entries:
+        return next_tombstones
+    plan["pendingCleanup"] = cleanup["counts"]
+    plan["mergedChainCount"] = int(cleanup["counts"].get("merge_chains", 0))
+    for bucket in _BUCKETS:
+        kept: list[dict[str, Any]] = []
+        for row in next_state[bucket]:
+            row_id = str(row.get("id") or "").strip()
+            retire_entry = retire_entries.get(row_id)
+            merge_entry = merge_entries.get(row_id)
+            if retire_entry is None and merge_entry is None:
+                kept.append(row)
+                continue
+            if retire_entry is not None:
+                entry: dict[str, Any] = retire_entry
+                kind = "retire"
+            else:
+                assert merge_entry is not None
+                entry = merge_entry
+                kind = "merge"
+            next_tombstones = add_tombstone(
+                row,
+                deleted_at=now_iso,
+                deleted_by=DELETED_BY,
+                reason=entry["reason"],
+                bucket=bucket,
+                tombstones=next_tombstones,
+            )
+            record = next_tombstones[row_id]
+            record["coveredBySourceId"] = str(entry.get("coveredBySourceId") or "")
+            record["migrationId"] = spec["migration_id"]
+            plan["tombstonedIds"].append(row_id)
+            if kind == "retire":
+                plan["retiredRows"].append(
+                    {
+                        "id": row_id,
+                        "bucket": bucket,
+                        "coveredBySourceId": "",
+                        "reason": entry["reason"],
+                    }
+                )
+            else:
+                plan["mergedRows"].append(
+                    {
+                        "id": row_id,
+                        "bucket": bucket,
+                        "coveredBySourceId": entry["coveredBySourceId"],
+                        "chainKey": entry["chainKey"],
+                        "reason": entry["reason"],
+                    }
+                )
+        next_state[bucket] = kept
+    return next_tombstones
+
+
 def _plan_migration(
     state: dict[str, list[dict[str, Any]]],
     tombstones: dict[str, dict[str, Any]],
@@ -829,12 +910,18 @@ def _plan_migration(
     next_tombstones = _add_retirement_tombstones(
         removed_by_id, next_tombstones, plan, now_iso=now_iso, spec=spec
     )
+    pending_cleanup_hook = spec.get("plan_pending_cleanup")
+    if callable(pending_cleanup_hook):
+        next_tombstones = pending_cleanup_hook(
+            next_state, next_tombstones, plan, now_iso=now_iso, spec=spec
+        )
     _collect_conflicts(next_state, plan, spec)
     plan["changedCount"] = (
         len(plan["addedActiveRows"])
         + len(plan["updatedActiveRows"])
         + len(plan["removedInactiveRows"])
         + len(plan["retiredRows"])
+        + len(plan["mergedRows"])
     )
     return next_state, next_tombstones, plan
 
@@ -900,7 +987,7 @@ def _verify_retired_rows(
     plan: dict[str, Any],
 ) -> list[str]:
     problems: list[str] = []
-    for entry in plan["retiredRows"]:
+    for entry in [*plan["retiredRows"], *plan.get("mergedRows", [])]:
         row_id = str(entry.get("id") or "")
         if any(
             str(row.get("id") or "") == row_id
@@ -993,6 +1080,23 @@ DATA_FIXES_SPEC: dict[str, Any] = {
     "conflict_error": "unexpected astragon or Critical Reflex rows remain",
     "authority_label": "data fixes",
     "run_error": "cannot run data fixes sync",
+}
+PENDING_CLEANUP_SPEC: dict[str, Any] = {
+    "migration_id": PENDING_CLEANUP_MIGRATION_ID,
+    "canonical_active_rows": (),
+    "canonical_by_id": {},
+    "retired_rows": {},
+    "needs_canonical_update": lambda row, canonical: False,
+    "merge_canonical_row": lambda row, canonical: row,
+    "identity_fields": (),
+    "conflict_studio_names": frozenset(),
+    "conflict_domains": (),
+    "conflict_include_pages": False,
+    "add_canonical_unconditionally": False,
+    "conflict_error": "unexpected pending cleanup rows remain",
+    "authority_label": "pending cleanup",
+    "run_error": "cannot run pending cleanup sync",
+    "plan_pending_cleanup": _plan_pending_cleanup_removals,
 }
 
 
@@ -1348,9 +1452,14 @@ def _merge_applied_receipts(primary: dict[str, Any], secondary: dict[str, Any]) 
         "updatedActiveRows",
         "removedInactiveRows",
         "retiredRows",
+        "mergedRows",
         "tombstonedIds",
     ):
-        merged[key] = list(primary[key]) + list(secondary[key])
+        merged[key] = list(primary.get(key, [])) + list(secondary.get(key, []))
+    merged["mergedChainCount"] = int(primary.get("mergedChainCount", 0)) + int(
+        secondary.get("mergedChainCount", 0)
+    )
+    merged["pendingCleanup"] = secondary.get("pendingCleanup") or primary.get("pendingCleanup")
     merged["backupPaths"] = [primary["backupPath"], secondary["backupPath"]]
     merged["backupPath"] = secondary["backupPath"]
     merged["verification"] = {"ok": True}
@@ -1380,7 +1489,7 @@ def run_seed_sync(
     """Run the startup registry migrations and return a combined receipt."""
     return _run_migration_sequence(
         data_dir,
-        [PROVIDER_CUTOVER_SPEC, DATA_FIXES_SPEC],
+        [PROVIDER_CUTOVER_SPEC, DATA_FIXES_SPEC, PENDING_CLEANUP_SPEC],
         now_iso_fn=now_iso_fn,
         lock_timeout_s=lock_timeout_s,
     )
