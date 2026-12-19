@@ -123,6 +123,83 @@ def test_last_source_guard_groups_canonical_studios_and_flags_emptied_groups(
     assert "jobs-b.example" not in section
 
 
+def test_pending_cleanup_plan_classifies_snapshot_without_writing(tmp_path: Path) -> None:
+    dead_url = "https://dead.example/careers"
+    snapshot = tmp_path / "snapshot.json"
+    snapshot.write_text(
+        json.dumps(
+            {
+                "active_all": [
+                    {
+                        "id": "static:listing_url:https://active.example/careers",
+                        "adapter": "static",
+                        "listing_url": "https://active.example/careers",
+                    }
+                ],
+                "pending_all": [
+                    {
+                        "id": f"static:listing_url:{dead_url}",
+                        "adapter": "static",
+                        "listing_url": dead_url,
+                    },
+                    {
+                        "id": "static:listing_url:https://healthy.example/careers",
+                        "adapter": "static",
+                        "listing_url": "https://healthy.example/careers",
+                    },
+                    {
+                        "id": "static:listing_url:https://studio.example/careers",
+                        "adapter": "static",
+                        "listing_url": "https://studio.example/careers",
+                        "jobsFound": 3,
+                    },
+                    {
+                        "id": "static:listing_url:https://studio.example/jobs",
+                        "adapter": "static",
+                        "listing_url": "https://studio.example/jobs",
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    csv_path = tmp_path / "retire_candidates.csv"
+    csv_path.write_text(
+        "category,source_id,adapter,url,http,jobs,reason\n"
+        f"weak_static,static:listing_url:{dead_url},static,{dead_url},404,0,dead\n"
+        "weak_static,static:listing_url:https://healthy.example/careers,static,"
+        "https://healthy.example/careers,200,0,empty\n"
+        "weak_static,static:listing_url:https://active.example/careers,static,"
+        "https://active.example/careers,200,2,reprobe\n"
+        "weak_static,static:listing_url:https://studio.example/careers,static,"
+        "https://studio.example/careers,200,2,reprobe\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "plan.json"
+    before = snapshot.read_bytes()
+
+    result = _run(
+        "--pending-cleanup",
+        "--snapshot",
+        str(snapshot),
+        "--retire-candidates",
+        str(csv_path),
+        "--json-out",
+        str(out),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "retire 1" in result.stdout
+    assert "empty-but-healthy 1" in result.stdout
+    assert "reprobe 2" in result.stdout
+    assert "merge 1 chains" in result.stdout
+    plan = json.loads(out.read_text(encoding="utf-8"))
+    assert plan["counts"]["merge_chains"] == 1
+    assert plan["counts"]["merge_rows"] == 1
+    assert plan["chains"][0]["canonicalId"] == "static:listing_url:https://studio.example/careers"
+    assert snapshot.read_bytes() == before
+
+
 def test_host_matching_beats_the_registered_path(tmp_path: Path) -> None:
     # The dead row is registered at /old-careers and the verdict names /careers: only a
     # host match can pair them.

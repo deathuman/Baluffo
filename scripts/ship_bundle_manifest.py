@@ -50,6 +50,7 @@ APP_RUNTIME_SCRIPTS: tuple[str, ...] = (
     "source_registry_io_load.py",
     "source_registry_io_paths.py",
     "source_registry_io_save.py",
+    "source_registry_pending_cleanup.py",
     "source_registry_pending_merge.py",
     "source_registry_policy.py",
     "source_registry_probe_endpoint.py",

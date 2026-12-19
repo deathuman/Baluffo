@@ -68,6 +68,10 @@ if str(TOOLS_DIR) not in sys.path:
 from coverage_board_identity import registry_identity  # noqa: E402, I001
 from src.source_registry_identity import normalize_source_url, source_family_key  # noqa: E402
 from src.source_registry_io import load_json_array  # noqa: E402
+from src.source_registry_pending_cleanup import (  # noqa: E402
+    build_pending_cleanup_plan,
+    load_weak_probes_csv,
+)
 from src.source_registry_io_save import save_registry_state_atomic  # noqa: E402
 from src.source_registry_state import (  # noqa: E402
     RETIRE_TERMINAL_CLASSIFICATION,
@@ -749,9 +753,126 @@ def verify(paths: dict[str, Path], applied: dict[str, Any]) -> list[str]:
 # -- cli --------------------------------------------------------------------
 
 
+def _load_snapshot(path: Path) -> dict[str, list[dict[str, Any]]]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"snapshot is unreadable: {path}: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise SystemExit(f"snapshot is malformed: {path}")
+    active = payload.get("active_all", payload.get("active"))
+    pending = payload.get("pending_all", payload.get("pending"))
+    rejected = payload.get("rejected_all", payload.get("rejected"))
+    if not isinstance(active, list) or not isinstance(pending, list):
+        raise SystemExit(f"snapshot needs active_all/pending_all arrays: {path}")
+    if rejected is None:
+        rejected = []
+    if not isinstance(rejected, list):
+        raise SystemExit(f"snapshot rejected rows are malformed: {path}")
+    return {
+        "active": [row for row in active if isinstance(row, dict)],
+        "pending": [row for row in pending if isinstance(row, dict)],
+        "rejected": [row for row in rejected if isinstance(row, dict)],
+    }
+
+
+def render_pending_plan(
+    plan: dict[str, Any], *, source_label: str, registry_counts: dict[str, int]
+) -> str:
+    counts = plan["counts"]
+    lines = [
+        "pending cleanup plan (dry run)",
+        f"  source   : {source_label}",
+        f"  registry : {registry_counts}",
+        (
+            f"  weak static: {counts['weak_static']} (retire {counts['retire']}, "
+            f"empty-but-healthy {counts['empty_healthy']}, reprobe {counts['reprobe']} "
+            f"[{counts['reprobe_pending']} pending], review {counts['review']})"
+        ),
+        (
+            f"  chains: merge {counts['merge_chains']} chains / {counts['merge_chain_rows']} rows -> "
+            f"{counts['merge_duplicate_rows']} duplicate URLs; {counts['merge_rows']} merged rows "
+            f"after retire overlap {counts['merge_overlap_retire']}"
+        ),
+        "",
+        f"RETIRE DEAD/BLOCKED WEAK PAGES - {counts['retire']}",
+    ]
+    for row in plan["retireRows"]:
+        lines.append(f"  {row['id']}  http={row['http']}  {row['url']}")
+    lines.extend(
+        [
+            "",
+            f"EMPTY BUT HEALTHY (HTTP 200, zero jobs; keep, do not retire) - "
+            f"{counts['empty_healthy']}",
+            f"REPROBE BEFORE RETIRE (HTTP 200, past jobs>0; card extractor or browser) - "
+            f"{counts['reprobe']}",
+        ]
+    )
+    for row in plan["weak"]["reprobe"]:
+        lines.append(f"  {row['id']}  {row['url']}")
+    lines.extend(["", f"MERGE SAME-STUDIO CHAINS - {counts['merge_chains']}"])
+    for chain in plan["chains"]:
+        lines.append(
+            f"  {chain['label']:<34} keep {chain['canonicalId']}  "
+            f"remove {len(chain['removedIds'])}/{len(chain['duplicateIds'])}"
+        )
+    lines.append("")
+    lines.append("live changes apply through the app startup cleanup migration, not --apply here")
+    return "\n".join(lines)
+
+
+def _run_pending_cleanup(args: argparse.Namespace) -> int:
+    if args.apply:
+        raise SystemExit(
+            "pending cleanup applies through the app startup migration; this tool is the plan check"
+        )
+    if args.snapshot is not None:
+        state = _load_snapshot(args.snapshot.expanduser().resolve())
+        source_label = f"snapshot {args.snapshot}"
+    elif args.data_dir is not None:
+        paths = registry_paths(args.data_dir.expanduser().resolve())
+        state = load_state(paths)
+        source_label = f"data dir {args.data_dir}"
+    else:
+        raise SystemExit("--pending-cleanup needs --data-dir or --snapshot")
+    probes = None
+    if args.retire_candidates is not None:
+        if not args.retire_candidates.exists():
+            raise SystemExit(f"retire candidates CSV is missing: {args.retire_candidates}")
+        probes = load_weak_probes_csv(args.retire_candidates)
+        source_label += f" + {args.retire_candidates}"
+    plan = build_pending_cleanup_plan(state, weak_probes=probes)
+    registry_counts = {bucket: len(rows) for bucket, rows in state.items()}
+    plan["registryCounts"] = registry_counts
+    plan["apply"] = False
+    if args.json_out:
+        args.json_out.write_text(
+            json.dumps(plan, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+    print(render_pending_plan(plan, source_label=source_label, registry_counts=registry_counts))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--data-dir", required=True, type=Path, help="Baluffo data directory")
+    parser.add_argument("--data-dir", type=Path, default=None, help="Baluffo data directory")
+    parser.add_argument(
+        "--pending-cleanup",
+        action="store_true",
+        help="plan pending weak-page retires, chain merges, healthy-empty and reprobe sets",
+    )
+    parser.add_argument(
+        "--snapshot",
+        type=Path,
+        default=None,
+        help="live snapshot JSON with active_all/pending_all arrays (pending cleanup mode)",
+    )
+    parser.add_argument(
+        "--retire-candidates",
+        type=Path,
+        default=None,
+        help="audit retire_candidates.csv with weak_static HTTP/jobs evidence",
+    )
     parser.add_argument("--verdicts", type=Path, default=DEFAULT_VERDICTS)
     parser.add_argument("--repoint-map", type=Path, default=None)
     parser.add_argument("--json-out", type=Path, default=None)
@@ -765,6 +886,10 @@ def main(argv: list[str] | None = None) -> int:
         help="where --apply writes the pre-change backup",
     )
     args = parser.parse_args(argv)
+    if args.pending_cleanup:
+        return _run_pending_cleanup(args)
+    if args.data_dir is None:
+        raise SystemExit("--data-dir is required unless --pending-cleanup is used")
 
     paths = registry_paths(args.data_dir.expanduser().resolve())
     state = load_state(paths)
