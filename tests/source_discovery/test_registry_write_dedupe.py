@@ -22,9 +22,12 @@ from src.source_discovery.orchestrator_runtime import DiscoveryRunDeps, Discover
 from src.source_discovery.schemas import DiscoveryReportSchema
 from src.source_registry_auto_approval import apply_discovery_auto_approval
 from src.source_registry_board_identity import (
+    SHARED_ATS_ROOT_DOMAINS,
     board_identity,
+    chain_identity,
     filter_new_registry_rows,
     find_board_duplicate,
+    static_root_domain,
 )
 from src.source_registry_identity import ensure_source_id, source_identity, unique_sources
 from src.source_registry_pending_merge import merge_run_pending_rows
@@ -143,6 +146,62 @@ def test_static_page_on_provider_host_uses_the_native_provider_identity() -> Non
             static_row, active_rows=[dict(native_row, id=f"native:{expected}")]
         )
         assert matched is not None and bucket == "active", url
+
+
+def test_shared_ats_roots_never_form_static_chains() -> None:
+    urls = (
+        "https://alpha.bamboohr.com/careers",
+        "https://beta.bamboohr.com/careers",
+        "https://alpha.wd1.myworkdayjobs.com/Site",
+        "https://beta.wd2.myworkdayjobs.com/Site",
+        "https://app.dover.com/jobs/alpha",
+        "https://app.dover.com/jobs/beta",
+        "https://careers.smartrecruiters.com/Alpha",
+        "https://careers.smartrecruiters.com/Beta",
+        "https://alpha.breezy.hr/",
+        "https://beta.breezy.hr/",
+        "https://boards.greenhouse.io/alpha",
+        "https://boards.greenhouse.io/beta",
+        "https://jobs.lever.co/alpha",
+        "https://jobs.lever.co/beta",
+        "https://jobs.ashbyhq.com/alpha",
+        "https://jobs.ashbyhq.com/beta",
+        "https://apply.workable.com/alpha/",
+        "https://apply.workable.com/beta/",
+        "https://alpha.teamtailor.com/jobs",
+        "https://beta.teamtailor.com/jobs",
+        "https://alpha.recruitee.com/",
+        "https://beta.recruitee.com/",
+        "https://alpha.pinpointhq.com/jobs",
+        "https://beta.pinpointhq.com/jobs",
+        "https://alpha.jobs.personio.com/",
+        "https://beta.jobs.personio.de/",
+    )
+    for url in urls:
+        row = {"adapter": "static", "listing_url": url}
+        assert static_root_domain(row) == "", url
+        assert chain_identity(row) == ("", "", ""), url
+    assert {
+        "bamboohr.com",
+        "myworkdayjobs.com",
+        "dover.com",
+        "smartrecruiters.com",
+        "breezy.hr",
+        "greenhouse.io",
+        "lever.co",
+        "ashbyhq.com",
+        "workable.com",
+        "teamtailor.com",
+        "recruitee.com",
+        "pinpointhq.com",
+    } <= SHARED_ATS_ROOT_DOMAINS
+
+
+def test_studio_owned_subdomains_still_share_a_root_chain() -> None:
+    left = {"adapter": "static", "listing_url": "https://careers.digital-legends.com/jobs"}
+    right = {"adapter": "static", "listing_url": "https://digital-legends.com/careers"}
+    assert static_root_domain(left) == "digital-legends.com"
+    assert chain_identity(left) == chain_identity(right)
 
 
 def test_bare_provider_root_stays_a_static_page_identity() -> None:

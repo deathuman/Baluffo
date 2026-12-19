@@ -107,6 +107,26 @@ _MULTI_PART_ROOT_SUFFIXES = frozenset(
 
 _WORKDAY_LOCALES = frozenset({"en-us", "en-gb", "en-ca", "fr-fr", "de-de"})
 
+# Shared ATS platforms host unrelated studios, so their registrable root is
+# never a studio family signal.  Chaining two pages here would merge distinct
+# boards (or flag a real tenant's page as a duplicate of another tenant).
+SHARED_ATS_ROOT_DOMAINS = frozenset(
+    {
+        "bamboohr.com",
+        "myworkdayjobs.com",
+        "dover.com",
+        "smartrecruiters.com",
+        "breezy.hr",
+        "greenhouse.io",
+        "lever.co",
+        "ashbyhq.com",
+        "workable.com",
+        "teamtailor.com",
+        "recruitee.com",
+        "pinpointhq.com",
+    }
+)
+
 _ASHBY_API_RE = re.compile(r"/posting-api/job-board/([^/?#]+)", re.IGNORECASE)
 _GREENHOUSE_API_RE = re.compile(r"/v1/boards/([^/?#]+)", re.IGNORECASE)
 _LEVER_API_RE = re.compile(r"/v0/postings/([^/?#]+)", re.IGNORECASE)
@@ -432,11 +452,16 @@ def static_root_domain(row: Mapping[str, Any]) -> str:
     host = host.removeprefix("www.")
     labels = [label for label in host.split(".") if label]
     if len(labels) < 2:
-        return host
+        return "" if host == "personio" else host
     suffix = ".".join(labels[-2:])
-    if suffix in _MULTI_PART_ROOT_SUFFIXES and len(labels) >= 3:
-        return ".".join(labels[-3:])
-    return ".".join(labels[-2:])
+    root = (
+        ".".join(labels[-3:])
+        if suffix in _MULTI_PART_ROOT_SUFFIXES and len(labels) >= 3
+        else ".".join(labels[-2:])
+    )
+    if root in SHARED_ATS_ROOT_DOMAINS or root.startswith("personio."):
+        return ""
+    return root
 
 
 def chain_identity(row: Mapping[str, Any]) -> tuple[str, str, str]:
@@ -533,6 +558,7 @@ __all__ = [
     "board_identity",
     "chain_identity",
     "filter_new_registry_rows",
+    "SHARED_ATS_ROOT_DOMAINS",
     "find_board_duplicate",
     "static_root_domain",
 ]
