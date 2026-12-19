@@ -89,5 +89,6 @@ def reap(
         fail_run=fail_run or lifecycle.fail_run,
         sync_compaction_hold=sync_compaction_hold or lifecycle.sync_compaction_hold,
         abort_discovery_owner=abort_discovery_owner,
+        lifecycle=lifecycle,
         startup=startup,
     )

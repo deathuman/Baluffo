@@ -11,12 +11,18 @@ from __future__ import annotations
 import sqlite3
 import threading
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from src.shared.coerce import as_text as _clean_text
 
 SCHEMA_VERSION = 1
+
+# Terminal orphan rows are crash diagnostics, not completed history. Keep them
+# long enough for an operator to see the crash, then let normal reaper cleanup
+# trim them without any manual reset command.
+ORPHAN_TERMINAL_RETENTION_SECONDS = 24 * 60 * 60
 
 ACTIVE_STATUSES = {"queued", "running"}
 
@@ -306,6 +312,136 @@ class TaskLifecycleCoreMixin(TaskLifecycleState):
             details={"rowCount": len(json_projection)},
         )
 
+    @staticmethod
+    def _lifecycle_row_keys(rows: list[dict[str, Any]]) -> set[tuple[str, str]]:
+        return {
+            (
+                _clean_text(row.get("taskType") or row.get("type")).lower(),
+                _clean_text(row.get("runId") or row.get("id")),
+            )
+            for row in rows
+            if _clean_text(row.get("taskType") or row.get("type"))
+            and _clean_text(row.get("runId") or row.get("id"))
+        }
+
+    def _prune_terminal_storage_rows(self, rows: list[dict[str, Any]]) -> int:
+        runtime_store = self._runtime_store()
+        if runtime_store is None:
+            return 0
+        mode = self._storage_mode(runtime_store)
+        if mode not in {"shadow", "sqlite"}:
+            return 0
+        prune = getattr(runtime_store, "prune_terminal_task_runs", None)
+        if not callable(prune):
+            return 0
+        try:
+            return int(prune(self._lifecycle_row_keys(rows)) or 0)
+        except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
+            self._rollback_task_runs_to_json(
+                runtime_store,
+                code="task_runs_shadow_write_failed",
+                message=str(exc),
+            )
+            return 0
+
+    @staticmethod
+    def _is_terminal_orphan_row(row: dict[str, Any]) -> bool:
+        status = _clean_text(row.get("status")).lower()
+        return status == "orphaned" or _clean_text(row.get("terminalReason")) == (
+            "owner_inactive_without_terminal_report"
+        )
+
+    def _close_terminal_orphan_rows(self, rows: list[dict[str, Any]]) -> int:
+        """Mark terminal orphan rows closed so no stale active progress remains."""
+        closed = 0
+        for row in rows:
+            if _clean_text(row.get("status")).lower() not in TERMINAL_STATUSES:
+                continue
+            if not self._is_terminal_orphan_row(row):
+                continue
+            progress = row.get("progress")
+            if isinstance(progress, dict) and progress.get("active") is not False:
+                row["progress"] = {
+                    **progress,
+                    "active": False,
+                    "updatedAt": progress.get("updatedAt") or _clean_text(row.get("finishedAt")),
+                }
+                closed += 1
+        return closed
+
+    def _prune_old_terminal_orphan_rows(
+        self, rows: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], int]:
+        now_utc = self._parse_iso(self._now_iso()) or datetime.now(UTC)
+        if now_utc.tzinfo is None:
+            now_utc = now_utc.replace(tzinfo=UTC)
+        cutoff = now_utc - timedelta(seconds=ORPHAN_TERMINAL_RETENTION_SECONDS)
+        kept: list[dict[str, Any]] = []
+        pruned = 0
+        for row in rows:
+            if (
+                not self._is_terminal_orphan_row(row)
+                or _clean_text(row.get("status")).lower() not in TERMINAL_STATUSES
+            ):
+                kept.append(row)
+                continue
+            finished_at = self._parse_iso(row.get("finishedAt"))
+            if finished_at is not None and finished_at.tzinfo is None:
+                finished_at = finished_at.replace(tzinfo=UTC)
+            if finished_at is not None and finished_at < cutoff:
+                pruned += 1
+                continue
+            kept.append(row)
+        return kept, pruned
+
+    def compact_rows(self) -> dict[str, Any]:
+        """Close, age out, and trim terminal history, then prune SQLite to match.
+
+        Normal cleanup ticks call this even when there are no stale active rows:
+        the JSON ledger trim alone used to leave terminal rows in the SQLite
+        projection and never persisted the trim while the bridge was idle.
+        """
+        with self._lock:
+            exists = self._path.exists()
+            payload = self._load_json_object(self._path, {})
+            raw_rows = payload.get("rows") if isinstance(payload, dict) else []
+            raw_entries = (
+                [dict(row) for row in raw_rows if isinstance(row, dict)]
+                if isinstance(raw_rows, list)
+                else []
+            )
+            raw_entries.sort(
+                key=lambda row: _clean_text(row.get("startedAt") or row.get("finishedAt"))
+            )
+            rows = []
+            for row in raw_entries:
+                try:
+                    rows.append(self._normalize_row(row))
+                except (TypeError, ValueError):
+                    # Keep a malformed active row untouched for the reaper's
+                    # raw snapshot; cleanup must not fail on an old ledger row.
+                    rows.append(dict(row))
+            rows.sort(key=lambda row: _clean_text(row.get("startedAt") or row.get("finishedAt")))
+            rows, pruned_orphans = self._prune_old_terminal_orphan_rows(rows)
+            closed = self._close_terminal_orphan_rows(rows)
+            trimmed = _trim_lifecycle_rows(rows, self._max_rows)
+            trimmed_count = max(0, len(rows) - len(trimmed))
+            pruned_storage = 0
+            changed = exists and trimmed != raw_entries
+            if changed or (not exists and trimmed):
+                self._save_rows_locked(trimmed)
+            else:
+                pruned_storage = self._prune_terminal_storage_rows(trimmed)
+            return {
+                "ok": True,
+                "changed": bool(changed or (not exists and trimmed)),
+                "closedOrphanRows": closed,
+                "prunedOrphanRows": pruned_orphans,
+                "trimmedRows": trimmed_count,
+                "prunedStorageRows": pruned_storage,
+                "retainedRows": len(trimmed),
+            }
+
     def _mirror_rows_to_storage(
         self, rows: list[dict[str, Any]], *, allow_terminal_override: bool = False
     ) -> None:
@@ -333,6 +469,9 @@ class TaskLifecycleCoreMixin(TaskLifecycleState):
                         runtime_store.upsert_task_run(row, allow_terminal_override=True)
                     else:
                         runtime_store.upsert_task_run(row)
+            prune = getattr(runtime_store, "prune_terminal_task_runs", None)
+            if callable(prune):
+                prune(self._lifecycle_row_keys(rows))
             self._compare_storage_projection(runtime_store, rows)
         except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
             self._rollback_task_runs_to_json(

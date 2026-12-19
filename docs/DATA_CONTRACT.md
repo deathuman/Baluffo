@@ -1070,6 +1070,7 @@ Lifecycle invariants:
 - `queued` and `running` rows must have empty `finishedAt`.
 - `succeeded`, `failed`, `canceled`, and `orphaned` rows must have non-empty `finishedAt`.
 - Reports may enrich `progress` and `summary`, but `admin-task-lifecycle.json` owns active-vs-terminal state. Lifecycle writes compact retained rows so historical hot payload collections do not remain in the ledger; read-only lifecycle access does not rewrite existing files.
+- Reaper cleanup compacts terminal history on every tick without an operator command. Terminal orphan rows (`status: "orphaned"` or `terminalReason: "owner_inactive_without_terminal_report"`) are kept for 24 hours as crash evidence, with inactive progress, then pruned. Terminal rows are capped at 240, and SQLite `task_runs` deletes terminal rows that are no longer in the retained ledger (event-only placeholders stay for their task events).
 - `admin-task-state.json` and `admin-run-history.json` are legacy compatibility/migration artifacts and must not be treated as lifecycle authority.
 - Production bridge startup must not import lifecycle rows from legacy history/state files. Legacy lifecycle reconciliation is reserved for explicit migration or test tooling.
 - Terminal report evidence with `finishedAt` wins over stale active progress, task-state heartbeat, or copied live metadata during lifecycle projection.

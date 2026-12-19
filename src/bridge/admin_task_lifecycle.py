@@ -331,6 +331,9 @@ class AdminTaskLifecycle:
     def rows(self) -> list[dict[str, Any]]:
         return self._get_service().rows()
 
+    def compact_rows(self) -> dict[str, Any]:
+        return self._get_service().compact_rows()
+
     def get_current_runs(self) -> list[dict[str, Any]]:
         return self._read_task_rows(
             surface="taskRuns",

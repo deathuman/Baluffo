@@ -739,6 +739,45 @@ class TaskRuntimeStore:
             return
         self.store.write(lambda conn: conn.executemany(_TASK_RUN_UPSERT_SQL, params))
 
+    def prune_terminal_task_runs(self, keep_keys: set[tuple[str, str]]) -> int:
+        """Delete terminal task rows that are no longer in the lifecycle ledger.
+
+        ``task_runs`` is the read authority for Recent Runs, while the JSON
+        lifecycle ledger bounds terminal history to ``task_row_limit`` rows.
+        Mirroring only upserted rows, so a row trimmed from the ledger stayed in
+        SQLite forever and old orphan rows kept showing up in `/ops/history`.
+        Active rows are never deleted here; event-only placeholders stay because
+        their ``task_events`` rows depend on them with ON DELETE CASCADE.
+        """
+        keep = {
+            (_clean_text(task_type).lower(), _clean_text(run_id))
+            for task_type, run_id in keep_keys
+            if _clean_text(task_type) and _clean_text(run_id)
+        }
+
+        def write(conn: Any) -> int:
+            rows = conn.execute(
+                """
+                SELECT run_id, task_type FROM task_runs
+                WHERE status IN ('succeeded', 'failed', 'canceled', 'orphaned')
+                  AND COALESCE(terminal_reason, '') <> 'event_only'
+                """
+            ).fetchall()
+            stale = [
+                (_clean_text(row["run_id"]), _clean_text(row["task_type"]).lower())
+                for row in rows
+                if (_clean_text(row["task_type"]).lower(), _clean_text(row["run_id"])) not in keep
+            ]
+            if not stale:
+                return 0
+            conn.executemany(
+                "DELETE FROM task_runs WHERE run_id = ? AND task_type = ?",
+                stale,
+            )
+            return len(stale)
+
+        return int(self.store.write(write, operation="prune-task-runs") or 0)
+
     def _sync_run(self, run_id: str) -> dict[str, Any] | None:
         rows = self.store.execute_read(
             "SELECT * FROM sync_runs WHERE run_id = ? LIMIT 1",

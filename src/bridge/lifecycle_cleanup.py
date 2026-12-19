@@ -870,6 +870,7 @@ def cleanup_orphaned_startup_tasks(
     finish_run: Callable[..., dict[str, Any] | None] | None = None,
     fail_run: Callable[..., dict[str, Any] | None] | None = None,
     lifecycle: Any | None = None,
+    compact_lifecycle: Callable[[], dict[str, Any]] | None = None,
     startup: bool = True,
 ) -> dict[str, Any]:
     """Close stale task rows whose owner lease is no longer valid.
@@ -902,6 +903,8 @@ def cleanup_orphaned_startup_tasks(
     if lifecycle is not None:
         finish_run = finish_run or lifecycle.finish_run
         fail_run = fail_run or lifecycle.fail_run
+        if compact_lifecycle is None:
+            compact_lifecycle = getattr(lifecycle, "compact_rows", None)
     root = Path(data_dir).resolve()
     lifecycle_path = root / "admin-task-lifecycle.json"
     task_state_path = root / "admin-task-state.json"
@@ -912,6 +915,7 @@ def cleanup_orphaned_startup_tasks(
     discovery_report_path = root / "source-discovery-report.json"
     finished_at = str(now_iso() or "")
     error = "owner_inactive_without_terminal_report"
+    lifecycle_compaction = compact_lifecycle() if callable(compact_lifecycle) else {}
     if startup:
         _write_json(
             active_snapshot_path,
@@ -965,6 +969,7 @@ def cleanup_orphaned_startup_tasks(
             "orphaned": 0,
             "clearedTaskState": 0,
             "reaped": [],
+            "lifecycleCompaction": lifecycle_compaction,
             "compactionHold": compaction_hold,
         }
 
@@ -1040,6 +1045,7 @@ def cleanup_orphaned_startup_tasks(
             }
             for task_type, run_id in sorted(stale_keys)
         ],
+        "lifecycleCompaction": lifecycle_compaction,
         "compactionHold": compaction_hold,
     }
 
