@@ -145,8 +145,10 @@
                   <select id="admin-storage-backup-select" class="admin-storage-backup-select" aria-label="Runtime backup"><option value="">No backups loaded</option></select>
                   <button id="admin-storage-backup-refresh-btn" class="btn clear-filters-btn admin-storage-btn" type="button" data-tooltip="Reload the automatic runtime backup list.">Refresh backups</button>
                   <button id="admin-storage-backup-restore-btn" class="btn clear-filters-btn admin-storage-btn" type="button" hidden data-tooltip-tone="warning" data-tooltip="Restore the selected runtime backup after confirmation.">Restore backup</button>
+                  <button id="admin-storage-backup-upload-btn" class="btn clear-filters-btn admin-storage-btn" type="button" data-tooltip="Restore from a backup file after showing a summary and asking for confirmation.">Restore from file</button>
+                  <input id="admin-storage-backup-upload-input" type="file" accept=".zip,application/zip" hidden>
                   <span id="admin-storage-backup-status" class="admin-storage-diagnostic-status" role="status" aria-live="polite">Not loaded</span>
-                  <span class="admin-storage-advanced-group-note">Restores the selected automatic backup after confirmation. Refused while a task, pipeline, or rebuild is running.</span>
+                  <span class="admin-storage-advanced-group-note">Restores the selected automatic backup, or a backup file, after confirmation. Refused while a task, pipeline, or rebuild is running.</span>
                 </div>
                 <div class="admin-storage-advanced-group" role="group" aria-label="Full storage audit">
                   <span class="admin-storage-advanced-group-label">Audit</span>

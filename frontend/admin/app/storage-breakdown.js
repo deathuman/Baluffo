@@ -30,11 +30,14 @@ const STORAGE_MAINTENANCE_PREVIEW_ROUTE = "/ops/storage-maintenance/preview";
 const STORAGE_REBUILD_ROUTE = "/ops/storage-rebuild";
 const RUNTIME_BACKUPS_ROUTE = "/ops/backups";
 const RUNTIME_BACKUP_RESTORE_ROUTE = "/ops/backups/restore";
+const RUNTIME_BACKUP_RESTORE_UPLOAD_ROUTE = "/ops/backups/restore-upload";
 const RUNTIME_BACKUP_RESTORE_TIMEOUT_MS = 120000;
 const BACKUP_ELEMENT_IDS = {
   adminStorageBackupSelectEl: "admin-storage-backup-select",
   adminStorageBackupRefreshBtnEl: "admin-storage-backup-refresh-btn",
   adminStorageBackupRestoreBtnEl: "admin-storage-backup-restore-btn",
+  adminStorageBackupUploadBtnEl: "admin-storage-backup-upload-btn",
+  adminStorageBackupUploadInputEl: "admin-storage-backup-upload-input",
   adminStorageBackupStatusEl: "admin-storage-backup-status"
 };
 const DEFAULT_STORAGE_HEALTH_TIMEOUT_MS = 5000;
@@ -314,6 +317,8 @@ export function createStorageBreakdownController({
       restoreBtn.hidden = !runtimeBackups.length;
       restoreBtn.disabled = backupRestoreInFlight || !String(select?.value || "");
     }
+    const uploadBtn = backupEl("adminStorageBackupUploadBtnEl");
+    if (uploadBtn) uploadBtn.disabled = backupRestoreInFlight;
   }
 
   async function loadRuntimeBackups() {
@@ -388,6 +393,93 @@ export function createStorageBreakdownController({
       return null;
     } finally {
       backupRestoreInFlight = false;
+      renderBackupControls();
+    }
+  }
+  function uploadSummaryText(summary) {
+    const rowCounts = summary?.rowCounts || {};
+    const database = rowCounts.database || {};
+    const dbRows =
+      Math.max(0, Number(rowCounts.totalDatabaseRows) || 0) ||
+      Object.values(database).reduce((total, value) => total + Math.max(0, Number(value) || 0), 0);
+    const files = Math.max(0, Number(summary?.fileCount) || 0);
+    return `app v${summary?.appVersion || "unknown"}, made ${summary?.createdAt || "unknown"}, ${files} files, ${dbRows} database rows, ${Math.max(0, Number(rowCounts.savedJobs) || 0)} saved jobs, ${Math.max(0, Number(rowCounts.attachments) || 0)} attachments`;
+  }
+
+  async function fileToBase64(file) {
+    if (typeof file?.arrayBuffer !== "function") return "";
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    const chunk = 0x8000;
+    for (let index = 0; index < bytes.length; index += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
+    }
+    return btoa(binary);
+  }
+
+  async function restoreBackupFromFile() {
+    if (backupRestoreInFlight || typeof postBridge !== "function") return null;
+    const input = backupEl("adminStorageBackupUploadInputEl");
+    const file = input?.files?.[0] || null;
+    if (!file) {
+      setBackupStatus("Choose a backup file first.", "warning");
+      return null;
+    }
+    const fileName = String(file.name || "backup.zip");
+    backupRestoreInFlight = true;
+    renderBackupControls();
+    setBackupStatus("Checking backup file…");
+    try {
+      const archiveBase64 = await fileToBase64(file);
+      const preview = await postBridge(
+        RUNTIME_BACKUP_RESTORE_UPLOAD_ROUTE,
+        { archiveBase64, fileName, confirm: false },
+        {
+          timeoutMs: RUNTIME_BACKUP_RESTORE_TIMEOUT_MS,
+          affectsReachability: false,
+          allowStatuses: [400, 409, 500, 501]
+        }
+      );
+      if (!preview?.ok) {
+        const detail = String(preview?.error || preview?.errorCode || "unknown error");
+        setBackupStatus(`Restore refused: ${detail}`, "warning");
+        return preview;
+      }
+      const summaryText = uploadSummaryText(preview.summary);
+      const confirmed = confirmDelete(
+        `Restore backup file ${fileName}?\n${summaryText}.\nThis replaces the live database, registry JSON, runtime state, schedule config, and local-user-data.`
+      );
+      if (!confirmed) {
+        setBackupStatus("Restore cancelled; nothing changed.");
+        return null;
+      }
+      setBackupStatus("Restoring backup file…");
+      const payload = await postBridge(
+        RUNTIME_BACKUP_RESTORE_UPLOAD_ROUTE,
+        { archiveBase64, fileName, confirm: true },
+        {
+          timeoutMs: RUNTIME_BACKUP_RESTORE_TIMEOUT_MS,
+          affectsReachability: false,
+          allowStatuses: [400, 409, 500, 501]
+        }
+      );
+      if (!payload?.ok) {
+        const detail = String(payload?.error || payload?.errorCode || "unknown error");
+        setBackupStatus(`Restore refused: ${detail}`, "warning");
+        return payload;
+      }
+      const count = Math.max(0, Number(payload.fileCount) || 0);
+      await load({ refreshVerdict: true, reloadBackups: false });
+      await loadRuntimeBackups();
+      setBackupStatus(`Restored ${fileName} (${count} files).`);
+      notify(`Restored backup file ${fileName}`, "success");
+      return payload;
+    } catch (err) {
+      setBackupStatus(`Restore failed: ${err?.message || err || "unknown error"}`, "warning");
+      return null;
+    } finally {
+      backupRestoreInFlight = false;
+      if (input) input.value = "";
       renderBackupControls();
     }
   }
@@ -1709,6 +1801,12 @@ export function createStorageBreakdownController({
     backupEl("adminStorageBackupRestoreBtnEl")?.addEventListener?.("click", () =>
       restoreRuntimeBackup()
     );
+    backupEl("adminStorageBackupUploadBtnEl")?.addEventListener?.("click", () =>
+      backupEl("adminStorageBackupUploadInputEl")?.click?.()
+    );
+    backupEl("adminStorageBackupUploadInputEl")?.addEventListener?.("change", () =>
+      restoreBackupFromFile()
+    );
     backupEl("adminStorageBackupSelectEl")?.addEventListener?.("change", () =>
       renderBackupControls()
     );
@@ -1738,6 +1836,7 @@ export function createStorageBreakdownController({
     cancelExactDiagnostic,
     exportExactDiagnostic,
     loadRuntimeBackups,
-    restoreRuntimeBackup
+    restoreRuntimeBackup,
+    restoreBackupFromFile
   };
 }

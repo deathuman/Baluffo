@@ -25,46 +25,63 @@ def _warm_desktop_update_artifact(service: Any) -> None:
         return
 
 
+def _runtime_restore_extra_busy(root_mod: Any) -> list[dict[str, str]]:
+    reasons: list[dict[str, str]] = []
+    get_pipeline = getattr(root_mod, "get_jobs_pipeline_status_payload", None)
+    if callable(get_pipeline):
+        pipeline = get_pipeline()
+        if isinstance(pipeline, dict) and bool(pipeline.get("active")):
+            reasons.append(
+                {
+                    "kind": "pipeline",
+                    "taskType": "pipeline",
+                    "runId": str(pipeline.get("runId") or ""),
+                }
+            )
+    get_runs = getattr(root_mod, "get_lifecycle_current_runs", None)
+    if callable(get_runs):
+        for row in get_runs() or []:
+            if not isinstance(row, dict):
+                continue
+            status = str(row.get("status") or "").strip().lower()
+            if not bool(row.get("active")) and status not in {"queued", "running"}:
+                continue
+            reasons.append(
+                {
+                    "kind": "task",
+                    "taskType": str(row.get("taskType") or row.get("type") or ""),
+                    "runId": str(row.get("runId") or row.get("id") or ""),
+                }
+            )
+    return reasons
+
+
 def _restore_runtime_backup_for_root(
     root_mod: Any, data_dir: Path, backup_id: str, *, confirm: bool
 ) -> dict[str, Any]:
-    def extra_busy() -> list[dict[str, str]]:
-        reasons: list[dict[str, str]] = []
-        get_pipeline = getattr(root_mod, "get_jobs_pipeline_status_payload", None)
-        if callable(get_pipeline):
-            pipeline = get_pipeline()
-            if isinstance(pipeline, dict) and bool(pipeline.get("active")):
-                reasons.append(
-                    {
-                        "kind": "pipeline",
-                        "taskType": "pipeline",
-                        "runId": str(pipeline.get("runId") or ""),
-                    }
-                )
-        get_runs = getattr(root_mod, "get_lifecycle_current_runs", None)
-        if callable(get_runs):
-            for row in get_runs() or []:
-                if not isinstance(row, dict):
-                    continue
-                status = str(row.get("status") or "").strip().lower()
-                if not bool(row.get("active")) and status not in {"queued", "running"}:
-                    continue
-                reasons.append(
-                    {
-                        "kind": "task",
-                        "taskType": str(row.get("taskType") or row.get("type") or ""),
-                        "runId": str(row.get("runId") or row.get("id") or ""),
-                    }
-                )
-        return reasons
-
     result = runtime_restore_mod.restore_runtime_backup(
         data_dir,
         backup_id,
         confirm=confirm,
-        extra_busy=extra_busy,
+        extra_busy=lambda: _runtime_restore_extra_busy(root_mod),
     )
     storage_health_mod.close_storage_stores()
+    return result
+
+
+def _restore_runtime_backup_upload_for_root(
+    root_mod: Any, data_dir: Path, archive_bytes: bytes, *, confirm: bool
+) -> dict[str, Any]:
+    if confirm:
+        storage_health_mod.close_storage_stores()
+    result = runtime_restore_mod.restore_runtime_backup_archive(
+        data_dir,
+        archive_bytes,
+        confirm=confirm,
+        extra_busy=lambda: _runtime_restore_extra_busy(root_mod),
+    )
+    if confirm:
+        storage_health_mod.close_storage_stores()
     return result
 
 
@@ -176,6 +193,14 @@ def build_bridge_api(config: Any, *, root_mod: Any) -> BridgeApi:
         ),
         restore_runtime_backup=lambda backup_id, *, confirm=False: _restore_runtime_backup_for_root(
             root_mod, Path(config.data_dir).resolve(), backup_id, confirm=confirm
+        ),
+        restore_runtime_backup_upload=lambda archive_bytes, *, confirm=False: (
+            _restore_runtime_backup_upload_for_root(
+                root_mod,
+                Path(config.data_dir).resolve(),
+                archive_bytes,
+                confirm=confirm,
+            )
         ),
         get_storage_reclaim_payload=lambda *, refresh=False, scope="modal": (
             storage_reclaim_mod.get_storage_reclaim_payload(

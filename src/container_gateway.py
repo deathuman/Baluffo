@@ -136,6 +136,7 @@ _HEAVY_POST_EXACT = frozenset(
         "/tasks/run-jobs-bootstrap",
         "/ops/storage-reclaim",
         "/ops/storage-reclaim/cancel",
+        "/ops/backups/restore-upload",
     }
 )
 

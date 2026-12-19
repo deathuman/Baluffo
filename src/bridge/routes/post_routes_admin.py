@@ -8,6 +8,8 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused POST route tests
 
 from __future__ import annotations
 
+import base64
+import binascii
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Protocol
@@ -624,6 +626,28 @@ def _runtime_backup_restore_error_status(code: str) -> int:
     return 500
 
 
+def _send_runtime_backup_restore_error(
+    handler: BridgeResponseWriter,
+    *,
+    api: _AdminPostRouteApi,
+    exc: RuntimeBackupError,
+    backup_id: str,
+    log_event: str,
+) -> None:
+    status = _runtime_backup_restore_error_status(exc.code)
+    api.bridge_log(
+        "warning",
+        log_event,
+        backupId=backup_id,
+        errorCode=exc.code,
+        status=status,
+    )
+    handler.send_json(
+        {"ok": False, "error": str(exc), "errorCode": exc.code, **exc.details},
+        status=status,
+    )
+
+
 def _handle_runtime_backup_restore_post(
     handler: BridgeResponseWriter,
     *,
@@ -662,22 +686,12 @@ def _handle_runtime_backup_restore_post(
     try:
         result = restore_fn(backup_id, confirm=True)
     except RuntimeBackupError as exc:
-        status = _runtime_backup_restore_error_status(exc.code)
-        api.bridge_log(
-            "warning",
-            "runtime_backup_restore_failed",
-            backupId=backup_id,
-            errorCode=exc.code,
-            status=status,
-        )
-        handler.send_json(
-            {
-                "ok": False,
-                "error": str(exc),
-                "errorCode": exc.code,
-                **exc.details,
-            },
-            status=status,
+        _send_runtime_backup_restore_error(
+            handler,
+            api=api,
+            exc=exc,
+            backup_id=backup_id,
+            log_event="runtime_backup_restore_failed",
         )
         return
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
@@ -709,6 +723,83 @@ def _handle_runtime_backup_restore_post(
     handler.send_json(result, status=200)
 
 
+def _decode_restore_upload(data: dict[str, Any]) -> bytes:
+    raw = data.get("archiveBase64")
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError("archiveBase64 is required")
+    try:
+        return base64.b64decode(raw, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("uploaded backup file is not valid base64") from exc
+
+
+def _handle_runtime_backup_restore_upload_post(
+    handler: BridgeResponseWriter,
+    *,
+    api: _AdminPostRouteApi,
+    data: dict[str, Any],
+) -> None:
+    restore_fn = getattr(api, "restore_runtime_backup_upload", None)
+    if not callable(restore_fn):
+        handler.send_json(
+            {
+                "ok": False,
+                "error": "runtime backup file restore not available",
+                "errorCode": "not_implemented",
+            },
+            status=501,
+        )
+        return
+    try:
+        archive_bytes = _decode_restore_upload(data)
+    except ValueError as exc:
+        handler.send_json(
+            {"ok": False, "error": str(exc), "errorCode": "backup_invalid"}, status=400
+        )
+        return
+    confirm = data.get("confirm") is True
+    file_name = str(data.get("fileName") or "uploaded-backup.zip")
+    try:
+        result = restore_fn(archive_bytes, confirm=confirm)
+    except RuntimeBackupError as exc:
+        _send_runtime_backup_restore_error(
+            handler,
+            api=api,
+            exc=exc,
+            backup_id=file_name,
+            log_event="runtime_backup_upload_restore_failed",
+        )
+        return
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        api.bridge_log(
+            "warning",
+            "runtime_backup_upload_restore_failed",
+            fileName=file_name,
+            errorCode="restore_failed",
+            error=str(exc),
+        )
+        handler.send_json(
+            {"ok": False, "error": str(exc), "errorCode": "restore_failed"}, status=500
+        )
+        return
+    if not isinstance(result, dict):
+        result = {}
+    if not bool(result.get("ok")):
+        code = str(result.get("errorCode") or "restore_failed")
+        status = 501 if code == "not_implemented" else 409
+        handler.send_json({**result, "ok": False, "errorCode": code}, status=status)
+        return
+    if confirm:
+        api.bridge_log(
+            "info",
+            "runtime_backup_restored_from_file",
+            fileName=file_name,
+            fileCount=result.get("fileCount"),
+            sqliteQuickCheck=result.get("sqliteQuickCheck"),
+        )
+    handler.send_json(result, status=200)
+
+
 def _handle_ops_admin_post(
     handler: BridgeResponseWriter,
     *,
@@ -718,6 +809,10 @@ def _handle_ops_admin_post(
 ) -> bool:
     if path == "/ops/backups/restore":
         _handle_runtime_backup_restore_post(handler, api=api, data=data)
+        return True
+
+    if path == "/ops/backups/restore-upload":
+        _handle_runtime_backup_restore_upload_post(handler, api=api, data=data)
         return True
 
     if path == "/ops/storage-diagnostic":

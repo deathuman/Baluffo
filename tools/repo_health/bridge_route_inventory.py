@@ -900,6 +900,14 @@ BRIDGE_ROUTES: tuple[BridgeRoute, ...] = (
         caller_files=("frontend/admin/app/storage-breakdown.js",),
     ),
     _route(
+        "POST",
+        "/ops/backups/restore-upload",
+        EXACT,
+        POST_ADMIN_HANDLER,
+        "support",
+        caller_files=("frontend/admin/app/storage-breakdown.js",),
+    ),
+    _route(
         "POST", "/sync/config", EXACT, POST_ADMIN_HANDLER, "public", caller_files=ADMIN_SYNC_CALLERS
     ),
     _route(

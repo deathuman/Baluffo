@@ -8,12 +8,14 @@ and restores the SQLite database through the SQLite online backup API.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
 import shutil
 import sqlite3
 import uuid
+import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,6 +25,7 @@ from src.bridge import storage_health as storage_health_mod
 from src.bridge import storage_rebuild as storage_rebuild_mod
 from src.bridge.pipeline_control_files import read_pipeline_status
 from src.bridge.runtime_backup import (
+    BACKUP_SCHEMA_VERSION,
     DEFAULT_DB_NAME,
     RUNTIME_BACKUP_MANIFEST,
     RuntimeBackupError,
@@ -122,11 +125,11 @@ def _sqlite_path_for(manifest: Mapping[str, Any]) -> str:
     return DEFAULT_DB_NAME
 
 
-def verify_runtime_backup(data_dir: Path | str, backup_id: str) -> dict[str, Any]:
-    """Validate manifest structure, every SHA-256, and the SQLite quick_check."""
-    backup_dir = get_runtime_backup_dir(data_dir, backup_id)
+def _verify_backup_directory(backup_dir: Path) -> dict[str, Any]:
     manifest = _load_manifest(backup_dir)
     _require_manifest_header(manifest)
+    if manifest.get("schemaVersion") != BACKUP_SCHEMA_VERSION:
+        raise RuntimeBackupError("backup_invalid", "backup manifest schemaVersion is unsupported")
     verified, seen_paths = _verified_manifest_files(backup_dir, manifest)
     db_rel = _sqlite_path_for(manifest)
     if db_rel not in seen_paths:
@@ -144,6 +147,11 @@ def verify_runtime_backup(data_dir: Path | str, backup_id: str) -> dict[str, Any
         "files": verified,
         "quickCheck": quick_check,
     }
+
+
+def verify_runtime_backup(data_dir: Path | str, backup_id: str) -> dict[str, Any]:
+    """Validate manifest structure, every SHA-256, and the SQLite quick_check."""
+    return _verify_backup_directory(get_runtime_backup_dir(data_dir, backup_id))
 
 
 def _read_lifecycle_active_rows(data_dir: Path) -> list[dict[str, Any]]:
@@ -333,6 +341,179 @@ def active_runtime_work(
 def _staging_replace(staged: Path, target: Path) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     os.replace(staged, target)
+
+
+def _extract_archive_to_dir(archive_bytes: bytes, staging_root: Path) -> None:
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(archive_bytes))
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise RuntimeBackupError(
+            "backup_invalid", "backup file is not a valid zip archive"
+        ) from exc
+    with archive:
+        if not archive.infolist():
+            raise RuntimeBackupError("backup_invalid", "backup archive is empty")
+        for info in archive.infolist():
+            if info.is_dir() or info.filename.endswith("/"):
+                continue
+            mode = info.external_attr >> 16
+            if (mode & 0o170000) == 0o120000:
+                raise RuntimeBackupError("backup_invalid", "backup archive contains a symlink")
+            target = _safe_relative_path(staging_root, info.filename)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(info) as source, target.open("wb") as destination:
+                shutil.copyfileobj(source, destination, length=1024 * 1024)
+
+
+def _sqlite_row_counts(db_path: Path) -> dict[str, int]:
+    connection: sqlite3.Connection | None = None
+    try:
+        connection = sqlite3.connect(str(db_path), timeout=5.0)
+        tables = [
+            str(row[0])
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' "
+                "AND name NOT LIKE 'sqlite_%' ORDER BY name"
+            ).fetchall()
+        ]
+        counts: dict[str, int] = {}
+        for table in tables:
+            quoted = table.replace('"', '""')
+            counts[table] = int(
+                connection.execute(f'SELECT COUNT(*) FROM "{quoted}"').fetchone()[0]
+            )
+        return counts
+    except sqlite3.Error as exc:
+        raise RuntimeBackupError("backup_invalid", f"cannot read backup database: {exc}") from exc
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def _local_data_row_counts(backup_dir: Path) -> dict[str, int]:
+    saved_jobs = 0
+    attachments = 0
+    for path in (backup_dir / "local-user-data").glob("users/*/*.json"):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, list):
+            continue
+        if path.name == "saved-jobs.json":
+            saved_jobs += len(payload)
+        elif path.name == "attachments.json":
+            attachments += len(payload)
+    return {"savedJobs": saved_jobs, "attachments": attachments}
+
+
+def _archive_summary(backup_dir: Path, verified: Mapping[str, Any]) -> dict[str, Any]:
+    manifest = verified["manifest"]
+    db_rel = _sqlite_path_for(manifest)
+    db_path = _safe_relative_path(backup_dir, db_rel)
+    database_rows = _sqlite_row_counts(db_path)
+    local_rows = _local_data_row_counts(backup_dir)
+    files = list(verified["files"])
+    created_at = str(manifest.get("createdAt") or "")
+    total_bytes = sum(
+        int((backup_dir / rel).stat().st_size) for rel in files if (backup_dir / rel).is_file()
+    )
+    return {
+        "appVersion": str(manifest.get("appVersion") or ""),
+        "createdAt": created_at,
+        "date": created_at[:10],
+        "trigger": str(manifest.get("trigger") or ""),
+        "fileCount": len(files),
+        "files": files,
+        "bytes": total_bytes,
+        "quickCheck": str(verified.get("quickCheck") or ""),
+        "rowCounts": {
+            "database": database_rows,
+            "totalDatabaseRows": sum(database_rows.values()),
+            "savedJobs": local_rows["savedJobs"],
+            "attachments": local_rows["attachments"],
+        },
+    }
+
+
+def _install_staged_backup(
+    root: Path, staging_root: Path, manifest: Mapping[str, Any]
+) -> tuple[list[str], str]:
+    files = [entry for entry in manifest.get("files") or [] if isinstance(entry, Mapping)]
+    db_rel = _sqlite_path_for(manifest)
+    staged_db = _safe_relative_path(staging_root, db_rel)
+    live_db = _safe_relative_path(root, db_rel)
+    live_db.parent.mkdir(parents=True, exist_ok=True)
+    temp_db = root / f".runtime-restore-db-{uuid.uuid4().hex[:10]}.tmp"
+    restored_paths: list[str] = []
+    try:
+        quick_check = copy_sqlite_database(staged_db, temp_db, timeout_s=60.0, checkpoint=True)
+        if quick_check != "ok":
+            raise RuntimeBackupError(
+                "backup_quick_check_failed",
+                f"restored SQLite quick_check failed: {quick_check}",
+            )
+        os.replace(temp_db, live_db)
+        for suffix in ("-wal", "-shm"):
+            (live_db.parent / f"{live_db.name}{suffix}").unlink(missing_ok=True)
+        restored_paths.append(db_rel)
+        file_rels = [str(entry.get("path") or "") for entry in files if entry.get("path") != db_rel]
+        for rel in sorted(file_rels):
+            staged = _safe_relative_path(staging_root, rel)
+            if not staged.is_file():
+                raise RuntimeBackupError("backup_invalid", f"backup file missing: {rel}")
+            target = _safe_relative_path(root, rel)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _staging_replace(staged, target)
+        restored_paths.extend(sorted(file_rels))
+        _mirror_local_user_data(root, file_rels)
+    finally:
+        temp_db.unlink(missing_ok=True)
+    return sorted(restored_paths), quick_check
+
+
+def restore_runtime_backup_archive(
+    data_dir: Path | str,
+    archive_bytes: bytes,
+    *,
+    confirm: bool = False,
+    extra_busy: Callable[[], Any] | None = None,
+) -> dict[str, Any]:
+    """Validate a backup archive, preview it, then restore it after confirmation."""
+    root = Path(data_dir).expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    busy = active_runtime_work(root, extra_busy=extra_busy)
+    if busy:
+        raise RuntimeBackupError(
+            "backup_busy",
+            "cannot restore while a pipeline run or task is active",
+            details={"busy": busy},
+        )
+    if not isinstance(archive_bytes, (bytes, bytearray)) or not archive_bytes:
+        raise RuntimeBackupError("backup_invalid", "backup file is empty or missing")
+    staging_root = root / f".runtime-upload-{uuid.uuid4().hex[:10]}"
+    staging_root.mkdir(parents=True, exist_ok=False)
+    try:
+        _extract_archive_to_dir(bytes(archive_bytes), staging_root)
+        verified = _verify_backup_directory(staging_root)
+        summary = _archive_summary(staging_root, verified)
+        if confirm is not True:
+            return {"ok": True, "requiresConfirmation": True, "summary": summary}
+        manifest = verified["manifest"]
+        restored_files, quick_check = _install_staged_backup(root, staging_root, manifest)
+        return {
+            "ok": True,
+            "backupId": str(manifest.get("backupId") or ""),
+            "restoredAt": _iso(datetime.now(UTC)),
+            "restoredFiles": restored_files,
+            "fileCount": len(restored_files),
+            "sqliteQuickCheck": quick_check,
+            "appVersion": str(manifest.get("appVersion") or ""),
+            "build": dict(manifest.get("build") or {}),
+            "summary": summary,
+        }
+    finally:
+        shutil.rmtree(staging_root, ignore_errors=True)
 
 
 def _stage_backup_files(

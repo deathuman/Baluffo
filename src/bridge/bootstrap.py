@@ -102,6 +102,7 @@ def build_bridge_api(
     abort_task_async: Callable[[dict[str, Any] | None], tuple[int, dict[str, Any]]] | None = None,
     list_runtime_backups: Callable[[], dict[str, Any]] | None = None,
     restore_runtime_backup: Callable[..., dict[str, Any]] | None = None,
+    restore_runtime_backup_upload: Callable[..., dict[str, Any]] | None = None,
 ) -> BridgeApi:
     def _empty_fetch_kpis_summary() -> dict[str, Any]:
         return {
@@ -218,6 +219,14 @@ def build_bridge_api(
         restore_runtime_backup=restore_runtime_backup
         or (
             lambda _backup_id="", *, confirm=False: {
+                "ok": False,
+                "error": "runtime backup restore not available",
+                "errorCode": "not_implemented",
+            }
+        ),
+        restore_runtime_backup_upload=restore_runtime_backup_upload
+        or (
+            lambda _archive=b"", *, confirm=False: {
                 "ok": False,
                 "error": "runtime backup restore not available",
                 "errorCode": "not_implemented",

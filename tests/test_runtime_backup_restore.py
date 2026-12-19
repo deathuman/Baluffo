@@ -19,7 +19,7 @@ from src.bridge.runtime_backup import (
     create_runtime_backup,
     runtime_backups_payload,
 )
-from src.bridge.runtime_restore import restore_runtime_backup
+from src.bridge.runtime_restore import restore_runtime_backup, restore_runtime_backup_archive
 from src.storage.baluffo_store import DEFAULT_DB_NAME
 from tests.helpers.bridge_api import FakeHandler
 
@@ -213,6 +213,11 @@ class _RestoreRouteApi:
 
     def restore_runtime_backup(self, backup_id: str, *, confirm: bool = False) -> dict[str, Any]:
         return restore_runtime_backup(self.data_dir, backup_id, confirm=confirm)
+
+    def restore_runtime_backup_upload(
+        self, archive_bytes: bytes, *, confirm: bool = False
+    ) -> dict[str, Any]:
+        return restore_runtime_backup_archive(self.data_dir, archive_bytes, confirm=confirm)
 
     def bridge_log(self, level: str, event: str, **fields: Any) -> None:
         self.logs.append((level, event, fields))

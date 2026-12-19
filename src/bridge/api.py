@@ -484,6 +484,7 @@ class BridgeApi:
     get_storage_rebuild_payload: Callable[[], JsonObject] = _empty_storage_rebuild_payload
     list_runtime_backups: Callable[[], JsonObject] = _empty_runtime_backups_payload
     restore_runtime_backup: Callable[..., JsonObject] = _runtime_backup_restore_not_available
+    restore_runtime_backup_upload: Callable[..., JsonObject] = _runtime_backup_restore_not_available
     get_storage_reclaim_payload: Callable[..., JsonObject] = lambda **_kwargs: {
         "ok": True,
         "storageReclaim": None,

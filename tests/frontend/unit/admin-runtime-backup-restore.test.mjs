@@ -13,6 +13,8 @@ test("admin shell places runtime backup controls inside Advanced", () => {
     "admin-storage-backup-select",
     "admin-storage-backup-refresh-btn",
     "admin-storage-backup-restore-btn",
+    "admin-storage-backup-upload-btn",
+    "admin-storage-backup-upload-input",
     "admin-storage-backup-status"
   ]) {
     const index = html.indexOf(`id="${id}"`);
@@ -96,4 +98,74 @@ test("storage controller lists runtime backups and posts confirmed restore witho
   assert.ok(postCalls[0].options.allowStatuses.includes(409));
   assert.equal(postCalls[0].options.affectsReachability, false);
   assert.match(status.textContent, /active pipeline/);
+});
+
+test("storage controller previews an uploaded backup file and confirms the summary", async () => {
+  const postCalls = [];
+  const confirmations = [];
+  const status = createElement();
+  const input = createElement({
+    files: [
+      {
+        name: "latest.zip",
+        arrayBuffer: async () => new TextEncoder().encode("zip-bytes").buffer
+      }
+    ],
+    value: "latest.zip"
+  });
+  const controller = createStorageBreakdownController({
+    refs: {
+      adminStorageBackupUploadInputEl: input,
+      adminStorageBackupStatusEl: status,
+      adminStorageBackupSelectEl: createElement(),
+      adminStorageBackupRestoreBtnEl: createElement({ hidden: true })
+    },
+    getBridge: async () => ({ ok: true, backups: [], count: 0 }),
+    postBridge: async (path, payload, options) => {
+      postCalls.push({ path, payload, options });
+      if (payload.confirm !== true) {
+        return {
+          ok: true,
+          requiresConfirmation: true,
+          summary: {
+            appVersion: "2.0.0",
+            createdAt: "2026-12-19T10:30:00Z",
+            fileCount: 5,
+            rowCounts: {
+              totalDatabaseRows: 12,
+              savedJobs: 3,
+              attachments: 2,
+              database: { registry_rows: 1 }
+            }
+          }
+        };
+      }
+      return { ok: true, fileCount: 5, sqliteQuickCheck: "ok" };
+    },
+    confirmDelete: message => {
+      confirmations.push(message);
+      return true;
+    },
+    notify: () => {}
+  });
+
+  const result = await controller.restoreBackupFromFile();
+
+  assert.equal(result.ok, true);
+  assert.equal(postCalls.length, 2);
+  assert.equal(postCalls[0].path, "/ops/backups/restore-upload");
+  assert.equal(postCalls[0].payload.confirm, false);
+  assert.equal(postCalls[0].payload.fileName, "latest.zip");
+  assert.equal(postCalls[0].options.headers, undefined);
+  assert.equal(postCalls[1].payload.confirm, true);
+  assert.equal(postCalls[1].payload.archiveBase64, postCalls[0].payload.archiveBase64);
+  assert.equal(confirmations.length, 1);
+  assert.match(confirmations[0], /latest\.zip/);
+  assert.match(confirmations[0], /app v2\.0\.0/);
+  assert.match(confirmations[0], /2026-12-19T10:30:00Z/);
+  assert.match(confirmations[0], /5 files/);
+  assert.match(confirmations[0], /12 database rows/);
+  assert.match(confirmations[0], /3 saved jobs/);
+  assert.match(confirmations[0], /2 attachments/);
+  assert.match(status.textContent, /Restored latest\.zip \(5 files\)\./);
 });
