@@ -110,6 +110,8 @@ def _usable_country_text(value: Any) -> tuple[str, str]:
     cleaned, reason = sanitize_location_text(raw, field_name="country")
     if not cleaned:
         return "", reason or "cleaned_country"
+    if cleaned.upper() == "UK":
+        cleaned = "GB"
     if _is_invalid_alpha2_country(cleaned):
         return "", "invalid_country_code"
     if norm_text(cleaned) in {"hybrid", "onsite", "on-site"}:
@@ -139,15 +141,100 @@ def _city_matches_company(city: str, row: dict[str, Any]) -> bool:
     return company_key in city_key
 
 
+_PIPE_FRAGMENT_ALLOWED_PUNCTUATION = frozenset(" ,.'’-")
+_PIPE_FRAGMENT_CONNECTORS = frozenset(
+    {
+        "a",
+        "am",
+        "an",
+        "and",
+        "da",
+        "de",
+        "del",
+        "den",
+        "der",
+        "di",
+        "do",
+        "dos",
+        "du",
+        "el",
+        "in",
+        "la",
+        "le",
+        "of",
+        "or",
+        "sur",
+        "the",
+        "van",
+        "von",
+        "y",
+    }
+)
+
+
+def _has_unbalanced_location_brackets(text: str) -> bool:
+    return any(
+        text.count(opening) != text.count(closing)
+        for opening, closing in (("(", ")"), ("[", "]"), ("{", "}"))
+    )
+
+
+def _pipe_fragment_has_lowercase_prose(city: str) -> bool:
+    if lookup_city_country(city):
+        return False
+    alpha_words = re.findall(r"[^\W\d_]+", city, flags=re.UNICODE)
+    return any(word.islower() and word not in _PIPE_FRAGMENT_CONNECTORS for word in alpha_words)
+
+
+def _is_clean_pipe_fragment(fragment: str) -> bool:
+    text = clean_text(fragment)
+    if not text or "|" in text or ";" in text:
+        return False
+    if _has_unbalanced_location_brackets(text):
+        return False
+    if any(char.isdigit() for char in text):
+        return False
+    if any(
+        not (char.isalpha() or char.isspace() or char in _PIPE_FRAGMENT_ALLOWED_PUNCTUATION)
+        for char in text
+    ):
+        return False
+    city, _country, _work = parse_generic_location_fields(text)
+    if not city:
+        return False
+    if _pipe_fragment_has_lowercase_prose(city):
+        return False
+    if site_text_location_reason(city) or classify_city_filter_rejection(city):
+        return False
+    return True
+
+
+def _first_clean_pipe_fragment(raw: Any) -> str:
+    text = clean_text(raw)
+    if "|" not in text:
+        return text
+    for fragment in text.split("|"):
+        cleaned = clean_text(fragment)
+        if cleaned and _is_clean_pipe_fragment(cleaned):
+            return cleaned
+    return ""
+
+
 def _clean_city_candidate(city: Any, row: dict[str, Any]) -> tuple[str, str]:
     raw = clean_text(city)
     if not raw or _is_missing_country_placeholder(raw) or _is_remote_marker(raw):
         return "", ""
+    if "|" in raw:
+        raw = _first_clean_pipe_fragment(raw)
+        if not raw:
+            return "", "invalid_city_semantic_noise"
     if any(separator in raw for separator in (",", ";", "|")):
         return "", "invalid_city_semantic_noise"
     cleaned, reason = sanitize_location_text(raw, field_name="city")
     if not cleaned:
         return "", reason or "cleaned_city"
+    if _has_unbalanced_location_brackets(cleaned):
+        return "", "invalid_city_semantic_noise"
     if site_text_location_reason(cleaned):
         return "", site_text_location_reason(cleaned)
     filter_reason = classify_city_filter_rejection(cleaned)
@@ -182,7 +269,7 @@ def _parse_pair_entries(
     row: dict[str, Any],
     work_state: dict[str, Any],
 ) -> list[dict[str, str]]:
-    city_text = clean_text(raw_city)
+    city_text = _first_clean_pipe_fragment(raw_city)
     country_text = clean_text(raw_country)
     usable_country, _ = _usable_country_text(country_text)
     parsed_locations: list[dict[str, Any]] = []
@@ -324,6 +411,24 @@ def _is_pure_remote(
     return False
 
 
+def _pipe_summary_is_duplicate_pair(raw_summary: str, raw_city: str) -> bool:
+    if "|" not in raw_summary:
+        return False
+    fragments = [clean_text(part) for part in raw_summary.split("|") if clean_text(part)]
+    if len(fragments) < 2 or not all(_is_clean_pipe_fragment(part) for part in fragments):
+        return False
+    parsed = [parse_generic_location_fields(part) for part in fragments]
+    if not all(city for city, _country, _work in parsed):
+        return False
+    city_source = _first_clean_pipe_fragment(raw_city) or raw_city
+    raw_city_parsed, _raw_country, _raw_work = parse_generic_location_fields(city_source)
+    if not raw_city_parsed or norm_text(parsed[0][0]) != norm_text(raw_city_parsed):
+        return False
+    cities = {norm_text(city) for city, _country, _work in parsed}
+    countries = {norm_text(country) for _city, country, _work in parsed}
+    return len(cities) == 1 or len(countries) == 1
+
+
 def _rebuild_row_locations(
     row: dict[str, Any],
 ) -> tuple[list[dict[str, str]], str, str, str, str]:
@@ -336,6 +441,13 @@ def _rebuild_row_locations(
     entries: list[dict[str, str]] = []
     if pairs:
         entries = _entries_from_pairs(pairs, row, work_state)
+    if entries and _pipe_summary_is_duplicate_pair(raw_summary, raw_city):
+        first_summary = _first_clean_pipe_fragment(raw_summary)
+        collapsed = (
+            _entries_from_pairs([(first_summary, "")], row, work_state) if first_summary else []
+        )
+        if collapsed:
+            entries = collapsed
     if not entries:
         entries = _entries_from_pairs([(raw_city, raw_country)], row, work_state)
     if not entries and raw_summary:
