@@ -24,12 +24,15 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import threading
+import time
 import uuid
-from collections.abc import Mapping, Sequence
+import zlib
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from src.app_version import get_app_version
 from src.build_info import read_build_info
@@ -380,6 +383,154 @@ def list_runtime_backups(data_dir: Path | str) -> list[dict[str, Any]]:
     return rows
 
 
+def _zip_dos_datetime(timestamp: float) -> tuple[int, int]:
+    moment = time.localtime(timestamp)
+    year = max(1980, int(moment.tm_year))
+    date_bits = ((year - 1980) << 9) | (int(moment.tm_mon) << 5) | int(moment.tm_mday)
+    time_bits = (int(moment.tm_hour) << 11) | (int(moment.tm_min) << 5) | (int(moment.tm_sec) // 2)
+    return time_bits, date_bits
+
+
+class _ArchiveEntry(TypedDict):
+    path: Path
+    name: bytes
+    size: int
+    time: int
+    date: int
+
+
+def _backup_archive_entries(backup_dir: Path) -> list[_ArchiveEntry]:
+    entries: list[_ArchiveEntry] = []
+    for path in sorted(backup_dir.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(backup_dir).as_posix()
+        name = rel.encode("utf-8")
+        size = int(path.stat().st_size)
+        if size > 0xFFFFFFFF:
+            raise RuntimeBackupError(
+                "backup_too_large", f"backup file is too large to download: {rel}"
+            )
+        dos_time, dos_date = _zip_dos_datetime(path.stat().st_mtime)
+        entries.append(
+            {"path": path, "name": name, "size": size, "time": dos_time, "date": dos_date}
+        )
+    return entries
+
+
+def runtime_backup_archive_size(backup_dir: Path | str) -> int:
+    """Return the exact streaming ZIP size for a backup directory."""
+    entries = _backup_archive_entries(Path(backup_dir))
+    local_total = sum(30 + len(entry["name"]) + entry["size"] + 16 for entry in entries)
+    central_total = sum(46 + len(entry["name"]) for entry in entries)
+    return local_total + central_total + 22
+
+
+def iter_runtime_backup_zip_chunks(
+    backup_dir: Path | str, *, chunk_size: int = 256 * 1024
+) -> Iterator[bytes]:
+    """Yield a stored ZIP archive chunk by chunk without buffering the backup."""
+    root = Path(backup_dir)
+    entries = _backup_archive_entries(root)
+    offset = 0
+    central: list[bytes] = []
+    for entry in entries:
+        name = entry["name"]
+        size = int(entry["size"])
+        local = struct.pack(
+            "<IHHHHHIIIHH",
+            0x04034B50,
+            20,
+            0x0808,
+            0,
+            int(entry["time"]),
+            int(entry["date"]),
+            0,
+            0,
+            0,
+            len(name),
+            0,
+        )
+        yield local + name
+        offset += len(local) + len(name)
+        crc = 0
+        remaining = size
+        with Path(entry["path"]).open("rb") as stream:
+            while remaining > 0:
+                chunk = stream.read(min(chunk_size, remaining))
+                if not chunk:
+                    raise RuntimeBackupError("backup_changed", "backup changed during download")
+                crc = zlib.crc32(chunk, crc)
+                remaining -= len(chunk)
+                yield chunk
+        offset += size
+        crc_value = crc & 0xFFFFFFFF
+        yield struct.pack("<IIII", 0x08074B50, crc_value, size, size)
+        offset += 16
+        central.append(
+            struct.pack(
+                "<IHHHHHHIIIHHHHHII",
+                0x02014B50,
+                20,
+                20,
+                0x0808,
+                0,
+                int(entry["time"]),
+                int(entry["date"]),
+                crc_value,
+                size,
+                size,
+                len(name),
+                0,
+                0,
+                0,
+                0,
+                0,
+                offset - len(name) - 30 - size - 16,
+            )
+            + name
+        )
+    central_bytes = b"".join(central)
+    yield central_bytes
+    eocd = struct.pack(
+        "<IHHHHIIH",
+        0x06054B50,
+        0,
+        0,
+        len(entries),
+        len(entries),
+        len(central_bytes),
+        offset,
+        0,
+    )
+    yield eocd
+
+
+def runtime_backup_download_info(data_dir: Path | str, backup_id: str = "") -> dict[str, Any]:
+    rows = list_runtime_backups(data_dir)
+    wanted = str(backup_id or "").strip()
+    selected = (
+        next((row for row in rows if row.get("backupId") == wanted), None) if wanted else None
+    )
+    if selected is None and not wanted and rows:
+        selected = rows[0]
+    if selected is None:
+        raise RuntimeBackupError("backup_not_found", "no runtime backup available to download")
+    backup_dir = Path(str(selected.get("path") or "")).resolve()
+    if not (backup_dir / RUNTIME_BACKUP_MANIFEST).is_file():
+        raise RuntimeBackupError("backup_not_found", "runtime backup files are missing")
+    backup_id_value = str(selected.get("backupId") or "")
+    return {
+        "ok": True,
+        "backupId": backup_id_value,
+        "createdAt": str(selected.get("createdAt") or ""),
+        "appVersion": str(selected.get("appVersion") or ""),
+        "path": str(backup_dir),
+        "fileName": f"{backup_id_value}.zip",
+        "size": runtime_backup_archive_size(backup_dir),
+    }
+
+
 def runtime_backups_payload(data_dir: Path | str) -> dict[str, Any]:
     """Ops listing payload for ``GET /ops/backups``."""
     rows = list_runtime_backups(data_dir)
@@ -387,6 +538,13 @@ def runtime_backups_payload(data_dir: Path | str) -> dict[str, Any]:
     kept_id = str(kept.get("backupId") or "") if kept else ""
     for row in rows:
         row["kept"] = bool(kept_id and row.get("backupId") == kept_id)
+    kept_download_bytes = 0
+    if kept:
+        try:
+            kept_download_bytes = runtime_backup_archive_size(str(kept.get("path") or ""))
+        except (OSError, RuntimeBackupError):
+            kept_download_bytes = 0
+        kept["downloadBytes"] = kept_download_bytes
     return {
         "ok": True,
         "backups": rows,
@@ -394,6 +552,7 @@ def runtime_backups_payload(data_dir: Path | str) -> dict[str, Any]:
         "keptBackupId": kept_id,
         "keptBackup": kept,
         "keptAt": str(kept.get("createdAt") or "") if kept else "",
+        "keptDownloadBytes": kept_download_bytes,
         "policy": {
             "keepCount": RUNTIME_BACKUP_KEEP_COUNT,
             "dailyKeep": DAILY_KEEP_COUNT,

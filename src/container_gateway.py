@@ -937,8 +937,14 @@ class _GatewayHandler(BaseHTTPRequestHandler):
         )
         try:
             with urlopen(request, timeout=float(timeout)) as response:
-                response_body = response.read()
                 status = int(response.status or 200)
+                if (
+                    self.command.upper() == "GET"
+                    and self.path.split("?", 1)[0] == "/ops/backups/download"
+                ):
+                    self._send_proxied_stream(status, response.headers, response)
+                    return
+                response_body = response.read()
                 if cache_key and status == 200:
                     _remember_last_good(cache_key, response_body)
                 self._send_proxied_response(status, response.headers, response_body)
@@ -1009,6 +1015,26 @@ class _GatewayHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def _send_proxied_stream(self, status: int, headers: Any, response: Any) -> None:
+        self.send_response(int(status or 200))
+        blocked = {"connection", "content-length", "transfer-encoding", "server", "date"}
+        for name, value in headers.items():
+            if str(name).lower() in blocked:
+                continue
+            self.send_header(str(name), str(value))
+        length = headers.get("Content-Length")
+        if length is None:
+            self.send_header("Connection", "close")
+            self.close_connection = True
+        else:
+            self.send_header("Content-Length", str(length))
+        self.end_headers()
+        while True:
+            chunk = response.read(256 * 1024)
+            if not chunk:
+                break
+            self.wfile.write(chunk)
 
     def _handle_abort(self) -> None:
         state = self._state()

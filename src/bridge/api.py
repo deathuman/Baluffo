@@ -180,6 +180,14 @@ def _runtime_backup_restore_not_available(
     }
 
 
+def _runtime_backup_download_not_available(_backup_id: str = "") -> JsonObject:
+    return {
+        "ok": False,
+        "error": "runtime backup download not available",
+        "errorCode": "not_implemented",
+    }
+
+
 def _abort_not_available(_payload: JsonObject | None = None) -> tuple[int, JsonObject]:
     return 400, {"ok": False, "error": "task_abort_not_available"}
 
@@ -485,6 +493,9 @@ class BridgeApi:
     list_runtime_backups: Callable[[], JsonObject] = _empty_runtime_backups_payload
     restore_runtime_backup: Callable[..., JsonObject] = _runtime_backup_restore_not_available
     restore_runtime_backup_upload: Callable[..., JsonObject] = _runtime_backup_restore_not_available
+    prepare_runtime_backup_download: Callable[..., JsonObject] = (
+        _runtime_backup_download_not_available
+    )
     get_storage_reclaim_payload: Callable[..., JsonObject] = lambda **_kwargs: {
         "ok": True,
         "storageReclaim": None,

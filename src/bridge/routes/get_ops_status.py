@@ -21,6 +21,7 @@ from src.bridge.discovery_audit_artifacts import (
 from src.bridge.fetch_report_summary import fetch_report_summary_path
 from src.bridge.performance_profile import time_operation
 from src.bridge.routes.response_writer import BridgeResponseWriter
+from src.bridge.runtime_backup import RuntimeBackupError, iter_runtime_backup_zip_chunks
 from src.bridge.source_quality import SOURCE_QUALITY_FILENAME
 from src.shared.hashing import sha256_file
 
@@ -306,6 +307,81 @@ def _handle_ops_backups_route(handler: BridgeResponseWriter, *, api: _OpsStatusR
     return True
 
 
+def _handle_ops_backup_routes(
+    handler: BridgeResponseWriter,
+    *,
+    api: _OpsStatusRouteApi,
+    path: str,
+    query: dict[str, list[str]],
+) -> bool:
+    if path == "/ops/backups":
+        return _handle_ops_backups_route(handler, api=api)
+    return _handle_ops_backup_download_route(handler, api=api, query=query)
+
+
+def _handle_ops_backup_download_route(
+    handler: BridgeResponseWriter,
+    *,
+    api: _OpsStatusRouteApi,
+    query: dict[str, list[str]],
+) -> bool:
+    prepare = getattr(api, "prepare_runtime_backup_download", None)
+    if not callable(prepare):
+        handler.send_json(
+            {
+                "ok": False,
+                "error": "runtime backup download not available",
+                "errorCode": "not_implemented",
+            },
+            status=501,
+        )
+        return True
+    backup_id = str((query.get("backupId") or [""])[0] or "").strip()
+    try:
+        info = prepare(backup_id)
+    except RuntimeBackupError as exc:
+        status = 404 if exc.code == "backup_not_found" else 400
+        handler.send_json({"ok": False, "error": str(exc), "errorCode": exc.code}, status=status)
+        return True
+    if not isinstance(info, dict) or not bool(info.get("ok")):
+        payload = (
+            info
+            if isinstance(info, dict)
+            else {
+                "ok": False,
+                "error": "runtime backup download not available",
+                "errorCode": "not_implemented",
+            }
+        )
+        status = 501 if payload.get("errorCode") == "not_implemented" else 404
+        handler.send_json({**payload, "ok": False}, status=status)
+        return True
+    chunks = iter_runtime_backup_zip_chunks(str(info.get("path") or ""))
+    content_length = int(info.get("size") or 0)
+    filename = str(info.get("fileName") or "runtime-backup.zip")
+    send_stream = getattr(handler, "send_stream", None)
+    if callable(send_stream):
+        send_stream(
+            chunks,
+            content_type="application/zip",
+            content_length=content_length,
+            filename=filename,
+            disposition="attachment",
+            status=200,
+            cache_control="no-store",
+        )
+    else:
+        handler.send_bytes(
+            b"".join(chunks),
+            content_type="application/zip",
+            filename=filename,
+            disposition="attachment",
+            status=200,
+            cache_control="no-store",
+        )
+    return True
+
+
 def _handle_ops_task_live_route(
     handler: BridgeResponseWriter,
     *,
@@ -370,8 +446,8 @@ def handle_ops_status_routes(
         handler.send_json(payload)
         return True
 
-    if path == "/ops/backups":
-        return _handle_ops_backups_route(handler, api=api)
+    if path in {"/ops/backups", "/ops/backups/download"}:
+        return _handle_ops_backup_routes(handler, api=api, path=path, query=query)
 
     if _handle_ops_task_live_route(handler, api=api, path=path, query=query):
         return True

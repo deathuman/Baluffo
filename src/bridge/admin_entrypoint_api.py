@@ -202,6 +202,11 @@ def build_bridge_api(config: Any, *, root_mod: Any) -> BridgeApi:
                 confirm=confirm,
             )
         ),
+        prepare_runtime_backup_download=lambda backup_id="": (
+            runtime_backup_mod.runtime_backup_download_info(
+                Path(config.data_dir).resolve(), backup_id
+            )
+        ),
         get_storage_reclaim_payload=lambda *, refresh=False, scope="modal": (
             storage_reclaim_mod.get_storage_reclaim_payload(
                 Path(config.data_dir).resolve(), refresh=refresh, scope=scope

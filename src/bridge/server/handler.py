@@ -209,6 +209,47 @@ def _send_bytes_response(
         raise
 
 
+def _send_stream_response(
+    handler: Any,
+    api: ServerHandlerApi,
+    chunks: Any,
+    *,
+    content_type: str,
+    content_length: int,
+    filename: str = "",
+    disposition: str = "attachment",
+    status: int = 200,
+    cache_control: str = "no-store",
+) -> None:
+    try:
+        try:
+            handler._baluffo_last_response_status = int(status)
+        except _EXPECTED_HANDLER_STATUS_EXCEPTIONS:
+            pass
+        handler.send_response(status)
+        handler.send_header("Content-Type", content_type)
+        handler.send_header("Cache-Control", str(cache_control or "no-store"))
+        if not is_container_runtime(api):
+            handler.send_header("Access-Control-Allow-Origin", "*")
+        handler.send_header("Content-Length", str(max(0, int(content_length))))
+        if filename:
+            safe_filename = str(filename).replace('"', "")
+            safe_disposition = (
+                "attachment" if str(disposition).lower() == "attachment" else "inline"
+            )
+            handler.send_header(
+                "Content-Disposition", f'{safe_disposition}; filename="{safe_filename}"'
+            )
+        handler.end_headers()
+        for chunk in chunks:
+            if chunk:
+                handler.wfile.write(chunk)
+    except OSError as exc:
+        if _handle_response_write_exception(handler, api, exc, status=status):
+            return
+        raise
+
+
 def _log_request_message(
     handler: Any, api: ServerHandlerApi, format: str, args: tuple[Any, ...]
 ) -> None:
@@ -396,6 +437,30 @@ def _handle_options_request(handler: Any, api: ServerHandlerApi) -> None:
             )
 
 
+def _handler_send_stream(
+    self: Any,
+    chunks: Any,
+    *,
+    content_type: str,
+    content_length: int,
+    filename: str = "",
+    disposition: str = "attachment",
+    status: int = 200,
+    cache_control: str = "no-store",
+) -> None:
+    _send_stream_response(
+        self,
+        self._baluffo_api,
+        chunks,
+        content_type=content_type,
+        content_length=content_length,
+        filename=filename,
+        disposition=disposition,
+        status=status,
+        cache_control=cache_control,
+    )
+
+
 def _serve_one_request(handler: Any) -> None:
     """Run one request, treating an idle keep-alive socket as a normal close.
 
@@ -434,6 +499,7 @@ def make_handler(
 
     class Handler(BaseHTTPRequestHandler):
         _baluffo_last_response_status: int = 200
+        _baluffo_api: Any = None
         protocol_version = HANDLER_PROTOCOL_VERSION
 
         def setup(self) -> None:
@@ -490,6 +556,8 @@ def make_handler(
                 etag=etag,
             )
 
+        send_stream = _handler_send_stream
+
         def _send_bytes(
             self,
             body: bytes,
@@ -525,4 +593,5 @@ def make_handler(
         def do_POST(self) -> None:
             _handle_post_request(self, api)
 
+    Handler._baluffo_api = api
     return Handler

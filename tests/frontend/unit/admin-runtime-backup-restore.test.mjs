@@ -13,6 +13,8 @@ test("admin shell places runtime backup controls inside Advanced", () => {
     "admin-storage-backup-select",
     "admin-storage-backup-refresh-btn",
     "admin-storage-backup-restore-btn",
+    "admin-storage-backup-download-btn",
+    "admin-storage-backup-download-meta",
     "admin-storage-backup-upload-btn",
     "admin-storage-backup-upload-input",
     "admin-storage-backup-status"
@@ -30,12 +32,18 @@ test("storage controller lists runtime backups and posts confirmed restore witho
   const postCalls = [];
   const select = createElement();
   const restoreBtn = createElement({ hidden: true });
+  const downloadBtn = createElement({ hidden: true });
+  const downloadMeta = createElement();
   const status = createElement();
+  const downloads = [];
   const controller = createStorageBreakdownController({
     refs: {
       adminStorageBackupSelectEl: select,
       adminStorageBackupRestoreBtnEl: restoreBtn,
-      adminStorageBackupStatusEl: status
+      adminStorageBackupDownloadBtnEl: downloadBtn,
+      adminStorageBackupDownloadMetaEl: downloadMeta,
+      adminStorageBackupStatusEl: status,
+      onDownloadBackup: url => downloads.push(url)
     },
     getBridge: async (path, options) => {
       calls.push({ path, options });
@@ -83,6 +91,14 @@ test("storage controller lists runtime backups and posts confirmed restore witho
   assert.match(status.textContent, /Kept backup: 2026-12-19T10:30:00Z/);
   assert.match(status.textContent, /2048 B/);
   assert.equal(restoreBtn.hidden, false);
+  assert.equal(downloadBtn.hidden, false);
+  assert.match(downloadMeta.textContent, /Made 2026-12-19T10:30:00Z/);
+  assert.match(downloadMeta.textContent, /2048 B/);
+  assert.equal(
+    controller.downloadLatestBackup(),
+    "/ops/backups/download?backupId=runtime-backup-20261219T103000Z"
+  );
+  assert.deepEqual(downloads, ["/ops/backups/download?backupId=runtime-backup-20261219T103000Z"]);
 
   select.value = "runtime-backup-20261219T103000Z";
   const result = await controller.restoreRuntimeBackup();

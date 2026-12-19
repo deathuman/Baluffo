@@ -360,6 +360,14 @@ BRIDGE_ROUTES: tuple[BridgeRoute, ...] = (
     ),
     _route(
         "GET",
+        "/ops/backups/download",
+        EXACT,
+        GET_OPS_STATUS_HANDLER,
+        "support",
+        caller_files=("frontend/admin/app/storage-breakdown.js",),
+    ),
+    _route(
+        "GET",
         "/ops/dashboard-health",
         EXACT,
         GET_OPS_STATUS_HANDLER,

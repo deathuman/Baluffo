@@ -31,11 +31,14 @@ const STORAGE_REBUILD_ROUTE = "/ops/storage-rebuild";
 const RUNTIME_BACKUPS_ROUTE = "/ops/backups";
 const RUNTIME_BACKUP_RESTORE_ROUTE = "/ops/backups/restore";
 const RUNTIME_BACKUP_RESTORE_UPLOAD_ROUTE = "/ops/backups/restore-upload";
+const RUNTIME_BACKUP_DOWNLOAD_ROUTE = "/ops/backups/download";
 const RUNTIME_BACKUP_RESTORE_TIMEOUT_MS = 120000;
 const BACKUP_ELEMENT_IDS = {
   adminStorageBackupSelectEl: "admin-storage-backup-select",
   adminStorageBackupRefreshBtnEl: "admin-storage-backup-refresh-btn",
   adminStorageBackupRestoreBtnEl: "admin-storage-backup-restore-btn",
+  adminStorageBackupDownloadBtnEl: "admin-storage-backup-download-btn",
+  adminStorageBackupDownloadMetaEl: "admin-storage-backup-download-meta",
   adminStorageBackupUploadBtnEl: "admin-storage-backup-upload-btn",
   adminStorageBackupUploadInputEl: "admin-storage-backup-upload-input",
   adminStorageBackupStatusEl: "admin-storage-backup-status"
@@ -319,6 +322,35 @@ export function createStorageBreakdownController({
     }
     const uploadBtn = backupEl("adminStorageBackupUploadBtnEl");
     if (uploadBtn) uploadBtn.disabled = backupRestoreInFlight;
+    const downloadBtn = backupEl("adminStorageBackupDownloadBtnEl");
+    if (downloadBtn) {
+      downloadBtn.hidden = !runtimeBackups.length;
+      downloadBtn.disabled = backupRestoreInFlight || !runtimeBackups.length;
+    }
+    const meta = backupEl("adminStorageBackupDownloadMetaEl");
+    if (meta) {
+      const kept = runtimeBackups[0] || null;
+      meta.textContent = kept
+        ? `Made ${String(kept.createdAt || "unknown time")} · ${formatBytes(Math.max(0, Number(kept.downloadBytes ?? kept.bytes) || 0))}`
+        : "";
+    }
+  }
+
+  function backupDownloadUrl() {
+    const backupId = String(runtimeBackups[0]?.backupId || "").trim();
+    return backupId
+      ? `${RUNTIME_BACKUP_DOWNLOAD_ROUTE}?backupId=${encodeURIComponent(backupId)}`
+      : RUNTIME_BACKUP_DOWNLOAD_ROUTE;
+  }
+
+  function downloadLatestBackup() {
+    const url = backupDownloadUrl();
+    if (typeof refs?.onDownloadBackup === "function") {
+      refs.onDownloadBackup(url);
+    } else {
+      globalThis.location?.assign?.(url);
+    }
+    return url;
   }
 
   async function loadRuntimeBackups() {
@@ -1804,6 +1836,9 @@ export function createStorageBreakdownController({
     backupEl("adminStorageBackupUploadBtnEl")?.addEventListener?.("click", () =>
       backupEl("adminStorageBackupUploadInputEl")?.click?.()
     );
+    backupEl("adminStorageBackupDownloadBtnEl")?.addEventListener?.("click", () =>
+      downloadLatestBackup()
+    );
     backupEl("adminStorageBackupUploadInputEl")?.addEventListener?.("change", () =>
       restoreBackupFromFile()
     );
@@ -1837,6 +1872,7 @@ export function createStorageBreakdownController({
     exportExactDiagnostic,
     loadRuntimeBackups,
     restoreRuntimeBackup,
-    restoreBackupFromFile
+    restoreBackupFromFile,
+    downloadLatestBackup
   };
 }
