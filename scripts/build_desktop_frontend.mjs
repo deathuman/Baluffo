@@ -127,6 +127,10 @@ export const PAGE_BUDGETS = {
       {
         name: "inspector drawer",
         module: "frontend/admin/app/inspector.js"
+      },
+      {
+        name: "source outcome evaluators",
+        module: "frontend/admin/app/action-center-source-outcomes.js"
       }
     ]
   },

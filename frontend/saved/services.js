@@ -3,6 +3,10 @@ import {
   toResult,
   authService
 } from "../local-data/services.js";
+import {
+  previewBackupImport as desktopPreviewBackupImport,
+  listPreImportBackups as desktopListPreImportBackups
+} from "../shared/local-data/desktop/backup-import.js";
 
 // The saved page can boot before the bridge installs window.JobAppLocalData.
 // Wait briefly so the hinted saved-jobs request still overlaps the session
@@ -287,8 +291,9 @@ export const savedPageService = {
   async previewBackupImport(uid, payload) {
     try {
       const api = getLocalDataApi();
-      if (!api || typeof api.previewBackupImport !== "function") return toResult(null);
-      const data = await api.previewBackupImport(uid, payload);
+      const data = typeof api?.previewBackupImport === "function"
+        ? await api.previewBackupImport(uid, payload)
+        : await desktopPreviewBackupImport(uid, payload);
       return toResult(data || {});
     } catch (err) {
       return toResult(null, err?.message || "Could not preview backup import.");
@@ -297,8 +302,9 @@ export const savedPageService = {
   async listPreImportBackups(uid) {
     try {
       const api = getLocalDataApi();
-      if (!api || typeof api.listPreImportBackups !== "function") return toResult([]);
-      const data = await api.listPreImportBackups(uid);
+      const data = typeof api?.listPreImportBackups === "function"
+        ? await api.listPreImportBackups(uid)
+        : await desktopListPreImportBackups(uid);
       return toResult(Array.isArray(data) ? data : []);
     } catch (err) {
       return toResult([], err?.message || "Could not load pre-import copies.");

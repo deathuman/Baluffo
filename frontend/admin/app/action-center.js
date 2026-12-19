@@ -76,12 +76,6 @@ function formatFailureTimestamp(ms) {
   return `${new Date(ms).toISOString().slice(0, 19).replace("T", " ")} UTC`;
 }
 
-function formatElapsedAge(ms, nowMs = Date.now()) {
-  const elapsedMs = Math.max(0, nowMs - ms);
-  if (elapsedMs < 60_000) return `${Math.floor(elapsedMs / 1000)}s ago`;
-  return formatAge(elapsedMs / 3_600_000);
-}
-
 function nowIso() {
   return new Date().toISOString();
 }
@@ -511,196 +505,10 @@ function evaluateSyncStatus(syncData) {
   return null;
 }
 
-function formatCount(value) {
-  const count = Number(value || 0);
-  return Number.isFinite(count) ? count.toLocaleString("en-US") : "0";
-}
-
-// S2.4: refused demand (breaker in cooldown) and a crashed browser both count as an
-// attempted-but-failed fallback, so the row must name the split, not just the total.
-function browserFallbackDemandCopy(demand) {
-  if (!demand || typeof demand !== "object" || Array.isArray(demand)) return "";
-  const attempts = Number(demand.attempts || 0);
-  if (!(attempts > 0)) return "";
-  const refused = Number(demand.refused || 0);
-  // Older sidecars lack `pages`; derive the calls that reached the browser.
-  const pages = demand.pages == null ? Math.max(0, attempts - refused) : Number(demand.pages || 0);
-  const emptyEnvironment = Number(demand.servedEmptyEnvironment || 0);
-  const emptyPage = Number(demand.servedEmptyPage || 0);
-  return (
-    `${formatCount(attempts)} browser fallback call${attempts === 1 ? "" : "s"} ` +
-    `(${formatCount(pages)} page attempt${pages === 1 ? "" : "s"}): ` +
-    `${formatCount(refused)} refused in cooldown / ` +
-    `${formatCount(emptyEnvironment)} empty-environment / ` +
-    `${formatCount(emptyPage)} empty-page`
-  );
-}
-
-// Source rows, not calls, and the buckets overlap: `blocked` rows are failed rows too,
-// and both are subsets of `attempted`. Printed unlabelled, one dead browser read as
-// "186 attempted" beside "8 need fallback" — i.e. 186 source failures with no cause.
-// Each count is named, and the failure count is split so the browser's share is told
-// apart from the boards' own failures.
-function browserFallbackSourceCopy(outcome = {}) {
-  const read = key => Math.max(0, Number(outcome?.[key] ?? 0) || 0);
-  const recommended = read("browserFallbackRecommendedSources");
-  const blocked = read("browserFallbackEnvironmentBlockedSources");
-  // Only rows whose fetch status is error count as failed fallbacks; a detail-ok row
-  // that was blocked in the browser environment is reported separately, never as failed.
-  // Payloads predating browserFallbackFailedSources keep their blocked-as-failed copy.
-  const hasFailedField = Boolean(
-    outcome && Object.prototype.hasOwnProperty.call(outcome, "browserFallbackFailedSources")
-  );
-  const failed = hasFailedField ? read("browserFallbackFailedSources") : blocked;
-  const attempted = Math.max(read("browserFallbackAttemptedSources"), failed, blocked);
-  const blockedFailed = Math.min(blocked, failed);
-  const failureCopy = failed > 0
-    ? blocked > 0
-      ? `${formatCount(failed)} of them failed (${formatCount(blockedFailed)} blocked by the browser environment, ${formatCount(failed - blockedFailed)} for other reasons)`
-      : `${formatCount(failed)} of them failed`
-    : blocked > 0
-      ? `${formatCount(blocked)} blocked by the browser environment`
-      : "";
-  return [
-    recommended > 0 && `${formatCount(recommended)} source${recommended === 1 ? " needs" : "s need"} browser fallback`,
-    attempted > 0 && `${formatCount(attempted)} source${attempted === 1 ? "" : "s"} attempted fallback`,
-    failureCopy
-  ].filter(Boolean).join("; ");
-}
-
-function evaluateFailedSources(healthData) {
-  if (!healthData) return null;
-  const kpis = healthData.kpis || {};
-  const ageHours = parseAge(kpis.lastSuccessfulFetchAge);
-  if (ageHours > STALE_FETCH_HOURS) return null;
-
-  const failedRatio = Number(kpis.failedSourceRatioLatest || 0);
-
-  // The ratio alone conflates a transport failure with a board that fetched fine
-  // and kept nothing. The bounded sourceOutcomeSummary comes from the report
-  // sidecar, so this distinction costs no full-report read on the poll path.
-  const outcome = kpis.sourceOutcomeSummary || {};
-  const hardSources = Number.isFinite(Number(outcome.hardFailedSources))
-    ? Number(outcome.hardFailedSources)
-    : Number(outcome.failedSources || 0);
-  const zeroJobsKept = Number.isFinite(Number(outcome.zeroJobsKeptSources))
-    ? Number(outcome.zeroJobsKeptSources)
-    : 0;
-  const skippedOrExcluded = Number.isFinite(Number(outcome.skippedOrExcludedSources))
-    ? Number(outcome.skippedOrExcludedSources)
-    : Number(outcome.excludedSources || 0);
-  const retryableHardSources = Number.isFinite(Number(outcome.retryableHardFailedSources))
-    ? Number(outcome.retryableHardFailedSources)
-    : hardSources;
-  const zeroReviewFallback = Math.max(
-    0,
-    Number(outcome.zeroKeptNeedsReviewSources || 0) - hardSources
-  );
-  const zeroReview = Number.isFinite(Number(outcome.zeroKeptNeedsReviewNonFailedSources))
-    ? Number(outcome.zeroKeptNeedsReviewNonFailedSources)
-    : zeroReviewFallback;
-  if (
-    failedRatio <= 0
-    && hardSources <= 0
-    && zeroJobsKept <= 0
-    && skippedOrExcluded <= 0
-    && zeroReview <= 0
-  ) {
-    return null;
-  }
-
-  const headlineParts = [];
-  if (hardSources > 0) {
-    headlineParts.push(
-      `${formatCount(hardSources)} source${hardSources === 1 ? "" : "s"} had hard errors in the last fetch`
-    );
-  }
-  if (zeroJobsKept > 0) {
-    headlineParts.push(
-      `${formatCount(zeroJobsKept)} source${zeroJobsKept === 1 ? "" : "s"} kept zero jobs`
-    );
-  }
-  if (skippedOrExcluded > 0) {
-    headlineParts.push(
-      `${formatCount(skippedOrExcluded)} source${skippedOrExcluded === 1 ? "" : "s"} were skipped or excluded`
-    );
-  }
-  const details = [];
-  if (hardSources > 0 && zeroReview > 0) {
-    details.push(`${formatCount(zeroReview)} other zero-kept sources need review`);
-  }
-  const browserFallbackCopy = browserFallbackSourceCopy(outcome);
-  if (browserFallbackCopy) details.push(browserFallbackCopy);
-  const demandCopy = browserFallbackDemandCopy(kpis.browserFallbackDemand);
-  if (demandCopy) details.push(demandCopy);
-  const detailBreakdown = details.length ? `; ${details.join("; ")}` : "";
-
-  const pct = Math.round(failedRatio * 100);
-  const failedCopy = headlineParts.length
-    ? headlineParts.join("; ")
-    : zeroReview > 0
-      ? `${formatCount(zeroReview)} zero-kept source${zeroReview === 1 ? "" : "s"} need review`
-      : `${pct}% of sources had fetch errors in the last fetch`;
-  return {
-    id: "failed_sources",
-    severity: "warning",
-    summary: `${failedCopy}${detailBreakdown}`,
-    actions: retryableHardSources > 0
-      ? ["review", "retry_failed", "dismiss"]
-      : ["review", "dismiss"]
-  };
-}
-
-// A `new_context`/`new_page` failure arrives as `context`; spell it out rather than
-// rendering "blocked at context". Every other stage reads as itself.
-const BROWSER_STAGE_LABELS = Object.freeze({ context: "context creation" });
-
-function evaluateBrowserFallbackHealth(healthData) {
-  if (!healthData) return null;
-  const kpis = healthData.kpis || {};
-  const rawHealth = kpis.browserFallbackHealth;
-  const health = rawHealth && typeof rawHealth === "object" && !Array.isArray(rawHealth)
-    ? rawHealth
-    : {};
-  const failed = rawHealth === false || health.ok === false;
-  const rawBlocked = kpis.browserFallbackEnvironmentBlockedSources
-    ?? kpis.sourceOutcomeSummary?.browserFallbackEnvironmentBlockedSources;
-  const blocked = Math.max(0, Number(rawBlocked) || 0);
-  const environmentBlocked = kpis.browserFallbackEnvironmentBlocked === true
-    || (Number.isFinite(blocked) && blocked > 0);
-  if (!failed && !environmentBlocked) return null;
-
-  const stage = String(health.stage || "").trim() || (environmentBlocked ? "preflight" : "unknown");
-  const errorType = String(health.errorType || "").trim();
-  const error = [health.error, health.lastLaunchError, health.lastNavigationError]
-    .map(value => String(value || "").trim().replace(/\s+/g, " "))
-    .find(Boolean) || "";
-  const clipped = error.length > 240 ? `${error.slice(0, 237)}...` : error;
-  const failureMs = isoMs(health.lastFailureAt);
-  const failureCopy = failureMs
-    ? `; last failure ${formatFailureTimestamp(failureMs)} (${formatElapsedAge(failureMs)})`
-    : "";
-  // The source counts travel together: the run-level blocked total is the authority for
-  // `blocked` (the outcome can lag it), and the other three come from the outcome.
-  const outcome = kpis.sourceOutcomeSummary || {};
-  const sourceCopy = browserFallbackSourceCopy({
-    ...outcome,
-    browserFallbackEnvironmentBlockedSources: Math.max(
-      blocked,
-      Math.max(0, Number(outcome.browserFallbackEnvironmentBlockedSources || 0) || 0)
-    )
-  });
-  const demandCopy = browserFallbackDemandCopy(kpis.browserFallbackDemand);
-  const stageLabel = BROWSER_STAGE_LABELS[stage] || stage;
-  const headline = environmentBlocked
-    ? `Browser environment blocked at ${stageLabel}`
-    : `Probe failed at ${stageLabel}`;
-  return {
-    id: "browser_fallback_health",
-    severity: "warning",
-    summary: `${headline}${errorType ? ` (${errorType})` : ""}${clipped ? `: ${clipped}` : ""}${sourceCopy ? `; ${sourceCopy}` : ""}${failureCopy}${demandCopy ? `; ${demandCopy}` : ""}`,
-    actions: ["review", "copy_diagnostics", "dismiss"]
-  };
+let sourceOutcomeEvaluators = null;
+async function ensureSourceOutcomeEvaluators() {
+  sourceOutcomeEvaluators ??= await import("./action-center-source-outcomes.js");
+  return sourceOutcomeEvaluators;
 }
 
 export function createActionCenterController({
@@ -758,9 +566,9 @@ export function createActionCenterController({
     if (stale) map.stale_fetch = stale;
     const sync = evaluateSyncStatus(syncData);
     if (sync) map.sync_status = sync;
-    const failed = evaluateFailedSources(healthData);
+    const failed = sourceOutcomeEvaluators.evaluateFailedSources(healthData);
     if (failed) map.failed_sources = failed;
-    const browserHealth = evaluateBrowserFallbackHealth(healthData);
+    const browserHealth = sourceOutcomeEvaluators.evaluateBrowserFallbackHealth(healthData);
     if (browserHealth) map.browser_fallback_health = browserHealth;
     return map;
   }
@@ -964,6 +772,7 @@ export function createActionCenterController({
     pollInFlight = true;
     pollHealthPayload = null;
     try {
+      await ensureSourceOutcomeEvaluators();
       const deferCore = Boolean(shouldDeferCoreSignals());
       // Storage is the one read that survives active-work deferral: a fetch that
       // holds maintenance is exactly when the hold's debt must surface. The route

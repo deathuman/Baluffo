@@ -55,7 +55,7 @@ function parseFilenameFromContentDisposition(value) {
   return plainMatch && plainMatch[1] ? String(plainMatch[1]).trim() : "";
 }
 
-async function requestJson(path, options = {}) {
+export async function requestJson(path, options = {}) {
   const { timeoutMs, ...fetchOptions } = options || {};
   const timeout = Math.max(0, Number(timeoutMs) || 0);
   const controller = timeout > 0 && !fetchOptions.signal && typeof AbortController !== "undefined"
@@ -471,30 +471,14 @@ export function createDesktopLocalDataApi({ onDesktopSessionLost = null } = {}) 
       });
       return payload.payload || {};
     },
-    getBackupExportUrl(uid, options = {}) {
-      const query = new URLSearchParams({
-        uid: String(uid || ""),
-        includeFiles: options?.includeFiles === false ? "0" : "1"
-      });
-      return `${BASE_URL}/backup/export-file?${query.toString()}`;
+    getBackupExportUrl(uid, options) {
+      const includeFiles = options?.includeFiles === false ? 0 : 1;
+      return `${BASE_URL}/backup/export-file?uid=${encodeURIComponent(String(uid || ""))}&includeFiles=${includeFiles}`;
     },
-    async previewBackupImport(uid, payload) {
-      const response = await requestJson("/backup/import-preview", {
-        method: "POST",
-        body: JSON.stringify({ uid, payload })
-      });
-      return response.preview || {};
-    },
-    async listPreImportBackups(uid) {
-      const response = await requestJson(
-        `/backup/pre-import-copies?uid=${encodeURIComponent(String(uid || ""))}`
-      );
-      return Array.isArray(response.copies) ? response.copies : [];
-    },
-    async importProfileData(uid, payload, options = {}) {
+    async importProfileData(uid, payload, options) {
       const response = await requestJson("/backup/import", {
         method: "POST",
-        body: JSON.stringify({ uid, payload, confirm: options?.confirm === true })
+        body: JSON.stringify({ uid, payload, confirm: !!options?.confirm })
       });
       await pollSavedSubscriptions();
       return response.result || {};

@@ -63,21 +63,14 @@ export async function runExportBackup(deps) {
 }
 
 function importConfirmationMessage(preview, payload, currentUser) {
+  const known = value => (value !== undefined && Number.isFinite(Number(value)) ? Number(value) : "unknown");
   const current = preview?.current || {};
-  const incoming = preview?.incoming || {
-    savedJobs: Array.isArray(payload?.savedJobs) ? payload.savedJobs.length : 0,
-    attachments: Array.isArray(payload?.attachments) ? payload.attachments.length : 0
-  };
-  const profileName = preview?.profileName || currentUser?.name || currentUser?.uid || "current profile";
-  const currentJobs = Number.isFinite(Number(current.savedJobs)) && current.savedJobs !== undefined
-    ? Number(current.savedJobs)
-    : "unknown";
-  const currentAttachments = Number.isFinite(Number(current.attachments)) && current.attachments !== undefined
-    ? Number(current.attachments)
-    : "unknown";
-  const incomingJobs = Math.max(0, Number(incoming.savedJobs) || 0);
-  const incomingAttachments = Math.max(0, Number(incoming.attachments) || 0);
-  return `Import backup into ${profileName}? Current data: ${currentJobs} saved jobs and ${currentAttachments} attachments may be updated or replaced. Incoming backup: ${incomingJobs} saved jobs and ${incomingAttachments} attachments. A timestamped copy of the current saved jobs and attachments is saved first.`;
+  const incoming = preview?.incoming || {};
+  const count = value => Math.max(0, Number(value) || 0);
+  const incomingJobs = incoming.savedJobs ?? payload?.savedJobs?.length;
+  const incomingAttachments = incoming.attachments ?? payload?.attachments?.length;
+  const profile = preview?.profileName || currentUser?.name || currentUser?.uid || "current profile";
+  return `Import backup into ${profile}? Current data: ${known(current.savedJobs)} saved jobs and ${known(current.attachments)} attachments. Incoming backup: ${count(incomingJobs)} saved jobs and ${count(incomingAttachments)} attachments. A timestamped copy is saved first.`;
 }
 
 async function requestImportConfirmation(deps, message) {

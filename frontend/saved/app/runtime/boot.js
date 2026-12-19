@@ -5,7 +5,7 @@ import { awaitBridgeBootstrap } from "../../../shared/local-data/bridge-client.j
 import { navigateDesktopPage } from "../../../shared/local-data/desktop/navigation.js";
 import { availabilityCheckVerdict, runJobAvailabilityCheck } from "../../../shared/job-availability-check.js";
 import { createPerfMarks } from "../../../shared/perf-marks.js";
-import { bindAsyncClick, bindUi, showToast } from "../../../shared/ui/index.js";
+import { bindAsyncClick, bindUi, escapeHtml, showToast } from "../../../shared/ui/index.js";
 import { sanitizeUrl } from "../../../shared/data/index.js";
 import { runExportBackup as runExportBackupFromModule, runImportBackup as runImportBackupFromModule } from "../backup.js";
 import { cacheSavedDom } from "../dom.js";
@@ -180,38 +180,21 @@ export function createSavedBoot(deps) {
     return deps.applySavedAdminBridgeState(params);
   }
 
-  function escapePreImportText(value) {
-    return String(value ?? "").replace(
-      /[&<>"']/g,
-      char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char])
-    );
-  }
-
   async function refreshPreImportCopies(uid = deps.viewState.currentUser?.uid) {
     const accountUid = String(uid || "").trim();
     const listEl = deps.dom.preImportCopiesListEl;
     if (!listEl) return;
-    if (!accountUid || typeof deps.savedPageService.listPreImportBackups !== "function") {
-      listEl.textContent = "No pre-import copies yet.";
-      return;
-    }
+    const empty = () => { listEl.textContent = "No pre-import copies yet."; };
+    if (!accountUid || typeof deps.savedPageService.listPreImportBackups !== "function") return empty();
     const result = await deps.savedPageService.listPreImportBackups(accountUid);
     if (String(deps.viewState.currentUser?.uid || "").trim() !== accountUid) return;
     const copies = result?.ok && Array.isArray(result.data) ? result.data : [];
-    if (!copies.length) {
-      listEl.textContent = "No pre-import copies yet.";
-      return;
-    }
-    listEl.innerHTML = copies
-      .map(copy => {
-        const counts = copy?.counts || {};
-        const when = escapePreImportText(copy?.createdAt || "unknown time");
-        const jobs = Math.max(0, Number(counts.savedJobs) || 0);
-        const attachments = Math.max(0, Number(counts.attachments) || 0);
-        const files = Math.max(0, Number(counts.attachmentFiles) || 0);
-        return `<div class="saved-pre-import-copy">${when} · ${jobs} saved jobs · ${attachments} attachments (${files} files)</div>`;
-      })
-      .join("");
+    if (!copies.length) return empty();
+    const count = value => Number(value) || 0;
+    listEl.innerHTML = copies.map(copy => {
+      const counts = copy?.counts || {};
+      return `<div class="saved-pre-import-copy">${escapeHtml(copy?.createdAt || "unknown time")} · ${count(counts.savedJobs)} saved jobs · ${count(counts.attachments)} attachments (${count(counts.attachmentFiles)} files)</div>`;
+    }).join("");
   }
 
   function subscribeToSavedJobs(uid) {

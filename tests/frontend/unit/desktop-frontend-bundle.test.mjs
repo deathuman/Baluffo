@@ -123,8 +123,8 @@ test("the admin shell defers the ops, storage, inspector and poll-sharing surfac
   }
   assert.equal(
     lazyChunks.length,
-    6,
-    "six admin chunks should load lazily: shared, ops, storage, inspector, poll-sharing and discovery review"
+    7,
+    "seven admin chunks should load lazily: shared, ops, storage, inspector, poll-sharing, discovery review and source outcome evaluators"
   );
   // The shell's statically imported chunk is a serialized round trip after the
   // entry parses unless the page preloads it alongside the entry.
