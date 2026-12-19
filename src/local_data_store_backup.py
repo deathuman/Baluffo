@@ -469,7 +469,7 @@ def preview_import_profile_data(
         }
 
 
-def _prune_pre_import_copies(root: Path, keep: int = PRE_IMPORT_KEEP_COUNT) -> None:
+def _prune_pre_import_copies(root: Path, uid: str, keep: int = PRE_IMPORT_KEEP_COUNT) -> None:
     if not root.is_dir():
         return
     copies: list[tuple[str, Path]] = []
@@ -479,6 +479,8 @@ def _prune_pre_import_copies(root: Path, keep: int = PRE_IMPORT_KEEP_COUNT) -> N
         try:
             payload = json.loads((child / "manifest.json").read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
+            continue
+        if str(payload.get("uid") or "") != uid:
             continue
         copies.append((str(payload.get("createdAt") or child.name), child))
     copies.sort(key=lambda item: (item[0], item[1].name), reverse=True)
@@ -543,7 +545,7 @@ def create_pre_import_copy(
         "files": files,
     }
     _write_json(target / "manifest.json", manifest)
-    _prune_pre_import_copies(root)
+    _prune_pre_import_copies(root, uid)
     return manifest
 
 

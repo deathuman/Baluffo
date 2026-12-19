@@ -261,6 +261,7 @@ function bootAdminPage() {
     refs,
     getBridge,
     postBridge,
+    resolveBridgeUrl: path => `${ADMIN_BRIDGE_BASE}${path}`,
     fetchJobsFetchReportJson,
     writeJobsAutoRefreshSignal,
     showToast,

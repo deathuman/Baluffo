@@ -116,3 +116,24 @@ def test_pre_import_copies_keep_only_last_five(tmp_path: Path) -> None:
     assert [row["backupId"] for row in listed] == expected_ids
     root = _copies_root(tmp_path)
     assert {path.name for path in root.iterdir()} == set(expected_ids)
+
+
+def test_pre_import_prune_keeps_copies_per_profile(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    uid, _job_key, _attachment_id = _seed_profile(store)
+    start = datetime(2026, 12, 19, 11, 0, tzinfo=UTC)
+
+    for index in range(PRE_IMPORT_KEEP_COUNT + 1):
+        create_pre_import_copy(store.paths, uid, now=start + timedelta(minutes=index))
+    other_ids = [
+        create_pre_import_copy(store.paths, "other-profile", now=start + timedelta(minutes=index))[
+            "backupId"
+        ]
+        for index in range(2)
+    ]
+
+    assert len(store.list_pre_import_copies(uid)) == PRE_IMPORT_KEEP_COUNT
+    assert [row["backupId"] for row in store.list_pre_import_copies("other-profile")] == list(
+        reversed(other_ids)
+    )
+    assert len(list(_copies_root(tmp_path).iterdir())) == PRE_IMPORT_KEEP_COUNT + 2

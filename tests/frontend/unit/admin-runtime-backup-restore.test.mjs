@@ -35,16 +35,15 @@ test("storage controller lists runtime backups and posts confirmed restore witho
   const downloadBtn = createElement({ hidden: true });
   const downloadMeta = createElement();
   const status = createElement();
-  const downloads = [];
   const controller = createStorageBreakdownController({
     refs: {
       adminStorageBackupSelectEl: select,
       adminStorageBackupRestoreBtnEl: restoreBtn,
       adminStorageBackupDownloadBtnEl: downloadBtn,
       adminStorageBackupDownloadMetaEl: downloadMeta,
-      adminStorageBackupStatusEl: status,
-      onDownloadBackup: url => downloads.push(url)
+      adminStorageBackupStatusEl: status
     },
+    resolveBridgeUrl: path => `http://127.0.0.1:8877${path}`,
     getBridge: async (path, options) => {
       calls.push({ path, options });
       return {
@@ -96,9 +95,8 @@ test("storage controller lists runtime backups and posts confirmed restore witho
   assert.match(downloadMeta.textContent, /2048 B/);
   assert.equal(
     controller.downloadLatestBackup(),
-    "/ops/backups/download?backupId=runtime-backup-20261219T103000Z"
+    "http://127.0.0.1:8877/ops/backups/download?backupId=runtime-backup-20261219T103000Z"
   );
-  assert.deepEqual(downloads, ["/ops/backups/download?backupId=runtime-backup-20261219T103000Z"]);
 
   select.value = "runtime-backup-20261219T103000Z";
   const result = await controller.restoreRuntimeBackup();
@@ -114,6 +112,17 @@ test("storage controller lists runtime backups and posts confirmed restore witho
   assert.ok(postCalls[0].options.allowStatuses.includes(409));
   assert.equal(postCalls[0].options.affectsReachability, false);
   assert.match(status.textContent, /active pipeline/);
+});
+
+test("admin production wiring resolves backup download URLs against the bridge base", () => {
+  const runtimeSource = readFileSync(new URL("../../../frontend/admin/app/runtime.js", import.meta.url), "utf8");
+  const compositionSource = readFileSync(
+    new URL("../../../frontend/admin/app/runtime/composition.js", import.meta.url),
+    "utf8"
+  );
+  assert.match(runtimeSource, /resolveBridgeUrl:\s*path => `\$\{ADMIN_BRIDGE_BASE\}\$\{path\}`/);
+  assert.match(compositionSource, /resolveBridgeUrl = path => path/);
+  assert.match(compositionSource, /resolveBridgeUrl\s*\n?\s*\}\)/);
 });
 
 test("storage controller warns when the kept backup is older than 48 hours", async () => {

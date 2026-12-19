@@ -38,6 +38,8 @@ from src.bridge.runtime_backup import (
 from src.storage.sqlite_backup import copy_sqlite_database, sqlite_quick_check
 
 _BACKUP_ID_RE = re.compile(r"^runtime-backup-[A-Za-z0-9._-]+$")
+_MAX_RESTORE_ENTRIES = 20000
+_MAX_RESTORE_UNCOMPRESSED_BYTES = 512 * 1024 * 1024
 
 
 def _safe_relative_path(root: Path, raw: str) -> Path:
@@ -343,6 +345,25 @@ def _staging_replace(staged: Path, target: Path) -> None:
     os.replace(staged, target)
 
 
+def _validate_archive_entries(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
+    infos = archive.infolist()
+    if not infos:
+        raise RuntimeBackupError("backup_invalid", "backup archive is empty")
+    entry_count = 0
+    uncompressed_bytes = 0
+    for info in infos:
+        if info.is_dir() or info.filename.endswith("/"):
+            continue
+        entry_count += 1
+        uncompressed_bytes += max(0, int(info.file_size or 0))
+        if (
+            entry_count > _MAX_RESTORE_ENTRIES
+            or uncompressed_bytes > _MAX_RESTORE_UNCOMPRESSED_BYTES
+        ):
+            raise RuntimeBackupError("backup_invalid", "backup archive is too large")
+    return infos
+
+
 def _extract_archive_to_dir(archive_bytes: bytes, staging_root: Path) -> None:
     try:
         archive = zipfile.ZipFile(io.BytesIO(archive_bytes))
@@ -351,9 +372,7 @@ def _extract_archive_to_dir(archive_bytes: bytes, staging_root: Path) -> None:
             "backup_invalid", "backup file is not a valid zip archive"
         ) from exc
     with archive:
-        if not archive.infolist():
-            raise RuntimeBackupError("backup_invalid", "backup archive is empty")
-        for info in archive.infolist():
+        for info in _validate_archive_entries(archive):
             if info.is_dir() or info.filename.endswith("/"):
                 continue
             mode = info.external_attr >> 16
@@ -390,20 +409,25 @@ def _sqlite_row_counts(db_path: Path) -> dict[str, int]:
             connection.close()
 
 
+def _json_row_count(path: Path) -> int:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return 0
+    return len(payload) if isinstance(payload, list) else 0
+
+
 def _local_data_row_counts(backup_dir: Path) -> dict[str, int]:
+    local_root = backup_dir / "local-user-data"
     saved_jobs = 0
     attachments = 0
-    for path in (backup_dir / "local-user-data").glob("users/*/*.json"):
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        if not isinstance(payload, list):
-            continue
+    for path in local_root.glob("users/*/*.json"):
         if path.name == "saved-jobs.json":
-            saved_jobs += len(payload)
+            saved_jobs += _json_row_count(path)
         elif path.name == "attachments.json":
-            attachments += len(payload)
+            attachments += _json_row_count(path)
+    saved_jobs += _json_row_count(local_root / "saved-jobs.json")
+    attachments += _json_row_count(local_root / "attachments.json")
     return {"savedJobs": saved_jobs, "attachments": attachments}
 
 
@@ -436,6 +460,35 @@ def _archive_summary(backup_dir: Path, verified: Mapping[str, Any]) -> dict[str,
     }
 
 
+def _snapshot_live_file(source: Path, rollback_dir: Path, rel: str) -> bool:
+    if not source.is_file():
+        return False
+    destination = _safe_relative_path(rollback_dir, rel)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, destination)
+    return True
+
+
+def _restore_rollback_file(
+    root: Path,
+    rollback_dir: Path,
+    rel: str,
+    existed: bool,
+    db_rel: str,
+) -> None:
+    target = _safe_relative_path(root, rel)
+    if existed:
+        snapshot = _safe_relative_path(rollback_dir, rel)
+        if snapshot.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(snapshot, target)
+    else:
+        target.unlink(missing_ok=True)
+    if rel == db_rel:
+        for suffix in ("-wal", "-shm"):
+            (target.parent / f"{target.name}{suffix}").unlink(missing_ok=True)
+
+
 def _install_staged_backup(
     root: Path, staging_root: Path, manifest: Mapping[str, Any]
 ) -> tuple[list[str], str]:
@@ -445,7 +498,16 @@ def _install_staged_backup(
     live_db = _safe_relative_path(root, db_rel)
     live_db.parent.mkdir(parents=True, exist_ok=True)
     temp_db = root / f".runtime-restore-db-{uuid.uuid4().hex[:10]}.tmp"
+    rollback_dir = root / f".runtime-restore-rollback-{uuid.uuid4().hex[:10]}"
+    rollback_dir.mkdir(parents=True, exist_ok=True)
+    file_rels = sorted(
+        str(entry.get("path") or "") for entry in files if entry.get("path") != db_rel
+    )
+    for rel in file_rels:
+        if not _safe_relative_path(staging_root, rel).is_file():
+            raise RuntimeBackupError("backup_invalid", f"backup file missing: {rel}")
     restored_paths: list[str] = []
+    existed: dict[str, bool] = {}
     try:
         quick_check = copy_sqlite_database(staged_db, temp_db, timeout_s=60.0, checkpoint=True)
         if quick_check != "ok":
@@ -453,22 +515,27 @@ def _install_staged_backup(
                 "backup_quick_check_failed",
                 f"restored SQLite quick_check failed: {quick_check}",
             )
-        os.replace(temp_db, live_db)
-        for suffix in ("-wal", "-shm"):
-            (live_db.parent / f"{live_db.name}{suffix}").unlink(missing_ok=True)
-        restored_paths.append(db_rel)
-        file_rels = [str(entry.get("path") or "") for entry in files if entry.get("path") != db_rel]
-        for rel in sorted(file_rels):
-            staged = _safe_relative_path(staging_root, rel)
-            if not staged.is_file():
-                raise RuntimeBackupError("backup_invalid", f"backup file missing: {rel}")
-            target = _safe_relative_path(root, rel)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            _staging_replace(staged, target)
-        restored_paths.extend(sorted(file_rels))
-        _mirror_local_user_data(root, file_rels)
+        existed[db_rel] = _snapshot_live_file(live_db, rollback_dir, db_rel)
+        for rel in file_rels:
+            existed[rel] = _snapshot_live_file(_safe_relative_path(root, rel), rollback_dir, rel)
+        try:
+            os.replace(temp_db, live_db)
+            for suffix in ("-wal", "-shm"):
+                (live_db.parent / f"{live_db.name}{suffix}").unlink(missing_ok=True)
+            restored_paths.append(db_rel)
+            for rel in file_rels:
+                target = _safe_relative_path(root, rel)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                _staging_replace(_safe_relative_path(staging_root, rel), target)
+            restored_paths.extend(file_rels)
+            _mirror_local_user_data(root, file_rels)
+        except Exception:
+            for rel in [db_rel, *file_rels]:
+                _restore_rollback_file(root, rollback_dir, rel, existed.get(rel, False), db_rel)
+            raise
     finally:
         temp_db.unlink(missing_ok=True)
+        shutil.rmtree(rollback_dir, ignore_errors=True)
     return sorted(restored_paths), quick_check
 
 
@@ -499,6 +566,13 @@ def restore_runtime_backup_archive(
         summary = _archive_summary(staging_root, verified)
         if confirm is not True:
             return {"ok": True, "requiresConfirmation": True, "summary": summary}
+        busy = active_runtime_work(root, extra_busy=extra_busy)
+        if busy:
+            raise RuntimeBackupError(
+                "backup_busy",
+                "cannot restore while a pipeline run or task is active",
+                details={"busy": busy},
+            )
         manifest = verified["manifest"]
         restored_files, quick_check = _install_staged_backup(root, staging_root, manifest)
         return {

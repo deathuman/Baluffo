@@ -102,6 +102,18 @@ test("backup domain importProfileData reports created/updated/skipped and attach
       [row.profileId, row.jobKey, row.id, row.name, row.type, row.size, row.createdAt].join("|")
   });
 
+  const storageData = new Map();
+  const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const fakeStorage = {
+    getItem: key => storageData.get(key) ?? null,
+    setItem: (key, value) => storageData.set(key, String(value)),
+    removeItem: key => storageData.delete(key)
+  };
+  Object.defineProperty(globalThis, "localStorage", {
+    value: fakeStorage,
+    configurable: true
+  });
+
   const result = await domain.importProfileData("u1", {
     schemaVersion: 2,
     savedJobs: [
@@ -170,4 +182,32 @@ test("backup domain importProfileData reports created/updated/skipped and attach
     ]
   );
   assert.equal(notifyCount, 1);
+  assert.equal(result.preImportCopy.counts.savedJobs, 1);
+  assert.equal(result.preImportCopy.counts.attachments, 1);
+  assert.equal(domain.listPreImportBackups("u1").length, 1);
+  const storedCopies = JSON.parse(storageData.get("baluffo_saved_pre_import_copies:u1"));
+  assert.equal(storedCopies[0].backupId, result.preImportCopy.backupId);
+  assert.equal(storedCopies[0].savedJobs.length, 1);
+
+  const writesBeforeQuotaFailure = writes.saved_jobs.length;
+  fakeStorage.setItem = () => {
+    throw new Error("QuotaExceededError");
+  };
+  await assert.rejects(
+    () =>
+      domain.importProfileData("u1", {
+        schemaVersion: 2,
+        savedJobs: [],
+        attachments: [],
+        activityLog: []
+      }),
+    /pre-import copy/i
+  );
+  assert.equal(writes.saved_jobs.length, writesBeforeQuotaFailure);
+
+  if (originalStorage) {
+    Object.defineProperty(globalThis, "localStorage", originalStorage);
+  } else {
+    delete globalThis.localStorage;
+  }
 });

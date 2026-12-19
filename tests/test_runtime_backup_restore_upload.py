@@ -12,9 +12,13 @@ from typing import Any, cast
 
 import pytest
 
+import src.bridge.runtime_restore as runtime_restore_mod
 from src.bridge.routes.post_routes_admin import handle_post
 from src.bridge.runtime_backup import RuntimeBackupError, create_runtime_backup
-from src.bridge.runtime_restore import restore_runtime_backup_archive
+from src.bridge.runtime_restore import (
+    _local_data_row_counts,
+    restore_runtime_backup_archive,
+)
 from src.storage.baluffo_store import DEFAULT_DB_NAME
 from tests.test_runtime_backup_restore import (
     _db_rows,
@@ -154,6 +158,47 @@ def test_uploaded_restore_refuses_while_pipeline_is_active(tmp_path: Path) -> No
     assert busy.value.details["busy"]
     assert not (fresh_dir / DEFAULT_DB_NAME).exists()
     assert not list(fresh_dir.glob(".runtime-upload-*"))
+
+
+def test_upload_restore_rolls_back_when_a_staged_file_replace_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_dir, backup_id = _make_backup(tmp_path, "source")
+    archive_bytes = _archive_bytes(_backup_dir(source_dir, backup_id))
+    data_dir, _live_backup_id = _make_backup(tmp_path, "live-rollback")
+    _mutate_live_state(data_dir)
+    live_registry = (data_dir / "source-registry-active.json").read_text(encoding="utf-8")
+
+    def _fail_replace(staged: Path, target: Path) -> None:
+        del staged, target
+        raise OSError("simulated disk failure")
+
+    monkeypatch.setattr(runtime_restore_mod, "_staging_replace", _fail_replace)
+    with pytest.raises(OSError):
+        restore_runtime_backup_archive(data_dir, archive_bytes, confirm=True)
+
+    assert _db_rows(data_dir) == [("r1", "Live Mutated")]
+    assert (data_dir / "source-registry-active.json").read_text(encoding="utf-8") == live_registry
+    assert (data_dir / "local-user-data" / "u1" / "extra.json").exists()
+    assert not list(data_dir.glob(".runtime-restore-rollback-*"))
+    assert not list(data_dir.glob(".runtime-upload-*"))
+
+
+def test_local_data_row_counts_include_legacy_root_files(tmp_path: Path) -> None:
+    backup_dir = tmp_path / "backup"
+    user_dir = backup_dir / "local-user-data" / "users" / "u1"
+    user_dir.mkdir(parents=True)
+    (user_dir / "saved-jobs.json").write_text(json.dumps([{"jobKey": "a"}]), encoding="utf-8")
+    (user_dir / "attachments.json").write_text(json.dumps([{"id": "att-1"}]), encoding="utf-8")
+    local_root = backup_dir / "local-user-data"
+    (local_root / "saved-jobs.json").write_text(
+        json.dumps([{"jobKey": "b"}, {"jobKey": "c"}]), encoding="utf-8"
+    )
+    (local_root / "attachments.json").write_text(
+        json.dumps([{"id": "att-2"}, {"id": "att-3"}]), encoding="utf-8"
+    )
+
+    assert _local_data_row_counts(backup_dir) == {"savedJobs": 3, "attachments": 3}
 
 
 def test_upload_restore_route_needs_no_token_and_returns_summary(tmp_path: Path) -> None:

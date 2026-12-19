@@ -181,11 +181,31 @@ export const backupService = {
       return toResult(null, err?.message || "Could not export backup.");
     }
   },
-  async importProfileData(uid, payload) {
+  async previewBackupImport(uid, payload) {
+    try {
+      const api = getLocalDataApi();
+      ensureApi(api, "previewBackupImport");
+      const preview = await api.previewBackupImport(uid, payload);
+      return toResult(preview || {});
+    } catch (err) {
+      return toResult(null, err?.message || "Could not preview backup import.");
+    }
+  },
+  async listPreImportBackups(uid) {
+    try {
+      const api = getLocalDataApi();
+      ensureApi(api, "listPreImportBackups");
+      const rows = await api.listPreImportBackups(uid);
+      return toResult(Array.isArray(rows) ? rows : []);
+    } catch (err) {
+      return toResult([], err?.message || "Could not load pre-import copies.");
+    }
+  },
+  async importProfileData(uid, payload, options = {}) {
     try {
       const api = getLocalDataApi();
       ensureApi(api, "importProfileData");
-      const result = await api.importProfileData(uid, payload);
+      const result = await api.importProfileData(uid, payload, options);
       return toResult(result || {});
     } catch (err) {
       return toResult(null, err?.message || "Could not import backup.");

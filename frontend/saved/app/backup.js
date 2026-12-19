@@ -149,6 +149,10 @@ export async function runImportBackup(file, deps) {
     }
   } catch (err) {
     console.error("Backup import failed:", err);
-    showToast("Could not import backup file.", "error");
+    const detail = String(err?.message || "");
+    const message = /pre-import copy/i.test(detail)
+      ? detail
+      : "Could not import backup file.";
+    showToast(message, "error");
   }
 }

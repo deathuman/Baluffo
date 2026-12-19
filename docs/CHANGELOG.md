@@ -48,6 +48,15 @@ Five rules the guardrail enforces so this cannot quietly regress:
 
 ## [Unreleased]
 
+### Added
+
+- Backup recovery: automatic backups now keep only the latest one, show its kept time and age with a 48-hour warning in Admin and `/ops/health`, stream the kept archive to the device, and accept an uploaded backup on a fresh install after previewing version, date, files and row counts and confirming the restore.
+
+### Changed
+
+- Admin token removal: `POST /registry/sheet-cleanup` and `POST /ops/backups/restore` no longer require `BALUFFO_ADMIN_TOKEN`; their other safeguards stay in place, and the variable is removed from docs, compose files, env examples and tests.
+- Saved Jobs backups: automatic runtime backups and Saved Jobs export/import bundles include attachment files and `attachments.json` by default. Imports preview and confirm what will change and save a timestamped pre-import copy of saved jobs and attachments first, keeping the last 5 copies per profile and showing them in Saved Jobs → Utilities.
+
 ## [0.3.100] - 2026-12-19
 
 ### Added

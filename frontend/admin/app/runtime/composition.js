@@ -41,6 +41,7 @@ export function composeAdminControllers({
   refs,
   getBridge,
   postBridge,
+  resolveBridgeUrl = path => path,
   fetchJobsFetchReportJson,
   writeJobsAutoRefreshSignal,
   showToast,
@@ -259,7 +260,8 @@ export function composeAdminControllers({
         postBridge,
         formatBytes,
         notify: showToast,
-        state
+        state,
+        resolveBridgeUrl
       })
     );
     return storageBreakdownControllerPromise;

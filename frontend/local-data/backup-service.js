@@ -265,10 +265,20 @@ export function createBackupDomain(deps) {
     return `${PRE_IMPORT_COPIES_KEY_PREFIX}${uid}`;
   }
 
-  function readPreImportCopies(uid) {
+  const memoryPreImportCopies = new Map();
+
+  function preImportStorage() {
     try {
-      const storage = globalThis.localStorage;
-      if (!storage) return [];
+      return globalThis.localStorage || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function readPreImportCopies(uid) {
+    const storage = preImportStorage();
+    if (!storage) return [...(memoryPreImportCopies.get(uid) || [])];
+    try {
       const parsed = JSON.parse(storage.getItem(preImportStorageKey(uid)) || "[]");
       return Array.isArray(parsed) ? parsed : [];
     } catch {
@@ -277,12 +287,19 @@ export function createBackupDomain(deps) {
   }
 
   function writePreImportCopies(uid, copies) {
+    const rows = copies.slice(0, PRE_IMPORT_KEEP_COUNT);
+    const storage = preImportStorage();
+    if (!storage) {
+      memoryPreImportCopies.set(uid, rows);
+      return;
+    }
     try {
-      const storage = globalThis.localStorage;
-      if (!storage) return;
-      storage.setItem(preImportStorageKey(uid), JSON.stringify(copies.slice(0, PRE_IMPORT_KEEP_COUNT)));
-    } catch {
-      // localStorage is optional; the import still proceeds with backend/file data.
+      storage.setItem(preImportStorageKey(uid), JSON.stringify(rows));
+    } catch (err) {
+      throw new Error(
+        "Could not save a pre-import copy: local storage is full or unavailable. Import cancelled; no data changed.",
+        { cause: err }
+      );
     }
   }
 

@@ -219,7 +219,8 @@ export function createStorageBreakdownController({
   state = {},
   shouldDefer = options => stateShouldDefer(state, options),
   timeoutMs = DEFAULT_STORAGE_HEALTH_TIMEOUT_MS,
-  downloadJson = downloadStorageDiagnosticJson
+  downloadJson = downloadStorageDiagnosticJson,
+  resolveBridgeUrl = path => path
 }) {
   let inFlight = false;
   // Set once a storage-health payload has rendered, so opening the panel a
@@ -346,9 +347,21 @@ export function createStorageBreakdownController({
   }
 
   function downloadLatestBackup() {
-    const url = backupDownloadUrl();
+    const path = backupDownloadUrl();
+    const url = typeof resolveBridgeUrl === "function" ? resolveBridgeUrl(path) : path;
     if (typeof refs?.onDownloadBackup === "function") {
       refs.onDownloadBackup(url);
+      return url;
+    }
+    const doc = globalThis.document;
+    const anchor = doc?.createElement?.("a");
+    if (anchor && doc?.body) {
+      anchor.href = url;
+      anchor.rel = "noopener";
+      anchor.style.display = "none";
+      doc.body.appendChild(anchor);
+      anchor.click?.();
+      anchor.remove?.();
     } else {
       globalThis.location?.assign?.(url);
     }
