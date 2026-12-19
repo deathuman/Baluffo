@@ -251,6 +251,65 @@ def test_conflict_demote_reason_only_loses_the_tie() -> None:
     assert plan.action == DECISION_APPROVE
 
 
+def test_gamedevmap_weak_row_stays_out_of_auto_approval_after_a_fresh_probe() -> None:
+    weak = {
+        "id": "static:listing_url:https://studio.example/careers",
+        "adapter": "static",
+        "name": "Studio",
+        "listing_url": "https://studio.example/careers",
+        "careersUrl": "https://studio.example/careers",
+        "discoveryMethod": "gamedevmap",
+        "pendingReason": "gamedevmap",
+        "weakSignal": True,
+        "jobsFound": 1,
+        "sampleCount": 1,
+        "lastProbedAt": _ago(72),
+        "registryState": "pending",
+    }
+    probed = probe_input(weak)
+
+    updated = apply_probe_result(weak, (probed, True, 6, "", 10), at=NOW)
+
+    assert updated["jobsFound"] == 6
+    assert updated["weakSignal"] is True
+    assert updated["lastProbeWeakSignal"] is True
+    assert decide(updated).action == DECISION_KEEP_PENDING
+    assert decide(updated).reason == "weak_signal"
+
+
+def test_active_host_duplicate_blocks_static_auto_approval(tmp_path: Path) -> None:
+    pending = {
+        "id": "static:listing_url:https://studio.example/new-careers",
+        "adapter": "static",
+        "name": "Studio",
+        "listing_url": "https://studio.example/new-careers",
+        "careersUrl": "https://studio.example/new-careers",
+        "jobsFound": 4,
+        "sampleCount": 4,
+        "lastProbedAt": NOW,
+        "probeEvidenceSource": AUTO_APPROVAL_REPROBE_EVIDENCE_SOURCE,
+        "registryState": "pending",
+    }
+    active = {
+        "id": "static:listing_url:https://studio.example/careers",
+        "adapter": "static",
+        "name": "Studio",
+        "listing_url": "https://studio.example/careers",
+        "careersUrl": "https://studio.example/careers",
+        "jobsFound": 3,
+        "registryState": "active",
+    }
+
+    decision = decide(pending, active_rows=[active])
+    assert decision.action == DECISION_KEEP_PENDING
+    assert decision.reason == "duplicate_of_active"
+
+    state, approved = _approve(pending, tmp_path=tmp_path, active=[active])
+    assert approved == 0
+    assert [row["id"] for row in state["active"]] == [active["id"]]
+    assert [row["id"] for row in state["pending"]] == [pending["id"]]
+
+
 def _approve(
     row: dict[str, Any], *, tmp_path: Path, active: list[dict[str, Any]] | None = None
 ) -> tuple[dict[str, list[dict[str, Any]]], int]:

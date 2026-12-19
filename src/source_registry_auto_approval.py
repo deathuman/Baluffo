@@ -14,7 +14,7 @@ from typing import Any, cast
 
 from src.shared.json_shapes import as_json_list, as_json_object, json_object_rows
 from src.shared.utils import now_iso
-from src.source_registry_board_identity import find_board_duplicate
+from src.source_registry_board_identity import find_active_host_duplicate, find_board_duplicate
 from src.source_registry_identity import (
     source_family_key,
     source_identity,
@@ -226,20 +226,60 @@ def _append_auto_approved_row(
     moved_static_aliases.update(_static_alias_keys(approved_row))
 
 
+def is_gamedevmap_row(row: dict[str, Any]) -> bool:
+    """True when a row came from the gamedevmap directory scrape."""
+    for value in (
+        row.get("discoveryMethod"),
+        row.get("sourceDirectory"),
+        row.get("evidenceSource"),
+        row.get("pendingReason"),
+    ):
+        if "gamedevmap" in str(value or "").strip().lower():
+            return True
+    probe = as_json_object(row.get("probeEvidence"))
+    return "gamedevmap" in str(probe.get("sourceDetail") or "").strip().lower()
+
+
+def row_has_weak_signal(row: dict[str, Any], report_row: dict[str, Any] | None = None) -> bool:
+    """Weak-signal check shared by auto-approval and the pending re-probe rule."""
+    report = as_json_object(report_row)
+    if any(
+        bool(source.get(key))
+        for source in (row, report)
+        for key in ("weakSignal", "lastProbeWeakSignal")
+    ):
+        return True
+    confidence = (
+        str(row.get("lastProbeCountConfidence") or report.get("lastProbeCountConfidence") or "")
+        .strip()
+        .lower()
+    )
+    if confidence and confidence != "high":
+        return True
+    # Gamedevmap's short evidence list is the weak shape this directory produces;
+    # keep those rows review-only even when a stale stored flag was cleared.
+    if is_gamedevmap_row(row):
+        jobs = _discovery_jobs_count(row, report)
+        if jobs <= 2:
+            return True
+    return False
+
+
 def _pending_row_is_auto_approvable(
     row: dict[str, Any], *, report_row: dict[str, Any] | None = None
 ) -> bool:
     """Return True when a pending discovery row has concrete approval evidence.
 
-    weakSignal rows remain review-only even when they have job evidence.
-    Report-side queue throttles such as domain_cap do not override a clean pending row.
+    weakSignal and gamedevmap weak rows remain review-only even when they have
+    job evidence. Report-side queue throttles such as domain_cap do not override
+    a clean pending row.
     """
     report = as_json_object(report_row)
     if _conflict_veto_applies(row, report_row):
         return False
     if bool(row.get("deferred")):
         return False
-    if bool(row.get("weakSignal")) or bool(report.get("weakSignal")):
+    if row_has_weak_signal(row, report):
         return False
     if _discovery_row_has_blocking_state(row, report):
         return False
@@ -256,7 +296,7 @@ def _cap_deferred_candidate_is_auto_approvable(row: dict[str, Any]) -> bool:
     defer_reason = str(row.get("deferReason") or row.get("dropReason") or "").strip()
     if defer_reason not in AUTO_APPROVAL_CAP_DEFER_REASONS:
         return False
-    if bool(row.get("weakSignal")):
+    if row_has_weak_signal(row):
         return False
     if _discovery_row_has_blocking_state(row):
         return False
@@ -306,7 +346,7 @@ def _promotion_reason_for_candidate(row: dict[str, Any]) -> str:
             if jobs_found > 0:
                 return "cap_deferred_jobs_found"
         return "deferred_candidate"
-    if bool(row.get("weakSignal")):
+    if row_has_weak_signal(row):
         return "weak_candidate"
 
     if adapter in AUTO_APPROVAL_STRONG_ADAPTERS:
@@ -351,6 +391,9 @@ def _board_duplicate_blocks_approval(
         pending_rows=pending_rows,
         exclude_ids=[source_identity(row)],
     )
+    if matched is None:
+        matched = find_active_host_duplicate(row, active_rows=[*active_rows, *moved_rows])
+        matched_state = "active" if matched is not None else ""
     if matched is None:
         return False
     row_id = source_identity(row)

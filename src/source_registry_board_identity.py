@@ -431,6 +431,29 @@ def board_hosts(row: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(host for host in hosts if host))
 
 
+def find_active_host_duplicate(
+    row: Mapping[str, Any], *, active_rows: Sequence[Mapping[str, Any]] = ()
+) -> dict[str, Any] | None:
+    """Return the first active row sharing a host with a static pending row.
+
+    Provider tenants are separated by :func:`board_identity`; for static rows a
+    shared host is the remaining duplicate shape (the same careers host served
+    twice, or a static page on an active provider host).  Non-static rows are
+    left to board identity so two tenants on one shared ATS host stay distinct.
+    """
+    if _adapter(row) != "static":
+        return None
+    hosts = set(board_hosts(row))
+    if not hosts:
+        return None
+    for candidate in active_rows:
+        if not isinstance(candidate, Mapping):
+            continue
+        if hosts & set(board_hosts(candidate)):
+            return dict(candidate)
+    return None
+
+
 def static_root_domain(row: Mapping[str, Any]) -> str:
     """Return the registrable root host for a static row, or ``""``.
 
@@ -559,6 +582,7 @@ __all__ = [
     "chain_identity",
     "filter_new_registry_rows",
     "SHARED_ATS_ROOT_DOMAINS",
+    "find_active_host_duplicate",
     "find_board_duplicate",
     "static_root_domain",
 ]

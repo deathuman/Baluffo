@@ -31,8 +31,10 @@ from src.shared.utils import parse_iso
 from src.source_registry_auto_approval import (
     AUTO_APPROVAL_BLOCKED_PENDING_REASONS,
     AUTO_APPROVAL_REPROBE_EVIDENCE_SOURCE,
+    is_gamedevmap_row,
+    row_has_weak_signal,
 )
-from src.source_registry_board_identity import find_board_duplicate
+from src.source_registry_board_identity import find_active_host_duplicate, find_board_duplicate
 from src.source_registry_identity import source_identity
 from src.source_registry_probe_endpoint import with_probe_endpoint
 from src.source_registry_review import probe_evidence
@@ -444,6 +446,7 @@ def apply_probe_result(
     """
     probe_row, ok, jobs_found, error, _duration_ms = result
     updated = dict(row)
+    keep_gamedevmap_weak = is_gamedevmap_row(updated) and row_has_weak_signal(updated)
     for field_name in _PROBE_COPY_BACK_FIELDS:
         if field_name in probe_row:
             updated[field_name] = probe_row[field_name]
@@ -454,6 +457,11 @@ def apply_probe_result(
     updated["lastProbedAt"] = at
     if ok:
         _apply_positive_result(updated, jobs_found=jobs_found)
+        if keep_gamedevmap_weak:
+            # A gamedevmap row that entered as weak is not promoted by a probe
+            # result that loses the stored weak evidence; it stays review-only.
+            updated["weakSignal"] = True
+            updated["lastProbeWeakSignal"] = True
     else:
         _apply_failed_result(updated, error=error, at=at)
     return updated
@@ -527,7 +535,7 @@ def decide(
     conflict = conflict_demote_reason(row)
     if jobs <= 0:
         return PendingReprobeDecision(identity, DECISION_KEEP_PENDING, "no_jobs", 0, conflict)
-    if bool(row.get("weakSignal")):
+    if row_has_weak_signal(dict(row)):
         return PendingReprobeDecision(
             identity, DECISION_KEEP_PENDING, "weak_signal", jobs, conflict
         )
@@ -537,6 +545,10 @@ def decide(
         pending_rows=pending_rows,
         exclude_ids=[identity] if identity else [],
     )
+    if matched is None:
+        host_match = find_active_host_duplicate(row, active_rows=active_rows)
+        if host_match is not None:
+            matched, bucket = host_match, "active"
     if matched is not None:
         reason = f"duplicate_of_{bucket or 'existing'}"
         return PendingReprobeDecision(identity, DECISION_KEEP_PENDING, reason, jobs, conflict)
