@@ -279,6 +279,12 @@ def _startup_sheet_cleanup_metric_fields(result: Any) -> JsonObject:
 
 def _startup_runtime_backup_metric_fields(result: Any) -> JsonObject:
     payload = result if isinstance(result, dict) else {}
+    if payload.get("queued"):
+        return {
+            "queued": True,
+            "deferred": True,
+            "deferredLabel": str(payload.get("label") or "runtime_backup"),
+        }
     raw_backup = payload.get("backup")
     backup = raw_backup if isinstance(raw_backup, dict) else {}
     return {
@@ -305,8 +311,23 @@ def _defer_startup_runtime_backup(root_mod: Any) -> JsonObject:
             root_mod.bridge_log("warning", "runtime_backup_startup_failed", error=str(exc))
             return {"ok": False, "error": str(exc)}
 
+    def run_deferred() -> JsonObject:
+        started = time.perf_counter()
+        result = run()
+        fields: JsonObject = {
+            "step": "runtime_backup",
+            "deferred": True,
+            "durationMs": int(round((time.perf_counter() - started) * 1000)),
+        }
+        try:
+            fields.update(_startup_runtime_backup_metric_fields(result))
+        except (AttributeError, TypeError, ValueError):
+            pass
+        _append_startup_step_metric(root_mod, "desktop_bridge_startup_step_finished", **fields)
+        return result
+
     if startup_work_budget.is_started() and startup_work_budget.submit_startup_work(
-        "runtime_backup", run
+        "runtime_backup", run_deferred
     ):
         return {"queued": True, "label": "runtime_backup"}
     return run()

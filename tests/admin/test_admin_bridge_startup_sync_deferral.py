@@ -81,6 +81,78 @@ def test_on_bridge_started_defers_the_startup_pull_when_the_bridge_is_served(
     assert scheduled == ["startup_sync"]
 
 
+def test_deferred_runtime_backup_reports_the_actual_backup_metric(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    startup_work_budget.configure_startup_work_budget(budget_ms=1, quiet_ms=0)
+    startup_work_budget.start_startup_work_budget()
+    metrics: list[tuple[str, dict[str, Any] | None]] = []
+    finished = threading.Event()
+
+    def append_metric(event: str, payload: dict[str, Any] | None) -> None:
+        metrics.append((event, payload))
+        if (
+            event == "desktop_bridge_startup_step_finished"
+            and payload
+            and payload.get("step") == "runtime_backup"
+            and payload.get("deferred") is True
+            and "ran" in payload
+        ):
+            finished.set()
+
+    backup_calls: list[tuple[Path, str, str]] = []
+
+    def fake_backup(data_dir: Path, *, trigger: str, app_version: str) -> dict[str, Any]:
+        backup_calls.append((data_dir, trigger, app_version))
+        return {
+            "ok": True,
+            "ran": True,
+            "trigger": "startup",
+            "backup": {"backupId": "runtime-20261219T110716Z"},
+            "skippedReason": "",
+            "prunedRuntimeBackups": [],
+            "prunedPreChangeBackups": [],
+        }
+
+    monkeypatch.setattr(admin_task_runtime, "maybe_run_automatic_backup", fake_backup)
+    root = SimpleNamespace(
+        RUNTIME_CONFIG=SimpleNamespace(data_dir=str(tmp_path)),
+        get_app_version=lambda: "0.3.099",
+        bridge_log=lambda *_args, **_kwargs: None,
+        append_startup_metric=append_metric,
+    )
+
+    result = admin_task_runtime._defer_startup_runtime_backup(root)  # noqa: SLF001
+
+    assert result == {"queued": True, "label": "runtime_backup"}
+    queued_payload = admin_task_runtime._startup_runtime_backup_metric_fields(result)  # noqa: SLF001
+    assert queued_payload == {
+        "queued": True,
+        "deferred": True,
+        "deferredLabel": "runtime_backup",
+    }
+    assert "ran" not in queued_payload
+    assert backup_calls == []
+
+    assert startup_work_budget.wait_for_first_paint(timeout_s=0.1) == "opened"
+    assert finished.wait(timeout=5.0), metrics
+
+    assert backup_calls == [(tmp_path.resolve(), "startup", "0.3.099")]
+    deferred_payload = next(
+        payload
+        for event, payload in metrics
+        if event == "desktop_bridge_startup_step_finished"
+        and payload
+        and payload.get("step") == "runtime_backup"
+        and "ran" in payload
+    )
+    assert deferred_payload["ran"] is True
+    assert deferred_payload["deferred"] is True
+    assert deferred_payload["backupId"] == "runtime-20261219T110716Z"
+    assert deferred_payload["skippedReason"] == ""
+    assert isinstance(deferred_payload["durationMs"], int)
+
+
 def test_defer_startup_sync_pull_runs_inline_without_a_served_bridge() -> None:
     scheduled: list[str] = []
 
