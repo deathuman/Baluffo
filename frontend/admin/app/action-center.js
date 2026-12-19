@@ -545,20 +545,26 @@ function browserFallbackSourceCopy(outcome = {}) {
   const read = key => Math.max(0, Number(outcome?.[key] ?? 0) || 0);
   const recommended = read("browserFallbackRecommendedSources");
   const blocked = read("browserFallbackEnvironmentBlockedSources");
-  // A blocked row returned no HTML, so a payload carrying only that narrower count must
-  // not read as zero failures; likewise `attempted` is at least `failed`.
-  const failed = Math.max(read("browserFallbackFailedSources"), blocked);
-  const attempted = Math.max(read("browserFallbackAttemptedSources"), failed);
-  // "35 failed" sat beside the row's own "391 sources failed in the last fetch", so the
-  // same word carried two scopes. "Of them" ties the failure to the attempted sources;
-  // the parenthetical keeps blocked vs other causes separate.
-  const failureCopy = blocked > 0
-    ? `${formatCount(failed)} of them failed (${formatCount(blocked)} blocked by the browser environment, ${formatCount(failed - blocked)} for other reasons)`
-    : `${formatCount(failed)} of them failed`;
+  // Only rows whose fetch status is error count as failed fallbacks; a detail-ok row
+  // that was blocked in the browser environment is reported separately, never as failed.
+  // Payloads predating browserFallbackFailedSources keep their blocked-as-failed copy.
+  const hasFailedField = Boolean(
+    outcome && Object.prototype.hasOwnProperty.call(outcome, "browserFallbackFailedSources")
+  );
+  const failed = hasFailedField ? read("browserFallbackFailedSources") : blocked;
+  const attempted = Math.max(read("browserFallbackAttemptedSources"), failed, blocked);
+  const blockedFailed = Math.min(blocked, failed);
+  const failureCopy = failed > 0
+    ? blocked > 0
+      ? `${formatCount(failed)} of them failed (${formatCount(blockedFailed)} blocked by the browser environment, ${formatCount(failed - blockedFailed)} for other reasons)`
+      : `${formatCount(failed)} of them failed`
+    : blocked > 0
+      ? `${formatCount(blocked)} blocked by the browser environment`
+      : "";
   return [
     recommended > 0 && `${formatCount(recommended)} source${recommended === 1 ? " needs" : "s need"} browser fallback`,
     attempted > 0 && `${formatCount(attempted)} source${attempted === 1 ? "" : "s"} attempted fallback`,
-    failed > 0 && failureCopy
+    failureCopy
   ].filter(Boolean).join("; ");
 }
 
@@ -583,6 +589,9 @@ function evaluateFailedSources(healthData) {
   const skippedOrExcluded = Number.isFinite(Number(outcome.skippedOrExcludedSources))
     ? Number(outcome.skippedOrExcludedSources)
     : Number(outcome.excludedSources || 0);
+  const retryableHardSources = Number.isFinite(Number(outcome.retryableHardFailedSources))
+    ? Number(outcome.retryableHardFailedSources)
+    : hardSources;
   const zeroReviewFallback = Math.max(
     0,
     Number(outcome.zeroKeptNeedsReviewSources || 0) - hardSources
@@ -636,7 +645,7 @@ function evaluateFailedSources(healthData) {
     id: "failed_sources",
     severity: "warning",
     summary: `${failedCopy}${detailBreakdown}`,
-    actions: hardSources > 0
+    actions: retryableHardSources > 0
       ? ["review", "retry_failed", "dismiss"]
       : ["review", "dismiss"]
   };

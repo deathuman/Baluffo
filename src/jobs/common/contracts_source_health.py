@@ -19,6 +19,7 @@ from src.shared.dead_listing import (
     dead_listing_kept_count,
     is_dead_listing_page,
 )
+from src.shared.failure_class import is_retryable_source_row
 from src.shared.json_shapes import as_json_object, json_object_rows
 from src.shared.zero_extraction import is_zero_extraction_row, zero_extraction_reason
 
@@ -68,6 +69,7 @@ def _detail_status(row: dict[str, Any]) -> str:
 def source_outcome_split(source_rows: Any) -> dict[str, int]:
     """Disjoint report buckets: hard errors, zero-kept sources, skipped/excluded."""
     hard = 0
+    retryable_hard = 0
     zero_jobs_kept = 0
     skipped_or_excluded = 0
     for row in json_object_rows(source_rows):
@@ -79,19 +81,26 @@ def source_outcome_split(source_rows: Any) -> dict[str, int]:
             continue
         if detail_status == "error":
             hard += 1
+            if is_retryable_source_row(row):
+                retryable_hard += 1
             continue
-        if status == "error" and detail_status == "ok":
+        if status == "error" and detail_status == "ok" and kept_count == 0:
             # Honest detail-ok rows are zero-kept review rows, not hard errors.
-            if kept_count == 0:
-                zero_jobs_kept += 1
+            zero_jobs_kept += 1
             continue
-        if status == "error" and kept_count > 0:
+        if status == "error":
+            if not detail_status and kept_count == 0:
+                zero_jobs_kept += 1
+                continue
             hard += 1
+            if is_retryable_source_row(row):
+                retryable_hard += 1
             continue
         if kept_count == 0:
             zero_jobs_kept += 1
     return {
         "hardFailedSources": hard,
+        "retryableHardFailedSources": retryable_hard,
         "zeroJobsKeptSources": zero_jobs_kept,
         "skippedOrExcludedSources": skipped_or_excluded,
     }
@@ -417,6 +426,7 @@ def normalize_source_health_payload(payload: Any, source_rows: Any) -> dict[str,
         "okSources",
         "failedSources",
         "hardFailedSources",
+        "retryableHardFailedSources",
         "zeroJobsKeptSources",
         "skippedOrExcludedSources",
         "excludedSources",

@@ -39,7 +39,7 @@ from .contracts_redundant_static_proposals import (
     normalize_redundant_static_proposals_payload,
 )
 from .contracts_runtime import normalize_runtime_payload
-from .contracts_source_health import normalize_source_health_payload
+from .contracts_source_health import normalize_source_health_payload, source_outcome_split
 from .contracts_source_reports import normalize_source_report_row
 from .contracts_static_suppression_policy import normalize_static_suppression_policy_payload
 
@@ -302,6 +302,7 @@ def _apply_completed_fetch_report_truth(payload: dict[str, Any]) -> dict[str, An
     source_rows = json_object_rows(payload.get("sources"))
     if source_rows:
         summary.update(count_source_statuses(source_rows))
+        summary.update(source_outcome_split(source_rows))
     payload["active"] = False
     payload["summary"] = summary
     payload["taskProgress"] = derive_fetch_task_progress(

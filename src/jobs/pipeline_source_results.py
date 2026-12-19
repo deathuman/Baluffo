@@ -870,6 +870,14 @@ def _detail_rows_have_honest_status(report: Mapping[str, Any]) -> bool:
     return bool(statuses) and all(status in {"ok", "excluded"} for status in statuses)
 
 
+def _detail_rows_have_error(report: Mapping[str, Any]) -> bool:
+    return any(
+        norm_text(detail.get("status")) == "error"
+        for detail in as_json_list(report.get("details"))
+        if isinstance(detail, Mapping)
+    )
+
+
 def _apply_honest_zero_status(report: dict[str, Any]) -> None:
     if report.get("status") != "ok" or _report_has_empty_confirmation(report):
         return
@@ -877,9 +885,12 @@ def _apply_honest_zero_status(report: dict[str, Any]) -> None:
     # those rows to error is what turned 1,467 cached/empty sources into "failures".
     if _detail_rows_have_honest_status(report):
         return
-    if _is_not_modified_304(report) or any(
-        isinstance(detail, Mapping) and _is_not_modified_304(detail)
-        for detail in as_json_list(report.get("details"))
+    if not _detail_rows_have_error(report) and (
+        _is_not_modified_304(report)
+        or any(
+            isinstance(detail, Mapping) and _is_not_modified_304(detail)
+            for detail in as_json_list(report.get("details"))
+        )
     ):
         return
     fetched_count = int(report.get("fetchedCount") or 0)
@@ -900,31 +911,34 @@ def _apply_honest_zero_status(report: dict[str, Any]) -> None:
         )
 
 
-def _first_detail_row(report: Mapping[str, Any]) -> Mapping[str, Any]:
-    for detail in as_json_list(report.get("details")):
-        if isinstance(detail, Mapping):
-            return detail
-    return {}
-
-
 def _first_detail_status(report: Mapping[str, Any]) -> str:
-    detail = _first_detail_row(report)
-    return norm_text(detail.get("status")) if detail else norm_text(report.get("detailStatus"))
+    statuses = [
+        norm_text(detail.get("status"))
+        for detail in as_json_list(report.get("details"))
+        if isinstance(detail, Mapping) and norm_text(detail.get("status"))
+    ]
+    if "error" in statuses:
+        return "error"
+    if statuses:
+        return statuses[0]
+    return norm_text(report.get("detailStatus"))
 
 
-def _detail_is_dead_listing(detail: Mapping[str, Any]) -> bool:
-    if not detail:
-        return False
-    return norm_text(detail.get("classification")) == FailureBucket.DEAD_LISTING_PAGE.value or (
-        "dead listing page" in norm_text(detail.get("error"))
-    )
+def _details_include_dead_listing(report: Mapping[str, Any]) -> bool:
+    for detail in as_json_list(report.get("details")):
+        if not isinstance(detail, Mapping):
+            continue
+        if norm_text(detail.get("classification")) == FailureBucket.DEAD_LISTING_PAGE.value or (
+            "dead listing page" in norm_text(detail.get("error"))
+        ):
+            return True
+    return False
 
 
 def _classify_report_outcome(
     *,
     report: dict[str, Any],
 ) -> None:
-    detail = _first_detail_row(report)
     detail_status = _first_detail_status(report)
     if detail_status:
         report["detailStatus"] = detail_status
@@ -932,7 +946,7 @@ def _classify_report_outcome(
     cls_context = classification_context_from_source_detail(report)
     zero_kept_classification = classify_zero_kept(cls_context)
     failure_bucket = map_error_to_failure_bucket(cls_context)
-    if _detail_is_dead_listing(detail):
+    if _details_include_dead_listing(report):
         failure_bucket = FailureBucket.DEAD_LISTING_PAGE
     elif (
         int(report.get("keptCount") or 0) == 0
