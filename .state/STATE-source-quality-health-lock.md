@@ -1,0 +1,18 @@
+# Thread state — Source quality, health build object, task-state lock
+
+- **Objective:** Add read-only per-source quality scores, complete `/ops/health` `build` (`commit`/`version`/`builtAt`), and remove the long `task_state_lock_busy` hold; ship release `0.3.100`.
+- **Decisions:**
+  - Build object: `{commit, version, builtAt}`; version env `BALUFFO_BUILD_VERSION` -> `build-info.json` -> `get_app_version()`.
+  - Task lock: freeze snapshot under `task_lock`, build/normalize fetch task payload outside the lock.
+  - Source quality: single documented module `src/bridge/source_quality.py` (`source-quality-v1`), additive penalties from 100, bands `good >=75 / watch 55-74 / weak 30-54 / dead <30` (or latest dead page with zero kept); persisted to `source-quality-scores.json`; exposed on registry rows, `/ops/health`, dashboard health payload; refreshed after pipeline terminal and discovery terminal/auto-sync reconciliation; read-only (never retires/approves).
+  - Auditor fixes: refresh after discovery auto-sync reconciliation, ignore excluded state row yield/HTTP fields, accept `httpStatus`/`lastHttpStatus`, honor `WEAK_STATIC_REPROBE_IDS` past-jobs set, cache registry quality index by file signature, style/stack chip with tone classes.
+  - Release fix: moved Admin chip display text to additive backend fields `qualityLabel`/`qualityTitle` so the desktop admin shell stays within its 302080-byte budget.
+- **Commits on main:** `5bf40a9a` (health build identity), `c8881e81` (task-state lock scope), `33ce34ff` (read-only per-source quality scores), `4598f661` (admin shell budget fix), `203d1c39` (release commit, last on `main`, pushed).
+- **Release 0.3.100:** tag `v0.3.100` (annotated, pushed) at `203d1c394c9bc3169c635e8dd0316c079e18e01a`; published 2026-12-19T15:46:50Z at https://github.com/deathuman/Baluffo/releases/tag/v0.3.100 (not draft, not prerelease); notes match `release-notes.md`/changelog.
+- **Release assets (5, uploaded):** `baluffo-portable-0.3.100.zip` (240610630), `baluffo-ship-0.3.100.zip` (8803243), `Baluffo-0.3.100-x86_64.AppImage` (141351416), `baluffo-desktop-update-manifest.json` (1044), `baluffo-desktop-update-manifest-linux.json` (777).
+- **Release gates:** Full `npm run release:preflight` passed on `203d1c39` (including all packaged update lanes; earlier update-rehearsal timeout was orphan helper processes from failed runs, cleaned). Local portable ZIP embeds `current.txt`/`APP_VERSION` `0.3.100`. Release workflow `50504759388` passed all jobs; `Tests`, `Lint`, `Build Container` on main passed.
+- **Verification:** `GITHUB_TOKEN="$(gh auth token)" python tools/verify_release.py --tag v0.3.100` passed all 41 checks (no duplicate draft, 5 assets, signed manifests, annotated tag, Umbrel pin).
+- **GHCR:** `linux/amd64` + `linux/arm64` OCI index `sha256:954ae40a193239966e6bb2147cb47158cff5b586b84339d436cac8fc91888e2c`; amd64 `sha256:d2cd942685b2a4c4dafe8118886de2d66bc4d9883ddded4837cea1494210abb3`, arm64 `sha256:2827312d23aa5ee94742270b1fbfb3896b322b7a4ef7b516ced2169b82f75db0`; `v0.3.100`, `0.3.100`, `sha-203d1c3` resolve to the same index.
+- **Release 0.3.101:** see `.state/STATE-live-0.3.101.md` for release `0.3.101` (release commit `e23c54d2d25a8e0ff4e5a5b75f3995cf767e6da0`, tag `v0.3.101`). No source changed after the release commit; `tools/coverage_pool_audit.py` was not touched; Umbrel host was not updated.
+- **Open items:** None for this scope. `tools/coverage_pool_audit.py` left untouched/untracked; no source changed after release commit. Basic Memory MCP is not connected; this state file is the continuity record.
+- **Next action:** None; ready for the next batch.
