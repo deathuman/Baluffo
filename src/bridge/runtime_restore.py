@@ -29,6 +29,8 @@ from src.bridge.runtime_backup import (
     _backups_root,
     _load_manifest,
     _sha256_file,
+    clear_backup_restore_active,
+    mark_backup_restore_active,
 )
 from src.storage.sqlite_backup import copy_sqlite_database, sqlite_quick_check
 
@@ -406,6 +408,7 @@ def restore_runtime_backup(
     staging_root.mkdir(parents=True, exist_ok=False)
     restored_paths: list[str] = []
     quick_check = ""
+    mark_backup_restore_active(root, backup_id)
     try:
         backup_rel_files = _stage_backup_files(backup_dir, files, db_rel, staging_root)
         backup_db = _safe_relative_path(backup_dir, db_rel)
@@ -421,6 +424,7 @@ def restore_runtime_backup(
         restored_paths.extend(backup_rel_files)
         _mirror_local_user_data(root, backup_rel_files)
     finally:
+        clear_backup_restore_active(root, backup_id)
         shutil.rmtree(staging_root, ignore_errors=True)
     return {
         "ok": True,

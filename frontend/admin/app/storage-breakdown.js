@@ -290,7 +290,8 @@ export function createStorageBreakdownController({
     const created = String(row?.createdAt || row?.backupId || "backup");
     const version = String(row?.appVersion || "");
     const files = Math.max(0, Number(row?.fileCount) || 0);
-    return `${created}${version ? ` · v${version}` : ""} · ${files} files`;
+    const kept = row?.kept === true ? " · kept" : "";
+    return `${created}${version ? ` · v${version}` : ""} · ${files} files${kept}`;
   }
 
   function renderBackupControls() {
@@ -325,9 +326,15 @@ export function createStorageBreakdownController({
       });
       runtimeBackups = Array.isArray(payload?.backups) ? payload.backups : [];
       renderBackupControls();
-      setBackupStatus(
-        runtimeBackups.length ? `${runtimeBackups.length} backup${runtimeBackups.length === 1 ? "" : "s"} available` : "No automatic backups yet"
-      );
+      const kept = payload?.keptBackup || runtimeBackups[0] || null;
+      if (!runtimeBackups.length || !kept) {
+        setBackupStatus("No automatic backups yet");
+      } else {
+        const made = String(kept.createdAt || kept.backupId || "unknown time");
+        const files = Math.max(0, Number(kept.fileCount) || 0);
+        const size = formatBytes(Number(kept.bytes) || 0);
+        setBackupStatus(`Kept backup: ${made} · ${files} files · ${size}`);
+      }
       return runtimeBackups;
     } catch (err) {
       runtimeBackups = [];

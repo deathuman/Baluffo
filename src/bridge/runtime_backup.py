@@ -12,9 +12,10 @@ A runtime backup is a directory under ``<data_dir>/backups/`` containing:
   SHA-256 + byte size of every backed-up file.
 
 Automatic backups run at most once per UTC day at startup or after a successful
-pipeline. Retention keeps the newest 7 daily backups plus the newest backup from
-each of the newest 4 ISO weeks. Pre-change retirement backups older than 30 days
-are pruned only when their manifest records that the change was applied.
+pipeline. Retention keeps only the newest automatic backup; a new backup replaces
+the previous one. A backup with an active restore marker is never pruned.
+Pre-change retirement backups older than 30 days are pruned only when their
+manifest records that the change was applied.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ import hashlib
 import json
 import os
 import shutil
+import threading
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
@@ -38,11 +40,14 @@ from src.storage.sqlite_backup import copy_sqlite_database
 BACKUP_DIR_NAME = "backups"
 RUNTIME_BACKUP_PREFIX = "runtime-backup-"
 RUNTIME_BACKUP_MANIFEST = "manifest.json"
-DAILY_KEEP_COUNT = 7
-WEEKLY_KEEP_COUNT = 4
+RUNTIME_BACKUP_KEEP_COUNT = 1
+DAILY_KEEP_COUNT = RUNTIME_BACKUP_KEEP_COUNT
+WEEKLY_KEEP_COUNT = RUNTIME_BACKUP_KEEP_COUNT
 PRE_CHANGE_RETENTION_DAYS = 30
 BACKUP_SCHEMA_VERSION = 1
 _LOCAL_USER_DATA_DIR = "local-user-data"
+_RESTORE_MARKER_PREFIX = ".restore-active-"
+_RUNTIME_BACKUP_LOCK = threading.RLock()
 
 RUNTIME_STATE_FILES: tuple[str, ...] = (
     "admin-alert-state.json",
@@ -122,6 +127,30 @@ def _sha256_file(path: Path) -> str:
 
 def _backups_root(data_dir: Path | str) -> Path:
     return Path(data_dir).expanduser().resolve() / BACKUP_DIR_NAME
+
+
+def mark_backup_restore_active(data_dir: Path | str, backup_id: str) -> Path:
+    """Mark a backup as being restored so retention cannot delete it."""
+    backups_dir = _backups_root(data_dir)
+    backups_dir.mkdir(parents=True, exist_ok=True)
+    marker = backups_dir / f"{_RESTORE_MARKER_PREFIX}{backup_id}"
+    marker.write_text(str(backup_id), encoding="utf-8")
+    return marker
+
+
+def clear_backup_restore_active(data_dir: Path | str, backup_id: str) -> None:
+    marker = _backups_root(data_dir) / f"{_RESTORE_MARKER_PREFIX}{backup_id}"
+    marker.unlink(missing_ok=True)
+
+
+def _active_restore_backup_ids(backups_dir: Path) -> set[str]:
+    if not backups_dir.is_dir():
+        return set()
+    return {
+        child.name.removeprefix(_RESTORE_MARKER_PREFIX)
+        for child in backups_dir.iterdir()
+        if child.name.startswith(_RESTORE_MARKER_PREFIX)
+    }
 
 
 def _existing_relative_files(data_dir: Path, names: Sequence[str]) -> list[tuple[str, Path]]:
@@ -286,7 +315,8 @@ def create_runtime_backup(
             json.dumps(manifest, indent=2, ensure_ascii=False, sort_keys=True) + "\n",
             encoding="utf-8",
         )
-        os.replace(staging_dir, final_dir)
+        with _RUNTIME_BACKUP_LOCK:
+            os.replace(staging_dir, final_dir)
     except Exception:
         shutil.rmtree(staging_dir, ignore_errors=True)
         raise
@@ -353,11 +383,19 @@ def list_runtime_backups(data_dir: Path | str) -> list[dict[str, Any]]:
 def runtime_backups_payload(data_dir: Path | str) -> dict[str, Any]:
     """Ops listing payload for ``GET /ops/backups``."""
     rows = list_runtime_backups(data_dir)
+    kept = rows[0] if rows else None
+    kept_id = str(kept.get("backupId") or "") if kept else ""
+    for row in rows:
+        row["kept"] = bool(kept_id and row.get("backupId") == kept_id)
     return {
         "ok": True,
         "backups": rows,
         "count": len(rows),
+        "keptBackupId": kept_id,
+        "keptBackup": kept,
+        "keptAt": str(kept.get("createdAt") or "") if kept else "",
         "policy": {
+            "keepCount": RUNTIME_BACKUP_KEEP_COUNT,
             "dailyKeep": DAILY_KEEP_COUNT,
             "weeklyKeep": WEEKLY_KEEP_COUNT,
             "preChangeRetentionDays": PRE_CHANGE_RETENTION_DAYS,
@@ -391,39 +429,33 @@ def _runtime_backup_entries(backups_dir: Path) -> list[_BackupEntry]:
     return entries
 
 
-def _runtime_backup_keepers(entries: Sequence[_BackupEntry]) -> set[str]:
+def _runtime_backup_keepers(
+    entries: Sequence[_BackupEntry], *, active_restore_ids: set[str] | None = None
+) -> set[str]:
     keep_ids: set[str] = set()
-    for limit, key_fn in (
-        (DAILY_KEEP_COUNT, lambda moment: moment.date().isoformat()),
-        (
-            WEEKLY_KEEP_COUNT,
-            lambda moment: (int(moment.isocalendar()[0]), int(moment.isocalendar()[1])),
-        ),
-    ):
-        seen: set[Any] = set()
-        for backup_id, moment, _path, _manifest in entries:
-            key = key_fn(moment)
-            if key in seen:
-                continue
-            if len(seen) >= limit:
-                break
-            keep_ids.add(backup_id)
-            seen.add(key)
+    if entries:
+        keep_ids.add(entries[0][0])
+    if active_restore_ids:
+        keep_ids.update(active_restore_ids)
     return keep_ids
 
 
 def prune_runtime_backups(data_dir: Path | str, *, now: datetime | None = None) -> list[str]:
-    """Keep newest 7 daily and newest 4 weekly runtime backups; delete the rest."""
+    """Keep one newest runtime backup plus any backup being restored."""
     _ = now
-    entries = _runtime_backup_entries(_backups_root(data_dir))
-    keep_ids = _runtime_backup_keepers(entries)
-    pruned: list[str] = []
-    for backup_id, _moment, path, _manifest in entries:
-        if backup_id in keep_ids:
-            continue
-        shutil.rmtree(path, ignore_errors=True)
-        pruned.append(backup_id)
-    return pruned
+    with _RUNTIME_BACKUP_LOCK:
+        backups_dir = _backups_root(data_dir)
+        entries = _runtime_backup_entries(backups_dir)
+        keep_ids = _runtime_backup_keepers(
+            entries, active_restore_ids=_active_restore_backup_ids(backups_dir)
+        )
+        pruned: list[str] = []
+        for backup_id, _moment, path, _manifest in entries:
+            if backup_id in keep_ids:
+                continue
+            shutil.rmtree(path, ignore_errors=True)
+            pruned.append(backup_id)
+        return pruned
 
 
 def _remove_retirement_backup_files(root: Path, manifest: Mapping[str, Any]) -> None:

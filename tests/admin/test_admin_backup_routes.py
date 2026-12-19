@@ -46,7 +46,9 @@ def test_bridge_api_wires_backup_listing_and_restore_route(
     assert payload["ok"] is True
     assert payload["count"] == 1
     assert payload["backups"][0]["backupId"] == backup_id
-    assert payload["policy"]["dailyKeep"] == 7
+    assert payload["policy"]["dailyKeep"] == 1
+    assert payload["keptBackupId"] == backup_id
+    assert payload["keptAt"]
 
     post_handler = _HeaderHandler({})
     assert (

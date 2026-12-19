@@ -9,11 +9,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from src.bridge.runtime_backup import (
+    clear_backup_restore_active,
     create_runtime_backup,
     list_runtime_backups,
+    mark_backup_restore_active,
     maybe_run_automatic_backup,
     prune_pre_change_backups,
     prune_runtime_backups,
+    runtime_backups_payload,
 )
 from src.jobs.fetch_failure_retirement import (
     backup_registry_retirement_files,
@@ -131,12 +134,13 @@ def test_automatic_backup_runs_once_per_day_for_startup_and_pipeline(tmp_path: P
         data_dir, trigger="startup", app_version="1.0.0", now=day_one + timedelta(days=1)
     )
     assert next_day["ran"] is True
-    assert len(list_runtime_backups(data_dir)) == 2
+    rows = list_runtime_backups(data_dir)
+    assert len(rows) == 1
+    assert rows[0]["backupId"] == next_day["backup"]["backupId"]
+    assert startup["backup"]["backupId"] in next_day["prunedRuntimeBackups"]
 
 
-def test_runtime_backup_retention_keeps_newest_seven_daily_and_four_weekly(
-    tmp_path: Path,
-) -> None:
+def test_runtime_backup_retention_keeps_one_latest_backup(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     _create_live_db(data_dir)
@@ -164,31 +168,48 @@ def test_runtime_backup_retention_keeps_newest_seven_daily_and_four_weekly(
         moments[row["backupId"]] = datetime.fromisoformat(
             manifest["createdAt"].replace("Z", "+00:00")
         )
-    ordered = sorted(moments.items(), key=lambda item: (item[1], item[0]), reverse=True)
-    expected: set[str] = set()
-    seen_dates: set[str] = set()
-    for backup_id, moment in ordered:
-        if moment.date().isoformat() in seen_dates:
-            continue
-        seen_dates.add(moment.date().isoformat())
-        expected.add(backup_id)
-        if len(seen_dates) >= 7:
-            break
-    seen_weeks: set[tuple[int, int]] = set()
-    for backup_id, moment in ordered:
-        iso = moment.isocalendar()
-        week = (int(iso[0]), int(iso[1]))
-        if week in seen_weeks:
-            continue
-        seen_weeks.add(week)
-        expected.add(backup_id)
-        if len(seen_weeks) >= 4:
-            break
+    expected = {newest_extra["backupId"]}
+    payload = runtime_backups_payload(data_dir)
+    assert payload["keptBackupId"] == newest_extra["backupId"]
+    assert payload["keptAt"] == newest_extra["createdAt"]
+    assert payload["policy"]["keepCount"] == 1
+    assert payload["policy"]["dailyKeep"] == 1
+    assert payload["policy"]["weeklyKeep"] == 1
+    assert [row["kept"] for row in payload["backups"]].count(True) == 1
 
     pruned = prune_runtime_backups(data_dir)
     remaining = {row["backupId"] for row in list_runtime_backups(data_dir)}
     assert remaining == expected
     assert set(pruned) == set(moments) - expected
+
+
+def test_retention_does_not_delete_a_backup_being_restored(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    _create_live_db(data_dir)
+    older = create_runtime_backup(
+        data_dir,
+        trigger="startup",
+        app_version="1.0.0",
+        now=datetime(2026, 12, 18, 8, 0, tzinfo=UTC),
+    )
+    newer = create_runtime_backup(
+        data_dir,
+        trigger="startup",
+        app_version="1.0.0",
+        now=datetime(2026, 12, 19, 8, 0, tzinfo=UTC),
+    )
+    marker = mark_backup_restore_active(data_dir, older["backupId"])
+    try:
+        assert marker.is_file()
+        assert prune_runtime_backups(data_dir) == []
+        remaining = {row["backupId"] for row in list_runtime_backups(data_dir)}
+        assert remaining == {older["backupId"], newer["backupId"]}
+    finally:
+        clear_backup_restore_active(data_dir, older["backupId"])
+    assert prune_runtime_backups(data_dir) == [older["backupId"]]
+    remaining = {row["backupId"] for row in list_runtime_backups(data_dir)}
+    assert remaining == {newer["backupId"]}
 
 
 def test_retirement_backup_uses_sqlite_backup_api_and_prunes_only_applied_old_backups(

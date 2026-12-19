@@ -44,11 +44,23 @@ test("storage controller lists runtime backups and posts confirmed restore witho
             backupId: "runtime-backup-20261219T103000Z",
             createdAt: "2026-12-19T10:30:00Z",
             appVersion: "1.2.3",
-            fileCount: 4
+            fileCount: 4,
+            bytes: 2048,
+            kept: true
           }
         ],
         count: 1,
-        policy: { dailyKeep: 7, weeklyKeep: 4, preChangeRetentionDays: 30 }
+        keptBackupId: "runtime-backup-20261219T103000Z",
+        keptBackup: {
+          backupId: "runtime-backup-20261219T103000Z",
+          createdAt: "2026-12-19T10:30:00Z",
+          appVersion: "1.2.3",
+          fileCount: 4,
+          bytes: 2048,
+          kept: true
+        },
+        keptAt: "2026-12-19T10:30:00Z",
+        policy: { keepCount: 1, dailyKeep: 1, weeklyKeep: 1, preChangeRetentionDays: 30 }
       };
     },
     postBridge: async (path, payload, options) => {
@@ -65,6 +77,9 @@ test("storage controller lists runtime backups and posts confirmed restore witho
   assert.equal(calls[0].path, "/ops/backups");
   assert.match(select.innerHTML, /runtime-backup-20261219T103000Z/);
   assert.match(select.innerHTML, /v1\.2\.3/);
+  assert.match(select.innerHTML, /kept/);
+  assert.match(status.textContent, /Kept backup: 2026-12-19T10:30:00Z/);
+  assert.match(status.textContent, /2048 B/);
   assert.equal(restoreBtn.hidden, false);
 
   select.value = "runtime-backup-20261219T103000Z";

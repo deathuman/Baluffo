@@ -243,8 +243,8 @@ def test_backup_routes_list_confirm_and_map_errors_without_token(
     assert listed_payload["ok"] is True
     assert listed_payload["count"] == 1
     assert listed_payload["backups"][0]["backupId"] == backup_id
-    assert listed_payload["policy"]["dailyKeep"] == 7
-    assert listed_payload["policy"]["weeklyKeep"] == 4
+    assert listed_payload["policy"]["dailyKeep"] == 1
+    assert listed_payload["policy"]["weeklyKeep"] == 1
     assert listed_payload["policy"]["preChangeRetentionDays"] == 30
 
     get_handler = FakeHandler()
