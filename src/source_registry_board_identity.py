@@ -332,12 +332,42 @@ def _provider_tenant(
     return _first_segment(segments)
 
 
+def _static_provider_identity(url: str) -> str:
+    """Provider ``adapter:tenant`` for a static row served by a provider host.
+
+    A static row on ``studio.bamboohr.com`` and a native ``bamboohr`` row for
+    the same tenant are one board even though the first names a page and the
+    second names an adapter.  The page URL remains the fallback when the host
+    names no tenant (a bare platform root, for example).
+    """
+    if not url:
+        return ""
+    host, segments = _host_and_segments(url)
+    if not host:
+        return ""
+    adapters = _provider_adapters_for_host(host, segments)
+    if not adapters:
+        return ""
+    suffix_adapter, _suffix_prefix = _host_suffix_tenant(host)
+    ordered = ([suffix_adapter] if suffix_adapter in adapters else []) + sorted(
+        adapters - ({suffix_adapter} if suffix_adapter else set())
+    )
+    for provider_adapter in ordered:
+        tenant = _provider_tenant(provider_adapter, host, segments, {})
+        if tenant:
+            return f"{provider_adapter}:{tenant}"
+    return ""
+
+
 def board_identity(row: Mapping[str, Any]) -> str:
     """Stable identity for one registry row, or ``""`` when it cannot be named.
 
     Provider identity is ``adapter + tenant``; API and board locators for the
-    same tenant collapse.  Static identity is the canonical page URL, so two
-    different pages on one host stay apart while URL variants collapse.
+    same tenant collapse.  Static identity is the canonical page URL, except
+    when the page is on a provider host: then it derives the same
+    ``adapter:tenant`` identity as the native provider row, so cross-form
+    duplicates are caught.  Two different non-provider pages on one host stay
+    apart while URL variants collapse.
     """
     if not isinstance(row, Mapping):
         return ""
@@ -345,6 +375,9 @@ def board_identity(row: Mapping[str, Any]) -> str:
     urls = _row_urls(row)
     if adapter == "static":
         url = urls[0] if urls else ""
+        provider_identity = _static_provider_identity(url)
+        if provider_identity:
+            return provider_identity
         canonical = static_listing_url_alias(url) or canonicalize_careers_url(url)
         if canonical:
             return f"static:{canonical}"

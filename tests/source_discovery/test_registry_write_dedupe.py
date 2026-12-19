@@ -50,6 +50,106 @@ def test_api_and_board_url_forms_of_one_board_have_one_identity() -> None:
     assert board_identity(VOOODOO_BOARD) == board_identity(VOODOO_API) == "ashby:voodoo"
 
 
+def test_static_page_on_provider_host_uses_the_native_provider_identity() -> None:
+    cases = [
+        (
+            "static",
+            "https://activategames.bamboohr.com/careers",
+            {"adapter": "bamboohr", "subdomain": "activategames"},
+            "bamboohr:activategames",
+        ),
+        (
+            "static",
+            "https://boards.greenhouse.io/studiokraftonboard/jobs",
+            {"adapter": "greenhouse", "slug": "studiokraftonboard"},
+            "greenhouse:studiokraftonboard",
+        ),
+        (
+            "static",
+            "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite",
+            {
+                "adapter": "workday",
+                "listing_url": "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite",
+            },
+            "workday:nvidia.wd5:nvidiaexternalcareersite",
+        ),
+        (
+            "static",
+            "https://careers.smartrecruiters.com/GIANTSSoftwareGmbH",
+            {"adapter": "smartrecruiters", "company_id": "GIANTSSoftwareGmbH"},
+            "smartrecruiters:giantssoftwaregmbh",
+        ),
+        (
+            "static",
+            "https://jobs.ashbyhq.com/argus/jobs",
+            {"adapter": "ashby", "board_url": "https://jobs.ashbyhq.com/argus"},
+            "ashby:argus",
+        ),
+        (
+            "static",
+            "https://flowplay.breezy.hr/",
+            {"adapter": "breezy", "subdomain": "flowplay"},
+            "breezy:flowplay",
+        ),
+        (
+            "static",
+            "https://jobs.lever.co/acme",
+            {"adapter": "lever", "account": "acme"},
+            "lever:acme",
+        ),
+        (
+            "static",
+            "https://apply.workable.com/acme/",
+            {"adapter": "workable", "account": "acme"},
+            "workable:acme",
+        ),
+        (
+            "static",
+            "https://awaceb.teamtailor.com/jobs",
+            {"adapter": "teamtailor", "listing_url": "https://awaceb.teamtailor.com/jobs"},
+            "teamtailor:awaceb",
+        ),
+        (
+            "static",
+            "https://11bitstudios.recruitee.com/",
+            {"adapter": "recruitee", "subdomain": "11bitstudios"},
+            "recruitee:11bitstudios",
+        ),
+        (
+            "static",
+            "https://aesir.jobs.personio.com/",
+            {"adapter": "personio", "subdomain": "aesir"},
+            "personio:aesir",
+        ),
+        (
+            "static",
+            "https://gameplaygalaxy.pinpointhq.com/jobs",
+            {"adapter": "pinpoint", "subdomain": "gameplaygalaxy"},
+            "pinpoint:gameplaygalaxy",
+        ),
+        (
+            "static",
+            "https://app.dover.com/jobs/hatsulabs",
+            {"adapter": "dover", "board_url": "https://app.dover.com/jobs/hatsulabs"},
+            "dover:hatsulabs",
+        ),
+    ]
+    for adapter, url, native_locator, expected in cases:
+        static_row = {"adapter": adapter, "listing_url": url}
+        native_row = native_locator
+        assert board_identity(static_row) == expected, url
+        assert board_identity(native_row) == expected, native_locator
+        matched, bucket = find_board_duplicate(
+            static_row, active_rows=[dict(native_row, id=f"native:{expected}")]
+        )
+        assert matched is not None and bucket == "active", url
+
+
+def test_bare_provider_root_stays_a_static_page_identity() -> None:
+    row = {"adapter": "static", "listing_url": "https://www.greenhouse.io/"}
+    assert board_identity(row).startswith("static:")
+
+
 def test_custom_host_provider_rows_keep_the_generic_board_identity() -> None:
     for adapter in ("ashby", "greenhouse", "lever", "workable", "smartrecruiters"):
         row = {"adapter": adapter, "api_url": "https://jobs.example.com/board"}
