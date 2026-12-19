@@ -30,6 +30,8 @@ def test_compute_ops_health_is_lightweight_liveness(admin_bridge_entrypoint_root
     assert health["status"] == "healthy"
     assert health["ok"] is True
     assert health["appVersion"] == admin_bridge.get_app_version()
+    assert set(health["build"]) == {"commit", "version", "builtAt"}
+    assert health["build"]["version"] == health["appVersion"]
     assert health["lifecycle"]["currentCount"] == 1
     assert health["lifecycle"]["latestHeartbeatAt"] == "2026-05-07T10:02:00+00:00"
     assert set(health["schedule"]) >= {"fetcher", "discovery", "pipeline"}
@@ -55,6 +57,8 @@ def test_compute_ops_health_ready_avoids_lifecycle_and_schedule_reads(admin_brid
     assert health["status"] == "healthy"
     assert health["ok"] is True
     assert health["detailLevel"] == "ready"
+    assert set(health["build"]) == {"commit", "version", "builtAt"}
+    assert health["build"]["version"] == health["appVersion"]
     assert health["lifecycle"]["currentCount"] == 0
     assert health["schedule"] == {}
 

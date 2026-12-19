@@ -809,8 +809,11 @@ def _git_commit() -> str:
 
 
 def _build_info_payload() -> dict[str, str]:
+    from src.app_version import get_app_version
+
     return {
         "commit": os.environ.get("BALUFFO_BUILD_COMMIT") or _git_commit(),
+        "version": get_app_version(),
         "builtAt": os.environ.get("BALUFFO_BUILT_AT")
         or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }

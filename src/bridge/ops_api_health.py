@@ -211,6 +211,7 @@ class OpsApiHealthMixin(OpsApiState):
             "service": "baluffo-bridge",
             "desktopMode": bool(self._deps.desktop_mode),
             "appVersion": str(self._deps.app_version or ""),
+            "build": read_build_info(),
             "startupReady": startup_ready,
             "generatedAt": self._deps.now_iso(),
             "desktopLastActivityAt": str(self._deps.get_desktop_last_activity_at() or ""),
@@ -713,6 +714,7 @@ class OpsApiHealthMixin(OpsApiState):
             "desktopLastActivityAt": str(self._deps.get_desktop_last_activity_at() or ""),
             "startupReady": startup_ready,
             "appVersion": str(self._deps.app_version or ""),
+            "build": read_build_info(),
             "owner": {
                 "mode": str(owner_state.get("ownerMode") or ""),
                 "token": str(owner_state.get("ownerToken") or ""),
