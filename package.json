@@ -1,5 +1,6 @@
 {
   "name": "baluffo-frontend",
+  "version": "0.3.101",
   "private": true,
   "type": "module",
   "engines": {
