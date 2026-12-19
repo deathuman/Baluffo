@@ -196,7 +196,7 @@ def _query_params(raw_path: str) -> dict[str, list[str]]:
 
 def _forwardable_headers(headers: Any) -> dict[str, str]:
     forwarded: dict[str, str] = {}
-    for name in ("accept", "accept-encoding", "authorization", "content-type", "x-admin-token"):
+    for name in ("accept", "accept-encoding", "authorization", "content-type"):
         value = headers.get(name)
         if value:
             forwarded[name.title()] = str(value)

@@ -213,9 +213,7 @@ export function createStorageBreakdownController({
   state = {},
   shouldDefer = options => stateShouldDefer(state, options),
   timeoutMs = DEFAULT_STORAGE_HEALTH_TIMEOUT_MS,
-  downloadJson = downloadStorageDiagnosticJson,
-  requestAdminToken = () =>
-    globalThis.prompt?.("Admin token (BALUFFO_ADMIN_TOKEN) to restore this backup:") || ""
+  downloadJson = downloadStorageDiagnosticJson
 }) {
   let inFlight = false;
   // Set once a storage-health payload has rendered, so opening the panel a
@@ -354,11 +352,6 @@ export function createStorageBreakdownController({
       setBackupStatus("Restore cancelled; nothing changed.");
       return null;
     }
-    const token = String(requestAdminToken() || "").trim();
-    if (!token) {
-      setBackupStatus("Restore cancelled; admin token is required.", "warning");
-      return null;
-    }
     backupRestoreInFlight = true;
     renderBackupControls();
     setBackupStatus("Restoring backup…");
@@ -367,10 +360,9 @@ export function createStorageBreakdownController({
         RUNTIME_BACKUP_RESTORE_ROUTE,
         { backupId, confirm: true },
         {
-          headers: { "X-Admin-Token": token },
           timeoutMs: RUNTIME_BACKUP_RESTORE_TIMEOUT_MS,
           affectsReachability: false,
-          allowStatuses: [400, 401, 404, 409, 500, 501]
+          allowStatuses: [400, 404, 409, 500, 501]
         }
       );
       if (!payload?.ok) {

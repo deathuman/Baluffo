@@ -23,8 +23,6 @@ from src.bridge.runtime_restore import restore_runtime_backup
 from src.storage.baluffo_store import DEFAULT_DB_NAME
 from tests.helpers.bridge_api import FakeHandler
 
-ADMIN_TOKEN = "restore-admin-token"
-
 
 class _HeaderHandler(FakeHandler):
     def __init__(self, headers: dict[str, str] | None = None) -> None:
@@ -237,8 +235,8 @@ def _post_restore(
     return handler.sent[-1]
 
 
-def test_backup_routes_list_require_token_confirm_and_map_errors(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_backup_routes_list_confirm_and_map_errors_without_token(
+    tmp_path: Path,
 ) -> None:
     data_dir, backup_id = _make_backup(tmp_path)
     listed_payload = runtime_backups_payload(data_dir)
@@ -264,40 +262,18 @@ def test_backup_routes_list_require_token_confirm_and_map_errors(
     assert get_handler.sent[-1]["payload"]["count"] == 1
 
     api = _RestoreRouteApi(data_dir)
-    monkeypatch.setenv("BALUFFO_ADMIN_TOKEN", ADMIN_TOKEN)
 
-    missing_token = _post_restore(api, {"backupId": backup_id, "confirm": True})
-    assert missing_token["status"] == 401
-    assert missing_token["payload"]["errorCode"] == "admin_token_required"
-
-    wrong_token = _post_restore(
-        api,
-        {"backupId": backup_id, "confirm": True},
-        headers={"Authorization": "Bearer wrong"},
-    )
-    assert wrong_token["status"] == 401
-    assert wrong_token["payload"]["errorCode"] == "admin_token_invalid"
-
-    no_confirm = _post_restore(
-        api,
-        {"backupId": backup_id},
-        headers={"Authorization": f"Bearer {ADMIN_TOKEN}"},
-    )
+    no_confirm = _post_restore(api, {"backupId": backup_id})
     assert no_confirm["status"] == 400
     assert no_confirm["payload"]["errorCode"] == "confirmation_required"
 
-    no_id = _post_restore(
-        api,
-        {"confirm": True},
-        headers={"Authorization": f"Bearer {ADMIN_TOKEN}"},
-    )
+    no_id = _post_restore(api, {"confirm": True})
     assert no_id["status"] == 400
     assert no_id["payload"]["errorCode"] == "invalid_backup_id"
 
     not_found = _post_restore(
         api,
         {"backupId": "runtime-backup-20000101T000000Z", "confirm": True},
-        headers={"Authorization": f"Bearer {ADMIN_TOKEN}"},
     )
     assert not_found["status"] == 404
     assert not_found["payload"]["errorCode"] == "backup_not_found"
@@ -306,34 +282,17 @@ def test_backup_routes_list_require_token_confirm_and_map_errors(
     (data_dir / "runtime" / "pipeline-status.json").write_text(
         '{"active":true,"runId":"pipeline-active"}', encoding="utf-8"
     )
-    busy = _post_restore(
-        api,
-        {"backupId": backup_id, "confirm": True},
-        headers={"X-Admin-Token": ADMIN_TOKEN},
-    )
+    busy = _post_restore(api, {"backupId": backup_id, "confirm": True})
     assert busy["status"] == 409
     assert busy["payload"]["errorCode"] == "backup_busy"
     assert busy["payload"]["busy"]
     assert _db_rows(data_dir) == [("r1", "Live Mutated")]
 
     (data_dir / "runtime" / "pipeline-status.json").write_text('{"active":false}', encoding="utf-8")
-    restored = _post_restore(
-        api,
-        {"backupId": backup_id, "confirm": True},
-        headers={"Authorization": f"Bearer {ADMIN_TOKEN}"},
-    )
+    restored = _post_restore(api, {"backupId": backup_id, "confirm": True})
     assert restored["status"] == 200
     assert restored["payload"]["ok"] is True
     assert restored["payload"]["sqliteQuickCheck"] == "ok"
     assert _db_rows(data_dir) == [("r1", "Studio One")]
     assert api.logs[-1][1] == "runtime_backup_restored"
-
-    monkeypatch.delenv("BALUFFO_ADMIN_TOKEN")
-    unconfigured = _post_restore(
-        api,
-        {"backupId": backup_id, "confirm": True},
-        headers={"Authorization": f"Bearer {ADMIN_TOKEN}"},
-    )
-    assert unconfigured["status"] == 401
-    assert unconfigured["payload"]["errorCode"] == "admin_token_not_configured"
     assert runtime_backup_mod.runtime_backups_payload(data_dir)["count"] == 1

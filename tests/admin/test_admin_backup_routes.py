@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 from src import admin_bridge
 from src.bridge.routes.get_routes import handle_get
@@ -11,8 +10,6 @@ from src.bridge.routes.post_routes_admin import handle_post
 from src.bridge.runtime_backup import create_runtime_backup
 from src.bridge.storage_health import get_storage_store
 from tests.helpers.bridge_api import FakeHandler
-
-ADMIN_TOKEN = "wired-restore-token"
 
 
 class _HeaderHandler(FakeHandler):
@@ -22,10 +19,9 @@ class _HeaderHandler(FakeHandler):
 
 
 def test_bridge_api_wires_backup_listing_and_restore_route(
-    admin_bridge_entrypoint_root: Path, monkeypatch: Any
+    admin_bridge_entrypoint_root: Path,
 ) -> None:
     root = admin_bridge_entrypoint_root
-    monkeypatch.setenv("BALUFFO_ADMIN_TOKEN", ADMIN_TOKEN)
     get_storage_store(root)
     (root / "source-registry-active.json").write_text(
         '[{"id":"r1","name":"Studio One"}]', encoding="utf-8"
@@ -52,7 +48,7 @@ def test_bridge_api_wires_backup_listing_and_restore_route(
     assert payload["backups"][0]["backupId"] == backup_id
     assert payload["policy"]["dailyKeep"] == 7
 
-    post_handler = _HeaderHandler({"Authorization": f"Bearer {ADMIN_TOKEN}"})
+    post_handler = _HeaderHandler({})
     assert (
         handle_post(
             post_handler,

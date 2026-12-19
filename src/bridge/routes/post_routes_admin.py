@@ -8,8 +8,6 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused POST route tests
 
 from __future__ import annotations
 
-import hmac
-import os
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Protocol
@@ -222,50 +220,6 @@ def _transition_registry_row(
 
 def _json_error(exc: Exception) -> dict[str, Any]:
     return {"ok": False, "error": str(exc)}
-
-
-def _request_header(handler: Any, name: str) -> str:
-    headers = getattr(handler, "headers", None)
-    if headers is None:
-        return ""
-    try:
-        value = headers.get(name)
-    except AttributeError:
-        value = None
-    if value is None:
-        target = name.lower()
-        try:
-            for key, item in headers.items():
-                if str(key).lower() == target:
-                    value = item
-                    break
-        except AttributeError:
-            pass
-    return str(value or "").strip()
-
-
-def _admin_token_check(handler: Any) -> tuple[bool, str, str]:
-    """Require ``BALUFFO_ADMIN_TOKEN`` for this destructive admin route.
-
-    The other admin routes have no app-level token on the trusted LAN channel,
-    so this route uses one explicit deployment token and fails closed when it is
-    not configured. Send ``Authorization: Bearer <token>`` or
-    ``X-Admin-Token``.
-    """
-    expected = str(os.environ.get("BALUFFO_ADMIN_TOKEN") or "").strip()
-    if not expected:
-        return False, "admin_token_not_configured", "BALUFFO_ADMIN_TOKEN is not configured"
-    authorization = _request_header(handler, "Authorization")
-    token = ""
-    if authorization.lower().startswith("bearer "):
-        token = authorization[7:].strip()
-    if not token:
-        token = _request_header(handler, "X-Admin-Token")
-    if not token:
-        return False, "admin_token_required", "admin token required"
-    if not hmac.compare_digest(token.encode("utf-8"), expected.encode("utf-8")):
-        return False, "admin_token_invalid", "admin token is invalid"
-    return True, "", ""
 
 
 def _expected_sheet_count(data: dict[str, Any], key: str) -> int | None:
@@ -508,17 +462,6 @@ def _handle_sheet_cleanup_post(
     handler: BridgeResponseWriter, *, api: _AdminPostRouteApi, data: dict[str, Any]
 ) -> None:
     """Run the shared dead-sheet cleanup, dry-run by default."""
-    token_ok, error_code, error_message = _admin_token_check(handler)
-    if not token_ok:
-        handler.send_json(
-            {
-                "ok": False,
-                "error": error_message,
-                "errorCode": error_code,
-            },
-            status=401,
-        )
-        return
     dry_run_value = data.get("dryRun", True)
     if not isinstance(dry_run_value, bool):
         handler.send_json(
@@ -687,12 +630,6 @@ def _handle_runtime_backup_restore_post(
     api: _AdminPostRouteApi,
     data: dict[str, Any],
 ) -> None:
-    token_ok, error_code, error_message = _admin_token_check(handler)
-    if not token_ok:
-        handler.send_json(
-            {"ok": False, "error": error_message, "errorCode": error_code}, status=401
-        )
-        return
     if data.get("confirm") is not True:
         handler.send_json(
             {

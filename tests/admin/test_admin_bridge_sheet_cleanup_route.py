@@ -11,8 +11,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 from src import admin_bridge
 from src.bridge import source_registry_sheet_cleanup as sheet_cleanup_mod
 from src.bridge.routes.post_routes_admin import handle_post
@@ -57,18 +55,12 @@ STUDIO_NAMES = {
 SHEET_ACTIVE_COUNT = 8
 SHEET_PENDING_COUNT = 1
 SHEET_TOTAL = SHEET_ACTIVE_COUNT + SHEET_PENDING_COUNT
-ADMIN_TOKEN = "test-admin-token"
 
 
 class _HeaderHandler(FakeHandler):
     def __init__(self, headers: dict[str, str] | None = None) -> None:
         super().__init__()
         self.headers = headers or {}
-
-
-@pytest.fixture(autouse=True)
-def _admin_token(monkeypatch) -> None:
-    monkeypatch.setenv("BALUFFO_ADMIN_TOKEN", ADMIN_TOKEN)
 
 
 def _api():
@@ -81,8 +73,7 @@ def _post(
     *,
     headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    request_headers = headers if headers is not None else {"Authorization": f"Bearer {ADMIN_TOKEN}"}
-    handler = _HeaderHandler(request_headers)
+    handler = _HeaderHandler(headers)
     handled = handle_post(
         handler,
         api=api,
@@ -209,44 +200,21 @@ def _storage_snapshot(root: Path) -> dict[str, bytes]:
     }
 
 
-def test_route_requires_admin_token(admin_bridge_entrypoint_root, monkeypatch) -> None:
+def test_route_needs_no_admin_token(admin_bridge_entrypoint_root) -> None:
     _seed_fixture(admin_bridge_entrypoint_root)
     api = _api()
 
-    missing = _post(api, {"dryRun": True}, headers={})
-    assert missing["status"] == 401
-    assert missing["payload"]["errorCode"] == "admin_token_required"
-
-    wrong = _post(api, {"dryRun": True}, headers={"Authorization": "Bearer wrong"})
-    assert wrong["status"] == 401
-    assert wrong["payload"]["errorCode"] == "admin_token_invalid"
-
-    non_ascii = _post(api, {"dryRun": True}, headers={"Authorization": "Bearer tökén"})
-    assert non_ascii["status"] == 401
-
-    allowed = _post(
-        api,
-        {"dryRun": True},
-        headers={"Authorization": f"Bearer {ADMIN_TOKEN}"},
-    )
+    allowed = _post(api, {"dryRun": True}, headers={})
     assert allowed["status"] == 200
     assert allowed["payload"]["ok"] is True
 
-    header_allowed = _post(
+    stray_header = _post(
         api,
         {"dryRun": True},
-        headers={"X-Admin-Token": ADMIN_TOKEN},
+        headers={"Authorization": "Bearer obsolete-token"},
     )
-    assert header_allowed["status"] == 200
-
-    monkeypatch.delenv("BALUFFO_ADMIN_TOKEN")
-    unconfigured = _post(
-        api,
-        {"dryRun": True},
-        headers={"Authorization": f"Bearer {ADMIN_TOKEN}"},
-    )
-    assert unconfigured["status"] == 401
-    assert unconfigured["payload"]["errorCode"] == "admin_token_not_configured"
+    assert stray_header["status"] == 200
+    assert stray_header["payload"]["ok"] is True
 
 
 def test_dry_run_reports_plan_without_writing(admin_bridge_entrypoint_root) -> None:

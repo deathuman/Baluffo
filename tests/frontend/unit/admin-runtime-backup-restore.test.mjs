@@ -23,7 +23,7 @@ test("admin shell places runtime backup controls inside Advanced", () => {
   assert.match(restoreTag[0], /data-tooltip-tone="warning"/);
 });
 
-test("storage controller lists runtime backups and posts confirmed restore with the admin token", async () => {
+test("storage controller lists runtime backups and posts confirmed restore without a token", async () => {
   const calls = [];
   const postCalls = [];
   const select = createElement();
@@ -56,8 +56,7 @@ test("storage controller lists runtime backups and posts confirmed restore with 
       return { ok: false, errorCode: "backup_busy", error: "active pipeline", busy: [] };
     },
     formatBytes: value => `${value} B`,
-    confirmDelete: () => true,
-    requestAdminToken: () => "secret-token"
+    confirmDelete: () => true
   });
 
   const rows = await controller.loadRuntimeBackups();
@@ -78,7 +77,7 @@ test("storage controller lists runtime backups and posts confirmed restore with 
     backupId: "runtime-backup-20261219T103000Z",
     confirm: true
   });
-  assert.equal(postCalls[0].options.headers["X-Admin-Token"], "secret-token");
+  assert.equal(postCalls[0].options.headers, undefined);
   assert.ok(postCalls[0].options.allowStatuses.includes(409));
   assert.equal(postCalls[0].options.affectsReachability, false);
   assert.match(status.textContent, /active pipeline/);

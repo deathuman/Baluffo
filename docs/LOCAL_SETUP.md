@@ -50,7 +50,7 @@
 - `Include files` on includes attachment file contents.
 - Automatic runtime backups run at most once per UTC day at bridge startup and after a successful jobs pipeline, under `<data dir>/backups/runtime-backup-<timestamp>/`. Each contains a SQLite online-backup copy of `baluffo-runtime.db` verified with `PRAGMA quick_check`, registry JSON and metadata, runtime state and `jobs-pipeline-schedule-config.json`, `local-user-data/`, and a `manifest.json` with `createdAt`, `appVersion`, `build.commit` and SHA-256/byte size for every file.
 - Retention keeps the newest 7 daily runtime backups plus the newest backup from each of the newest 4 ISO weeks. Pre-change retirement backups older than 30 days are pruned only when their manifest records that the guarded change was applied.
-- `Admin → Database storage → Runtime backups` lists automatic backups and restores one after confirmation with the admin token (`POST /ops/backups/restore`); restore is refused while a task, pipeline, or storage rebuild/reclaim is active. A store lost outside a backup can still be repopulated by `Admin → Database storage → Rebuild current feed` + `Roll back`, or by a fresh jobs fetch.
+- `Admin → Database storage → Runtime backups` lists automatic backups and restores one after confirmation (`POST /ops/backups/restore`); restore is refused while a task, pipeline, or storage rebuild/reclaim is active. A store lost outside a backup can still be repopulated by `Admin → Database storage → Rebuild current feed` + `Roll back`, or by a fresh jobs fetch.
 
 ## Local admin behavior
 
