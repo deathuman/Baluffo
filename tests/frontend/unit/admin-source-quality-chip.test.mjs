@@ -23,13 +23,15 @@ test("source rows render the read-only quality chip with reasons in the tooltip"
       _lastStatus: "ok",
       qualityScore: 82,
       qualityBand: "watch",
+      qualityLabel: "Quality 82 · watch",
+      qualityTitle: "Source quality 82/100 (watch): HTTP 200 with zero jobs (-18); no rows in the published feed (-10) · Updated 2026-12-19T12:00:00Z",
       qualityReasons: ["HTTP 200 with zero jobs (-18)", "no rows in the published feed (-10)"],
       qualityUpdatedAt: "2026-12-19T12:00:00Z"
     }
   ]);
 
-  assert.match(html, /admin-source-quality-chip watch warning/);
-  assert.match(html, /admin-source-status-stack/);
+  assert.match(html, /admin-source-quality-chip watch/);
+  assert.match(html, /admin-source-status-cell/);
   assert.match(html, /Quality 82 · watch/);
   assert.match(html, /HTTP 200 with zero jobs/);
   assert.match(html, /2026-12-19T12:00:00Z/);

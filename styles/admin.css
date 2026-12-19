@@ -1463,29 +1463,37 @@ h2.admin-section-title {
 }
 
 .admin-source-status-cell {
-  min-width: 0;
-}
-
-.admin-source-status-stack {
-  display: inline-flex;
+  display: flex;
   flex-direction: column;
   align-items: flex-start;
+  justify-content: center;
   gap: 2px;
-  max-width: 100%;
   min-width: 0;
-  vertical-align: middle;
 }
 
-.admin-source-status-stack .admin-status-chip {
+.admin-source-status-cell .admin-status-chip {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.admin-source-status-stack .admin-source-quality-chip {
+.admin-source-quality-chip {
   padding: 0.04rem 0.34rem;
   font-size: 0.66rem;
+}
+
+.admin-source-quality-chip.good {
+  border-color: color-mix(in srgb, var(--tint-ok) 60%, var(--surface-11));
+}
+
+.admin-source-quality-chip.watch {
+  border-color: color-mix(in srgb, var(--tint-warning) 60%, var(--surface-11));
+}
+
+.admin-source-quality-chip.weak,
+.admin-source-quality-chip.dead {
+  border-color: color-mix(in srgb, var(--tint-critical) 65%, var(--surface-11));
 }
 
 .admin-source-row .admin-uid {

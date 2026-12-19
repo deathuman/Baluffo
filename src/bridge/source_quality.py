@@ -447,6 +447,15 @@ def find_source_quality_record(
     return {}
 
 
+def _source_quality_title(score: int, band: str, reasons: list[str], updated_at: str) -> str:
+    title = f"Source quality {score}/100 ({band})"
+    if reasons:
+        title += f": {'; '.join(reasons)}"
+    if updated_at:
+        title += f" · Updated {updated_at}"
+    return title
+
+
 def apply_source_quality_to_registry_row(
     row: Mapping[str, Any], index: Mapping[str, dict[str, Any]]
 ) -> dict[str, Any]:
@@ -455,17 +464,24 @@ def apply_source_quality_to_registry_row(
     if not record:
         return dict(row)
     annotated = dict(row)
-    annotated["qualityScore"] = max(0, _safe_int(record.get("score")))
-    annotated["qualityBand"] = clean_text(record.get("band")).lower()
+    score = max(0, _safe_int(record.get("score")))
+    band = clean_text(record.get("band")).lower()
+    annotated["qualityScore"] = score
+    annotated["qualityBand"] = band
     raw_reasons = record.get("reasons")
     reasons = (
         [clean_text(item) for item in raw_reasons if clean_text(item)]
         if isinstance(raw_reasons, list)
         else []
     )
+    reasons = reasons[:SOURCE_QUALITY_MAX_REASONS]
     if reasons:
-        annotated["qualityReasons"] = reasons[:SOURCE_QUALITY_MAX_REASONS]
-    annotated["qualityUpdatedAt"] = clean_text(record.get("computedAt"))
+        annotated["qualityReasons"] = reasons
+    updated_at = clean_text(record.get("computedAt"))
+    annotated["qualityUpdatedAt"] = updated_at
+    if band:
+        annotated["qualityLabel"] = f"Quality {score} · {band}"
+        annotated["qualityTitle"] = _source_quality_title(score, band, reasons, updated_at)
     return annotated
 
 

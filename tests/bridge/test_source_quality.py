@@ -281,6 +281,10 @@ def test_refresh_persists_scores_and_exposes_them_on_registry_rows(tmp_path: Pat
     json_row = json_payload["sources"]["active"][0]
     assert json_row["qualityScore"] == 100
     assert json_row["qualityBand"] == "good"
+    assert json_row["qualityLabel"] == "Quality 100 · good"
+    assert (
+        json_row["qualityTitle"] == "Source quality 100/100 (good) · Updated 2026-12-19T12:00:00Z"
+    )
     assert json_row["qualityUpdatedAt"] == NOW_ISO
 
     sqlite_service = _registry_service(tmp_path, rows=state, sqlite=True)
@@ -290,18 +294,23 @@ def test_refresh_persists_scores_and_exposes_them_on_registry_rows(tmp_path: Pat
     sqlite_row = sqlite_payload["sources"]["active"][0]
     assert sqlite_row["qualityScore"] == 100
     assert sqlite_row["qualityBand"] == "good"
+    assert sqlite_row["qualityLabel"] == "Quality 100 · good"
 
     compact = compact_registry_source_table_row(
         {
             "id": "x",
             "qualityScore": 42,
             "qualityBand": "weak",
+            "qualityLabel": "Quality 42 · weak",
+            "qualityTitle": "Source quality 42/100 (weak): another (-10) · Updated 2026-12-19T12:00:00Z",
             "qualityReasons": ["some quality reason", "another (-10)"],
             "qualityUpdatedAt": NOW_ISO,
         }
     )
     assert compact["qualityScore"] == 42
     assert compact["qualityBand"] == "weak"
+    assert compact["qualityLabel"] == "Quality 42 · weak"
+    assert compact["qualityTitle"].startswith("Source quality 42/100")
     assert compact["qualityReasons"] == ["some quality reason", "another (-10)"]
 
 
