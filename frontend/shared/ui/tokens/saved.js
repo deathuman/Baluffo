@@ -53,6 +53,7 @@ export const SAVED_TOKENS = Object.freeze({
   exportIncludeFiles: "export-include-files",
   importBackupBtn: "import-backup-btn",
   importBackupInput: "import-backup-input",
+  preImportCopiesList: "pre-import-copies-list",
   activityPanel: "activity-panel",
   activityPanelBody: "activity-panel-body",
   activityPanelStatus: "activity-panel-status",

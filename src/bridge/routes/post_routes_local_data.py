@@ -46,6 +46,8 @@ class _DesktopLocalDataPostStore(Protocol):
 
     def get_current_user(self) -> dict[str, Any] | None: ...
 
+    def preview_import_profile_data(self, uid: str, payload: dict[str, Any]) -> dict[str, Any]: ...
+
     def import_profile_data(self, uid: str, payload: dict[str, Any]) -> dict[str, Any]: ...
 
     def remove_saved_job_for_user(self, uid: str, job_key: str) -> None: ...
@@ -137,6 +139,60 @@ def _handle_saved_job_tracking_post(
         return {"ok": True}
 
     send_json_boundary(handler, _payload, error_status=400, error_payload=_json_error)
+    return True
+
+
+def _handle_backup_post(
+    handler: BridgeResponseWriter,
+    *,
+    api: _LocalDataPostRouteApi,
+    path: str,
+    payload_dict: dict[str, Any],
+) -> bool:
+    if path == "/desktop-local-data/backup/export":
+
+        def _export_payload() -> dict[str, Any]:
+            options = _as_dict(payload_dict.get("options"))
+            result = api.desktop_local_data_store().export_profile_data(
+                str(payload_dict.get("uid") or ""),
+                options.get("includeFiles", True) is not False,
+            )
+            return {"ok": True, "payload": result}
+
+        send_json_boundary(handler, _export_payload, error_status=400, error_payload=_json_error)
+        return True
+
+    if path == "/desktop-local-data/backup/import-preview":
+
+        def _preview_payload() -> dict[str, Any]:
+            preview = api.desktop_local_data_store().preview_import_profile_data(
+                str(payload_dict.get("uid") or ""),
+                _as_dict(payload_dict.get("payload")),
+            )
+            return {"ok": True, "preview": preview}
+
+        send_json_boundary(handler, _preview_payload, error_status=400, error_payload=_json_error)
+        return True
+
+    if payload_dict.get("confirm") is not True:
+        handler.send_json(
+            {
+                "ok": False,
+                "error": "Import requires confirmation after preview.",
+                "errorCode": "confirmation_required",
+            },
+            status=400,
+        )
+        return True
+
+    def _import_payload() -> dict[str, Any]:
+        result = api.desktop_local_data_store().import_profile_data(
+            str(payload_dict.get("uid") or ""),
+            _as_dict(payload_dict.get("payload")),
+        )
+        return {"ok": True, "result": result}
+
+    send_json_boundary(handler, _import_payload, error_status=400, error_payload=_json_error)
     return True
 
 
@@ -388,30 +444,12 @@ def handle_post(
         send_json_boundary(handler, _payload, error_status=400, error_payload=_json_error)
         return True
 
-    if path == "/desktop-local-data/backup/export":
-
-        def _payload() -> dict[str, Any]:
-            options = _as_dict(payload_dict.get("options"))
-            result = api.desktop_local_data_store().export_profile_data(
-                str(payload_dict.get("uid") or ""),
-                options.get("includeFiles", True) is not False,
-            )
-            return {"ok": True, "payload": result}
-
-        send_json_boundary(handler, _payload, error_status=400, error_payload=_json_error)
-        return True
-
-    if path == "/desktop-local-data/backup/import":
-
-        def _payload() -> dict[str, Any]:
-            result = api.desktop_local_data_store().import_profile_data(
-                str(payload_dict.get("uid") or ""),
-                _as_dict(payload_dict.get("payload")),
-            )
-            return {"ok": True, "result": result}
-
-        send_json_boundary(handler, _payload, error_status=400, error_payload=_json_error)
-        return True
+    if path in {
+        "/desktop-local-data/backup/export",
+        "/desktop-local-data/backup/import-preview",
+        "/desktop-local-data/backup/import",
+    }:
+        return _handle_backup_post(handler, api=api, path=path, payload_dict=payload_dict)
 
     if path == "/desktop-local-data/admin/overview":
         return _send_admin_overview_post(handler, api=api, payload_dict=payload_dict)

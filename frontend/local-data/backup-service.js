@@ -1,3 +1,6 @@
+const PRE_IMPORT_COPIES_KEY_PREFIX = "baluffo_saved_pre_import_copies:";
+const PRE_IMPORT_KEEP_COUNT = 5;
+
 export function createBackupDomain(deps) {
   const {
     withStore,
@@ -258,10 +261,109 @@ export function createBackupDomain(deps) {
     }
   }
 
+  function preImportStorageKey(uid) {
+    return `${PRE_IMPORT_COPIES_KEY_PREFIX}${uid}`;
+  }
+
+  function readPreImportCopies(uid) {
+    try {
+      const storage = globalThis.localStorage;
+      if (!storage) return [];
+      const parsed = JSON.parse(storage.getItem(preImportStorageKey(uid)) || "[]");
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function writePreImportCopies(uid, copies) {
+    try {
+      const storage = globalThis.localStorage;
+      if (!storage) return;
+      storage.setItem(preImportStorageKey(uid), JSON.stringify(copies.slice(0, PRE_IMPORT_KEEP_COUNT)));
+    } catch {
+      // localStorage is optional; the import still proceeds with backend/file data.
+    }
+  }
+
+  async function createPreImportCopy(uid) {
+    const profile = readProfiles().find(row => row.id === uid) || { id: uid, name: uid };
+    const savedJobs = await listSavedJobs(uid);
+    const attachments = await listAttachmentMetadata(uid);
+    const serializedAttachments = await Promise.all(
+      attachments.map(row => serializeAttachmentWithBlob(row, stripAttachmentPk))
+    );
+    const activityLog = await listAllActivityForProfile(uid);
+    const createdAt = nowIso();
+    const backupId = `pre-import-${createdAt.replace(/[^0-9A-Za-z]/g, "")}-${uid}`;
+    const attachmentFiles = serializedAttachments.filter(row => Boolean(row?.blobDataUrl)).length;
+    const copy = {
+      schemaVersion: 1,
+      backupId,
+      createdAt,
+      uid,
+      profileName: String(profile?.name || uid),
+      counts: {
+        savedJobs: savedJobs.length,
+        attachments: serializedAttachments.length,
+        attachmentFiles
+      },
+      savedJobs,
+      attachments: serializedAttachments,
+      activityLog
+    };
+    writePreImportCopies(uid, [copy, ...readPreImportCopies(uid)]);
+    return {
+      backupId,
+      createdAt,
+      uid,
+      profileName: copy.profileName,
+      counts: copy.counts
+    };
+  }
+
+  async function previewBackupImport(uid, payload) {
+    const user = ensureCurrentUser();
+    if (uid !== user.uid) throw new Error("User mismatch.");
+    const profile = readProfiles().find(row => row.id === uid) || { id: uid, name: uid };
+    const currentJobs = await listSavedJobs(uid);
+    const currentAttachments = await listAttachmentMetadata(uid);
+    const incomingJobs = Array.isArray(payload?.savedJobs) ? payload.savedJobs : [];
+    const incomingAttachments = Array.isArray(payload?.attachments) ? payload.attachments : [];
+    const incomingFiles = incomingAttachments.filter(row => Boolean(row?.blobDataUrl)).length;
+    return {
+      uid,
+      profileName: String(profile?.name || uid),
+      current: {
+        savedJobs: currentJobs.length,
+        attachments: currentAttachments.length,
+        attachmentFiles: currentAttachments.filter(row => row?.blob instanceof Blob).length
+      },
+      incoming: {
+        savedJobs: incomingJobs.length,
+        attachments: incomingAttachments.length,
+        attachmentFiles: incomingFiles
+      },
+      preImportCopyWillBeCreated: true,
+      keepCopies: PRE_IMPORT_KEEP_COUNT
+    };
+  }
+
+  function listPreImportBackups(uid) {
+    return readPreImportCopies(uid).map(copy => ({
+      backupId: copy.backupId,
+      createdAt: copy.createdAt,
+      uid: copy.uid,
+      profileName: copy.profileName,
+      counts: copy.counts || {}
+    }));
+  }
+
   async function importProfileData(uid, payload) {
     const user = ensureCurrentUser();
     if (uid !== user.uid) throw new Error("User mismatch.");
     const parsed = parseBackupPayload(payload);
+    const preImportCopy = await createPreImportCopy(uid);
 
     const mergeJobsResult = await mergeImportedJobs(uid, parsed.savedJobs);
     const attachmentMerge = await mergeImportedAttachments(uid, parsed.attachments);
@@ -278,12 +380,15 @@ export function createBackupDomain(deps) {
       historyAdded: activityMerge.added,
       attachmentsAdded: attachmentMerge.added,
       attachmentsHydrated: attachmentMerge.hydrated || 0,
+      preImportCopy,
       warnings: parsed.warnings.concat(mergeJobsResult.warnings)
     };
   }
 
   return {
     exportProfileData,
+    previewBackupImport,
+    listPreImportBackups,
     importProfileData
   };
 }

@@ -180,6 +180,40 @@ export function createSavedBoot(deps) {
     return deps.applySavedAdminBridgeState(params);
   }
 
+  function escapePreImportText(value) {
+    return String(value ?? "").replace(
+      /[&<>"']/g,
+      char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char])
+    );
+  }
+
+  async function refreshPreImportCopies(uid = deps.viewState.currentUser?.uid) {
+    const accountUid = String(uid || "").trim();
+    const listEl = deps.dom.preImportCopiesListEl;
+    if (!listEl) return;
+    if (!accountUid || typeof deps.savedPageService.listPreImportBackups !== "function") {
+      listEl.textContent = "No pre-import copies yet.";
+      return;
+    }
+    const result = await deps.savedPageService.listPreImportBackups(accountUid);
+    if (String(deps.viewState.currentUser?.uid || "").trim() !== accountUid) return;
+    const copies = result?.ok && Array.isArray(result.data) ? result.data : [];
+    if (!copies.length) {
+      listEl.textContent = "No pre-import copies yet.";
+      return;
+    }
+    listEl.innerHTML = copies
+      .map(copy => {
+        const counts = copy?.counts || {};
+        const when = escapePreImportText(copy?.createdAt || "unknown time");
+        const jobs = Math.max(0, Number(counts.savedJobs) || 0);
+        const attachments = Math.max(0, Number(counts.attachments) || 0);
+        const files = Math.max(0, Number(counts.attachmentFiles) || 0);
+        return `<div class="saved-pre-import-copy">${when} · ${jobs} saved jobs · ${attachments} attachments (${files} files)</div>`;
+      })
+      .join("");
+  }
+
   function subscribeToSavedJobs(uid) {
     deps.viewState.unsubscribeSavedJobs = deps.savedPageService.subscribeSavedJobs(
       uid,
@@ -215,6 +249,7 @@ export function createSavedBoot(deps) {
         deps.finishSavedWorkspaceBoot?.();
         markSavedFirstRender("saved_jobs", count);
         deps.refreshActivityLog().catch(() => {});
+        refreshPreImportCopies(uid).catch(() => {});
         deps.loadSavedLifecycleOverlay()
           .then(overlayByJobKey => {
             if (!isCurrentOverlayRequest()) return;
@@ -263,7 +298,9 @@ export function createSavedBoot(deps) {
       currentUser: deps.viewState.currentUser,
       savedPageService: deps.savedPageService,
       showToast,
-      refreshActivityLog: deps.refreshActivityLog
+      refreshActivityLog: deps.refreshActivityLog,
+      requestConfirmationDialog: deps.requestConfirmationDialog,
+      refreshPreImportCopies: () => refreshPreImportCopies(deps.viewState.currentUser?.uid)
     });
   }
 

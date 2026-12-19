@@ -62,6 +62,40 @@ export async function runExportBackup(deps) {
   }
 }
 
+function importConfirmationMessage(preview, payload, currentUser) {
+  const current = preview?.current || {};
+  const incoming = preview?.incoming || {
+    savedJobs: Array.isArray(payload?.savedJobs) ? payload.savedJobs.length : 0,
+    attachments: Array.isArray(payload?.attachments) ? payload.attachments.length : 0
+  };
+  const profileName = preview?.profileName || currentUser?.name || currentUser?.uid || "current profile";
+  const currentJobs = Number.isFinite(Number(current.savedJobs)) && current.savedJobs !== undefined
+    ? Number(current.savedJobs)
+    : "unknown";
+  const currentAttachments = Number.isFinite(Number(current.attachments)) && current.attachments !== undefined
+    ? Number(current.attachments)
+    : "unknown";
+  const incomingJobs = Math.max(0, Number(incoming.savedJobs) || 0);
+  const incomingAttachments = Math.max(0, Number(incoming.attachments) || 0);
+  return `Import backup into ${profileName}? Current data: ${currentJobs} saved jobs and ${currentAttachments} attachments may be updated or replaced. Incoming backup: ${incomingJobs} saved jobs and ${incomingAttachments} attachments. A timestamped copy of the current saved jobs and attachments is saved first.`;
+}
+
+async function requestImportConfirmation(deps, message) {
+  if (typeof deps.confirmImport === "function") return Boolean(await deps.confirmImport(message));
+  if (typeof deps.requestConfirmationDialog === "function") {
+    return Boolean(
+      await deps.requestConfirmationDialog({
+        title: "Import backup?",
+        description: message,
+        confirmLabel: "Import backup",
+        cancelLabel: "Cancel"
+      })
+    );
+  }
+  if (typeof globalThis.confirm === "function") return Boolean(globalThis.confirm(message));
+  return false;
+}
+
 /**
  * @param {File|null} file
  * @param {object} deps
@@ -76,7 +110,22 @@ export async function runImportBackup(file, deps) {
 
   try {
     const payload = await parseBackupInputFile(file);
-    const resultEnvelope = await savedPageService.importProfileData(currentUser.uid, payload);
+    let preview = null;
+    if (typeof savedPageService.previewBackupImport === "function") {
+      const previewEnvelope = await savedPageService.previewBackupImport(currentUser.uid, payload);
+      if (previewEnvelope?.ok) preview = previewEnvelope.data || null;
+    }
+    const confirmed = await requestImportConfirmation(
+      deps,
+      importConfirmationMessage(preview, payload, currentUser)
+    );
+    if (!confirmed) {
+      showToast("Import cancelled; nothing changed.", "info", { durationMs: 3600 });
+      return;
+    }
+    const resultEnvelope = await savedPageService.importProfileData(currentUser.uid, payload, {
+      confirm: true
+    });
     if (!resultEnvelope.ok) throw new Error(resultEnvelope.error || "Could not import backup.");
     const result = resultEnvelope.data || {};
     const created = Number(result?.created) || 0;
@@ -95,6 +144,9 @@ export async function runImportBackup(file, deps) {
       showToast(`${warningCount} non-fatal import warnings.`, "info", { durationMs: 4200 });
     }
     await refreshActivityLog();
+    if (typeof deps.refreshPreImportCopies === "function") {
+      await deps.refreshPreImportCopies();
+    }
   } catch (err) {
     console.error("Backup import failed:", err);
     showToast("Could not import backup file.", "error");

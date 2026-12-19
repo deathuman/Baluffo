@@ -478,10 +478,23 @@ export function createDesktopLocalDataApi({ onDesktopSessionLost = null } = {}) 
       });
       return `${BASE_URL}/backup/export-file?${query.toString()}`;
     },
-    async importProfileData(uid, payload) {
-      const response = await requestJson("/backup/import", {
+    async previewBackupImport(uid, payload) {
+      const response = await requestJson("/backup/import-preview", {
         method: "POST",
         body: JSON.stringify({ uid, payload })
+      });
+      return response.preview || {};
+    },
+    async listPreImportBackups(uid) {
+      const response = await requestJson(
+        `/backup/pre-import-copies?uid=${encodeURIComponent(String(uid || ""))}`
+      );
+      return Array.isArray(response.copies) ? response.copies : [];
+    },
+    async importProfileData(uid, payload, options = {}) {
+      const response = await requestJson("/backup/import", {
+        method: "POST",
+        body: JSON.stringify({ uid, payload, confirm: options?.confirm === true })
       });
       await pollSavedSubscriptions();
       return response.result || {};

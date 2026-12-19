@@ -280,6 +280,14 @@ BRIDGE_ROUTES: tuple[BridgeRoute, ...] = (
     ),
     _route(
         "GET",
+        "/desktop-local-data/backup/pre-import-copies",
+        EXACT,
+        GET_LOCAL_DATA_HANDLER,
+        "public",
+        caller_files=LOCAL_DATA_CALLERS,
+    ),
+    _route(
+        "GET",
         "/desktop-local-data/activity",
         EXACT,
         GET_LOCAL_DATA_HANDLER,
@@ -1028,6 +1036,14 @@ BRIDGE_ROUTES: tuple[BridgeRoute, ...] = (
     _route(
         "POST",
         "/desktop-local-data/backup/import",
+        EXACT,
+        POST_LOCAL_DATA_HANDLER,
+        "public",
+        caller_files=LOCAL_DATA_CALLERS,
+    ),
+    _route(
+        "POST",
+        "/desktop-local-data/backup/import-preview",
         EXACT,
         POST_LOCAL_DATA_HANDLER,
         "public",

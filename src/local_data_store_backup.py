@@ -8,6 +8,8 @@ import re
 import shutil
 import time
 import uuid
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from src.jobs.common.contracts_source_policy_recommendations import (
@@ -51,6 +53,8 @@ from .local_data_store_shared import (
 SOURCE_POLICY_RECOMMENDATIONS_FILENAME = "source-policy-recommendations.json"
 SOURCE_POLICY_REVIEW_STATE_FILENAME = "source-policy-review-state.json"
 ADMIN_OVERVIEW_CACHE_TTL_S = 0.5
+PRE_IMPORT_COPIES_DIRNAME = "saved-jobs-pre-import-copies"
+PRE_IMPORT_KEEP_COUNT = 5
 ADMIN_OVERVIEW_DETAILS = {"summary", "full"}
 _ADMIN_OVERVIEW_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
 
@@ -402,10 +406,172 @@ def _import_attachment_rows(
     return attachments_added, attachments_hydrated
 
 
+def _pre_import_copies_root(paths: LocalDataPaths) -> Path:
+    return paths.root.parent / PRE_IMPORT_COPIES_DIRNAME
+
+
+def _pre_import_copy_id(uid: str, moment: datetime) -> str:
+    stamp = moment.astimezone(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    safe_uid = re.sub(r"[^A-Za-z0-9._-]+", "_", str(uid or "profile")).strip("_.") or "profile"
+    return f"pre-import-{stamp}-{safe_uid}"
+
+
+def _count_attachment_files(paths: LocalDataPaths, uid: str) -> int:
+    directory = paths.attachment_dir(uid)
+    if not directory.is_dir():
+        return 0
+    return sum(1 for path in directory.iterdir() if path.is_file())
+
+
+def preview_import_profile_data(
+    paths: LocalDataPaths, uid: str, payload: dict[str, Any]
+) -> dict[str, Any]:
+    require_current_user(paths, uid)
+    with LOCK:
+        profile = profile_for_uid(paths, uid) or {}
+        current_jobs = load_saved_job_rows(paths, uid)
+        current_attachments = load_attachment_rows(paths, uid)
+        incoming_jobs = payload.get("savedJobs")
+        incoming_attachments = payload.get("attachments")
+        incoming_job_rows = incoming_jobs if isinstance(incoming_jobs, list) else []
+        incoming_attachment_rows = (
+            incoming_attachments if isinstance(incoming_attachments, list) else []
+        )
+        incoming_files = sum(
+            1
+            for row in incoming_attachment_rows
+            if isinstance(row, dict) and str(row.get("blobDataUrl") or "").strip()
+        )
+        profile_name = str(profile.get("name") or uid)
+        current = {
+            "savedJobs": len(current_jobs),
+            "attachments": len(current_attachments),
+            "attachmentFiles": _count_attachment_files(paths, uid),
+        }
+        incoming = {
+            "savedJobs": len(incoming_job_rows),
+            "attachments": len(incoming_attachment_rows),
+            "attachmentFiles": incoming_files,
+        }
+        return {
+            "uid": uid,
+            "profileName": profile_name,
+            "current": current,
+            "incoming": incoming,
+            "preImportCopyWillBeCreated": True,
+            "keepCopies": PRE_IMPORT_KEEP_COUNT,
+            "message": (
+                f"Import into profile {profile_name}: current {current['savedJobs']} saved jobs "
+                f"and {current['attachments']} attachments can be replaced or merged; "
+                f"incoming {incoming['savedJobs']} saved jobs and {incoming['attachments']} "
+                f"attachments. A timestamped copy will be saved first."
+            ),
+        }
+
+
+def _prune_pre_import_copies(root: Path, keep: int = PRE_IMPORT_KEEP_COUNT) -> None:
+    if not root.is_dir():
+        return
+    copies: list[tuple[str, Path]] = []
+    for child in root.iterdir():
+        if not child.is_dir() or not (child / "manifest.json").is_file():
+            continue
+        try:
+            payload = json.loads((child / "manifest.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        copies.append((str(payload.get("createdAt") or child.name), child))
+    copies.sort(key=lambda item: (item[0], item[1].name), reverse=True)
+    for _created_at, stale in copies[max(1, keep) :]:
+        shutil.rmtree(stale, ignore_errors=True)
+
+
+def create_pre_import_copy(
+    paths: LocalDataPaths, uid: str, *, now: datetime | None = None
+) -> dict[str, Any]:
+    moment = now or datetime.now(UTC)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    created_at = moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    root = _pre_import_copies_root(paths)
+    root.mkdir(parents=True, exist_ok=True)
+    copy_id = _pre_import_copy_id(uid, moment)
+    target = root / copy_id
+    suffix = 1
+    while target.exists():
+        suffix += 1
+        target = root / f"{copy_id}-{suffix}"
+    target.mkdir(parents=True, exist_ok=False)
+    copy_id = target.name
+    user_dir = paths.user_dir(uid)
+    activity_src = user_dir / "activity.json"
+    files: list[str] = []
+    fallback: list[Any] = []
+    for name, source in (
+        ("saved-jobs.json", paths.saved_jobs(uid)),
+        ("attachments.json", paths.attachments(uid)),
+        ("activity.json", activity_src),
+    ):
+        destination = target / name
+        if source.exists():
+            shutil.copy2(source, destination)
+        else:
+            _write_json(destination, fallback)
+        files.append(name)
+    attachment_source = paths.attachment_dir(uid)
+    attachment_target = target / "attachment-files"
+    if attachment_source.is_dir():
+        shutil.copytree(attachment_source, attachment_target)
+    else:
+        attachment_target.mkdir(parents=True, exist_ok=True)
+    if attachment_target.is_dir():
+        for child in sorted(attachment_target.rglob("*")):
+            if child.is_file():
+                files.append(child.relative_to(target).as_posix())
+    profile = profile_for_uid(paths, uid) or {}
+    manifest = {
+        "schemaVersion": 1,
+        "backupId": copy_id,
+        "createdAt": created_at,
+        "uid": uid,
+        "profileName": str(profile.get("name") or uid),
+        "counts": {
+            "savedJobs": len(load_saved_job_rows(paths, uid)),
+            "attachments": len(load_attachment_rows(paths, uid)),
+            "attachmentFiles": _count_attachment_files(paths, uid),
+        },
+        "files": files,
+    }
+    _write_json(target / "manifest.json", manifest)
+    _prune_pre_import_copies(root)
+    return manifest
+
+
+def list_pre_import_copies(paths: LocalDataPaths, uid: str = "") -> list[dict[str, Any]]:
+    root = _pre_import_copies_root(paths)
+    if not root.is_dir():
+        return []
+    wanted_uid = str(uid or "").strip()
+    copies: list[dict[str, Any]] = []
+    for child in root.iterdir():
+        if not child.is_dir() or not (child / "manifest.json").is_file():
+            continue
+        try:
+            payload = json.loads((child / "manifest.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if wanted_uid and str(payload.get("uid") or "") != wanted_uid:
+            continue
+        copies.append(payload)
+    copies.sort(key=lambda row: str(row.get("createdAt") or ""), reverse=True)
+    return copies
+
+
 def import_profile_data(paths: LocalDataPaths, uid: str, payload: dict[str, Any]) -> dict[str, Any]:
     require_current_user(paths, uid)
     warnings: list[str] = []
     with LOCK:
+        pre_import_copy = create_pre_import_copy(paths, uid)
         _clear_admin_overview_cache(paths)
         ensure_user_dirs(paths, uid)
         created, updated, skipped_invalid = _import_saved_jobs(
@@ -430,6 +596,7 @@ def import_profile_data(paths: LocalDataPaths, uid: str, payload: dict[str, Any]
         "attachmentsHydrated": attachments_hydrated,
         "sourcePolicyReviewRestored": review_restored,
         "sourcePolicyRecommendationsRestored": recommendations_restored,
+        "preImportCopy": pre_import_copy,
         "warnings": warnings,
     }
 

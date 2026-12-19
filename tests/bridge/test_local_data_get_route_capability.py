@@ -38,6 +38,9 @@ class MinimalLocalDataStore:
     def list_attachments_for_job(self, uid: str, job_key: str) -> list[dict[str, Any]]:
         return [{"uid": uid, "jobKey": job_key, "attachmentId": "attachment-1"}]
 
+    def list_pre_import_copies(self, uid: str = "") -> list[dict[str, Any]]:
+        return [{"backupId": "pre-import-1", "uid": uid}]
+
     def list_profiles(self) -> list[dict[str, Any]]:
         return [{"uid": "user-1", "displayName": "User One"}]
 
@@ -143,7 +146,7 @@ def test_local_data_get_routes_accept_minimal_capability_object() -> None:
             export_handler,
             api=api,
             path="/desktop-local-data/backup/export-file",
-            query={"uid": ["user-1"]},
+            query={"uid": ["user-1"], "includeFiles": ["0"]},
         )
         is True
     )

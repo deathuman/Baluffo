@@ -284,13 +284,33 @@ export const savedPageService = {
     if (!api || typeof api.getBackupExportUrl !== "function") return "";
     return String(api.getBackupExportUrl(uid, options) || "");
   },
-  async importProfileData(uid, payload) {
+  async previewBackupImport(uid, payload) {
+    try {
+      const api = getLocalDataApi();
+      if (!api || typeof api.previewBackupImport !== "function") return toResult(null);
+      const data = await api.previewBackupImport(uid, payload);
+      return toResult(data || {});
+    } catch (err) {
+      return toResult(null, err?.message || "Could not preview backup import.");
+    }
+  },
+  async listPreImportBackups(uid) {
+    try {
+      const api = getLocalDataApi();
+      if (!api || typeof api.listPreImportBackups !== "function") return toResult([]);
+      const data = await api.listPreImportBackups(uid);
+      return toResult(Array.isArray(data) ? data : []);
+    } catch (err) {
+      return toResult([], err?.message || "Could not load pre-import copies.");
+    }
+  },
+  async importProfileData(uid, payload, options = {}) {
     try {
       const api = getLocalDataApi();
       if (!api || typeof api.importProfileData !== "function") {
         throw new Error("Local data API unavailable for importProfileData.");
       }
-      const data = await api.importProfileData(uid, payload);
+      const data = await api.importProfileData(uid, payload, options);
       return toResult(data || {});
     } catch (err) {
       return toResult(null, err?.message || "Could not import backup.");

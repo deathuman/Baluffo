@@ -165,6 +165,12 @@ class LocalDataStore:
     def export_profile_data(self, uid: str, include_files: bool = True) -> dict[str, Any]:
         return local_data_store_backup_mod.export_profile_data(self.paths, uid, include_files)
 
+    def preview_import_profile_data(self, uid: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return local_data_store_backup_mod.preview_import_profile_data(self.paths, uid, payload)
+
+    def list_pre_import_copies(self, uid: str = "") -> list[dict[str, Any]]:
+        return local_data_store_backup_mod.list_pre_import_copies(self.paths, uid)
+
     def import_profile_data(self, uid: str, payload: dict[str, Any]) -> dict[str, Any]:
         return local_data_store_backup_mod.import_profile_data(self.paths, uid, payload)
 

@@ -47,6 +47,10 @@ class _LocalDataGetStore(FakeDesktopLocalDataStore):
         self.calls.append(("list_activity_for_user", (uid, limit)))
         return self.activity_rows
 
+    def list_pre_import_copies(self, uid: str = "") -> list[dict[str, Any]]:
+        self.calls.append(("list_pre_import_copies", (uid,)))
+        return [{"backupId": "pre-import-1", "uid": uid}]
+
 
 class _CaptureBytesHandler(FakeHandler):
     def send_bytes(
@@ -133,13 +137,29 @@ def test_local_data_get_routes_pass_query_values_to_store(tmp_path: Path) -> Non
         is True
     )
 
+    copies_handler = FakeHandler()
+    assert (
+        handle_get(
+            copies_handler,
+            api=api,
+            path="/desktop-local-data/backup/pre-import-copies",
+            query={"uid": ["uid-1"]},
+        )
+        is True
+    )
+
     assert keys_handler.sent[-1]["payload"] == {"ok": True, "keys": ["job-1"]}
     assert attachments_handler.sent[-1]["payload"] == {"ok": True, "rows": [{"id": "att-1"}]}
     assert activity_handler.sent[-1]["payload"] == {"ok": True, "rows": [{"id": "activity-1"}]}
+    assert copies_handler.sent[-1]["payload"] == {
+        "ok": True,
+        "copies": [{"backupId": "pre-import-1", "uid": "uid-1"}],
+    }
     assert store.calls == [
         ("get_saved_job_keys", ("uid-1",)),
         ("list_attachments_for_job", ("uid-1", "job-1")),
         ("list_activity_for_user", ("uid-1", 25)),
+        ("list_pre_import_copies", ("uid-1",)),
     ]
 
 

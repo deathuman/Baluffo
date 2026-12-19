@@ -209,6 +209,8 @@ export function initBrowserLocalDataClient() {
     listActivityForUser: activityDomain.listActivityForUser,
     exportProfileData: backupDomain.exportProfileData,
     getBackupExportUrl: () => "",
+    previewBackupImport: backupDomain.previewBackupImport,
+    listPreImportBackups: backupDomain.listPreImportBackups,
     importProfileData: backupDomain.importProfileData,
     getAdminOverview: adminDomain.getAdminOverview,
     wipeAccountAdmin: adminDomain.wipeAccountAdmin

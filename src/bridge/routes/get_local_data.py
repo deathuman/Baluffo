@@ -52,6 +52,8 @@ class _DesktopLocalDataStore(Protocol):
 
     def list_profiles(self) -> list[dict[str, Any]]: ...
 
+    def list_pre_import_copies(self, uid: str = "") -> list[dict[str, Any]]: ...
+
     def list_saved_jobs(self, uid: str) -> list[dict[str, Any]]: ...
 
 
@@ -185,6 +187,25 @@ def _handle_backup_export_file_route(
             )
 
     run_route_boundary(handler, _send_export_file, error_status=400, error_payload=_json_error)
+    return True
+
+
+def _handle_pre_import_copies_route(
+    handler: BridgeResponseWriter,
+    *,
+    api: _LocalDataGetRouteApi,
+    query: dict[str, list[str]],
+) -> bool:
+    uid = str((query.get("uid") or [""])[0] or "").strip()
+    send_json_boundary(
+        handler,
+        lambda: {
+            "ok": True,
+            "copies": api.desktop_local_data_store().list_pre_import_copies(uid),
+        },
+        error_status=400,
+        error_payload=_json_error,
+    )
     return True
 
 
@@ -337,6 +358,8 @@ def _handle_profile_file_get_routes(
         return _handle_attachment_content_route(handler, api=api, query=query)
     if path == "/desktop-local-data/backup/export-file":
         return _handle_backup_export_file_route(handler, api=api, query=query)
+    if path == "/desktop-local-data/backup/pre-import-copies":
+        return _handle_pre_import_copies_route(handler, api=api, query=query)
     if path == "/desktop-local-data/activity":
         return _handle_activity_route(handler, api=api, query=query)
     if path == "/desktop-local-data/startup-metrics":

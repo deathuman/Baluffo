@@ -59,6 +59,7 @@ export function cacheSavedDom(doc = document) {
     exportIncludeFilesEl: doc.querySelector(ui(t.exportIncludeFiles)),
     importBackupBtnEl: doc.querySelector(ui(t.importBackupBtn)),
     importBackupInputEl: doc.querySelector(ui(t.importBackupInput)),
+    preImportCopiesListEl: doc.querySelector(ui(t.preImportCopiesList)),
     activityPanelEl: doc.querySelector(ui(t.activityPanel)),
     activityPanelBodyEl: doc.querySelector(ui(t.activityPanelBody)),
     activityPanelStatusEl: doc.querySelector(ui(t.activityPanelStatus)),

@@ -41,8 +41,14 @@ class MinimalLocalDataPostStore:
     def get_current_user(self) -> dict[str, Any] | None:
         return self.current_user
 
+    def preview_import_profile_data(self, uid: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return {"uid": uid, "profileName": "Preview User", "current": {}, "incoming": {}}
+
+    def list_pre_import_copies(self, uid: str = "") -> list[dict[str, Any]]:
+        return [{"backupId": "pre-import-1", "uid": uid}]
+
     def import_profile_data(self, uid: str, payload: dict[str, Any]) -> dict[str, Any]:
-        result = {"uid": uid, "payload": payload}
+        result = {"uid": uid, "payload": payload, "preImportCopy": {"backupId": "pre-import-1"}}
         self.imports.append(result)
         return result
 
@@ -206,12 +212,34 @@ def test_local_data_post_routes_accept_minimal_capability_object() -> None:
     )
     assert default_export.sent[-1]["payload"]["payload"]["includeFiles"] is True
 
+    preview = _post(
+        api,
+        "/desktop-local-data/backup/import-preview",
+        {"uid": "user-1", "payload": {"rows": []}},
+    )
+    assert preview.sent[-1]["payload"]["preview"]["profileName"] == "Preview User"
+
+    unconfirmed = _post(
+        api,
+        "/desktop-local-data/backup/import",
+        {"uid": "user-1", "payload": {"rows": []}},
+    )
+    assert unconfirmed.sent[-1]["status"] == 400
+    assert unconfirmed.sent[-1]["payload"]["errorCode"] == "confirmation_required"
+    assert api.store.imports == []
+
     imported = _post(
         api,
         "/desktop-local-data/backup/import",
-        {"uid": "user-1", "payload": {"rows": []}, "options": {"mode": "merge"}},
+        {
+            "uid": "user-1",
+            "payload": {"rows": []},
+            "confirm": True,
+            "options": {"mode": "merge"},
+        },
     )
     assert imported.sent[-1]["payload"]["result"]["payload"] == {"rows": []}
+    assert imported.sent[-1]["payload"]["result"]["preImportCopy"]["backupId"] == "pre-import-1"
 
     overview = _post(api, "/desktop-local-data/admin/overview", {"detail": "summary"})
     assert overview.sent[-1]["payload"]["overview"]["detail"] == "summary"
