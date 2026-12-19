@@ -40,6 +40,7 @@ _CITY_REGION_DESCRIPTOR_ALLOWLIST = {
     "eu & na",
     "saudi arabia",
     "united arab emirates",
+    "us & canada",
 }
 _CITY_LOCATION_SUFFIX_WORDS = {
     "bay",
@@ -95,6 +96,49 @@ _CITY_LOCATION_SUFFIX_WORDS = {
     "ville",
     "west",
     "woods",
+    "airport",
+    "municipality",
+    "township",
+    "district",
+    "parish",
+    "county",
+    "prefecture",
+    "province",
+    "pass",
+    "pines",
+    "gardens",
+    "bluffs",
+    "branch",
+    "fields",
+    "forest",
+    "mound",
+    "shores",
+    "colony",
+    "baie",
+    "heads",
+    "station",
+    "terrace",
+    "trails",
+    "vista",
+    "landing",
+    "meadows",
+    "orchard",
+    "palms",
+    "plains",
+    "corners",
+    "farm",
+    "lea",
+    "ledge",
+    "ranch",
+    "wells",
+    "cross",
+    "green",
+    "deer",
+    "way",
+    "low",
+    "bank",
+    "neck",
+    "mawr",
 }
 _CITY_LOCATION_ALLOWLIST = {
     "aliso viejo",
@@ -249,6 +293,84 @@ _CITY_LOCATION_ALLOWLIST = {
     "koh samui",
     "kuta selatan",
     "mill hall",
+    "adelaide airport",
+    "agrate brianza",
+    "albert lea",
+    "alula",
+    "antigua guatemala",
+    "aransas pass",
+    "banja luka",
+    "bell gardens",
+    "bennetts green",
+    "bila tserkva",
+    "bowling green",
+    "brown deer",
+    "bryn mawr",
+    "camp verde",
+    "cape coral",
+    "colonia juárez",
+    "colts neck",
+    "council bluffs",
+    "diamond bar",
+    "eaton socon",
+    "essendon fields",
+    "estación central",
+    "farmers branch",
+    "federal way",
+    "flower mound",
+    "frenchs forest",
+    "gepps cross",
+    "grand baie",
+    "grand ledge",
+    "hamilton township",
+    "high wycombe",
+    "howell township",
+    "hạ long",
+    "independence township",
+    "jackson township",
+    "kato scholari",
+    "kings mountain",
+    "københavn",
+    "lagrange",
+    "lake arbor",
+    "lake worth",
+    "les mureaux",
+    "loma linda",
+    "lower hutt",
+    "malmö municipality",
+    "manalapan township",
+    "middle river",
+    "millstone township",
+    "noosa heads",
+    "norton shores",
+    "ouro branco",
+    "owings mills",
+    "paraguaçu paulista",
+    "peachtree corners",
+    "pembroke pines",
+    "phú thọ",
+    "point pleasant",
+    "pontian district",
+    "red bank",
+    "river ranch",
+    "rosh haayin",
+    "royal tunbridge wells",
+    "sesto calende",
+    "show low",
+    "si maha phot",
+    "southern pines",
+    "state college",
+    "surfers paradise",
+    "the colony",
+    "thái nguyên",
+    "toms river",
+    "tây ninh",
+    "warner robins",
+    "warwick farm",
+    "wiener neustadt",
+    "winter garden",
+    "wrocław",
+    "杉並区",
 }
 _CITY_LOCATION_PREFIX_WORDS = {
     "de",
@@ -934,6 +1056,8 @@ def _site_text_dash_reason(text: str) -> str:
 def _site_text_delimited_reason(text: str) -> str:
     if "+" in text and re.search(r"[A-Za-z]{2,}\+", text):
         return "prose_bleed"
+    if ";" in text:
+        return "prose_bleed"
     pipe_reason = _site_text_pipe_reason(text)
     if pipe_reason:
         return pipe_reason
@@ -947,6 +1071,8 @@ def _site_text_has_non_latin_prose(text: str, tokens: list[str]) -> bool:
         if char.isalpha() and not unicodedata.combining(char)
     ]
     if not letters or all(char.isascii() for char in letters):
+        return False
+    if all(unicodedata.name(char, "").startswith("LATIN") for char in letters):
         return False
     return len(tokens) >= 3 and any(char.islower() for char in letters)
 
@@ -1126,6 +1252,81 @@ def _classify_single_city_word(token: str, words: list[str]) -> str | None:
     return ""
 
 
+def _is_company_name_location(token: str, alpha_words: list[str]) -> bool:
+    if len(alpha_words) < 2:
+        return False
+    if any(
+        mark in token for mark in ("|", "—", "–", "/", ";", ":", "(", ")", "[", "]", "{", "}", ",")
+    ):
+        return False
+    last_word = alpha_words[-1]
+    if not (_LOCATION_ORG_WORD_RE.fullmatch(last_word) or _COMPANY_SUFFIX_RE.fullmatch(last_word)):
+        return False
+    words = _location_candidate_words(token)
+    if words != alpha_words or not words:
+        return False
+    return all(
+        word.istitle() or word.isupper() or word.lower() in _CITY_LOCATION_PREFIX_WORDS
+        for word in words
+    )
+
+
+def _split_city_country_suffix(token: str) -> tuple[str, str]:
+    if token.count(",") != 1 or any(sep in token for sep in ("|", ";")):
+        return "", ""
+    city_part, country_part = (clean_text(part) for part in token.split(",", 1))
+    if not city_part or not country_part or not _looks_like_country_token(country_part):
+        return "", ""
+    return city_part, country_part
+
+
+def _has_city_place_noise_word(alpha_words: list[str], normalized: str) -> bool:
+    if any(fragment in normalized for fragment in _LOCATION_FRAGMENT_NOISE):
+        return True
+    return any(
+        word.lower() in _CITY_GARBAGE_SINGLE_TOKEN_KEYWORDS
+        or word.lower() in _LOWERCASE_CITY_CHROME_TOKENS
+        or word.lower() in _SITE_TEXT_PROSE_WORDS
+        for word in alpha_words
+    )
+
+
+def _has_place_name_casing(alpha_words: list[str]) -> bool:
+    first = alpha_words[0]
+    if not (first.istitle() or first.isupper() or not first[0].isascii()):
+        return False
+    for word in alpha_words[1:]:
+        if word.istitle() or word.isupper() or not word[0].isascii():
+            continue
+        if word.lower() in _CITY_LOCATION_PREFIX_WORDS:
+            continue
+        return False
+    return True
+
+
+def _is_plain_city_place_name(city_part: str) -> bool:
+    normalized = _normalized_location_name(city_part)
+    if normalized in _CITY_LOCATION_ALLOWLIST:
+        return True
+    from src.jobs.location_lookup import lookup_city_country
+
+    if lookup_city_country(city_part):
+        return True
+    if any(mark in city_part for mark in ("|", ";", "/", ":", "(", ")", "[", "]", "{", "}", "@")):
+        return False
+    if any(char.isdigit() for char in city_part):
+        return False
+    words = _location_candidate_words(city_part)
+    alpha_words = [word for word in words if any(char.isalpha() for char in word)]
+    if not alpha_words or len(alpha_words) > 4:
+        return False
+    if _is_company_name_location(city_part, alpha_words):
+        return False
+    if _has_city_place_noise_word(alpha_words, normalized):
+        return False
+    return _has_place_name_casing(alpha_words)
+
+
 def _classify_multi_city_words(token: str, words: list[str], alpha_words: list[str]) -> str:
     if any(word.lower() in _CITY_GARBAGE_SINGLE_TOKEN_KEYWORDS for word in alpha_words):
         return "role_category"
@@ -1159,7 +1360,10 @@ def _is_preserved_city_location(token: str, normalized: str) -> bool:
         return True
     if normalized in _REMOTEISH_LOCATION_TOKENS or _looks_like_country_token(token):
         return True
-    return normalized in _CITY_LOCATION_ALLOWLIST
+    if normalized in _CITY_LOCATION_ALLOWLIST:
+        return True
+    city_part, _country_part = _split_city_country_suffix(token)
+    return bool(city_part and _is_plain_city_place_name(city_part))
 
 
 def _classify_unopened_city_closer(token: str) -> str:
@@ -1204,10 +1408,14 @@ def _classify_city_garbage_impl(value: Any) -> str:
     token = clean_text(value)
     if not token:
         return ""
+    if ";" in token:
+        return "prose_bleed"
     normalized = _normalized_location_name(token)
     words = _location_candidate_words(token)
     alpha_words = [word for word in words if any(char.isalpha() for char in word)]
     if _is_preserved_city_location(token, normalized):
+        return ""
+    if _is_company_name_location(token, alpha_words):
         return ""
     chrome_reason = _classify_chrome_or_label_noise(token, normalized)
     if chrome_reason:
@@ -1237,9 +1445,20 @@ def classify_city_garbage(value: Any) -> str:
     return _classify_city_garbage_impl(value)
 
 
+def _is_company_or_compound_location_token(token: str) -> bool:
+    if ";" in token:
+        return True
+    alpha_words = [
+        word for word in _location_candidate_words(token) if any(char.isalpha() for char in word)
+    ]
+    return _is_company_name_location(token, alpha_words)
+
+
 def _is_plausibly_location_candidate_impl(value: Any) -> bool:
     token = clean_text(value)
     if not token:
+        return False
+    if _is_company_or_compound_location_token(token):
         return False
     lowered = norm_text(token)
     normalized = re.sub(r"[\s_-]+", " ", lowered).strip()
