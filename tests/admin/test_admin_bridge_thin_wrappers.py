@@ -164,15 +164,10 @@ def test_on_bridge_started_runs_lifecycle_cleanup_before_startup_sync_without_le
         "pipeline_schedule",
     ]
     compaction_hold = result.pop("compactionHold")
-    assert compaction_hold["hasActiveTask"] is False
-    assert compaction_hold["held"] is False
+    assert not compaction_hold["hasActiveTask"] and not compaction_hold["held"]
+    assert result.pop("runtimeBackup")["ok"] is True
     assert result == {
-        "runtimeEvidenceJournals": {
-            "ok": True,
-            "checked": 5,
-            "quarantined": [],
-            "errors": [],
-        },
+        "runtimeEvidenceJournals": {"ok": True, "checked": 5, "quarantined": [], "errors": []},
         "registryJournals": {
             "ok": True,
             "checked": 4,
@@ -440,6 +435,7 @@ def test_on_bridge_started_records_each_startup_step_metric(
         "registry_seed_sync",
         "registry_sheet_cleanup",
         "stale_task_cleanup",
+        "runtime_backup",
         "discovery_reconciliation_retry_drain",
         "startup_sync_schedule",
         "pipeline_schedule_polling",

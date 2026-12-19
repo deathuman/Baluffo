@@ -18,6 +18,7 @@ from src.bridge.admin_service_holder import BridgeServices
 from src.bridge.desktop_attention import notify_pipeline_completion_attention
 from src.bridge.job_availability_service import JobAvailabilityService
 from src.bridge.pipeline_schedule_service import PipelineScheduleService
+from src.bridge.runtime_backup import maybe_run_automatic_backup
 from src.bridge.server import runtime_state as bridge_runtime_state
 from src.bridge.task_abort_service import TaskAbortDeps, TaskAbortPaths, TaskAbortService
 from src.source_registry_io import load_runtime_evidence
@@ -25,6 +26,30 @@ from src.source_registry_io import load_runtime_evidence
 BRIDGE_SERVICES = BridgeServices()
 
 JsonObject = dict[str, Any]
+
+
+def _attach_runtime_backup_after_publish(
+    root_mod: Any, payload: dict[str, Any], availability_result: Any
+) -> dict[str, Any]:
+    backup_result: dict[str, Any]
+    try:
+        get_version = getattr(root_mod, "get_app_version", None)
+        backup_result = maybe_run_automatic_backup(
+            Path(root_mod.RUNTIME_CONFIG.data_dir).resolve(),
+            trigger="pipeline",
+            app_version=str(get_version() if callable(get_version) else ""),
+        )
+    except Exception as exc:  # A backup error must not fail a completed pipeline.
+        root_mod.bridge_log(
+            "warning",
+            "runtime_backup_after_pipeline_failed",
+            runId=str(payload.get("runId") or ""),
+            error=str(exc),
+        )
+        backup_result = {"ok": False, "error": str(exc)}
+    if isinstance(availability_result, dict):
+        return {**availability_result, "runtimeBackup": backup_result}
+    return {"availability": availability_result, "runtimeBackup": backup_result}
 
 
 class _SyncStateLike(Protocol):
@@ -879,9 +904,10 @@ def get_pipeline_service(*, root_mod: Any) -> _PipelineServiceLike:
                 )
 
             def pipeline_post_publish_callback(payload: dict[str, Any]) -> dict[str, Any]:
-                return get_job_availability_service(root_mod=root_mod).post_pipeline_publication(
-                    payload
-                )
+                availability_result = get_job_availability_service(
+                    root_mod=root_mod
+                ).post_pipeline_publication(payload)
+                return _attach_runtime_backup_after_publish(root_mod, payload, availability_result)
 
             def pipeline_abort_child_run(
                 task_type: str, run_id: str, reason: str

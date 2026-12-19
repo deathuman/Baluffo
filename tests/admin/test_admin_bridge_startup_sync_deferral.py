@@ -57,6 +57,10 @@ def test_on_bridge_started_defers_the_startup_pull_when_the_bridge_is_served(
             return_value={"checked": 0, "compacted": [], "errors": []},
         ),
         mock.patch.object(admin_bridge, "cleanup_stale_startup_tasks", return_value={}),
+        mock.patch(
+            "src.bridge.admin_task_runtime.maybe_run_automatic_backup",
+            return_value={"ok": True, "ran": False},
+        ),
         mock.patch.object(admin_bridge, "schedule_startup_sync_pull", side_effect=startup_sync),
         mock.patch.object(startup_work_budget, "submit_startup_work", side_effect=submit),
         mock.patch.object(
@@ -70,9 +74,10 @@ def test_on_bridge_started_defers_the_startup_pull_when_the_bridge_is_served(
         result = admin_bridge.on_bridge_started()
 
     assert scheduled == []
-    assert [label for label, _work in submitted] == ["startup_sync_pull"]
+    assert [label for label, _work in submitted] == ["runtime_backup", "startup_sync_pull"]
+    assert result["runtimeBackup"] == {"queued": True, "label": "runtime_backup"}
     assert result["startupSync"] == {"queued": True, "label": "startup_sync_pull"}
-    submitted[0][1]()
+    submitted[1][1]()
     assert scheduled == ["startup_sync"]
 
 

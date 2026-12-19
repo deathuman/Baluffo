@@ -7,7 +7,9 @@ finalization, and the park_static_failures.py tool.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import shutil
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -35,11 +37,13 @@ from src.source_registry_state import (
     transition_fetch_failure_retire,
 )
 from src.storage.baluffo_store import DEFAULT_DB_NAME
+from src.storage.sqlite_backup import copy_sqlite_database
 
 __all__ = [
     "FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES",
     "apply_retirement_candidates",
     "backup_registry_retirement_files",
+    "mark_retirement_backup_applied",
     "build_fetch_failure_retirement_summary",
     "fetch_failure_retirement_policy",
     "merge_registry_retirement_summaries",
@@ -418,14 +422,29 @@ def backup_registry_retirement_files(
     backup_dir.mkdir(parents=True, exist_ok=True)
     stamp_dt = parse_datetime(stamp_source) or datetime.now(UTC)
     stamp = stamp_dt.strftime("%Y%m%dT%H%M%SZ")
-    copied: list[dict[str, str]] = []
+    copied: list[dict[str, Any]] = []
+
+    def file_sha256(path: Path) -> str:
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
 
     def copy_if_exists(label: str, candidate: Path | None) -> None:
         if candidate is None or not candidate.exists():
             return
         destination = backup_dir / f"{stamp}-{candidate.name}"
         shutil.copy2(candidate, destination)
-        copied.append({"label": label, "source": str(candidate), "backup": str(destination)})
+        copied.append(
+            {
+                "label": label,
+                "source": str(candidate),
+                "backup": str(destination),
+                "sha256": file_sha256(destination),
+                "bytes": int(destination.stat().st_size),
+            }
+        )
 
     file_pairs: list[tuple[str, Path]] = [
         ("registry_active", active_path),
@@ -439,8 +458,26 @@ def backup_registry_retirement_files(
         copy_if_exists(label, path)
         copy_if_exists(f"{label}_gzip", Path(str(path) + ".gz"))
     data_dir = active_path.resolve().parent
-    for suffix in ("", "-wal", "-shm"):
-        copy_if_exists("sqlite_registry_db", data_dir / f"{DEFAULT_DB_NAME}{suffix}")
+    sqlite_info: dict[str, Any] = {}
+    db_source = data_dir / DEFAULT_DB_NAME
+    if db_source.is_file():
+        db_backup = backup_dir / f"{stamp}-{DEFAULT_DB_NAME}"
+        quick_check = copy_sqlite_database(db_source, db_backup)
+        sqlite_entry = {
+            "label": "sqlite_registry_db",
+            "source": str(db_source),
+            "backup": str(db_backup),
+            "sha256": file_sha256(db_backup),
+            "bytes": int(db_backup.stat().st_size),
+            "quickCheck": quick_check,
+        }
+        copied.append(sqlite_entry)
+        sqlite_info = {
+            "source": str(db_source),
+            "backup": str(db_backup),
+            "quickCheck": quick_check,
+            "sha256": sqlite_entry["sha256"],
+        }
     manifest = backup_dir / f"registry-retirement-backup.{stamp}.json"
     manifest.write_text(
         json.dumps(
@@ -451,6 +488,9 @@ def backup_registry_retirement_files(
                 "pendingPath": str(pending_path),
                 "rejectedPath": str(rejected_path),
                 "files": copied,
+                "sqlite": sqlite_info,
+                "applied": False,
+                "appliedAt": "",
             },
             indent=2,
             ensure_ascii=False,
@@ -458,6 +498,27 @@ def backup_registry_retirement_files(
         encoding="utf-8",
     )
     return manifest
+
+
+def mark_retirement_backup_applied(manifest_path: Path | str, *, applied_at: str = "") -> bool:
+    """Record that the change guarded by this pre-change backup was applied."""
+    path = Path(manifest_path)
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(manifest, dict):
+        return False
+    manifest["applied"] = True
+    manifest["appliedAt"] = clean_text(applied_at) or utc_now_iso()
+    temp_path = path.with_name(f"{path.name}.tmp")
+    try:
+        temp_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(temp_path, path)
+    except OSError:
+        temp_path.unlink(missing_ok=True)
+        return False
+    return True
 
 
 def apply_retirement_candidates(
@@ -733,6 +794,8 @@ def retire_stuck_static_sources(
     )
     if readback_error:
         summary["readbackError"] = readback_error
+    if backup_path and not readback_error and int(summary.get("retired") or 0) > 0:
+        mark_retirement_backup_applied(backup_path, applied_at=retired_at)
     result_payload.update(
         {
             "backupPath": backup_path,

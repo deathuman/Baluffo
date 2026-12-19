@@ -13,6 +13,7 @@ from src.bridge.fetch_report_summary import FETCH_REPORT_SUMMARY_FILE_NAME
 from src.bridge.job_availability_service import refresh_priority_manifest_in_background
 from src.bridge.lifecycle_reaper import start_lifecycle_reaper
 from src.bridge.report_normalizer import safe_int
+from src.bridge.runtime_backup import maybe_run_automatic_backup
 from src.bridge.source_registry_seed_sync import run_seed_sync
 from src.bridge.source_registry_sheet_cleanup_automatic import run_automatic_sheet_cleanup
 from src.shared.fetch_report_identity import fetch_report_identity
@@ -276,6 +277,41 @@ def _startup_sheet_cleanup_metric_fields(result: Any) -> JsonObject:
     }
 
 
+def _startup_runtime_backup_metric_fields(result: Any) -> JsonObject:
+    payload = result if isinstance(result, dict) else {}
+    raw_backup = payload.get("backup")
+    backup = raw_backup if isinstance(raw_backup, dict) else {}
+    return {
+        "ran": bool(payload.get("ran")),
+        "skippedReason": str(payload.get("skippedReason") or ""),
+        "backupId": str(backup.get("backupId") or ""),
+        "prunedRuntimeBackups": len(payload.get("prunedRuntimeBackups") or []),
+        "prunedPreChangeBackups": len(payload.get("prunedPreChangeBackups") or []),
+    }
+
+
+def _defer_startup_runtime_backup(root_mod: Any) -> JsonObject:
+    data_dir = Path(root_mod.RUNTIME_CONFIG.data_dir).resolve()
+    get_version = getattr(root_mod, "get_app_version", None)
+
+    def run() -> JsonObject:
+        app_version = str(get_version() if callable(get_version) else "")
+        try:
+            return cast(
+                JsonObject,
+                maybe_run_automatic_backup(data_dir, trigger="startup", app_version=app_version),
+            )
+        except Exception as exc:  # A backup failure must not break bridge startup.
+            root_mod.bridge_log("warning", "runtime_backup_startup_failed", error=str(exc))
+            return {"ok": False, "error": str(exc)}
+
+    if startup_work_budget.is_started() and startup_work_budget.submit_startup_work(
+        "runtime_backup", run
+    ):
+        return {"queued": True, "label": "runtime_backup"}
+    return run()
+
+
 def _safe_startup_int(value: Any) -> int:
     return safe_int(value, 0, 0, 1_000_000_000)
 
@@ -530,6 +566,12 @@ def on_bridge_started(*, root_mod: Any) -> JsonObject:
     cleanup = _run_startup_step(
         root_mod, "stale_task_cleanup", lambda: root_mod.cleanup_stale_startup_tasks()
     )
+    runtime_backup = _run_startup_step(
+        root_mod,
+        "runtime_backup",
+        lambda: _defer_startup_runtime_backup(root_mod),
+        summarize=_startup_runtime_backup_metric_fields,
+    )
     discovery_retries = _run_startup_step(
         root_mod,
         "discovery_reconciliation_retry_drain",
@@ -565,6 +607,7 @@ def on_bridge_started(*, root_mod: Any) -> JsonObject:
         "seedSync": seed_sync,
         "sheetCleanup": sheet_cleanup,
         "cleanup": cleanup,
+        "runtimeBackup": runtime_backup,
         "discoveryReconciliation": discovery_retries,
         "startupSync": startup_sync,
         "pipelineSchedule": pipeline_schedule,
