@@ -75,6 +75,10 @@ NON_SHIPPED_PATTERNS = (
     "tools/**",
     "memory/**",
     ".agents/**",
+    # `.state/` tracked handoff notes are continuity records, not runtime inputs;
+    # `.dockerignore` already keeps them out of the image. A state-only commit
+    # must not count as shipped code or trigger a container republish attempt.
+    ".state/**",
     ".github/**",
     "README.md",
     "CONTRIBUTING.md",

@@ -46,6 +46,7 @@ on:
       # or `scripts/` reads it, so a skill edit cannot change what the app does.
       # Rebuilding here republished the version tag with no behavioural change.
       - "!.agents/**"
+      - "!.state/**"
       - "!.github/**"
       - "!README.md"
       - "!CONTRIBUTING.md"
@@ -88,6 +89,7 @@ on:
       - "!tools/**"
       - "!memory/**"
       - "!.agents/**"
+      - "!.state/**"
       - "!.github/**"
       - "!README.md"
       - "!CONTRIBUTING.md"

@@ -193,6 +193,12 @@ def test_package_json_declares_no_runtime_dependencies() -> None:
     )
 
 
+def test_state_handoff_notes_are_not_shipped_container_code() -> None:
+    """A state-only handoff commit must not trigger a container republish."""
+    assert ".state/**" in NON_SHIPPED_PATTERNS
+    assert not is_shipped_path(".state/STATE-live-0.3.102.md")
+
+
 def test_shipped_override_beats_the_broad_tooling_rule() -> None:
     """The one tools/ runtime leaf is shipped; the rest of the tree is not.
 
