@@ -60,6 +60,7 @@ from src.jobs.common.config import (
     STATIC_INLINE_DETAIL_FANOUT_ENABLED,
     STATIC_SHELL_DETAIL_SKIP_ENABLED,
 )
+from src.jobs.common.non_job_rows import looks_like_non_job_link
 from src.jobs.common.origin_junk import is_junk_provenance_row
 from src.jobs.page_gating import (
     looks_like_job_title_candidate,
@@ -193,6 +194,8 @@ def _append_parsed_listing_rows(
                     ctx=ctx,
                 )
             continue
+        if looks_like_non_job_link(link):
+            continue
         if looks_like_static_parser_noise_title(clean_text(row.get("title"))):
             continue
         if not link or link in ctx.seen_links:
@@ -224,7 +227,7 @@ def _append_embedded_json_rows(
         fallback_company=ctx.company,
     ):
         link = normalize_url(row.get("jobLink"))
-        if not link or link in ctx.seen_links:
+        if not link or link in ctx.seen_links or looks_like_non_job_link(link):
             continue
         if GUEST_JUNK_GUARD_ENABLED and is_junk_provenance_row(row, source=ctx.source):
             ctx.stats["junk_provenance_rows_dropped"] = (
@@ -361,6 +364,10 @@ def _append_rendered_detail_rows(ctx: StaticSourceContext, rows: list[Any]) -> i
     for emitted_row in rows:
         if not isinstance(emitted_row, dict):
             continue
+        if looks_like_static_parser_noise_title(clean_text(emitted_row.get("title"))):
+            continue
+        if looks_like_non_job_link(normalize_url(emitted_row.get("jobLink"))):
+            continue
         emitted_row["source"] = _source_label(ctx)
         emitted_row["studio"] = _source_studio(ctx)
         ctx.jobs.append(emitted_row)
@@ -407,7 +414,7 @@ def _plan_rendered_row(
     title = clean_text(row.get("title"))
     link = normalize_url(row.get("jobLink"))
     location_hint = clean_text(row.pop("_locationHint", ""))
-    if looks_like_static_parser_noise_title(title):
+    if looks_like_non_job_link(link) or looks_like_static_parser_noise_title(title):
         return row, _RenderedRowPlan(_RENDERED_SKIP)
     if _is_provisional_static_artifact_row(row):
         # Bandai 2026-09-14 fallback parity: the provisional demotion used
@@ -572,7 +579,7 @@ def _append_rendered_json_rows(
         fallback_company=ctx.company,
     ):
         link = normalize_url(row.get("jobLink"))
-        if not link or link in ctx.seen_links:
+        if not link or link in ctx.seen_links or looks_like_non_job_link(link):
             continue
         if GUEST_JUNK_GUARD_ENABLED and is_junk_provenance_row(row, source=ctx.source):
             ctx.stats["junk_provenance_rows_dropped"] = (

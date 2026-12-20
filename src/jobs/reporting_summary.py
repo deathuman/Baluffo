@@ -91,6 +91,7 @@ def build_pipeline_summary(
     lifecycle_counts_map: dict[str, int] | None = None,
     summary_source_rows: Sequence[dict[str, Any]] | None = None,
     preserved_run_identity: dict[str, str] | None = None,
+    non_job_rows_removed: int = 0,
 ) -> dict[str, Any]:
     deduped_payload = [row_payload(row) for row in deduped_rows]
     lifecycle = lifecycle_counts_map or {}
@@ -139,6 +140,7 @@ def build_pipeline_summary(
         **dedup_stats,
         "rawFetched": raw_fetched,
         "canonicalDropped": canonical_dropped,
+        "nonJobRowsRemoved": int(non_job_rows_removed),
         "canonicalKept": canonical_kept,
         "rawKeptCount": raw_kept,
         "sourceKeptCount": raw_kept,

@@ -84,7 +84,10 @@ from src.jobs.fetch_failure_retirement import (
     registry_view_counts,
     select_fetch_failure_retirement_candidates,
 )
-from src.jobs.finalize_row_sanitize import sanitize_finalize_rows
+from src.jobs.finalize_row_sanitize import (
+    sanitize_finalize_rows,
+    sanitize_finalize_rows_with_stats,
+)
 from src.jobs.models import CanonicalJob
 from src.jobs.pipeline_runtime_summary import (
     record_setup_progress_count,
@@ -813,9 +816,10 @@ def finalize_pipeline_run(
         lifecycle_rows = read_job_lifecycle_state(paths.lifecycle_state_path)
         lifecycle_rows_owned = True
     _record_lifecycle_row_count(runtime_payload, task_runtime, len(lifecycle_rows))
-    canonical_rows, observed_rows = sanitize_finalize_rows(
+    canonical_rows, observed_rows, finalize_cleanup_stats = sanitize_finalize_rows_with_stats(
         canonical_rows, observed_rows=observed_rows
     )
+    non_job_rows_removed = int(finalize_cleanup_stats.get("nonJobRowsRemoved") or 0)
     with _finalization_phase(
         key="deduplicating",
         label="Deduplicating jobs",
@@ -1071,6 +1075,7 @@ def finalize_pipeline_run(
         lifecycle_counts_map=lifecycle_counts_map,
         summary_source_rows=final_source_rows,
         preserved_run_identity=preserved_run_identity,
+        non_job_rows_removed=non_job_rows_removed,
     )
     summary_payload["boardOutcomeCounts"] = build_board_outcome_counts(board_result_rows)
     dedup_review_state, dedup_review_state_warning = read_dedup_review_state_artifact(

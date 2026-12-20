@@ -42,6 +42,7 @@ from src.jobs.adapters.static_runtime_support import (
     safe_page_urljoin,
 )
 from src.jobs.common.browser_fallback_policy import browser_fallback_block_reason
+from src.jobs.common.non_job_rows import looks_like_non_job_link
 from src.jobs.models import RawJob
 from src.jobs.page_gating import classify_job_page, looks_like_static_parser_noise_title
 from src.jobs.text_utils import clean_text, normalize_url
@@ -814,7 +815,7 @@ def _append_rendered_anchor_candidate(
     if not href:
         return
     link = normalize_url(safe_page_urljoin(page_url, href))
-    if not link or link in seen_links:
+    if not link or link in seen_links or looks_like_non_job_link(link):
         return
     anchor_body = anchor.get("body") or anchor.get("text") or ""
     structured_cells = _extract_structured_cell_texts(anchor_body)

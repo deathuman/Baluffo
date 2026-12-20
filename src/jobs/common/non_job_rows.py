@@ -112,6 +112,10 @@ _ARTICLE_TITLE_RE = re.compile(
     r"|\bopen\s+games\s*\(\d"
     r")"
 )
+# Editorial headlines that sites mix into navigation or Related Content modules.
+# Kept narrow: only the common how-to / tips-for / how-leaders shapes, with any
+# leading emoji or punctuation stripped before the phrase check.
+_EDITORIAL_TITLE_RE = re.compile(r"(?i)^\W*(?:how\s+to\b|how\s+leaders?\b|tips\s+for\b)")
 _RUSSIAN_NAV_TITLES = frozenset({"заполнить анкету", "задать вопрос hr", "отправить резюме"})
 _TITLE_JOB_HINT_RE = re.compile(
     r"(?i)\b(?:"
@@ -137,10 +141,20 @@ _JOB_SLUG_HINT_RE = re.compile(
     r"artists?|designers?|engineers?|programmers?|developers?|managers?|directors?"
     r"|producers?|specialists?|analysts?|scientists?|writers?|animators?|coordinators?"
     r"|recruiters?|architects?|consultants?|assistants?|interns?|technicians?"
-    r"|testers?|administrators?|composers?|modelers?|generalists?|editors?"
+    r"|testers?|administrators?|composers?|modelers?|generalists?|editors?|support"
     r"|gameplay|level|environment|character|vfx|sound|lighting|rigging|texture"
     r"|qa|entwickler\w*"
     r")\b"
+)
+_JOB_ANNOUNCEMENT_SLUG_RE = re.compile(
+    r"(?i)(?:"
+    r"^(?:jobs?|vacanc(?:y|ies)|openings?|positions?)$"
+    r"|\b(?:we\s+are|we\s+re|were|now)\s+hiring\b"
+    r"|\bjoin\s+(?:us|our\s+team|the\s+team)\b"
+    r"|\bjob\s+opportunit(?:y|ies)\b"
+    r"|\b(?:come\s+)?work\s+with\s+us\b"
+    r"|\bwe\s+are\s+looking\s+for\b"
+    r")"
 )
 # Hard non-job pages (policy, legal, forms, profiles) plus content sections that
 # only count as non-job when the final slug is not a job title.
@@ -154,7 +168,8 @@ _NON_JOB_HARD_PATH_RE = re.compile(
 )
 _NON_JOB_SECTION_PATH_RE = re.compile(
     r"(?i)(?:^|/)(?:"
-    r"resources|news|articles?|reviews?|games|people|services|industries|solutions"
+    r"resources|news|articles?|blogs?|top-content|press|guides?|reviews?|games|people"
+    r"|services|industries|solutions"
     r")(?:/|$)"
 )
 
@@ -574,7 +589,7 @@ def _has_title_job_hint(raw: str) -> bool:
 
 
 def _looks_like_marketing_or_article_title(raw: str) -> bool:
-    if _ARTICLE_TITLE_RE.search(raw) or "©" in raw:
+    if _ARTICLE_TITLE_RE.search(raw) or _EDITORIAL_TITLE_RE.match(raw) or "©" in raw:
         return True
     return "?" in raw and not _has_title_job_hint(raw)
 
@@ -623,6 +638,8 @@ def looks_like_non_job_link(job_link: Any) -> bool:
         return False
     last_segment = path.rstrip("/").rsplit("/", 1)[-1]
     slug_words = last_segment.replace("-", " ").replace("_", " ")
+    if _JOB_ANNOUNCEMENT_SLUG_RE.search(slug_words):
+        return False
     return not bool(_JOB_SLUG_HINT_RE.search(slug_words) or _CJK_JOB_HINT_RE.search(slug_words))
 
 
@@ -739,8 +756,8 @@ def is_non_job_provider_row(row: Mapping[str, Any]) -> bool:
     return (
         is_bamboohr_non_job_url(clean_text(row.get("jobLink")))
         or is_gamejobs_non_job_row(row)
-        or looks_like_non_job_title(row.get("title"))
         or looks_like_non_job_link(row.get("jobLink"))
+        or looks_like_non_job_title(row.get("title"))
     )
 
 

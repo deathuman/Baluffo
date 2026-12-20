@@ -17,6 +17,7 @@ from src.jobs.adapters.html_parsers import (
 )
 from src.jobs.common.config import STATIC_ASSET_URL_FILTER_ENABLED
 from src.jobs.common.greenhouse_identity import greenhouse_job_identity_from_url
+from src.jobs.common.non_job_rows import looks_like_non_job_link
 from src.jobs.page_gating import (
     looks_like_asset_url,
     looks_like_regular_navigation_text,
@@ -258,6 +259,12 @@ def is_probable_job_detail_url(
     return False
 
 
+def _is_rejected_non_job_detail_url(url: str, *, probable_job_detail: bool) -> bool:
+    return (
+        is_known_non_job_detail_url(url) and not probable_job_detail
+    ) or looks_like_non_job_link(url)
+
+
 def add_detail_link(
     detail_links: list[tuple[str, str]],
     detail_seen: set[str],
@@ -315,7 +322,7 @@ def add_detail_link(
         default_path_tokens=default_path_tokens,
         default_query_keys=default_query_keys,
     )
-    if is_known_non_job_detail_url(absolute) and not probable_job_detail:
+    if _is_rejected_non_job_detail_url(absolute, probable_job_detail=probable_job_detail):
         link_rejections["non_job_url"] += 1
         return
     if looks_like_regular_navigation_text(anchor_text) or (
