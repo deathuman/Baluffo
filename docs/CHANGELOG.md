@@ -48,6 +48,27 @@ Five rules the guardrail enforces so this cannot quietly regress:
 
 ## [Unreleased]
 
+## [0.3.102] - 2026-12-20
+
+### Non-job filtering
+
+- NetEase career-blog links: editorial article links with `/top-content/` paths are rejected by URL in rendered cards, static lanes, detail links and finalize, while real hiring slugs are kept (including `/blog/we-are-hiring`, `/blog/jobs`, `/press/join-our-team` and `/careers/news/join-us`). The editorial-title guard rejects how-to, tips-for and how-leaders headlines without dropping role titles.
+- Shared classifier: fetch and finalize now use the same non-job classifier, and finalize reports removals per group in `nonJobRowsRemovedByGroup` alongside `nonJobRowsRemoved`. Fixed `is_non_job_provider_row` so it catches live non-job rows instead of matching none.
+- Adapter fixes: Wolf Haus Games no longer imports PC Gamer, Polygon and GamingTrend articles; Linktree keeps only real job links and repairs the company name and title prefix on the 17 real Linktree jobs; CyberAgent event and seminar pages are rejected unless they are real job openings.
+- Static and social cleanup: shared static lanes remove site chrome, legal pages, language switchers, social links, photos, numeric and placeholder links across all sources. LinkedIn `/feed/update/` posts and share links are rejected.
+- Job PDFs: real single-opening job PDFs stay and get clean titles and locations; guide PDFs and other non-job PDFs are rejected.
+- Finalize cleanup: finalization removes already-published non-job rows for every group, including rows carried from the previous feed, reports the removals and stays idempotent: a second pass removes 0 rows and keeps real jobs. On a live-sized 39,573-row verification set, 656 non-job rows were removed and 38,917 rows stayed.
+- Most Recent sorting: dated rows now come first, newest posted date first, and rows with a blank posted date come after them instead of being hidden. Fetched time no longer stands in for a missing posted date.
+
+### Storage and integrity
+
+- Cleanup time budget warning: the time budget now counts only cleanup's own run time, not time spent waiting behind a running pipeline, so the false Action Center warning is gone. The warning still fires when storage growth exceeds the budget or the cleanup run itself overruns.
+- Incomplete integrity check: an integrity check that cannot finish within its 120-second budget is reported as `incomplete` instead of a failed check, and no longer looks like a storage failure.
+
+### Notes
+
+- No data format changed for feeds, saved jobs, notes or synced rows. Existing published rows are cleaned on the next finalize run. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
+
 ## [0.3.101] - 2026-12-19
 
 ### Data quality and locations
@@ -154,28 +175,3 @@ Five rules the guardrail enforces so this cannot quietly regress:
 ### Notes
 
 - No data format changed: feeds, saved jobs, notes and synced rows read and write the same as in 0.3.097. Existing published rows are cleaned automatically on the next run, and later runs keep the cleaned result. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
-
-## [0.3.097] - 2026-12-19
-
-### Added
-
-- Registry cleanup: a dry-run pending cleanup planner now classifies weak static pages as dead or blocked, empty but healthy, or past-jobs pages that need a fresh card or browser probe. It also reports same-studio multi-page chains and if two rows should merge, and a `--reprobe` option can run the card extractor and browser fallback and save the probe results.
-- Registry startup: the automatic pending cleanup now runs at startup on JSON registries without a host command. It retires 45 dead or blocked weak pages, merges 161 duplicate rows from same-studio URL chains, and reduces the pending bucket from about 1,429 rows to about 1,223 rows. It backs up first, verifies the read-back, restores on failure, records tombstones and a completion marker, and is a no-op on later starts.
-- Registry startup: the app now re-probes the 41 past-jobs weak static targets by itself after the startup cleanup. It uses the card extractor with browser fallback, probes at most 8 targets per startup within a 10-second budget and a 3-second limit per page, skips rows probed in the last 24 hours, auto-approves a fresh jobs result with no weak signal and no active-provider-host duplicate, retires zero-job or dead or blocked pages, and leaves failed or unclear rows unchanged. Each result, action and reason is recorded in the runtime state file and in Operations startup metrics.
-
-### Changed
-
-- Registry identity: static rows hosted on an applicant-tracking provider site now share the provider board identity of that tenant, so a static careers page and its native provider row count as one board while separate tenants on a shared provider host stay separate.
-- Registry cleanup: shared applicant-tracking roots no longer form false same-studio chains, so unrelated studios hosted on the same provider domain are not grouped or merged together.
-- Registry approval: fresh-probe auto-approval now requires real jobs, no weak signal and no active provider-host duplicate. Weak gamedevmap rows stay in review, weak evidence stays after a positive probe, and a static pending page on an active provider host stays pending.
-- Registry cleanup: merging duplicate pending rows now carries `deferCount` across, so repeated deferral history is not lost. Cleanup classification also handles oversized numeric values in audit rows without failing.
-- Registry startup verification: a merge is rejected if the kept canonical row is missing or tombstoned, and the merge count now counts only chains that actually removed a row.
-- Registry startup: host duplicate checks apply only to static pending rows against active provider rows. Two static pages on different paths of one host, or two provider tenants on a shared host, are not treated as duplicates.
-
-### Fixed
-
-- Registry: the pending cleanup and its automatic re-probe now handle the audited weak static pages and duplicate chains by themselves at startup, so no manual cleanup command is needed. The first startup probes the oldest pending targets; weak rows that still show a weak signal stay pending, zero-job or dead pages retire, and failed probes stay unchanged and retry after the 24-hour skip window.
-
-### Notes
-
-- No data format changed: feeds, saved jobs, notes and synced rows read and write the same as in 0.3.096. On the first start after the update, the one-time cleanup migration runs once on JSON registries, then the bounded weak-page re-probe continues on later starts. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
