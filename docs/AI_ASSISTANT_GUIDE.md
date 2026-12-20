@@ -5,7 +5,7 @@
 > - **Canonical for:** task routing, minimal read order, common repo misconceptions, and AI editing rules
 > - **Not canonical for:** data contracts, endpoint payloads, or deep subsystem ownership detail
 > - **Then inspect:** [`architecture-ai-map.md`](architecture-ai-map.md) for task-to-files routing, plus one matching contract or workflow doc
-> - **Last updated:** 2026-12-07 (LOC campaign chain removed; refactor history in git)
+> - **Last updated:** 2026-12-20
 
 Read this first. Then load only the smallest additional docs needed.
 
@@ -69,14 +69,16 @@ Baluffo-specific Codex skills are project-scoped under `.agents/skills/`. Keep B
 | A zero from the discovery probe means the board has no jobs | The probe signal is positive-only; a zero means nothing at all. Absence requires the rendered path or a real fetch, with a known-good control board in the same run |
 | A board's registry id or studio label identifies it | Identity is **host + tenant**, compared case-insensitively; the registry lowercases path segments. Keying on the id string or studio label suppressed 64 curated boards as cross-tenant "duplicates" |
 
-## Verification Shortcuts
+## Focused Checks Before Local Rehearsal
 
-| Change area | Fastest check |
+These are the focused unit and syntax checks to run first. They are not the whole verification, and they are never release proof for pipeline, fetch, startup cleanup, finalize, or UI changes: those paths also require the real local run from source in an isolated data folder described in [`testing.md`](testing.md) (`Local rehearsal before release`). Unit tests always run for every change.
+
+| Change area | Focused check |
 |-------------|----------------|
-| Frontend syntax/wiring | `node --check frontend/jobs/app.js` |
-| Bridge changes | Start with the focused route/service tests, then `python -m pytest tests/admin/ -q`; run route inventory/guardrails when route ownership moves |
-| Container changes | `python -m pytest tests/bridge/test_container_runtime.py -q` plus targeted frontend unit checks from [`testing.md`](testing.md) |
-| Pipeline/fetcher | `python -m pytest tests/test_jobs_fetcher_*.py -q` |
+| Frontend syntax/wiring | `node --check frontend/jobs/app.js`; then run the real web app rehearsal for UI changes |
+| Bridge changes | Start with the focused route/service tests, then `python -m pytest tests/admin/ -q`; run route inventory/guardrails when route ownership moves, and run the real web app rehearsal for visible route/UI changes |
+| Container changes | `python -m pytest tests/bridge/test_container_runtime.py -q` plus targeted frontend unit checks from [`testing.md`](testing.md); then run the changed path locally from source |
+| Pipeline/fetcher | `python -m pytest tests/test_jobs_fetcher_*.py -q`; then run the real pipeline or fetch rehearsal with `--output-dir` |
 | Jobs helper consolidation | For `_as_list`, `_as_dict`, and `_as_dict_rows`, first verify the jobs copies still share identical list/dict/drop-non-dicts semantics; bridge `_as_dict` helpers are not identical |
 | Integer coercion | `python -m pytest tests/test_shared_utils_coercion.py -q` — covers nan/inf/Decimal/bool/str handling and holds the no-new-unsafe-helper ratchet |
 | Duplicated function bodies | `python tools/repo_health/repo_guardrails.py --group duplication` (blocking; `DUP_GATE_ENFORCING` in `repo_guardrails.py` is `True`) |
@@ -85,6 +87,7 @@ Baluffo-specific Codex skills are project-scoped under `.agents/skills/`. Keep B
 | Linux frontend tests (local-only; no workflow runs it) | `npm run test:frontend:linux` |
 | Full verification | `npm run verify` |
 | Coverage/delivery claims | Load `.agents/skills/baluffo-coverage-delivery/SKILL.md`, then `python tools/coverage_drain.py --rounds 1 --data-dir _out/coverage/drain` (offline half; add `--verify-collected` for the real fetch — local-only, tens of minutes) |
+| Pipeline, fetch, startup cleanup, finalize, or UI change | Focused check above, then the real local rehearsal in [`testing.md`](testing.md) (`Local rehearsal before release`) with an isolated data folder and real output checked; unit tests alone are not enough |
 
 ## Codex In-App Browser Visual QA
 
@@ -261,8 +264,13 @@ See [`testing.md`](testing.md) for the full verification matrix.
 - Verify memory claims against repo files before acting, and do not let external memory override source, tests, docs, or `AGENTS.md`.
 - Do not add a new MCP, tool, or plugin until the failure mode is clear and the existing Serena/Basic Memory setup is insufficient.
 - Keep narrow tasks narrow; do not broaden a bug fix into a refactor or cross more than one subsystem boundary without a short edit plan.
-- Default to vertical batching: one request → code + tests + the narrowest gate + commit in one pass. Split the work only when a gate names a distinct failure that needs its own fix.
+- One logical change per commit: code, its tests, and matching docs stay together, and the diff is reviewed before committing. Do not bundle unrelated fixes or features into the same commit or release.
+- Release in small batches. Each batch is tested locally on its own and released on its own; do not dump a large batch into one release.
+- Unit tests always run for every change.
+- For any pipeline, fetch, startup cleanup, finalize, or UI change, run the real task locally from source with an isolated data folder and check the real output before release. Focused unit tests and the narrowest check are not sufficient for those paths. No copy of live data is needed: a real fetch gets real jobs. See [`testing.md`](testing.md) (`Local rehearsal before release`).
+- The Umbrel host is never a test bench. Use it only for the deployed check after release.
+- No new feature, screen, Runs/Operations row, field, or other visible change without Andrea's explicit approval.
 - Keep the thread's `.state/STATE-<thread>.md` current at milestones, copying the shape from `.agents/STATE.template.md`.
 - Do not create a parallel workflow unless the old workflow is removed or intentionally preserved as compatibility.
-- For implementation changes, run the narrowest relevant verification from this guide or [`testing.md`](testing.md) before claiming completion; if verification cannot run, state why and name the next command.
+- For implementation changes, run the focused unit tests plus any required real local rehearsal from [`testing.md`](testing.md) before claiming completion. "Narrowest" means the smallest useful first check, not the whole verification. If verification cannot run, state why and name the next command.
 - Do not claim a behavior is fixed from inspection alone when a relevant test or syntax check exists, and do not hide partial failures behind a broad success summary.
