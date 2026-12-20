@@ -22,6 +22,15 @@ Always-loaded rules only. Keep detailed workflow in the owning docs.
 - Never claim an adapter is missing without proving its absence in loader names, `registry_entries(<adapter>)`, and `adapterTimings` — all three, not one.
 - Board identity is **host + tenant**, compared case-insensitively (the registry lowercases path segments) — never an id string or studio label, in any measurement or dedupe.
 
+## Testing And Release Discipline
+
+- Unit tests always run for every change.
+- Any change to pipeline, fetch, startup cleanup, finalize, or UI must be tested with a real local run from source before release: run the real task locally (pipeline task, fetch, or the bridge web app) with its own isolated data folder, and check the real output. No copy of live data is needed; a real fetch gets real jobs. See `docs/testing.md` (Local rehearsal before release) for commands and pass criteria.
+- The Umbrel host is never a test bench. Use it only for the deployed check after release.
+- No new feature, screen, Runs/Operations row, field, or other visible change without Andrea's explicit approval.
+- One change per commit, reviewed before the commit.
+- No large batch dumped into one release. Use small batches, each tested locally and released on its own.
+
 ## Code Boundaries
 
 - Prefer leaf modules and direct config/data reads; do not import composition-root modules from narrow helpers, build scripts, or packaging code.
