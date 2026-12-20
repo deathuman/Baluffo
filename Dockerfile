@@ -43,6 +43,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     BALUFFO_DATA_DIR=/data \
     BALUFFO_CONTAINER_HOST=0.0.0.0 \
     BALUFFO_CONTAINER_PORT=8080 \
+    BALUFFO_AVAILABILITY_DIRECT_ENFORCE=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     LD_PRELOAD=/usr/lib/libjemalloc.so.2 \
     MALLOC_CONF=background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:1000 \

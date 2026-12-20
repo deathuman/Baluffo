@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,6 +15,28 @@ _ESBUILD_CARET_RE = re.compile(r'"esbuild": "\^0\.\d+\.\d+"')
 
 def _read(rel_path: str) -> str:
     return (ROOT / rel_path).read_text(encoding="utf-8")
+
+
+def _dockerfile_runtime_env() -> dict[str, str]:
+    content = _read("Dockerfile")
+    runtime_stage = content.split("FROM python:3.13-slim", 1)[1]
+    lines = runtime_stage.splitlines()
+    env: dict[str, str] = {}
+    index = 0
+    while index < len(lines):
+        line = lines[index].strip()
+        if line.startswith("ENV "):
+            parts = [line[4:]]
+            while parts[-1].rstrip().endswith("\\"):
+                parts[-1] = parts[-1].rstrip()[:-1].rstrip()
+                index += 1
+                parts.append(lines[index].strip())
+            for token in " ".join(parts).split():
+                if "=" in token:
+                    key, value = token.split("=", 1)
+                    env[key] = value
+        index += 1
+    return env
 
 
 def test_dockerignore_excludes_local_runtime_and_secret_artifacts() -> None:
@@ -244,6 +269,30 @@ def test_dockerfile_prepares_bind_mount_before_non_root_runtime() -> None:
     assert "http://127.0.0.1:8080/ops/health" not in content
     assert "USER baluffo" not in content
     assert "src.container_server" not in content.split("CMD", 1)[-1]
+
+
+def test_dockerfile_container_default_enables_direct_availability_enforcement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = _dockerfile_runtime_env()
+    assert env.get("BALUFFO_AVAILABILITY_DIRECT_ENFORCE") == "1"
+    monkeypatch.setenv(
+        "BALUFFO_AVAILABILITY_DIRECT_ENFORCE",
+        env["BALUFFO_AVAILABILITY_DIRECT_ENFORCE"],
+    )
+
+    from src.bridge.admin_entrypoint_services import get_job_availability_service
+    from src.bridge.admin_service_holder import BridgeServices
+
+    root = SimpleNamespace(
+        BRIDGE_SERVICES=BridgeServices(),
+        RUNTIME_CONFIG=SimpleNamespace(data_dir=tmp_path),
+        desktop_local_data_store=lambda: None,
+        os=os,
+    )
+    service = get_job_availability_service(root_mod=root)
+
+    assert getattr(service, "enforce_direct", False) is True
 
 
 def test_dockerfile_resolves_jemalloc_for_every_build_platform() -> None:

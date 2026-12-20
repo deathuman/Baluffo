@@ -5,6 +5,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -18,6 +19,8 @@ from src.bridge.task_launch_jobs_feed import (
     reconcile_jobs_feed_availability,
     rollback_jobs_feed_reconciliation,
 )
+from src.jobs.availability_tombstones import read_availability_tombstones
+from src.jobs.availability_validator import DirectResponse, classify_direct_response
 from src.jobs.models import CanonicalJob
 from src.jobs.pipeline_finalize import _merge_concurrent_direct_live_rows
 from src.jobs.state_lifecycle import read_job_lifecycle_state, write_job_lifecycle_state
@@ -386,3 +389,64 @@ def test_contended_lock_retry_is_not_limited_to_ten_attempts(
     feed_lock_module._retry_contended_lock(acquire)  # noqa: SLF001
 
     assert attempts == 13
+
+
+@pytest.mark.parametrize("http_status", [404, 410])
+def test_definitive_404_or_410_closes_published_row_when_enforced(
+    tmp_path: Path, http_status: int
+) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    row = _canonical_feed_row("availability_closed")
+    row["jobLink"] = "https://example.com/jobs/closed"
+    write_job_lifecycle_state(
+        data_dir / "jobs-lifecycle-state.json",
+        {
+            "job-1": {
+                "status": "active",
+                "availabilityId": "availability_closed",
+                "availabilityStatus": "available",
+                "availabilityVerifiedAt": "2026-07-01T10:00:00+00:00",
+                "title": row["title"],
+                "company": row["company"],
+                "jobLink": row["jobLink"],
+                "source": "fixture",
+            }
+        },
+    )
+    (data_dir / "jobs-unified.json").write_text(json.dumps([row]), encoding="utf-8")
+    with BaluffoStore(data_dir) as storage:
+        storage.set_authority_mode("jobsFeed", "sqlite", reason="test-cutover")
+        JobRuntimeStore(storage).replace_feed(run_id="seed", rows=[row])
+
+    class Validator:
+        def check(self, url: str) -> dict[str, Any]:
+            return classify_direct_response(
+                DirectResponse(http_status, url),
+                original_url=url,
+                checked_at="2026-07-10T10:00:00+00:00",
+            )
+
+    service = JobAvailabilityService(
+        data_dir=data_dir,
+        local_store_factory=lambda: None,
+        validator=Validator(),
+        enforce_direct=True,
+    )
+    started = service.start({"availabilityId": "availability_closed"})
+    status = _wait_for_terminal_status(service, started["runId"])
+
+    assert status["status"] == "succeeded"
+    assert status["result"]["enforced"] is True
+    assert status["result"]["applied"] is True
+    assert status["result"]["availabilityStatus"] == "unavailable"
+    assert status["result"]["availabilityEvidence"]["kind"] == "direct_closed"
+    assert status["result"]["availabilityEvidence"]["httpStatus"] == http_status
+    lifecycle = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
+    assert lifecycle["job-1"]["availabilityStatus"] == "unavailable"
+    assert lifecycle["job-1"]["availabilityClosureOrigin"] == "direct"
+    assert read_json(data_dir / "jobs-unified.json", []) == []
+    with BaluffoStore(data_dir) as storage:
+        assert JobRuntimeStore(storage).current_rows() == []
+    tombstones = read_availability_tombstones(data_dir / "jobs-availability-tombstones.json")
+    assert "availability_closed" in tombstones
