@@ -141,9 +141,11 @@ def _row_id_url(source_id: str) -> str:
     return ""
 
 
-def _repointable_urls(row: dict[str, Any]) -> set[str]:
+def _repointable_urls(row: dict[str, Any], *, target: str) -> set[str]:
+    """Return old URLs a fix may repoint, never including the target itself."""
     values = {_norm_url(row.get(key)) for key in URL_FIELD_KEYS}
     values.add(_norm_url(_row_id_url(str(row.get("id") or ""))))
+    values.discard(_norm_url(target))
     values.discard("")
     return values
 
@@ -262,7 +264,7 @@ def _clean_metadata(row: dict[str, Any]) -> None:
 
 
 def _apply_url_fix(row: dict[str, Any], target: str) -> None:
-    old_values = _repointable_urls(row)
+    old_values = _repointable_urls(row, target=target)
     if not any(key in row for key in URL_FIELD_KEYS):
         raise ValueError(f"row {row.get('id')} has no careersUrl/listing_url field")
     for key in URL_FIELD_KEYS:
@@ -536,7 +538,7 @@ def _selected_row_problems(
 def _fixed_row_problems(row_id: str, before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     problems: list[str] = []
     target = URL_FIXES[row_id]
-    old_urls = _repointable_urls(before)
+    old_urls = _repointable_urls(before, target=target)
     for key in URL_FIELD_KEYS:
         if key in before and after.get(key) != target:
             problems.append(f"{row_id} {key} is not {target}")
