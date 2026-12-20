@@ -9,6 +9,13 @@ description: Ship Baluffo desktop and container releases; handle shared desktop/
 
 Use this skill to run Baluffo release work without rediscovering the release path or repeating known CI/tag mistakes. Treat repo docs, source, tests, and `AGENTS.md` as canonical; use Basic Memory only for recent release gotchas and handoff continuity.
 
+## Release Checklist
+
+1. Unit tests pass for every change.
+2. The changed path was rehearsed with a real local run from source in an isolated data folder, and the real output was checked. This is mandatory for pipeline, fetch, startup cleanup, finalize, or UI changes; unit tests do not replace it. Use `docs/testing.md` (`Local rehearsal before release`). No live-data copy is needed; a real fetch gets real jobs.
+3. Local gates and `npm run release:preflight` pass on the exact release commit, then the release is published through the normal workflow.
+4. After release, check the deployed host. The Umbrel host is never a test bench and is never used for pre-release testing.
+
 ## Workflow
 
 1. Start from repo instructions.
@@ -23,11 +30,11 @@ Use this skill to run Baluffo release work without rediscovering the release pat
    - For desktop release work after container patch cycles, compare the latest public desktop tag with current `main`; if shared fixes accumulated, prefer a new rollup version and desktop-facing changelog entry instead of tagging a narrow container patch note.
 
 3. Run local gates in increasing risk order.
-   - Prefer the documented narrow gates first when investigating a release blocker.
+   - Prefer the documented narrow gates first when investigating a release blocker, but do not treat them as release proof for pipeline, fetch, startup cleanup, finalize, or UI changes; run the real local rehearsal from `docs/testing.md` as well.
    - For a ready release, use the repo release preflight from `docs/RELEASE.md`.
    - Build local portable artifacts only when the docs call for it or when artifact inspection is needed.
    - For packaged failures, inspect the smoke report JSON and runtime artifacts before changing tests or retrying.
-   - For container releases, follow the dedicated lane in `docs/RELEASE.md`: focused gates, Docker build or clean-context fallback, published-image sync readiness, live route checks when a host is in scope, and a manual or scheduled pipeline smoke before closeout. When shipping the Umbrel app-store channel, keep the app manifest and Compose image tag aligned with `src/app_version.py` and verify the updated store install on the Umbrel host.
+   - For container releases, follow the dedicated lane in `docs/RELEASE.md`: focused gates, a real local rehearsal of the changed path from source in an isolated data folder, Docker build or clean-context fallback, published-image sync readiness, and a manual or scheduled pipeline smoke before closeout. Live route checks on a deployed host and the updated Umbrel store install check happen after release, never before. When shipping the Umbrel app-store channel, keep the app manifest and Compose image tag aligned with `src/app_version.py`.
 
 4. Publish or recover carefully.
    - Never move, delete, or recreate release tags without explicit user approval.
@@ -106,6 +113,9 @@ Use this lane for container-only Baluffo patches where the desktop tag remains u
 ## Guardrails
 
 - Do not use `--no-verify`.
+- Do not release a pipeline, fetch, startup cleanup, finalize, or UI change that has only unit tests and no real local run in an isolated data folder.
+- Do not use the Umbrel host as a test bench before release.
+- Do not add a new feature, screen, Runs/Operations row, field, or visible change without Andrea's explicit approval. Release in small batches, each tested locally and released on its own.
 - Do not treat console logs alone as packaged smoke evidence when artifacts are available.
 - Do not assume a failed tagged workflow means no assets were published; inspect the release first.
 - Do not add dependencies or broaden release scope without explicit user approval.

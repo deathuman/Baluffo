@@ -444,6 +444,13 @@ AppImage execution notes:
 
 ## Verification Checklist
 
+### Release Testing Order
+
+- [ ] Unit tests pass for every change.
+- [ ] The changed path has a real local run from source in an isolated data folder, with the real output checked. This is mandatory for pipeline, fetch, startup cleanup, finalize, or UI changes; unit tests do not replace it. Commands and pass criteria live in [`testing.md`](testing.md) (Local rehearsal before release). No live-data copy is needed: a real fetch gets real jobs.
+- [ ] `npm run release:preflight` passes on the exact commit to release, then the release is published through the normal workflow.
+- [ ] The deployed host check runs after release only. The Umbrel host is never a pre-release test bench.
+
 ### Shared Release Gates
 
 Before any release:
@@ -488,7 +495,7 @@ Before any release:
    - `gh run download <run-id> --dir .tmp/release-run-<run-id>`
    - Inspect the packaged smoke report JSON first when a packaged desktop lane fails.
 4. Validate any declared migrations and rollback behavior.
-5. Rehearse the release on a staging machine before publish.
+5. Rehearse the changed path with a real local run from source before publish; see [`testing.md`](testing.md) (Local rehearsal before release). Never use the Umbrel host as a pre-release test bench.
 
 ### Shared Desktop + Container Public Closeout
 
@@ -834,6 +841,8 @@ Bumping straight from one released section to the next (as 0.3.004 and 0.3.005 d
 
 ### Container / Umbrel Verification
 
+The Umbrel host is a deployed-run check after release, never a pre-release test bench. Rehearse container and UI changes locally from source first ([`testing.md`](testing.md), Local rehearsal before release).
+
 Container builds use the checked-in `Dockerfile` and run:
 
 ```powershell
@@ -868,7 +877,7 @@ The normal push and pull-request container workflow filters `umbrel-app-store.ym
 
 Raw LAN exposure is a supported deployment choice for this channel. Anyone who can reach the host port can access Baluffo UI, Admin, and local-data routes, so do not expose the port to the Internet, public Wi-Fi, or broad VPN peers. The container service is still browser same-origin and must not emit wildcard CORS allow headers for arbitrary external origins.
 
-When a host deployment is in scope, live smoke is required before closeout. Verify:
+When a host deployment is in scope, post-release live smoke is required before closeout. Verify:
 
 1. `/ops/health.appVersion` matches the shipped version, `startupReady == true`, and the pipeline is idle unless the smoke is intentionally running.
 2. `admin.html` and `jobs.html` return HTTP 200 with fresh cache-busted frontend modules.
