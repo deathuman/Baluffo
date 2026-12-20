@@ -1,13 +1,122 @@
 # Testing
 
 > - **Status:** Active
-> - **Use this when:** choosing the narrowest verification step, finding relevant test files, or understanding fixture layout
-> - **Canonical for:** test commands, targeted test routing, and fixture references
+> - **Use this when:** choosing verification steps, running the local rehearsal before release, finding relevant test files, or understanding fixture layout
+> - **Canonical for:** test commands, local rehearsal commands, targeted test routing, and fixture references
 > - **Not canonical for:** runtime architecture or data contracts
 > - **Then inspect:** the nearest `tests/` module for the subsystem you changed
-> - **Last updated:** 2026-12-04
+> - **Last updated:** 2026-12-20
 
 This document owns the verification matrix for Baluffo. Keep build, test, and fixture guidance here instead of repeating command tables in routing docs.
+
+## Local rehearsal before release
+
+Unit tests always run for every change. Any change to pipeline, fetch, startup cleanup, finalize, or UI must also be tested with a real local run from source before release. Use an isolated data folder and check the real output. No copy of live data is needed: a real fetch gets real jobs on a fresh run.
+
+Use a fresh folder under gitignored `_out/` for each run (`_out/local-rehearsal/...` below). Never point these commands at repo `data/`. The Umbrel host is never a test bench; host checks happen only after release.
+
+### Web app (bridge UI)
+
+Start the real web app and bridge against an isolated data folder:
+
+```bash
+python src/dev_admin_supervisor.py --no-browser --data-dir _out/local-rehearsal/web --site-port 8080 --bridge-port 8877
+```
+
+In another terminal, check the bridge and pages, then open the changed screen in a browser:
+
+```bash
+curl -s http://127.0.0.1:8877/ops/health
+curl -s -o /dev/null -w "%{http_code}\n" "http://127.0.0.1:8080/jobs.html?desktop=1&bridgePort=8877&bridgeHost=127.0.0.1"
+curl -s -o /dev/null -w "%{http_code}\n" "http://127.0.0.1:8080/admin.html?desktop=1&bridgePort=8877&bridgeHost=127.0.0.1"
+```
+
+Stop it with Ctrl+C, or `python src/dev_admin_supervisor.py stop --data-dir _out/local-rehearsal/web`.
+
+- Output checks: `/ops/health` returns 200 JSON with `appVersion` and `startupReady: true`; both pages return 200; `_out/local-rehearsal/web/` holds the bridge and startup files (`admin-bridge-events.jsonl`, `desktop-startup-metrics.jsonl`, `source-registry-active.json`, lifecycle rows); repo `data/` is unchanged.
+- Pass: the page and the changed screen load against the real bridge with no console errors or blank panels, and the visible result matches the change. For a UI change, inspect it in the browser; a unit test or syntax check is not enough.
+
+### Pipeline task
+
+Run the real pipeline into isolated output (the same task as `npm run dev:pipeline`, with its own folder):
+
+```bash
+python -m src.jobs.pipeline --output-dir _out/local-rehearsal/pipeline --force-refresh-all --quiet
+```
+
+Check the report and feed after the command finishes:
+
+```bash
+python -c "import json; from pathlib import Path; p=Path('_out/local-rehearsal/pipeline'); r=json.loads((p/'jobs-fetch-report.json').read_text(encoding='utf-8')); rows=json.loads((p/'jobs-unified.json').read_text(encoding='utf-8')); print('outputCount=', r['summary'].get('outputCount'), 'unifiedRows=', len(rows), 'failedSources=', r['summary'].get('failedSources'))"
+```
+
+- Output checks: exit code 0; stdout reports `Jobs fetch completed. Final output: N deduplicated jobs ... Report: _out/local-rehearsal/pipeline/jobs-fetch-report.json`; `jobs-fetch-report.json`, `jobs-unified.json`, and `jobs-unified-light.json` exist only under `_out/local-rehearsal/pipeline/`; the check prints `unifiedRows` greater than zero for a full run.
+- Pass: the real pipeline completes, keeps real jobs, writes the feed and report under the isolated folder, and the changed pipeline/finalize output is visible in the report or feed. A clean clone needs no live-data copy.
+
+### Fetch
+
+Run a targeted real fetch with an isolated output folder:
+
+```bash
+python src/jobs_fetcher.py --output-dir _out/local-rehearsal/fetch --only-sources <loader-name> --force-refresh-all --ignore-circuit-breaker
+```
+
+For a full real fetch, drop `--only-sources <loader-name> --ignore-circuit-breaker` and keep `--output-dir`:
+
+```bash
+python src/jobs_fetcher.py --output-dir _out/local-rehearsal/fetch-full --force-refresh-all --max-workers 4
+```
+
+- Output checks: exit code 0; stdout prints `Jobs fetch completed. Final output: N deduplicated jobs ...`; `jobs-unified.json`, `jobs-fetch-report.json`, `jobs-source-state.json`, and `jobs-success-cache.json` are under the isolated output folder; for the targeted fetch, `N` is greater than zero for a source that collects jobs.
+- Pass: the real fetch writes only under `_out/local-rehearsal/...`, the feed contains the jobs (or the changed fetch path's expected rows), and the report reflects them. Never omit `--output-dir`: without it the run writes into repo `data/`.
+
+### Startup and sheet cleanup
+
+Run the real bridge startup on a fresh isolated folder and check the startup journal:
+
+```bash
+python src/admin_bridge.py --host 127.0.0.1 --port 8877 --data-dir _out/local-rehearsal/startup
+```
+
+Wait until `_out/local-rehearsal/startup/desktop-startup-metrics.jsonl` has a `desktop_bridge_startup_step_finished` row with `payload.step == "registry_sheet_cleanup"` (and `/ops/health` answers 200), then stop the bridge with Ctrl+C.
+
+To exercise an actual cleanup instead of a no-op on the clean seed, seed a separate isolated folder with a dead-sheet row whose URL fields already hold the verified target while its id still carries the old URL (this exercises both metadata cleanup and URL-fix verification) before starting the bridge:
+
+```bash
+python - <<'PY'
+import json
+from pathlib import Path
+
+root = Path("_out/local-rehearsal/sheet-cleanup")
+root.mkdir(parents=True, exist_ok=True)
+row = {
+    "id": "static:listing_url:https://maglab.com.tr/career/",
+    "name": "MagicLab (Sheet)",
+    "adapter": "static",
+    "studio": "MagicLab",
+    "registryState": "active",
+    "careersUrl": "https://www.maglab.com.tr/careers",
+    "listing_url": "https://www.maglab.com.tr/careers",
+    "pages": ["https://www.maglab.com.tr/careers"],
+    "sourceDirectory": "game_studios_sheet",
+    "sourceDirectoryUrl": "https://docs.google.com/spreadsheets/d/1nHKWmwElNhap2It0jY7QHaRIdWojhaKt6Mll4UBOTT4/edit",
+    "evidenceSource": "game_studios_sheet",
+    "keepMe": "unchanged",
+}
+(root / "source-registry-active.json").write_text(json.dumps([row]), encoding="utf-8")
+(root / "source-registry-pending.json").write_text("[]\n", encoding="utf-8")
+(root / "source-registry-rejected.json").write_text("[]\n", encoding="utf-8")
+PY
+python tools/source_registry_sheet_cleanup.py --data-dir _out/local-rehearsal/sheet-cleanup
+python src/admin_bridge.py --host 127.0.0.1 --port 8877 --data-dir _out/local-rehearsal/sheet-cleanup
+```
+
+The offline tool prints the dry-run plan and writes nothing. The bridge startup runs the automatic cleanup. Stop the bridge after the `registry_sheet_cleanup` startup step finishes.
+
+- Output checks: dry-run exits 0 with `"ok": true`, `"sheetRows": {"active": 1, ...}`, and one entry in `perRowChanges` for the row; startup metrics have `payload.step == "registry_sheet_cleanup"` with `payload.status == "applied"`, `payload.changedCount == 1`, and an empty `errorCode`; `admin-bridge-events.jsonl` has no `registry_sheet_cleanup_startup_failed`; a `source-registry-sheet-cleanup-backup-*` folder exists; `/ops/history` or `admin-task-lifecycle.json` has one `registry_sheet_cleanup` run with succeeded status; the cleaned row has no `sourceDirectory`/`sourceDirectoryUrl`, `evidenceSource == "url"`, the target URLs are unchanged (no false `pages still carries the old URL` failure), and `keepMe == "unchanged"`. A second startup is a no-op with no new backup or history row.
+- Pass: cleanup applies and verifies on the isolated folder, the metadata and URL results match the plan, and startup stays healthy. To test the explicit apply CLI, stop the app and run `python tools/source_registry_sheet_cleanup.py --data-dir <isolated-dir> --apply --expect-active-sheet-rows <dry-run active> --expect-pending-sheet-rows <dry-run pending>`.
+
+**Post-release host check (Umbrel and other deployed hosts).** Do not run rehearsal commands against the Umbrel host. Check it only after a release is deployed, following [`RELEASE.md`](RELEASE.md) (Container / Umbrel Verification).
 
 Python dependency installs that need reproducible runtime parity should use `requirements-lock.txt`. Regenerate it from the human-edited `requirements.txt` with:
 
@@ -137,13 +246,13 @@ Use the repo-native perf entrypoints before adding new benchmark tooling:
 | Goal | Command | Output location |
 |------|---------|-----------------|
 | Complete benchmark report | `npm run perf:complete` | `_out/perf-complete/summary.json` plus the timestamped run directory |
-| Complete benchmark with live bridge sample | `python scripts/perf_complete.py --bridge-base-url http://192.168.50.61:8877` | `_out/perf-complete/summary.json` plus a bounded live bridge sample |
-| Complete benchmark with multi-timeout live sample | `python scripts/perf_complete.py --bridge-base-url http://192.168.50.61:8877 --bridge-timeouts 3,10,30` | Same as complete benchmark, with live request rows for each timeout |
+| Complete benchmark with live bridge sample | `python scripts/perf_complete.py --bridge-base-url http://127.0.0.1:8877` | `_out/perf-complete/summary.json` plus a bounded live bridge sample |
+| Complete benchmark with multi-timeout live sample | `python scripts/perf_complete.py --bridge-base-url http://127.0.0.1:8877 --bridge-timeouts 3,10,30` | Same as complete benchmark, with live request rows for each timeout |
 | Complete benchmark with a Chrome DevTools trace | `python scripts/perf_complete.py --chrome-trace C:\path\to\Trace.json.gz` | Same complete benchmark, with Chrome LCP, slow resource, user timing, and long-task evidence folded into optimization targets |
 | Chrome DevTools trace summary only | `python scripts/chrome_trace_summary.py C:\path\to\Trace.json.gz` | Console JSON summary of LCP candidates, slow resources, user timing spans, and long main-thread tasks |
-| Lightweight page-load audit | `npm run perf:page-load:audit -- --base-url http://192.168.50.61:8877 --pages admin.html,jobs.html` | Console JSON with DOMContentLoaded, LCP element, slow requests, request failures, and known page error text |
-| Live bridge profile sample only | `python scripts/perf_bridge_profile_snapshot.py --bridge-base-url http://192.168.50.61:8877` | `_out/perf-complete/live/<timestamp>/bridge-profile/live/` |
-| Live bridge profile sample with timeout comparison | `python scripts/perf_bridge_profile_snapshot.py --bridge-base-url http://192.168.50.61:8877 --timeouts 3,10,30` | Same live output, with TCP, first-byte, and full-response timing per timeout |
+| Lightweight page-load audit | `npm run perf:page-load:audit -- --base-url http://127.0.0.1:8877 --pages admin.html,jobs.html` | Console JSON with DOMContentLoaded, LCP element, slow requests, request failures, and known page error text |
+| Live bridge profile sample only | `python scripts/perf_bridge_profile_snapshot.py --bridge-base-url http://127.0.0.1:8877` | `_out/perf-complete/live/<timestamp>/bridge-profile/live/` |
+| Live bridge profile sample with timeout comparison | `python scripts/perf_bridge_profile_snapshot.py --bridge-base-url http://127.0.0.1:8877 --timeouts 3,10,30` | Same live output, with TCP, first-byte, and full-response timing per timeout |
 | Startup bridge A/B experiment | `python scripts/perf_startup_bridge_ab.py --pairs 5 --pages jobs,admin` | `_out/perf-complete/startup-bridge-ab/<timestamp>/startup-bridge-ab-summary.json` |
 | Slowest Python tests | `npm run perf:py:timing` | Console output only |
 | Isolated discovery sanity benchmark | `npm run perf:discovery:benchmark` | `_out/perf-sanity-discovery/` |
@@ -157,6 +266,7 @@ Use the repo-native perf entrypoints before adding new benchmark tooling:
 | UI geometry review against a running site | `npm run review:ui -- --site http://127.0.0.1:8080` | `_out/ui-review/report.json` plus screenshots: pager cell count and left edges per page, the 430 px pager overflow, Admin busy-button width deltas, and Jobs page screenshots in both themes |
 
 Notes:
+- Bridge sample commands in the table above target a running local bridge at `http://127.0.0.1:8877`. Umbrel host checks are post-release only; never use the Umbrel host as a pre-release test target.
 - `perf_pipeline_stages.py` reads the persisted `stageLedger` from the terminal lifecycle row. Stage rows include top-level stages (`discovery`, `fetch`, ...), sub-stage observations from each child task's `taskProgress.phaseKey` transitions (`fetch/loading_state`, `discovery/probing_candidates`), and the ledger-only `<child>/report_terminal` boundary the pipeline records when it accepts a child's terminal report (so the hand-off before `feed_projection` is attributable). Inside fetch's `loading_state` we emit three finer splits (`loading_state/read_source_state`, `loading_state/seed_redirect_cache`, `loading_state/read_lifecycle_state`, now a fingerprint-only check) so the per-read and change-detection costs inside the dominant stage are visible without profiling.
 - `perf_admin_seed.py --from-volume-path` expects the *data* directory, not a repo root: pass `data` for this checkout, or the host's mounted `/data` directory for a deployed container. Passing the repo root exits with an explicit error instead of silently copying 0 files. Each whitelisted artifact is accepted as either the plain file or its `.gz` sibling, because a container `/data` keeps them flat while this repo's `data/` stores some registry and feed artifacts gzip-on-disk. The summary prints the copied count and names any whitelisted artifacts absent from the source.
 - `tools/measurements/pipeline/full_pipeline_memory.py` is dependency-free development instrumentation for a running Linux container. It copies the sampler into the container, triggers the real pipeline request with `{"jobsPageLoadedCount":0}`, samples cgroup v2/v1 memory and `/proc` process RSS/PSS, and correlates samples with live phase progress. Treat cgroup `memory.peak` and `memory.events` as authoritative; Docker `MemUsage` is only a sampled working-set signal. The sampler does not change runtime behavior or add application dependencies.
@@ -979,6 +1089,8 @@ Still run `npm run typecheck:py` yourself before pushing Python changes, especia
 - JavaScript/frontend unit change: `npm run test:frontend:unit`
 - Browser or page-flow change: `npm run test:smoke`
 - Broad or risky change: `npm run verify`
+
+Focused unit checks are only the first step. For pipeline, fetch, startup cleanup, finalize, or UI changes, also run the real local rehearsal from [Local rehearsal before release](#local-rehearsal-before-release) and check the real output before release; unit tests alone are not release proof. The Umbrel host is post-release verification only.
 
 If you switch Python interpreters or recreate the local environment, run `npm run lint:precommit:changed` before starting refactor work. Hook setup also expects `python -m mypy --version` to succeed in the active interpreter.
 
