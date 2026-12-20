@@ -4,7 +4,7 @@ name: Baluffo
 tagline: Find and save game industry jobs
 icon: https://raw.githubusercontent.com/deathuman/Baluffo/main/packaging/baluffo.png
 category: Development
-version: "0.3.103"
+version: "0.3.104"
 port: 8877
 description: >-
   Discover game industry jobs from studios worldwide. Filter openings, save jobs,
@@ -19,22 +19,13 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Release 0.3.103
+  Release 0.3.104
 
 
   **Fixed**
 
-  - Startup sheet cleanup: rows whose URL fields already hold the verified target URL no longer fail verification with a false "pages still carries the old URL" error. Cleanup ignores the target when it builds the old-URL set for every URL fix and row shape, so it can clean the sheet metadata, verify clean, and keep both target rows with their new URL. Genuine old URLs still fail verification.
+  - Container availability enforcement: the runtime image now sets `BALUFFO_AVAILABILITY_DIRECT_ENFORCE=1` by default (`40baa0ed`), so the first availability sweep runs with `sweepCoverage.mode = enforced` and closes dead rows instead of leaving them published. The container lost enforcement on 2026-11-01 in `a6adb2cd`, which dropped the `web.environment` block while restoring the store manifest. 4,029 published rows currently have a definitive 404/410. The local and test shadow defaults stay unchanged, and there is no UI change and no new Runs row.
 
-
-  **Release process and docs**
-
-  - Local rehearsal before release: release rules and testing guidance now require unit tests for every change and a real local run from source in an isolated data folder for pipeline, fetch, startup cleanup, finalize, and UI changes before release. The Umbrel host is used only for checks after release. The testing guide adds exact local rehearsal commands for the web app, pipeline, fetch, and startup/sheet cleanup, with output checks and pass criteria.
-
-  - Guidance updates: AI guidance now treats focused checks as the first step before local rehearsal, uses one logical change per commit, and keeps small locally tested releases. Local setup, contribution, README, PR template, Copilot instructions, docs index, and triage skills now match the local rehearsal and post-release Umbrel rules.
-
-  - Container build guard: `.state` handoff notes are now classified as non-shipped and excluded from container build path filters, so state-only commits do not trigger a container rebuild or fail the published-version gate. A regression test covers the classification and path parity.
-
-  - Release records: recorded the 0.3.102 release verification and the state-push follow-up, including the green checks after the guardrail update.
+  - Validation: two new tests cover the Dockerfile default flowing through container availability wiring and a published JSON+SQLite feed row closing on a definitive 404/410 under enforcement. The test LOC baseline was updated for the new tests, and a local run from source closed a real 404 row and removed it from JSON and SQLite.
 storage:
   dataRoot: data
