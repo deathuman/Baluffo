@@ -54,6 +54,41 @@ test("marks a hold that is over its time and growth budgets", () => {
   assert.equal(summary.overBudget, true);
 });
 
+test("does not mark a wait-only hold over budget from heldForS alone", () => {
+  const summary = storageHoldSummary(
+    heldHold({
+      heldForS: 1853,
+      debt: { databaseGrowthBytes: 1_000_000, walGrowthBytes: 2_600_000, growthBytes: 3_600_000 },
+      exceeded: ["time"],
+      overBudget: true,
+      cleanupRunning: false,
+      cleanupRunS: 0,
+      cleanupTimeExceeded: false
+    }),
+    formatBytes
+  );
+
+  assert.equal(summary.overBudget, false);
+  assert.doesNotMatch(summary.detail, /over/);
+});
+
+test("marks a cleanup run that itself overran its time budget", () => {
+  const summary = storageHoldSummary(
+    heldHold({
+      cleanupRunning: true,
+      cleanupRunS: 960,
+      cleanupTimeExceeded: true,
+      exceeded: ["time"],
+      overBudget: true
+    }),
+    formatBytes
+  );
+
+  assert.equal(summary.overBudget, true);
+  assert.match(summary.detail, /Cleanup 16m 0s/);
+  assert.match(summary.detail, /over 15m 0s budget/);
+});
+
 test("renders the hold inside the maintenance card", () => {
   const html = renderStorageMaintenanceHtml(
     { status: "held-active-task", running: false },

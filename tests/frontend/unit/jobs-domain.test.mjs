@@ -211,16 +211,13 @@ test("jobs domain derives freshness scores, sources, and invalid timestamp fallb
   }
 
   const nowMs = Date.parse("2026-03-08T00:00:00.000Z");
-  for (const [caseId, input, expectedSource, expectedAge] of [
-    ["posted-at", { postedAt: "2026-03-06T00:00:00.000Z" }, "postedAt", 2],
-    ["fetched-at", { postedAt: "", fetchedAt: "2026-03-01T00:00:00.000Z" }, "fetchedAt", 7]
-  ]) {
-    const freshness = deriveFreshness(input, { nowMs });
-    assert.equal(freshness.freshnessSource, expectedSource, caseId);
-    assert.equal(freshness.freshnessAgeDays, expectedAge, caseId);
-    assert.ok(freshness.freshnessScore >= 16 && freshness.freshnessScore <= 40, caseId);
-  }
+  const freshness = deriveFreshness({ postedAt: "2026-03-06T00:00:00.000Z" }, { nowMs });
+  assert.equal(freshness.freshnessSource, "postedAt", "posted-at");
+  assert.equal(freshness.freshnessAgeDays, 2, "posted-at");
+  assert.ok(freshness.freshnessScore >= 16 && freshness.freshnessScore <= 40, "posted-at");
 
+  const fetchedOnly = deriveFreshness({ postedAt: "", fetchedAt: "2026-03-01T00:00:00.000Z" }, { nowMs });
+  assert.deepEqual([fetchedOnly.freshnessSource, fetchedOnly.freshnessAgeDays, fetchedOnly.freshnessScore], ["", null, null]);
   const invalid = deriveFreshness({ postedAt: "bad", fetchedAt: "" });
   assert.equal(invalid.freshnessScore, null, "invalid-direct-score");
   assert.equal(invalid.freshnessAgeDays, null, "invalid-direct-age");

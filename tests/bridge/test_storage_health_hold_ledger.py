@@ -60,8 +60,11 @@ def test_storage_compaction_hold_status_names_the_run_and_its_growth(
             "walGrowthBytes": 2_000,
             "growthBytes": 6_000,
         }
-        assert hold["exceeded"] == ["time", "growth"]
+        assert hold["exceeded"] == ["growth"]
         assert hold["overBudget"] is True
+        assert hold["cleanupRunning"] is False
+        assert hold["cleanupRunS"] == 0.0
+        assert hold["cleanupTimeExceeded"] is False
         assert hold["heldBy"]["etaS"] == round(hold["heldForS"], 1)
     finally:
         set_storage_compaction_hold(False)
@@ -82,6 +85,116 @@ def test_storage_compaction_hold_ledger_attaches_a_late_start_row(tmp_path: Path
 
         assert hold["heldBy"]["runIds"] == ["fetch_late"]
         assert hold["heldForS"] >= 4 * 60
+    finally:
+        set_storage_compaction_hold(False)
+        close_storage_stores()
+
+
+def test_waiting_in_a_hold_does_not_consume_the_cleanup_time_budget(
+    tmp_path: Path, monkeypatch
+) -> None:
+    try:
+        store = get_storage_store(tmp_path)
+        monkeypatch.setattr(
+            store, "runtime_retention_status", lambda: {"running": False, "elapsedMs": 0}
+        )
+        monkeypatch.setattr(store, "compaction_status", lambda: {})
+        monkeypatch.setenv("BALUFFO_STORAGE_HOLD_BUDGET_S", "900")
+        monkeypatch.setenv("BALUFFO_STORAGE_HOLD_BUDGET_BYTES", str(256 * 1024 * 1024))
+        monkeypatch.setattr(
+            storage_health_mod,
+            "_runtime_db_file_sizes",
+            lambda _dir: {"databaseBytes": 1_000_000, "walBytes": 0, "shmBytes": 0},
+        )
+        started = (datetime.now(UTC) - timedelta(minutes=31)).isoformat()
+        set_storage_compaction_hold(
+            True,
+            runs=[{"runId": "pipeline_06548580ce", "taskType": "fetch", "startedAt": started}],
+        )
+
+        hold = storage_compaction_hold_status(tmp_path)
+
+        assert hold["heldForS"] >= 30 * 60
+        assert hold["debt"]["growthBytes"] == 0
+        assert hold["exceeded"] == []
+        assert hold["overBudget"] is False
+        assert hold["cleanupRunning"] is False
+        assert hold["cleanupRunS"] == 0.0
+        assert hold["cleanupTimeExceeded"] is False
+    finally:
+        set_storage_compaction_hold(False)
+        close_storage_stores()
+
+
+def test_a_cleanup_run_that_itself_overruns_keeps_the_time_warning(
+    tmp_path: Path, monkeypatch
+) -> None:
+    try:
+        store = get_storage_store(tmp_path)
+        monkeypatch.setattr(
+            store,
+            "runtime_retention_status",
+            lambda: {"running": True, "elapsedMs": 1_000_000},
+        )
+        monkeypatch.setattr(store, "compaction_status", lambda: {"running": False})
+        monkeypatch.setenv("BALUFFO_STORAGE_HOLD_BUDGET_S", "900")
+        monkeypatch.setenv("BALUFFO_STORAGE_HOLD_BUDGET_BYTES", str(256 * 1024 * 1024))
+        monkeypatch.setattr(
+            storage_health_mod,
+            "_runtime_db_file_sizes",
+            lambda _dir: {"databaseBytes": 1_000_000, "walBytes": 0, "shmBytes": 0},
+        )
+        set_storage_compaction_hold(
+            True,
+            runs=[{"runId": "pipeline_cleanup_slow", "taskType": "fetch"}],
+        )
+
+        hold = storage_compaction_hold_status(tmp_path)
+
+        assert hold["exceeded"] == ["time"]
+        assert hold["overBudget"] is True
+        assert hold["cleanupRunning"] is True
+        assert hold["cleanupRunS"] >= 1000
+        assert hold["cleanupTimeExceeded"] is True
+    finally:
+        set_storage_compaction_hold(False)
+        close_storage_stores()
+
+
+def test_a_budget_exceeded_compaction_keeps_the_time_warning(tmp_path: Path, monkeypatch) -> None:
+    try:
+        store = get_storage_store(tmp_path)
+        monkeypatch.setattr(
+            store, "runtime_retention_status", lambda: {"running": False, "elapsedMs": 0}
+        )
+        monkeypatch.setattr(
+            store,
+            "compaction_status",
+            lambda: {
+                "running": False,
+                "status": "budget-exceeded",
+                "durationMs": 950_000,
+                "budgetMs": 900_000,
+            },
+        )
+        monkeypatch.setenv("BALUFFO_STORAGE_HOLD_BUDGET_S", "900")
+        monkeypatch.setenv("BALUFFO_STORAGE_HOLD_BUDGET_BYTES", str(256 * 1024 * 1024))
+        monkeypatch.setattr(
+            storage_health_mod,
+            "_runtime_db_file_sizes",
+            lambda _dir: {"databaseBytes": 1_000_000, "walBytes": 0, "shmBytes": 0},
+        )
+        set_storage_compaction_hold(
+            True,
+            runs=[{"runId": "pipeline_cleanup_budget", "taskType": "fetch"}],
+        )
+
+        hold = storage_compaction_hold_status(tmp_path)
+
+        assert hold["exceeded"] == ["time"]
+        assert hold["overBudget"] is True
+        assert hold["cleanupTimeExceeded"] is True
+        assert hold["cleanupRunS"] >= 900
     finally:
         set_storage_compaction_hold(False)
         close_storage_stores()

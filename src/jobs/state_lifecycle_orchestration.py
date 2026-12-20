@@ -20,7 +20,7 @@ from src.jobs.common.config import (
 )
 from src.jobs.common.datetime_utils import parse_datetime, to_iso
 from src.jobs.common.non_job_rows import is_non_job_provider_row
-from src.jobs.common.origin_junk import count_active_junk_class_rows
+from src.jobs.common.origin_junk import count_active_junk_class_rows, is_junk_provenance_row
 from src.jobs.models import CanonicalJob
 from src.jobs.row_payload import (
     LEGACY_ROW_COPY_ON_WRITE,
@@ -153,6 +153,8 @@ def _apply_non_job_missing_entry(
     finished_at: str,
     lifecycle_rows_owned: bool,
 ) -> bool:
+    if is_junk_provenance_row(entry, source={"id": clean_text(entry.get("source"))}):
+        return False
     if not is_non_job_provider_row(entry):
         return False
     if _normalize_availability_status(entry) == "unavailable":

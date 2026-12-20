@@ -42,7 +42,7 @@ from src.jobs.page_gating import (
 from src.jobs.text_utils import clean_text, normalize_url
 from src.shared.dead_listing import mark_dead_listing_failure
 
-from .static_runtime import StaticSourceContext, drop_non_game_rows
+from .static_runtime import StaticSourceContext, drop_non_game_rows, drop_non_job_rows
 
 
 def _static_plugin_context(ctx: StaticSourceContext) -> AdapterPluginContext | None:
@@ -429,9 +429,11 @@ def _finalize_plugin_fast_path(
     # have already selected game-industry rows. Keep their confirmed craft roles
     # even where the common title vocabulary cannot classify them; every other
     # plugin still uses the shared feed filter.
-    dropped = 0 if plugin_name in {"studiogloam", "gamejobs_work"} else drop_non_game_rows(ctx)
+    if plugin_name not in {"studiogloam", "gamejobs_work"}:
+        drop_non_game_rows(ctx)
+    drop_non_job_rows(ctx)
     ctx.entry_report["fetchedCount"] = len(ctx.pages)
-    ctx.entry_report["keptCount"] = len(plugin_jobs) - dropped
+    ctx.entry_report["keptCount"] = ctx.current_source_kept_count()
     rejected_static_artifacts = max(0, original_plugin_count - len(plugin_jobs))
     if rejected_static_artifacts:
         ctx.entry_report["staticArtifactRowsRejected"] = rejected_static_artifacts

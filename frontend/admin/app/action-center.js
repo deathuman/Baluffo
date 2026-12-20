@@ -389,21 +389,41 @@ function evaluateStorageRunAttention(storageData, reclaimData) {
     const error = clip(maintenance.error);
     findings.push(`Maintenance failed${error ? `: ${error}` : ""}`);
   }
-  // A hold is normal while a task runs; a hold that has outlasted its time or
-  // growth budget is debt the operator should see, not waiting to discover.
+  // A hold is normal while a task runs.  Only real growth past its budget or
+  // a cleanup run that itself overran raises this; waiting time behind a fetch
+  // must never consume the cleanup time budget.
   const hold = storageData?.storage?.compaction?.hold;
-  if (hold && hold.held === true && hold.overBudget === true) {
-    const runIds = Array.isArray(hold.heldBy?.runIds) ? hold.heldBy.runIds : [];
-    const run = clip(runIds[0]);
-    const heldS = Number(hold.heldForS) || 0;
+  if (hold && hold.held === true) {
+    const rawExceeded = Array.isArray(hold.exceeded) ? hold.exceeded.map(String) : [];
     const growth = Number(hold.debt?.growthBytes) || 0;
-    const parts = [];
-    if (heldS > 0) parts.push(`held ${Math.max(1, Math.round(heldS / 60))}m`);
-    if (growth > 0) parts.push(`${formatBytes(growth)} grown`);
-    const exceeded = Array.isArray(hold.exceeded) ? hold.exceeded : [];
-    findings.push(
-      `Cleanup queued behind ${run || "an active task"} is over its ${exceeded.join(" and ")} budget${parts.length ? ` (${parts.join(", ")})` : ""}`
-    );
+    const growthBudget = Number(hold.budget?.growthBytes) || 0;
+    const cleanupRunS = Number(hold.cleanupRunS) || 0;
+    const timeBudgetS = Number(hold.budget?.timeS) || 0;
+    const cleanupOverrun = hold.cleanupTimeExceeded === true
+      || (hold.cleanupRunning === true && timeBudgetS > 0 && cleanupRunS >= timeBudgetS);
+    const growthExceeded = rawExceeded.includes("growth")
+      || (growthBudget > 0 && growth >= growthBudget);
+    const legacyTime = rawExceeded.includes("time")
+      && hold.cleanupTimeExceeded === undefined
+      && growthExceeded;
+    const timeExceeded = cleanupOverrun || legacyTime;
+    const exceeded = [];
+    if (timeExceeded) exceeded.push("time");
+    if (growthExceeded) exceeded.push("growth");
+    if (exceeded.length > 0) {
+      const runIds = Array.isArray(hold.heldBy?.runIds) ? hold.heldBy.runIds : [];
+      const run = clip(runIds[0]);
+      const heldS = Number(hold.heldForS) || 0;
+      const parts = [];
+      if (heldS > 0) parts.push(`held ${Math.max(1, Math.round(heldS / 60))}m`);
+      if (timeExceeded && cleanupRunS > 0) {
+        parts.push(`cleanup ran ${Math.max(1, Math.round(cleanupRunS / 60))}m`);
+      }
+      if (growth > 0) parts.push(`${formatBytes(growth)} grown`);
+      findings.push(
+        `Cleanup queued behind ${run || "an active task"} is over its ${exceeded.join(" and ")} budget${parts.length ? ` (${parts.join(", ")})` : ""}`
+      );
+    }
   }
   const reclaim = reclaimData?.storageReclaim;
   const reclaimStatus = String(reclaim?.status || "").trim();

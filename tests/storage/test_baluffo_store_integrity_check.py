@@ -13,6 +13,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from src.bridge import ops_health
 from src.storage.baluffo_store import BaluffoStore
 
 
@@ -120,4 +121,7 @@ def test_an_interrupted_check_is_not_corruption(tmp_path: Path) -> None:
         assert status["status"] == "incomplete"
         assert "budget" in status["error"]
         # An unfinished read proves nothing about the file, so it must not latch.
-        assert store.health()["healthy"] is True
+        health = store.health()
+        assert health["healthy"] is True
+        assert health["integrityCheck"]["status"] == "incomplete"
+        assert ops_health.storage_health_alert({"storage": health}) is None

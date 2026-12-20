@@ -1,30 +1,34 @@
 """Finalization-time row sanitization for known bad provider rows.
 
 The feed is seeded from the previous output, so parser fixes alone do not clean
-rows that are already published.  This pass drops known non-job rows, replaces
-hostname companies with readable studio names, and lets fresh Game Jobs rows
-replace stale seeded rows from the same source.
+rows that are already published.  This pass drops known non-job rows, repairs
+Linktree/PDF labels, replaces hostname companies with readable studio names,
+and lets fresh Game Jobs rows replace stale seeded rows from the same source.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
 from urllib.parse import urlparse
 
 from src.jobs.common.non_job_rows import (
+    classify_non_job_row,
     gamejobs_company_from_description,
     is_non_job_provider_row,
     looks_like_generic_gamejobs_company,
     repair_hostname_company,
+    repair_non_job_row,
 )
 from src.jobs.models import CanonicalJob
+from src.jobs.row_payload import row_payload
 from src.jobs.text_utils import clean_text
 
 
 def _row_payload(row: CanonicalJob) -> dict[str, Any]:
-    return {"title": row.title, "jobLink": row.jobLink}
+    return dict(row_payload(row))
 
 
 def _is_gamejobs_row(row: CanonicalJob) -> bool:
@@ -47,37 +51,59 @@ def _repair_row_company(row: CanonicalJob) -> CanonicalJob:
     return row
 
 
-def _sanitize_row_status(row: Any) -> tuple[Any | None, bool]:
+def _repair_row_fields(row: CanonicalJob) -> CanonicalJob:
+    payload = _row_payload(row)
+    repaired_payload = repair_non_job_row(payload)
+    title = clean_text(repaired_payload.get("title")) or row.title
+    company = clean_text(repaired_payload.get("company")) or row.company
+    repaired_row = row
+    if title != row.title or company != row.company:
+        repaired_row = replace(row, title=title, company=company)
+    return _repair_row_company(repaired_row)
+
+
+def _sanitize_row_status(row: Any) -> tuple[Any | None, str]:
+    """Return ``(cleaned_row | None, non_job_group)``."""
     if not isinstance(row, CanonicalJob):
-        return row, False
-    if is_non_job_provider_row(_row_payload(row)):
-        return None, True
-    return _repair_row_company(row), False
+        return row, ""
+    group = classify_non_job_row(_row_payload(row))
+    if group:
+        return None, group
+    return _repair_row_fields(row), ""
 
 
-def _sanitize_rows_with_count(rows: Sequence[Any]) -> tuple[list[Any], int]:
+def _record_group(groups: Counter[str], group: str) -> None:
+    if group:
+        groups[group] += 1
+
+
+def _sanitize_rows_with_count(
+    rows: Sequence[Any],
+) -> tuple[list[Any], int, Counter[str]]:
     sanitized: list[Any] = []
     removed = 0
+    groups: Counter[str] = Counter()
     for row in rows:
-        cleaned, dropped_non_job = _sanitize_row_status(row)
+        cleaned, group = _sanitize_row_status(row)
         if cleaned is not None:
             sanitized.append(cleaned)
-        elif dropped_non_job:
+        elif group:
             removed += 1
-    return sanitized, removed
+            _record_group(groups, group)
+    return sanitized, removed, groups
 
 
 def _observed_state(
     observed_list: Sequence[Any],
-) -> tuple[set[int], dict[int, tuple[Any | None, bool]], list[Any]]:
+) -> tuple[set[int], dict[int, tuple[Any | None, str]], list[Any]]:
     observed_ids: set[int] = set()
-    observed_map: dict[int, tuple[Any | None, bool]] = {}
+    observed_map: dict[int, tuple[Any | None, str]] = {}
     observed_clean: list[Any] = []
     for row in observed_list:
         row_id = id(row)
         observed_ids.add(row_id)
-        cleaned, dropped_non_job = _sanitize_row_status(row)
-        observed_map[row_id] = (cleaned, dropped_non_job)
+        cleaned, group = _sanitize_row_status(row)
+        observed_map[row_id] = (cleaned, group)
         if cleaned is not None:
             observed_clean.append(cleaned)
     return observed_ids, observed_map, observed_clean
@@ -92,70 +118,79 @@ def _has_clean_gamejobs(observed_list: Sequence[Any]) -> bool:
     )
 
 
-def _sanitize_unobserved_row_status(
-    row: Any, *, observed_gamejobs: bool
-) -> tuple[Any | None, bool]:
-    cleaned, dropped_non_job = _sanitize_row_status(row)
+def _sanitize_unobserved_row_status(row: Any, *, observed_gamejobs: bool) -> tuple[Any | None, str]:
+    cleaned, group = _sanitize_row_status(row)
     if cleaned is None:
-        return None, dropped_non_job
+        return None, group
     if observed_gamejobs and isinstance(row, CanonicalJob):
         is_seeded = bool(clean_text(row.availabilityId))
         if is_seeded and _is_gamejobs_row(row):
-            return None, False
-    return cleaned, False
+            return None, ""
+    return cleaned, ""
 
 
 def _clean_canonical_rows_with_count(
     rows: Sequence[Any],
     *,
     observed_ids: set[int],
-    observed_map: dict[int, tuple[Any | None, bool]],
+    observed_map: dict[int, tuple[Any | None, str]],
     observed_gamejobs: bool,
-) -> tuple[list[Any], int]:
+) -> tuple[list[Any], int, Counter[str]]:
     canonical_clean: list[Any] = []
     removed = 0
+    groups: Counter[str] = Counter()
     for row in rows:
         if id(row) in observed_ids:
-            mapped, dropped_non_job = observed_map.get(id(row), (None, False))
+            mapped, group = observed_map.get(id(row), (None, ""))
             if mapped is not None:
                 canonical_clean.append(mapped)
-            elif dropped_non_job:
+            elif group:
                 removed += 1
+                _record_group(groups, group)
             continue
-        cleaned, dropped_non_job = _sanitize_unobserved_row_status(
-            row, observed_gamejobs=observed_gamejobs
-        )
+        cleaned, group = _sanitize_unobserved_row_status(row, observed_gamejobs=observed_gamejobs)
         if cleaned is not None:
             canonical_clean.append(cleaned)
-        elif dropped_non_job:
+        elif group:
             removed += 1
-    return canonical_clean, removed
+            _record_group(groups, group)
+    return canonical_clean, removed, groups
+
+
+def _cleanup_stats(removed: int, groups: Counter[str]) -> dict[str, Any]:
+    return {
+        "nonJobRowsRemoved": removed,
+        "nonJobRowsRemovedByGroup": {
+            str(key): int(value) for key, value in sorted(groups.items()) if value
+        },
+    }
 
 
 def sanitize_finalize_rows_with_stats(
     rows: Sequence[Any],
     *,
     observed_rows: Sequence[Any] | None = None,
-) -> tuple[list[Any], list[Any] | None, dict[str, int]]:
-    """Drop known non-job rows, repair hostname companies, and count removals.
+) -> tuple[list[Any], list[Any] | None, dict[str, Any]]:
+    """Drop known non-job rows, repair labels, and count removals.
 
-    The returned stats carry ``nonJobRowsRemoved`` for the published/canonical
-    rows removed by the cleanup rules.  The pass is idempotent: a second call
-    on its own output reports zero removals and keeps the same rows.
+    The returned stats carry ``nonJobRowsRemoved`` next to
+    ``nonJobRowsRemovedByGroup`` for the published/canonical rows removed by
+    the cleanup rules.  The pass is idempotent: a second call on its own output
+    reports zero removals and keeps the same rows.
     """
     if observed_rows is None:
-        cleaned, removed = _sanitize_rows_with_count(rows)
-        return cleaned, None, {"nonJobRowsRemoved": removed}
+        cleaned, removed, groups = _sanitize_rows_with_count(rows)
+        return cleaned, None, _cleanup_stats(removed, groups)
     observed_list = list(observed_rows)
     observed_ids, observed_map, observed_clean = _observed_state(observed_list)
     observed_gamejobs = _has_clean_gamejobs(observed_list)
-    canonical_clean, removed = _clean_canonical_rows_with_count(
+    canonical_clean, removed, groups = _clean_canonical_rows_with_count(
         rows,
         observed_ids=observed_ids,
         observed_map=observed_map,
         observed_gamejobs=observed_gamejobs,
     )
-    return canonical_clean, observed_clean, {"nonJobRowsRemoved": removed}
+    return canonical_clean, observed_clean, _cleanup_stats(removed, groups)
 
 
 def sanitize_finalize_rows(

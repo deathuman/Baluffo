@@ -294,7 +294,10 @@ def test_finalize_cleanup_removes_old_netease_articles_with_count_and_is_idempot
     kept, observed_clean, stats = sanitize_finalize_rows_with_stats(rows, observed_rows=[])
 
     assert observed_clean == []
-    assert stats == {"nonJobRowsRemoved": len(_NETEASE_ARTICLE_ROWS)}
+    assert stats == {
+        "nonJobRowsRemoved": len(_NETEASE_ARTICLE_ROWS),
+        "nonJobRowsRemovedByGroup": {"linkedin_top_content": len(_NETEASE_ARTICLE_ROWS)},
+    }
     expected_links = {link for _, link in _NETEASE_REAL_JOB_ROWS}
     expected_links.update(link for _, link, _ in _OTHER_SOURCE_REAL_JOB_ROWS)
     assert {row.jobLink for row in kept} == expected_links
@@ -302,7 +305,7 @@ def test_finalize_cleanup_removes_old_netease_articles_with_count_and_is_idempot
 
     kept_again, _, stats_again = sanitize_finalize_rows_with_stats(kept, observed_rows=[])
 
-    assert stats_again == {"nonJobRowsRemoved": 0}
+    assert stats_again == {"nonJobRowsRemoved": 0, "nonJobRowsRemovedByGroup": {}}
     assert [row.jobLink for row in kept_again] == [row.jobLink for row in kept]
 
 
@@ -319,5 +322,7 @@ def test_pipeline_summary_reports_non_job_rows_removed() -> None:
         json_bytes=0,
         light_json_bytes=0,
         non_job_rows_removed=6,
+        non_job_rows_removed_by_group={"linkedin_top_content": 6},
     )
     assert summary["nonJobRowsRemoved"] == 6
+    assert summary["nonJobRowsRemovedByGroup"] == {"linkedin_top_content": 6}

@@ -39932,10 +39932,7 @@
     "company": "Wolf Haus Games",
     "adapter": "static",
     "pages": [
-      "https://www.wolfhausgames.com",
-      "https://www.pcgamer.com/games/survival-crafting/planet-earth-is-about-to-be-recycled-join-us-is-a-multiplayer-game-about-leading-a-cult-into-doomsday-and-apparently-riding-grizzly-bears/",
-      "https://www.polygon.com/doomsday-cult-survival-sim-join-us-rapture-apocalypse/",
-      "https://gamingtrend.com/news/wolf-haus-games-reveals-co-op-dark-comedy-survival-game-join-us-at-pc-gaming-show-tokyo-direct/"
+      "https://www.wolfhausgames.com"
     ],
     "listing_url": "https://www.wolfhausgames.com",
     "nlPriority": false,
@@ -39955,12 +39952,8 @@
     ],
     "evidenceScore": 46,
     "weakSignal": false,
-    "detailPageCount": 3,
-    "detailPagesSample": [
-      "https://www.pcgamer.com/games/survival-crafting/planet-earth-is-about-to-be-recycled-join-us-is-a-multiplayer-game-about-leading-a-cult-into-doomsday-and-apparently-riding-grizzly-bears/",
-      "https://www.polygon.com/doomsday-cult-survival-sim-join-us-rapture-apocalypse/",
-      "https://gamingtrend.com/news/wolf-haus-games-reveals-co-op-dark-comedy-survival-game-join-us-at-pc-gaming-show-tokyo-direct/"
-    ],
+    "detailPageCount": 0,
+    "detailPagesSample": [],
     "sourceDirectory": "gamedevmap",
     "sourceDirectoryUrl": "https://www.gamedevmap.com/index.php",
     "sourceDirectoryEntryUrl": "https://www.gamedevmap.com/index.php?query=Wolf+Haus+Games&exact=1&type=Developer&country=Canada&state=Quebec&city=Montreal",

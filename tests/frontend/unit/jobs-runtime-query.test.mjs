@@ -272,6 +272,26 @@ test("jobs runtime query helpers sort jobs by relevance and title", () => {
   assert.deepEqual(titleAsc.map(job => job.title), ["Alpha", "Bravo", "Zulu"]);
 });
 
+test("most recent sorts real dated jobs first and keeps undated rows after them", () => {
+  const jobs = [
+    { title: "Undated Fetched Recently", postedAt: "", fetchedAt: "2026-12-19T00:00:00.000Z" },
+    { title: "Older Dated", postedAt: "2026-11-01T00:00:00.000Z" },
+    { title: "Another Undated", postedAt: "" },
+    { title: "Newest Dated", postedAt: "2026-12-10T00:00:00.000Z" },
+    { title: "Bad Date", postedAt: "not-a-date" }
+  ];
+
+  const sorted = sortJobs(jobs, "relevance");
+  assert.deepEqual(sorted.map(job => job.title), [
+    "Newest Dated",
+    "Older Dated",
+    "Another Undated",
+    "Bad Date",
+    "Undated Fetched Recently"
+  ]);
+  assert.equal(sorted.length, jobs.length);
+});
+
 test("jobs runtime query helpers reject contaminated filter option values", () => {
   assert.equal(isCleanFilterOptionValue("Amsterdam"), true);
   assert.equal(isCleanFilterOptionValue("<script>alert(1)</script>"), false);

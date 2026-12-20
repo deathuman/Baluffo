@@ -158,12 +158,34 @@ export function storageHoldRunName(hold) {
  * WAL grew meanwhile. A hold past the configured time or growth budget is
  * labelled rather than left looking like ordinary waiting.
  */
+function effectiveHoldBudgetExceeded(hold) {
+  const raw = Array.isArray(hold?.exceeded) ? hold.exceeded.map(String) : [];
+  const budget = hold?.budget && typeof hold.budget === "object" ? hold.budget : {};
+  const cleanupRunS = toNumber(hold?.cleanupRunS);
+  const timeBudgetS = toNumber(budget.timeS);
+  const cleanupOverrun = hold?.cleanupTimeExceeded === true
+    || (hold?.cleanupRunning === true && timeBudgetS > 0 && cleanupRunS >= timeBudgetS);
+  const growth = toNumber(hold?.debt?.growthBytes);
+  const growthBudget = toNumber(budget.growthBytes);
+  const growthExceeded = raw.includes("growth")
+    || (growthBudget > 0 && growth >= growthBudget);
+  const legacyTime = raw.includes("time")
+    && hold?.cleanupTimeExceeded === undefined
+    && growthExceeded;
+  const timeExceeded = cleanupOverrun || legacyTime;
+  const exceeded = [];
+  if (timeExceeded) exceeded.push("time");
+  if (growthExceeded) exceeded.push("growth");
+  return exceeded;
+}
+
 export function storageHoldSummary(hold, formatBytesFormatter) {
   if (!hold || hold.held !== true) return null;
   const format = typeof formatBytesFormatter === "function" ? formatBytesFormatter : formatBytes;
   const run = storageHoldRunName(hold);
   const heldForS = toNumber(hold.heldForS);
   const etaS = toNumber(hold.heldBy?.etaS);
+  const cleanupRunS = toNumber(hold.cleanupRunS);
   const debt = hold.debt && typeof hold.debt === "object" ? hold.debt : {};
   const growth = [];
   const databaseGrowth = toNumber(debt.databaseGrowthBytes);
@@ -171,12 +193,16 @@ export function storageHoldSummary(hold, formatBytesFormatter) {
   if (databaseGrowth > 0) growth.push(`DB +${format(databaseGrowth)}`);
   if (walGrowth > 0) growth.push(`WAL +${format(walGrowth)}`);
   const budget = hold.budget && typeof hold.budget === "object" ? hold.budget : {};
-  const exceeded = Array.isArray(hold.exceeded) ? hold.exceeded : [];
+  const exceeded = effectiveHoldBudgetExceeded(hold);
+  const overBudget = exceeded.length > 0;
   const pieces = [];
   if (heldForS > 0) pieces.push(`Held ${formatDuration(heldForS * 1000)}`);
   if (etaS > 0) pieces.push(`ETA ${formatDuration(etaS * 1000)}`);
+  if (hold.cleanupRunning === true && cleanupRunS > 0) {
+    pieces.push(`Cleanup ${formatDuration(cleanupRunS * 1000)}`);
+  }
   if (growth.length) pieces.push(growth.join(" · "));
-  if (hold.overBudget === true) {
+  if (overBudget) {
     const limits = exceeded.map(name => name === "growth"
       ? `${format(toNumber(budget.growthBytes))} growth`
       : `${formatDuration(toNumber(budget.timeS) * 1000)}`);
@@ -186,7 +212,7 @@ export function storageHoldSummary(hold, formatBytesFormatter) {
     headline: run ? `Cleanup queued after ${run}` : "Cleanup queued after the active task",
     detail: pieces.join(" · "),
     stageLabel: String(hold.heldBy?.stageLabel || ""),
-    overBudget: hold.overBudget === true
+    overBudget
   };
 }
 

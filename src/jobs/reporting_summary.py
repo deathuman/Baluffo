@@ -92,6 +92,7 @@ def build_pipeline_summary(
     summary_source_rows: Sequence[dict[str, Any]] | None = None,
     preserved_run_identity: dict[str, str] | None = None,
     non_job_rows_removed: int = 0,
+    non_job_rows_removed_by_group: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     deduped_payload = [row_payload(row) for row in deduped_rows]
     lifecycle = lifecycle_counts_map or {}
@@ -141,6 +142,11 @@ def build_pipeline_summary(
         "rawFetched": raw_fetched,
         "canonicalDropped": canonical_dropped,
         "nonJobRowsRemoved": int(non_job_rows_removed),
+        "nonJobRowsRemovedByGroup": {
+            str(key): int(value)
+            for key, value in (non_job_rows_removed_by_group or {}).items()
+            if int(value or 0)
+        },
         "canonicalKept": canonical_kept,
         "rawKeptCount": raw_kept,
         "sourceKeptCount": raw_kept,

@@ -92,7 +92,11 @@ def _run_google_sheets_candidate_url(
         non_retriable=is_unauthorized_sheet_error,
     )
     parse_started = time.perf_counter()
-    jobs = parse_google_sheets_csv(text, heartbeat_callback=heartbeat_callback)
+    jobs = parse_google_sheets_csv(
+        text,
+        heartbeat_callback=heartbeat_callback,
+        source_name=diagnostics_name or "google_sheets",
+    )
     parse_csv_ms = int((time.perf_counter() - parse_started) * 1000)
     details.append(
         {

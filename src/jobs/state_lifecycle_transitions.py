@@ -293,6 +293,8 @@ def _apply_non_job_lifecycle_entry(
     entry: dict[str, Any], *, finished_at: str
 ) -> dict[str, Any] | None:
     """Drain a known provider non-job row (BambooHR marketing, Game Jobs nav)."""
+    if is_junk_provenance_row(entry, source={"id": clean_text(entry.get("source"))}):
+        return None
     if not is_non_job_provider_row(entry):
         return None
     if _normalize_availability_status(entry) == "unavailable":

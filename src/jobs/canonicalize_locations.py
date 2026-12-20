@@ -26,6 +26,7 @@ from src.jobs.common.heuristics import (
     map_profession,
     normalize_company_value,
 )
+from src.jobs.common.non_job_rows import classify_non_job_row, repair_non_job_row
 from src.jobs.common.parsing import normalize_contract_type
 from src.jobs.job_link_company import company_from_job_link
 from src.jobs.models import CanonicalJob, RawJob
@@ -523,6 +524,7 @@ def canonicalize_job_with_reason(
     resolve_redirect_url: Callable[[str], str] | None = None,
     resolved_job_link: Any = None,
     title_hydration_resolver: GoogleSheetsProviderTitleResolver | None = None,
+    apply_non_job_gate: bool = True,
 ) -> tuple[CanonicalJob | None, str]:
     if not isinstance(raw, dict):
         return None, "invalid_payload"
@@ -549,12 +551,33 @@ def canonicalize_job_with_reason(
     if env_flag("BALUFFO_CANONICAL_STRICT_URL", DEFAULT_CANONICAL_STRICT_URL) and raw_link:
         if not normalized_link:
             return None, "invalid_url"
-    if looks_like_source_specific_static_noise_row(
-        title=title,
-        job_link=normalized_link,
-        source_name=source,
+    gate_row = {
+        "title": title,
+        "company": company,
+        "jobLink": normalized_link,
+        "source": source,
+        "city": raw.get("city"),
+        "country": raw.get("country"),
+        "studio": raw.get("studio"),
+        "adapter": raw.get("adapter"),
+    }
+    if apply_non_job_gate and (
+        looks_like_source_specific_static_noise_row(
+            title=title,
+            job_link=normalized_link,
+            source_name=source,
+            company=company,
+            city=clean_text(raw.get("city")),
+            country=clean_text(raw.get("country")),
+        )
+        or classify_non_job_row(gate_row, source=source)
     ):
         return None, "non_job_static_page"
+    repaired_values = repair_non_job_row(gate_row)
+    title = sanitize_public_text(repaired_values.get("title")) or title
+    company = normalize_company_value(
+        sanitize_public_text(repaired_values.get("company")) or company
+    )
 
     adapter = clean_text(raw.get("adapter"))
     studio = sanitize_public_text(raw.get("studio"))
@@ -645,6 +668,7 @@ def canonicalize_job(
     resolve_redirect_url: Callable[[str], str] | None = None,
     resolved_job_link: Any = None,
     title_hydration_resolver: GoogleSheetsProviderTitleResolver | None = None,
+    apply_non_job_gate: bool = True,
 ) -> CanonicalJob | None:
     normalized, _reason = canonicalize_job_with_reason(
         raw,
@@ -653,5 +677,6 @@ def canonicalize_job(
         resolve_redirect_url=resolve_redirect_url,
         resolved_job_link=resolved_job_link,
         title_hydration_resolver=title_hydration_resolver,
+        apply_non_job_gate=apply_non_job_gate,
     )
     return normalized

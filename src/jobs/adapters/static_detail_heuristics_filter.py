@@ -260,9 +260,11 @@ def is_probable_job_detail_url(
 
 
 def _is_rejected_non_job_detail_url(url: str, *, probable_job_detail: bool) -> bool:
-    return (
-        is_known_non_job_detail_url(url) and not probable_job_detail
-    ) or looks_like_non_job_link(url)
+    if is_known_non_job_detail_url(url) and not probable_job_detail:
+        return True
+    if not STATIC_ASSET_URL_FILTER_ENABLED and looks_like_asset_url(url):
+        return False
+    return looks_like_non_job_link(url)
 
 
 def add_detail_link(

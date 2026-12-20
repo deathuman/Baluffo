@@ -84,10 +84,7 @@ from src.jobs.fetch_failure_retirement import (
     registry_view_counts,
     select_fetch_failure_retirement_candidates,
 )
-from src.jobs.finalize_row_sanitize import (
-    sanitize_finalize_rows,
-    sanitize_finalize_rows_with_stats,
-)
+from src.jobs.finalize_row_sanitize import sanitize_finalize_rows_with_stats
 from src.jobs.models import CanonicalJob
 from src.jobs.pipeline_runtime_summary import (
     record_setup_progress_count,
@@ -777,6 +774,17 @@ def _attach_source_coverage_and_retirement(
         report_summary.update(registry_retirement_summary_fields(retirement))
 
 
+def _merge_non_job_cleanup_stats(
+    cleanup_stats: Mapping[str, Any],
+    removed: int,
+    by_group: dict[str, int],
+) -> tuple[int, dict[str, int]]:
+    merged = dict(by_group)
+    for group, count in (cleanup_stats.get("nonJobRowsRemovedByGroup") or {}).items():
+        merged[str(group)] = int(merged.get(group) or 0) + int(count or 0)
+    return removed + int(cleanup_stats.get("nonJobRowsRemoved") or 0), merged
+
+
 @_serialize_jobs_feed_reconciliation
 def finalize_pipeline_run(
     *,
@@ -820,6 +828,9 @@ def finalize_pipeline_run(
         canonical_rows, observed_rows=observed_rows
     )
     non_job_rows_removed = int(finalize_cleanup_stats.get("nonJobRowsRemoved") or 0)
+    non_job_rows_removed_by_group = dict(
+        finalize_cleanup_stats.get("nonJobRowsRemovedByGroup") or {}
+    )
     with _finalization_phase(
         key="deduplicating",
         label="Deduplicating jobs",
@@ -835,7 +846,12 @@ def finalize_pipeline_run(
             preserve_previous_on_empty=preserve_previous_on_empty,
             started_at=started_at,
         )
-        deduped_rows, _ = sanitize_finalize_rows(deduped_rows)
+        deduped_rows, _, dedup_cleanup_stats = sanitize_finalize_rows_with_stats(deduped_rows)
+        non_job_rows_removed, non_job_rows_removed_by_group = _merge_non_job_cleanup_stats(
+            dedup_cleanup_stats,
+            non_job_rows_removed,
+            non_job_rows_removed_by_group,
+        )
     # Setup captured the previous terminal report's identity before its first
     # progress write replaced it; only a preserved feed needs that identity.
     preserved_run_identity = dict(preserved_run_identity or {}) if preserved_previous else {}
@@ -1076,6 +1092,7 @@ def finalize_pipeline_run(
         summary_source_rows=final_source_rows,
         preserved_run_identity=preserved_run_identity,
         non_job_rows_removed=non_job_rows_removed,
+        non_job_rows_removed_by_group=non_job_rows_removed_by_group,
     )
     summary_payload["boardOutcomeCounts"] = build_board_outcome_counts(board_result_rows)
     dedup_review_state, dedup_review_state_warning = read_dedup_review_state_artifact(

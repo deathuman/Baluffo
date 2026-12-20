@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import quote
 
 from src.jobs.adapters.parsers.location import normalize_location_details
+from src.jobs.common.non_job_rows import classify_non_job_row, repair_non_job_row
 from src.jobs.job_link_company import company_from_job_link
 from src.jobs.models import RawJob
 from src.jobs.text_utils import clean_text, norm_text, normalize_url
@@ -455,6 +456,7 @@ def _google_sheets_row_to_job(
     row: Sequence[str],
     columns: dict[str, Any],
     default_country: str,
+    source_name: str = "",
 ) -> RawJob | None:
     title = clean_text(_cell(row, columns["title"]))
     company = _resolve_company_name(row, columns["company"], columns["companyCandidates"])
@@ -474,7 +476,7 @@ def _google_sheets_row_to_job(
     work_type = clean_text(_cell(row, columns["location"], "On-site"))
     if not work_type and clean_text(location_details.get("locationSummary")) == "Remote":
         work_type = "Remote"
-    return {
+    job: RawJob = {
         "sourceJobId": f"sheet-{idx}",
         "title": title,
         "company": company,
@@ -487,11 +489,21 @@ def _google_sheets_row_to_job(
         "locations": location_details.get("locations") or [],
         "locationSummary": clean_text(location_details.get("locationSummary")),
         "postedAt": clean_text(_cell(row, columns["postedAt"])),
+        "source": source_name,
     }
+    if classify_non_job_row(job, source=source_name):
+        return None
+    repaired = repair_non_job_row(job)
+    job["title"] = clean_text(repaired.get("title")) or title
+    job["company"] = clean_text(repaired.get("company")) or company
+    return job
 
 
 def parse_google_sheets_csv(
-    csv_text: str, *, heartbeat_callback: HeartbeatCallback | None = None
+    csv_text: str,
+    *,
+    heartbeat_callback: HeartbeatCallback | None = None,
+    source_name: str = "",
 ) -> list[RawJob]:
     rows = list(csv.reader(StringIO(csv_text)))
     if len(rows) < 2:
@@ -516,6 +528,7 @@ def parse_google_sheets_csv(
             row=rows[idx],
             columns=columns,
             default_country=default_country,
+            source_name=source_name,
         ):
             jobs.append(job)
     if heartbeat_callback:

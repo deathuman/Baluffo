@@ -62,11 +62,10 @@ export function mapFreshnessAgeToScore(ageDays) {
 
 export function deriveFreshness(row, options = {}) {
   const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+  // Only a real posting date counts as freshness. Falling back to fetchedAt
+  // made newly-fetched undated rows look newer than genuinely dated jobs.
   const postedMs = parseTimestampMs(row?.postedAt);
-  const fetchedMs = parseTimestampMs(row?.fetchedAt);
-  const source = postedMs != null ? "postedAt" : (fetchedMs != null ? "fetchedAt" : "");
-  const timestampMs = source === "postedAt" ? postedMs : fetchedMs;
-  if (!source || timestampMs == null) {
+  if (postedMs == null) {
     return {
       freshnessAgeDays: null,
       freshnessScore: null,
@@ -74,10 +73,10 @@ export function deriveFreshness(row, options = {}) {
     };
   }
 
-  const ageDays = Math.max(0, Math.floor((nowMs - timestampMs) / DAY_MS));
+  const ageDays = Math.max(0, Math.floor((nowMs - postedMs) / DAY_MS));
   return {
     freshnessAgeDays: ageDays,
     freshnessScore: mapFreshnessAgeToScore(ageDays),
-    freshnessSource: source
+    freshnessSource: "postedAt"
   };
 }

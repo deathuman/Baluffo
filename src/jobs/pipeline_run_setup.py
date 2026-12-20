@@ -137,9 +137,18 @@ from dataclasses import replace as _dc_replace
 
 
 def canonicalize_existing_output_row(
-    row: dict[str, Any], *, source: str, fetched_at: str
+    row: dict[str, Any],
+    *,
+    source: str,
+    fetched_at: str,
+    apply_non_job_gate: bool = True,
 ) -> CanonicalJob | None:
-    normalized = canonicalize_job(row, source=source, fetched_at=fetched_at)
+    normalized = canonicalize_job(
+        row,
+        source=source,
+        fetched_at=fetched_at,
+        apply_non_job_gate=apply_non_job_gate,
+    )
     if not normalized:
         return None
     # ponytail: stitch raw-only fields via dataclasses.replace (CanonicalJob

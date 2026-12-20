@@ -310,6 +310,70 @@ def _hold_budget() -> dict[str, float]:
     }
 
 
+def _retention_cleanup_progress(
+    runtime: dict[str, Any], time_budget_s: float
+) -> tuple[bool, float, bool]:
+    if not bool(runtime.get("running")):
+        return False, 0.0, False
+    run_s = max(0.0, float(runtime.get("elapsedMs") or 0) / 1000.0)
+    return True, run_s, time_budget_s > 0 and run_s >= time_budget_s
+
+
+def _compaction_cleanup_progress(
+    compaction: dict[str, Any], time_budget_s: float
+) -> tuple[bool, float, bool]:
+    status = str(compaction.get("status") or "").strip()
+    running = bool(compaction.get("running")) or status == "running"
+    if running:
+        started = _parse_iso(compaction.get("startedAt"))
+        if started is not None:
+            elapsed_s = max(0.0, (datetime.now(UTC) - started).total_seconds())
+        else:
+            elapsed_s = max(0.0, float(compaction.get("durationMs") or 0) / 1000.0)
+        budget_ms = float(compaction.get("compactionBudgetMs") or compaction.get("budgetMs") or 0.0)
+        budget_s = budget_ms / 1000.0 if budget_ms > 0 else 0.0
+        exceeded = (time_budget_s > 0 and elapsed_s >= time_budget_s) or (
+            budget_s > 0 and elapsed_s >= budget_s
+        )
+        return True, elapsed_s, exceeded
+    if status == "budget-exceeded":
+        return False, max(0.0, float(compaction.get("durationMs") or 0) / 1000.0), True
+    return False, 0.0, False
+
+
+def _read_store_cleanup_statuses(store: BaluffoStore) -> tuple[dict[str, Any], dict[str, Any]]:
+    statuses: list[dict[str, Any]] = []
+    for name in ("runtime_retention_status", "compaction_status"):
+        try:
+            value = getattr(store, name)()
+            statuses.append(value if isinstance(value, dict) else {})
+        except (AttributeError, OSError, RuntimeError, sqlite3.Error, TypeError, ValueError):
+            statuses.append({})
+    return statuses[0], statuses[1]
+
+
+def _cleanup_run_progress(resolved: Path, *, time_budget_s: float) -> dict[str, Any]:
+    """Elapsed time of the cleanup run itself, never the wait behind a task.
+
+    A hold that only waits for a running fetch has no cleanup running, so its
+    wait age cannot consume the cleanup time budget.  A real overrun is a
+    running retention/compaction pass past the time budget, or a compaction
+    reported as ``budget-exceeded``.
+    """
+    with _STORE_LOCK:
+        store = _STORES_BY_DATA_DIR.get(resolved)
+    if store is None:
+        return {"cleanupRunning": False, "cleanupRunS": 0.0, "cleanupTimeExceeded": False}
+    runtime, compaction = _read_store_cleanup_statuses(store)
+    ret_running, ret_s, ret_exceeded = _retention_cleanup_progress(runtime, time_budget_s)
+    comp_running, comp_s, comp_exceeded = _compaction_cleanup_progress(compaction, time_budget_s)
+    return {
+        "cleanupRunning": ret_running or comp_running,
+        "cleanupRunS": round(max(ret_s, comp_s), 3),
+        "cleanupTimeExceeded": ret_exceeded or comp_exceeded,
+    }
+
+
 def storage_compaction_hold_status(data_dir: Path | str) -> dict[str, Any]:
     """Explain the hold: which run holds it, since when, and what it has cost.
 
@@ -331,6 +395,9 @@ def storage_compaction_hold_status(data_dir: Path | str) -> dict[str, Any]:
                 "heldBy": {},
                 "debt": {"databaseGrowthBytes": 0, "walGrowthBytes": 0, "growthBytes": 0},
                 "budget": _hold_budget(),
+                "cleanupRunning": False,
+                "cleanupRunS": 0.0,
+                "cleanupTimeExceeded": False,
                 "exceeded": [],
                 "overBudget": False,
             }
@@ -353,8 +420,9 @@ def storage_compaction_hold_status(data_dir: Path | str) -> dict[str, Any]:
     wal_growth = max(0, current["walBytes"] - int(baseline["walBytes"]))
     growth = database_growth + wal_growth
     budget = _hold_budget()
+    cleanup_progress = _cleanup_run_progress(resolved, time_budget_s=budget["timeS"])
     exceeded: list[str] = []
-    if budget["timeS"] > 0 and held_for_s >= budget["timeS"]:
+    if cleanup_progress["cleanupTimeExceeded"]:
         exceeded.append("time")
     if budget["growthBytes"] > 0 and growth >= budget["growthBytes"]:
         exceeded.append("growth")
@@ -384,6 +452,9 @@ def storage_compaction_hold_status(data_dir: Path | str) -> dict[str, Any]:
             "growthBytes": growth,
         },
         "budget": budget,
+        "cleanupRunning": bool(cleanup_progress["cleanupRunning"]),
+        "cleanupRunS": cleanup_progress["cleanupRunS"],
+        "cleanupTimeExceeded": bool(cleanup_progress["cleanupTimeExceeded"]),
         "exceeded": exceeded,
         "overBudget": bool(exceeded),
     }

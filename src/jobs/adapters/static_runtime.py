@@ -20,6 +20,11 @@ from src.jobs.common.browser_fallback_policy import (
     claim_source_run_browser_fallback_attempt,
     source_run_browser_fallback_block_reason,
 )
+from src.jobs.common.non_job_rows import (
+    classify_non_job_row,
+    is_non_job_listing_page,
+    repair_non_job_row,
+)
 from src.jobs.game_detection import looks_like_game_job
 from src.jobs.models import RawJob
 from src.jobs.state_incremental import get_incremental_cache_decision
@@ -69,6 +74,49 @@ def drop_non_game_rows(ctx: StaticSourceContext) -> int:
         ctx.stats["non_game_rows_dropped"] = (
             int(ctx.stats.get("non_game_rows_dropped") or 0) + dropped
         )
+    return dropped
+
+
+def drop_non_job_rows(ctx: StaticSourceContext) -> int:
+    """Drop static non-job rows (site chrome, content, social, off-host media).
+
+    This is the shared static-lane boundary: every lane that appends rows to
+    ``ctx.jobs`` is filtered here once, using the row's URL path/page role and
+    source identity.  Surviving Linktree/PDF rows get their fields repaired in
+    the same pass.  The pass is idempotent.
+    """
+    start = int(ctx.kept_before)
+    rows = ctx.jobs[start:]
+    if not rows:
+        return 0
+    source_ref = clean_text(ctx.source.get("id")) or ctx.source_name
+    kept: list[Any] = []
+    dropped = 0
+    groups: Counter[str] = Counter()
+    for row in rows:
+        if not isinstance(row, dict):
+            kept.append(row)
+            continue
+        payload = dict(row)
+        if not clean_text(payload.get("source")):
+            payload["source"] = source_ref
+        group = classify_non_job_row(payload, source=source_ref)
+        if group:
+            dropped += 1
+            groups[group] += 1
+            continue
+        repaired = repair_non_job_row(payload)
+        kept.append(repaired)
+    ctx.jobs[start:] = kept
+    if dropped:
+        ctx.stats["non_job_rows_dropped"] = (
+            int(ctx.stats.get("non_job_rows_dropped") or 0) + dropped
+        )
+        existing = ctx.stats.get("non_job_rows_dropped_by_group")
+        merged = dict(existing) if isinstance(existing, dict) else {}
+        for key, value in groups.items():
+            merged[key] = int(merged.get(key) or 0) + int(value)
+        ctx.stats["non_job_rows_dropped_by_group"] = merged
     return dropped
 
 
@@ -469,6 +517,28 @@ def build_static_source_context(
         warnings.append(
             f"static:{source_name}: skipped {skipped_page_count} non-fetchable page URL(s)"
         )
+    source_url = clean_text(source.get("listing_url") or source.get("careersUrl"))
+    if not source_url and pages:
+        source_url = pages[0]
+    source_host = ""
+    if source_url:
+        try:
+            from urllib.parse import urlparse as _urlparse
+
+            candidate = source_url if "://" in source_url else f"https://{source_url}"
+            source_host = (_urlparse(candidate).hostname or "").lower().removeprefix("www.")
+        except ValueError:
+            source_host = ""
+    if pages:
+        filtered_pages = [
+            page for page in pages if not is_non_job_listing_page(page, source_host=source_host)
+        ]
+        if len(filtered_pages) != len(pages):
+            warnings.append(
+                f"static:{source_name}: skipped {len(pages) - len(filtered_pages)} "
+                "non-job listing page URL(s)"
+            )
+            pages = filtered_pages
     entry_report = build_static_entry_report(
         source=source,
         source_name=source_name,

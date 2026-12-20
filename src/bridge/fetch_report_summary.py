@@ -50,6 +50,7 @@ _SUMMARY_KEYS = (
     "rawFetchedCount",
     "canonicalDropped",
     "nonJobRowsRemoved",
+    "nonJobRowsRemovedByGroup",
     "outputBasis",
     "keptCount",
     "fetchedCount",

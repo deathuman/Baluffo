@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from src.jobs.job_link_company import company_from_job_link
 from src.jobs.text_utils import clean_text
@@ -21,7 +21,10 @@ from src.jobs.text_utils import clean_text
 __all__ = [
     "BAMBOOHR_JOB_PATH_RE",
     "GAMEJOBS_JOB_PATH_RE",
+    "classify_non_job_row",
     "gamejobs_company_from_description",
+    "is_linktree_job_url",
+    "is_non_job_listing_page",
     "is_ats_hostname_company",
     "is_bamboohr_non_job_url",
     "is_bamboohr_tenant_host",
@@ -32,6 +35,8 @@ __all__ = [
     "looks_like_non_job_title",
     "repair_gamejobs_company",
     "repair_hostname_company",
+    "repair_linktree_row",
+    "repair_non_job_row",
 ]
 
 BAMBOOHR_JOB_PATH_RE = re.compile(
@@ -160,17 +165,371 @@ _JOB_ANNOUNCEMENT_SLUG_RE = re.compile(
 # only count as non-job when the final slug is not a job title.
 _NON_JOB_HARD_PATH_RE = re.compile(
     r"(?i)(?:^|/)(?:"
-    r"privacy(?:-policy|-notice)?|cookie(?:-policy|-settings)?|legal(?:/|$)|legal-notice"
-    r"|imprint|terms(?:-and-conditions|-of-use|-of-service)?"
-    r"|compliance(?:/|$)|machine-readable-files|candidateportalsignup|talentcommunity"
-    r"|questionnaire|profile|forums?|wiki"
+    r"privacy(?:-policy|-notice)?|cookies?(?:-policy|-settings|-consent)?"
+    r"|legal|legal-notice|imprint|terms(?:-and-conditions|-of-use|-of-service)?"
+    r"|policies|guidelines|community-guidelines|compliance"
+    r"|machine-readable-files|candidateportalsignup|talentcommunity"
+    r"|questionnaire|profile|forums?|wiki|parents|account|my-account"
+    r"|signin|sign-in|signout|sign-out|login|log-in|register|registration(?:\.aspx)?"
+    r"|dashboard|request-an-account|support|apps|products-and-services"
+    r"|investor-relations|leadership|leadership-team|management|management-team"
+    r"|about-us|contact|contact-us|faq|help|community|recruitment-privacy"
+    r"|data-privacy-statement|careers/signout|careers/request-an-account"
     r")(?:/|$)"
 )
 _NON_JOB_SECTION_PATH_RE = re.compile(
     r"(?i)(?:^|/)(?:"
-    r"resources|news|articles?|blogs?|top-content|press|guides?|reviews?|games|people"
-    r"|services|industries|solutions"
+    r"resources|news|articles?|blogs?|posts|stories|insights|press|guides?|reviews?"
+    r"|games|people|services|industries|solutions|learn|academy"
     r")(?:/|$)"
+)
+_ALWAYS_NON_JOB_CONTENT_PATH_RE = re.compile(
+    r"(?i)(?:^|/)(?:tags?|editorials?|forums?|wiki|videos?|top-content|magazine)(?:/|$)"
+)
+_ARTICLE_SLUG_PREFIX_RE = re.compile(
+    r"(?i)(?:^|/)(?:"
+    r"how-to|how-we|tips?(?:-for)?|why|spotlight-on|team-member-spotlight"
+    r"|recruiting-at|interview-with|guide-to|the-future-of|perspectives-on"
+    r"|what-is|everything-you-need-to-know"
+    r")(?:-|/|$)"
+)
+_NON_JOB_ASSET_EXTENSIONS = frozenset(
+    {
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".gif",
+        ".webp",
+        ".bmp",
+        ".svg",
+        ".ico",
+        ".avif",
+        ".tif",
+        ".tiff",
+        ".mp4",
+        ".webm",
+        ".mov",
+        ".mp3",
+        ".wav",
+        ".ogg",
+        ".css",
+        ".js",
+        ".mjs",
+        ".map",
+        ".xml",
+        ".rss",
+        ".json",
+        ".zip",
+    }
+)
+_PDF_GUIDE_RE = re.compile(
+    r"(?i)(?:guide|guida|руководств|manual|handbook|paper|whitepaper|white-paper"
+    r"|report|study|research|brochure|factsheet|fact-sheet|instructions?|how-to|tips"
+    r"|ebook|e-book|checklist|template|faq|privacy|terms|cookie|office|company"
+    r"|press|media|news|case[-_]?study)"
+)
+_PDF_JOB_STEM_RE = re.compile(r"(?i)(?:job|jobs|opening|vacanc|position|application|role)")
+_IMAGE_EXTENSIONS = _NON_JOB_ASSET_EXTENSIONS
+_TITLE_PLACEHOLDER_EXACT = frozenset(
+    {
+        "website",
+        "visit website",
+        "view our website",
+        "work with us",
+        "why work with us",
+        "vacancy",
+        "vacancies",
+        "leadership",
+        "leadership team",
+        "guides",
+        "guide",
+        "top content",
+        "quick links",
+        "see open positions",
+        "open careers",
+        "interns & fellows",
+        "interns and fellows",
+        "interview process",
+        "sign out",
+        "sign in",
+        "log in",
+        "login",
+        "request account",
+        "register for an account",
+        "create an account",
+        "parents guide",
+        "pets",
+        "ui",
+        "uxif blog",
+        "player guides",
+        "players guides",
+        "word match web store",
+        "creator profile directory",
+        "audience manager",
+        "sell guides, courses and downloads",
+        "careers",
+        "jobs",
+        "open positions",
+        "open roles",
+        "account",
+        "dashboard",
+        "home",
+        "menu",
+        "contact",
+        "contact us",
+        "join us",
+        "community",
+    }
+)
+_LANGUAGE_AUTONYMS = frozenset(
+    {
+        "english",
+        "deutsch",
+        "français",
+        "francais",
+        "español",
+        "espanol",
+        "português",
+        "portugues",
+        "italiano",
+        "nederlands",
+        "polski",
+        "русский",
+        "українська",
+        "日本語",
+        "한국어",
+        "中文",
+        "简体中文",
+        "繁體中文",
+        "tiếng việt",
+        "tieng viet",
+        "türkçe",
+        "turkce",
+        "العربية",
+        "svenska",
+        "norsk",
+        "dansk",
+        "suomi",
+        "čeština",
+        "cestina",
+        "magyar",
+        "română",
+        "romana",
+        "ελληνικά",
+        "עברית",
+        "ไทย",
+        "bahasa indonesia",
+    }
+)
+_PLACEHOLDER_TITLE_RE = re.compile(
+    r"(?i)^(?:"
+    r"community\s+\d+\s+of\s+\d+"
+    r"|hyperlink\b.*"
+    r"|website\s+(?:design|development|developer)?\s*by\b.*"
+    r"|read\s+the\s+full\s+guide\b.*"
+    r"|sell\s+guides?,\s*courses?\s+and\s+downloads?"
+    r"|interns?\s*(?:&|and)\s*fellows?"
+    r")\s*$"
+)
+_EDITORIAL_ARTICLE_TITLE_RE = re.compile(
+    r"(?i)^\W*(?:"
+    r"team\s+member\s+spotlight\b|spotlight\s+on\b|recruiting\s+at\b"
+    r"|how\s+to\b|how\s+leaders?\b|how\s+we\b|tips?\s+(?:for|on|to)\b"
+    r"|why\s+\w+|interview\s+with\b|guide\s+to\b|perspectives\s+on\b"
+    r"|the\s+future\s+of\b|three\s+perspectives\b"
+    r")"
+)
+
+_LINKTREE_HOST = "linktr.ee"
+_LINKTREE_JOB_PATH_RE = re.compile(r"(?i)^/(?:s/)?about/careers/[^/]+/?$|^/careers/[^/]+/?$")
+_LINKEDIN_JOB_VIEW_PATH_RE = re.compile(r"(?i)^/jobs/view/[^/]+/?$")
+_SOCIAL_SHARE_PATH_RE = re.compile(
+    r"(?i)(?:^|/)(?:share(?:\.php)?|sharer(?:\.php)?|sharer/sharer\.php|sharearticle"
+    r"|intent/(?:tweet|post)|submit)(?:/|$)"
+)
+_PARTNER_JOB_BOARD_HOSTS = frozenset(
+    {
+        "skillshot.pl",
+        "tsumea.com",
+        "emploi.afjv.com",
+        "gamejob.co.kr",
+        "djinni.co",
+        "workwithindies.com",
+        "gamejobs.work",
+        "gracklehq.com",
+        "gamesjobsdirect.com",
+        "remotegamejobs.com",
+        "gamedevjobs.com",
+        "hitmarker.net",
+        "itch.io",
+    }
+)
+_PARTNER_JOB_BOARD_SUFFIXES = (
+    "skillshot.pl",
+    "tsumea.com",
+    "emploi.afjv.com",
+    "gamejob.co.kr",
+    "djinni.co",
+    "workwithindies.com",
+    "gamejobs.work",
+)
+_FORM_HOSTS = frozenset({"forms.gle", "docs.google.com"})
+_MEDIA_NEWS_HOSTS = frozenset(
+    {
+        "pcgamer.com",
+        "polygon.com",
+        "gamingtrend.com",
+        "ign.com",
+        "gamespot.com",
+        "eurogamer.net",
+        "vg247.com",
+        "kotaku.com",
+        "destructoid.com",
+        "rockpapershotgun.com",
+        "gamesradar.com",
+        "gamedeveloper.com",
+        "gamesindustry.biz",
+        "nintendolife.com",
+        "pushsquare.com",
+        "siliconera.com",
+        "gematsu.com",
+        "dualshockers.com",
+        "thegamer.com",
+        "screenrant.com",
+        "cbr.com",
+        "comicbook.com",
+        "broadwayworld.com",
+        "uxisfine.com",
+        "nimh.nih.gov",
+        "ftc.gov",
+    }
+)
+_SOCIAL_PODCAST_HOSTS = frozenset(
+    {
+        "facebook.com",
+        "fb.com",
+        "instagram.com",
+        "twitter.com",
+        "x.com",
+        "threads.net",
+        "threads.com",
+        "youtube.com",
+        "youtu.be",
+        "vimeo.com",
+        "tiktok.com",
+        "discord.com",
+        "discord.gg",
+        "twitch.tv",
+        "vk.com",
+        "steamcommunity.com",
+        "store.steampowered.com",
+        "wordpress.com",
+        "developer.wordpress.com",
+        "apps.wordpress.com",
+        "udemy.com",
+        "humblebundle.com",
+        "answers.unity3d.com",
+        "podbean.com",
+        "open.spotify.com",
+        "spotify.com",
+        "iheart.com",
+        "audible.com",
+        "podcasts.apple.com",
+        "broadwaypodcastnetwork.com",
+        "soundcloud.com",
+        "anchor.fm",
+        "buzzsprout.com",
+        "libsyn.com",
+        "stitcher.com",
+        "overcast.fm",
+        "pocketcasts.com",
+        "player.fm",
+        "podchaser.com",
+        "target.georiot.com",
+        "awin1.com",
+        "futurecdn.net",
+    }
+)
+_MEDIA_AFFILIATE_CDN_SUFFIXES = (
+    "pcgamer.com",
+    "polygon.com",
+    "gamingtrend.com",
+    "target.georiot.com",
+    "awin1.com",
+    "futurecdn.net",
+    "podbean.com",
+    "open.spotify.com",
+    "podcasts.apple.com",
+    "broadwaypodcastnetwork.com",
+    "store.steampowered.com",
+)
+_OFFHOST_ATS_SUFFIXES = (
+    *_ATS_HOSTNAME_SUFFIXES,
+    "rippling-ats.com",
+    "jobvite.com",
+    "icims.com",
+    "paylocity.com",
+    "recruiting.paylocity.com",
+    "intervieweb.it",
+    "taleo.net",
+    "successfactors.com",
+    "oraclecloud.com",
+    "jobscore.com",
+    "jazz.co",
+    "jazzhr.com",
+    "breezy.hr",
+    "bamboohr.com",
+    "workday.com",
+    "myworkdayjobs.com",
+    "greenhouse.io",
+    "lever.co",
+    "ashbyhq.com",
+    "smartrecruiters.com",
+    "teamtailor.com",
+    "recruitee.com",
+    "applytojob.com",
+    "personio.de",
+    "workable.com",
+    "pinpointhq.com",
+)
+_JOB_DETAIL_PATH_RE = re.compile(
+    r"(?i)(?:^|/)(?:jobs?|careers?|positions?|openings?|vacanc(?:y|ies)|apply"
+    r"|job[-_]?(?:detail|details|posting)s?)(?:/|$)|^/j/\d+(?:/|$)"
+)
+_JOB_ID_QUERY_RE = re.compile(
+    r"(?i)(?:^|&)(?:gh_jid|ashby_jid|job_?id|jobid|currentjobid|posting_?id"
+    r"|req(?:uisition)?_?id|param)="
+)
+_LINKEDIN_FEED_PATH_RE = re.compile(r"(?i)^/feed(?:/|$)|^/feed/update(?:/|$)")
+_CYBERAGENT_EVENT_PATH_RE = re.compile(
+    r"(?i)^/careers/students/(?:event|career_event)/detail(?:/|$)"
+)
+_CYBERAGENT_NAV_PATHS = frozenset(
+    {
+        "/careers/students",
+        "/careers/students/",
+        "/careers/students/tech",
+        "/careers/students/tech/",
+        "/careers/students/event",
+        "/careers/students/event/",
+        "/careers/students/career_event",
+        "/careers/students/career_event/",
+    }
+)
+_CYBERAGENT_ROLE_HINT_RE = re.compile(
+    r"インターンシップ|インターン|エンジニア|デザイナー|プログラマー|プランナー|クリエイター"
+    r"|アーティスト|ディレクター|マネージャー|プロデューサー|マーケター|リサーチャー|編集者"
+)
+_CYBERAGENT_RECRUITING_RE = re.compile(r"募集|求人|採用|大募集")
+_CYBERAGENT_EVENT_TITLE_RE = re.compile(
+    r"説明会|セミナー|講座|キャンプ|ワークショップ|イベント|ガイダンス|相談会|座談会"
+    r"|Career\s*Sprint|体験会|見学会|説明"
+)
+_CYBERAGENT_ENDED_RE = re.compile(
+    r"募集終了|イベント終了|受付終了|終了しました|開催終了|締め切りました"
+)
+_NON_JOB_ROOT_PATHS = frozenset(
+    {"", "/", "/career", "/careers", "/jobs", "/vacancy", "/reasons", "/jobs/reasons"}
 )
 
 # Game Jobs exposes employer taglines instead of studio names. A real studio
@@ -588,8 +947,19 @@ def _has_title_job_hint(raw: str) -> bool:
     return bool(_TITLE_JOB_HINT_RE.search(raw) or _CJK_JOB_HINT_RE.search(raw))
 
 
+def _normalized_title_key(title: Any) -> str:
+    raw = clean_text(title)
+    raw = re.sub(r"[\s→»›>]+$", "", raw).strip()
+    return re.sub(r"\s+", " ", raw).casefold()
+
+
 def _looks_like_marketing_or_article_title(raw: str) -> bool:
-    if _ARTICLE_TITLE_RE.search(raw) or _EDITORIAL_TITLE_RE.match(raw) or "©" in raw:
+    if (
+        _ARTICLE_TITLE_RE.search(raw)
+        or _EDITORIAL_TITLE_RE.match(raw)
+        or _EDITORIAL_ARTICLE_TITLE_RE.match(raw)
+        or "©" in raw
+    ):
         return True
     return "?" in raw and not _has_title_job_hint(raw)
 
@@ -602,45 +972,474 @@ def _looks_like_long_prose_title(raw: str) -> bool:
     return len(raw.split()) >= 25
 
 
+def _basic_non_job_title(raw: str) -> bool:
+    return bool(
+        raw.casefold() in _RUSSIAN_NAV_TITLES
+        or _RAW_URL_TITLE_RE.match(raw)
+        or _COOKIE_LEGAL_TITLE_RE.search(raw)
+        or _NAV_CTA_TITLE_RE.match(raw)
+    )
+
+
+def _keyed_non_job_title(key: str) -> bool:
+    if key in _TITLE_PLACEHOLDER_EXACT or key in _LANGUAGE_AUTONYMS:
+        return True
+    if re.fullmatch(r"\d+(?:[-–]\d+)?", key):
+        return True
+    return bool(_PLACEHOLDER_TITLE_RE.match(key))
+
+
 def looks_like_non_job_title(title: Any) -> bool:
-    """True for navigation, legal, article, or raw-URL titles scraped as jobs."""
+    """True for navigation, legal, article, language, or raw-URL titles scraped as jobs."""
     raw = clean_text(title)
     if not raw:
         return False
-    if raw.casefold() in _RUSSIAN_NAV_TITLES:
-        return True
-    if _RAW_URL_TITLE_RE.match(raw):
-        return True
-    if _COOKIE_LEGAL_TITLE_RE.search(raw):
-        return True
-    if _NAV_CTA_TITLE_RE.match(raw):
+    if _basic_non_job_title(raw) or _keyed_non_job_title(_normalized_title_key(raw)):
         return True
     return _looks_like_marketing_or_article_title(raw) or _looks_like_long_prose_title(raw)
 
 
-def looks_like_non_job_link(job_link: Any) -> bool:
-    """True when a job link points at policy, support, news, forum, or profile pages."""
-    raw = clean_text(job_link)
+def _parse_http_url(value: Any) -> tuple[str, str, str] | None:
+    raw = clean_text(value)
     if not raw:
-        return False
+        return None
     try:
         parsed = urlparse(raw)
     except ValueError:
-        return False
+        return None
     if parsed.scheme not in {"http", "https"}:
+        return None
+    host = (parsed.hostname or "").strip().lower().removeprefix("www.")
+    path = unquote(parsed.path or "").lower()
+    return host, path, parsed.query or ""
+
+
+def _host_matches(host: str, suffix: str) -> bool:
+    normalized = clean_text(host).lower().removeprefix("www.")
+    target = clean_text(suffix).lower().removeprefix("www.")
+    if not normalized or not target:
         return False
-    path = (parsed.path or "").lower()
-    if not path or path == "/":
+    return normalized == target or normalized.endswith(f".{target}")
+
+
+def _source_host(source: Any) -> str:
+    text = clean_text(source)
+    if not text:
+        return ""
+    marker = "listing_url:"
+    index = text.lower().rfind(marker)
+    if index >= 0:
+        candidate = text[index + len(marker) :].strip()
+    elif text.lower().startswith(("http://", "https://")):
+        candidate = text
+    else:
+        return ""
+    match = re.search(r"https?://[^\s|]+", candidate)
+    if not match:
+        return ""
+    try:
+        host = (urlparse(match.group(0)).hostname or "").strip().lower().removeprefix("www.")
+    except ValueError:
+        return ""
+    return host
+
+
+def _path_extension(path: str) -> str:
+    last = (path or "").rstrip("/").rsplit("/", 1)[-1]
+    dot = last.rfind(".")
+    return last[dot:].lower() if dot > 0 else ""
+
+
+def _path_has_job_detail_token(path: str) -> bool:
+    return bool(_JOB_DETAIL_PATH_RE.search(path or ""))
+
+
+def _query_has_job_id(query: str) -> bool:
+    return bool(_JOB_ID_QUERY_RE.search(query or ""))
+
+
+def is_linktree_job_url(job_link: Any) -> bool:
+    parsed = _parse_http_url(job_link)
+    if parsed is None:
         return False
-    if _NON_JOB_HARD_PATH_RE.search(path):
+    host, path, _query = parsed
+    return _host_matches(host, _LINKTREE_HOST) and bool(_LINKTREE_JOB_PATH_RE.match(path))
+
+
+def _is_linkedin_job_view(url: Any) -> bool:
+    parsed = _parse_http_url(url)
+    if parsed is None:
+        return False
+    host, path, _query = parsed
+    return _host_matches(host, "linkedin.com") and bool(_LINKEDIN_JOB_VIEW_PATH_RE.match(path))
+
+
+def _is_blocked_host(host: str) -> bool:
+    if not host:
+        return False
+    if any(_host_matches(host, suffix) for suffix in _SOCIAL_PODCAST_HOSTS):
         return True
-    if not _NON_JOB_SECTION_PATH_RE.search(path):
+    if any(_host_matches(host, suffix) for suffix in _MEDIA_NEWS_HOSTS):
+        return True
+    if any(_host_matches(host, suffix) for suffix in _MEDIA_AFFILIATE_CDN_SUFFIXES):
+        return True
+    return False
+
+
+def _is_offhost_allowed(
+    host: str,
+    path: str,
+    query: str,
+    title: str,
+    link: str,
+) -> bool:
+    if not host:
+        return True
+    if is_linktree_job_url(link) or _is_linkedin_job_view(link):
+        return True
+    if host in _PARTNER_JOB_BOARD_HOSTS or any(
+        _host_matches(host, suffix) for suffix in _PARTNER_JOB_BOARD_SUFFIXES
+    ):
+        return True
+    if any(_host_matches(host, suffix) for suffix in _OFFHOST_ATS_SUFFIXES):
+        return True
+    title_ok = bool(title and _has_title_job_hint(title) and not looks_like_non_job_title(title))
+    if host in _FORM_HOSTS and title_ok:
+        return True
+    if title_ok and (_path_has_job_detail_token(path) or _query_has_job_id(query)):
+        return True
+    return False
+
+
+def _pdf_stem_words(path: str) -> str:
+    last = unquote((path or "").rstrip("/").rsplit("/", 1)[-1])
+    stem = last[:-4] if last.lower().endswith(".pdf") else last
+    return re.sub(r"[_\W]+", " ", stem, flags=re.UNICODE).strip()
+
+
+def _pdf_link_looks_job_ad(path: str) -> bool:
+    last = unquote((path or "").rstrip("/").rsplit("/", 1)[-1]).lower()
+    if _PDF_GUIDE_RE.search(last):
         return False
+    words = _pdf_stem_words(path)
+    if not words:
+        return False
+    if _PDF_JOB_STEM_RE.search(words):
+        return True
+    return bool(_JOB_SLUG_HINT_RE.search(words) or _TITLE_JOB_HINT_RE.search(words))
+
+
+def normalize_pdf_job_title(title: Any) -> str:
+    raw = clean_text(title)
+    if not raw:
+        return ""
+    if ".pdf" in raw.lower() or ("_" in raw and " " not in raw):
+        cleaned = re.sub(r"(?i)\.pdf$", "", raw).strip()
+        cleaned = cleaned.replace("_", " ")
+        return re.sub(r"\s+", " ", cleaned).strip()
+    return raw
+
+
+def _pdf_row_is_job_ad(title: str, path: str) -> bool:
+    normalized_title = normalize_pdf_job_title(title)
+    if not normalized_title or not _has_title_job_hint(normalized_title):
+        return False
+    if _PDF_GUIDE_RE.search(normalized_title):
+        return False
+    if not _pdf_link_looks_job_ad(path):
+        return False
+    return True
+
+
+def _is_cyberagent_job_opening(title: str) -> bool:
+    raw = clean_text(title)
+    if not raw or _CYBERAGENT_ENDED_RE.search(raw):
+        return False
+    role = bool(_CYBERAGENT_ROLE_HINT_RE.search(raw))
+    recruiting = bool(_CYBERAGENT_RECRUITING_RE.search(raw))
+    if _CYBERAGENT_EVENT_TITLE_RE.search(raw):
+        return role and recruiting
+    return role or recruiting
+
+
+def _looks_like_linktree_or_linkedin_row(
+    title: str, link: str, host: str, path: str, source_host: str
+) -> str:
+    if _host_matches(host, _LINKTREE_HOST) and not is_linktree_job_url(link):
+        return "linktree"
+    if source_host and _host_matches(source_host, _LINKTREE_HOST):
+        if not is_linktree_job_url(link):
+            return "linktree"
+    if _host_matches(host, "linkedin.com"):
+        if _LINKEDIN_JOB_VIEW_PATH_RE.match(path):
+            return ""
+        if _LINKEDIN_FEED_PATH_RE.search(path):
+            return "linkedin_feed"
+        if "top-content" in path:
+            return "linkedin_top_content"
+        return "linkedin_feed"
+    return ""
+
+
+def _extension_non_job_group(path: str, title: Any) -> str:
+    ext = _path_extension(path)
+    if ext == ".pdf":
+        if title is None:
+            return ""
+        return "" if _pdf_row_is_job_ad(clean_text(title), path) else "non_job_pdf"
+    return "static_cruft" if ext in _NON_JOB_ASSET_EXTENSIONS else ""
+
+
+def _section_slug_is_job(path: str) -> bool:
     last_segment = path.rstrip("/").rsplit("/", 1)[-1]
     slug_words = last_segment.replace("-", " ").replace("_", " ")
-    if _JOB_ANNOUNCEMENT_SLUG_RE.search(slug_words):
+    return bool(
+        _JOB_ANNOUNCEMENT_SLUG_RE.search(slug_words)
+        or _JOB_SLUG_HINT_RE.search(slug_words)
+        or _CJK_JOB_HINT_RE.search(slug_words)
+    )
+
+
+def _content_path_is_non_job(path: str) -> bool:
+    if _NON_JOB_HARD_PATH_RE.search(path) or _ALWAYS_NON_JOB_CONTENT_PATH_RE.search(path):
+        return True
+    if _ARTICLE_SLUG_PREFIX_RE.search(path) and not _path_has_job_detail_token(path):
+        return True
+    return bool(_NON_JOB_SECTION_PATH_RE.search(path) and not _section_slug_is_job(path))
+
+
+def _numeric_page_is_non_job(path: str, title: Any) -> bool:
+    if title is None or not re.fullmatch(r"/\d+(?:-\d+)?/?", path or ""):
         return False
-    return not bool(_JOB_SLUG_HINT_RE.search(slug_words) or _CJK_JOB_HINT_RE.search(slug_words))
+    title_text = clean_text(title)
+    return bool(
+        not title_text
+        or looks_like_non_job_title(title_text)
+        or re.fullmatch(r"\d+(?:[-–]\d+)?", title_text)
+    )
+
+
+def _title_has_clean_job_hint(title: Any) -> bool:
+    title_text = clean_text(title)
+    return bool(
+        title_text and _has_title_job_hint(title_text) and not looks_like_non_job_title(title_text)
+    )
+
+
+def _root_path_is_non_job(path: str, query: str, title: Any) -> bool:
+    if path.rstrip("/") not in _NON_JOB_ROOT_PATHS and path not in {"", "/"}:
+        return False
+    if title is None or _query_has_job_id(query):
+        return False
+    return not _title_has_clean_job_hint(title)
+
+
+def _blocked_host_is_non_job(host: str, path: str, query: str, title: Any) -> bool:
+    if title is None or not host or not _is_blocked_host(host):
+        return False
+    title_ok = bool(title and _title_has_clean_job_hint(title))
+    return not (title_ok and (_path_has_job_detail_token(path) or _query_has_job_id(query)))
+
+
+def _looks_like_non_job_link_core(
+    host: str,
+    path: str,
+    query: str,
+    *,
+    title: Any = None,
+) -> tuple[bool, str]:
+    if not path:
+        return False, ""
+    if _SOCIAL_SHARE_PATH_RE.search(path):
+        return True, "share_links"
+    extension_group = _extension_non_job_group(path, title)
+    if extension_group:
+        return True, extension_group
+    if _content_path_is_non_job(path) or _numeric_page_is_non_job(path, title):
+        return True, "static_cruft"
+    if _root_path_is_non_job(path, query, title) or _blocked_host_is_non_job(
+        host, path, query, title
+    ):
+        return True, "static_cruft"
+    return False, ""
+
+
+def looks_like_non_job_link(job_link: Any, *, title: Any = None) -> bool:
+    """True when a job link points at policy, support, news, social, or non-job pages."""
+    parsed = _parse_http_url(job_link)
+    if parsed is None:
+        return False
+    host, path, query = parsed
+    if _host_matches(host, _LINKTREE_HOST) and not is_linktree_job_url(job_link):
+        return True
+    if _host_matches(host, "linkedin.com"):
+        return not bool(_LINKEDIN_JOB_VIEW_PATH_RE.match(path))
+    bad, _group = _looks_like_non_job_link_core(host, path, query, title=title)
+    return bad
+
+
+def _classify_unparsed_link(title: str, link: str, source_host: str) -> str:
+    if source_host and _host_matches(source_host, "wolfhausgames.com") and link:
+        return "wolf_haus"
+    if source_host and _host_matches(source_host, _LINKTREE_HOST) and link:
+        return "linktree"
+    if looks_like_non_job_title(title):
+        return "static_cruft"
+    return ""
+
+
+def _classify_cyberagent_row(title: str, host: str, path: str, source_host: str) -> str:
+    if (
+        source_host
+        and _host_matches(source_host, "cyberagent.co.jp")
+        and not _host_matches(host, "cyberagent.co.jp")
+    ):
+        return "cyberagent_event"
+    if not _host_matches(host, "cyberagent.co.jp"):
+        return ""
+    if path.rstrip("/") in _CYBERAGENT_NAV_PATHS:
+        return "cyberagent_event"
+    if _CYBERAGENT_EVENT_PATH_RE.search(path) and not _is_cyberagent_job_opening(title):
+        return "cyberagent_event"
+    return ""
+
+
+def _is_social_host(host: str) -> bool:
+    return bool(host and any(_host_matches(host, suffix) for suffix in _SOCIAL_PODCAST_HOSTS))
+
+
+def _looks_like_social_profile_share_title(title: str) -> bool:
+    raw = clean_text(title)
+    if not raw or len(raw.split()) > 6 or not _title_has_clean_job_hint(raw):
+        return False
+    if re.search(
+        r"(?i)\b(?:facebook|instagram|twitter|youtube|linkedin|community|page|channel|group|profile|follow|subscribe)\b",
+        raw,
+    ):
+        return False
+    return not re.match(r"(?i)^(?:we\b|about\b|welcome\b|join\b)", raw)
+
+
+def _classify_source_policy(title: str, link: str, host: str, path: str, source_host: str) -> str:
+    wolf_source = bool(source_host and _host_matches(source_host, "wolfhausgames.com"))
+    if wolf_source and not _host_matches(host, "wolfhausgames.com"):
+        return "wolf_haus"
+    linktree_group = _looks_like_linktree_or_linkedin_row(title, link, host, path, source_host)
+    if linktree_group:
+        return linktree_group
+    cyberagent_group = _classify_cyberagent_row(title, host, path, source_host)
+    if cyberagent_group:
+        return cyberagent_group
+    if _SOCIAL_SHARE_PATH_RE.search(path):
+        return "share_links"
+    if _is_social_host(host) and _looks_like_social_profile_share_title(title):
+        return "share_links"
+    return ""
+
+
+def _is_ats_job_detail_link(host: str, path: str, query: str, link: str) -> bool:
+    if not any(_host_matches(host, suffix) for suffix in _OFFHOST_ATS_SUFFIXES):
+        return False
+    if is_bamboohr_non_job_url(link):
+        return False
+    if _query_has_job_id(query):
+        return True
+    if re.search(r"(?i)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-", path):
+        return True
+    return bool(
+        re.search(r"(?i)(?:^|/)(?:jobs?|positions?|openings?)/(?:\d+|[^/]*\d[^/]*)(?:/|$)", path)
+    )
+
+
+def _offhost_row_is_non_job(
+    host: str,
+    path: str,
+    query: str,
+    title: str,
+    link: str,
+    source_host: str,
+) -> bool:
+    if not source_host or _host_matches(host, source_host):
+        return False
+    if _is_offhost_allowed(host, path, query, title, link):
+        return False
+    return _is_blocked_host(host) or not _title_has_clean_job_hint(title)
+
+
+def _classify_row_path(
+    row: Mapping[str, Any],
+    title: str,
+    link: str,
+    host: str,
+    path: str,
+    query: str,
+    source_host: str,
+    group: str,
+) -> str:
+    if is_bamboohr_non_job_url(link) or is_gamejobs_non_job_row(row):
+        return group
+    if _path_extension(path) == ".pdf":
+        return "" if _pdf_row_is_job_ad(title, path) else "non_job_pdf"
+    if _offhost_row_is_non_job(host, path, query, title, link, source_host):
+        return group
+    if looks_like_non_job_title(title) and not _is_ats_job_detail_link(host, path, query, link):
+        return group
+    bad, link_group = _looks_like_non_job_link_core(host, path, query, title=title)
+    return (link_group or group) if bad else ""
+
+
+def classify_non_job_row(row: Mapping[str, Any], *, source: Any = None) -> str:
+    """Return the non-job group key for a row, or an empty string for a real job."""
+    if not isinstance(row, Mapping):
+        return ""
+    title = clean_text(row.get("title"))
+    link = clean_text(row.get("jobLink"))
+    source_text = clean_text(source if source is not None else row.get("source"))
+    source_host = _source_host(source_text)
+    parsed = _parse_http_url(link)
+    if parsed is None:
+        return _classify_unparsed_link(title, link, source_host)
+    host, path, query = parsed
+    source_group = _classify_source_policy(title, link, host, path, source_host)
+    if source_group:
+        return source_group
+    group = "wolf_haus" if _host_matches(source_host, "wolfhausgames.com") else "static_cruft"
+    return _classify_row_path(row, title, link, host, path, query, source_host, group)
+
+
+def repair_linktree_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    repaired = dict(row)
+    if not is_linktree_job_url(repaired.get("jobLink")):
+        return repaired
+    repaired["company"] = "Linktree"
+    title = clean_text(repaired.get("title"))
+    if re.match(r"(?i)^about\s+\S", title):
+        repaired["title"] = re.sub(r"(?i)^about\s+", "", title, count=1).strip()
+    return repaired
+
+
+def repair_non_job_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    repaired = repair_linktree_row(row)
+    parsed = _parse_http_url(repaired.get("jobLink"))
+    if parsed is not None and _path_extension(parsed[1]) == ".pdf":
+        title = clean_text(repaired.get("title"))
+        normalized = normalize_pdf_job_title(title)
+        if normalized and normalized != title:
+            repaired["title"] = normalized
+    return repaired
+
+
+def is_non_job_listing_page(page_url: Any, *, source_host: str = "") -> bool:
+    parsed = _parse_http_url(page_url)
+    if parsed is None:
+        return False
+    host, _path, _query = parsed
+    normalized_source = clean_text(source_host).lower().removeprefix("www.")
+    if normalized_source and _host_matches(normalized_source, "wolfhausgames.com"):
+        return not _host_matches(host, "wolfhausgames.com")
+    if _is_blocked_host(host) and not _host_matches(host, normalized_source):
+        return True
+    return False
 
 
 def looks_like_generic_gamejobs_company(company: Any) -> bool:
@@ -751,14 +1550,9 @@ def repair_gamejobs_company(
     return candidate
 
 
-def is_non_job_provider_row(row: Mapping[str, Any]) -> bool:
+def is_non_job_provider_row(row: Mapping[str, Any], *, source: Any = None) -> bool:
     """True when a row is a known provider/listing non-job shape."""
-    return (
-        is_bamboohr_non_job_url(clean_text(row.get("jobLink")))
-        or is_gamejobs_non_job_row(row)
-        or looks_like_non_job_link(row.get("jobLink"))
-        or looks_like_non_job_title(row.get("title"))
-    )
+    return bool(classify_non_job_row(row, source=source))
 
 
 def is_ats_hostname_company(company: str) -> bool:

@@ -3,8 +3,25 @@ from __future__ import annotations
 import re
 from urllib.parse import unquote, urlparse
 
+_LINKTREE_JOB_PATH_RE = re.compile(r"(?i)^/(?:s/)?(?:about/)?careers/[^/]+/?$")
+
+
+def _is_linktree_job_link(job_link: str) -> bool:
+    if not job_link:
+        return False
+    try:
+        parsed = urlparse(job_link)
+    except ValueError:
+        return False
+    host = parsed.netloc.lower().removeprefix("www.")
+    return host in {"linktr.ee", "linktree.com"} and bool(
+        _LINKTREE_JOB_PATH_RE.match(parsed.path or "")
+    )
+
 
 def company_from_job_link(job_link: str) -> str:
+    if _is_linktree_job_link(job_link):
+        return "Linktree"
     raw = _raw_company_from_job_link(job_link)
     return _extract_company_name(raw)
 

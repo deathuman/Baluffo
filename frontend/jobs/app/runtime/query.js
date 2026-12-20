@@ -206,16 +206,23 @@ export function compareJobsForSort(a, b, sortMode, {
   fullCountryName = value => String(value || "")
 } = {}) {
   if (sortMode === "relevance") {
+    const aPosted = Date.parse(a?.postedAt || "");
+    const bPosted = Date.parse(b?.postedAt || "");
+    if (aPosted || bPosted) {
+      return aPosted && bPosted
+        ? bPosted - aPosted || (a.title || "").localeCompare(b.title || "")
+        : aPosted ? -1 : 1;
+    }
     const aScore = a.freshnessScore ?? 101;
     const bScore = b.freshnessScore ?? 101;
     if (aScore !== bScore) return aScore - bScore;
-    return String(a.title || "").localeCompare(String(b.title || ""));
+    return (a.title || "").localeCompare(b.title || "");
   }
   if (sortMode === "title-asc") {
-    return String(a.title || "").localeCompare(String(b.title || ""));
+    return (a.title || "").localeCompare(b.title || "");
   }
   if (sortMode === "company-asc") {
-    return String(a.company || "").localeCompare(String(b.company || ""));
+    return (a.company || "").localeCompare(b.company || "");
   }
   if (sortMode === "country-asc") {
     return fullCountryName(a.country).localeCompare(fullCountryName(b.country));
@@ -224,7 +231,7 @@ export function compareJobsForSort(a, b, sortMode, {
     const order = { Remote: 0, Hybrid: 1, Onsite: 2 };
     const diff = (order[a.workType] ?? 99) - (order[b.workType] ?? 99);
     if (diff !== 0) return diff;
-    return String(a.title || "").localeCompare(String(b.title || ""));
+    return (a.title || "").localeCompare(b.title || "");
   }
   return 0;
 }

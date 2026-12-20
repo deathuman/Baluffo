@@ -717,6 +717,9 @@ def looks_like_source_specific_static_noise_row(
     title: str,
     job_link: str,
     source_name: str,
+    company: str = "",
+    city: str = "",
+    country: str = "",
 ) -> bool:
     source_lower = _lower(source_name)
     title_lower = _lower(title)
@@ -736,7 +739,17 @@ def looks_like_source_specific_static_noise_row(
             _hitica_noise(source_lower, title_lower, host),
             _baobab_noise(source_lower, host),
             _talent_pool_noise(title_lower, path),
-            is_non_job_provider_row({"title": title, "jobLink": job_link}),
+            is_non_job_provider_row(
+                {
+                    "title": title,
+                    "jobLink": job_link,
+                    "company": company,
+                    "city": city,
+                    "country": country,
+                    "source": source_name,
+                },
+                source=source_name,
+            ),
         )
     )
 

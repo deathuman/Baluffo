@@ -41,6 +41,17 @@ def _runtime_timing_summary(
     )
 
 
+def _canonicalize_preserved_output_row(
+    row: dict[str, Any], *, source: str, fetched_at: str
+) -> CanonicalJob | None:
+    return canonicalize_existing_output_row(
+        row,
+        source=source,
+        fetched_at=fetched_at,
+        apply_non_job_gate=False,
+    )
+
+
 def _deduplicate_or_preserve_previous(
     *,
     paths,
@@ -55,7 +66,7 @@ def _deduplicate_or_preserve_previous(
         previous_rows = read_existing_output(
             paths.json_path,
             started_at,
-            canonicalize_job=canonicalize_existing_output_row,
+            canonicalize_job=_canonicalize_preserved_output_row,
             clean_text=clean_text,
             canonical_job_cls=CanonicalJob,
         )
