@@ -48,6 +48,23 @@ Five rules the guardrail enforces so this cannot quietly regress:
 
 ## [Unreleased]
 
+## [0.3.103] - 2026-12-20
+
+### Fixed
+
+- Startup sheet cleanup: rows whose URL fields already hold the verified target URL no longer fail verification with a false "pages still carries the old URL" error. Cleanup ignores the target when it builds the old-URL set for every URL fix and row shape, so it can clean the sheet metadata, verify clean, and keep both target rows with their new URL. Genuine old URLs still fail verification.
+
+### Release process and docs
+
+- Local rehearsal before release: release rules and testing guidance now require unit tests for every change and a real local run from source in an isolated data folder for pipeline, fetch, startup cleanup, finalize, and UI changes before release. The Umbrel host is used only for checks after release. The testing guide adds exact local rehearsal commands for the web app, pipeline, fetch, and startup/sheet cleanup, with output checks and pass criteria.
+- Guidance updates: AI guidance now treats focused checks as the first step before local rehearsal, uses one logical change per commit, and keeps small locally tested releases. Local setup, contribution, README, PR template, Copilot instructions, docs index, and triage skills now match the local rehearsal and post-release Umbrel rules.
+- Container build guard: `.state` handoff notes are now classified as non-shipped and excluded from container build path filters, so state-only commits do not trigger a container rebuild or fail the published-version gate. A regression test covers the classification and path parity.
+- Release records: recorded the 0.3.102 release verification and the state-push follow-up, including the green checks after the guardrail update.
+
+### Notes
+
+- No data format changed for feeds, saved jobs, notes, or synced rows. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
+
 ## [0.3.102] - 2026-12-20
 
 ### Non-job filtering
@@ -151,27 +168,3 @@ Five rules the guardrail enforces so this cannot quietly regress:
 ### Notes
 
 - No data format changed for feeds, saved jobs, notes or synced rows. The first automatic backup runs at the next startup or after the next successful pipeline, and existing task history is compacted on the next cleanup tick. Backups are restored only through the guarded admin action with explicit confirmation. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
-
-## [0.3.098] - 2026-12-19
-
-### Added
-
-- Location lookup: added a shared tracked city-country lookup used by Google Sheets rows and by scraped provider and static rows. It covers common game-industry cities, regions, aliases and country codes, so a city-only row fills a country only when the lookup or the location text justifies it.
-
-### Changed
-
-- Location parsing: cleaned parsing across Google Sheets and provider, static, social and structured source adapters. The parser handles `City, Country`, `City, State, Country`, `City, ST`, hybrid and onsite and remote qualifiers, and rejects company names, careers-page text, site navigation and other non-location text.
-- Location rules: US state and Canadian province codes now win over unrelated city-country guesses in a `City, ST` pair (for example Paris, TX; Dublin, OH; Athens, GA; Cambridge, MA; Troy, MI; and Richmond, BC), while explicit country matches such as Delft, NL and Vancouver, CA still resolve to the country.
-- Remote rules: a pure Remote value no longer stores "Remote" as a city or country. It leaves city and country blank, sets work type Remote, and uses the summary "Remote". Country-qualified Remote values keep the justified country and show "Remote, US" or a similar summary. Hybrid and onsite values keep their real city.
-- Unknown and placeholder cleanup: "Unknown" and "N/A" no longer appear as country values or in summaries, and "Remote" is no longer stored as a city or country. Pure Remote rows keep a "Remote" or country-qualified summary. A blank stays blank, and the cleanup no longer invents a country for an unresolved city.
-
-### Fixed
-
-- Published feed cleanup: finalization now re-cleans location fields for every published row on each run, including rows refreshed during the final commit. The cleanup is idempotent: a second run leaves the same rows unchanged. On a copy of the live snapshot of 39,280 rows, the first run corrected 5,547 rows and a second run corrected none. Unknown countries went from 29 to 0, Remote pseudo-countries from 262 to 0, empty summaries from 3,764 to 2,948, and "Remote, US" summaries rose from 0 to 1,436.
-- Adapter location fixes: BambooHR summaries use the normalized country, Teamtailor JSON-LD keeps Delft in the Netherlands, Djinni remote rows stop using "Remote" as a country, static detail pages no longer invent Japan for Tokyo or "Unknown" for missing countries, and social, Google Sheets and static card parsers use the shared location rules.
-- Location noise: page text, company and studio names, navigation words and platform words that leaked into cities are removed or blanked more consistently, while valid multi-city values, compound city names and regional names stay intact.
-- Regression coverage: added lookup, parser, adapter and finalization tests for the shared lookup contract, state-code collisions, Remote country handling, blank and Unknown rules, and idempotent cleanup of a dirty published snapshot.
-
-### Notes
-
-- No data format changed: feeds, saved jobs, notes and synced rows read and write the same as in 0.3.097. Existing published rows are cleaned automatically on the next run, and later runs keep the cleaned result. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
