@@ -5,7 +5,7 @@
 > - **Canonical for:** wiki routing, doc discovery, and the default AI read path
 > - **Not canonical for:** payload details, route contracts, or subsystem implementation behavior
 > - **Then inspect:** [`AI_ASSISTANT_GUIDE.md`](AI_ASSISTANT_GUIDE.md), [`architecture-ai-map.md`](architecture-ai-map.md), and one matching contract or workflow doc
-> - **Last updated:** 2026-12-07 (added fetch-report-diagnostics.md; replaced per-file plan/snapshot/archive tables with folder routing)
+> - **Last updated:** 2026-12-20 (verification row mentions local rehearsal)
 
 Use this page as the wiki home: start here, load the minimum active docs you need, and use git history for old cleanup and refactor detail. This page routes; it does not record evidence or history. Dated records live in [`snapshots/`](snapshots/) and are cited by the doc that owns the topic; generated artifacts live in `_out/` and are never documentation.
 
@@ -41,7 +41,7 @@ Compatibility roots are entrypoints or shims only. The root-to-leaf routing tabl
 
 | Document | Scope | Use it when |
 |----------|-------|-------------|
-| [`testing.md`](testing.md) | Verification strategy | You need the narrowest relevant tests, fixtures, or test-to-source mapping |
+| [`testing.md`](testing.md) | Verification strategy | You need the verification matrix, local rehearsal commands and pass criteria, fixtures, or test-to-source mapping |
 | [`startup-probe-architecture.md`](startup-probe-architecture.md) | Startup architecture | You are changing packaged startup timing, launcher traces, or probe policy |
 | [`scraping-pipeline.md`](scraping-pipeline.md) | Scraping and browser fallback | You are working on adapters, the browser queue, extraction, or discovery probes |
 | [`adapter-plugin-inventory.md`](adapter-plugin-inventory.md) | Source adapter inventory | You are adding or changing a source family, plugin, or loader path |
@@ -80,7 +80,7 @@ Plans are temporary records, not reference pages: open work, deferred work, and 
 | Change payload or schema shape | [`DATA_CONTRACT.md`](DATA_CONTRACT.md) | The related tests and owning runtime docs |
 | Configure the recurring Jobs pipeline | [`admin-bridge-api.md`](admin-bridge-api.md) | [`DATA_CONTRACT.md`](DATA_CONTRACT.md), [`testing.md`](testing.md) |
 | Add or refine task abort support | [`admin-bridge-api.md`](admin-bridge-api.md) | [`DATA_CONTRACT.md`](DATA_CONTRACT.md), [`storage-contract.md`](storage-contract.md), [`testing.md`](testing.md) |
-| Run the right tests | [`testing.md`](testing.md) | [`architecture-ai-map.md`](architecture-ai-map.md) only if you need source ownership |
+| Run tests or the local rehearsal before release | [`testing.md`](testing.md) | [`architecture-ai-map.md`](architecture-ai-map.md) only if you need source ownership |
 | Package or release | [`RELEASE.md`](RELEASE.md) | [`testing.md`](testing.md) |
 | Update docs | [`DOCS_WORKFLOW.md`](DOCS_WORKFLOW.md) | This index, then the owning authoritative doc |
 | Validate provider/static source policy | [`source-policy-runbook.md`](source-policy-runbook.md) | [`scraping-pipeline.md`](scraping-pipeline.md), [`DATA_CONTRACT.md`](DATA_CONTRACT.md) |

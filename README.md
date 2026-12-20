@@ -149,6 +149,8 @@ npm run build:portable-exe  # Windows portable desktop build
 npm run build:linux         # Linux AppImage build
 ```
 
+Unit tests always run for every change. For pipeline, fetch, startup cleanup, finalize, or UI changes, unit tests are not enough: run the real task locally from source with an isolated data folder before release and check the real output (see [Testing Guide](docs/testing.md), "Local rehearsal before release"). No live-data copy is needed; a real fetch gets real jobs. The Umbrel host is for the deployed check after release only, never a test bench.
+
 ### Configuration
 
 - Default config: `baluffo.config.json`

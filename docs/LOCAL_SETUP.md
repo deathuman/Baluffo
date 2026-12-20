@@ -5,7 +5,7 @@
 > - **Canonical for:** browser-local vs desktop-local behavior, local-data routing, and local runtime setup
 > - **Not canonical for:** release sequencing or the full verification matrix
 > - **Then inspect:** [`DATA_CONTRACT.md`](DATA_CONTRACT.md), [`admin-bridge-api.md`](admin-bridge-api.md), [`testing.md`](testing.md), and [`RELEASE.md`](RELEASE.md) as needed
-> - **Last updated:** 2026-11-27
+> - **Last updated:** 2026-12-20
 
 ## Local-first modes
 
@@ -63,7 +63,9 @@
 | Goal | Command |
 |------|---------|
 | Start local launcher (site + bridge + owned browser) | `npm run dev:bridge` |
+| Rehearse the web app with an isolated data folder | `npm run dev:bridge -- --no-browser --data-dir _out/local-rehearsal/web` |
 | Run jobs pipeline locally | `npm run dev:pipeline` |
+| Rehearse the pipeline with an isolated output folder | `python -m src.jobs.pipeline --output-dir _out/local-rehearsal/pipeline --force-refresh-all --quiet` |
 | Full build | `npm run build` |
 | Developer Python lane | `npm run test:py` |
 | Frontend smoke lane | `npm run test:smoke` |
@@ -71,6 +73,8 @@
 | Build Linux AppImage | `npm run build:linux` |
 | Python tests (Linux) | `npm run test:py:linux` |
 | Frontend tests (Linux) | `npm run test:frontend:linux` |
+
+For pipeline, fetch, startup cleanup, finalize, or UI changes, unit tests are not enough: run the real task locally from source with an isolated data folder before release and check the real output. Exact commands and pass criteria are in [`testing.md`](testing.md) (Local rehearsal before release). No live-data copy is needed; a real fetch gets real jobs. The Umbrel host is post-release verification only, never a test bench.
 
 ## Related docs
 

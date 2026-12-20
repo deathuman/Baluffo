@@ -5,9 +5,10 @@
 1. **Start here:** Read [`docs/AI_ASSISTANT_GUIDE.md`](docs/AI_ASSISTANT_GUIDE.md) - the primary entry point for all code work
 2. **Run setup:** For AI-assisted repo work, install `uv`, install Serena and Basic Memory, and configure Codex CLI or OpenCode using [`tools/mcp/SERENA.md`](tools/mcp/SERENA.md) and [`tools/mcp/BASIC_MEMORY.md`](tools/mcp/BASIC_MEMORY.md). Optionally install the local AI CLI toolbelt documented in [`docs/AI_ASSISTANT_GUIDE.md`](docs/AI_ASSISTANT_GUIDE.md). Then run `npm install && npm run setup:hooks`
 3. **Make changes:** Create a branch, edit code, add tests
-4. **Verify:** Run the smallest relevant check for your change:
-   - `npm run test:py` - Python/backend tests
+4. **Verify:** Unit tests always run for every change, and changed pipeline, fetch, startup cleanup, finalize, or UI paths also need a real local run:
+   - `npm run test:py` - Python/backend unit tests
    - `npm run test:unit` - Frontend unit tests
+   - For pipeline, fetch, startup cleanup, finalize, or UI changes, run the real task locally from source with an isolated data folder and check the real output before release; see [`docs/testing.md`](docs/testing.md) (Local rehearsal before release). Unit tests are not enough for these paths, and no live-data copy is needed.
    - `npm run verify` - Full verification for risky or broad changes
    - `npm run security:python` - Python dependency vulnerability audit after dependency changes
    - `npm run perf:py:timing` - Perf timing lane for slow-test visibility
@@ -21,6 +22,10 @@
 - Update docs when commands, contracts, or routing change
 - Add tests for new features in `tests/`
 - Keep PRs focused and describe your changes clearly
+- Run unit tests for every change; for pipeline, fetch, startup cleanup, finalize, or UI changes, also complete the real local rehearsal from `docs/testing.md` before release
+- One logical change per commit, reviewed before committing; release in small batches, each tested locally and released on its own
+- Do not add a new feature, screen, Runs/Operations row, field, or visible change without Andrea's explicit approval
+- Never use the Umbrel host as a pre-release test bench; host checks happen after release only
 - The pre-commit gate includes `gitleaks`; PRs and pushes fail when tracked or staged content appears to contain secrets
 - Keep real local and release secrets out of tracked files; use `baluffo.config.local.json`, ignored packaged sync config files, environment variables, or GitHub encrypted secrets as appropriate
 - Dependency vulnerability findings fail CI unless an entry in `tools/security/pip-audit-allowlist.json` has an advisory id, package, reason, owner, and unexpired review date

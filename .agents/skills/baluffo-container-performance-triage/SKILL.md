@@ -10,7 +10,7 @@ Use this skill to keep container performance work Browser-evidence-first and bou
 ## Evidence Order
 
 1. Confirm live state without mutation.
-   - Default target is `http://127.0.0.1:8877/` (the documented local container run) unless the user gives another URL.
+   - Default target is `http://127.0.0.1:8877/` (the documented local container run) unless the user gives another URL. The Umbrel host is never a pre-release test bench: diagnose and fix against a local source run with an isolated data folder (see `docs/testing.md`), then check the Umbrel host only after the fixed release is deployed.
    - Probe one compact endpoint batch: `/ops/health`, `/ops/task-state?view=summary`, `/tasks/run-jobs-pipeline-status`, `/data/jobs-unified-startup.json`, `/sync/status?view=summary`, and `/discovery/report?view=summary`.
    - Record app version, startup readiness, active task state, HTTP status, elapsed time, and obvious route outliers.
    - If the port is refused or timing out, classify reachability before changing Baluffo code: `python scripts/container_reachability_probe.py --host <host> --port <port>` records host, TCP, and compact-route evidence under `_out/container-reachability/`.
@@ -52,3 +52,4 @@ Use this skill to keep container performance work Browser-evidence-first and bou
 - Do not create a new benchmark layer while Browser/Developer-mode traces are missing.
 - If the same failure or unclear trace result repeats twice, stop and diagnose from docs/source/tests/traces instead of rerunning.
 - Keep closeouts short: facts, trace paths, top blocker, next action.
+- Do not probe or test the Umbrel host before release; pre-release evidence comes from a local source run with an isolated data folder.
