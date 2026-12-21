@@ -1,3 +1,5 @@
+import pytest
+
 from src.jobs.availability_validator import DirectResponse, classify_direct_response
 from src.jobs.state_lifecycle import apply_direct_availability_evidence
 
@@ -102,6 +104,43 @@ def test_redirect_preserving_exact_provider_posting_can_prove_live() -> None:
     )
     assert evidence["kind"] == "direct_live"
     assert evidence["confidence"] == "definitive"
+
+
+def test_domain_pacing_sleep_does_not_block_other_domains(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import threading
+
+    from src.jobs import availability_validator as validator_module
+    from src.jobs.availability_validator import DirectLinkValidator
+
+    validator = DirectLinkValidator(min_domain_interval_s=1.0)
+    validator._last_domain_check["slow.example"] = validator_module.time.monotonic()
+    entered_sleep = threading.Event()
+    release_sleep = threading.Event()
+
+    def controlled_sleep(_delay: float) -> None:
+        entered_sleep.set()
+        release_sleep.wait(1.0)
+
+    monkeypatch.setattr(validator_module.time, "sleep", controlled_sleep)
+    first = threading.Thread(target=lambda: validator._pace("https://slow.example/jobs/1"))
+    first.start()
+    assert entered_sleep.wait(1.0)
+    other_done = threading.Event()
+
+    def pace_other() -> None:
+        validator._pace("https://other.example/jobs/1")
+        other_done.set()
+
+    second = threading.Thread(target=pace_other)
+    second.start()
+    try:
+        assert other_done.wait(0.5)
+    finally:
+        release_sleep.set()
+        first.join(1.0)
+        second.join(1.0)
 
 
 def test_final_404_or_410_after_redirect_stays_definitive_closure() -> None:

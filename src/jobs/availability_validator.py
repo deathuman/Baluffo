@@ -517,13 +517,19 @@ class DirectLinkValidator:
         self._lock = threading.Lock()
 
     def _pace(self, url: str) -> None:
+        if self.min_domain_interval_s <= 0:
+            return
         domain = (urlparse(url).hostname or "").casefold()
         with self._lock:
-            previous = self._last_domain_check.get(domain, 0.0)
-            delay = self.min_domain_interval_s - (time.monotonic() - previous)
-            if delay > 0:
-                time.sleep(delay)
-            self._last_domain_check[domain] = time.monotonic()
+            now = time.monotonic()
+            previous = self._last_domain_check.get(domain)
+            next_allowed = (
+                now if previous is None else max(now, previous + self.min_domain_interval_s)
+            )
+            self._last_domain_check[domain] = next_allowed
+        delay = next_allowed - now
+        if delay > 0:
+            time.sleep(delay)
 
     @staticmethod
     def _fetch(url: str, timeout_s: float, max_redirects: int) -> DirectResponse:
