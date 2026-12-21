@@ -11,9 +11,10 @@ import weakref
 from collections.abc import Callable, Iterator
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from src.jobs.common.datetime_utils import parse_datetime
 from src.jobs.feed_reconciliation_lock import (
@@ -37,6 +38,36 @@ SWEEP_PROGRESS_FILENAME = "jobs-availability-sweep-progress.json"
 # finished all 40,000 in 145.0 s (10 commits). The larger batch keeps commit
 # overhead small and still bounds uncommitted work on a stop to one batch.
 SWEEP_APPLY_BATCH_SIZE = 4000
+# Closure commits get dead rows out of the feed early. The first closure is
+# committed immediately (only ready results, never waiting for in-flight
+# checks); a closure-free first batch still commits at 250 rows. Later closure
+# batches are coalesced so early commits cannot turn into one feed rewrite per
+# row: at least 30 s apart, and either 250 ready rows or 120 s since the last
+# commit. The 4,000-row batch stays the bulk transaction/resume bound.
+SWEEP_FIRST_COMMIT_ROWS = 250
+SWEEP_CLOSURE_COMMIT_ROWS = 250
+SWEEP_CLOSURE_COMMIT_MIN_INTERVAL_S = 30.0
+SWEEP_CLOSURE_COMMIT_MAX_INTERVAL_S = 120.0
+# Auto concurrency starts at the 0.3.106 default and steps up by 2 after each
+# 60 s window (at least 20 checks) while throughput gains >=10% and bridge
+# health holds. The first failed step drops back one step and freezes the
+# sweep's ceiling with the measured reason. Explicit max_concurrent values
+# stay fixed for tests and operators.
+SWEEP_CONCURRENCY_START = 4
+SWEEP_CONCURRENCY_STEP = 2
+SWEEP_CONCURRENCY_CEILING = 16
+SWEEP_RAMP_WINDOW_S = 60.0
+SWEEP_RAMP_MIN_CHECKS = 20
+SWEEP_RAMP_MIN_GAIN = 0.10
+SWEEP_ADMIN_P95_LIMIT_MS = 1000.0
+SWEEP_CPU_LIMIT = 0.70
+SWEEP_FAILURE_RISE_LIMIT = 0.02
+_SWEEP_ADMIN_ROUTES = (
+    "/ops/task-state",
+    "/ops/dashboard-health",
+    "/ops/fetch-kpis",
+    "/ops/health",
+)
 # Mid-batch liveness heartbeat for the Operations row. The durable progress
 # ledger still advances only on a committed batch; this only refreshes the
 # task heartbeat and in-flight counts so a long live batch (4,000 checks at
@@ -64,6 +95,63 @@ class _SweepRunState:
     unflushed_results: list[dict[str, Any]]
     closed_count: int
     left_reason: str = ""
+    commit_count: int = 0
+    last_commit_monotonic: float = 0.0
+    concurrency_limit: int = SWEEP_CONCURRENCY_START
+    concurrency_ceiling: int = SWEEP_CONCURRENCY_START
+    concurrency_limited_by: str = ""
+    auto_concurrency: bool = False
+    window_started_monotonic: float = 0.0
+    window_checks: int = 0
+    window_cpu_started: float = 0.0
+    window_timing: dict[str, Any] = field(default_factory=dict)
+    last_window_rate: float = 0.0
+    baseline_failure_rate: float = 0.0
+    window_baseline_set: bool = False
+    prev_accept_stalls: int = 0
+    prev_admin_errors: int = 0
+    check_failed_count: int = 0
+    started_monotonic: float = 0.0
+    host_summary: dict[str, Any] = field(default_factory=dict)
+    phase_totals: dict[str, float] = field(default_factory=dict)
+    targets: dict[str, tuple[str, str, Path, dict[str, Any]]] = field(default_factory=dict)
+
+
+def _default_sweep_health_probe() -> dict[str, Any]:
+    """Read existing bridge route/accept telemetry for the concurrency gate."""
+
+    try:
+        from src.bridge.performance_profile import snapshot_performance_profile
+
+        profile = snapshot_performance_profile()
+    except Exception:
+        return {"adminP95Ms": None, "adminErrorCount": 0, "acceptStallCount": 0, "adminSamples": 0}
+    routes = (profile.get("routeTimings") or {}).get("routes") or []
+    p95_values: list[float] = []
+    admin_errors = 0
+    admin_samples = 0
+    for row in routes:
+        if not isinstance(row, dict):
+            continue
+        label = str(row.get("label") or "")
+        if not label.startswith("GET "):
+            continue
+        path = label[4:].split("?", 1)[0].strip().rstrip("/") or "/"
+        if not any(path == route or path.startswith(route + "/") for route in _SWEEP_ADMIN_ROUTES):
+            continue
+        count = int(row.get("count") or 0)
+        if count <= 0:
+            continue
+        admin_samples += count
+        p95_values.append(float(row.get("p95Ms") or 0.0))
+        admin_errors += int(row.get("errorCount") or 0)
+    accept = profile.get("acceptMetrics") or {}
+    return {
+        "adminP95Ms": max(p95_values) if p95_values else None,
+        "adminErrorCount": admin_errors,
+        "acceptStallCount": int(accept.get("stallCount") or 0),
+        "adminSamples": admin_samples,
+    }
 
 
 def close_availability_sweep_jobs(reason: str = "shutdown") -> list[dict[str, Any]]:
@@ -211,6 +299,9 @@ class JobAvailabilityService:
         task_lifecycle: Any | None = None,
         bridge_log: Callable[..., Any] | None = None,
         apply_batch_size: int | None = None,
+        sweep_health_probe: Callable[[], dict[str, Any]] | None = None,
+        sweep_clock: Callable[[], float] | None = None,
+        sweep_cpu_clock: Callable[[], float] | None = None,
     ) -> None:
         self.data_dir = Path(data_dir)
         self.local_store_factory = local_store_factory
@@ -223,6 +314,9 @@ class JobAvailabilityService:
             if apply_batch_size is not None
             else SWEEP_APPLY_BATCH_SIZE
         )
+        self._sweep_health_probe = sweep_health_probe
+        self._sweep_clock = sweep_clock or time.monotonic
+        self._sweep_cpu_clock = sweep_cpu_clock or time.process_time
 
         self._lock = threading.RLock()
         # File-backed evidence application is serialized independently from
@@ -399,12 +493,45 @@ class JobAvailabilityService:
         LOGGER.info("availability check yielding to pending fetch finalize")
         wait_for_finalize_pending_clear(self.data_dir, timeout_s=900.0)
 
+    def _build_sweep_targets(
+        self, all_ids_order: list[str]
+    ) -> dict[str, tuple[str, str, Path, dict[str, Any]]]:
+        """Resolve canonical sweep ids once from one lifecycle read.
+
+        Workers used to copy and scan the whole (~40k-row) lifecycle map for
+        every check because the 256-entry identity cache misses on every new
+        sweep id. The commit path still reloads the latest lifecycle state and
+        enforces staleness per batch, so this map is only the worker's capture
+        of the target and job link.
+        """
+
+        needed = set(all_ids_order)
+        targets: dict[str, tuple[str, str, Path, dict[str, Any]]] = {}
+        if not needed:
+            return targets
+        state_path = self.lifecycle_path
+        for lifecycle_key, entry in self._lifecycle_rows(state_path).items():
+            if not isinstance(entry, dict):
+                continue
+            availability_id = str(entry.get("availabilityId") or "").strip()
+            if not availability_id or availability_id not in needed or availability_id in targets:
+                continue
+            targets[availability_id] = (str(lifecycle_key), "canonical", state_path, entry)
+        return targets
+
     def _check_sweep_row(self, row: dict[str, Any]) -> dict[str, Any] | None:
         availability_id = str(row.get("availabilityId") or "").strip()
         if not availability_id:
             return None
+        prepare_started = time.perf_counter()
         try:
-            lifecycle_key, scope, state_path, entry = self._prepare_target(availability_id)
+            target = row.get("target")
+            if isinstance(target, tuple) and len(target) == 4:
+                lifecycle_key, scope, state_path, target_entry = target
+                entry = dict(target_entry)
+            else:
+                lifecycle_key, scope, state_path, entry = self._prepare_target(availability_id)
+            prepare_ms = (time.perf_counter() - prepare_started) * 1000.0
             resolved_id = str(entry.get("availabilityId") or availability_id)
             try:
                 evidence = self.validator.check(str(entry.get("jobLink") or ""))
@@ -424,6 +551,26 @@ class JobAvailabilityService:
                     "checkedAt": now_iso(),
                     "source": "direct_link",
                 }
+            closes_row = False
+            if self.enforce_direct:
+                try:
+                    previous_closed = (
+                        str(entry.get("availabilityStatus") or "available").strip().lower()
+                        == "unavailable"
+                    )
+                    next_entry = apply_direct_availability_evidence(entry, evidence)
+                    next_closed = (
+                        str(next_entry.get("availabilityStatus") or "available").strip().lower()
+                        == "unavailable"
+                    )
+                    closes_row = next_closed and not previous_closed
+                except Exception:
+                    closes_row = (
+                        str(evidence.get("kind") or "") == "direct_closed"
+                        and str(evidence.get("confidence") or "") == "definitive"
+                        and str(entry.get("availabilityStatus") or "available").strip().lower()
+                        != "unavailable"
+                    )
             return {
                 "availabilityId": resolved_id,
                 "lifecycleKey": lifecycle_key,
@@ -431,6 +578,9 @@ class JobAvailabilityService:
                 "statePath": state_path,
                 "fallbackEntry": entry,
                 "evidence": evidence,
+                "closesRow": bool(closes_row),
+                "checkFailed": str(evidence.get("kind") or "") == "check_failed",
+                "prepareMs": prepare_ms,
             }
         except Exception as exc:  # A failed row must not stop the rest of the sweep.
             LOGGER.warning(
@@ -469,6 +619,26 @@ class JobAvailabilityService:
                 seen.add(availability_id)
                 result.append(availability_id)
         return result
+
+    @staticmethod
+    def _sweep_host_summary(rows: Any) -> dict[str, Any]:
+        counts: dict[str, int] = {}
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict):
+                continue
+            host = (urlsplit(str(row.get("jobLink") or "").strip()).hostname or "").lower()
+            if host:
+                counts[host] = counts.get(host, 0) + 1
+        total = sum(counts.values())
+        if not counts:
+            return {"distinctHosts": 0, "topHost": "", "topHostCount": 0, "topHostShare": 0.0}
+        top_host, top_count = max(counts.items(), key=lambda item: (item[1], item[0]))
+        return {
+            "distinctHosts": len(counts),
+            "topHost": top_host,
+            "topHostCount": top_count,
+            "topHostShare": round(top_count / total, 4) if total else 0.0,
+        }
 
     @staticmethod
     def _sweep_counts(
@@ -742,10 +912,180 @@ class JobAvailabilityService:
     def _fill_sweep_workers(
         self, state: _SweepRunState, *, pool: ThreadPoolExecutor, max_concurrent: int
     ) -> None:
-        while state.pending and len(state.active) < max_concurrent:
+        limit = max(1, min(state.concurrency_ceiling, int(max_concurrent)))
+        while state.pending and len(state.active) < limit:
             availability_id = state.pending.pop(0)
-            future = pool.submit(self._check_sweep_row, {"availabilityId": availability_id})
+            token: dict[str, Any] = {"availabilityId": availability_id}
+            target = state.targets.get(availability_id)
+            if target is not None:
+                token["target"] = target
+            future = pool.submit(self._check_sweep_row, token)
             state.active[future] = availability_id
+
+    def _validator_timing_snapshot(self) -> dict[str, Any]:
+        snapshot = getattr(self.validator, "timingSnapshot", None)
+        if not callable(snapshot):
+            return {}
+        try:
+            value = snapshot()
+        except Exception:
+            return {}
+        return value if isinstance(value, dict) else {}
+
+    def _sweep_health_snapshot(self) -> dict[str, Any]:
+        if callable(self._sweep_health_probe):
+            try:
+                probe = self._sweep_health_probe()
+            except Exception:
+                return {}
+            return probe if isinstance(probe, dict) else {}
+        return _default_sweep_health_probe()
+
+    def _sweep_window_metrics(
+        self, state: _SweepRunState, *, elapsed: float, checks: int
+    ) -> dict[str, Any]:
+        timing = dict(self._validator_timing_snapshot())
+        timing["checkFailedCount"] = int(state.check_failed_count)
+        failures = 0
+        for key in ("timeoutCount", "errorCount", "checkFailedCount"):
+            failures += max(0, int(timing.get(key) or 0) - int(state.window_timing.get(key) or 0))
+        failure_rate = failures / checks
+        probe = self._sweep_health_snapshot()
+        admin_p95_raw = probe.get("adminP95Ms")
+        admin_p95 = float(admin_p95_raw) if isinstance(admin_p95_raw, (int, float)) else None
+        admin_errors = int(probe.get("adminErrorCount") or 0)
+        accept_stalls = int(probe.get("acceptStallCount") or 0)
+        admin_samples = int(probe.get("adminSamples") or 0)
+        cpu_override = probe.get("cpuFraction")
+        if isinstance(cpu_override, (int, float)):
+            cpu_fraction = float(cpu_override)
+        else:
+            cpu_fraction = max(0.0, (self._sweep_cpu_clock() - state.window_cpu_started) / elapsed)
+        failure_reason = self._sweep_health_failure_reason(
+            state,
+            failure_rate=failure_rate,
+            admin_p95=admin_p95,
+            admin_errors=admin_errors,
+            accept_stalls=accept_stalls,
+            cpu_fraction=cpu_fraction,
+        )
+        return {
+            "timing": timing,
+            "failureRate": failure_rate,
+            "adminP95Ms": admin_p95,
+            "adminSamples": admin_samples,
+            "acceptStalls": accept_stalls,
+            "adminErrors": admin_errors,
+            "cpuFraction": cpu_fraction,
+            "failureReason": failure_reason,
+        }
+
+    @staticmethod
+    def _sweep_health_failure_reason(
+        state: _SweepRunState,
+        *,
+        failure_rate: float,
+        admin_p95: float | None,
+        admin_errors: int,
+        accept_stalls: int,
+        cpu_fraction: float,
+    ) -> str:
+        admin_degraded = (
+            (admin_p95 is not None and admin_p95 > SWEEP_ADMIN_P95_LIMIT_MS)
+            or accept_stalls > state.prev_accept_stalls
+            or admin_errors > state.prev_admin_errors
+        )
+        if admin_degraded:
+            return "adminHealth"
+        if state.window_baseline_set and (
+            failure_rate > state.baseline_failure_rate + SWEEP_FAILURE_RISE_LIMIT
+        ):
+            return "timeoutRate"
+        if cpu_fraction >= SWEEP_CPU_LIMIT:
+            return "cpu"
+        return ""
+
+    @staticmethod
+    def _raise_sweep_concurrency_limit(state: _SweepRunState) -> bool:
+        if state.concurrency_limit >= state.concurrency_ceiling:
+            state.concurrency_limited_by = "ceiling"
+            return False
+        state.concurrency_limit = min(
+            state.concurrency_ceiling,
+            state.concurrency_limit + SWEEP_CONCURRENCY_STEP,
+        )
+        return True
+
+    def _advance_sweep_concurrency_window(
+        self,
+        state: _SweepRunState,
+        *,
+        rate: float,
+        failure_rate: float,
+        failure_reason: str,
+    ) -> tuple[bool, int]:
+        previous_limit = state.concurrency_limit
+        if failure_reason:
+            state.concurrency_limit = max(
+                SWEEP_CONCURRENCY_START,
+                state.concurrency_limit - SWEEP_CONCURRENCY_STEP,
+            )
+            state.concurrency_limited_by = failure_reason
+            return True, previous_limit
+        if not state.window_baseline_set:
+            state.baseline_failure_rate = failure_rate
+            state.window_baseline_set = True
+            state.last_window_rate = rate
+            return self._raise_sweep_concurrency_limit(state), previous_limit
+        gain = rate / state.last_window_rate if state.last_window_rate > 0 else 0.0
+        if gain < 1.0 + SWEEP_RAMP_MIN_GAIN:
+            state.concurrency_limit = max(
+                SWEEP_CONCURRENCY_START,
+                state.concurrency_limit - SWEEP_CONCURRENCY_STEP,
+            )
+            state.concurrency_limited_by = "throughputPlateau"
+            return True, previous_limit
+        state.last_window_rate = rate
+        return self._raise_sweep_concurrency_limit(state), previous_limit
+
+    def _maybe_adapt_sweep_concurrency(self, state: _SweepRunState) -> None:
+        if not state.auto_concurrency or state.concurrency_limited_by:
+            return
+        now = self._sweep_clock()
+        elapsed = max(0.0, now - state.window_started_monotonic)
+        if elapsed < SWEEP_RAMP_WINDOW_S or state.window_checks < SWEEP_RAMP_MIN_CHECKS:
+            return
+        checks = max(1, state.window_checks)
+        rate = checks / elapsed
+        metrics = self._sweep_window_metrics(state, elapsed=elapsed, checks=checks)
+        changed, previous_limit = self._advance_sweep_concurrency_window(
+            state,
+            rate=rate,
+            failure_rate=float(metrics["failureRate"]),
+            failure_reason=str(metrics["failureReason"]),
+        )
+        state.prev_accept_stalls = int(metrics["acceptStalls"])
+        state.prev_admin_errors = int(metrics["adminErrors"])
+        state.window_started_monotonic = now
+        state.window_checks = 0
+        state.window_cpu_started = self._sweep_cpu_clock()
+        state.window_timing = dict(metrics["timing"])
+        if changed or state.concurrency_limited_by:
+            self._log_sweep_event(
+                "info",
+                "availability_sweep_concurrency",
+                concurrency=state.concurrency_limit,
+                previousConcurrency=previous_limit,
+                checksPerSec=round(rate, 3),
+                windowChecks=checks,
+                failureRate=round(float(metrics["failureRate"]), 4),
+                timeoutRate=round(float(metrics["failureRate"]), 4),
+                adminP95Ms=metrics["adminP95Ms"],
+                adminSamples=metrics["adminSamples"],
+                acceptStalls=metrics["acceptStalls"],
+                cpuFraction=round(float(metrics["cpuFraction"]), 4),
+                limitReason=state.concurrency_limited_by,
+            )
 
     @staticmethod
     def _wait_sweep_futures(state: _SweepRunState) -> set[Any]:
@@ -758,6 +1098,7 @@ class JobAvailabilityService:
         for future in done:
             availability_id = state.active.pop(future)
             state.unflushed_ids.append(availability_id)
+            state.window_checks += 1
             try:
                 result = future.result()
             except Exception:
@@ -766,8 +1107,15 @@ class JobAvailabilityService:
                     availability_id,
                 )
                 result = None
-            if result is not None:
-                state.unflushed_results.append(result)
+            if result is None:
+                state.check_failed_count += 1
+                continue
+            state.unflushed_results.append(result)
+            state.phase_totals["prepareMs"] = state.phase_totals.get("prepareMs", 0.0) + float(
+                result.get("prepareMs") or 0.0
+            )
+            if result.get("checkFailed"):
+                state.check_failed_count += 1
 
     def _heartbeat_sweep_if_due(
         self,
@@ -779,7 +1127,7 @@ class JobAvailabilityService:
         pipeline_run_id: str,
         mode: str,
     ) -> float:
-        now_mono = time.monotonic()
+        now_mono = self._sweep_clock()
         if now_mono - last_heartbeat < SWEEP_PROGRESS_HEARTBEAT_INTERVAL_S:
             return last_heartbeat
         live_checked = min(planned_count, len(state.completed_set) + len(state.unflushed_ids))
@@ -799,29 +1147,61 @@ class JobAvailabilityService:
         )
         return now_mono
 
-    def _sweep_should_flush(self, state: _SweepRunState) -> bool:
+    def _sweep_flush_decision(self, state: _SweepRunState) -> str:
         if not state.unflushed_ids:
-            return False
+            return ""
         if len(state.unflushed_ids) >= self._sweep_apply_batch_size:
-            return True
-        return not state.active and not state.pending
+            return "batch"
+        if not state.active and not state.pending:
+            return "pool_end"
+        has_closure = any(bool(item.get("closesRow")) for item in state.unflushed_results)
+        if state.commit_count <= 0:
+            if has_closure:
+                return "first_closure"
+            first_rows = min(self._sweep_apply_batch_size, SWEEP_FIRST_COMMIT_ROWS)
+            if len(state.unflushed_ids) >= first_rows:
+                return "first_batch"
+            return ""
+        if has_closure:
+            now = self._sweep_clock()
+            since = (
+                max(0.0, now - state.last_commit_monotonic)
+                if state.last_commit_monotonic > 0
+                else float("inf")
+            )
+            if since >= SWEEP_CLOSURE_COMMIT_MIN_INTERVAL_S:
+                closure_rows = min(self._sweep_apply_batch_size, SWEEP_CLOSURE_COMMIT_ROWS)
+                if (
+                    len(state.unflushed_ids) >= closure_rows
+                    or since >= SWEEP_CLOSURE_COMMIT_MAX_INTERVAL_S
+                ):
+                    return "closure"
+        return ""
 
-    def _apply_open_sweep_batch(self, state: _SweepRunState) -> None:
+    def _apply_open_sweep_batch(
+        self, state: _SweepRunState
+    ) -> tuple[int, int, dict[str, float]] | None:
         if read_finalize_pending(self.data_dir) is not None:
             state.left_reason = "finalize_pending"
-            return
+            return None
+        commit_timings: dict[str, float] = {}
         try:
-            _applied_count, closed_delta = self._apply_checked_evidence_batch(
-                state.unflushed_results, stop_on_finalize_pending=True
+            applied_count, closed_delta = self._apply_checked_evidence_batch(
+                state.unflushed_results,
+                stop_on_finalize_pending=True,
+                timings=commit_timings,
             )
         except _SweepStopPending as exc:
             state.left_reason = str(exc) or "finalize_pending"
-            return
+            return None
         except Exception:
             LOGGER.exception("availability sweep batch apply failed")
             state.left_reason = "apply_failed"
-            return
+            return None
+        for key, value in commit_timings.items():
+            state.phase_totals[key] = state.phase_totals.get(key, 0.0) + float(value)
         self._mark_sweep_completed(state, closed_delta)
+        return int(applied_count), int(closed_delta), commit_timings
 
     def _persist_sweep_batch_progress(
         self,
@@ -878,11 +1258,18 @@ class JobAvailabilityService:
         pipeline_run_id: str,
         mode: str,
     ) -> None:
-        if not self._sweep_should_flush(state) or state.left_reason:
-            return
-        self._apply_open_sweep_batch(state)
         if state.left_reason:
             return
+        trigger = self._sweep_flush_decision(state)
+        if not trigger:
+            return
+        applied = self._apply_open_sweep_batch(state)
+        if applied is None or state.left_reason:
+            return
+        applied_count, closed_delta, commit_timings = applied
+        state.commit_count += 1
+        state.last_commit_monotonic = self._sweep_clock()
+        progress_started = time.perf_counter()
         self._persist_sweep_batch_progress(
             state,
             run_id=run_id,
@@ -894,13 +1281,50 @@ class JobAvailabilityService:
             pipeline_run_id=pipeline_run_id,
             mode=mode,
         )
+        progress_ms = (time.perf_counter() - progress_started) * 1000.0
+        state.phase_totals["progressWriteMs"] = (
+            state.phase_totals.get("progressWriteMs", 0.0) + progress_ms
+        )
+        now_mono = self._sweep_clock()
+        elapsed_run_s = (
+            max(0.001, now_mono - state.started_monotonic) if state.started_monotonic else 0.0
+        )
+        rolling_rate = (
+            round(len(state.completed_set) / elapsed_run_s, 3) if elapsed_run_s > 0 else None
+        )
+        validator_now = self._validator_timing_snapshot()
+        self._log_sweep_event(
+            "info",
+            "availability_sweep_batch_committed",
+            runId=run_id,
+            trigger=trigger,
+            rows=applied_count,
+            closedDelta=closed_delta,
+            checkedCount=len(state.completed_set),
+            closedCount=state.closed_count,
+            leftCount=max(0, planned_count - len(state.completed_set)),
+            concurrency=state.concurrency_limit,
+            rollingChecksPerSec=rolling_rate,
+            timeoutCount=int(validator_now.get("timeoutCount") or 0),
+            errorCount=int(validator_now.get("errorCount") or 0),
+            schedulerIdleMs=round(state.phase_totals.get("schedulerIdleMs", 0.0), 1),
+            hostSummary=dict(state.host_summary),
+            commitTotalMs=round(commit_timings.get("commitTotalMs", 0.0), 1),
+            commitMs=round(commit_timings.get("commitMs", 0.0), 1),
+            checkpointMs=round(commit_timings.get("checkpointMs", 0.0), 1),
+            feedRewriteMs=round(commit_timings.get("feedRewriteMs", 0.0), 1),
+            lifecycleWriteMs=round(commit_timings.get("lifecycleWriteMs", 0.0), 1),
+            historyMs=round(commit_timings.get("historyMs", 0.0), 1),
+            cleanupMs=round(commit_timings.get("cleanupMs", 0.0), 1),
+            projectMs=round(commit_timings.get("projectMs", 0.0), 1),
+            progressWriteMs=round(progress_ms, 1),
+        )
 
     def _sweep_loop(
         self,
         state: _SweepRunState,
         *,
         pool: ThreadPoolExecutor,
-        max_concurrent: int,
         run_id: str,
         all_ids_order: list[str],
         planned_count: int,
@@ -910,17 +1334,22 @@ class JobAvailabilityService:
         pipeline_run_id: str,
         mode: str,
     ) -> None:
-        last_heartbeat = time.monotonic()
+        last_heartbeat = self._sweep_clock()
         while True:
             self._mark_sweep_stop(state)
             if state.left_reason:
                 if not state.active:
                     return
             else:
-                self._fill_sweep_workers(state, pool=pool, max_concurrent=max_concurrent)
+                self._fill_sweep_workers(state, pool=pool, max_concurrent=state.concurrency_limit)
                 if not state.active and not state.pending and not state.unflushed_ids:
                     return
+            wait_started = time.perf_counter()
             done = self._wait_sweep_futures(state)
+            if not done:
+                state.phase_totals["schedulerIdleMs"] = state.phase_totals.get(
+                    "schedulerIdleMs", 0.0
+                ) + max(0.0, (time.perf_counter() - wait_started) * 1000.0)
             self._collect_sweep_done(state, done)
             last_heartbeat = self._heartbeat_sweep_if_due(
                 state,
@@ -941,6 +1370,8 @@ class JobAvailabilityService:
                 pipeline_run_id=pipeline_run_id,
                 mode=mode,
             )
+            if not state.left_reason:
+                self._maybe_adapt_sweep_concurrency(state)
 
     def _flush_sweep_on_stop(self, state: _SweepRunState) -> None:
         blocked = {"finalize_pending", "apply_failed", "sweep_failed"}
@@ -949,9 +1380,12 @@ class JobAvailabilityService:
         if read_finalize_pending(self.data_dir) is not None:
             state.left_reason = "finalize_pending"
             return
+        commit_timings: dict[str, float] = {}
         try:
             _applied_count, closed_delta = self._apply_checked_evidence_batch(
-                state.unflushed_results, stop_on_finalize_pending=True
+                state.unflushed_results,
+                stop_on_finalize_pending=True,
+                timings=commit_timings,
             )
         except _SweepStopPending as exc:
             state.left_reason = str(exc) or "finalize_pending"
@@ -960,6 +1394,8 @@ class JobAvailabilityService:
             LOGGER.exception("availability sweep stop flush failed")
             state.left_reason = "apply_failed"
             return
+        for key, value in commit_timings.items():
+            state.phase_totals[key] = state.phase_totals.get(key, 0.0) + float(value)
         self._mark_sweep_completed(state, closed_delta)
 
     def _run_sweep(
@@ -976,8 +1412,13 @@ class JobAvailabilityService:
         pipeline_run_id: str,
         mode: str,
         max_concurrent: int,
+        concurrency_ceiling: int,
+        auto_concurrency: bool,
+        host_summary: dict[str, Any] | None = None,
     ) -> None:
-        started_monotonic = time.monotonic()
+        started_perf = time.perf_counter()
+        started_monotonic = self._sweep_clock()
+        validator_start = self._validator_timing_snapshot()
         state = _SweepRunState(
             completed=list(completed_ids),
             completed_set=set(completed_ids),
@@ -987,15 +1428,34 @@ class JobAvailabilityService:
             unflushed_results=[],
             closed_count=closed_count,
         )
+        state.concurrency_limit = max(1, int(max_concurrent))
+        state.concurrency_ceiling = max(state.concurrency_limit, int(concurrency_ceiling))
+        state.auto_concurrency = bool(auto_concurrency)
+        state.started_monotonic = started_monotonic
+        state.host_summary = dict(host_summary or {})
+        state.commit_count = 1 if completed_ids else 0
+        state.last_commit_monotonic = started_monotonic if completed_ids else 0.0
+        state.window_started_monotonic = started_monotonic
+        state.window_cpu_started = self._sweep_cpu_clock()
+        initial_probe = self._sweep_health_snapshot()
+        state.prev_accept_stalls = int(initial_probe.get("acceptStallCount") or 0)
+        state.prev_admin_errors = int(initial_probe.get("adminErrorCount") or 0)
+        build_started = time.perf_counter()
+        try:
+            state.targets = self._build_sweep_targets(all_ids_order)
+        except Exception:
+            LOGGER.exception("availability sweep target map build failed")
+            state.targets = {}
+        state.phase_totals["targetMapMs"] = (time.perf_counter() - build_started) * 1000.0
         pool = ThreadPoolExecutor(
-            max_workers=max_concurrent, thread_name_prefix="baluffo-availability-check"
+            max_workers=state.concurrency_ceiling,
+            thread_name_prefix="baluffo-availability-check",
         )
         try:
             try:
                 self._sweep_loop(
                     state,
                     pool=pool,
-                    max_concurrent=max_concurrent,
                     run_id=run_id,
                     all_ids_order=all_ids_order,
                     planned_count=planned_count,
@@ -1058,7 +1518,17 @@ class JobAvailabilityService:
             pipeline_run_id=pipeline_run_id,
             mode=mode,
         )
-        elapsed_ms = int(round((time.monotonic() - started_monotonic) * 1000))
+        elapsed_ms = int(round((time.perf_counter() - started_perf) * 1000))
+        validator_end = self._validator_timing_snapshot()
+
+        def _vt(key: str) -> float:
+            return max(
+                0.0,
+                float(validator_end.get(key) or 0.0) - float(validator_start.get(key) or 0.0),
+            )
+
+        new_checked = max(0, len(completed_set) - len(completed_ids))
+        checks_per_sec = round(new_checked / max(0.001, elapsed_ms / 1000.0), 3)
         self._log_sweep_event(
             "warning" if activity_state == "failed" else "info",
             "availability_sweep_completed"
@@ -1073,6 +1543,33 @@ class JobAvailabilityService:
             leftCount=counts["leftCount"],
             leftReason=counts["leftReason"],
             elapsedMs=elapsed_ms,
+            checksPerSec=checks_per_sec,
+            concurrency=state.concurrency_limit,
+            concurrencyCeiling=state.concurrency_ceiling,
+            concurrencyLimitReason=state.concurrency_limited_by,
+            commitCount=state.commit_count,
+            targetMapMs=round(state.phase_totals.get("targetMapMs", 0.0), 1),
+            prepareMs=round(state.phase_totals.get("prepareMs", 0.0), 1),
+            checkpointMs=round(state.phase_totals.get("checkpointMs", 0.0), 1),
+            commitMs=round(state.phase_totals.get("commitTotalMs", 0.0), 1),
+            feedRewriteMs=round(state.phase_totals.get("feedRewriteMs", 0.0), 1),
+            lifecycleWriteMs=round(state.phase_totals.get("lifecycleWriteMs", 0.0), 1),
+            historyMs=round(state.phase_totals.get("historyMs", 0.0), 1),
+            cleanupMs=round(state.phase_totals.get("cleanupMs", 0.0), 1),
+            progressWriteMs=round(state.phase_totals.get("progressWriteMs", 0.0), 1),
+            schedulerIdleMs=round(state.phase_totals.get("schedulerIdleMs", 0.0), 1),
+            projectMs=round(state.phase_totals.get("projectMs", 0.0), 1),
+            validatorChecks=int(_vt("checks")),
+            dnsCalls=int(_vt("dnsCalls")),
+            dnsMs=round(_vt("dnsMs"), 1),
+            paceWaitMs=round(_vt("paceWaitMs"), 1),
+            transportMs=round(_vt("transportMs"), 1),
+            parseMs=round(_vt("parseMs"), 1),
+            redirectHops=int(_vt("redirectHops")),
+            timeoutCount=int(_vt("timeoutCount")),
+            errorCount=int(_vt("errorCount")),
+            checkFailedCount=state.check_failed_count,
+            hostSummary=dict(host_summary or {}),
         )
         with self._sweep_lock:
             self._sweep_live_counts = dict(counts)
@@ -1080,18 +1577,26 @@ class JobAvailabilityService:
             self._sweep_stop_event.clear()
             self._sweep_stop_reason = ""
 
-    def start_sweep_from_plan(
-        self, *, max_concurrent: int = 4, pipeline_run_id: str = ""
+    @staticmethod
+    def _sweep_concurrency_settings(max_concurrent: int | None) -> tuple[int, int, bool]:
+        if max_concurrent is None:
+            return (
+                min(SWEEP_CONCURRENCY_START, SWEEP_CONCURRENCY_CEILING),
+                max(SWEEP_CONCURRENCY_START, SWEEP_CONCURRENCY_CEILING),
+                True,
+            )
+        fixed = max(1, min(SWEEP_CONCURRENCY_CEILING, int(max_concurrent)))
+        return fixed, fixed, False
+
+    def _sweep_start_state(
+        self,
+        *,
+        prior: dict[str, Any],
+        plan_ids: list[str],
+        plan_created_at: str,
+        pipeline_run_id: str,
+        plan_mode: str,
     ) -> dict[str, Any]:
-        plan = read_json(self.data_dir / "jobs-availability-sweep-plan.json", {})
-        plan_raw = plan if isinstance(plan, dict) else {}
-        plan_rows = plan_raw.get("rows") or []
-        plan_ids = self._sweep_ids(
-            row.get("availabilityId") for row in plan_rows if isinstance(row, dict)
-        )
-        plan_created_at = str(plan_raw.get("createdAt") or "")
-        plan_mode = str(plan_raw.get("mode") or ("enforced" if self.enforce_direct else "shadow"))
-        prior = self._read_sweep_progress()
         prior_state = str(prior.get("state") or "")
         prior_completed = self._sweep_ids(prior.get("completedIds"))
         prior_pending = self._sweep_ids(prior.get("pendingIds"))
@@ -1124,6 +1629,52 @@ class JobAvailabilityService:
             effective_plan_created_at = plan_created_at
             effective_pipeline_run_id = pipeline_run_id
             mode = plan_mode
+        return {
+            "resuming": resuming,
+            "completed_ids": completed_ids,
+            "pending_ids": pending_ids,
+            "planned_count": planned_count,
+            "checked_count": checked_count,
+            "closed_count": closed_count,
+            "wave_started_at": wave_started_at,
+            "effective_plan_created_at": effective_plan_created_at,
+            "effective_pipeline_run_id": effective_pipeline_run_id,
+            "mode": mode,
+        }
+
+    def start_sweep_from_plan(
+        self, *, max_concurrent: int | None = None, pipeline_run_id: str = ""
+    ) -> dict[str, Any]:
+        plan = read_json(self.data_dir / "jobs-availability-sweep-plan.json", {})
+        plan_raw = plan if isinstance(plan, dict) else {}
+        plan_rows = plan_raw.get("rows") or []
+        plan_ids = self._sweep_ids(
+            row.get("availabilityId") for row in plan_rows if isinstance(row, dict)
+        )
+        plan_created_at = str(plan_raw.get("createdAt") or "")
+        plan_mode = str(plan_raw.get("mode") or ("enforced" if self.enforce_direct else "shadow"))
+        host_summary = self._sweep_host_summary(plan_rows)
+        start_concurrency, concurrency_ceiling, auto_concurrency = self._sweep_concurrency_settings(
+            max_concurrent
+        )
+        prior = self._read_sweep_progress()
+        start_state = self._sweep_start_state(
+            prior=prior,
+            plan_ids=plan_ids,
+            plan_created_at=plan_created_at,
+            pipeline_run_id=pipeline_run_id,
+            plan_mode=plan_mode,
+        )
+        resuming = bool(start_state["resuming"])
+        completed_ids = list(start_state["completed_ids"])
+        pending_ids = list(start_state["pending_ids"])
+        planned_count = int(start_state["planned_count"])
+        checked_count = int(start_state["checked_count"])
+        closed_count = int(start_state["closed_count"])
+        wave_started_at = str(start_state["wave_started_at"])
+        effective_plan_created_at = str(start_state["effective_plan_created_at"])
+        effective_pipeline_run_id = str(start_state["effective_pipeline_run_id"])
+        mode = str(start_state["mode"])
         if read_finalize_pending(self.data_dir) is not None:
             return {
                 "planned": planned_count,
@@ -1191,7 +1742,6 @@ class JobAvailabilityService:
                 "leftReason": "",
                 "resumed": True,
             }
-        concurrency = max(1, min(8, int(max_concurrent)))
         with self._sweep_lock:
             if self._sweep_thread is not None and self._sweep_thread.is_alive():
                 live = dict(self._sweep_live_counts)
@@ -1251,6 +1801,9 @@ class JobAvailabilityService:
                 leftReason="",
                 mode=mode,
                 resumed=resuming,
+                concurrency=start_concurrency,
+                autoConcurrency=auto_concurrency,
+                hostSummary=host_summary,
             )
             thread = threading.Thread(
                 target=self._run_sweep,
@@ -1265,7 +1818,10 @@ class JobAvailabilityService:
                     "plan_created_at": effective_plan_created_at,
                     "pipeline_run_id": effective_pipeline_run_id,
                     "mode": mode,
-                    "max_concurrent": concurrency,
+                    "max_concurrent": start_concurrency,
+                    "concurrency_ceiling": concurrency_ceiling,
+                    "auto_concurrency": auto_concurrency,
+                    "host_summary": host_summary,
                 },
                 daemon=True,
                 name="baluffo-availability-sweep",
@@ -1760,6 +2316,8 @@ class JobAvailabilityService:
         latest_by_path: dict[Path, dict[str, dict[str, Any]]],
         canonical_entries: dict[str, dict[str, Any]],
         dirty_paths: set[Path],
+        *,
+        timings: dict[str, float] | None = None,
     ) -> tuple[
         list[tuple[str, dict[str, Any], dict[str, Any], bool]],
         tuple[JobsFeedContext, JobsFeedReconciliationSnapshot] | None,
@@ -1774,7 +2332,14 @@ class JobAvailabilityService:
                 applied_items.append(staged)
                 dirty_paths.add(item["statePath"])
             if canonical_entries:
+                feed_started = time.perf_counter()
                 feed_reconciliation = self._rewrite_feeds_batch(canonical_entries)
+                if timings is not None:
+                    timings["feedRewriteMs"] = (
+                        timings.get("feedRewriteMs", 0.0)
+                        + (time.perf_counter() - feed_started) * 1000.0
+                    )
+            lifecycle_started = time.perf_counter()
             try:
                 for state_path in dirty_paths:
                     write_job_lifecycle_state(state_path, latest_by_path[state_path])
@@ -1782,6 +2347,11 @@ class JobAvailabilityService:
                 if feed_reconciliation is not None:
                     rollback_jobs_feed_reconciliation(*feed_reconciliation)
                 raise
+            if timings is not None:
+                timings["lifecycleWriteMs"] = (
+                    timings.get("lifecycleWriteMs", 0.0)
+                    + (time.perf_counter() - lifecycle_started) * 1000.0
+                )
         return applied_items, feed_reconciliation
 
     def _refresh_batch_history(self, latest: dict[str, dict[str, Any]], completed_at: str) -> None:
@@ -1809,7 +2379,11 @@ class JobAvailabilityService:
         cleanup_jobs_feed_generations(feed_reconciliation[0], keep_generations=2)
 
     def _apply_checked_evidence_batch(
-        self, results: list[dict[str, Any]], *, stop_on_finalize_pending: bool = False
+        self,
+        results: list[dict[str, Any]],
+        *,
+        stop_on_finalize_pending: bool = False,
+        timings: dict[str, float] | None = None,
     ) -> tuple[int, int]:
         if not results:
             return 0, 0
@@ -1822,32 +2396,58 @@ class JobAvailabilityService:
             )
             for item in results
         ]
-        with self._apply_lock:
-            if stop_on_finalize_pending:
-                if read_finalize_pending(self.data_dir) is not None:
-                    raise _SweepStopPending("finalize_pending")
-            else:
-                self._wait_for_finalize_priority()
-            self._record_direct_checkpoints(checkpoint_items)
-            if not self.enforce_direct:
-                self._record_shadow_results(checkpoint_items)
-                return 0, 0
-            latest_by_path: dict[Path, dict[str, dict[str, Any]]] = {}
-            canonical_entries: dict[str, dict[str, Any]] = {}
-            dirty_paths: set[Path] = set()
-            applied_items, feed_reconciliation = self._commit_sweep_batch(
-                results, latest_by_path, canonical_entries, dirty_paths
-            )
-            if self.lifecycle_path in dirty_paths:
-                self._refresh_batch_history(
-                    latest_by_path.get(self.lifecycle_path) or {}, completed_at
+        started_all = time.perf_counter()
+
+        def _add_timing(key: str, started: float) -> None:
+            if timings is not None:
+                timings[key] = timings.get(key, 0.0) + (time.perf_counter() - started) * 1000.0
+
+        try:
+            with self._apply_lock:
+                if stop_on_finalize_pending:
+                    if read_finalize_pending(self.data_dir) is not None:
+                        raise _SweepStopPending("finalize_pending")
+                else:
+                    self._wait_for_finalize_priority()
+                checkpoint_started = time.perf_counter()
+                self._record_direct_checkpoints(checkpoint_items)
+                _add_timing("checkpointMs", checkpoint_started)
+                if not self.enforce_direct:
+                    self._record_shadow_results(checkpoint_items)
+                    return 0, 0
+                latest_by_path: dict[Path, dict[str, dict[str, Any]]] = {}
+                canonical_entries: dict[str, dict[str, Any]] = {}
+                dirty_paths: set[Path] = set()
+                commit_started = time.perf_counter()
+                applied_items, feed_reconciliation = self._commit_sweep_batch(
+                    results,
+                    latest_by_path,
+                    canonical_entries,
+                    dirty_paths,
+                    timings=timings,
                 )
-            self._cleanup_batch_feed(feed_reconciliation)
-            for availability_id, next_entry, evidence, _newly_closed in applied_items:
-                self._project_saved(next_entry)
-                self._restore_profile_reports_for_live(availability_id, evidence)
-            closed_count = sum(1 for item in applied_items if item[3])
-            return len(applied_items), closed_count
+                _add_timing("commitMs", commit_started)
+                if self.lifecycle_path in dirty_paths:
+                    history_started = time.perf_counter()
+                    self._refresh_batch_history(
+                        latest_by_path.get(self.lifecycle_path) or {}, completed_at
+                    )
+                    _add_timing("historyMs", history_started)
+                cleanup_started = time.perf_counter()
+                self._cleanup_batch_feed(feed_reconciliation)
+                _add_timing("cleanupMs", cleanup_started)
+                project_started = time.perf_counter()
+                for availability_id, next_entry, evidence, _newly_closed in applied_items:
+                    self._project_saved(next_entry)
+                    self._restore_profile_reports_for_live(availability_id, evidence)
+                _add_timing("projectMs", project_started)
+                closed_count = sum(1 for item in applied_items if item[3])
+                return len(applied_items), closed_count
+        finally:
+            if timings is not None:
+                timings["commitTotalMs"] = (
+                    timings.get("commitTotalMs", 0.0) + (time.perf_counter() - started_all) * 1000.0
+                )
 
     def _run(
         self,

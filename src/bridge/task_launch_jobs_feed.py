@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from src.bridge import storage_health as storage_health_mod
+from src.bridge.performance_profile import record_operation_duration
 
 # `src.jobs.availability_tombstones` imports `src.core.schemas`, which builds the whole
 # pydantic model layer at import time (~60 ms of the packaged bridge's startup). Every use
@@ -320,46 +321,47 @@ def export_jobs_feed_from_sqlite(
     jobs_fetch_report: Path,
     rollback_authority_on_failure: bool = True,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
+    rows: list[dict[str, Any]] | None = None,
 ) -> bool:
     try:
         _emit_feed_projection_progress(ctx, on_progress, "export", detail="read_rows")
-        rows = runtime_store.current_rows()
+        export_rows = list(rows) if rows is not None else runtime_store.current_rows()
         json_path = _jobs_feed_path(jobs_fetch_report)
         light_path = _jobs_feed_light_path(jobs_fetch_report)
         startup_path = _jobs_feed_startup_path(jobs_fetch_report)
         _emit_feed_projection_progress(
-            ctx, on_progress, "export", detail="write_json", rowCount=len(rows)
+            ctx, on_progress, "export", detail="write_json", rowCount=len(export_rows)
         )
         write_atomic_if_changed(
             json_path,
-            serialize_rows_for_json(rows, jobs_common_config.OUTPUT_FIELDS),
+            serialize_rows_for_json(export_rows, jobs_common_config.OUTPUT_FIELDS),
         )
         _emit_feed_projection_progress(
-            ctx, on_progress, "export", detail="write_light", rowCount=len(rows)
+            ctx, on_progress, "export", detail="write_light", rowCount=len(export_rows)
         )
         write_atomic_if_changed(
             light_path,
-            serialize_rows_for_json(rows, jobs_common_config.LIGHTWEIGHT_OUTPUT_FIELDS),
+            serialize_rows_for_json(export_rows, jobs_common_config.LIGHTWEIGHT_OUTPUT_FIELDS),
         )
         _emit_feed_projection_progress(
-            ctx, on_progress, "export", detail="write_startup", rowCount=len(rows)
+            ctx, on_progress, "export", detail="write_startup", rowCount=len(export_rows)
         )
         write_atomic_if_changed(
             startup_path,
             serialize_rows_for_json(
-                rows[:STARTUP_FEED_EXPORT_LIMIT],
+                export_rows[:STARTUP_FEED_EXPORT_LIMIT],
                 jobs_common_config.LIGHTWEIGHT_OUTPUT_FIELDS,
             ),
         )
         _emit_feed_projection_progress(
-            ctx, on_progress, "export", detail="complete", rowCount=len(rows)
+            ctx, on_progress, "export", detail="complete", rowCount=len(export_rows)
         )
         _record_jobs_feed_diagnostic(
             ctx,
             code="jobs_feed_sqlite_export_written",
             ok=True,
             details={
-                "rowCount": len(rows),
+                "rowCount": len(export_rows),
                 "json": str(json_path),
                 "lightJson": str(light_path),
                 "startupJson": str(startup_path),
@@ -505,18 +507,38 @@ def _reconcile_jobs_feed_availability_batch_locked(
                 previous_generation = snapshot.generation
                 if not previous_generation:
                     raise RuntimeError("SQLite jobs feed authority has no published generation")
+                read_started = time.perf_counter()
                 rows = runtime_store.current_rows()
                 tombstones = read_availability_tombstones(tombstone_path)
                 rows, tombstones = _availability_updated_rows_batch(rows, safe_entries, tombstones)
+                record_operation_duration(
+                    "availability_sweep.feed_read", (time.perf_counter() - read_started) * 1000.0
+                )
+                replace_started = time.perf_counter()
                 runtime_store.replace_feed(run_id=f"availability_{uuid.uuid4().hex}", rows=rows)
+                record_operation_duration(
+                    "availability_sweep.sqlite_replace",
+                    (time.perf_counter() - replace_started) * 1000.0,
+                )
+                export_started = time.perf_counter()
                 if not export_jobs_feed_from_sqlite(
                     ctx,
                     runtime_store,
                     jobs_fetch_report=ctx.jobs_fetch_report,
                     rollback_authority_on_failure=False,
+                    rows=rows,
                 ):
                     raise RuntimeError("jobs feed projection export failed")
+                record_operation_duration(
+                    "availability_sweep.feed_export",
+                    (time.perf_counter() - export_started) * 1000.0,
+                )
+                tombstone_started = time.perf_counter()
                 write_availability_tombstones(tombstone_path, tombstones, updated_at=ctx.now_iso())
+                record_operation_duration(
+                    "availability_sweep.tombstone_write",
+                    (time.perf_counter() - tombstone_started) * 1000.0,
+                )
                 return snapshot
             except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
                 rollback_jobs_feed_reconciliation(ctx, snapshot)

@@ -5,6 +5,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 import src.bridge.job_availability_service as availability_service_module
 import src.jobs.availability_schedule as availability_schedule_module
 from src.bridge.job_availability_service import JobAvailabilityService
@@ -71,6 +73,553 @@ class _LifecycleRecorder:
     def fail_run(self, run_id: str, task_type: str, **kwargs: Any) -> dict[str, Any]:
         self.failed.append((run_id, task_type, dict(kwargs)))
         return {}
+
+
+def test_first_closure_commits_early_while_other_checks_block_in_flight(
+    tmp_path: Path,
+) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    dead_id = "availability_dead_0"
+    live_count = 4
+    lifecycle: dict[str, dict[str, Any]] = {
+        "job-dead-0": {
+            "status": "active",
+            "availabilityId": dead_id,
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-01T10:00:00+00:00",
+            "title": "Dead Role",
+            "company": "Studio",
+            "jobLink": "https://boards.example/dead/0",
+            "source": "fixture",
+        }
+    }
+    feed_rows: list[dict[str, Any]] = []
+    dead_row = canonical_feed_row(dead_id)
+    dead_row.update({"id": "job-dead-0", "jobLink": "https://boards.example/dead/0"})
+    feed_rows.append(dead_row)
+    for index in range(live_count):
+        availability_id = f"availability_live_{index}"
+        link = f"https://boards.example/live/{index}"
+        lifecycle[f"job-live-{index}"] = {
+            "status": "active",
+            "availabilityId": availability_id,
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-01T10:00:00+00:00",
+            "title": f"Live Role {index}",
+            "company": "Studio",
+            "jobLink": link,
+            "source": "fixture",
+        }
+        row = canonical_feed_row(availability_id)
+        row.update({"id": f"job-live-{index}", "jobLink": link})
+        feed_rows.append(row)
+    write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
+    (data_dir / "jobs-unified.json").write_text(json.dumps(feed_rows), encoding="utf-8")
+    with BaluffoStore(data_dir) as storage:
+        storage.set_authority_mode("jobsFeed", "sqlite", reason="test-cutover")
+        JobRuntimeStore(storage).replace_feed(run_id="seed", rows=feed_rows)
+    plan = build_availability_sweep_plan(
+        lifecycle,
+        None,
+        finished_at="2026-07-14T12:00:00+00:00",
+        direct_checkpoints={
+            "schemaVersion": 1,
+            "rows": [
+                {
+                    "availabilityId": dead_id,
+                    "checkedAt": "2026-07-14T11:00:00+00:00",
+                    "kind": "direct_closed",
+                    "confidence": "definitive",
+                }
+            ],
+        },
+    )
+    assert plan["rows"][0]["availabilityId"] == dead_id
+    (data_dir / "jobs-availability-sweep-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+
+    live_started = threading.Event()
+    release_live = threading.Event()
+
+    class Validator:
+        def check(self, url: str) -> dict[str, Any]:
+            if "/dead/" in url:
+                return _closed_evidence(url)
+            live_started.set()
+            release_live.wait(timeout=5.0)
+            return _live_evidence(url)
+
+    service = JobAvailabilityService(
+        data_dir=data_dir,
+        local_store_factory=lambda: None,
+        validator=Validator(),
+        enforce_direct=True,
+    )
+    rewrite_calls: list[int] = []
+    real_rewrite = service._rewrite_feeds_batch
+
+    def tracking_rewrite(entries: dict[str, dict[str, Any]]):
+        rewrite_calls.append(len(entries))
+        return real_rewrite(entries)
+
+    service._rewrite_feeds_batch = tracking_rewrite  # type: ignore[method-assign]
+    result = service.start_sweep_from_plan(max_concurrent=2)
+    assert result["started"] == 1 + live_count
+    try:
+        assert live_started.wait(timeout=3.0)
+        progress: dict[str, Any] = {}
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            progress = read_json(data_dir / "jobs-availability-sweep-progress.json", {})
+            if progress.get("closedCount") == 1 and progress.get("checkedCount") == 1:
+                break
+            time.sleep(0.01)
+        assert progress.get("state") == "in_progress"
+        assert progress.get("checkedCount") == 1
+        assert progress.get("closedCount") == 1
+        assert progress.get("leftCount") == live_count
+        assert dead_id not in progress.get("pendingIds", [])
+        assert rewrite_calls == [1]
+        lifecycle_now = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
+        assert lifecycle_now["job-dead-0"]["availabilityStatus"] == "unavailable"
+        json_rows = read_json(data_dir / "jobs-unified.json", [])
+        assert len(json_rows) == live_count
+        assert all(row["availabilityId"] != dead_id for row in json_rows)
+        with BaluffoStore(data_dir) as storage:
+            sqlite_rows = JobRuntimeStore(storage).current_rows()
+        assert len(sqlite_rows) == live_count
+        assert all(row["availabilityId"] != dead_id for row in sqlite_rows)
+    finally:
+        release_live.set()
+    assert _wait_for_sweep(service)
+    final_progress = read_json(data_dir / "jobs-availability-sweep-progress.json", {})
+    assert final_progress["state"] == "completed"
+    assert final_progress["checkedCount"] == 1 + live_count
+    assert final_progress["closedCount"] == 1
+    assert final_progress["leftCount"] == 0
+    assert rewrite_calls == [1, live_count]
+    assert len(rewrite_calls) == 2
+
+
+def test_first_commit_falls_back_to_250_rows_without_closures(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    row_count = 260
+    lifecycle = {
+        f"job-{index}": {
+            "status": "active",
+            "availabilityId": f"availability_{index}",
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-01T10:00:00+00:00",
+            "jobLink": f"https://bulk.example/jobs/{index}",
+            "source": "fixture",
+        }
+        for index in range(row_count)
+    }
+    feed_rows = [
+        {
+            **canonical_feed_row(f"availability_{index}"),
+            "id": f"job-{index}",
+            "jobLink": f"https://bulk.example/jobs/{index}",
+        }
+        for index in range(row_count)
+    ]
+    write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
+    (data_dir / "jobs-unified.json").write_text(json.dumps(feed_rows), encoding="utf-8")
+    with BaluffoStore(data_dir) as storage:
+        storage.set_authority_mode("jobsFeed", "json", reason="test-json")
+    plan = build_availability_sweep_plan(lifecycle, None, finished_at="2026-07-14T12:00:00+00:00")
+    (data_dir / "jobs-availability-sweep-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+
+    class Validator:
+        def check(self, _url: str) -> dict[str, Any]:
+            return {
+                "kind": "direct_unverified",
+                "confidence": "unknown",
+                "checkedAt": "2026-07-14T12:05:00+00:00",
+                "source": "bulk.example",
+                "httpStatus": 200,
+            }
+
+    logs: list[tuple[str, str, dict[str, Any]]] = []
+    service = JobAvailabilityService(
+        data_dir=data_dir,
+        local_store_factory=lambda: None,
+        validator=Validator(),
+        enforce_direct=True,
+        bridge_log=lambda level, event, **fields: logs.append((level, event, fields)),
+    )
+    rewrite_calls: list[int] = []
+    real_rewrite = service._rewrite_feeds_batch
+
+    def tracking_rewrite(entries: dict[str, dict[str, Any]]):
+        rewrite_calls.append(len(entries))
+        return real_rewrite(entries)
+
+    service._rewrite_feeds_batch = tracking_rewrite  # type: ignore[method-assign]
+    service.start_sweep_from_plan(max_concurrent=4)
+    assert _wait_for_sweep(service)
+    commit_logs = [
+        fields for _, event, fields in logs if event == "availability_sweep_batch_committed"
+    ]
+    first_batch_logs = [fields for fields in commit_logs if fields.get("trigger") == "first_batch"]
+    assert len(first_batch_logs) == 1
+    assert first_batch_logs[0]["schedulerIdleMs"] >= 0.0
+    assert first_batch_logs[0]["rollingChecksPerSec"] is not None
+    assert first_batch_logs[0]["timeoutCount"] == 0
+    assert first_batch_logs[0]["errorCount"] == 0
+    assert first_batch_logs[0]["hostSummary"]["distinctHosts"] >= 1
+    first_rows = first_batch_logs[0]["rows"]
+    assert 250 <= first_rows <= 254
+    assert first_rows < row_count
+    assert len(rewrite_calls) >= 2
+    assert rewrite_calls[0] == first_rows
+    assert sum(rewrite_calls) == row_count
+    progress = read_json(data_dir / "jobs-availability-sweep-progress.json", {})
+    assert progress["state"] == "completed"
+    assert progress["checkedCount"] == row_count
+    assert progress["closedCount"] == 0
+    assert progress["leftCount"] == 0
+
+
+def _sweep_decision_state(
+    *,
+    count: int = 1,
+    closure: bool = False,
+    commit_count: int = 1,
+    last_commit: float = 100.0,
+    active: bool = True,
+    pending: bool = False,
+) -> Any:
+    return availability_service_module._SweepRunState(
+        completed=[],
+        completed_set=set(),
+        pending=["queued"] if pending else [],
+        active={"future": "in_flight"} if active else {},
+        unflushed_ids=[f"id-{index}" for index in range(count)],
+        unflushed_results=[{"closesRow": True}] if closure else [],
+        closed_count=0,
+        commit_count=commit_count,
+        last_commit_monotonic=last_commit,
+    )
+
+
+def test_sweep_flush_decision_closure_coalescing_bounds(tmp_path: Path) -> None:
+    clock = [100.0]
+    service = JobAvailabilityService(
+        data_dir=tmp_path,
+        local_store_factory=lambda: None,
+        validator=object(),
+        sweep_clock=lambda: clock[0],
+    )
+    first_closure = _sweep_decision_state(commit_count=0, closure=True)
+    assert service._sweep_flush_decision(first_closure) == "first_closure"
+    first_nonclosure = _sweep_decision_state(commit_count=0, count=249)
+    assert service._sweep_flush_decision(first_nonclosure) == ""
+    first_fallback = _sweep_decision_state(commit_count=0, count=250)
+    assert service._sweep_flush_decision(first_fallback) == "first_batch"
+
+    state = _sweep_decision_state(count=1, closure=True, last_commit=100.0)
+    clock[0] = 129.0
+    assert service._sweep_flush_decision(state) == ""
+    clock[0] = 130.0
+    assert service._sweep_flush_decision(state) == ""
+    clock[0] = 219.0
+    assert service._sweep_flush_decision(state) == ""
+    clock[0] = 220.0
+    assert service._sweep_flush_decision(state) == "closure"
+    clock[0] = 130.0
+    state_many = _sweep_decision_state(count=250, closure=True, last_commit=100.0)
+    assert service._sweep_flush_decision(state_many) == "closure"
+    clock[0] = 129.999
+    assert service._sweep_flush_decision(state_many) == ""
+    clock[0] = 130.0
+    state_249 = _sweep_decision_state(count=249, closure=True, last_commit=100.0)
+    assert service._sweep_flush_decision(state_249) == ""
+    pool_end = _sweep_decision_state(count=1, active=False, pending=False, commit_count=1)
+    assert service._sweep_flush_decision(pool_end) == "pool_end"
+
+    small_batch = JobAvailabilityService(
+        data_dir=tmp_path,
+        local_store_factory=lambda: None,
+        validator=object(),
+        sweep_clock=lambda: clock[0],
+        apply_batch_size=5,
+    )
+    clock[0] = 100.0
+    bulk_ready = _sweep_decision_state(count=5, closure=True, last_commit=100.0)
+    assert small_batch._sweep_flush_decision(bulk_ready) == "batch"
+
+
+def test_auto_concurrency_ramps_steps_back_freezes_and_records_reason(
+    tmp_path: Path,
+) -> None:
+    class Validator:
+        def __init__(self) -> None:
+            self.snapshot: dict[str, Any] = {
+                "timeoutCount": 0.0,
+                "errorCount": 0.0,
+                "checkFailedCount": 0.0,
+            }
+
+        def timingSnapshot(self) -> dict[str, Any]:
+            return dict(self.snapshot)
+
+    clock = [60.0]
+    cpu = [6.0]
+    validator = Validator()
+    probe: dict[str, Any] = {
+        "adminP95Ms": 50.0,
+        "adminErrorCount": 0,
+        "acceptStallCount": 0,
+        "adminSamples": 12,
+    }
+    logs: list[tuple[str, str, dict[str, Any]]] = []
+    service = JobAvailabilityService(
+        data_dir=tmp_path,
+        local_store_factory=lambda: None,
+        validator=validator,
+        sweep_health_probe=lambda: dict(probe),
+        sweep_clock=lambda: clock[0],
+        sweep_cpu_clock=lambda: cpu[0],
+        bridge_log=lambda level, event, **fields: logs.append((level, event, fields)),
+    )
+
+    def fresh_state() -> Any:
+        state = availability_service_module._SweepRunState(
+            completed=[],
+            completed_set=set(),
+            pending=[],
+            active={},
+            unflushed_ids=[],
+            unflushed_results=[],
+            closed_count=0,
+        )
+        state.auto_concurrency = True
+        state.concurrency_limit = 4
+        state.concurrency_ceiling = 16
+        state.window_started_monotonic = 0.0
+        state.window_checks = 20
+        state.window_cpu_started = 0.0
+        state.window_timing = {
+            "timeoutCount": 0.0,
+            "errorCount": 0.0,
+            "checkFailedCount": 0.0,
+        }
+        return state
+
+    state = fresh_state()
+    service._maybe_adapt_sweep_concurrency(state)
+    assert state.concurrency_limit == 6
+    assert state.window_baseline_set is True
+    assert state.baseline_failure_rate == 0.0
+    assert state.last_window_rate == pytest.approx(20.0 / 60.0)
+    clock[0] = 120.0
+    cpu[0] = 12.0
+    state.window_checks = 30
+    service._maybe_adapt_sweep_concurrency(state)
+    assert state.concurrency_limit == 8
+    assert state.last_window_rate == pytest.approx(30.0 / 60.0)
+    assert state.concurrency_limited_by == ""
+    clock[0] = 180.0
+    cpu[0] = 18.0
+    state.window_checks = 30
+    service._maybe_adapt_sweep_concurrency(state)
+    assert state.concurrency_limit == 6
+    assert state.concurrency_limited_by == "throughputPlateau"
+    frozen_log_count = len(logs)
+    clock[0] = 240.0
+    cpu[0] = 24.0
+    state.window_checks = 100
+    service._maybe_adapt_sweep_concurrency(state)
+    assert state.concurrency_limit == 6
+    assert state.concurrency_limited_by == "throughputPlateau"
+    assert len(logs) == frozen_log_count
+    adapted = [fields for _, event, fields in logs if event == "availability_sweep_concurrency"]
+    assert adapted[-1]["limitReason"] == "throughputPlateau"
+    assert adapted[-1]["previousConcurrency"] == 8
+    assert adapted[-1]["concurrency"] == 6
+
+    def reason_after_window(configure: Any) -> tuple[int, str]:
+        scenario_validator = Validator()
+        scenario_clock = [60.0]
+        scenario_cpu = [6.0]
+        scenario_probe: dict[str, Any] = {
+            "adminP95Ms": 50.0,
+            "adminErrorCount": 0,
+            "acceptStallCount": 0,
+            "adminSamples": 12,
+        }
+        scenario_service = JobAvailabilityService(
+            data_dir=tmp_path,
+            local_store_factory=lambda: None,
+            validator=scenario_validator,
+            sweep_health_probe=lambda: dict(scenario_probe),
+            sweep_clock=lambda: scenario_clock[0],
+            sweep_cpu_clock=lambda: scenario_cpu[0],
+        )
+        scenario_state = availability_service_module._SweepRunState(
+            completed=[],
+            completed_set=set(),
+            pending=[],
+            active={},
+            unflushed_ids=[],
+            unflushed_results=[],
+            closed_count=0,
+        )
+        scenario_state.auto_concurrency = True
+        scenario_state.concurrency_limit = 4
+        scenario_state.concurrency_ceiling = 16
+        scenario_state.window_started_monotonic = 0.0
+        scenario_state.window_checks = 20
+        scenario_state.window_cpu_started = 0.0
+        scenario_state.window_timing = {
+            "timeoutCount": 0.0,
+            "errorCount": 0.0,
+            "checkFailedCount": 0.0,
+        }
+        scenario_service._maybe_adapt_sweep_concurrency(scenario_state)
+        assert scenario_state.concurrency_limit == 6
+        scenario_clock[0] = 120.0
+        scenario_cpu[0] = 12.0
+        scenario_state.window_checks = 30
+        configure(scenario_validator, scenario_probe)
+        scenario_service._maybe_adapt_sweep_concurrency(scenario_state)
+        return scenario_state.concurrency_limit, scenario_state.concurrency_limited_by
+
+    assert reason_after_window(lambda _v, p: p.update(adminP95Ms=1500.0)) == (
+        4,
+        "adminHealth",
+    )
+    assert reason_after_window(lambda _v, p: p.update(acceptStallCount=1)) == (
+        4,
+        "adminHealth",
+    )
+
+    def timeout_rise(v: Any, _p: Any) -> None:
+        v.snapshot["timeoutCount"] = 3.0
+
+    assert reason_after_window(timeout_rise) == (4, "timeoutRate")
+    assert reason_after_window(lambda _v, p: p.update(cpuFraction=0.75)) == (4, "cpu")
+
+
+def test_default_sweep_health_probe_uses_admin_routes_and_accept_metrics(
+    monkeypatch: Any,
+) -> None:
+    from src.bridge import performance_profile
+
+    monkeypatch.setattr(
+        performance_profile,
+        "snapshot_performance_profile",
+        lambda: {
+            "routeTimings": {
+                "routes": [
+                    {
+                        "label": "GET /ops/task-state",
+                        "count": 5,
+                        "p95Ms": 120,
+                        "errorCount": 1,
+                    },
+                    {
+                        "label": "GET /ops/dashboard-health",
+                        "count": 3,
+                        "p95Ms": 900,
+                        "errorCount": 0,
+                    },
+                    {
+                        "label": "GET /ops/fetch-kpis",
+                        "count": 2,
+                        "p95Ms": 80,
+                        "errorCount": 0,
+                    },
+                    {
+                        "label": "GET /ops/health",
+                        "count": 4,
+                        "p95Ms": 40,
+                        "errorCount": 0,
+                    },
+                    {
+                        "label": "GET /jobs-unified.json",
+                        "count": 50,
+                        "p95Ms": 5000,
+                        "errorCount": 9,
+                    },
+                ]
+            },
+            "acceptMetrics": {"stallCount": 2},
+        },
+    )
+    probe = availability_service_module._default_sweep_health_probe()
+    assert probe == {
+        "adminP95Ms": 900.0,
+        "adminErrorCount": 1,
+        "acceptStallCount": 2,
+        "adminSamples": 14,
+    }
+
+
+def test_start_sweep_default_auto_concurrency_and_explicit_fixed(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    row_count = 2
+    lifecycle = {
+        f"job-{index}": {
+            "status": "active",
+            "availabilityId": f"availability_{index}",
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-01T10:00:00+00:00",
+            "jobLink": f"https://auto.example/jobs/{index}",
+        }
+        for index in range(row_count)
+    }
+    write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
+    plan = build_availability_sweep_plan(lifecycle, None, finished_at="2026-07-14T12:00:00+00:00")
+    (data_dir / "jobs-availability-sweep-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+
+    class Validator:
+        def timingSnapshot(self) -> dict[str, Any]:
+            return {}
+
+        def check(self, _url: str) -> dict[str, Any]:
+            return {
+                "kind": "direct_unverified",
+                "confidence": "unknown",
+                "checkedAt": "2026-07-14T12:05:00+00:00",
+                "source": "auto.example",
+                "httpStatus": 200,
+            }
+
+    logs: list[tuple[str, str, dict[str, Any]]] = []
+    service = JobAvailabilityService(
+        data_dir=data_dir,
+        local_store_factory=lambda: None,
+        validator=Validator(),
+        enforce_direct=False,
+        bridge_log=lambda level, event, **fields: logs.append((level, event, fields)),
+    )
+    service.start_sweep_from_plan()
+    assert _wait_for_sweep(service)
+    started = [fields for _, event, fields in logs if event == "availability_sweep_started"]
+    completed = [fields for _, event, fields in logs if event == "availability_sweep_completed"]
+    assert started[-1]["autoConcurrency"] is True
+    assert started[-1]["concurrency"] == 4
+    assert started[-1]["hostSummary"] == {
+        "distinctHosts": 1,
+        "topHost": "auto.example",
+        "topHostCount": row_count,
+        "topHostShare": 1.0,
+    }
+    assert completed[-1]["concurrencyCeiling"] == 16
+    assert completed[-1]["concurrency"] == 4
+
+    service.start_sweep_from_plan(max_concurrent=1)
+    assert _wait_for_sweep(service)
+    started = [fields for _, event, fields in logs if event == "availability_sweep_started"]
+    completed = [fields for _, event, fields in logs if event == "availability_sweep_completed"]
+    assert started[-1]["autoConcurrency"] is False
+    assert started[-1]["concurrency"] == 1
+    assert completed[-1]["concurrencyCeiling"] == 1
+    assert completed[-1]["concurrency"] == 1
 
 
 def test_large_known_dead_pool_runs_to_end_in_one_sweep_and_closes_every_dead_row(
@@ -183,7 +732,10 @@ def test_large_known_dead_pool_runs_to_end_in_one_sweep_and_closes_every_dead_ro
     assert progress["leftReason"] == ""
     assert progress["pipelineRunId"] == "pipeline_1"
 
-    assert len(rewrite_calls) == 9
+    assert len(rewrite_calls) == 10
+    assert rewrite_calls[0] < 500
+    # A loop tick can collect up to 4 finished checks before the >=500 trigger fires.
+    assert all(count <= 500 + 4 - 1 for count in rewrite_calls)
     assert sum(rewrite_calls) == total
     lifecycle_after = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
     for index in range(dead_count):
@@ -604,25 +1156,33 @@ def test_finalize_pending_mid_sweep_stops_left_and_resumes_after_clear(
     assert progress["state"] == "stopped"
     assert progress["leftReason"] == "finalize_pending"
     assert progress["plannedCount"] == row_count
-    assert progress["checkedCount"] == 0
-    assert progress["closedCount"] == 0
-    assert progress["leftCount"] == row_count
-    assert progress["pendingIds"] == [f"availability_{index}" for index in range(row_count)]
+    assert progress["checkedCount"] == 1
+    assert progress["closedCount"] == 1
+    assert progress["leftCount"] == row_count - 1
+    assert progress["pendingIds"] == [f"availability_{index}" for index in range(1, row_count)]
     stopped_activity = lifecycle_recorder.finished[-1][2]
     assert stopped_activity["terminal_reason"] == "stopped_finalize_pending"
-    assert stopped_activity["summary"]["leftCount"] == row_count
+    assert stopped_activity["summary"]["leftCount"] == row_count - 1
     assert stopped_activity["summary"]["leftReason"] == "finalize_pending"
+    assert (
+        read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")["job-0"][
+            "availabilityStatus"
+        ]
+        == "unavailable"
+    )
 
     deferred = service.resume_sweep_if_pending()
     assert deferred["resumed"] is False
     assert deferred["deferred"] is True
     assert deferred["reason"] == "finalize_pending"
-    assert deferred["left"] == row_count
+    assert deferred["left"] == row_count - 1
 
     clear_finalize_pending(data_dir)
     resumed = service.resume_sweep_if_pending()
     assert resumed["resumed"] is True
-    assert resumed["started"] == row_count
+    assert resumed["started"] == row_count - 1
+    assert resumed["checked"] == 1
+    assert resumed["closed"] == 1
     assert _wait_for_sweep(service)
     final_progress = read_json(data_dir / "jobs-availability-sweep-progress.json", {})
     assert final_progress["state"] == "completed"

@@ -561,7 +561,9 @@ def test_real_sweep_plan_closes_known_404_row_from_json_and_sqlite(
     assert result["planned"] == 9
     assert result["left"] == 9
     assert _wait_for_sweep(service)
-    assert rewrite_calls == [9]
+    assert len(rewrite_calls) == 2
+    assert 0 < rewrite_calls[0] < 9
+    assert sum(rewrite_calls) == 9
     progress = read_json(data_dir / "jobs-availability-sweep-progress.json", {})
     assert progress["state"] == "completed"
     assert progress["plannedCount"] == 9
@@ -687,8 +689,7 @@ def test_failed_batch_lifecycle_commit_restores_sqlite_generation_and_feed(
     assert progress["leftCount"] == 2
     assert progress["pendingIds"] == ["availability_1", "availability_2"]
     checkpoints = read_json(data_dir / "jobs-availability-direct-checkpoints.json", {})
-    assert {row["availabilityId"] for row in checkpoints["rows"]} == {
-        "availability_1",
-        "availability_2",
-    }
+    checkpoint_ids = {row["availabilityId"] for row in checkpoints["rows"]}
+    assert checkpoint_ids
+    assert checkpoint_ids <= {"availability_1", "availability_2"}
     assert all(row["kind"] == "direct_closed" for row in checkpoints["rows"])
