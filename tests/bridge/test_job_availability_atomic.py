@@ -19,6 +19,7 @@ from src.bridge.task_launch_jobs_feed import (
     reconcile_jobs_feed_availability,
     rollback_jobs_feed_reconciliation,
 )
+from src.jobs.availability_schedule import build_availability_sweep_plan
 from src.jobs.availability_tombstones import read_availability_tombstones
 from src.jobs.availability_validator import DirectResponse, classify_direct_response
 from src.jobs.models import CanonicalJob
@@ -448,5 +449,121 @@ def test_definitive_404_or_410_closes_published_row_when_enforced(
     assert read_json(data_dir / "jobs-unified.json", []) == []
     with BaluffoStore(data_dir) as storage:
         assert JobRuntimeStore(storage).current_rows() == []
+    tombstones = read_availability_tombstones(data_dir / "jobs-availability-tombstones.json")
+    assert "availability_closed" in tombstones
+
+
+def _wait_for_sweep(service: JobAvailabilityService, timeout_s: float = 5.0) -> bool:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if getattr(service, "_sweep_thread", None) is None:
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def test_real_sweep_plan_closes_known_404_row_from_json_and_sqlite(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    closed_row = _canonical_feed_row("availability_closed")
+    closed_row["id"] = "job-closed"
+    closed_row["jobLink"] = "https://studio.example/careers/role/closed"
+    open_rows = []
+    lifecycle: dict[str, dict[str, Any]] = {
+        "job-closed": {
+            "status": "active",
+            "availabilityId": "availability_closed",
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-01T10:00:00+00:00",
+            "title": closed_row["title"],
+            "company": closed_row["company"],
+            "jobLink": closed_row["jobLink"],
+            "source": "fixture",
+        }
+    }
+    for index in range(8):
+        row = _canonical_feed_row(f"availability_open_{index}")
+        row["id"] = f"job-open-{index}"
+        row["jobLink"] = f"https://site{index}.example/jobs/{index}"
+        open_rows.append(row)
+        lifecycle[f"job-open-{index}"] = {
+            "status": "active",
+            "availabilityId": f"availability_open_{index}",
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-01T10:00:00+00:00",
+            "title": row["title"],
+            "company": row["company"],
+            "jobLink": row["jobLink"],
+            "source": "fixture",
+        }
+    feed_rows = [closed_row, *open_rows]
+    write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
+    (data_dir / "jobs-unified.json").write_text(json.dumps(feed_rows), encoding="utf-8")
+    with BaluffoStore(data_dir) as storage:
+        storage.set_authority_mode("jobsFeed", "sqlite", reason="test-cutover")
+        JobRuntimeStore(storage).replace_feed(run_id="seed", rows=feed_rows)
+
+    checkpoints = {
+        "schemaVersion": 1,
+        "rows": [
+            {
+                "availabilityId": "availability_closed",
+                "checkedAt": "2026-07-14T11:00:00+00:00",
+                "kind": "direct_closed",
+                "confidence": "definitive",
+            }
+        ],
+    }
+    plan = build_availability_sweep_plan(
+        lifecycle,
+        None,
+        finished_at="2026-07-14T12:00:00+00:00",
+        direct_checkpoints=checkpoints,
+        max_checks=4,
+        per_domain_limit=25,
+    )
+    assert plan["selectedCount"] == 4
+    assert plan["deferredCount"] == 5
+    assert plan["rows"][0]["availabilityId"] == "availability_closed"
+    (data_dir / "jobs-availability-sweep-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+
+    class Validator:
+        def check(self, url: str) -> dict[str, Any]:
+            if url.endswith("/closed"):
+                return classify_direct_response(
+                    DirectResponse(404, url),
+                    original_url=url,
+                    checked_at="2026-07-14T12:05:00+00:00",
+                )
+            return classify_direct_response(
+                DirectResponse(200, url, text="<main>Open role</main>"),
+                original_url=url,
+                checked_at="2026-07-14T12:05:00+00:00",
+            )
+
+    service = JobAvailabilityService(
+        data_dir=data_dir,
+        local_store_factory=lambda: None,
+        validator=Validator(),
+        enforce_direct=True,
+    )
+    result = service.start_sweep_from_plan(max_concurrent=4)
+
+    assert result["started"] == 4
+    assert _wait_for_sweep(service)
+    lifecycle_after = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
+    assert lifecycle_after["job-closed"]["availabilityStatus"] == "unavailable"
+    assert lifecycle_after["job-closed"]["availabilityClosureOrigin"] == "direct"
+    assert lifecycle_after["job-closed"]["availabilityEvidence"]["kind"] == "direct_closed"
+    assert lifecycle_after["job-closed"]["availabilityEvidence"]["httpStatus"] == 404
+    for index in range(8):
+        assert lifecycle_after[f"job-open-{index}"]["availabilityStatus"] == "available"
+    json_rows = read_json(data_dir / "jobs-unified.json", [])
+    assert len(json_rows) == 8
+    assert all(row["availabilityId"] != "availability_closed" for row in json_rows)
+    with BaluffoStore(data_dir) as storage:
+        sqlite_rows = JobRuntimeStore(storage).current_rows()
+    assert len(sqlite_rows) == 8
+    assert all(row["availabilityId"] != "availability_closed" for row in sqlite_rows)
     tombstones = read_availability_tombstones(data_dir / "jobs-availability-tombstones.json")
     assert "availability_closed" in tombstones

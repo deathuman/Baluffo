@@ -7,6 +7,7 @@ import logging
 import threading
 import uuid
 from collections.abc import Callable, Iterator
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -86,6 +87,16 @@ def reconcile_jobs_feed_availability(
     )
 
     return implementation(ctx, availability_id=availability_id, entry=entry)
+
+
+def reconcile_jobs_feed_availability_batch(
+    ctx: JobsFeedContext, *, entries: dict[str, dict[str, Any]]
+) -> JobsFeedReconciliationSnapshot | None:
+    from src.bridge.task_launch_jobs_feed import (
+        reconcile_jobs_feed_availability_batch as implementation,
+    )
+
+    return implementation(ctx, entries=entries)
 
 
 def rollback_jobs_feed_reconciliation(
@@ -314,31 +325,59 @@ class JobAvailabilityService:
         LOGGER.info("availability check yielding to pending fetch finalize")
         wait_for_finalize_pending_clear(self.data_dir, timeout_s=900.0)
 
-    def _drain_sweep(
-        self, rows: list[dict[str, Any]], active_run_ids: set[str], *, max_concurrent: int
-    ) -> None:
-        pending = list(rows)
+    def _check_sweep_row(self, row: dict[str, Any]) -> dict[str, Any] | None:
+        availability_id = str(row.get("availabilityId") or "").strip()
+        if not availability_id:
+            return None
         try:
-            while pending or active_run_ids:
-                if pending and read_finalize_pending(self.data_dir) is not None:
-                    self._sweep_wakeup.wait(0.2)
-                    self._sweep_wakeup.clear()
-                    continue
-                while pending and len(active_run_ids) < max_concurrent:
-                    row = pending.pop(0)
-                    result = self.start({"availabilityId": row.get("availabilityId")})
-                    run_id = str(result.get("runId") or "")
-                    if result.get("started") and run_id:
-                        active_run_ids.add(run_id)
-                with self._lock:
-                    active_run_ids = {
-                        run_id
-                        for run_id in active_run_ids
-                        if str((self._runs.get(run_id) or {}).get("status") or "") == "running"
-                    }
-                if pending or active_run_ids:
-                    self._sweep_wakeup.wait(0.1)
-                    self._sweep_wakeup.clear()
+            lifecycle_key, scope, state_path, entry = self._prepare_target(availability_id)
+            resolved_id = str(entry.get("availabilityId") or availability_id)
+            evidence = self.validator.check(str(entry.get("jobLink") or ""))
+            return {
+                "availabilityId": resolved_id,
+                "lifecycleKey": lifecycle_key,
+                "scope": scope,
+                "statePath": state_path,
+                "fallbackEntry": entry,
+                "evidence": evidence,
+            }
+        except Exception as exc:  # A failed row must not stop the rest of the sweep.
+            LOGGER.warning(
+                "availability sweep check failed availabilityId=%s: %s", availability_id, exc
+            )
+            return None
+
+    def _run_sweep_batch(self, rows: list[dict[str, Any]], *, max_concurrent: int) -> None:
+        pending = list(rows)
+        results: list[dict[str, Any]] = []
+        active: dict[Any, Any] = {}
+        try:
+            with ThreadPoolExecutor(
+                max_workers=max_concurrent, thread_name_prefix="baluffo-availability-check"
+            ) as pool:
+                while pending or active:
+                    if pending and read_finalize_pending(self.data_dir) is not None:
+                        self._sweep_wakeup.wait(0.2)
+                        self._sweep_wakeup.clear()
+                        continue
+                    while pending and len(active) < max_concurrent:
+                        row = pending.pop(0)
+                        active[pool.submit(self._check_sweep_row, row)] = row
+                    if active:
+                        done, _ = wait(active, timeout=0.1, return_when=FIRST_COMPLETED)
+                        for future in done:
+                            active.pop(future, None)
+                            try:
+                                result = future.result()
+                            except Exception:
+                                result = None
+                            if result is not None:
+                                results.append(result)
+            if results:
+                try:
+                    self._apply_checked_evidence_batch(results)
+                except Exception:
+                    LOGGER.exception("availability sweep batch apply failed")
         finally:
             with self._sweep_lock:
                 self._sweep_thread = None
@@ -371,21 +410,10 @@ class JobAvailabilityService:
                     "limit": safe_limit,
                     "reused": True,
                 }
-            active_run_ids: set[str] = set()
-            remaining = list(selected)
-            started = 0
-            while remaining and len(active_run_ids) < concurrency:
-                row = remaining.pop(0)
-                result = self.start({"availabilityId": row.get("availabilityId")})
-                run_id = str(result.get("runId") or "")
-                if result.get("started") and run_id:
-                    active_run_ids.add(run_id)
-                    started += 1
-            queued = len(remaining)
-            if remaining or active_run_ids:
+            if selected:
                 self._sweep_thread = threading.Thread(
-                    target=self._drain_sweep,
-                    args=(remaining, active_run_ids),
+                    target=self._run_sweep_batch,
+                    args=(selected,),
                     kwargs={"max_concurrent": concurrency},
                     daemon=True,
                     name="baluffo-availability-sweep",
@@ -393,8 +421,8 @@ class JobAvailabilityService:
                 self._sweep_thread.start()
         return {
             "planned": len(safe_rows),
-            "started": started,
-            "queued": queued,
+            "started": len(selected),
+            "queued": 0,
             "limit": safe_limit,
         }
 
@@ -445,40 +473,49 @@ class JobAvailabilityService:
             "sweep": sweep,
         }
 
-    def _record_shadow_result(
-        self, availability_id: str, evidence: dict[str, Any], completed_at: str
-    ) -> None:
+    def _record_shadow_results(self, entries: list[tuple[str, dict[str, Any], str]]) -> None:
+        if not entries:
+            return
         path = self.data_dir / "jobs-availability-shadow-results.json"
         payload = read_json(path, {})
         rows = (payload.get("rows") or []) if isinstance(payload, dict) else []
-        safe_rows = [dict(row) for row in rows if isinstance(row, dict)][-499:]
-        safe_rows.append(
-            {
-                "availabilityId": availability_id,
-                "checkedAt": completed_at,
-                "kind": str(evidence.get("kind") or ""),
-                "confidence": str(evidence.get("confidence") or ""),
-                **(
-                    {"httpStatus": int(evidence["httpStatus"])}
-                    if isinstance(evidence.get("httpStatus"), int)
-                    else {}
-                ),
-            }
-        )
+        safe_rows = [dict(row) for row in rows if isinstance(row, dict)]
+        for availability_id, evidence, completed_at in entries:
+            safe_rows.append(
+                {
+                    "availabilityId": availability_id,
+                    "checkedAt": completed_at,
+                    "kind": str(evidence.get("kind") or ""),
+                    "confidence": str(evidence.get("confidence") or ""),
+                    **(
+                        {"httpStatus": int(evidence["httpStatus"])}
+                        if isinstance(evidence.get("httpStatus"), int)
+                        else {}
+                    ),
+                }
+            )
         write_atomic_if_changed(
             path,
             json.dumps(
-                {"schemaVersion": 1, "updatedAt": completed_at, "rows": safe_rows},
+                {
+                    "schemaVersion": 1,
+                    "updatedAt": entries[-1][2],
+                    "rows": safe_rows[-500:],
+                },
                 ensure_ascii=False,
                 separators=(",", ":"),
             ),
         )
 
-    def _record_direct_checkpoint(
+    def _record_shadow_result(
         self, availability_id: str, evidence: dict[str, Any], completed_at: str
     ) -> None:
+        self._record_shadow_results([(availability_id, evidence, completed_at)])
+
+    def _record_direct_checkpoints(self, entries: list[tuple[str, dict[str, Any], str]]) -> None:
+        if not entries:
+            return
         path = self.data_dir / "jobs-availability-direct-checkpoints.json"
-        checked_at = str(evidence.get("checkedAt") or completed_at)
         with jobs_feed_reconciliation_transaction(
             self.data_dir, operation="availability_checkpoint"
         ):
@@ -489,31 +526,42 @@ class JobAvailabilityService:
                 for row in rows
                 if isinstance(row, dict) and str(row.get("availabilityId") or "")
             }
-            previous = by_id.get(availability_id) or {}
-            previous_at = str(previous.get("checkedAt") or "")
-            checked_dt = parse_datetime(checked_at)
-            previous_dt = parse_datetime(previous_at)
-            if (checked_dt and previous_dt and checked_dt < previous_dt) or (
-                not checked_dt and not previous_dt and checked_at < previous_at
-            ):
-                return
-            by_id[availability_id] = {
-                "availabilityId": availability_id,
-                "checkedAt": checked_at,
-                "kind": str(evidence.get("kind") or ""),
-                "confidence": str(evidence.get("confidence") or ""),
-            }
+            for availability_id, evidence, completed_at in entries:
+                checked_at = str(evidence.get("checkedAt") or completed_at)
+                previous = by_id.get(availability_id) or {}
+                previous_at = str(previous.get("checkedAt") or "")
+                checked_dt = parse_datetime(checked_at)
+                previous_dt = parse_datetime(previous_at)
+                if (checked_dt and previous_dt and checked_dt < previous_dt) or (
+                    not checked_dt and not previous_dt and checked_at < previous_at
+                ):
+                    continue
+                by_id[availability_id] = {
+                    "availabilityId": availability_id,
+                    "checkedAt": checked_at,
+                    "kind": str(evidence.get("kind") or ""),
+                    "confidence": str(evidence.get("confidence") or ""),
+                }
             safe_rows = sorted(
                 by_id.values(), key=lambda row: str(row.get("checkedAt") or ""), reverse=True
             )[:20_000]
             write_atomic_if_changed(
                 path,
                 json.dumps(
-                    {"schemaVersion": 1, "updatedAt": completed_at, "rows": safe_rows},
+                    {
+                        "schemaVersion": 1,
+                        "updatedAt": entries[-1][2],
+                        "rows": safe_rows,
+                    },
                     ensure_ascii=False,
                     separators=(",", ":"),
                 ),
             )
+
+    def _record_direct_checkpoint(
+        self, availability_id: str, evidence: dict[str, Any], completed_at: str
+    ) -> None:
+        self._record_direct_checkpoints([(availability_id, evidence, completed_at)])
 
     @staticmethod
     def _custom_manifest_entry(
@@ -675,6 +723,32 @@ class JobAvailabilityService:
             raise RuntimeError("jobs feed availability reconciliation failed")
         return context, snapshot
 
+    def _rewrite_feeds_batch(
+        self, entries: dict[str, dict[str, Any]]
+    ) -> tuple[JobsFeedContext, JobsFeedReconciliationSnapshot]:
+        from src.bridge.task_launch_jobs_feed import (
+            JobsFeedContext,
+            JobsFeedReconciliationSnapshot,
+            reconcile_jobs_feed_availability_batch,
+        )
+
+        def _save_json_atomic(path: Path, payload: Any) -> None:
+            write_atomic_if_changed(
+                path, json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+            )
+
+        context = JobsFeedContext(
+            data_dir=self.data_dir,
+            jobs_fetch_report=self.data_dir / "jobs-fetch-report.json",
+            now_iso=now_iso,
+            bridge_log=lambda *_args, **_kwargs: None,
+            save_json_atomic=_save_json_atomic,
+        )
+        snapshot = reconcile_jobs_feed_availability_batch(context, entries=entries)
+        if not isinstance(snapshot, JobsFeedReconciliationSnapshot):
+            raise RuntimeError("jobs feed availability reconciliation failed")
+        return context, snapshot
+
     def _project_saved(self, entry: dict[str, Any]) -> None:
         try:
             store = self.local_store_factory()
@@ -789,6 +863,123 @@ class JobAvailabilityService:
             fallback_entry=current_entry,
             evidence=evidence,
         )
+
+    def _stage_sweep_result(
+        self,
+        item: dict[str, Any],
+        latest_by_path: dict[Path, dict[str, dict[str, Any]]],
+        canonical_entries: dict[str, dict[str, Any]],
+    ) -> tuple[str, dict[str, Any], dict[str, Any]] | None:
+        availability_id = str(item["availabilityId"])
+        scope = str(item["scope"])
+        if scope == "custom_saved" and not self._custom_manifest_entry(
+            read_json(self.priority_manifest_path, {}), availability_id
+        ):
+            return None
+        state_path = item["statePath"]
+        latest = latest_by_path.get(state_path)
+        if latest is None:
+            latest = self._lifecycle_rows(state_path)
+            latest_by_path[state_path] = latest
+        lifecycle_key = str(item["lifecycleKey"])
+        current_entry = dict(latest.get(lifecycle_key) or item["fallbackEntry"])
+        evidence = item["evidence"]
+        if self._evidence_is_stale(current_entry, evidence):
+            return None
+        next_entry = apply_direct_availability_evidence(current_entry, evidence)
+        latest[lifecycle_key] = next_entry
+        applied_id = str(next_entry.get("availabilityId") or availability_id)
+        if scope == "canonical":
+            canonical_entries[applied_id] = next_entry
+        return applied_id, next_entry, evidence
+
+    def _commit_sweep_batch(
+        self,
+        results: list[dict[str, Any]],
+        latest_by_path: dict[Path, dict[str, dict[str, Any]]],
+        canonical_entries: dict[str, dict[str, Any]],
+        dirty_paths: set[Path],
+    ) -> tuple[
+        list[tuple[str, dict[str, Any], dict[str, Any]]],
+        tuple[JobsFeedContext, JobsFeedReconciliationSnapshot] | None,
+    ]:
+        applied_items: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
+        feed_reconciliation = None
+        with jobs_feed_reconciliation_transaction(self.data_dir, operation="availability_commit"):
+            for item in results:
+                staged = self._stage_sweep_result(item, latest_by_path, canonical_entries)
+                if staged is None:
+                    continue
+                applied_items.append(staged)
+                dirty_paths.add(item["statePath"])
+            if canonical_entries:
+                feed_reconciliation = self._rewrite_feeds_batch(canonical_entries)
+            try:
+                for state_path in dirty_paths:
+                    write_job_lifecycle_state(state_path, latest_by_path[state_path])
+            except (OSError, RuntimeError, TypeError, ValueError):
+                if feed_reconciliation is not None:
+                    rollback_jobs_feed_reconciliation(*feed_reconciliation)
+                raise
+        return applied_items, feed_reconciliation
+
+    def _refresh_batch_history(self, latest: dict[str, dict[str, Any]], completed_at: str) -> None:
+        try:
+            history = build_availability_history_payload(latest, finished_at=completed_at)
+            write_atomic_if_changed(
+                self.history_path,
+                json.dumps(history, ensure_ascii=False, separators=(",", ":")),
+            )
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            LOGGER.warning("availability history refresh failed: %s", exc)
+
+    @staticmethod
+    def _cleanup_batch_feed(
+        feed_reconciliation: tuple[JobsFeedContext, JobsFeedReconciliationSnapshot] | None,
+    ) -> None:
+        if (
+            feed_reconciliation is None
+            or feed_reconciliation[0] is None
+            or str(getattr(feed_reconciliation[1], "mode", "")) != "sqlite"
+        ):
+            return
+        from src.bridge.task_launch_jobs_feed import cleanup_jobs_feed_generations
+
+        cleanup_jobs_feed_generations(feed_reconciliation[0], keep_generations=2)
+
+    def _apply_checked_evidence_batch(self, results: list[dict[str, Any]]) -> int:
+        if not results:
+            return 0
+        completed_at = now_iso()
+        checkpoint_items = [
+            (
+                str(item["fallbackEntry"].get("availabilityId") or item["availabilityId"]),
+                item["evidence"],
+                completed_at,
+            )
+            for item in results
+        ]
+        with self._apply_lock:
+            self._wait_for_finalize_priority()
+            self._record_direct_checkpoints(checkpoint_items)
+            if not self.enforce_direct:
+                self._record_shadow_results(checkpoint_items)
+                return 0
+            latest_by_path: dict[Path, dict[str, dict[str, Any]]] = {}
+            canonical_entries: dict[str, dict[str, Any]] = {}
+            dirty_paths: set[Path] = set()
+            applied_items, feed_reconciliation = self._commit_sweep_batch(
+                results, latest_by_path, canonical_entries, dirty_paths
+            )
+            if self.lifecycle_path in dirty_paths:
+                self._refresh_batch_history(
+                    latest_by_path.get(self.lifecycle_path) or {}, completed_at
+                )
+            self._cleanup_batch_feed(feed_reconciliation)
+            for availability_id, next_entry, evidence in applied_items:
+                self._project_saved(next_entry)
+                self._restore_profile_reports_for_live(availability_id, evidence)
+            return len(applied_items)
 
     def _run(
         self,

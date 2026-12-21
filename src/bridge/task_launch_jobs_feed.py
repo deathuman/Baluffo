@@ -436,17 +436,21 @@ def _write_json_feed_exports(ctx: JobsFeedContext, rows: list[dict[str, Any]]) -
     )
 
 
-def _reconcile_jobs_feed_availability_locked(
-    ctx: JobsFeedContext, *, availability_id: str, entry: dict[str, Any]
+def _reconcile_jobs_feed_availability_batch_locked(
+    ctx: JobsFeedContext, *, entries: dict[str, dict[str, Any]]
 ) -> JobsFeedReconciliationSnapshot | None:
-    """Publish one availability transition while the feed lock is held."""
+    """Publish availability transitions in one feed rewrite while holding the lock."""
     from src.jobs.availability_tombstones import (
         read_availability_tombstones,
         write_availability_tombstones,
     )
 
-    safe_id = str(availability_id or "").strip()
-    if not safe_id:
+    safe_entries = {
+        str(availability_id or "").strip(): entry
+        for availability_id, entry in entries.items()
+        if str(availability_id or "").strip() and isinstance(entry, dict)
+    }
+    if not safe_entries:
         return None
     with jobs_feed_reconciliation_transaction(ctx.data_dir, operation="availability_feed_rewrite"):
         runtime_store = _open_job_runtime_store(ctx)
@@ -494,12 +498,9 @@ def _reconcile_jobs_feed_availability_locked(
                     raise RuntimeError("SQLite jobs feed authority has no published generation")
                 rows = runtime_store.current_rows()
                 tombstones = read_availability_tombstones(tombstone_path)
-                next_rows, next_tombstones = _availability_updated_rows(
-                    rows, safe_id, entry, tombstones
-                )
-                runtime_store.replace_feed(
-                    run_id=f"availability_{uuid.uuid4().hex}", rows=next_rows
-                )
+                for safe_id, entry in safe_entries.items():
+                    rows, tombstones = _availability_updated_rows(rows, safe_id, entry, tombstones)
+                runtime_store.replace_feed(run_id=f"availability_{uuid.uuid4().hex}", rows=rows)
                 if not export_jobs_feed_from_sqlite(
                     ctx,
                     runtime_store,
@@ -507,9 +508,7 @@ def _reconcile_jobs_feed_availability_locked(
                     rollback_authority_on_failure=False,
                 ):
                     raise RuntimeError("jobs feed projection export failed")
-                write_availability_tombstones(
-                    tombstone_path, next_tombstones, updated_at=ctx.now_iso()
-                )
+                write_availability_tombstones(tombstone_path, tombstones, updated_at=ctx.now_iso())
                 return snapshot
             except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
                 rollback_jobs_feed_reconciliation(ctx, snapshot)
@@ -518,7 +517,10 @@ def _reconcile_jobs_feed_availability_locked(
                     code="jobs_feed_availability_reconcile_failed",
                     ok=False,
                     message=str(exc),
-                    details={"availabilityId": safe_id},
+                    details={
+                        "availabilityId": next(iter(safe_entries)),
+                        "availabilityCount": len(safe_entries),
+                    },
                 )
                 return None
         try:
@@ -531,11 +533,13 @@ def _reconcile_jobs_feed_availability_locked(
                 raise RuntimeError("private jobs feed is unavailable")
             tombstone_path = _jobs_feed_tombstone_path(ctx.jobs_fetch_report)
             tombstones = read_availability_tombstones(tombstone_path)
-            next_rows, next_tombstones = _availability_updated_rows(
-                rows, safe_id, entry, tombstones
-            )
+            next_rows = rows
+            for safe_id, entry in safe_entries.items():
+                next_rows, tombstones = _availability_updated_rows(
+                    next_rows, safe_id, entry, tombstones
+                )
             _write_json_feed_exports(ctx, next_rows)
-            write_availability_tombstones(tombstone_path, next_tombstones, updated_at=ctx.now_iso())
+            write_availability_tombstones(tombstone_path, tombstones, updated_at=ctx.now_iso())
             return snapshot
         except (RuntimeError, OSError, TypeError, ValueError) as exc:
             _record_jobs_feed_diagnostic(
@@ -543,10 +547,23 @@ def _reconcile_jobs_feed_availability_locked(
                 code="jobs_feed_availability_reconcile_failed",
                 ok=False,
                 message=str(exc),
-                details={"availabilityId": safe_id},
+                details={
+                    "availabilityId": next(iter(safe_entries)),
+                    "availabilityCount": len(safe_entries),
+                },
             )
             rollback_jobs_feed_reconciliation(ctx, snapshot)
             return None
+
+
+def _reconcile_jobs_feed_availability_locked(
+    ctx: JobsFeedContext, *, availability_id: str, entry: dict[str, Any]
+) -> JobsFeedReconciliationSnapshot | None:
+    """Publish one availability transition while the feed lock is held."""
+    safe_id = str(availability_id or "").strip()
+    if not safe_id:
+        return None
+    return _reconcile_jobs_feed_availability_batch_locked(ctx, entries={safe_id: entry})
 
 
 def reconcile_jobs_feed_availability(
@@ -556,6 +573,13 @@ def reconcile_jobs_feed_availability(
     return _reconcile_jobs_feed_availability_locked(
         ctx, availability_id=availability_id, entry=entry
     )
+
+
+def reconcile_jobs_feed_availability_batch(
+    ctx: JobsFeedContext, *, entries: dict[str, dict[str, Any]]
+) -> JobsFeedReconciliationSnapshot | None:
+    """Publish a bounded batch of availability transitions in one feed rewrite."""
+    return _reconcile_jobs_feed_availability_batch_locked(ctx, entries=entries)
 
 
 def _background_cleanup_key(ctx: JobsFeedContext) -> str:
@@ -1258,6 +1282,7 @@ __all__ = [
     "jobs_feed_reconciliation_transaction",
     "project_jobs_feed_for_pipeline",
     "reconcile_jobs_feed_availability",
+    "reconcile_jobs_feed_availability_batch",
     "rollback_jobs_feed_reconciliation",
     "mirror_jobs_feed_rows",
 ]

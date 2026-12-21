@@ -26,35 +26,63 @@ _canonical_feed_row = canonical_feed_row
 _wait_for_terminal_status = wait_for_terminal_status
 
 
-def test_scheduled_sweep_drains_the_full_bounded_plan(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_scheduled_sweep_drains_the_full_bounded_plan(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
+    links = [f"https://e{index}.test/job" for index in range(30)]
+    write_job_lifecycle_state(
+        data_dir / "jobs-lifecycle-state.json",
+        {
+            f"job-{index}": {
+                "status": "active",
+                "availabilityId": f"availability_{index}",
+                "availabilityStatus": "available",
+                "jobLink": link,
+            }
+            for index, link in enumerate(links)
+        },
+    )
     rows = [
-        {"availabilityId": f"availability_{index}", "jobLink": f"https://e{index}.test/job"}
-        for index in range(30)
+        {"availabilityId": f"availability_{index}", "jobLink": link}
+        for index, link in enumerate(links)
     ]
     (data_dir / "jobs-availability-sweep-plan.json").write_text(
         json.dumps({"rows": rows}), encoding="utf-8"
     )
-    service = JobAvailabilityService(data_dir=data_dir, local_store_factory=lambda: None)
-    started_ids: list[str] = []
+    checked: list[str] = []
+    checked_lock = threading.Lock()
+    all_checked = threading.Event()
 
-    def fake_start(payload):
-        availability_id = str(payload.get("availabilityId") or "")
-        started_ids.append(availability_id)
-        return {"started": True, "runId": f"run_{availability_id}"}
+    class Validator:
+        def check(self, url: str):
+            with checked_lock:
+                checked.append(url)
+                if len(checked) == len(links):
+                    all_checked.set()
+            return {
+                "kind": "direct_unverified",
+                "confidence": "unknown",
+                "checkedAt": "2026-07-10T10:00:00+00:00",
+                "source": "example.com",
+            }
 
-    monkeypatch.setattr(service, "start", fake_start)
+    service = JobAvailabilityService(
+        data_dir=data_dir,
+        local_store_factory=lambda: None,
+        validator=Validator(),
+        enforce_direct=False,
+    )
     result = service.start_sweep_from_plan(max_concurrent=4)
-    deadline = time.monotonic() + 2.0
-    while len(started_ids) < len(rows) and time.monotonic() < deadline:
+    assert all_checked.wait(3.0)
+    deadline = time.monotonic() + 3.0
+    while service._sweep_thread is not None and time.monotonic() < deadline:
         time.sleep(0.01)
 
-    assert result["started"] == 4
-    assert result["queued"] == 26
-    assert len(started_ids) == 30
+    assert result["started"] == 30
+    assert result["queued"] == 0
+    assert sorted(checked) == sorted(links)
+    shadow = read_json(data_dir / "jobs-availability-shadow-results.json", {})
+    assert len(shadow["rows"]) == 30
 
 
 def test_scheduled_sweep_defers_while_finalize_is_pending(tmp_path: Path) -> None:
