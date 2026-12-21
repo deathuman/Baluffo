@@ -696,26 +696,28 @@ class JobAvailabilityService:
         evidence_at = parse_datetime(evidence.get("checkedAt"))
         return bool(current_at and evidence_at and evidence_at < current_at)
 
-    def _rewrite_feeds(
-        self, availability_id: str, entry: dict[str, Any]
-    ) -> tuple[JobsFeedContext, JobsFeedReconciliationSnapshot]:
-        from src.bridge.task_launch_jobs_feed import (
-            JobsFeedContext,
-            JobsFeedReconciliationSnapshot,
-        )
+    def _jobs_feed_context(self) -> JobsFeedContext:
+        from src.bridge.task_launch_jobs_feed import JobsFeedContext
 
         def _save_json_atomic(path: Path, payload: Any) -> None:
             write_atomic_if_changed(
                 path, json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
             )
 
-        context = JobsFeedContext(
+        return JobsFeedContext(
             data_dir=self.data_dir,
             jobs_fetch_report=self.data_dir / "jobs-fetch-report.json",
             now_iso=now_iso,
             bridge_log=lambda *_args, **_kwargs: None,
             save_json_atomic=_save_json_atomic,
         )
+
+    def _rewrite_feeds(
+        self, availability_id: str, entry: dict[str, Any]
+    ) -> tuple[JobsFeedContext, JobsFeedReconciliationSnapshot]:
+        from src.bridge.task_launch_jobs_feed import JobsFeedReconciliationSnapshot
+
+        context = self._jobs_feed_context()
         snapshot = reconcile_jobs_feed_availability(
             context, availability_id=availability_id, entry=entry
         )
@@ -726,24 +728,9 @@ class JobAvailabilityService:
     def _rewrite_feeds_batch(
         self, entries: dict[str, dict[str, Any]]
     ) -> tuple[JobsFeedContext, JobsFeedReconciliationSnapshot]:
-        from src.bridge.task_launch_jobs_feed import (
-            JobsFeedContext,
-            JobsFeedReconciliationSnapshot,
-            reconcile_jobs_feed_availability_batch,
-        )
+        from src.bridge.task_launch_jobs_feed import JobsFeedReconciliationSnapshot
 
-        def _save_json_atomic(path: Path, payload: Any) -> None:
-            write_atomic_if_changed(
-                path, json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-            )
-
-        context = JobsFeedContext(
-            data_dir=self.data_dir,
-            jobs_fetch_report=self.data_dir / "jobs-fetch-report.json",
-            now_iso=now_iso,
-            bridge_log=lambda *_args, **_kwargs: None,
-            save_json_atomic=_save_json_atomic,
-        )
+        context = self._jobs_feed_context()
         snapshot = reconcile_jobs_feed_availability_batch(context, entries=entries)
         if not isinstance(snapshot, JobsFeedReconciliationSnapshot):
             raise RuntimeError("jobs feed availability reconciliation failed")

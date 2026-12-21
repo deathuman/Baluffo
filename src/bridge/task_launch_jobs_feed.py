@@ -384,34 +384,43 @@ def export_jobs_feed_from_sqlite(
         return False
 
 
-def _availability_updated_rows(
+def _availability_updated_rows_batch(
     rows: list[dict[str, Any]],
-    availability_id: str,
-    entry: dict[str, Any],
+    entries: dict[str, dict[str, Any]],
     tombstones: dict[str, dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Apply many availability entries in one pass over the feed rows."""
     from src.jobs.availability_tombstones import (
         capture_availability_tombstone,
         restore_availability_tombstone,
     )
 
-    status = str(entry.get("availabilityStatus") or "available")
+    statuses = {
+        availability_id: str(entry.get("availabilityStatus") or "available")
+        for availability_id, entry in entries.items()
+    }
     updated: list[dict[str, Any]] = []
-    found = False
+    found: set[str] = set()
     for current in rows:
-        if str(current.get("availabilityId") or "") != availability_id:
+        availability_id = str(current.get("availabilityId") or "")
+        entry = entries.get(availability_id)
+        if entry is None:
             updated.append(dict(current))
             continue
-        found = True
-        if status == "available":
+        found.add(availability_id)
+        if statuses[availability_id] == "available":
             merged = dict(current)
             merged.update(entry)
             updated.append(merged)
             tombstones.pop(availability_id, None)
         else:
             capture_availability_tombstone(tombstones, current, entry)
-    if status == "available" and not found:
-        updated.append(restore_availability_tombstone(tombstones, availability_id, entry))
+    restored = False
+    for availability_id, entry in entries.items():
+        if statuses[availability_id] == "available" and availability_id not in found:
+            updated.append(restore_availability_tombstone(tombstones, availability_id, entry))
+            restored = True
+    if restored:
         updated.sort(
             key=lambda row: str(row.get("postedAt") or row.get("lastSeenAt") or ""),
             reverse=True,
@@ -498,8 +507,7 @@ def _reconcile_jobs_feed_availability_batch_locked(
                     raise RuntimeError("SQLite jobs feed authority has no published generation")
                 rows = runtime_store.current_rows()
                 tombstones = read_availability_tombstones(tombstone_path)
-                for safe_id, entry in safe_entries.items():
-                    rows, tombstones = _availability_updated_rows(rows, safe_id, entry, tombstones)
+                rows, tombstones = _availability_updated_rows_batch(rows, safe_entries, tombstones)
                 runtime_store.replace_feed(run_id=f"availability_{uuid.uuid4().hex}", rows=rows)
                 if not export_jobs_feed_from_sqlite(
                     ctx,
@@ -533,11 +541,7 @@ def _reconcile_jobs_feed_availability_batch_locked(
                 raise RuntimeError("private jobs feed is unavailable")
             tombstone_path = _jobs_feed_tombstone_path(ctx.jobs_fetch_report)
             tombstones = read_availability_tombstones(tombstone_path)
-            next_rows = rows
-            for safe_id, entry in safe_entries.items():
-                next_rows, tombstones = _availability_updated_rows(
-                    next_rows, safe_id, entry, tombstones
-                )
+            next_rows, tombstones = _availability_updated_rows_batch(rows, safe_entries, tombstones)
             _write_json_feed_exports(ctx, next_rows)
             write_availability_tombstones(tombstone_path, tombstones, updated_at=ctx.now_iso())
             return snapshot

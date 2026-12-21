@@ -578,3 +578,100 @@ def test_real_sweep_plan_closes_known_404_row_from_json_and_sqlite(
     assert all(row["availabilityId"] != "availability_closed" for row in sqlite_rows)
     tombstones = read_availability_tombstones(data_dir / "jobs-availability-tombstones.json")
     assert "availability_closed" in tombstones
+
+
+def test_failed_batch_lifecycle_commit_restores_sqlite_generation_and_feed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    first = _canonical_feed_row("availability_1")
+    first["id"] = "job-1"
+    first["jobLink"] = "https://example.com/jobs/1"
+    second = _canonical_feed_row("availability_2")
+    second["id"] = "job-2"
+    second["jobLink"] = "https://example.com/jobs/2"
+    feed_rows = [first, second]
+    write_job_lifecycle_state(
+        data_dir / "jobs-lifecycle-state.json",
+        {
+            "job-1": {
+                "status": "active",
+                "availabilityId": "availability_1",
+                "availabilityStatus": "available",
+                "jobLink": first["jobLink"],
+            },
+            "job-2": {
+                "status": "active",
+                "availabilityId": "availability_2",
+                "availabilityStatus": "available",
+                "jobLink": second["jobLink"],
+            },
+        },
+    )
+    original_lifecycle = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
+    (data_dir / "jobs-unified.json").write_text(json.dumps(feed_rows), encoding="utf-8")
+    expected_rows = read_json(data_dir / "jobs-unified.json", [])
+    with BaluffoStore(data_dir) as storage:
+        storage.set_authority_mode("jobsFeed", "sqlite", reason="test-cutover")
+        original_generation = (
+            JobRuntimeStore(storage).replace_feed(run_id="seed", rows=expected_rows).generation
+        )
+    (data_dir / "jobs-availability-sweep-plan.json").write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {"availabilityId": "availability_1"},
+                    {"availabilityId": "availability_2"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class Validator:
+        def check(self, url: str) -> dict[str, Any]:
+            return classify_direct_response(
+                DirectResponse(410, url),
+                original_url=url,
+                checked_at="2026-07-10T10:00:00+00:00",
+            )
+
+    real_write = write_job_lifecycle_state
+    calls = 0
+
+    def fail_once(path: Path, rows: dict) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise OSError("lifecycle locked")
+        real_write(path, rows)
+
+    monkeypatch.setattr(availability_service_module, "write_job_lifecycle_state", fail_once)
+    service = JobAvailabilityService(
+        data_dir=data_dir,
+        local_store_factory=lambda: None,
+        validator=Validator(),
+        enforce_direct=True,
+    )
+    result = service.start_sweep_from_plan(max_concurrent=2)
+
+    assert result["started"] == 2
+    assert _wait_for_sweep(service)
+    assert calls == 1
+    assert read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json") == original_lifecycle
+    restored_rows = read_json(data_dir / "jobs-unified.json", [])
+    assert [row["availabilityId"] for row in restored_rows] == [
+        "availability_1",
+        "availability_2",
+    ]
+    with BaluffoStore(data_dir) as storage:
+        runtime = JobRuntimeStore(storage)
+        assert runtime.current_generation() == original_generation
+        assert runtime.current_rows() == expected_rows
+    checkpoints = read_json(data_dir / "jobs-availability-direct-checkpoints.json", {})
+    assert {row["availabilityId"] for row in checkpoints["rows"]} == {
+        "availability_1",
+        "availability_2",
+    }
+    assert all(row["kind"] == "direct_closed" for row in checkpoints["rows"])
