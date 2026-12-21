@@ -158,7 +158,9 @@ Static browser mode can display published availability but does not render check
 `jobs-availability-direct-checkpoints.json` is a private schema-v1 rotation checkpoint containing
 only exact `availabilityId`, latest direct-check timestamp, classification kind, and confidence.
 It is capped at 20,000 identities, is never publicly served, and must not be treated as canonical
-lifecycle state. Sweep summaries may expose additive `directCheckedWithinSevenDaysCount`,
+lifecycle state. The sweep plan selects rows whose latest checkpoint is a definitive
+`direct_closed` (404/410) before rows without one, then keeps saved-first and oldest-first
+rotation. Sweep summaries may expose additive `directCheckedWithinSevenDaysCount`,
 `directCheckedWithinSevenDaysCoverage`, and `directHealthTargetMet` fields derived from it.
 
 `GET /desktop-local-data/availability-overlay?uid=` returns at most 2,000 Saved projections joined

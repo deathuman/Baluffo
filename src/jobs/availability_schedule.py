@@ -162,22 +162,30 @@ def _priority_by_availability_id(
 
 def _direct_checkpoints_by_availability_id(
     direct_checkpoints: dict[str, Any] | None,
-) -> dict[str, str]:
-    checkpoints: dict[str, str] = {}
+) -> dict[str, dict[str, str]]:
+    checkpoints: dict[str, dict[str, str]] = {}
     for row in (direct_checkpoints or {}).get("rows") or []:
         if not isinstance(row, dict):
             continue
         availability_id = clean_text(row.get("availabilityId"))
         checked_at = clean_text(row.get("checkedAt"))
-        if availability_id and checked_at and checked_at > checkpoints.get(availability_id, ""):
-            checkpoints[availability_id] = checked_at
+        if not availability_id or not checked_at:
+            continue
+        previous = checkpoints.get(availability_id)
+        if previous is not None and checked_at <= previous.get("checkedAt", ""):
+            continue
+        checkpoints[availability_id] = {
+            "checkedAt": checked_at,
+            "kind": clean_text(row.get("kind")),
+            "confidence": clean_text(row.get("confidence")),
+        }
     return checkpoints
 
 
 def _custom_manifest_candidates(
     priority_manifest: dict[str, Any] | None,
     canonical_ids: set[str],
-    direct_checkpoints: dict[str, str],
+    direct_checkpoints: dict[str, dict[str, str]],
 ) -> list[tuple[int, str, dict[str, Any]]]:
     candidates: list[tuple[int, str, dict[str, Any]]] = []
     for row in (priority_manifest or {}).get("rows") or []:
@@ -196,7 +204,7 @@ def _custom_manifest_candidates(
         candidates.append(
             (
                 0 if priority == "saved_daily" else 2,
-                direct_checkpoints.get(availability_id, ""),
+                (direct_checkpoints.get(availability_id) or {}).get("checkedAt", ""),
                 {
                     "availabilityId": availability_id,
                     "availabilityStatus": "available",
@@ -240,22 +248,30 @@ def build_availability_sweep_plan(
         age_seconds = (now_dt - verified_at).total_seconds() if verified_at else float("inf")
         if status != "unavailable" and age_seconds <= 7 * 86400:
             verified_recent += 1
-        direct_checked_at = parse_datetime(direct_checked_by_id.get(availability_id))
+        direct_checkpoint = direct_checked_by_id.get(availability_id) or {}
+        direct_checked_at_text = direct_checkpoint.get("checkedAt", "")
+        direct_checked_at = parse_datetime(direct_checked_at_text)
         direct_age_seconds = (
             (now_dt - direct_checked_at).total_seconds() if direct_checked_at else float("inf")
         )
         if status != "unavailable" and direct_age_seconds <= 7 * 86400:
             direct_checked_recent += 1
+        definitive_closed = (
+            direct_checkpoint.get("kind") == "direct_closed"
+            and direct_checkpoint.get("confidence") == "definitive"
+        )
         rank = (
             0
-            if priority == "saved_daily"
+            if definitive_closed
             else 1
-            if status == "verification_overdue"
+            if priority == "saved_daily"
             else 2
-            if priority == "saved_rotation"
+            if status == "verification_overdue"
             else 3
+            if priority == "saved_rotation"
+            else 4
         )
-        candidates.append((rank, direct_checked_by_id.get(availability_id, ""), entry))
+        candidates.append((rank, direct_checked_at_text, entry))
     candidates.extend(
         _custom_manifest_candidates(priority_manifest, canonical_ids, direct_checked_by_id)
     )
@@ -270,6 +286,7 @@ def build_availability_sweep_plan(
             continue
         domains[domain] += 1
         availability_id = clean_text(entry.get("availabilityId"))
+        checkpoint = direct_checked_by_id.get(availability_id) or {}
         selected.append(
             {
                 "availabilityId": availability_id,
@@ -284,7 +301,7 @@ def build_availability_sweep_plan(
                 "lastVerifiedAt": clean_text(
                     entry.get("availabilityVerifiedAt") or entry.get("lastSeenAt")
                 ),
-                "lastDirectCheckedAt": direct_checked_by_id.get(availability_id, ""),
+                "lastDirectCheckedAt": checkpoint.get("checkedAt", ""),
             }
         )
     active_count = len(active_rows)

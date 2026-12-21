@@ -104,6 +104,109 @@ def test_sweep_includes_private_custom_rows_without_counting_them_in_public_heal
     assert plan["verifiedWithinSevenDaysCoverage"] == 1.0
 
 
+def test_sweep_prioritizes_definitive_404_410_checkpoints_over_unverified_rows() -> None:
+    lifecycle = {
+        "saved-unverified": {
+            "availabilityId": "availability_saved_unverified",
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-14T00:00:00+00:00",
+            "jobLink": "https://one.example/jobs/saved",
+        },
+        "known-closed": {
+            "availabilityId": "availability_known_closed",
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-14T00:00:00+00:00",
+            "jobLink": "https://two.example/jobs/closed",
+        },
+        "ambiguous-closed": {
+            "availabilityId": "availability_ambiguous_closed",
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-14T00:00:00+00:00",
+            "jobLink": "https://three.example/jobs/ambiguous",
+        },
+        "unverified-checkpoint": {
+            "availabilityId": "availability_unverified_checkpoint",
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-14T00:00:00+00:00",
+            "jobLink": "https://four.example/jobs/unverified",
+        },
+    }
+    plan = build_availability_sweep_plan(
+        lifecycle,
+        {"rows": [{"availabilityId": "availability_saved_unverified", "priority": "saved_daily"}]},
+        finished_at="2026-07-14T12:00:00+00:00",
+        direct_checkpoints={
+            "rows": [
+                {
+                    "availabilityId": "availability_known_closed",
+                    "checkedAt": "2026-07-14T11:30:00+00:00",
+                    "kind": "direct_closed",
+                    "confidence": "definitive",
+                },
+                {
+                    "availabilityId": "availability_ambiguous_closed",
+                    "checkedAt": "2026-07-14T11:40:00+00:00",
+                    "kind": "direct_closed",
+                    "confidence": "ambiguous",
+                },
+                {
+                    "availabilityId": "availability_unverified_checkpoint",
+                    "checkedAt": "2026-07-14T11:50:00+00:00",
+                    "kind": "direct_unverified",
+                    "confidence": "unknown",
+                },
+            ]
+        },
+        max_checks=4,
+    )
+
+    assert [row["availabilityId"] for row in plan["rows"]] == [
+        "availability_known_closed",
+        "availability_saved_unverified",
+        "availability_ambiguous_closed",
+        "availability_unverified_checkpoint",
+    ]
+
+
+def test_sweep_selects_known_closed_checkpoint_before_an_unchecked_pool() -> None:
+    lifecycle = {
+        f"unchecked-{index}": {
+            "availabilityId": f"availability_unchecked_{index}",
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-14T00:00:00+00:00",
+            "jobLink": f"https://site{index}.example/jobs/{index}",
+        }
+        for index in range(6)
+    }
+    lifecycle["known-closed"] = {
+        "availabilityId": "availability_known_closed",
+        "availabilityStatus": "available",
+        "availabilityVerifiedAt": "2026-07-14T00:00:00+00:00",
+        "jobLink": "https://closed.example/jobs/1",
+    }
+
+    plan = build_availability_sweep_plan(
+        lifecycle,
+        None,
+        finished_at="2026-07-14T12:00:00+00:00",
+        direct_checkpoints={
+            "rows": [
+                {
+                    "availabilityId": "availability_known_closed",
+                    "checkedAt": "2026-07-14T11:00:00+00:00",
+                    "kind": "direct_closed",
+                    "confidence": "definitive",
+                }
+            ]
+        },
+        max_checks=1,
+    )
+
+    assert [row["availabilityId"] for row in plan["rows"]] == ["availability_known_closed"]
+    assert plan["selectedCount"] == 1
+    assert plan["deferredCount"] == 6
+
+
 def test_sweep_rotates_from_durable_direct_checkpoints() -> None:
     lifecycle = {
         "checked": {
@@ -129,6 +232,8 @@ def test_sweep_rotates_from_durable_direct_checkpoints() -> None:
                 {
                     "availabilityId": "availability_checked",
                     "checkedAt": "2026-07-14T11:00:00+00:00",
+                    "kind": "direct_live",
+                    "confidence": "definitive",
                 }
             ]
         },
