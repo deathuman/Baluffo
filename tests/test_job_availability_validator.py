@@ -104,6 +104,19 @@ def test_redirect_preserving_exact_provider_posting_can_prove_live() -> None:
     assert evidence["confidence"] == "definitive"
 
 
+def test_final_404_or_410_after_redirect_stays_definitive_closure() -> None:
+    original = "https://studio.example/careers/roles/123"
+    for status in (404, 410):
+        evidence = classify_direct_response(
+            DirectResponse(status=status, final_url="https://studio.example/careers"),
+            original_url=original,
+            checked_at="2026-07-01T10:00:00+00:00",
+        )
+        assert evidence["kind"] == "direct_closed"
+        assert evidence["confidence"] == "definitive"
+        assert evidence["httpStatus"] == status
+
+
 def test_redirect_to_different_provider_tenant_is_ambiguous() -> None:
     original = "https://studio-a.myworkdayjobs.com/en-US/careers/job/London/Engineer_R123"
     final = "https://studio-b.myworkdayjobs.com/en-US/careers/job/London/Engineer_R123"

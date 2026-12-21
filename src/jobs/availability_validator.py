@@ -400,6 +400,14 @@ def classify_direct_response(
             checked_at=checked,
             http_status=status,
         )
+    if status in {404, 410}:
+        return _evidence(
+            kind="direct_closed",
+            confidence="definitive",
+            source=source,
+            checked_at=checked,
+            http_status=status,
+        )
     if destination != original_url and not _redirect_preserves_posting_identity(
         original_url, destination
     ):
@@ -414,14 +422,6 @@ def classify_direct_response(
             source=source,
             checked_at=checked,
             http_status=status or None,
-        )
-    if status in {404, 410}:
-        return _evidence(
-            kind="direct_closed",
-            confidence="definitive",
-            source=source,
-            checked_at=checked,
-            http_status=status,
         )
     if any(marker in text for marker in _ANTI_BOT_MARKERS):
         return _evidence(
