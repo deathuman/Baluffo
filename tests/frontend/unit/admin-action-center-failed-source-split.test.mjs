@@ -188,3 +188,76 @@ test("failed-source warning keeps the live 130 of 1,180 decision and recent-fetc
   assert.equal(evaluateFailedSources(hardFailureHealth(130, 1180, { age: "13h" })), null);
   assert.ok(evaluateFailedSources(hardFailureHealth(130, 1180, { age: "12h" })));
 });
+
+test("failed-source threshold applies to ratio-only payloads without outcomes", () => {
+  assert.equal(
+    evaluateFailedSources({
+      kpis: { lastSuccessfulFetchAge: "1h", failedSourceRatioLatest: 0.029 }
+    }),
+    null
+  );
+  assert.ok(
+    evaluateFailedSources({
+      kpis: { lastSuccessfulFetchAge: "1h", failedSourceRatioLatest: 0.03 }
+    })
+  );
+});
+
+test("non-hard source outcomes keep their own warning trigger below three percent", () => {
+  const signal = evaluateFailedSources({
+    kpis: {
+      lastSuccessfulFetchAge: "1h",
+      failedSourceRatioLatest: 1 / 1180,
+      sourceOutcomeSummary: {
+        totalSources: 1180,
+        hardFailedSources: 1,
+        zeroJobsKeptSources: 35
+      }
+    }
+  });
+
+  assert.ok(signal);
+  assert.match(signal.summary, /1 source had a hard error\./);
+  assert.match(signal.summary, /35 sources kept zero jobs\./);
+});
+
+test("failed-source dismissal uses the shared key and four hour TTL", async () => {
+  const store = new Map();
+  const fakeStorage = {
+    getItem: key => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => store.set(key, String(value)),
+    removeItem: key => store.delete(key),
+    key: index => [...store.keys()][index] ?? null,
+    get length() {
+      return store.size;
+    }
+  };
+  const previousStorage = globalThis.localStorage;
+  globalThis.localStorage = fakeStorage;
+  try {
+    const { refs, controller } = createFixture({
+      getBridge: async path => {
+        if (path === "/ops/fetch-kpis?view=summary") return hardFailureHealth(130, 1180);
+        if (path === "/sync/status?view=summary") return cleanSyncPayload();
+        return null;
+      }
+    });
+    fakeStorage.setItem(
+      "baluffo_action_dismissed_failed_sources",
+      new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString()
+    );
+    await controller.pollActionCenter({ includeStorage: false });
+    assert.doesNotMatch(refs.actionCenterItemsEl.innerHTML, /data-signal="failed_sources"/);
+
+    fakeStorage.setItem(
+      "baluffo_action_dismissed_failed_sources",
+      new Date(Date.now() - 4 * 60 * 60 * 1000 - 1000).toISOString()
+    );
+    await controller.pollActionCenter({ includeStorage: false });
+    assert.match(refs.actionCenterItemsEl.innerHTML, /data-signal="failed_sources"/);
+    assert.equal(store.has("baluffo_action_dismissed_failed_sources"), false);
+  } finally {
+    if (typeof previousStorage === "undefined") delete globalThis.localStorage;
+    else globalThis.localStorage = previousStorage;
+  }
+});

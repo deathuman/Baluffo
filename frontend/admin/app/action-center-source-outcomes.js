@@ -44,7 +44,7 @@ function sourceCountLabel(count) {
   return `${formatCount(count)} source${count === 1 ? "" : "s"}`;
 }
 
-function browserFallbackOutcomeLines(outcome = {}) {
+function browserFallbackFacts(outcome = {}) {
   const read = key => Math.max(0, Number(outcome?.[key] ?? 0) || 0);
   const recommended = read("browserFallbackRecommendedSources");
   const blocked = read("browserFallbackEnvironmentBlockedSources");
@@ -54,6 +54,12 @@ function browserFallbackOutcomeLines(outcome = {}) {
   const failed = hasFailedField ? read("browserFallbackFailedSources") : blocked;
   const attempted = Math.max(read("browserFallbackAttemptedSources"), failed, blocked);
   const blockedFailed = Math.min(blocked, failed);
+  return { recommended, attempted, failed, blocked, blockedFailed, otherFailed: failed - blockedFailed };
+}
+
+function browserFallbackOutcomeLines(outcome = {}) {
+  const { recommended, attempted, failed, blocked, blockedFailed, otherFailed } =
+    browserFallbackFacts(outcome);
   const lines = [];
   if (recommended > 0) {
     lines.push(`${sourceCountLabel(recommended)} ${recommended === 1 ? "needs" : "need"} browser fallback.`);
@@ -66,21 +72,32 @@ function browserFallbackOutcomeLines(outcome = {}) {
     if (blockedFailed > 0) {
       lines.push(`${formatCount(blockedFailed)} of those failures were blocked by the browser environment.`);
     }
-    if (failed - blockedFailed > 0 && blocked > 0) {
-      lines.push(`${formatCount(failed - blockedFailed)} failed for other reasons.`);
+    if (otherFailed > 0 && blocked > 0) {
+      lines.push(`${formatCount(otherFailed)} failed for other reasons.`);
     }
   }
   return lines;
 }
 
-function browserFallbackDemandLines(demand) {
-  if (!demand || typeof demand !== "object" || Array.isArray(demand)) return [];
+function browserFallbackDemandFacts(demand) {
+  if (!demand || typeof demand !== "object" || Array.isArray(demand)) return null;
   const attempts = Number(demand.attempts || 0);
-  if (!(attempts > 0)) return [];
+  if (!(attempts > 0)) return null;
   const refused = Number(demand.refused || 0);
   const pages = demand.pages == null ? Math.max(0, attempts - refused) : Number(demand.pages || 0);
-  const emptyEnvironment = Number(demand.servedEmptyEnvironment || 0);
-  const emptyPage = Number(demand.servedEmptyPage || 0);
+  return {
+    attempts,
+    refused,
+    pages,
+    emptyEnvironment: Number(demand.servedEmptyEnvironment || 0),
+    emptyPage: Number(demand.servedEmptyPage || 0)
+  };
+}
+
+function browserFallbackDemandLines(demand) {
+  const facts = browserFallbackDemandFacts(demand);
+  if (!facts) return [];
+  const { attempts, pages, refused, emptyEnvironment, emptyPage } = facts;
   return [
     `${formatCount(attempts)} browser fallback call${attempts === 1 ? "" : "s"}.`,
     `${formatCount(pages)} page attempt${pages === 1 ? "" : "s"}.`,
@@ -91,13 +108,9 @@ function browserFallbackDemandLines(demand) {
 }
 
 function browserFallbackDemandCopy(demand) {
-  if (!demand || typeof demand !== "object" || Array.isArray(demand)) return "";
-  const attempts = Number(demand.attempts || 0);
-  if (!(attempts > 0)) return "";
-  const refused = Number(demand.refused || 0);
-  const pages = demand.pages == null ? Math.max(0, attempts - refused) : Number(demand.pages || 0);
-  const emptyEnvironment = Number(demand.servedEmptyEnvironment || 0);
-  const emptyPage = Number(demand.servedEmptyPage || 0);
+  const facts = browserFallbackDemandFacts(demand);
+  if (!facts) return "";
+  const { attempts, refused, pages, emptyEnvironment, emptyPage } = facts;
   return (
     `${formatCount(attempts)} browser fallback call${attempts === 1 ? "" : "s"} ` +
     `(${formatCount(pages)} page attempt${pages === 1 ? "" : "s"}): ` +
@@ -108,18 +121,11 @@ function browserFallbackDemandCopy(demand) {
 }
 
 function browserFallbackSourceCopy(outcome = {}) {
-  const read = key => Math.max(0, Number(outcome?.[key] ?? 0) || 0);
-  const recommended = read("browserFallbackRecommendedSources");
-  const blocked = read("browserFallbackEnvironmentBlockedSources");
-  const hasFailedField = Boolean(
-    outcome && Object.prototype.hasOwnProperty.call(outcome, "browserFallbackFailedSources")
-  );
-  const failed = hasFailedField ? read("browserFallbackFailedSources") : blocked;
-  const attempted = Math.max(read("browserFallbackAttemptedSources"), failed, blocked);
-  const blockedFailed = Math.min(blocked, failed);
+  const { recommended, attempted, failed, blocked, blockedFailed, otherFailed } =
+    browserFallbackFacts(outcome);
   const failureCopy = failed > 0
     ? blocked > 0
-      ? `${formatCount(failed)} of them failed (${formatCount(blockedFailed)} blocked by the browser environment, ${formatCount(failed - blockedFailed)} for other reasons)`
+      ? `${formatCount(failed)} of them failed (${formatCount(blockedFailed)} blocked by the browser environment, ${formatCount(otherFailed)} for other reasons)`
       : `${formatCount(failed)} of them failed`
     : blocked > 0
       ? `${formatCount(blocked)} blocked by the browser environment`
@@ -131,17 +137,11 @@ function browserFallbackSourceCopy(outcome = {}) {
   ].filter(Boolean).join("; ");
 }
 
-function hardFailureThresholdMet(hardSources, failedRatio, totalSources) {
-  if (totalSources > 0) {
-    if (hardSources > 0) {
-      return hardSources >= Math.ceil((totalSources * HARD_FAILURE_WARN_PERCENT) / 100);
-    }
-    return failedRatio >= HARD_FAILURE_WARN_PERCENT / 100;
-  }
-  if (hardSources > 0) {
-    return failedRatio > 0 ? failedRatio >= HARD_FAILURE_WARN_PERCENT / 100 : true;
-  }
-  return failedRatio >= HARD_FAILURE_WARN_PERCENT / 100;
+function hardFailureThresholdMet(hardSources, totalSources, failedRatio, hasHardField) {
+  if (!hasHardField) return failedRatio >= HARD_FAILURE_WARN_PERCENT / 100;
+  if (hardSources <= 0) return false;
+  if (totalSources <= 0) return true;
+  return hardSources >= Math.ceil((totalSources * HARD_FAILURE_WARN_PERCENT) / 100);
 }
 
 export function evaluateFailedSources(healthData) {
@@ -152,6 +152,8 @@ export function evaluateFailedSources(healthData) {
 
   const failedRatio = Number(kpis.failedSourceRatioLatest || 0);
   const outcome = kpis.sourceOutcomeSummary || {};
+  const hasHardField = Number.isFinite(Number(outcome.hardFailedSources))
+    || Number.isFinite(Number(outcome.failedSources));
   const hardSources = Number.isFinite(Number(outcome.hardFailedSources))
     ? Number(outcome.hardFailedSources)
     : Number(outcome.failedSources || 0);
@@ -175,7 +177,7 @@ export function evaluateFailedSources(healthData) {
   const totalSources = Number.isFinite(totalSourcesValue) && totalSourcesValue > 0
     ? totalSourcesValue
     : 0;
-  const hardWarning = hardFailureThresholdMet(hardSources, failedRatio, totalSources);
+  const hardWarning = hardFailureThresholdMet(hardSources, totalSources, failedRatio, hasHardField);
   if (!hardWarning && zeroJobsKept <= 0 && skippedOrExcluded <= 0 && zeroReview <= 0) {
     return null;
   }

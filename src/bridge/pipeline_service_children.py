@@ -361,6 +361,7 @@ class _PipelineServiceChildCoordinationMixin(PipelineServiceState):
         if hardness <= 0:
             return False
         if source_count <= 0:
+            # Without a source count the ratio cannot be evaluated; keep the warning.
             return True
         required = (source_count * PIPELINE_FETCH_FAILURE_WARN_THRESHOLD + 99) // 100
         return hardness >= required
