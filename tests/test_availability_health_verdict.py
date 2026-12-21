@@ -1,10 +1,11 @@
 """Availability-health verdict: coverage-miss / overdue-rising / identity signals.
 
 The verdict must reflect reality: a large but stable overdue population with
-healthy coverage is not degraded, and the structural sweep deferral (the
-1,000-check budget defers most of a ~46k-row registry every pass) must never
-drive the verdict by itself. Per-source attribution (``overdueBySource`` +
-run-over-run deltas) makes any overdue change instantly attributable.
+healthy coverage is not degraded, and any sweep deferral must never drive the
+verdict by itself now that the planner plans the whole pool (deferral is
+expected to be 0, and any deferred count still degrades coverage). Per-source
+attribution (``overdueBySource`` + run-over-run deltas) makes any overdue
+change instantly attributable.
 
 Baseline-IO tests (the dedicated terminal-only baseline artifact and the
 summary fallback) live in ``test_availability_health_baseline_io.py``.

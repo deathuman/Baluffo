@@ -525,7 +525,8 @@ def test_build_site_request_handler_serves_only_supported_projection_for_returni
         private_paths = (
             "jobs-unified.json jobs-unified.csv jobs-availability-tombstones.json "
             "jobs-availability-direct-checkpoints.json jobs-availability-priority.json "
-            "jobs-availability-sweep-plan.json jobs-availability-shadow-results.json "
+            "jobs-availability-sweep-plan.json jobs-availability-sweep-progress.json "
+            "jobs-availability-shadow-results.json "
             "local-user-data/profiles.json"
         ).split()
         for private_path in private_paths:

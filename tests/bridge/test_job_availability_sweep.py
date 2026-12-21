@@ -1,0 +1,640 @@
+import inspect
+import json
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import src.bridge.job_availability_service as availability_service_module
+import src.jobs.availability_schedule as availability_schedule_module
+from src.bridge.job_availability_service import JobAvailabilityService
+from src.bridge.task_lifecycle import TaskLifecycleService
+from src.jobs.availability_schedule import build_availability_sweep_plan
+from src.jobs.availability_tombstones import read_availability_tombstones
+from src.jobs.availability_validator import DirectResponse, classify_direct_response
+from src.jobs.common.datetime_utils import parse_datetime
+from src.jobs.feed_reconciliation_lock import (
+    clear_finalize_pending,
+    mark_finalize_pending,
+)
+from src.jobs.state_lifecycle import read_job_lifecycle_state, write_job_lifecycle_state
+from src.shared.json_io import read_json
+from src.shared.utils import now_iso
+from src.storage import BaluffoStore, JobRuntimeStore
+from tests.helpers.jobs_rows import canonical_feed_row
+
+
+def _wait_for_sweep(service: JobAvailabilityService, timeout_s: float = 30.0) -> bool:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if getattr(service, "_sweep_thread", None) is None:
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def _closed_evidence(url: str) -> dict[str, Any]:
+    return classify_direct_response(
+        DirectResponse(404, url),
+        original_url=url,
+        checked_at="2026-07-14T12:05:00+00:00",
+    )
+
+
+def _live_evidence(url: str) -> dict[str, Any]:
+    return classify_direct_response(
+        DirectResponse(200, url, text="<main>Open role</main>"),
+        original_url=url,
+        checked_at="2026-07-14T12:05:00+00:00",
+    )
+
+
+class _LifecycleRecorder:
+    def __init__(self) -> None:
+        self.started: list[dict[str, Any]] = []
+        self.heartbeats: list[tuple[str, str, dict[str, Any]]] = []
+        self.finished: list[tuple[str, str, dict[str, Any]]] = []
+        self.failed: list[tuple[str, str, dict[str, Any]]] = []
+
+    def start_run(self, **kwargs: Any) -> dict[str, Any]:
+        self.started.append(dict(kwargs))
+        return {}
+
+    def heartbeat_run(self, run_id: str, task_type: str, **kwargs: Any) -> dict[str, Any]:
+        self.heartbeats.append((run_id, task_type, dict(kwargs)))
+        return {}
+
+    def finish_run(self, run_id: str, task_type: str, **kwargs: Any) -> dict[str, Any]:
+        self.finished.append((run_id, task_type, dict(kwargs)))
+        return {}
+
+    def fail_run(self, run_id: str, task_type: str, **kwargs: Any) -> dict[str, Any]:
+        self.failed.append((run_id, task_type, dict(kwargs)))
+        return {}
+
+
+def test_large_known_dead_pool_runs_to_end_in_one_sweep_and_closes_every_dead_row(
+    tmp_path: Path,
+) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    dead_count = 4026
+    live_count = 24
+    total = dead_count + live_count
+    lifecycle: dict[str, dict[str, Any]] = {}
+    feed_rows: list[dict[str, Any]] = []
+    checkpoint_rows: list[dict[str, Any]] = []
+    for index in range(dead_count):
+        availability_id = f"availability_dead_{index}"
+        link = f"https://boards.example/dead/{index}"
+        lifecycle[f"job-dead-{index}"] = {
+            "status": "active",
+            "availabilityId": availability_id,
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-01T10:00:00+00:00",
+            "title": f"Dead Role {index}",
+            "company": "Studio",
+            "jobLink": link,
+            "source": "fixture",
+        }
+        row = canonical_feed_row(availability_id)
+        row.update({"id": f"job-dead-{index}", "jobLink": link})
+        feed_rows.append(row)
+        checkpoint_rows.append(
+            {
+                "availabilityId": availability_id,
+                "checkedAt": "2026-07-14T11:00:00+00:00",
+                "kind": "direct_closed",
+                "confidence": "definitive",
+            }
+        )
+    for index in range(live_count):
+        availability_id = f"availability_live_{index}"
+        link = f"https://boards.example/live/{index}"
+        lifecycle[f"job-live-{index}"] = {
+            "status": "active",
+            "availabilityId": availability_id,
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-01T10:00:00+00:00",
+            "title": f"Live Role {index}",
+            "company": "Studio",
+            "jobLink": link,
+            "source": "fixture",
+        }
+        row = canonical_feed_row(availability_id)
+        row.update({"id": f"job-live-{index}", "jobLink": link})
+        feed_rows.append(row)
+
+    write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
+    (data_dir / "jobs-unified.json").write_text(json.dumps(feed_rows), encoding="utf-8")
+    with BaluffoStore(data_dir) as storage:
+        storage.set_authority_mode("jobsFeed", "sqlite", reason="test-cutover")
+        JobRuntimeStore(storage).replace_feed(run_id="seed", rows=feed_rows)
+
+    plan = build_availability_sweep_plan(
+        lifecycle,
+        None,
+        finished_at="2026-07-14T12:00:00+00:00",
+        direct_checkpoints={"schemaVersion": 1, "rows": checkpoint_rows},
+    )
+    assert plan["selectedCount"] == total
+    assert plan["deferredCount"] == 0
+    assert plan["rows"][0]["availabilityId"] == "availability_dead_0"
+    (data_dir / "jobs-availability-sweep-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+
+    class Validator:
+        def check(self, url: str) -> dict[str, Any]:
+            return _closed_evidence(url) if "/dead/" in url else _live_evidence(url)
+
+    lifecycle_recorder = _LifecycleRecorder()
+    logs: list[tuple[str, str, dict[str, Any]]] = []
+    service = JobAvailabilityService(
+        data_dir=data_dir,
+        local_store_factory=lambda: None,
+        validator=Validator(),
+        enforce_direct=True,
+        task_lifecycle=lifecycle_recorder,
+        bridge_log=lambda level, event, **fields: logs.append((level, event, fields)),
+        apply_batch_size=500,
+    )
+    rewrite_calls: list[int] = []
+    real_rewrite = service._rewrite_feeds_batch
+
+    def tracking_rewrite(entries: dict[str, dict[str, Any]]):
+        rewrite_calls.append(len(entries))
+        return real_rewrite(entries)
+
+    service._rewrite_feeds_batch = tracking_rewrite  # type: ignore[method-assign]
+    result = service.start_sweep_from_plan(max_concurrent=4, pipeline_run_id="pipeline_1")
+
+    assert result["planned"] == total
+    assert result["started"] == total
+    assert result["checked"] == 0
+    assert result["closed"] == 0
+    assert result["left"] == total
+    assert _wait_for_sweep(service)
+
+    progress = read_json(data_dir / "jobs-availability-sweep-progress.json", {})
+    assert progress["state"] == "completed"
+    assert progress["plannedCount"] == total
+    assert progress["checkedCount"] == total
+    assert progress["closedCount"] == dead_count
+    assert progress["leftCount"] == 0
+    assert progress["leftReason"] == ""
+    assert progress["pipelineRunId"] == "pipeline_1"
+
+    assert len(rewrite_calls) == 9
+    assert sum(rewrite_calls) == total
+    lifecycle_after = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
+    for index in range(dead_count):
+        assert lifecycle_after[f"job-dead-{index}"]["availabilityStatus"] == "unavailable"
+        assert lifecycle_after[f"job-dead-{index}"]["availabilityClosureOrigin"] == "direct"
+    for index in range(live_count):
+        assert lifecycle_after[f"job-live-{index}"]["availabilityStatus"] == "available"
+
+    json_rows = read_json(data_dir / "jobs-unified.json", [])
+    assert len(json_rows) == live_count
+    assert all("dead" not in row["availabilityId"] for row in json_rows)
+    with BaluffoStore(data_dir) as storage:
+        sqlite_rows = JobRuntimeStore(storage).current_rows()
+    assert len(sqlite_rows) == live_count
+    assert all("dead" not in row["availabilityId"] for row in sqlite_rows)
+    tombstones = read_availability_tombstones(data_dir / "jobs-availability-tombstones.json")
+    assert len(tombstones) == dead_count
+    checkpoints = read_json(data_dir / "jobs-availability-direct-checkpoints.json", {})
+    assert len(checkpoints["rows"]) == total
+
+    assert len(lifecycle_recorder.started) == 1
+    start_call = lifecycle_recorder.started[0]
+    assert start_call["task_type"] == "availability_sweep"
+    assert start_call["progress"]["counts"]["plannedCount"] == total
+    assert start_call["progress"]["counts"]["leftCount"] == total
+    assert lifecycle_recorder.heartbeats
+    assert len(lifecycle_recorder.finished) == 1
+    _run_id, task_type, finish_call = lifecycle_recorder.finished[0]
+    assert task_type == "availability_sweep"
+    finish_counts = finish_call["summary"]
+    assert finish_counts["plannedCount"] == total
+    assert finish_counts["checkedCount"] == total
+    assert finish_counts["closedCount"] == dead_count
+    assert finish_counts["leftCount"] == 0
+    assert finish_counts["leftReason"] == ""
+    assert finish_call["progress"]["counts"]["leftCount"] == 0
+    assert finish_call["terminal_reason"] == "completed"
+    assert lifecycle_recorder.failed == []
+
+    started_logs = [fields for _, event, fields in logs if event == "availability_sweep_started"]
+    completed_logs = [
+        fields for _, event, fields in logs if event == "availability_sweep_completed"
+    ]
+    assert len(started_logs) == 1
+    assert started_logs[0]["plannedCount"] == total
+    assert started_logs[0]["checkedCount"] == 0
+    assert started_logs[0]["closedCount"] == 0
+    assert started_logs[0]["leftCount"] == total
+    assert len(completed_logs) == 1
+    assert completed_logs[0]["plannedCount"] == total
+    assert completed_logs[0]["checkedCount"] == total
+    assert completed_logs[0]["closedCount"] == dead_count
+    assert completed_logs[0]["leftCount"] == 0
+    assert completed_logs[0]["leftReason"] == ""
+
+
+def test_sweep_plan_has_no_fixed_check_cap_over_4000_rows() -> None:
+    lifecycle = {
+        f"row-{index}": {
+            "availabilityId": f"availability_bulk_{index}",
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-01T00:00:00+00:00",
+            "jobLink": f"https://boards.example/jobs/{index}",
+        }
+        for index in range(4100)
+    }
+
+    plan = build_availability_sweep_plan(
+        lifecycle,
+        None,
+        finished_at="2026-07-14T00:00:00+00:00",
+    )
+
+    assert len(plan["rows"]) == 4100
+    assert plan["selectedCount"] == 4100
+    assert plan["deferredCount"] == 0
+    assert plan["degradedCoverage"] is False
+
+
+def test_availability_sweep_has_no_fixed_work_cap_in_planner_or_service() -> None:
+    planner_signature = inspect.signature(build_availability_sweep_plan)
+    assert "max_checks" not in planner_signature.parameters
+    assert "per_domain_limit" not in planner_signature.parameters
+    planner_source = Path(availability_schedule_module.__file__).read_text(encoding="utf-8")
+    service_source = Path(availability_service_module.__file__).read_text(encoding="utf-8")
+    for token in ("max_checks", "per_domain_limit", "maxChecks", "perDomainLimit"):
+        assert token not in planner_source
+    for token in ("min(1000", "[:20_000]", "[-500:]"):
+        assert token not in service_source
+
+
+def test_sweep_operations_row_uses_real_lifecycle_with_planned_checked_closed_left(
+    tmp_path: Path,
+) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    row_count = 3
+    lifecycle = {
+        f"job-{index}": {
+            "status": "active",
+            "availabilityId": f"availability_{index}",
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-01T10:00:00+00:00",
+            "jobLink": f"https://ops.example/jobs/{index}",
+        }
+        for index in range(row_count)
+    }
+    write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
+    plan = build_availability_sweep_plan(lifecycle, None, finished_at="2026-07-14T12:00:00+00:00")
+    (data_dir / "jobs-availability-sweep-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+
+    class Validator:
+        def check(self, url: str) -> dict[str, Any]:
+            return {
+                "kind": "direct_unverified",
+                "confidence": "unknown",
+                "checkedAt": "2026-07-14T12:05:00+00:00",
+                "source": "ops.example",
+                "httpStatus": 200,
+            }
+
+    def save_lifecycle_json(path: Path, payload: Any) -> None:
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+    task_lifecycle = TaskLifecycleService(
+        path=data_dir / "admin-task-lifecycle.json",
+        lock=threading.RLock(),
+        load_json_object=lambda path, default: read_json(path, default),
+        save_json_atomic=save_lifecycle_json,
+        now_iso=now_iso,
+        parse_iso=parse_datetime,
+    )
+    service = JobAvailabilityService(
+        data_dir=data_dir,
+        local_store_factory=lambda: None,
+        validator=Validator(),
+        enforce_direct=False,
+        task_lifecycle=task_lifecycle,
+    )
+    service.start_sweep_from_plan(max_concurrent=2, pipeline_run_id="pipeline_ops")
+    assert _wait_for_sweep(service)
+
+    ledger = read_json(data_dir / "admin-task-lifecycle.json", {})
+    rows = ledger.get("rows") if isinstance(ledger, dict) else ledger
+    sweep_rows = [
+        row
+        for row in (rows or [])
+        if isinstance(row, dict) and row.get("taskType") == "availability_sweep"
+    ]
+    assert len(sweep_rows) == 1
+    row = sweep_rows[0]
+    assert row["status"] == "succeeded"
+    assert row["terminalReason"] == "completed"
+    assert row["summary"]["plannedCount"] == row_count
+    assert row["summary"]["checkedCount"] == row_count
+    assert row["summary"]["closedCount"] == 0
+    assert row["summary"]["leftCount"] == 0
+    assert row["summary"]["leftReason"] == ""
+    assert row["progress"]["counts"]["plannedCount"] == row_count
+    assert row["progress"]["counts"]["checkedCount"] == row_count
+    assert row["progress"]["counts"]["closedCount"] == 0
+    assert row["progress"]["counts"]["leftCount"] == 0
+
+
+def test_in_progress_progress_resumes_after_hard_restart_without_repeats(
+    tmp_path: Path,
+) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    row_count = 5
+    links = [f"https://restart.example/jobs/{index}" for index in range(row_count)]
+    lifecycle = {
+        f"job-{index}": {
+            "status": "active",
+            "availabilityId": f"availability_{index}",
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-01T10:00:00+00:00",
+            "jobLink": links[index],
+        }
+        for index in range(row_count)
+    }
+    write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
+    plan = build_availability_sweep_plan(lifecycle, None, finished_at="2026-07-14T12:00:00+00:00")
+    (data_dir / "jobs-availability-sweep-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    progress = {
+        "schemaVersion": 1,
+        "state": "in_progress",
+        "runId": "sweep_crashed",
+        "pipelineRunId": "pipeline_crashed",
+        "planCreatedAt": plan.get("createdAt", ""),
+        "waveStartedAt": "2026-07-14T12:01:00+00:00",
+        "startedAt": "2026-07-14T12:01:00+00:00",
+        "updatedAt": "2026-07-14T12:01:05+00:00",
+        "finishedAt": "",
+        "mode": plan.get("mode", "shadow"),
+        "plannedCount": row_count,
+        "checkedCount": 2,
+        "closedCount": 0,
+        "leftCount": row_count - 2,
+        "leftReason": "",
+        "completedIds": ["availability_0", "availability_1"],
+        "pendingIds": [f"availability_{index}" for index in range(2, row_count)],
+    }
+    (data_dir / "jobs-availability-sweep-progress.json").write_text(
+        json.dumps(progress), encoding="utf-8"
+    )
+    checked_urls: list[str] = []
+
+    class Validator:
+        def check(self, url: str) -> dict[str, Any]:
+            checked_urls.append(url)
+            return {
+                "kind": "direct_unverified",
+                "confidence": "unknown",
+                "checkedAt": "2026-07-14T12:05:00+00:00",
+                "source": "restart.example",
+                "httpStatus": 200,
+            }
+
+    service = JobAvailabilityService(
+        data_dir=data_dir,
+        local_store_factory=lambda: None,
+        validator=Validator(),
+        enforce_direct=False,
+    )
+    result = service.resume_sweep_if_pending()
+    assert result["resumed"] is True
+    assert result["planned"] == row_count
+    assert result["checked"] == 2
+    assert result["started"] == row_count - 2
+    assert result["left"] == row_count - 2
+    assert _wait_for_sweep(service, timeout_s=10.0)
+    assert sorted(checked_urls) == sorted(links[2:])
+    assert not set(checked_urls) & set(links[:2])
+    final_progress = read_json(data_dir / "jobs-availability-sweep-progress.json", {})
+    assert final_progress["state"] == "completed"
+    assert final_progress["plannedCount"] == row_count
+    assert final_progress["checkedCount"] == row_count
+    assert final_progress["leftCount"] == 0
+    assert final_progress["completedIds"] == []
+    assert final_progress["pendingIds"] == []
+
+
+def test_stop_mid_sweep_resumes_without_losing_or_repeating_rows(
+    tmp_path: Path,
+) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    row_count = 10
+    links = [f"https://stop.example/jobs/{index}" for index in range(row_count)]
+    lifecycle = {
+        f"job-{index}": {
+            "status": "active",
+            "availabilityId": f"availability_{index}",
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-01T10:00:00+00:00",
+            "title": f"Role {index}",
+            "company": "Studio",
+            "jobLink": link,
+            "source": "fixture",
+        }
+        for index, link in enumerate(links)
+    }
+    feed_rows = []
+    for index, link in enumerate(links):
+        row = canonical_feed_row(f"availability_{index}")
+        row.update({"id": f"job-{index}", "jobLink": link})
+        feed_rows.append(row)
+    write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
+    (data_dir / "jobs-unified.json").write_text(json.dumps(feed_rows), encoding="utf-8")
+    with BaluffoStore(data_dir) as storage:
+        storage.set_authority_mode("jobsFeed", "sqlite", reason="test-cutover")
+        JobRuntimeStore(storage).replace_feed(run_id="seed", rows=feed_rows)
+    plan = build_availability_sweep_plan(lifecycle, None, finished_at="2026-07-14T12:00:00+00:00")
+    (data_dir / "jobs-availability-sweep-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+
+    checked_urls: list[str] = []
+    service_holder: dict[str, JobAvailabilityService] = {}
+
+    class Validator:
+        def check(self, url: str) -> dict[str, Any]:
+            checked_urls.append(url)
+            if len(checked_urls) == 1:
+                service_holder["service"].request_sweep_stop("shutdown")
+            return _closed_evidence(url)
+
+    lifecycle_recorder = _LifecycleRecorder()
+    logs: list[tuple[str, str, dict[str, Any]]] = []
+    service = JobAvailabilityService(
+        data_dir=data_dir,
+        local_store_factory=lambda: None,
+        validator=Validator(),
+        enforce_direct=True,
+        task_lifecycle=lifecycle_recorder,
+        bridge_log=lambda level, event, **fields: logs.append((level, event, fields)),
+        apply_batch_size=4,
+    )
+    service_holder["service"] = service
+    first = service.start_sweep_from_plan(max_concurrent=1)
+
+    assert first["started"] == row_count
+    assert _wait_for_sweep(service)
+    assert checked_urls == links[:1]
+    progress = read_json(data_dir / "jobs-availability-sweep-progress.json", {})
+    assert progress["state"] == "stopped"
+    assert progress["plannedCount"] == row_count
+    assert progress["checkedCount"] == 1
+    assert progress["closedCount"] == 1
+    assert progress["leftCount"] == 9
+    assert progress["leftReason"] == "shutdown"
+    assert progress["pendingIds"] == [f"availability_{index}" for index in range(1, row_count)]
+    stopped_logs = [fields for _, event, fields in logs if event == "availability_sweep_stopped"]
+    assert len(stopped_logs) == 1
+    assert stopped_logs[0]["plannedCount"] == row_count
+    assert stopped_logs[0]["checkedCount"] == 1
+    assert stopped_logs[0]["closedCount"] == 1
+    assert stopped_logs[0]["leftCount"] == 9
+    assert stopped_logs[0]["leftReason"] == "shutdown"
+    stopped_activity = lifecycle_recorder.finished[-1][2]
+    assert stopped_activity["terminal_reason"] == "stopped_shutdown"
+    assert stopped_activity["summary"]["leftCount"] == 9
+    assert stopped_activity["summary"]["leftReason"] == "shutdown"
+    assert stopped_activity["progress"]["counts"]["leftCount"] == 9
+
+    resumed = service.resume_sweep_if_pending()
+    assert resumed["resumed"] is True
+    assert resumed["planned"] == row_count
+    assert resumed["started"] == 9
+    assert resumed["checked"] == 1
+    assert resumed["closed"] == 1
+    assert resumed["left"] == 9
+    assert _wait_for_sweep(service)
+
+    assert checked_urls[0] == links[0]
+    assert sorted(checked_urls) == sorted(links)
+    assert len(set(checked_urls)) == row_count
+    assert links[0] not in checked_urls[1:]
+    final_progress = read_json(data_dir / "jobs-availability-sweep-progress.json", {})
+    assert final_progress["state"] == "completed"
+    assert final_progress["plannedCount"] == row_count
+    assert final_progress["checkedCount"] == row_count
+    assert final_progress["closedCount"] == row_count
+    assert final_progress["leftCount"] == 0
+    assert final_progress["leftReason"] == ""
+    assert final_progress["pendingIds"] == []
+    final_lifecycle = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
+    assert all(entry["availabilityStatus"] == "unavailable" for entry in final_lifecycle.values())
+    assert read_json(data_dir / "jobs-unified.json", []) == []
+    assert (
+        len(read_availability_tombstones(data_dir / "jobs-availability-tombstones.json"))
+        == row_count
+    )
+    resumed_activity = lifecycle_recorder.finished[-1][2]
+    assert resumed_activity["terminal_reason"] == "completed"
+    assert resumed_activity["summary"]["plannedCount"] == row_count
+    assert resumed_activity["summary"]["checkedCount"] == row_count
+    assert resumed_activity["summary"]["closedCount"] == row_count
+    assert resumed_activity["summary"]["leftCount"] == 0
+    assert resumed_activity["summary"]["leftReason"] == ""
+
+
+def test_finalize_pending_mid_sweep_stops_left_and_resumes_after_clear(
+    tmp_path: Path,
+) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    row_count = 6
+    links = [f"https://finalize.example/jobs/{index}" for index in range(row_count)]
+    lifecycle = {
+        f"job-{index}": {
+            "status": "active",
+            "availabilityId": f"availability_{index}",
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-01T10:00:00+00:00",
+            "jobLink": link,
+            "source": "fixture",
+        }
+        for index, link in enumerate(links)
+    }
+    write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
+    feed_rows = [
+        {
+            **canonical_feed_row(f"availability_{index}"),
+            "id": f"job-{index}",
+            "jobLink": link,
+        }
+        for index, link in enumerate(links)
+    ]
+    (data_dir / "jobs-unified.json").write_text(json.dumps(feed_rows), encoding="utf-8")
+    with BaluffoStore(data_dir) as storage:
+        storage.set_authority_mode("jobsFeed", "sqlite", reason="test-cutover")
+        JobRuntimeStore(storage).replace_feed(run_id="seed", rows=feed_rows)
+    plan = build_availability_sweep_plan(lifecycle, None, finished_at="2026-07-14T12:00:00+00:00")
+    (data_dir / "jobs-availability-sweep-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+
+    class Validator:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def check(self, url: str) -> dict[str, Any]:
+            self.calls += 1
+            if self.calls == 2:
+                mark_finalize_pending(data_dir, run_id="pipeline_next")
+            return _closed_evidence(url)
+
+    lifecycle_recorder = _LifecycleRecorder()
+    service = JobAvailabilityService(
+        data_dir=data_dir,
+        local_store_factory=lambda: None,
+        validator=Validator(),
+        enforce_direct=True,
+        task_lifecycle=lifecycle_recorder,
+        apply_batch_size=2,
+    )
+    service.start_sweep_from_plan(max_concurrent=1)
+    assert _wait_for_sweep(service)
+    progress = read_json(data_dir / "jobs-availability-sweep-progress.json", {})
+    assert progress["state"] == "stopped"
+    assert progress["leftReason"] == "finalize_pending"
+    assert progress["plannedCount"] == row_count
+    assert progress["checkedCount"] == 0
+    assert progress["closedCount"] == 0
+    assert progress["leftCount"] == row_count
+    assert progress["pendingIds"] == [f"availability_{index}" for index in range(row_count)]
+    stopped_activity = lifecycle_recorder.finished[-1][2]
+    assert stopped_activity["terminal_reason"] == "stopped_finalize_pending"
+    assert stopped_activity["summary"]["leftCount"] == row_count
+    assert stopped_activity["summary"]["leftReason"] == "finalize_pending"
+
+    deferred = service.resume_sweep_if_pending()
+    assert deferred["resumed"] is False
+    assert deferred["deferred"] is True
+    assert deferred["reason"] == "finalize_pending"
+    assert deferred["left"] == row_count
+
+    clear_finalize_pending(data_dir)
+    resumed = service.resume_sweep_if_pending()
+    assert resumed["resumed"] is True
+    assert resumed["started"] == row_count
+    assert _wait_for_sweep(service)
+    final_progress = read_json(data_dir / "jobs-availability-sweep-progress.json", {})
+    assert final_progress["state"] == "completed"
+    assert final_progress["plannedCount"] == row_count
+    assert final_progress["checkedCount"] == row_count
+    assert final_progress["closedCount"] == row_count
+    assert final_progress["leftCount"] == 0
+    assert final_progress["pendingIds"] == []
+    final_lifecycle = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
+    assert all(entry["availabilityStatus"] == "unavailable" for entry in final_lifecycle.values())
+    assert read_json(data_dir / "jobs-unified.json", []) == []
+    assert (
+        len(read_availability_tombstones(data_dir / "jobs-availability-tombstones.json"))
+        == row_count
+    )

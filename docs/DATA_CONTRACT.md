@@ -157,11 +157,46 @@ Static browser mode can display published availability but does not render check
 
 `jobs-availability-direct-checkpoints.json` is a private schema-v1 rotation checkpoint containing
 only exact `availabilityId`, latest direct-check timestamp, classification kind, and confidence.
-It is capped at 20,000 identities, is never publicly served, and must not be treated as canonical
-lifecycle state. The sweep plan selects rows whose latest checkpoint is a definitive
-`direct_closed` (404/410) before rows without one, then keeps saved-first and oldest-first
-rotation. Sweep summaries may expose additive `directCheckedWithinSevenDaysCount`,
+It keeps one latest row per checked identity (no count cap), is never publicly served, and must
+not be treated as canonical lifecycle state. The sweep plan selects rows whose latest checkpoint
+is a definitive `direct_closed` (404/410) before rows without one, then keeps saved-first and
+oldest-first rotation, and plans the whole eligible pool with no fixed total or per-domain cap.
+Sweep summaries may expose additive `directCheckedWithinSevenDaysCount`,
 `directCheckedWithinSevenDaysCoverage`, and `directHealthTargetMet` fields derived from it.
+
+`jobs-availability-sweep-progress.json` is the private, durable sweep resumable ledger. It carries
+`schemaVersion`, `state` (`in_progress`, `stopped`, or `completed`), `runId`, `pipelineRunId`,
+`planCreatedAt`, `waveStartedAt`, `startedAt`, `updatedAt`, `finishedAt`, `mode`, `plannedCount`,
+`checkedCount`, `closedCount`, `leftCount`, `leftReason`, `completedIds`, and `pendingIds`. It is
+written before checks start and after every committed batch; `completedIds` advance only after the
+batch's evidence, checkpoints, lifecycle, and feed commit succeeds. A graceful shutdown stop
+commits the already-completed checks in the open batch before recording what is left; a
+finalize-pending or failed stop leaves the open batch pending because the lock is needed or apply
+failed. A stopped or interrupted sweep keeps its completed count and resumes the pending ids (plus
+any new plan ids) in priority order on the next pipeline publication or bridge startup. The sweep
+`availability_sweep` Operations row and the availability sweep log events show planned, checked,
+closed, and left counts; left is 0 for a completed wave or carries the stop reason
+(`finalize_pending`, `shutdown`, `apply_failed`, `sweep_failed`). While a batch is open, the
+Operations row heartbeats every 30 s with in-flight checked counts so a live-length batch stays
+visibly running; the durable ledger still advances only on commit. A validator exception is
+recorded as `check_failed` evidence, never silently counted as checked with no row evidence.
+
+#### Kept availability sweep constraints
+
+There is no fixed check count, per-domain cap, checkpoint cap, or shadow-result cap. Each remaining
+bound protects a measured resource or safety limit; none leaves sweep rows unfinished:
+
+| Constraint | Value | Why kept |
+|---|---|---|
+| Direct request timeout | 12.0 s per request | One stalled host cannot hold a concurrency slot indefinitely; a timed-out check records `direct_unverified` and the sweep continues. |
+| Per-domain pacing | 1.0 s minimum between checks of the same hostname | Polite request pacing (the 0.3.105 domain-lock fix keeps waiting for one host from blocking other hosts). |
+| Redirect hops | 4 (constructor clamp 0-8) | Bounds redirect loops; a check beyond the limit records `direct_unverified` and the row still completes. |
+| Browser fallback | 1 use per validator instance | Browser rendering is expensive; only one ambiguous check can use it, and refused demand is counted. |
+| Response body cap | 500,000 bytes | Matches the page-parser bound (`_page_signals` also caps at 500,000 chars), preventing unbounded response memory. |
+| Sweep concurrency | 4 workers default (clamp 1-8) | Bounds parallel requests and bridge CPU/SQLite pressure; every planned row still runs in the same sweep. |
+| Apply batch | 4,000 checks per commit | Transaction/resume granularity, not a work cap. Measured on the 40,000-row local rehearsal: 500-row batches reached 16,022 checked after 280 s (32 commits), while 4,000-row batches finished all 40,000 in 145.0 s (10 commits). |
+| Operations heartbeat | 30 s | Keeps a long live batch (4,000 checks at <=4 checks/s is ~17 min) below the frontend 10-minute stalled threshold and the 1-hour reaper lease without writing durable progress before commit. |
+| Shutdown join | 15 s | One 12 s request timeout plus margin so in-flight checks and the final batch/progress write can land on shutdown; if the join expires, the last committed progress ledger resumes on the next start. |
 
 `GET /desktop-local-data/availability-overlay?uid=` returns at most 2,000 Saved projections joined
 by exact `availabilityId`. Rows contain `jobKey`, `availabilityId`, current availability timestamps,

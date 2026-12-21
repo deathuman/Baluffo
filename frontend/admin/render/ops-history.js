@@ -58,7 +58,8 @@ const TASK_TYPE_LABELS = new Map([
   ["storage_rebuild", "Feed rebuild"],
   ["storage_reclaim", "Reclaim"],
   ["registry_sheet_cleanup", "Sheet cleanup"],
-  ["data_quality", "Data quality"]
+  ["data_quality", "Data quality"],
+  ["availability_sweep", "Availability sweep"]
 ]);
 
 function formatRunTaskTypeLabel(value) {
@@ -83,6 +84,28 @@ function formatSheetCleanupProgressLabel(row) {
   if (duplicates > 0) parts.push(`duplicates skipped ${duplicates.toLocaleString()}`);
   if (unresolved > 0) parts.push(`unresolved ${unresolved.toLocaleString()}`);
   return parts.join(" | ");
+}
+
+function formatAvailabilitySweepProgressLabel(row) {
+  const summary = row?.summary && typeof row.summary === "object" ? row.summary : {};
+  const progress = normalizeTaskProgressPayload(row?.taskProgress);
+  const counts = progress?.counts || {};
+  const keys = ["plannedCount", "checkedCount", "closedCount", "leftCount"];
+  if (!keys.some(key => Object.prototype.hasOwnProperty.call(counts, key)
+    || Object.prototype.hasOwnProperty.call(summary, key))) {
+    return "";
+  }
+  const active = Boolean(row?.isLive || row?.active || progress?.active);
+  const value = key => Math.max(0, Number(counts[key] ?? summary[key] ?? 0));
+  const left = value("leftCount");
+  const leftReason = String(counts.leftReason ?? summary.leftReason ?? "").trim();
+  const leftDetail = left > 0 && !active ? ` (${leftReason || "reason not reported"})` : "";
+  return [
+    `planned ${value("plannedCount").toLocaleString("en-US")}`,
+    `checked ${value("checkedCount").toLocaleString("en-US")}`,
+    `closed ${value("closedCount").toLocaleString("en-US")}`,
+    `left ${left.toLocaleString("en-US")}${leftDetail}`
+  ].join(" | ");
 }
 
 const DATA_QUALITY_ISSUE_LABELS = {
@@ -406,6 +429,14 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
         diagnosticHints: buildDataQualityDiagnosticHints(summary)
       };
     }
+    if (type === "availability_sweep") {
+      runView = {
+        ...runView,
+        title: "Availability sweep",
+        primaryLabel: "Availability sweep",
+        progressLabel: formatAvailabilitySweepProgressLabel(row) || runView.progressLabel
+      };
+    }
     const syncAction = String(summary?.action || "").trim().toLowerCase();
     const syncLabel = syncAction ? `Sync ${syncAction}` : "Sync";
     const syncCounts = hasSyncLifecycleCounts(summary)
@@ -450,6 +481,8 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
             ? formatSheetCleanupProgressLabel(row)
             : row?.type === "data_quality"
               ? (runView.progressLabel || "")
+            : row?.type === "availability_sweep"
+              ? (formatAvailabilitySweepProgressLabel(row) || runView.progressLabel || "")
             // Normalized like the drawer and tooltip, so a top-level count in
             // taskProgress reaches the same label everywhere.
             : formatCompletedFetchProgressLabel(

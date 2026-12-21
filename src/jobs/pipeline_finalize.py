@@ -1169,9 +1169,9 @@ def finalize_pipeline_run(
                 ),
                 "sweepSelectedCount": int(availability_sweep_plan.get("selectedCount") or 0),
                 "sweepDeferredCount": int(availability_sweep_plan.get("deferredCount") or 0),
-                # Capacity diagnostic only — the 1,000-check sweep budget defers
-                # most of the registry on every pass by construction, so this no
-                # longer feeds the health verdict.
+                # Capacity diagnostic only — the sweep plans its whole pool, so
+                # this stays 0/false unless the planner ever defers a row; it does
+                # not feed the health verdict.
                 "degradedCoverage": bool(availability_sweep_plan.get("degradedCoverage")),
                 "shadowClassifier": not direct_enforcement_enabled(),
                 "identity": dict(identity_preparation.summary),

@@ -66,6 +66,7 @@ class _PipelineServiceLifecycleMixin(PipelineServiceState):
         try:
             result = self._pipeline_post_publish_callback(dict(payload))
             sweep = result.get("sweep") if isinstance(result, dict) else {}
+            sweep_fields = sweep if isinstance(sweep, dict) else {}
             self._bridge_log(
                 "info",
                 "jobs_pipeline_post_publish_completed",
@@ -73,9 +74,12 @@ class _PipelineServiceLifecycleMixin(PipelineServiceState):
                 projected=int((result or {}).get("projected") or 0)
                 if isinstance(result, dict)
                 else 0,
-                sweepStarted=int((sweep or {}).get("started") or 0)
-                if isinstance(sweep, dict)
-                else 0,
+                sweepStarted=int(sweep_fields.get("started") or 0),
+                sweepPlannedCount=int(sweep_fields.get("planned") or 0),
+                sweepCheckedCount=int(sweep_fields.get("checked") or 0),
+                sweepClosedCount=int(sweep_fields.get("closed") or 0),
+                sweepLeftCount=int(sweep_fields.get("left") or 0),
+                sweepLeftReason=str(sweep_fields.get("leftReason") or ""),
             )
         except (OSError, RuntimeError, TypeError, ValueError) as exc:
             self._bridge_log(

@@ -20,7 +20,8 @@ const TASK_TITLES = {
   pipeline: "Pipeline",
   storage_maintenance: "Maintenance",
   storage_rebuild: "Feed rebuild",
-  storage_reclaim: "Reclaim"
+  storage_reclaim: "Reclaim",
+  availability_sweep: "Availability sweep"
 };
 
 const TASK_RUN_SUMMARY_COUNT_KEYS = [
@@ -57,7 +58,12 @@ const TASK_RUN_SUMMARY_COUNT_KEYS = [
   "uniqueOutputCount",
   "updatesFound",
   "stage",
-  "error"
+  "error",
+  "plannedCount",
+  "checkedCount",
+  "closedCount",
+  "leftCount",
+  "leftReason"
 ];
 
 function compactNumber(value) {

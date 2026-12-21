@@ -521,11 +521,9 @@ def test_real_sweep_plan_closes_known_404_row_from_json_and_sqlite(
         None,
         finished_at="2026-07-14T12:00:00+00:00",
         direct_checkpoints=checkpoints,
-        max_checks=4,
-        per_domain_limit=25,
     )
-    assert plan["selectedCount"] == 4
-    assert plan["deferredCount"] == 5
+    assert plan["selectedCount"] == 9
+    assert plan["deferredCount"] == 0
     assert plan["rows"][0]["availabilityId"] == "availability_closed"
     (data_dir / "jobs-availability-sweep-plan.json").write_text(json.dumps(plan), encoding="utf-8")
 
@@ -559,9 +557,20 @@ def test_real_sweep_plan_closes_known_404_row_from_json_and_sqlite(
     monkeypatch.setattr(service, "_rewrite_feeds_batch", tracking_rewrite)
     result = service.start_sweep_from_plan(max_concurrent=4)
 
-    assert result["started"] == 4
+    assert result["started"] == 9
+    assert result["planned"] == 9
+    assert result["left"] == 9
     assert _wait_for_sweep(service)
-    assert rewrite_calls == [4]
+    assert rewrite_calls == [9]
+    progress = read_json(data_dir / "jobs-availability-sweep-progress.json", {})
+    assert progress["state"] == "completed"
+    assert progress["plannedCount"] == 9
+    assert progress["checkedCount"] == 9
+    assert progress["closedCount"] == 1
+    assert progress["leftCount"] == 0
+    assert progress["leftReason"] == ""
+    assert progress["completedIds"] == []
+    assert progress["pendingIds"] == []
     lifecycle_after = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
     assert lifecycle_after["job-closed"]["availabilityStatus"] == "unavailable"
     assert lifecycle_after["job-closed"]["availabilityClosureOrigin"] == "direct"
@@ -669,6 +678,14 @@ def test_failed_batch_lifecycle_commit_restores_sqlite_generation_and_feed(
         runtime = JobRuntimeStore(storage)
         assert runtime.current_generation() == original_generation
         assert runtime.current_rows() == expected_rows
+    progress = read_json(data_dir / "jobs-availability-sweep-progress.json", {})
+    assert progress["state"] == "stopped"
+    assert progress["leftReason"] == "apply_failed"
+    assert progress["plannedCount"] == 2
+    assert progress["checkedCount"] == 0
+    assert progress["closedCount"] == 0
+    assert progress["leftCount"] == 2
+    assert progress["pendingIds"] == ["availability_1", "availability_2"]
     checkpoints = read_json(data_dir / "jobs-availability-direct-checkpoints.json", {})
     assert {row["availabilityId"] for row in checkpoints["rows"]} == {
         "availability_1",

@@ -464,6 +464,27 @@ function formatSyncCounts(counts, summary) {
   return `active ${compactCount(active)} | pending ${compactCount(pending)} | rejected ${compactCount(rejected)}${changed}`;
 }
 
+function formatAvailabilitySweepCounts(counts, progress, summary = {}) {
+  const sourceCounts = counts && typeof counts === "object" && !Array.isArray(counts) ? counts : {};
+  const sourceSummary = summary && typeof summary === "object" && !Array.isArray(summary) ? summary : {};
+  const keys = ["plannedCount", "checkedCount", "closedCount", "leftCount"];
+  if (!keys.some(key => Object.prototype.hasOwnProperty.call(sourceCounts, key)
+    || Object.prototype.hasOwnProperty.call(sourceSummary, key))) {
+    return "";
+  }
+  const active = Boolean(progress?.active);
+  const value = key => Math.max(0, Number(sourceCounts[key] ?? sourceSummary[key] ?? 0));
+  const left = value("leftCount");
+  const leftReason = String(sourceCounts.leftReason ?? sourceSummary.leftReason ?? "").trim();
+  const leftDetail = left > 0 && !active ? ` (${leftReason || "reason not reported"})` : "";
+  return [
+    `planned ${compactCount(value("plannedCount"))}`,
+    `checked ${compactCount(value("checkedCount"))}`,
+    `closed ${compactCount(value("closedCount"))}`,
+    `left ${compactCount(left)}${leftDetail}`
+  ].join(" | ");
+}
+
 function formatPipelineCounts(counts, progress) {
   const currentStep = Math.max(0, Number(counts?.currentStep || 0));
   const totalSteps = Math.max(0, Number(counts?.totalSteps || 0));
@@ -484,6 +505,7 @@ export function formatTaskProgressCounts(taskType, counts, progress, summary = {
   if (normalizedType === "discovery") return formatDiscoveryCounts(counts, progress);
   if (normalizedType === "sync") return formatSyncCounts(counts, summary);
   if (normalizedType === "pipeline") return formatPipelineCounts(counts, progress);
+  if (normalizedType === "availability_sweep") return formatAvailabilitySweepCounts(counts, progress, summary);
   return "";
 }
 

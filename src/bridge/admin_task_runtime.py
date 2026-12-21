@@ -532,6 +532,26 @@ def _drain_discovery_reconciliation_retries(root_mod: Any) -> int:
     return int(attempted or 0)
 
 
+def _resume_availability_sweep(root_mod: Any) -> None:
+    """Continue an unfinished availability sweep after restart.
+
+    Startup cleanup has already reaped the previous process's task row. A
+    missing progress file or a completed sweep is a no-op; a sweep left with
+    work resumes from its durable pending ids in the same priority order.
+    """
+    try:
+        availability = root_mod._get_job_availability_service()
+    except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+        return
+    resume = getattr(availability, "resume_sweep_if_pending", None)
+    if not callable(resume):
+        return
+    try:
+        resume()
+    except Exception as exc:  # A resume failure must not block bridge startup.
+        root_mod.bridge_log("warn", "availability_sweep_resume_failed", error=type(exc).__name__)
+
+
 def on_bridge_started(*, root_mod: Any) -> JsonObject:
     root_mod = cast(_AdminTaskRuntimeRoot, root_mod)
     # A task can already be running when this bridge starts (desktop reconnect to
@@ -587,6 +607,7 @@ def on_bridge_started(*, root_mod: Any) -> JsonObject:
     cleanup = _run_startup_step(
         root_mod, "stale_task_cleanup", lambda: root_mod.cleanup_stale_startup_tasks()
     )
+    _resume_availability_sweep(root_mod)
     runtime_backup = _run_startup_step(
         root_mod,
         "runtime_backup",

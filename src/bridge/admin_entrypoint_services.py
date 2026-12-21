@@ -150,6 +150,7 @@ class _JobAvailabilityServiceLike(Protocol):
     def start(self, payload: JsonObject | None) -> JsonObject: ...
     def status(self, run_id: str) -> JsonObject: ...
     def start_overdue_catchup(self, *, limit: int = 10) -> JsonObject: ...
+    def resume_sweep_if_pending(self) -> JsonObject: ...
 
 
 class _PipelineScheduleServiceLike(Protocol):
@@ -192,6 +193,8 @@ def get_job_availability_service(*, root_mod: Any) -> _JobAvailabilityServiceLik
                 .strip()
                 .lower()
                 in {"1", "true", "yes", "on"},
+                task_lifecycle=getattr(root_mod, "_TASK_LIFECYCLE", None),
+                bridge_log=getattr(root_mod, "bridge_log", None),
             )
             services.availability_service_data_dir = data_dir
         return cast(_JobAvailabilityServiceLike, services.availability_service)

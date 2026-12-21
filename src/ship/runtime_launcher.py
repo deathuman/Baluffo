@@ -94,6 +94,7 @@ PRIVATE_DATA_ARTIFACTS = frozenset(
         "jobs-availability-direct-checkpoints.json",
         "jobs-availability-priority.json",
         "jobs-availability-sweep-plan.json",
+        "jobs-availability-sweep-progress.json",
         "jobs-availability-shadow-results.json",
     }
 )

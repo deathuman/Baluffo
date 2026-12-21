@@ -1,4 +1,4 @@
-"""Bounded availability rotation planning and health projections."""
+"""Availability rotation planning and health projections."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlparse
 
 from src.jobs.common.datetime_utils import parse_datetime
 from src.jobs.text_utils import clean_text
@@ -57,8 +56,8 @@ def evaluate_availability_health(
     overdue count rose materially versus the previous terminal run. A large
     but stable (or falling) overdue population with healthy coverage is
     ``healthy`` — the deferral counter alone (``degradedCoverage``) is a
-    capacity diagnostic, not a health verdict, because the 1,000-check sweep
-    budget defers most of a ~46k-row registry on every pass by construction.
+    capacity diagnostic, not a health verdict. The sweep plans its whole pool,
+    so deferral is not expected; any deferred count still degrades coverage.
 
     Attribution: ``overdueBySource`` carries the top ``OVERDUE_BY_SOURCE_LIMIT``
     sources by overdue count (``overdueSourceCount`` reports the full source
@@ -227,9 +226,13 @@ def build_availability_sweep_plan(
     *,
     finished_at: str,
     direct_checkpoints: dict[str, Any] | None = None,
-    max_checks: int = 1000,
-    per_domain_limit: int = 25,
 ) -> dict[str, Any]:
+    """Select the whole sweep pool in priority order.
+
+    There is no fixed total or per-domain cap. Definitive known-closed
+    checkpoints stay first, then saved and rotation rows; every eligible row is
+    planned so a sweep can finish the pool instead of spreading it over runs.
+    """
     now_dt = parse_datetime(finished_at) or datetime.now(UTC)
     priorities = _priority_by_availability_id(priority_manifest)
     direct_checked_by_id = _direct_checkpoints_by_availability_id(direct_checkpoints)
@@ -282,14 +285,7 @@ def build_availability_sweep_plan(
     )
     candidates.sort(key=lambda item: (item[0], item[1]))
     selected: list[dict[str, Any]] = []
-    deferred = 0
-    domains: Counter[str] = Counter()
     for _rank, _verified, entry in candidates:
-        domain = (urlparse(clean_text(entry.get("jobLink"))).hostname or "").casefold()
-        if len(selected) >= max(0, int(max_checks)) or domains[domain] >= max(1, per_domain_limit):
-            deferred += 1
-            continue
-        domains[domain] += 1
         availability_id = clean_text(entry.get("availabilityId"))
         checkpoint = direct_checked_by_id.get(availability_id) or {}
         selected.append(
@@ -309,6 +305,7 @@ def build_availability_sweep_plan(
                 "lastDirectCheckedAt": checkpoint.get("checkedAt", ""),
             }
         )
+    deferred = len(candidates) - len(selected)
     active_count = len(active_rows)
     coverage = verified_recent / active_count if active_count else 1.0
     direct_coverage = direct_checked_recent / active_count if active_count else 1.0
@@ -319,8 +316,6 @@ def build_availability_sweep_plan(
         "selectedCount": len(selected),
         "deferredCount": deferred,
         "degradedCoverage": deferred > 0,
-        "perDomainLimit": max(1, int(per_domain_limit)),
-        "maxChecks": max(0, int(max_checks)),
         "verifiedWithinSevenDaysCount": verified_recent,
         "activeCount": active_count,
         "verifiedWithinSevenDaysCoverage": round(coverage, 6),

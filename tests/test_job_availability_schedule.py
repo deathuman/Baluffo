@@ -8,7 +8,7 @@ def _clear_direct_enforce_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("BALUFFO_AVAILABILITY_DIRECT_ENFORCE", raising=False)
 
 
-def test_sweep_prioritizes_saved_and_degrades_instead_of_exceeding_safe_limits() -> None:
+def test_sweep_plans_every_eligible_row_including_same_domain_without_caps() -> None:
     lifecycle = {
         "saved": {
             "availabilityId": "availability_saved",
@@ -27,14 +27,18 @@ def test_sweep_prioritizes_saved_and_degrades_instead_of_exceeding_safe_limits()
         lifecycle,
         {"rows": [{"availabilityId": "availability_saved", "priority": "saved_daily"}]},
         finished_at="2026-07-14T00:00:00+00:00",
-        max_checks=1,
-        per_domain_limit=1,
     )
 
-    assert plan["rows"][0]["availabilityId"] == "availability_saved"
-    assert plan["deferredCount"] == 1
-    assert plan["degradedCoverage"] is True
+    assert [row["availabilityId"] for row in plan["rows"]] == [
+        "availability_saved",
+        "availability_old",
+    ]
+    assert plan["selectedCount"] == 2
+    assert plan["deferredCount"] == 0
+    assert plan["degradedCoverage"] is False
     assert plan["healthTargetMet"] is False
+    assert "maxChecks" not in plan
+    assert "perDomainLimit" not in plan
 
 
 def test_sweep_keeps_unavailable_saved_jobs_but_not_ordinary_unavailable_rows() -> None:
@@ -150,7 +154,6 @@ def test_sweep_prioritizes_custom_saved_definitive_checkpoint_before_unverified_
                 }
             ]
         },
-        max_checks=3,
     )
 
     assert [row["availabilityId"] for row in plan["rows"]] == [
@@ -213,7 +216,6 @@ def test_sweep_prioritizes_definitive_404_410_checkpoints_over_unverified_rows()
                 },
             ]
         },
-        max_checks=4,
     )
 
     assert [row["availabilityId"] for row in plan["rows"]] == [
@@ -255,12 +257,14 @@ def test_sweep_selects_known_closed_checkpoint_before_an_unchecked_pool() -> Non
                 }
             ]
         },
-        max_checks=1,
     )
 
-    assert [row["availabilityId"] for row in plan["rows"]] == ["availability_known_closed"]
-    assert plan["selectedCount"] == 1
-    assert plan["deferredCount"] == 6
+    assert [row["availabilityId"] for row in plan["rows"]] == [
+        "availability_known_closed",
+        *[f"availability_unchecked_{index}" for index in range(6)],
+    ]
+    assert plan["selectedCount"] == 7
+    assert plan["deferredCount"] == 0
 
 
 def test_sweep_rotates_from_durable_direct_checkpoints() -> None:

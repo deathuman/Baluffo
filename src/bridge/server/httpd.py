@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler
 from typing import Any, Protocol
 
 from src.bridge import startup_work_budget
+from src.bridge.job_availability_service import close_availability_sweep_jobs
 from src.bridge.storage_diagnostic import close_storage_diagnostic_jobs
 from src.bridge.storage_rebuild import close_storage_rebuild_jobs
 from src.bridge.storage_reclaim import close_storage_reclaim_jobs
@@ -166,6 +167,7 @@ def run_http_server(
             api.bridge_log("info", "admin_bridge_shutdown_requested", signal="keyboard_interrupt")
     finally:
         server.server_close()
+        close_availability_sweep_jobs()
         close_storage_diagnostic_jobs()
         close_storage_reclaim_jobs()
         close_storage_rebuild_jobs()
