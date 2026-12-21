@@ -509,6 +509,7 @@ class DirectLinkValidator:
         self.timeout_s = max(1.0, float(timeout_s))
         self.min_domain_interval_s = max(0.0, float(min_domain_interval_s))
         self.max_redirects = max(0, min(8, int(max_redirects)))
+        self._custom_transport = transport is not None
         self.transport = transport or self._fetch
         self.browser_fallback = browser_fallback
         self.browser_fallback_limit = max(0, int(browser_fallback_limit))
@@ -516,32 +517,127 @@ class DirectLinkValidator:
         self._last_domain_check: dict[str, float] = {}
         self._domain_locks: dict[str, threading.Lock] = {}
         self._lock = threading.Lock()
+        self._http_lock = threading.Lock()
+        self._client: httpx.Client | None = None
+        self._client_created = 0
+        self._client_requests = 0
+        self._timing_lock = threading.Lock()
+        self._timings: dict[str, float] = {
+            "checks": 0.0,
+            "dnsMs": 0.0,
+            "dnsCalls": 0.0,
+            "paceWaitMs": 0.0,
+            "transportMs": 0.0,
+            "parseMs": 0.0,
+            "redirectHops": 0.0,
+            "timeoutCount": 0.0,
+            "errorCount": 0.0,
+        }
+        self._outcome_counts: dict[str, int] = {}
+        self._local = threading.local()
 
-    def _pace(self, url: str) -> None:
+    def _add_timing(self, key: str, amount: float = 1.0) -> None:
+        with self._timing_lock:
+            self._timings[key] = float(self._timings.get(key, 0.0)) + float(amount)
+
+    def timingSnapshot(self) -> dict[str, Any]:
+        """Return bounded cumulative phase timings for the last/current checks."""
+
+        with self._timing_lock:
+            timings = dict(self._timings)
+            outcomes = dict(self._outcome_counts)
+            client_created = self._client_created
+            client_requests = self._client_requests
+        checks = int(timings.get("checks") or 0)
+        snapshot: dict[str, Any] = {
+            key: (
+                int(value)
+                if key in {"checks", "dnsCalls", "redirectHops", "timeoutCount", "errorCount"}
+                else round(value, 3)
+            )
+            for key, value in timings.items()
+        }
+        snapshot["outcomes"] = outcomes
+        snapshot["clientCreatedCount"] = int(client_created)
+        snapshot["clientRequestCount"] = int(client_requests)
+        for avg_key, total_key in (
+            ("avgDnsMs", "dnsMs"),
+            ("avgPaceWaitMs", "paceWaitMs"),
+            ("avgTransportMs", "transportMs"),
+            ("avgParseMs", "parseMs"),
+        ):
+            snapshot[avg_key] = (
+                round(float(timings.get(total_key) or 0.0) / checks, 3) if checks else 0.0
+            )
+        return snapshot
+
+    def _http_client(self) -> httpx.Client:
+        with self._http_lock:
+            if self._client is None:
+                self._client = httpx.Client(
+                    follow_redirects=False,
+                    timeout=self.timeout_s,
+                    limits=httpx.Limits(max_connections=64, max_keepalive_connections=32),
+                )
+                self._client_created += 1
+            return self._client
+
+    def close(self) -> None:
+        with self._http_lock:
+            client = self._client
+            self._client = None
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+
+    def _validated_public_url(self, value: str) -> bool:
+        started = time.perf_counter()
+        is_public = _public_http_url(value)
+        self._add_timing("dnsMs", (time.perf_counter() - started) * 1000.0)
+        self._add_timing("dnsCalls", 1.0)
+        return is_public
+
+    def _pace(self, url: str) -> float:
         if self.min_domain_interval_s <= 0:
-            return
-        domain = (urlparse(url).hostname or "").casefold()
-        with self._lock:
-            domain_lock = self._domain_locks.get(domain)
-            if domain_lock is None:
-                domain_lock = threading.Lock()
-                self._domain_locks[domain] = domain_lock
-        with domain_lock:
-            now = time.monotonic()
-            previous = self._last_domain_check.get(domain)
-            if previous is not None:
-                delay = self.min_domain_interval_s - (now - previous)
-                if delay > 0:
-                    time.sleep(delay)
-            self._last_domain_check[domain] = time.monotonic()
+            return 0.0
+        started = time.perf_counter()
+        try:
+            domain = (urlparse(url).hostname or "").casefold()
+            with self._lock:
+                domain_lock = self._domain_locks.get(domain)
+                if domain_lock is None:
+                    domain_lock = threading.Lock()
+                    self._domain_locks[domain] = domain_lock
+            with domain_lock:
+                now = time.monotonic()
+                previous = self._last_domain_check.get(domain)
+                if previous is not None:
+                    delay = self.min_domain_interval_s - (now - previous)
+                    if delay > 0:
+                        time.sleep(delay)
+                self._last_domain_check[domain] = time.monotonic()
+            return (time.perf_counter() - started) * 1000.0
+        finally:
+            self._add_timing("paceWaitMs", (time.perf_counter() - started) * 1000.0)
 
-    @staticmethod
-    def _fetch(url: str, timeout_s: float, max_redirects: int) -> DirectResponse:
+    def _fetch(self, url: str, timeout_s: float, max_redirects: int) -> DirectResponse:
         current = url
-        with httpx.Client(follow_redirects=False, timeout=timeout_s) as client:
-            for redirect_count in range(max_redirects + 1):
-                if not _public_http_url(current):
-                    raise ValueError("unsafe_url")
+        client = self._http_client()
+        validated = getattr(self._local, "validated_url", None)
+        self._local.validated_url = None
+        for redirect_count in range(max_redirects + 1):
+            if redirect_count == 0 and current == validated:
+                pass
+            elif not self._validated_public_url(current):
+                raise ValueError("unsafe_url")
+            redirect_target = ""
+            result: DirectResponse | None = None
+            with self._timing_lock:
+                self._client_requests += 1
+            transport_started = time.perf_counter()
+            try:
                 with client.stream(
                     "GET",
                     current,
@@ -549,44 +645,78 @@ class DirectLinkValidator:
                         "User-Agent": "Baluffo-Availability/1.0",
                         "Accept": "text/html,*/*;q=0.8",
                     },
+                    timeout=timeout_s,
                 ) as response:
                     if response.status_code in _REDIRECT_CODES and response.headers.get("Location"):
                         if redirect_count >= max_redirects:
                             raise ValueError("redirect_limit")
-                        current = urljoin(current, response.headers["Location"])
-                        continue
-                    body_bytes = bytearray()
-                    for chunk in response.iter_bytes():
-                        body_bytes.extend(chunk[: max(0, 500_000 - len(body_bytes))])
-                        if len(body_bytes) >= 500_000:
-                            break
-                    return DirectResponse(
-                        int(response.status_code),
-                        str(response.url),
-                        bytes(body_bytes).decode("utf-8", errors="replace"),
-                    )
+                        redirect_target = urljoin(current, response.headers["Location"])
+                    else:
+                        body_bytes = bytearray()
+                        for chunk in response.iter_bytes():
+                            body_bytes.extend(chunk[: max(0, 500_000 - len(body_bytes))])
+                            if len(body_bytes) >= 500_000:
+                                break
+                        result = DirectResponse(
+                            int(response.status_code),
+                            str(response.url),
+                            bytes(body_bytes).decode("utf-8", errors="replace"),
+                        )
+            finally:
+                self._add_timing("transportMs", (time.perf_counter() - transport_started) * 1000.0)
+            if result is not None:
+                return result
+            self._add_timing("redirectHops", 1.0)
+            current = redirect_target
         raise ValueError("redirect_limit")
+
+    def _record_outcome(self, result: dict[str, Any]) -> None:
+        kind = str(result.get("kind") or "unknown")
+        with self._timing_lock:
+            self._timings["checks"] += 1.0
+            self._outcome_counts[kind] = self._outcome_counts.get(kind, 0) + 1
 
     def check(self, url: str, *, checked_at: str = "") -> dict[str, Any]:
         checked = checked_at or now_iso()
-        if not _public_http_url(url):
-            return _evidence(
+        if not self._validated_public_url(url):
+            result = _evidence(
                 kind="invalid_public_url",
                 confidence="unknown",
                 source="direct_link",
                 checked_at=checked,
             )
+            self._record_outcome(result)
+            return result
+        self._local.validated_url = url
         self._pace(url)
         try:
-            response = self.transport(url, self.timeout_s, self.max_redirects)
+            if self._custom_transport:
+                transport_started = time.perf_counter()
+                try:
+                    response = self.transport(url, self.timeout_s, self.max_redirects)
+                finally:
+                    self._add_timing(
+                        "transportMs", (time.perf_counter() - transport_started) * 1000.0
+                    )
+            else:
+                response = self.transport(url, self.timeout_s, self.max_redirects)
+            parse_started = time.perf_counter()
             result = classify_direct_response(response, original_url=url, checked_at=checked)
-        except (TimeoutError, OSError, ValueError, httpx.HTTPError):
+            self._add_timing("parseMs", (time.perf_counter() - parse_started) * 1000.0)
+        except (TimeoutError, OSError, ValueError, httpx.HTTPError) as exc:
+            is_timeout = (
+                isinstance(exc, (TimeoutError, httpx.TimeoutException))
+                or "timeout" in type(exc).__name__.casefold()
+            )
+            self._add_timing("timeoutCount" if is_timeout else "errorCount", 1.0)
             result = _evidence(
                 kind="direct_unverified",
                 confidence="unknown",
                 source=urlparse(url).hostname or "direct_link",
                 checked_at=checked,
             )
+        finally:
+            self._local.validated_url = None
         if (
             result.get("confidence") == "ambiguous"
             and self.browser_fallback
@@ -598,10 +728,13 @@ class DirectLinkValidator:
             except (TimeoutError, OSError, ValueError):
                 browser_response = None
             if browser_response:
+                parse_started = time.perf_counter()
                 result = classify_direct_response(
                     browser_response, original_url=url, checked_at=checked
                 )
+                self._add_timing("parseMs", (time.perf_counter() - parse_started) * 1000.0)
                 result["source"] = f"browser:{result.get('source') or 'direct_link'}"
+        self._record_outcome(result)
         return result
 
 

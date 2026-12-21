@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from src.jobs.availability_validator import DirectResponse, classify_direct_response
@@ -379,3 +381,268 @@ def test_source_reappearance_does_not_clear_direct_closure() -> None:
     assert rows == []
     assert lifecycle["job-1"]["availabilityStatus"] == "unavailable"
     assert lifecycle["job-1"]["availabilityClosureOrigin"] == "direct"
+
+
+def test_validator_reuses_client_and_times_phases_with_dns_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx
+
+    from src.jobs import availability_validator as validator_module
+    from src.jobs.availability_validator import DirectLinkValidator
+
+    dns_calls: list[tuple[str, Any]] = []
+    created_clients: list[Any] = []
+
+    def fake_getaddrinfo(host: str, port: int, *_args: Any, **_kwargs: Any):
+        dns_calls.append((host, port))
+        return [(None, None, None, None, ("93.184.216.34", 0))]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            text=(
+                "<main>Senior Tools Engineer "
+                "<form aria-label='Apply now' action='/studio/jobs/123/application'></form>"
+                "</main>"
+            ),
+            request=request,
+        )
+
+    real_client = httpx.Client
+
+    def client_factory(*args: Any, **kwargs: Any) -> httpx.Client:
+        kwargs["transport"] = httpx.MockTransport(handler)
+        client = real_client(*args, **kwargs)
+        created_clients.append(client)
+        return client
+
+    monkeypatch.setattr(validator_module.socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(validator_module.httpx, "Client", client_factory)
+    validator = DirectLinkValidator(min_domain_interval_s=0.0)
+    try:
+        first = validator.check("https://boards.greenhouse.io/studio/jobs/123")
+        snapshot = validator.timingSnapshot()
+        assert first["kind"] == "direct_live"
+        assert snapshot["checks"] == 1
+        assert snapshot["dnsCalls"] == 1
+        assert snapshot["clientCreatedCount"] == 1
+        assert snapshot["clientRequestCount"] == 1
+        assert snapshot["redirectHops"] == 0
+        assert snapshot["timeoutCount"] == 0
+        assert snapshot["errorCount"] == 0
+        assert snapshot["outcomes"] == {"direct_live": 1}
+        assert snapshot["dnsMs"] >= 0.0
+        assert snapshot["transportMs"] >= 0.0
+        assert snapshot["parseMs"] >= 0.0
+        second = validator.check("https://boards.greenhouse.io/studio/jobs/456")
+        snapshot = validator.timingSnapshot()
+        assert second["kind"] in {"direct_live", "direct_unverified", "generic_redirect"}
+        assert snapshot["checks"] == 2
+        assert snapshot["dnsCalls"] == 2
+        assert snapshot["clientCreatedCount"] == 1
+        assert snapshot["clientRequestCount"] == 2
+        assert len(created_clients) == 1
+        assert len(dns_calls) == 2
+        assert validator._http_client() is created_clients[0]
+    finally:
+        validator.close()
+
+
+def test_validator_redirect_resolves_once_per_hop_and_keeps_ssrf_and_cap_bounds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx
+
+    from src.jobs import availability_validator as validator_module
+    from src.jobs.availability_validator import DirectLinkValidator
+
+    dns_calls: list[str] = []
+    requests: list[str] = []
+
+    def fake_getaddrinfo(host: str, _port: int, *_args: Any, **_kwargs: Any):
+        dns_calls.append(host)
+        address = "127.0.0.1" if host == "127.0.0.1" else "93.184.216.34"
+        return [(None, None, None, None, (address, 0))]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        requests.append(url)
+        if url.endswith("/redirect"):
+            return httpx.Response(302, headers={"Location": "/studio/jobs/123"}, request=request)
+        if url.endswith("/ssrf"):
+            return httpx.Response(
+                302, headers={"Location": "http://127.0.0.1/secret"}, request=request
+            )
+        if url.endswith("/big"):
+            return httpx.Response(200, content=b"x" * 600_000, request=request)
+        return httpx.Response(
+            200,
+            text=(
+                "<main>Senior Tools Engineer "
+                "<form aria-label='Apply now' action='/studio/jobs/123/application'></form>"
+                "</main>"
+            ),
+            request=request,
+        )
+
+    real_client = httpx.Client
+
+    def client_factory(*args: Any, **kwargs: Any) -> httpx.Client:
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(validator_module.socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(validator_module.httpx, "Client", client_factory)
+    validator = DirectLinkValidator(min_domain_interval_s=0.0)
+    try:
+        validator.check("https://boards.greenhouse.io/studio/jobs/123/redirect")
+        snapshot = validator.timingSnapshot()
+        assert len(requests) == 2
+        assert len(dns_calls) == 2
+        assert snapshot["dnsCalls"] == 2
+        assert snapshot["redirectHops"] == 1
+        assert snapshot["clientRequestCount"] == 2
+
+        before_ssrf = len(requests)
+        ssrf_result = validator.check("https://boards.greenhouse.io/studio/jobs/123/ssrf")
+        assert ssrf_result["kind"] == "direct_unverified"
+        assert "http://127.0.0.1/secret" not in requests
+        assert len(requests) == before_ssrf + 1
+        assert validator.timingSnapshot()["errorCount"] == 1
+
+        before_invalid = len(requests)
+        invalid = validator.check("http://localhost/studio/jobs/123")
+        assert invalid["kind"] == "invalid_public_url"
+        assert len(requests) == before_invalid
+
+        cap_response = validator._fetch("https://boards.greenhouse.io/studio/jobs/123/big", 12.0, 4)
+        assert len(cap_response.text) == 500_000
+        assert cap_response.status == 200
+    finally:
+        validator.close()
+
+    redirect_requests = 0
+
+    def loop_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal redirect_requests
+        redirect_requests += 1
+        return httpx.Response(302, headers={"Location": "/next"}, request=request)
+
+    def loop_factory(*args: Any, **kwargs: Any) -> httpx.Client:
+        kwargs["transport"] = httpx.MockTransport(loop_handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(validator_module.httpx, "Client", loop_factory)
+    loop_validator = DirectLinkValidator(min_domain_interval_s=0.0, max_redirects=2)
+    try:
+        loop_result = loop_validator.check("https://loop.example/start")
+        assert loop_result["kind"] == "direct_unverified"
+        assert redirect_requests == 3
+        loop_snapshot = loop_validator.timingSnapshot()
+        assert loop_snapshot["redirectHops"] == 2
+        assert loop_snapshot["errorCount"] == 1
+        assert loop_snapshot["timeoutCount"] == 0
+    finally:
+        loop_validator.close()
+
+
+def test_validator_timeout_count_and_host_pacing(monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+    import time
+
+    import httpx
+
+    from src.jobs import availability_validator as validator_module
+    from src.jobs.availability_validator import DirectLinkValidator
+
+    def fake_getaddrinfo(host: str, _port: int, *_args: Any, **_kwargs: Any):
+        return [(None, None, None, None, ("93.184.216.34", 0))]
+
+    monkeypatch.setattr(validator_module.socket, "getaddrinfo", fake_getaddrinfo)
+    real_client = httpx.Client
+
+    def timeout_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    def timeout_factory(*args: Any, **kwargs: Any) -> httpx.Client:
+        kwargs["transport"] = httpx.MockTransport(timeout_handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(validator_module.httpx, "Client", timeout_factory)
+    timeout_validator = DirectLinkValidator(min_domain_interval_s=0.0)
+    try:
+        result = timeout_validator.check("https://slow.example/jobs/1")
+        snapshot = timeout_validator.timingSnapshot()
+        assert result["kind"] == "direct_unverified"
+        assert result["confidence"] == "unknown"
+        assert snapshot["timeoutCount"] == 1
+        assert snapshot["errorCount"] == 0
+        assert snapshot["clientRequestCount"] == 1
+    finally:
+        timeout_validator.close()
+
+    starts: list[tuple[str, float]] = []
+    starts_lock = threading.Lock()
+
+    def pacing_handler(request: httpx.Request) -> httpx.Response:
+        with starts_lock:
+            starts.append((str(request.url.host), time.monotonic()))
+        return httpx.Response(200, text="<p>open</p>", request=request)
+
+    def pacing_factory(*args: Any, **kwargs: Any) -> httpx.Client:
+        kwargs["transport"] = httpx.MockTransport(pacing_handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(validator_module.httpx, "Client", pacing_factory)
+    pacing_validator = DirectLinkValidator(min_domain_interval_s=0.15)
+    try:
+        threads = [
+            threading.Thread(target=lambda: pacing_validator.check("https://same.example/jobs/1")),
+            threading.Thread(target=lambda: pacing_validator.check("https://same.example/jobs/2")),
+        ]
+        threads[0].start()
+        time.sleep(0.01)
+        threads[1].start()
+        for thread in threads:
+            thread.join(timeout=2.0)
+        same_times = sorted(moment for host, moment in starts if host == "same.example")
+        assert len(same_times) == 2
+        assert same_times[1] - same_times[0] >= 0.13
+    finally:
+        pacing_validator.close()
+
+    barrier = threading.Barrier(2)
+    parallel_results: list[dict[str, Any]] = []
+
+    def parallel_handler(request: httpx.Request) -> httpx.Response:
+        barrier.wait(timeout=1.0)
+        return httpx.Response(200, text="<p>open</p>", request=request)
+
+    def parallel_factory(*args: Any, **kwargs: Any) -> httpx.Client:
+        kwargs["transport"] = httpx.MockTransport(parallel_handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(validator_module.httpx, "Client", parallel_factory)
+    parallel_validator = DirectLinkValidator(min_domain_interval_s=1.0)
+    try:
+        parallel_threads = [
+            threading.Thread(
+                target=lambda: parallel_results.append(
+                    parallel_validator.check("https://one.example/jobs/1")
+                )
+            ),
+            threading.Thread(
+                target=lambda: parallel_results.append(
+                    parallel_validator.check("https://two.example/jobs/2")
+                )
+            ),
+        ]
+        for thread in parallel_threads:
+            thread.start()
+        for thread in parallel_threads:
+            thread.join(timeout=2.0)
+        assert len(parallel_results) == 2
+        assert all(result["kind"] == "direct_unverified" for result in parallel_results)
+    finally:
+        parallel_validator.close()
