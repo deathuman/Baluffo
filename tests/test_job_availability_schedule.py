@@ -104,6 +104,62 @@ def test_sweep_includes_private_custom_rows_without_counting_them_in_public_heal
     assert plan["verifiedWithinSevenDaysCoverage"] == 1.0
 
 
+def test_sweep_prioritizes_custom_saved_definitive_checkpoint_before_unverified_rows() -> None:
+    lifecycle = {
+        "saved-unverified": {
+            "availabilityId": "availability_saved_unverified",
+            "availabilityStatus": "available",
+            "availabilityVerifiedAt": "2026-07-14T00:00:00+00:00",
+            "jobLink": "https://one.example/jobs/saved",
+        }
+    }
+    manifest = {
+        "schemaVersion": 2,
+        "rows": [
+            {
+                "availabilityId": "availability_saved_unverified",
+                "jobLink": "https://one.example/jobs/saved",
+                "priority": "saved_daily",
+                "scope": "canonical",
+            },
+            {
+                "availabilityId": "availability_custom_closed",
+                "jobLink": "https://custom.example/jobs/closed",
+                "priority": "saved_rotation",
+                "scope": "custom_saved",
+            },
+            {
+                "availabilityId": "availability_custom_open",
+                "jobLink": "https://custom.example/jobs/open",
+                "priority": "saved_daily",
+                "scope": "custom_saved",
+            },
+        ],
+    }
+    plan = build_availability_sweep_plan(
+        lifecycle,
+        manifest,
+        finished_at="2026-07-14T12:00:00+00:00",
+        direct_checkpoints={
+            "rows": [
+                {
+                    "availabilityId": "availability_custom_closed",
+                    "checkedAt": "2026-07-14T11:00:00+00:00",
+                    "kind": "direct_closed",
+                    "confidence": "definitive",
+                }
+            ]
+        },
+        max_checks=3,
+    )
+
+    assert [row["availabilityId"] for row in plan["rows"]] == [
+        "availability_custom_closed",
+        "availability_saved_unverified",
+        "availability_custom_open",
+    ]
+
+
 def test_sweep_prioritizes_definitive_404_410_checkpoints_over_unverified_rows() -> None:
     lifecycle = {
         "saved-unverified": {

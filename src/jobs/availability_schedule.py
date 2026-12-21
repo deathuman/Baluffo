@@ -201,10 +201,15 @@ def _custom_manifest_candidates(
         ):
             continue
         priority = clean_text(row.get("priority"))
+        checkpoint = direct_checkpoints.get(availability_id) or {}
+        definitive_closed = (
+            checkpoint.get("kind") == "direct_closed"
+            and checkpoint.get("confidence") == "definitive"
+        )
         candidates.append(
             (
-                0 if priority == "saved_daily" else 2,
-                (direct_checkpoints.get(availability_id) or {}).get("checkedAt", ""),
+                0 if definitive_closed else 1 if priority == "saved_daily" else 3,
+                checkpoint.get("checkedAt", ""),
                 {
                     "availabilityId": availability_id,
                     "availabilityStatus": "available",
