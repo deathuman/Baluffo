@@ -143,6 +143,29 @@ def test_domain_pacing_sleep_does_not_block_other_domains(
         second.join(1.0)
 
 
+def test_domain_pacing_measures_interval_after_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.jobs import availability_validator as validator_module
+    from src.jobs.availability_validator import DirectLinkValidator
+
+    validator = DirectLinkValidator(min_domain_interval_s=1.0)
+    clock = [100.0]
+    sleeps: list[float] = []
+
+    def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+        clock[0] += delay
+
+    monkeypatch.setattr(validator_module.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(validator_module.time, "sleep", fake_sleep)
+    validator._last_domain_check["same.example"] = 100.0
+
+    validator._pace("https://same.example/jobs/1")
+    validator._pace("https://same.example/jobs/2")
+
+    assert sleeps == [pytest.approx(1.0), pytest.approx(1.0)]
+    assert validator._last_domain_check["same.example"] == pytest.approx(102.0)
+
+
 def test_final_404_or_410_after_redirect_stays_definitive_closure() -> None:
     original = "https://studio.example/careers/roles/123"
     for status in (404, 410):
