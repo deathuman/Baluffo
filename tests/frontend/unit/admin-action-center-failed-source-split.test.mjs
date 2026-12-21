@@ -1,6 +1,7 @@
 // Action Center failed-source copy must match the split report outcome counts.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { evaluateFailedSources } from "../../../frontend/admin/app/action-center-source-outcomes.js";
 import { cleanSyncPayload, createActionCenterFixture as createFixture } from "./helpers/action-center-fixture.mjs";
 
 test("failed-source copy splits hard errors, zero-kept and skipped counts", async () => {
@@ -31,9 +32,10 @@ test("failed-source copy splits hard errors, zero-kept and skipped counts", asyn
   await controller.pollActionCenter({ includeStorage: false });
 
   const html = refs.actionCenterItemsEl.innerHTML;
-  assert.match(
-    html,
-    /601 sources had hard errors in the last fetch; 430 sources kept zero jobs; 521 sources were skipped or excluded/
+  assert.ok(
+    html.includes(
+      "The last fetch had these source results:\n601 sources had hard errors.\n430 sources kept zero jobs.\n521 sources were skipped or excluded."
+    )
   );
   assert.doesNotMatch(html, /1,467 sources failed/);
 });
@@ -95,6 +97,55 @@ test("dead-listing-only hard errors do not offer Retry failed", async () => {
   await controller.pollActionCenter({ includeStorage: false });
 
   const html = refs.actionCenterItemsEl.innerHTML;
-  assert.match(html, /496 sources had hard errors in the last fetch/);
+  assert.match(html, /496 sources had hard errors\./);
   assert.doesNotMatch(html, /Retry failed/);
+});
+
+test("failed-source copy lists one fact per line in the screenshot order", () => {
+  const signal = evaluateFailedSources({
+    kpis: {
+      lastSuccessfulFetchAge: "1h",
+      failedSourceRatioLatest: 130 / 1180,
+      sourceOutcomeSummary: {
+        totalSources: 1180,
+        hardFailedSources: 130,
+        retryableHardFailedSources: 130,
+        zeroJobsKeptSources: 35,
+        skippedOrExcludedSources: 641,
+        zeroKeptNeedsReviewNonFailedSources: 181,
+        browserFallbackRecommendedSources: 5,
+        browserFallbackAttemptedSources: 77,
+        browserFallbackFailedSources: 1
+      },
+      browserFallbackDemand: {
+        attempts: 77,
+        refused: 0,
+        pages: 77,
+        servedEmptyEnvironment: 0,
+        servedEmptyPage: 4
+      }
+    }
+  });
+
+  assert.ok(signal);
+  assert.deepEqual(signal.actions, ["review", "retry_failed", "dismiss"]);
+  assert.equal(signal.summary.includes(";"), false);
+  assert.equal(
+    signal.summary,
+    [
+      "The last fetch had these source results:",
+      "130 sources had hard errors.",
+      "35 sources kept zero jobs.",
+      "641 sources were skipped or excluded.",
+      "181 other zero-kept sources need review.",
+      "5 sources need browser fallback.",
+      "77 sources attempted fallback.",
+      "1 of them failed.",
+      "77 browser fallback calls.",
+      "77 page attempts.",
+      "0 refused in cooldown.",
+      "0 returned an empty environment.",
+      "4 returned an empty page."
+    ].join("\n")
+  );
 });

@@ -56,6 +56,12 @@ test("action center drops the old shared item shape and unreachable view-all rul
   assert.equal(ruleBodies(css, ".action-center-view-all").length, 0, "the unreachable view-all rule must be gone");
 });
 
+test("action center signal summaries keep their separate lines", () => {
+  const summary = ruleBodies(css, ".action-center-signal-summary");
+  assert.ok(summary.length, ".action-center-signal-summary must have a rule");
+  assert.match(summary.join("\n"), /white-space:\s*pre-line/);
+});
+
 test("action center signal grid stacks on narrow viewports", () => {
   // Three columns (chip, message, actions) fit the card, but a long message must not
   // squeeze the actions out of it on a phone. Below 520px the grid collapses.

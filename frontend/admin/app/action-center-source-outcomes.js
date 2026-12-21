@@ -39,6 +39,56 @@ function formatCount(value) {
   return Number.isFinite(count) ? count.toLocaleString("en-US") : "0";
 }
 
+function sourceCountLabel(count) {
+  return `${formatCount(count)} source${count === 1 ? "" : "s"}`;
+}
+
+function browserFallbackOutcomeLines(outcome = {}) {
+  const read = key => Math.max(0, Number(outcome?.[key] ?? 0) || 0);
+  const recommended = read("browserFallbackRecommendedSources");
+  const blocked = read("browserFallbackEnvironmentBlockedSources");
+  const hasFailedField = Boolean(
+    outcome && Object.prototype.hasOwnProperty.call(outcome, "browserFallbackFailedSources")
+  );
+  const failed = hasFailedField ? read("browserFallbackFailedSources") : blocked;
+  const attempted = Math.max(read("browserFallbackAttemptedSources"), failed, blocked);
+  const blockedFailed = Math.min(blocked, failed);
+  const lines = [];
+  if (recommended > 0) {
+    lines.push(`${sourceCountLabel(recommended)} ${recommended === 1 ? "needs" : "need"} browser fallback.`);
+  }
+  if (attempted > 0) lines.push(`${sourceCountLabel(attempted)} attempted fallback.`);
+  if (failed > 0) lines.push(`${formatCount(failed)} of them failed.`);
+  if (blocked > 0 && failed === 0) {
+    lines.push(`${formatCount(blocked)} blocked by the browser environment.`);
+  } else if (failed > 0) {
+    if (blockedFailed > 0) {
+      lines.push(`${formatCount(blockedFailed)} of those failures were blocked by the browser environment.`);
+    }
+    if (failed - blockedFailed > 0 && blocked > 0) {
+      lines.push(`${formatCount(failed - blockedFailed)} failed for other reasons.`);
+    }
+  }
+  return lines;
+}
+
+function browserFallbackDemandLines(demand) {
+  if (!demand || typeof demand !== "object" || Array.isArray(demand)) return [];
+  const attempts = Number(demand.attempts || 0);
+  if (!(attempts > 0)) return [];
+  const refused = Number(demand.refused || 0);
+  const pages = demand.pages == null ? Math.max(0, attempts - refused) : Number(demand.pages || 0);
+  const emptyEnvironment = Number(demand.servedEmptyEnvironment || 0);
+  const emptyPage = Number(demand.servedEmptyPage || 0);
+  return [
+    `${formatCount(attempts)} browser fallback call${attempts === 1 ? "" : "s"}.`,
+    `${formatCount(pages)} page attempt${pages === 1 ? "" : "s"}.`,
+    `${formatCount(refused)} refused in cooldown.`,
+    `${formatCount(emptyEnvironment)} returned an empty environment.`,
+    `${formatCount(emptyPage)} returned an empty page.`
+  ];
+}
+
 function browserFallbackDemandCopy(demand) {
   if (!demand || typeof demand !== "object" || Array.isArray(demand)) return "";
   const attempts = Number(demand.attempts || 0);
@@ -117,42 +167,37 @@ export function evaluateFailedSources(healthData) {
     return null;
   }
 
-  const headlineParts = [];
+  const lines = [];
   if (hardSources > 0) {
-    headlineParts.push(
-      `${formatCount(hardSources)} source${hardSources === 1 ? "" : "s"} had hard errors in the last fetch`
+    lines.push(
+      `${sourceCountLabel(hardSources)} had ${hardSources === 1 ? "a hard error" : "hard errors"}.`
     );
   }
   if (zeroJobsKept > 0) {
-    headlineParts.push(
-      `${formatCount(zeroJobsKept)} source${zeroJobsKept === 1 ? "" : "s"} kept zero jobs`
-    );
+    lines.push(`${sourceCountLabel(zeroJobsKept)} kept zero jobs.`);
   }
   if (skippedOrExcluded > 0) {
-    headlineParts.push(
-      `${formatCount(skippedOrExcluded)} source${skippedOrExcluded === 1 ? "" : "s"} were skipped or excluded`
+    lines.push(
+      `${sourceCountLabel(skippedOrExcluded)} ${skippedOrExcluded === 1 ? "was" : "were"} skipped or excluded.`
     );
   }
-  const details = [];
-  if (hardSources > 0 && zeroReview > 0) {
-    details.push(`${formatCount(zeroReview)} other zero-kept sources need review`);
+  if (zeroReview > 0) {
+    const prefix = hardSources > 0 ? "other " : "";
+    lines.push(
+      `${formatCount(zeroReview)} ${prefix}zero-kept source${zeroReview === 1 ? "" : "s"} ` +
+        `${zeroReview === 1 ? "needs" : "need"} review.`
+    );
   }
-  const browserFallbackCopy = browserFallbackSourceCopy(outcome);
-  if (browserFallbackCopy) details.push(browserFallbackCopy);
-  const demandCopy = browserFallbackDemandCopy(kpis.browserFallbackDemand);
-  if (demandCopy) details.push(demandCopy);
-  const detailBreakdown = details.length ? `; ${details.join("; ")}` : "";
-
-  const pct = Math.round(failedRatio * 100);
-  const failedCopy = headlineParts.length
-    ? headlineParts.join("; ")
-    : zeroReview > 0
-      ? `${formatCount(zeroReview)} zero-kept source${zeroReview === 1 ? "" : "s"} need review`
-      : `${pct}% of sources had fetch errors in the last fetch`;
+  lines.push(...browserFallbackOutcomeLines(outcome));
+  lines.push(...browserFallbackDemandLines(kpis.browserFallbackDemand));
+  if (lines.length === 0) {
+    const pct = Math.round(failedRatio * 100);
+    lines.push(`${pct}% of sources had fetch errors.`);
+  }
   return {
     id: "failed_sources",
     severity: "warning",
-    summary: `${failedCopy}${detailBreakdown}`,
+    summary: ["The last fetch had these source results:", ...lines].join("\n"),
     actions: retryableHardSources > 0
       ? ["review", "retry_failed", "dismiss"]
       : ["review", "dismiss"]
