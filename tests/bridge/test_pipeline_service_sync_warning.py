@@ -68,11 +68,46 @@ def test_fetch_failure_warning_uses_defined_threshold() -> None:
 
     assert warning is not None
     assert warning["kind"] == "fetch_sources_failed"
-    assert warning["threshold"] == 1
+    assert warning["threshold"] == 3
     assert warning["message"] == (
         "1 of 10 sources had hard errors during fetch; 0 sources kept zero jobs; "
         "0 skipped or excluded."
     )
+
+
+@pytest.mark.parametrize(
+    ("hard_failed", "source_count", "warns"),
+    [
+        (29, 1000, False),
+        (30, 1000, True),
+        (1, 1180, False),
+        (35, 1180, False),
+        (36, 1180, True),
+        (130, 1180, True),
+        (1, 34, False),
+        (1, 33, True),
+        (1, 10, True),
+    ],
+)
+def test_fetch_failure_warning_uses_three_percent_rounded_up(
+    hard_failed: int, source_count: int, warns: bool
+) -> None:
+    service = make_pipeline_service()
+    warning = service._fetch_failure_warning(
+        {
+            "summary": {
+                "sourceCount": source_count,
+                "hardFailedSources": hard_failed,
+                "failedSources": hard_failed,
+            }
+        }
+    )
+
+    assert (warning is not None) is warns
+    if warning is not None:
+        assert warning["threshold"] == 3
+        assert warning["hardFailedSources"] == hard_failed
+        assert warning["sourceCount"] == source_count
 
 
 def test_pipeline_completes_with_warning_for_fetch_failures_and_snapshot_size() -> None:
@@ -136,7 +171,7 @@ def test_pipeline_completes_with_warning_for_fetch_failures_and_snapshot_size() 
         "snapshot_size_warning",
     ]
     assert payload["warnings"][0]["failedSources"] == 3
-    assert payload["warnings"][0]["threshold"] == 1
+    assert payload["warnings"][0]["threshold"] == 3
     assert payload["warnings"][1]["sizeBytes"] == 25_900_000
     assert payload["warnings"][1]["maxSnapshotSizeBytes"] == 100_000_000
     assert payload["warnings"][1]["shardsPushedBytes"] == 6_000_000

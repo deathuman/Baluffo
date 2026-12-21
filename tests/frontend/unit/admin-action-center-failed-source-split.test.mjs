@@ -149,3 +149,42 @@ test("failed-source copy lists one fact per line in the screenshot order", () =>
     ].join("\n")
   );
 });
+
+function hardFailureHealth(hardSources, totalSources, { age = "1h" } = {}) {
+  return {
+    kpis: {
+      lastSuccessfulFetchAge: age,
+      failedSourceRatioLatest: hardSources / totalSources,
+      sourceOutcomeSummary: {
+        totalSources,
+        hardFailedSources: hardSources,
+        retryableHardFailedSources: hardSources
+      }
+    }
+  };
+}
+
+test("failed-source warning stays off at 2.9 percent and warns at exactly 3 percent", () => {
+  assert.equal(evaluateFailedSources(hardFailureHealth(29, 1000)), null);
+  assert.ok(evaluateFailedSources(hardFailureHealth(30, 1000)));
+  assert.equal(evaluateFailedSources(hardFailureHealth(35, 1180)), null);
+  assert.ok(evaluateFailedSources(hardFailureHealth(36, 1180)));
+});
+
+test("failed-source warning ignores one error in a large run but warns in a small run", () => {
+  assert.equal(evaluateFailedSources(hardFailureHealth(1, 1180)), null);
+  assert.equal(evaluateFailedSources(hardFailureHealth(1, 34)), null);
+  assert.ok(evaluateFailedSources(hardFailureHealth(1, 33)));
+  const small = evaluateFailedSources(hardFailureHealth(1, 10));
+  assert.ok(small);
+  assert.match(small.summary, /1 source had a hard error\./);
+  assert.deepEqual(small.actions, ["review", "retry_failed", "dismiss"]);
+});
+
+test("failed-source warning keeps the live 130 of 1,180 decision and recent-fetch rule", () => {
+  const live = evaluateFailedSources(hardFailureHealth(130, 1180));
+  assert.ok(live);
+  assert.match(live.summary, /130 sources had hard errors\./);
+  assert.equal(evaluateFailedSources(hardFailureHealth(130, 1180, { age: "13h" })), null);
+  assert.ok(evaluateFailedSources(hardFailureHealth(130, 1180, { age: "12h" })));
+});

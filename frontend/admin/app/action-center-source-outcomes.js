@@ -1,4 +1,5 @@
 const STALE_FETCH_HOURS = 12;
+const HARD_FAILURE_WARN_PERCENT = 3;
 
 function formatAge(hours) {
   if (!Number.isFinite(hours)) return "at an unknown time";
@@ -130,6 +131,19 @@ function browserFallbackSourceCopy(outcome = {}) {
   ].filter(Boolean).join("; ");
 }
 
+function hardFailureThresholdMet(hardSources, failedRatio, totalSources) {
+  if (totalSources > 0) {
+    if (hardSources > 0) {
+      return hardSources >= Math.ceil((totalSources * HARD_FAILURE_WARN_PERCENT) / 100);
+    }
+    return failedRatio >= HARD_FAILURE_WARN_PERCENT / 100;
+  }
+  if (hardSources > 0) {
+    return failedRatio > 0 ? failedRatio >= HARD_FAILURE_WARN_PERCENT / 100 : true;
+  }
+  return failedRatio >= HARD_FAILURE_WARN_PERCENT / 100;
+}
+
 export function evaluateFailedSources(healthData) {
   if (!healthData) return null;
   const kpis = healthData.kpis || {};
@@ -157,13 +171,12 @@ export function evaluateFailedSources(healthData) {
   const zeroReview = Number.isFinite(Number(outcome.zeroKeptNeedsReviewNonFailedSources))
     ? Number(outcome.zeroKeptNeedsReviewNonFailedSources)
     : zeroReviewFallback;
-  if (
-    failedRatio <= 0
-    && hardSources <= 0
-    && zeroJobsKept <= 0
-    && skippedOrExcluded <= 0
-    && zeroReview <= 0
-  ) {
+  const totalSourcesValue = Number(outcome.totalSources);
+  const totalSources = Number.isFinite(totalSourcesValue) && totalSourcesValue > 0
+    ? totalSourcesValue
+    : 0;
+  const hardWarning = hardFailureThresholdMet(hardSources, failedRatio, totalSources);
+  if (!hardWarning && zeroJobsKept <= 0 && skippedOrExcluded <= 0 && zeroReview <= 0) {
     return null;
   }
 

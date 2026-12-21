@@ -21,12 +21,10 @@ SYNC_REMOTE_CONFLICT_KIND = "recoverable_remote_conflict"
 SYNC_PUSH_WARNING_KIND = "sync_push_failed"
 FETCH_SOURCE_FAILURE_WARNING_KIND = "fetch_sources_failed"
 SNAPSHOT_SIZE_WARNING_KIND = "snapshot_size_warning"
-# A pipeline is not clean once a source fails; one failure is enough to make the
-# terminal flag visible without turning the whole run into an error.
-# Measured decision (2026-11-07): keep 1. Two real full runs failed 229/2544
-# (9.0%) and 428/2464 (17.4%) sources, so a 2% or 5% ratio rule would still
-# warn on them; raising the constant would only hide isolated failures.
-PIPELINE_FETCH_FAILURE_WARN_THRESHOLD = 1
+# Warn when hard fetch failures reach 3 percent of the sources in the last
+# fetch, rounded up (1,180 sources means 36). One isolated hard error must not
+# turn the terminal flag visible, while broad failures still warn.
+PIPELINE_FETCH_FAILURE_WARN_THRESHOLD = 3
 PIPELINE_CONTAINER_FETCH_MAX_WORKERS_ENV = "BALUFFO_CONTAINER_PIPELINE_FETCH_MAX_WORKERS"
 PIPELINE_CONTAINER_BROWSER_FALLBACK_MAX_WORKERS_ENV = (
     "BALUFFO_CONTAINER_PIPELINE_BROWSER_FALLBACK_MAX_WORKERS"
@@ -359,6 +357,15 @@ class _PipelineServiceChildCoordinationMixin(PipelineServiceState):
         }
 
     @staticmethod
+    def _fetch_failure_warning_threshold_met(hardness: int, source_count: int) -> bool:
+        if hardness <= 0:
+            return False
+        if source_count <= 0:
+            return True
+        required = (source_count * PIPELINE_FETCH_FAILURE_WARN_THRESHOLD + 99) // 100
+        return hardness >= required
+
+    @staticmethod
     def _fetch_failure_warning(report: dict[str, Any]) -> dict[str, Any] | None:
         summary_value = report.get("summary")
         summary = summary_value if isinstance(summary_value, dict) else {}
@@ -375,11 +382,13 @@ class _PipelineServiceChildCoordinationMixin(PipelineServiceState):
 
         reported_failed = _count("failedSources")
         hardness = _count("hardFailedSources", "failedSources")
-        if hardness < PIPELINE_FETCH_FAILURE_WARN_THRESHOLD:
+        source_count = _count("sourceCount")
+        if not _PipelineServiceChildCoordinationMixin._fetch_failure_warning_threshold_met(
+            hardness, source_count
+        ):
             return None
         zero_jobs_kept = _count("zeroJobsKeptSources")
         skipped_or_excluded = _count("skippedOrExcludedSources", "excludedSources")
-        source_count = _count("sourceCount")
         source_scope = (
             f"{hardness} of {source_count} sources had hard errors during fetch"
             if source_count > 0

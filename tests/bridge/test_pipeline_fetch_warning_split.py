@@ -26,6 +26,7 @@ def test_fetch_failure_warning_reports_split_counts() -> None:
     assert warning["zeroJobsKeptSources"] == 2
     assert warning["skippedOrExcludedSources"] == 3
     assert warning["sourceCount"] == 10
+    assert warning["threshold"] == 3
     assert warning["message"] == (
         "1 of 10 sources had hard errors during fetch; 2 sources kept zero jobs; "
         "3 skipped or excluded."
