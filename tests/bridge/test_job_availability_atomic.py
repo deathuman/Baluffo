@@ -462,7 +462,9 @@ def _wait_for_sweep(service: JobAvailabilityService, timeout_s: float = 5.0) -> 
     return False
 
 
-def test_real_sweep_plan_closes_known_404_row_from_json_and_sqlite(tmp_path: Path) -> None:
+def test_real_sweep_plan_closes_known_404_row_from_json_and_sqlite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     closed_row = _canonical_feed_row("availability_closed")
@@ -547,10 +549,19 @@ def test_real_sweep_plan_closes_known_404_row_from_json_and_sqlite(tmp_path: Pat
         validator=Validator(),
         enforce_direct=True,
     )
+    rewrite_calls: list[int] = []
+    real_rewrite = service._rewrite_feeds_batch
+
+    def tracking_rewrite(entries: dict[str, dict[str, Any]]):
+        rewrite_calls.append(len(entries))
+        return real_rewrite(entries)
+
+    monkeypatch.setattr(service, "_rewrite_feeds_batch", tracking_rewrite)
     result = service.start_sweep_from_plan(max_concurrent=4)
 
     assert result["started"] == 4
     assert _wait_for_sweep(service)
+    assert rewrite_calls == [4]
     lifecycle_after = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
     assert lifecycle_after["job-closed"]["availabilityStatus"] == "unavailable"
     assert lifecycle_after["job-closed"]["availabilityClosureOrigin"] == "direct"
