@@ -153,6 +153,8 @@ function renderJobRowContent(job, {
   capitalizeFirst
 }) {
   const workTypeLabel = formatWorkType(job.workType, capitalizeFirst);
+  const contractLabel = isUnknownValue(job.contractType) ? "" : cleanRowLocationValue(job.contractType);
+  const typeLabel = isUnknownValue(workTypeLabel) ? "" : workTypeLabel;
   const newBadge = isNew ? '<span class="job-new-badge">New</span>' : "";
   const lifecycleBadge = renderLifecycleBadgeHtml(job);
   const isUnavailable = String(job.availabilityStatus || "").toLowerCase() === "unavailable";
@@ -191,10 +193,10 @@ function renderJobRowContent(job, {
         </div>
       </div>
       <div class="col-contract job-cell" data-label="Contract">
-        <span class="job-contract ${toContractClass(job.contractType)}">${escapeHtml(job.contractType || "Unknown")}</span>
+        ${contractLabel ? `<span class="job-contract ${toContractClass(contractLabel)}">${escapeHtml(contractLabel)}</span>` : ""}
       </div>
       <div class="col-type job-cell" data-label="Type">
-        <span class="job-tag ${job.workType.toLowerCase()}">${escapeHtml(workTypeLabel || "Unknown")}</span>
+        ${typeLabel ? `<span class="job-tag ${escapeHtml(String(job.workType || "").toLowerCase())}">${escapeHtml(typeLabel)}</span>` : ""}
       </div>
       <div class="col-save job-cell" data-label="Save" aria-label="Job actions">
         ${isUnavailable && safeJobLink ? `<button type="button" class="btn back-btn job-original-link-btn availability-warning" data-ui="job-original-link-btn" data-job-link="${safeJobLink}"${tooltipAttrs("Confirmed unavailable; open the original posting anyway")} aria-label="Open original link for confirmed unavailable job">Open original link</button>` : ""}
