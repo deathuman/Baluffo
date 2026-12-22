@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from src.jobs.adapters.parsers import normalize_location_details
+from src.jobs.adapters.parsers.location import parse_generic_location_fields
 from src.jobs.country_contract import country_name_to_code
 from src.jobs.normalizers import COUNTRY_NAME_TO_CODE, normalize_country
 from src.jobs.text_utils import (
@@ -101,6 +102,19 @@ def test_country_codes_that_are_also_territories_round_trip() -> None:
     assert sanitize_country_text("NA") == ("NA", "")
     assert sanitize_country_text("na") == ("", "")
     assert sanitize_country_text("N/A") == ("", "")
+
+
+def test_location_parser_keeps_uppercase_na_country_code() -> None:
+    assert parse_generic_location_fields("NA") == ("", "NA", "")
+    assert normalize_location_details("NA") == {
+        "city": "",
+        "country": "NA",
+        "locations": [],
+        "locationSummary": "",
+    }
+    assert normalize_location_details({"country": "NA"})["country"] == "NA"
+    assert parse_generic_location_fields("na") == ("", "", "")
+    assert parse_generic_location_fields("N/A") == ("", "", "")
 
 
 @pytest.mark.parametrize(

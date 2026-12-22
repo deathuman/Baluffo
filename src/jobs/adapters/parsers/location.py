@@ -448,6 +448,15 @@ def _uppercase_country_code(value: str) -> str | None:
     return normalize_country(value) if is_valid_country_code(value) else ""
 
 
+def _is_placeholder_location_value(value: Any) -> bool:
+    text = clean_text(value)
+    if not text:
+        return True
+    if _uppercase_country_code(text):
+        return False
+    return norm_text(text) in _PLACEHOLDER_TOKENS
+
+
 def _normalize_country_fragment(value: Any) -> str:
     text = clean_text(value)
     if not text:
@@ -679,7 +688,7 @@ def _fragment_looks_like_location_value(fragment: Any) -> bool:
     if not text:
         return False
     normalized = _normalize_location_key(text)
-    if normalized in {"unknown", "n/a", "na", "none"}:
+    if normalized in {"unknown", "n/a", "na", "none"} and not _uppercase_country_code(text):
         return False
     if _fragment_matches_known_location(text, normalized):
         return True
@@ -1259,7 +1268,7 @@ def _compact_location_from_token(token: str) -> tuple[str, str] | None:
 
 
 def _single_part_location(token: str) -> tuple[str, str, str]:
-    if norm_text(token) in _PLACEHOLDER_TOKENS:
+    if _is_placeholder_location_value(token):
         return "", "", ""
     if invalid_location_reason(token, field_name="city") and not _normalize_country_fragment(token):
         return "", "", ""
@@ -1381,7 +1390,7 @@ def _parse_plain_location_text(text: str) -> tuple[str, str, str]:
 
 def _parse_generic_location_fields_impl(location_value: Any) -> tuple[str, str, str]:
     text = clean_text(location_value)
-    if not text or norm_text(text) in _PLACEHOLDER_TOKENS:
+    if _is_placeholder_location_value(text):
         return "", "", ""
     normalized = _LOCATION_KEY_SEPARATOR_RE.sub(" ", norm_text(text)).strip()
     if site_text_location_reason(text) and not _fragment_matches_known_location(text, normalized):
