@@ -1,4 +1,5 @@
-import { sanitizeLocationField } from "../jobs/domain.js";
+import { normalizeCountryToken, sanitizeLocationField, sanitizePublicText } from "../jobs/domain.js";
+import { COUNTRY_ACCEPTANCE, resolveCountryAcceptanceValue } from "../shared/data/country-acceptance.js";
 import {
   canSetOutcomeStatus,
   canTransitionPipelinePhase,
@@ -10,6 +11,18 @@ import {
   splitApplicationStatus,
   toApplicationStatusMirror
 } from "./tracking.js";
+
+function sanitizeSavedCountry(value) {
+  const text = sanitizePublicText(value);
+  if (!text) return "";
+  if (text === "Remote" || (text.length === 2 && /^[A-Z]+$/.test(text))) return text;
+  const resolved = resolveCountryAcceptanceValue(text);
+  if (!resolved) return "";
+  if (!COUNTRY_ACCEPTANCE.aliasToCanonical.has(normalizeCountryToken(text))) return resolved;
+  return Object.keys(COUNTRY_ACCEPTANCE.countryNameByCode || {}).find(
+    code => (COUNTRY_ACCEPTANCE.countryNameByCode || {})[code] === resolved
+  ) || resolved;
+}
 
 export function createSavedJobsDomain(deps) {
   const {
@@ -55,7 +68,7 @@ export function createSavedJobsDomain(deps) {
       sector: normalizeSectorValue(source.sector ?? base.sector, source.companyType ?? base.companyType),
       companyType: String(source.companyType ?? base.companyType ?? "Tech").trim() || "Tech",
       city: sanitizeLocationField(source.city ?? base.city ?? "", "city"),
-      country: sanitizeLocationField(source.country ?? base.country ?? "", "country", { preserveLabel: true }),
+      country: sanitizeSavedCountry(source.country ?? base.country ?? ""),
       workType: String(source.workType ?? base.workType ?? "Onsite").trim() || "Onsite",
       contractType: String(source.contractType ?? base.contractType ?? "Unknown").trim() || "Unknown",
       jobLink: sanitizeJobUrl(source.jobLink ?? base.jobLink ?? ""),
@@ -153,7 +166,7 @@ export function createSavedJobsDomain(deps) {
           sector: normalizeSectorValue(job.sector, job.companyType),
           companyType: job.companyType || "Tech",
           city: sanitizeLocationField(job.city || "", "city"),
-          country: sanitizeLocationField(job.country || "", "country", { preserveLabel: true }),
+          country: sanitizeSavedCountry(job.country || ""),
           workType: job.workType || "Onsite",
           contractType: job.contractType || "Unknown",
           jobLink: sanitizeJobUrl(job.jobLink || ""),
