@@ -517,7 +517,74 @@ class JobAvailabilityService:
             if not availability_id or availability_id not in needed or availability_id in targets:
                 continue
             targets[availability_id] = (str(lifecycle_key), "canonical", state_path, entry)
+        missing = needed - set(targets)
+        if missing:
+            manifest_raw = read_json(self.priority_manifest_path, {})
+            manifest = manifest_raw if isinstance(manifest_raw, dict) else {}
+            custom_candidates = [
+                (str(row.get("availabilityId") or "").strip(), row)
+                for row in (manifest.get("rows") or [])
+                if isinstance(row, dict)
+                and str(row.get("scope") or "") == "custom_saved"
+                and str(row.get("availabilityId") or "").strip() in missing
+            ]
+            if custom_candidates:
+                custom_state_path = self.custom_lifecycle_path
+                custom_rows = self._lifecycle_rows(custom_state_path)
+                for availability_id, row in custom_candidates:
+                    if availability_id in targets:
+                        continue
+                    job_link = str(row.get("jobLink") or "").strip()
+                    if not job_link:
+                        continue
+                    entry = dict(custom_rows.get(availability_id) or {})
+                    entry.update(
+                        {
+                            "availabilityId": availability_id,
+                            "availabilityStatus": str(
+                                entry.get("availabilityStatus") or "available"
+                            ),
+                            "status": str(entry.get("status") or "active"),
+                            "jobLink": job_link,
+                            "source": "custom_saved",
+                        }
+                    )
+                    targets[availability_id] = (
+                        availability_id,
+                        "custom_saved",
+                        custom_state_path,
+                        entry,
+                    )
         return targets
+
+    def _sweep_check_failed_result(
+        self,
+        availability_id: str,
+        *,
+        lifecycle_key: str = "",
+        scope: str = "",
+        state_path: Path | None = None,
+        fallback_entry: dict[str, Any] | None = None,
+        prepare_ms: float = 0.0,
+    ) -> dict[str, Any]:
+        entry = dict(fallback_entry or {})
+        entry.setdefault("availabilityId", availability_id)
+        return {
+            "availabilityId": str(entry.get("availabilityId") or availability_id),
+            "lifecycleKey": lifecycle_key,
+            "scope": scope,
+            "statePath": state_path or self.lifecycle_path,
+            "fallbackEntry": entry,
+            "evidence": {
+                "kind": "check_failed",
+                "confidence": "unknown",
+                "checkedAt": now_iso(),
+                "source": "direct_link",
+            },
+            "closesRow": False,
+            "checkFailed": True,
+            "prepareMs": prepare_ms,
+        }
 
     def _check_sweep_row(self, row: dict[str, Any]) -> dict[str, Any] | None:
         availability_id = str(row.get("availabilityId") or "").strip()
@@ -586,7 +653,10 @@ class JobAvailabilityService:
             LOGGER.warning(
                 "availability sweep check failed availabilityId=%s: %s", availability_id, exc
             )
-            return None
+            return self._sweep_check_failed_result(
+                availability_id,
+                prepare_ms=(time.perf_counter() - prepare_started) * 1000.0,
+            )
 
     def _log_sweep_event(self, level: str, event: str, **fields: Any) -> None:
         if callable(self._bridge_log):
@@ -1008,7 +1078,6 @@ class JobAvailabilityService:
     @staticmethod
     def _raise_sweep_concurrency_limit(state: _SweepRunState) -> bool:
         if state.concurrency_limit >= state.concurrency_ceiling:
-            state.concurrency_limited_by = "ceiling"
             return False
         state.concurrency_limit = min(
             state.concurrency_ceiling,
@@ -1031,6 +1100,7 @@ class JobAvailabilityService:
                 state.concurrency_limit - SWEEP_CONCURRENCY_STEP,
             )
             state.concurrency_limited_by = failure_reason
+            state.concurrency_ceiling = state.concurrency_limit
             return True, previous_limit
         if not state.window_baseline_set:
             state.baseline_failure_rate = failure_rate
@@ -1044,6 +1114,7 @@ class JobAvailabilityService:
                 state.concurrency_limit - SWEEP_CONCURRENCY_STEP,
             )
             state.concurrency_limited_by = "throughputPlateau"
+            state.concurrency_ceiling = state.concurrency_limit
             return True, previous_limit
         state.last_window_rate = rate
         return self._raise_sweep_concurrency_limit(state), previous_limit
@@ -1070,7 +1141,11 @@ class JobAvailabilityService:
         state.window_checks = 0
         state.window_cpu_started = self._sweep_cpu_clock()
         state.window_timing = dict(metrics["timing"])
-        if changed or state.concurrency_limited_by:
+        at_pool_ceiling = (
+            not state.concurrency_limited_by
+            and state.concurrency_limit >= state.concurrency_ceiling
+        )
+        if changed or state.concurrency_limited_by or at_pool_ceiling:
             self._log_sweep_event(
                 "info",
                 "availability_sweep_concurrency",
@@ -1085,6 +1160,7 @@ class JobAvailabilityService:
                 acceptStalls=metrics["acceptStalls"],
                 cpuFraction=round(float(metrics["cpuFraction"]), 4),
                 limitReason=state.concurrency_limited_by,
+                poolCeilingReached=at_pool_ceiling,
             )
 
     @staticmethod
@@ -1108,8 +1184,7 @@ class JobAvailabilityService:
                 )
                 result = None
             if result is None:
-                state.check_failed_count += 1
-                continue
+                result = self._sweep_check_failed_result(availability_id)
             state.unflushed_results.append(result)
             state.phase_totals["prepareMs"] = state.phase_totals.get("prepareMs", 0.0) + float(
                 result.get("prepareMs") or 0.0
@@ -1263,12 +1338,20 @@ class JobAvailabilityService:
         trigger = self._sweep_flush_decision(state)
         if not trigger:
             return
+        previous_checked_count = len(state.completed_set)
+        previous_commit_monotonic = state.last_commit_monotonic or state.started_monotonic
         applied = self._apply_open_sweep_batch(state)
         if applied is None or state.left_reason:
             return
         applied_count, closed_delta, commit_timings = applied
+        now_mono = self._sweep_clock()
+        interval_s = (
+            max(0.001, now_mono - previous_commit_monotonic) if previous_commit_monotonic else 0.0
+        )
+        delta_checked = len(state.completed_set) - previous_checked_count
+        rolling_rate = round(delta_checked / interval_s, 3) if interval_s > 0 else None
         state.commit_count += 1
-        state.last_commit_monotonic = self._sweep_clock()
+        state.last_commit_monotonic = now_mono
         progress_started = time.perf_counter()
         self._persist_sweep_batch_progress(
             state,
@@ -1284,13 +1367,6 @@ class JobAvailabilityService:
         progress_ms = (time.perf_counter() - progress_started) * 1000.0
         state.phase_totals["progressWriteMs"] = (
             state.phase_totals.get("progressWriteMs", 0.0) + progress_ms
-        )
-        now_mono = self._sweep_clock()
-        elapsed_run_s = (
-            max(0.001, now_mono - state.started_monotonic) if state.started_monotonic else 0.0
-        )
-        rolling_rate = (
-            round(len(state.completed_set) / elapsed_run_s, 3) if elapsed_run_s > 0 else None
         )
         validator_now = self._validator_timing_snapshot()
         self._log_sweep_event(
@@ -2280,6 +2356,8 @@ class JobAvailabilityService:
     ) -> tuple[str, dict[str, Any], dict[str, Any], bool] | None:
         availability_id = str(item["availabilityId"])
         scope = str(item["scope"])
+        if scope not in {"canonical", "custom_saved"}:
+            return None
         if scope == "custom_saved" and not self._custom_manifest_entry(
             read_json(self.priority_manifest_path, {}), availability_id
         ):

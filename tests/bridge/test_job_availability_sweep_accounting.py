@@ -350,3 +350,52 @@ def test_check_failed_results_are_counted_and_do_not_close_rows(tmp_path: Path) 
     assert completed_logs[0]["checkFailedCount"] == 1
     assert completed_logs[0]["schedulerIdleMs"] >= 0.0
     assert completed_logs[0]["targetMapMs"] >= 0.0
+
+
+def test_prepare_and_worker_failures_record_check_failed_evidence(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    data_dir, _plan = _write_sweep_fixture(tmp_path, 2)
+    lifecycle = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
+    lifecycle.pop("job-1", None)
+    write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
+    logs: list[tuple[str, str, dict[str, Any]]] = []
+    service = JobAvailabilityService(
+        data_dir=data_dir,
+        local_store_factory=lambda: None,
+        validator=object(),
+        enforce_direct=True,
+        apply_batch_size=4,
+        bridge_log=lambda level, event, **fields: logs.append((level, event, fields)),
+    )
+    original_check = service._check_sweep_row
+
+    def flaky_check(row: dict[str, Any]) -> dict[str, Any] | None:
+        if row.get("availabilityId") == "availability_0":
+            raise RuntimeError("worker blew up")
+        return original_check(row)
+
+    monkeypatch.setattr(service, "_check_sweep_row", flaky_check)
+    service.start_sweep_from_plan(max_concurrent=2)
+    assert _wait_for_sweep(service)
+
+    progress = read_json(data_dir / "jobs-availability-sweep-progress.json", {})
+    assert progress["state"] == "completed"
+    assert progress["checkedCount"] == 2
+    assert progress["closedCount"] == 0
+    assert progress["leftCount"] == 0
+    checkpoints = read_json(data_dir / "jobs-availability-direct-checkpoints.json", {})
+    checkpoint_kinds = {row["availabilityId"]: row["kind"] for row in checkpoints.get("rows", [])}
+    assert checkpoint_kinds == {
+        "availability_0": "check_failed",
+        "availability_1": "check_failed",
+    }
+    lifecycle_after = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
+    assert "" not in lifecycle_after
+    assert lifecycle_after["job-0"]["availabilityStatus"] == "available"
+    completed_logs = [
+        fields for _, event, fields in logs if event == "availability_sweep_completed"
+    ]
+    assert len(completed_logs) == 1
+    assert completed_logs[0]["checkedCount"] == 2
+    assert completed_logs[0]["checkFailedCount"] == 2

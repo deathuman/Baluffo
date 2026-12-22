@@ -426,6 +426,7 @@ def test_auto_concurrency_ramps_steps_back_freezes_and_records_reason(
     state.window_checks = 30
     service._maybe_adapt_sweep_concurrency(state)
     assert state.concurrency_limit == 6
+    assert state.concurrency_ceiling == 6
     assert state.concurrency_limited_by == "throughputPlateau"
     frozen_log_count = len(logs)
     clock[0] = 240.0
@@ -501,6 +502,62 @@ def test_auto_concurrency_ramps_steps_back_freezes_and_records_reason(
 
     assert reason_after_window(timeout_rise) == (4, "timeoutRate")
     assert reason_after_window(lambda _v, p: p.update(cpuFraction=0.75)) == (4, "cpu")
+
+    cap_state = fresh_state()
+    cap_state.concurrency_limit = 16
+    cap_state.concurrency_ceiling = 16
+    service._maybe_adapt_sweep_concurrency(cap_state)
+    assert cap_state.concurrency_limit == 16
+    assert cap_state.concurrency_limited_by == ""
+    cap_log = [fields for _, event, fields in logs if event == "availability_sweep_concurrency"][-1]
+    assert cap_log["limitReason"] == ""
+    assert cap_log["poolCeilingReached"] is True
+
+
+def test_sweep_target_map_resolves_custom_saved_rows_once(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    manifest = {
+        "schemaVersion": 2,
+        "rows": [
+            {
+                "availabilityId": "availability_custom",
+                "jobLink": "https://private.example/jobs/1",
+                "priority": "saved_daily",
+                "scope": "custom_saved",
+            }
+        ],
+    }
+    (data_dir / "jobs-availability-priority.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    write_job_lifecycle_state(
+        data_dir / "local-user-data" / "jobs-custom-availability-state.json",
+        {
+            "availability_custom": {
+                "availabilityId": "availability_custom",
+                "availabilityStatus": "unavailable",
+                "status": "active",
+                "jobLink": "https://private.example/jobs/1",
+            }
+        },
+    )
+    service = JobAvailabilityService(
+        data_dir=data_dir,
+        local_store_factory=lambda: None,
+        validator=object(),
+        enforce_direct=True,
+    )
+    targets = service._build_sweep_targets(["availability_custom", "availability_missing"])
+    assert "availability_missing" not in targets
+    lifecycle_key, scope, state_path, entry = targets["availability_custom"]
+    assert lifecycle_key == "availability_custom"
+    assert scope == "custom_saved"
+    assert state_path == service.custom_lifecycle_path
+    assert entry["availabilityId"] == "availability_custom"
+    assert entry["availabilityStatus"] == "unavailable"
+    assert entry["jobLink"] == "https://private.example/jobs/1"
+    assert entry["source"] == "custom_saved"
 
 
 def test_default_sweep_health_probe_uses_admin_routes_and_accept_metrics(
