@@ -621,6 +621,9 @@ def _dict_location_fragments(location_value: dict[str, Any]) -> list[str]:
     ):
         return [valid_country] if valid_country else []
     if text and valid_country:
+        # Explicit country fields win over two-letter state/country collisions.
+        if _normalize_location_key(valid_country) in _REGION_COUNTRY_CODE_COLLISIONS:
+            return [f"{valid_country}, {text}"]
         return [f"{text}, {valid_country}"]
     if text:
         return [text]
@@ -1312,6 +1315,8 @@ def _two_letter_region_location(
         if city_country == last_region_country:
             return city, last_region_country, ""
         if not city_country:
+            if last_code.lower() in _REGION_COUNTRY_CODE_COLLISIONS:
+                return city, last_region_country, ""
             return city, normalize_country(last_code), ""
     return city, last_region_country, ""
 

@@ -118,6 +118,43 @@ def test_location_parser_keeps_uppercase_na_country_code() -> None:
 
 
 @pytest.mark.parametrize(
+    ("value", "expected_city", "expected_country"),
+    [
+        ("MS", "", "MS"),
+        ("Jackson, MS", "Jackson", "US"),
+        ("Jackson, MS, United States", "Jackson", "US"),
+    ],
+)
+def test_location_parser_handles_ms_state_and_country(
+    value: str, expected_city: str, expected_country: str
+) -> None:
+    assert parse_generic_location_fields(value) == (expected_city, expected_country, "")
+    details = normalize_location_details(value)
+    assert (details["city"], details["country"]) == (expected_city, expected_country)
+    if expected_city:
+        assert details["locations"] == [{"city": expected_city, "country": expected_country}]
+        assert details["locationSummary"] == f"{expected_city}, {expected_country}"
+    else:
+        assert details["locations"] == []
+        assert details["locationSummary"] == ""
+
+
+def test_location_parser_keeps_montserrat_row_country_ms() -> None:
+    row = {
+        "title": "Game Developer",
+        "company": "Montserrat Games",
+        "city": "Brades",
+        "country": "MS",
+    }
+    details = normalize_location_details(row)
+    assert details["city"] == "Brades"
+    assert details["country"] == "MS"
+    assert details["locations"] == [{"city": "Brades", "country": "MS"}]
+    assert details["locationSummary"] == "Brades, MS"
+    assert normalize_location_details({"country": "MS"})["country"] == "MS"
+
+
+@pytest.mark.parametrize(
     "value",
     [
         "東京",
