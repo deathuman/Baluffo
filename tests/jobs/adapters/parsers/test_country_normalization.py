@@ -303,7 +303,7 @@ def test_location_parser_does_not_decode_url_fragment_as_compact_slug() -> None:
 @pytest.mark.parametrize(
     ("slug", "expected_length", "expected_separators"),
     [
-        ("US-" + "A" * 196 + "-X", 200, 2),
+        ("US-" + "A" * 195 + "-X", 200, 2),
         ("-".join(["Ca"] * 13), 38, 12),
     ],
 )
