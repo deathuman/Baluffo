@@ -326,10 +326,11 @@ export function deriveAdminRunsModel(
       isContextParent: true
     });
   });
-  const sourceRows = [...lookupByKey.values(), ...activeByKey.values()];
+  const sourceByKey = new Map(lookupByKey);
+  activeByKey.forEach((row, key) => sourceByKey.set(key, row));
   const currentRowsWithChildren = attachPipelineChildren(
     sortCurrentRows(Array.from(activeByKey.values())),
-    sourceRows,
+    Array.from(sourceByKey.values()),
     nowMs
   );
   const liveRows = currentRowsWithChildren.filter(row => Boolean(row?.isLive));

@@ -95,7 +95,7 @@ test("deriveAdminRunsModel shows the active sweep under its pipeline row", () =>
   );
 
   assert.deepEqual(model.currentRows.map(row => row.runId), ["pipeline_1", "sweep_1"]);
-  assert.equal(model.currentRows[0].pipelineChildren[0].runId, "sweep_1");
+  assert.deepEqual(model.currentRows[0].pipelineChildren.map(row => row.runId), ["sweep_1"]);
   assert.deepEqual(model.liveTypes, ["availability_sweep"]);
   assert.equal(model.hasLiveRuns, true);
   assert.deepEqual(model.visibleCompletedRows.map(row => row.runId), ["data_quality_1"]);
