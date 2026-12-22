@@ -241,8 +241,7 @@ export function evaluateFailedSources(healthData) {
   lines.push(...browserFallbackOutcomeLines(outcome));
   lines.push(...browserFallbackDemandLines(kpis.browserFallbackDemand));
   if (lines.length === 0) {
-    const pct = Math.round(failedRatio * 100);
-    lines.push(`${pct}% of sources had fetch errors.`);
+    lines.push(`${HARD_FAILURE_WARN_PERCENT}% or more of sources had fetch errors.`);
   }
   return {
     id: "failed_sources",

@@ -196,10 +196,13 @@ test("failed-source threshold applies to ratio-only payloads without outcomes", 
     }),
     null
   );
-  assert.ok(
-    evaluateFailedSources({
-      kpis: { lastSuccessfulFetchAge: "1h", failedSourceRatioLatest: 0.03 }
-    })
+  const atThreshold = evaluateFailedSources({
+    kpis: { lastSuccessfulFetchAge: "1h", failedSourceRatioLatest: 0.03 }
+  });
+  assert.ok(atThreshold);
+  assert.equal(
+    atThreshold.summary,
+    "The last fetch had these source results:\n3% or more of sources had fetch errors."
   );
 });
 
@@ -341,7 +344,7 @@ test("active fetch payload without source outcomes renders no card or ratio fall
   assert.ok(activeWithOutcome);
   assert.match(activeWithOutcome.summary, /93 sources had hard errors\./);
   assert.match(activeWithOutcome.summary, /28 sources kept zero jobs\./);
-  assert.doesNotMatch(activeWithOutcome.summary, /of sources had fetch errors/);
+  assert.doesNotMatch(activeWithOutcome.summary, /3% or more of sources had fetch errors/);
 });
 
 test("failed-source dismissal uses the shared key and four hour TTL", async () => {

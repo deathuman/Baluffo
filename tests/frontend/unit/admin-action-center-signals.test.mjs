@@ -327,7 +327,7 @@ test("active-fetch summary keeps the last completed source outcomes card until a
   await controller.pollActionCenter({ includeStorage: false });
   assert.match(refs.actionCenterItemsEl.innerHTML, /data-signal="failed_sources"/);
   assert.ok(refs.actionCenterItemsEl.innerHTML.includes(fullCard));
-  assert.doesNotMatch(refs.actionCenterItemsEl.innerHTML, /% of sources had fetch errors/);
+  assert.doesNotMatch(refs.actionCenterItemsEl.innerHTML, /3% or more of sources had fetch errors/);
 
   await controller.pollActionCenter({ includeStorage: false });
   assert.doesNotMatch(refs.actionCenterItemsEl.innerHTML, /data-signal="failed_sources"/);
