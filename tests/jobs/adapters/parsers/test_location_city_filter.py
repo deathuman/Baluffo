@@ -6,6 +6,8 @@ from src.jobs.adapters.parsers.location import normalize_location_details
 from src.jobs.text_utils import (
     classify_city_filter_rejection,
     get_city_filter_option_values,
+    invalid_location_reason,
+    sanitize_location_text,
 )
 
 
@@ -47,6 +49,16 @@ def test_appdata_city_dropdown_pollutants_are_not_filter_eligible(value: str) ->
 )
 def test_appdata_city_false_positives_remain_filter_eligible(value: str) -> None:
     assert classify_city_filter_rejection(value) == ""
+
+
+def test_city_filter_allowed_tokens_stay_valid_city_values() -> None:
+    for value in ("Singapore", "McLean", "Newport News", "Brighton and Hove"):
+        assert invalid_location_reason(value, field_name="city") == ""
+        assert sanitize_location_text(value, field_name="city") == (value, "")
+    assert sanitize_location_text("Japan", field_name="city") == (
+        "",
+        "invalid_city_semantic_noise",
+    )
 
 
 def test_city_filter_compound_values_split_only_with_matching_country_hints() -> None:

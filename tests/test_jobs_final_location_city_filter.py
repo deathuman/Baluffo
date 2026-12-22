@@ -43,6 +43,27 @@ def test_final_location_quality_guardrail_cleans_dropdown_pollution_from_locatio
     assert _apply_final_location_quality_guardrail(rows)["invalidLocationFieldCount"] == 0
 
 
+def test_final_location_guardrail_keeps_allowed_city_tokens_from_country_names() -> None:
+    rows: list[dict[str, Any]] = [
+        {
+            "title": "Game Engineer",
+            "company": "Studio",
+            "city": "Singapore",
+            "country": "SG",
+            "locations": [{"city": "Singapore", "country": "SG"}],
+            "locationSummary": "Singapore, SG",
+            "jobLink": "https://example.com/jobs/singapore",
+        }
+    ]
+
+    _apply_final_location_quality_guardrail(rows)
+
+    assert rows[0]["city"] == "Singapore"
+    assert rows[0]["country"] == "SG"
+    assert rows[0]["locations"] == [{"city": "Singapore", "country": "SG"}]
+    assert rows[0]["locationSummary"] == "Singapore, SG"
+
+
 def test_final_location_guardrail_cleans_site_text_and_invalid_country_codes() -> None:
     rows: list[dict[str, Any]] = [
         {

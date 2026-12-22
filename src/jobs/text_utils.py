@@ -786,6 +786,11 @@ def _invalid_location_reason_impl(value: Any, field_name: str = "city") -> str:
     text = sanitize_public_text(value)
     if not text:
         return ""
+    if (
+        field_name == "city"
+        and normalize_city_noise_text(text) in load_city_noise_contract()["cityFilterAllowedTokens"]
+    ):
+        return ""
     lowered = norm_text(text)
     if field_name == "city" and (
         lowered in CITY_FILTER_ONLY_TOKENS

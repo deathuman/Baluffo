@@ -120,10 +120,10 @@ function isCityNoiseFragment(value) {
   const text = normalizeCityNoiseText(value);
   if (!text) return false;
   const contract = CITY_NOISE_CONTRACT || {};
-  if (Array.isArray(contract.knownJunkTokens) && contract.knownJunkTokens.includes(text)) return true;
-  if (Array.isArray(contract.proseFragments) && contract.proseFragments.some(fragment => text.includes(fragment))) return true;
-  if (Array.isArray(contract.placeholderFragments) && contract.placeholderFragments.some(fragment => text.includes(fragment))) return true;
-  return Array.isArray(contract.sentencePrefixes) && contract.sentencePrefixes.some(prefix => matchesCitySentencePrefix(text, prefix));
+  if (contract.knownJunkTokens?.includes(text)) return true;
+  if (contract.proseFragments?.some(fragment => text.includes(fragment))) return true;
+  if (contract.placeholderFragments?.some(fragment => text.includes(fragment))) return true;
+  return Boolean(contract.sentencePrefixes?.some(prefix => matchesCitySentencePrefix(text, prefix)));
 }
 
 export function isValidCountry(country) {
@@ -212,6 +212,7 @@ function invalidLocationReason(value, field = "city") {
   const text = sanitizePublicText(value);
   if (!text) return "";
   const lowered = text.toLowerCase();
+  if (field === "city" && CITY_NOISE_CONTRACT?.cityFilterAllowedTokens?.includes(normalizeCityNoiseText(text))) return "";
   if (field === "city" && isCityFilterOnlyNoise(text)) {
     return `invalid_${field}_semantic_noise`;
   }
@@ -270,7 +271,7 @@ function classifyCityFilterRejection(value) {
   if (!text) return "empty";
   const normalized = normalizeCityNoiseText(text);
   const contract = CITY_NOISE_CONTRACT || {};
-  if (Array.isArray(contract.cityFilterAllowedTokens) && contract.cityFilterAllowedTokens.includes(normalized)) return "";
+  if (contract.cityFilterAllowedTokens?.includes(normalized)) return "";
   if (invalidLocationReason(text, "city")) return "semantic_location_noise";
   if (CITY_FILTER_TIME_RE.test(text)) return "time_fragment";
   if (CITY_FILTER_CSS_UNIT_RE.test(text) && !/\b(?:st|saint)\./i.test(text)) return "css_fragment";
