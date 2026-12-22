@@ -48,6 +48,22 @@ Five rules the guardrail enforces so this cannot quietly regress:
 
 ## [Unreleased]
 
+## [0.3.107] - 2026-12-22
+
+### Availability sweep
+
+- Validator reuse and timings: the availability validator now reuses one HTTP client across checks instead of creating a new client for each request, resolves DNS once per redirect hop, and records time spent in each check stage plus timeout and error counts in the sweep log. The 1-second per-host pacing, 12-second timeout, redirect, security and response-size limits stay unchanged.
+- Earlier feed commits: the sweep now commits the first confirmed closed row immediately and keeps in-flight checks running. On the first batch, if no closure occurs, it commits after 250 checked rows. Later closure commits wait for 250 ready rows or 120 seconds since the last commit, with at least 30 seconds between commits, and bulk commits stay at 4,000 rows. The end of the pool still flushes remaining rows, and each commit updates the feed with one rewrite. A one-read target map resolves standard and saved custom rows together, and feed export reuses rows already read.
+- Measured adaptive concurrency: when no worker count is set, the sweep starts at 4 workers and checks a 60-second window after at least 20 checks. It adds 2 workers while checks per second rise by at least 10% and four health gates pass: admin route p95 at most 1 second across the four polled routes, zero new accept stalls, timeout and error rate rise at most 2 points, and CPU below 70% of one core. A failed step drops back one step and freezes the ceiling with the reason recorded (`adminHealth`, `timeoutRate`, `cpu` or `throughputPlateau`). An explicit worker count stays fixed. The pool ceiling is 16, and reaching it is not a failure.
+- Failed checks leave evidence: if preparing a row or running a check fails, the sweep now writes an explicit `check_failed` result and checkpoint instead of silently marking the row done. An unresolved row scope skips the lifecycle write.
+- Real sample projection: on a 200-URL read-only sample from published job links (one URL per host, not a full-host run), 4, 8, 12 and 16 workers gave 3.555, 4.464, 4.801 and 5.057 checks per second, projecting 3.12, 2.49, 2.31 and 2.19 hours for a 39,943-row pool.
+- Local live-shape rehearsal: on 39,943 rows with 4,026 known-dead rows first and replayed network waits at 0.02 scale, the old code took 311.97 s and the new code 270.16 s (1.15x). Both checked 39,943 rows, closed 4,026 and left 0. Live rows stayed intact (35,917), closed rows were absent from JSON and SQLite, and the new code made 11 feed rewrites across 11 commits (old code: 10). The controller stepped 4 to 6 workers, then dropped to 4 and froze on `throughputPlateau`. At unscaled waits, the first closure committed in 4.45 s after 1 check, and the closed row was gone from JSON and SQLite (39,942 rows each). Every-second polling recorded zero accept stalls, zero SQLite busy delta, zero browser-fallback demand, and admin route p95 at most 576 ms. The 1-second per-host pacing stays; measured pace wait was 2.6 s on the sample and 0.2 s in the rehearsal (0.93% shared-host rows), so pacing was not the main limit.
+- Documentation: DATA_CONTRACT.md and admin-bridge-api.md now record the commit rule, target map, rolling rate definition, health gates, frozen ceiling, `check_failed` evidence and the measured sample and rehearsal numbers.
+
+### Notes
+
+- The sweep still runs after pipeline publish. No new screens, Operations rows or user-facing fields are added. No data format changes for public feeds, saved jobs, notes or synced rows. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
+
 ## [0.3.106] - 2026-12-21
 
 ### Availability sweep
@@ -106,24 +122,3 @@ Five rules the guardrail enforces so this cannot quietly regress:
 ### Notes
 
 - No data format changed for feeds, saved jobs, notes, or synced rows. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
-
-## [0.3.102] - 2026-12-20
-
-### Non-job filtering
-
-- NetEase career-blog links: editorial article links with `/top-content/` paths are rejected by URL in rendered cards, static lanes, detail links and finalize, while real hiring slugs are kept (including `/blog/we-are-hiring`, `/blog/jobs`, `/press/join-our-team` and `/careers/news/join-us`). The editorial-title guard rejects how-to, tips-for and how-leaders headlines without dropping role titles.
-- Shared classifier: fetch and finalize now use the same non-job classifier, and finalize reports removals per group in `nonJobRowsRemovedByGroup` alongside `nonJobRowsRemoved`. Fixed `is_non_job_provider_row` so it catches live non-job rows instead of matching none.
-- Adapter fixes: Wolf Haus Games no longer imports PC Gamer, Polygon and GamingTrend articles; Linktree keeps only real job links and repairs the company name and title prefix on the 17 real Linktree jobs; CyberAgent event and seminar pages are rejected unless they are real job openings.
-- Static and social cleanup: shared static lanes remove site chrome, legal pages, language switchers, social links, photos, numeric and placeholder links across all sources. LinkedIn `/feed/update/` posts and share links are rejected.
-- Job PDFs: real single-opening job PDFs stay and get clean titles and locations; guide PDFs and other non-job PDFs are rejected.
-- Finalize cleanup: finalization removes already-published non-job rows for every group, including rows carried from the previous feed, reports the removals and stays idempotent: a second pass removes 0 rows and keeps real jobs. On a live-sized 39,573-row verification set, 656 non-job rows were removed and 38,917 rows stayed.
-- Most Recent sorting: dated rows now come first, newest posted date first, and rows with a blank posted date come after them instead of being hidden. Fetched time no longer stands in for a missing posted date.
-
-### Storage and integrity
-
-- Cleanup time budget warning: the time budget now counts only cleanup's own run time, not time spent waiting behind a running pipeline, so the false Action Center warning is gone. The warning still fires when storage growth exceeds the budget or the cleanup run itself overruns.
-- Incomplete integrity check: an integrity check that cannot finish within its 120-second budget is reported as `incomplete` instead of a failed check, and no longer looks like a storage failure.
-
-### Notes
-
-- No data format changed for feeds, saved jobs, notes or synced rows. Existing published rows are cleaned on the next finalize run. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.

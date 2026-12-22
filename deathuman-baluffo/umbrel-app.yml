@@ -4,7 +4,7 @@ name: Baluffo
 tagline: Find and save game industry jobs
 icon: https://raw.githubusercontent.com/deathuman/Baluffo/main/packaging/baluffo.png
 category: Development
-version: "0.3.106"
+version: "0.3.107"
 port: 8877
 description: >-
   Discover game industry jobs from studios worldwide. Filter openings, save jobs,
@@ -19,19 +19,23 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Release 0.3.106
+  Release 0.3.107
 
 
   **Availability sweep**
 
-  - Whole-pool sweep without fixed caps: an availability sweep now plans and checks its entire eligible pool in priority order, with rows that already have a 404/410 checkpoint first, then saved and oldest-first rotation. The fixed limits are gone: the 1,000-check total cap, the 25-checks-per-domain cap, the 20,000-entry checkpoint cap and the 500-entry shadow-result cap. Rows are no longer deferred behind a cap.
+  - Validator reuse and timings: the availability validator now reuses one HTTP client across checks instead of creating a new client for each request, resolves DNS once per redirect hop, and records time spent in each check stage plus timeout and error counts in the sweep log. The 1-second per-host pacing, 12-second timeout, redirect, security and response-size limits stay unchanged.
 
-  - Resumable sweep progress: a new private progress file, `jobs-availability-sweep-progress.json`, records the planned pool, the rows already checked, the rows still pending, the planned, checked, closed and left counts, and the reason work stopped. Progress is saved before checks start and after every committed batch. If a sweep stops for a pipeline finalize, app shutdown, an apply failure or a sweep failure, the next pipeline publication or bridge startup resumes the pending rows instead of starting over or dropping rows. A completed sweep is not repeated.
+  - Earlier feed commits: the sweep now commits the first confirmed closed row immediately and keeps in-flight checks running. On the first batch, if no closure occurs, it commits after 250 checked rows. Later closure commits wait for 250 ready rows or 120 seconds since the last commit, with at least 30 seconds between commits, and bulk commits stay at 4,000 rows. The end of the pool still flushes remaining rows, and each commit updates the feed with one rewrite. A one-read target map resolves standard and saved custom rows together, and feed export reuses rows already read.
 
-  - Honest sweep counts and stop reasons: the existing Operations row and the sweep logs now show planned, checked, closed and left counts. Left is 0 for a completed sweep; otherwise it reports the exact rows left and the stop reason: `finalize_pending`, `shutdown`, `apply_failed` or `sweep_failed`. While a long batch runs, the Operations row refreshes its in-flight counts every 30 seconds; the saved progress still advances only when a batch commits. A validator error now records a failed-check result instead of silently counting the row as checked.
+  - Measured adaptive concurrency: when no worker count is set, the sweep starts at 4 workers and checks a 60-second window after at least 20 checks. It adds 2 workers while checks per second rise by at least 10% and four health gates pass: admin route p95 at most 1 second across the four polled routes, zero new accept stalls, timeout and error rate rise at most 2 points, and CPU below 70% of one core. A failed step drops back one step and freezes the ceiling with the reason recorded (`adminHealth`, `timeoutRate`, `cpu` or `throughputPlateau`). An explicit worker count stays fixed. The pool ceiling is 16, and reaching it is not a failure.
 
-  - Kept sweep limits: every remaining limit protects a measured resource or safety bound, not the amount of work. Per check: a 12.0-second request timeout, a 1.0-second minimum between checks of the same host, 4 redirect hops (clamp 8), a 500,000-byte response body cap that matches the page parser, and 1 browser fallback per validator. Sweep concurrency defaults to 4 workers (clamp 1-8), and every planned row still runs in the same sweep.
+  - Failed checks leave evidence: if preparing a row or running a check fails, the sweep now writes an explicit `check_failed` result and checkpoint instead of silently marking the row done. An unresolved row scope skips the lifecycle write.
 
-  - Measured sweep bounds: results apply in batches of 4,000 checks per commit, which is transaction and resume granularity, not a work cap. On a 40,000-row local rehearsal with stubbed network, 500-row batches reached 16,022 checked in 280 seconds across 32 commits, while 4,000-row batches finished all 40,000 in 145.0 seconds across 10 commits. The 30-second Operations heartbeat keeps a long batch (about 17 minutes at the worst-case 4 checks per second) below the 10-minute stalled threshold and the 1-hour reaper lease. Shutdown waits up to 15 seconds (one 12-second request timeout plus margin) for in-flight checks and the final progress write; if that runs out, the last saved progress resumes on the next start.
+  - Real sample projection: on a 200-URL read-only sample from published job links (one URL per host, not a full-host run), 4, 8, 12 and 16 workers gave 3.555, 4.464, 4.801 and 5.057 checks per second, projecting 3.12, 2.49, 2.31 and 2.19 hours for a 39,943-row pool.
+
+  - Local live-shape rehearsal: on 39,943 rows with 4,026 known-dead rows first and replayed network waits at 0.02 scale, the old code took 311.97 s and the new code 270.16 s (1.15x). Both checked 39,943 rows, closed 4,026 and left 0. Live rows stayed intact (35,917), closed rows were absent from JSON and SQLite, and the new code made 11 feed rewrites across 11 commits (old code: 10). The controller stepped 4 to 6 workers, then dropped to 4 and froze on `throughputPlateau`. At unscaled waits, the first closure committed in 4.45 s after 1 check, and the closed row was gone from JSON and SQLite (39,942 rows each). Every-second polling recorded zero accept stalls, zero SQLite busy delta, zero browser-fallback demand, and admin route p95 at most 576 ms. The 1-second per-host pacing stays; measured pace wait was 2.6 s on the sample and 0.2 s in the rehearsal (0.93% shared-host rows), so pacing was not the main limit.
+
+  - Documentation: DATA_CONTRACT.md and admin-bridge-api.md now record the commit rule, target map, rolling rate definition, health gates, frozen ceiling, `check_failed` evidence and the measured sample and rehearsal numbers.
 storage:
   dataRoot: data
