@@ -178,9 +178,7 @@ export function evaluateFailedSources(healthData) {
     ? totalSourcesValue
     : 0;
   const hardWarning = hardFailureThresholdMet(hardSources, totalSources, failedRatio, hasHardField);
-  if (!hardWarning && zeroJobsKept <= 0 && skippedOrExcluded <= 0 && zeroReview <= 0) {
-    return null;
-  }
+  if (!hardWarning) return null;
 
   const lines = [];
   if (hardSources > 0) {

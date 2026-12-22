@@ -111,7 +111,7 @@ test("failed-source copy separates zero-yield and browser-fallback counts", asyn
   assert.equal((html.match(/class="action-center-signal /g) || []).length, 1);
 });
 
-test("zero-kept review is not hidden behind a zero failure ratio", async () => {
+test("zero-kept review alone does not open the source outcomes card", async () => {
   const { refs, controller } = createFixture({
     getBridge: async path => {
       if (path === "/ops/fetch-kpis?view=summary") {
@@ -134,9 +134,10 @@ test("zero-kept review is not hidden behind a zero failure ratio", async () => {
 
   await controller.pollActionCenter({ includeStorage: false });
   const html = refs.actionCenterItemsEl.innerHTML;
-  assert.match(html, /1,207 zero-kept sources need review/);
-  assert.match(html, /data-signal="failed_sources"/);
+  assert.doesNotMatch(html, /data-signal="failed_sources"/);
+  assert.doesNotMatch(html, /zero-kept/);
   assert.doesNotMatch(html, /Retry failed/);
+  assert.match(html, /No immediate action from core signals\. Storage check pending\./);
 });
 
 test("browser fallback probe failure is visible in the action center", async () => {

@@ -203,22 +203,101 @@ test("failed-source threshold applies to ratio-only payloads without outcomes", 
   );
 });
 
-test("non-hard source outcomes keep their own warning trigger below three percent", () => {
-  const signal = evaluateFailedSources({
+function outcomeHealth(hardSources, totalSources, extra = {}) {
+  return {
     kpis: {
       lastSuccessfulFetchAge: "1h",
-      failedSourceRatioLatest: 1 / 1180,
+      failedSourceRatioLatest: hardSources / totalSources,
       sourceOutcomeSummary: {
-        totalSources: 1180,
-        hardFailedSources: 1,
-        zeroJobsKeptSources: 35
+        totalSources,
+        hardFailedSources: hardSources,
+        retryableHardFailedSources: hardSources,
+        ...extra
       }
     }
-  });
+  };
+}
 
-  assert.ok(signal);
-  assert.match(signal.summary, /1 source had a hard error\./);
-  assert.match(signal.summary, /35 sources kept zero jobs\./);
+test("source outcomes card opens only from the hard-error threshold with and without non-hard rows", () => {
+  const nonHard = {
+    zeroJobsKeptSources: 400,
+    skippedOrExcludedSources: 500,
+    zeroKeptNeedsReviewNonFailedSources: 350,
+    browserFallbackRecommendedSources: 10,
+    browserFallbackAttemptedSources: 12,
+    browserFallbackFailedSources: 2
+  };
+  for (const [hard, total] of [[29, 1000], [35, 1180]]) {
+    assert.equal(evaluateFailedSources(outcomeHealth(hard, total)), null);
+    assert.equal(evaluateFailedSources(outcomeHealth(hard, total, nonHard)), null);
+  }
+
+  const atThreshold = evaluateFailedSources(outcomeHealth(30, 1000));
+  assert.ok(atThreshold);
+  assert.equal(
+    atThreshold.summary,
+    "The last fetch had these source results:\n30 sources had hard errors."
+  );
+  assert.deepEqual(atThreshold.actions, ["review", "retry_failed", "dismiss"]);
+
+  const withDetails = evaluateFailedSources(
+    outcomeHealth(30, 1000, {
+      zeroJobsKeptSources: 40,
+      skippedOrExcludedSources: 600,
+      zeroKeptNeedsReviewNonFailedSources: 35,
+      browserFallbackRecommendedSources: 5,
+      browserFallbackAttemptedSources: 64,
+      browserFallbackFailedSources: 0
+    })
+  );
+  assert.ok(withDetails);
+  assert.equal(
+    withDetails.summary,
+    [
+      "The last fetch had these source results:",
+      "30 sources had hard errors.",
+      "40 sources kept zero jobs.",
+      "600 sources were skipped or excluded.",
+      "35 other zero-kept sources need review.",
+      "5 sources need browser fallback.",
+      "64 sources attempted fallback."
+    ].join("\n")
+  );
+
+  assert.ok(evaluateFailedSources(outcomeHealth(31, 1000, nonHard)));
+  assert.ok(evaluateFailedSources(outcomeHealth(36, 1180)));
+  assert.ok(evaluateFailedSources(outcomeHealth(36, 1180, nonHard)));
+  assert.ok(evaluateFailedSources(outcomeHealth(93, 1168)));
+});
+
+test("non-hard source outcomes alone never open the card", () => {
+  assert.equal(evaluateFailedSources(outcomeHealth(1, 1180, { zeroJobsKeptSources: 35 })), null);
+  assert.equal(
+    evaluateFailedSources({
+      kpis: {
+        lastSuccessfulFetchAge: "1h",
+        failedSourceRatioLatest: 0,
+        sourceOutcomeSummary: {
+          totalSources: 1180,
+          hardFailedSources: 0,
+          zeroJobsKeptSources: 1000,
+          skippedOrExcludedSources: 400,
+          zeroKeptNeedsReviewNonFailedSources: 900,
+          browserFallbackRecommendedSources: 50,
+          browserFallbackAttemptedSources: 60,
+          browserFallbackFailedSources: 5
+        },
+        browserFallbackDemand: {
+          attempts: 60,
+          refused: 0,
+          pages: 60,
+          servedEmptyEnvironment: 0,
+          servedEmptyPage: 3
+        }
+      }
+    }),
+    null
+  );
 });
 
 test("failed-source dismissal uses the shared key and four hour TTL", async () => {

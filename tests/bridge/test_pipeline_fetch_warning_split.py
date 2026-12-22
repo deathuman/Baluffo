@@ -36,6 +36,32 @@ def test_fetch_failure_warning_reports_split_counts() -> None:
     )
 
 
+def test_pipeline_fetch_warning_threshold_stays_unchanged() -> None:
+    service = make_pipeline_service()
+
+    def warning_for(hard: int, total: int, **extra: Any) -> dict[str, Any] | None:
+        return service._fetch_failure_warning(
+            {
+                "summary": {
+                    "sourceCount": total,
+                    "failedSources": hard,
+                    "hardFailedSources": hard,
+                    **extra,
+                }
+            }
+        )
+
+    assert warning_for(29, 1000) is None
+    assert warning_for(35, 1180) is None
+    assert warning_for(29, 1000, zeroJobsKeptSources=400, skippedOrExcludedSources=500) is None
+    at_threshold = warning_for(30, 1000)
+    assert at_threshold is not None
+    assert at_threshold["kind"] == "fetch_sources_failed"
+    above_threshold = warning_for(36, 1180)
+    assert above_threshold is not None
+    assert above_threshold["kind"] == "fetch_sources_failed"
+
+
 def test_pipeline_completes_without_fetch_warning_for_one_error_in_large_run() -> None:
     status: dict[str, Any] = {
         "active": True,
