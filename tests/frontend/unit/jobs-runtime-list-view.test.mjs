@@ -99,6 +99,30 @@ test("jobs list view keeps the generic empty message for filter misses", () => {
   assert.equal(resultsSummary.textContent, "Showing 0 jobs (1 loaded)");
 });
 
+test("jobs list view paginates ten jobs per page and reports the page range", () => {
+  const previousWindow = globalThis.window;
+  globalThis.window = {
+    requestAnimationFrame: callback => {
+      if (typeof callback === "function") callback();
+      return 1;
+    }
+  };
+
+  try {
+    const jobs = Array.from({ length: 25 }, (_, index) => ({
+      id: String(index + 1),
+      title: `Job ${index + 1}`,
+      company: "Studio",
+      country: "NL"
+    }));
+    const { jobsList, resultsSummary } = renderJobsList(jobs);
+    assert.equal((jobsList.innerHTML.match(/<article>/g) || []).length, 10);
+    assert.match(resultsSummary.textContent, /Showing 1-10 of 25 jobs/);
+  } finally {
+    globalThis.window = previousWindow;
+  }
+});
+
 test("jobs list view explains the expected first-run empty state", () => {
   const { jobsList, resultsSummary } = renderJobsList([], {
     displayOptions: { emptyStateReason: "first_run_bootstrap" }

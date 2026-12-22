@@ -290,7 +290,7 @@ test("jobs events controller handles filter UI, resize, storage, and keyboard na
   assert.deepEqual(calls.quickVisibility, [["new-only", true]]);
   assert.deepEqual(calls.storage, ["signal-1"]);
   assert.deepEqual(calls.goToPage, [2]);
-  assert.equal(pageState.itemsPerPage, 14);
+  assert.equal(pageState.itemsPerPage, 10);
 });
 
 test("jobs search clear button empties the query and reapplies filters", () => {
