@@ -9,7 +9,11 @@ from typing import Any
 
 import pytest
 
-from src.bridge.fetch_report_summary import compact_fetch_report_summary_payload
+from src.bridge.fetch_report_summary import (
+    compact_fetch_report_summary_payload,
+    compact_last_completed_summary_payload,
+    load_last_completed_fetch_summary_artifact,
+)
 from src.shared import fetch_report_identity as identity_module
 from src.shared.fetch_report_identity import FETCH_REPORT_IDENTITY_PREFIX_BYTES
 from src.ship import jobs_first_run_state as feed_state
@@ -443,3 +447,101 @@ def test_compact_summary_omits_absent_browser_fallback_health() -> None:
     )
 
     assert "browserFallbackHealth" not in compact["runtime"]
+
+
+def test_compact_last_completed_summary_payload_keeps_only_bounded_fields() -> None:
+    projection = compact_last_completed_summary_payload(
+        {
+            "runId": "fetch_1",
+            "finishedAt": "2026-12-22T10:00:00Z",
+            "sources": [{"name": "source_a"}],
+            "sourceHealth": {
+                "totalSources": 1168,
+                "hardFailedSources": 93,
+                "zeroKeptNeedsReviewNonFailedSources": 330,
+                "sourcesNeedingAttention": [{"name": "large-row"}],
+                "topFailureBuckets": [{"key": "dead_listing_page", "count": 58}],
+            },
+            "runtime": {
+                "browserFallbackDemand": {
+                    "attempts": 64,
+                    "refused": 0,
+                    "pages": 64,
+                    "servedEmptyPage": 2,
+                },
+                "browserFallbackHealth": {"ok": False, "forensics": {"available": True}},
+                "browserFallbackEnvironmentBlocked": True,
+                "browserFallbackEnvironmentBlockedSources": 12,
+                "browserFallbackQueueCount": 16,
+                "setupTiming": {"totalSetupMs": 10},
+            },
+        }
+    )
+
+    assert set(projection) == {"runId", "finishedAt", "sourceHealth", "runtime"}
+    assert projection["runId"] == "fetch_1"
+    assert projection["finishedAt"] == "2026-12-22T10:00:00Z"
+    assert projection["sourceHealth"] == {
+        "totalSources": 1168,
+        "hardFailedSources": 93,
+        "zeroKeptNeedsReviewNonFailedSources": 330,
+    }
+    assert projection["runtime"] == {
+        "browserFallbackDemand": {
+            "attempts": 64,
+            "refused": 0,
+            "pages": 64,
+            "servedWithHtml": 0,
+            "servedEmpty": 0,
+            "servedEmptyEnvironment": 0,
+            "servedEmptyPage": 2,
+        }
+    }
+    assert compact_last_completed_summary_payload({"sources": [{"name": "source_a"}]}) == {}
+    assert compact_last_completed_summary_payload({"runtime": {"setupTiming": {}}}) == {}
+
+
+def test_load_last_completed_fetch_summary_artifact_is_bounded_and_absent_safe(
+    tmp_path: Path,
+) -> None:
+    report_path = tmp_path / "jobs-fetch-report.json"
+    assert load_last_completed_fetch_summary_artifact(report_path) == {}
+
+    snapshot_path = tmp_path / "jobs-fetch-report-last-completed-summary.json"
+    snapshot_path.write_text(
+        json.dumps(
+            {
+                "runId": "fetch_1",
+                "finishedAt": "2026-12-22T10:00:00Z",
+                "sourceHealth": {"totalSources": 20, "hardFailedSources": 2},
+                "sources": [{"name": "should_be_dropped"}],
+                "runtime": {
+                    "browserFallbackDemand": {"attempts": 4, "refused": 1},
+                    "browserFallbackHealth": {"ok": False},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    loaded = load_last_completed_fetch_summary_artifact(report_path)
+
+    assert loaded == {
+        "runId": "fetch_1",
+        "finishedAt": "2026-12-22T10:00:00Z",
+        "sourceHealth": {"totalSources": 20, "hardFailedSources": 2},
+        "runtime": {
+            "browserFallbackDemand": {
+                "attempts": 4,
+                "refused": 1,
+                "pages": 3,
+                "servedWithHtml": 0,
+                "servedEmpty": 0,
+                "servedEmptyEnvironment": 0,
+                "servedEmptyPage": 0,
+            }
+        },
+    }
+
+    snapshot_path.write_text("{broken", encoding="utf-8")
+    assert load_last_completed_fetch_summary_artifact(report_path) == {}

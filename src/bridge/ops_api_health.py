@@ -28,8 +28,10 @@ from src.bridge.fetch_report_summary import (
     compact_browser_fallback_demand,
     compact_browser_fallback_health,
     compact_source_health_summary,
+    load_active_fetch_completed_summary,
     load_fetch_report_summary_artifact,
     load_fetch_task_identity_artifact,
+    task_artifact_is_active,
     task_artifact_owns_summary,
 )
 from src.bridge.ops_api_core import OpsApiState, _latest_time_text, _row_active, _task_type
@@ -276,12 +278,30 @@ class OpsApiHealthMixin(OpsApiState):
         now derive those alerts from this one read.
         """
         source_artifact = load_fetch_report_summary_artifact(self._paths.jobs_fetch_report)
-        if task_artifact_owns_summary(
-            load_fetch_task_identity_artifact(self._paths.jobs_fetch_report),
-            source_artifact,
-        ):
+        task_artifact = load_fetch_task_identity_artifact(self._paths.jobs_fetch_report)
+        if task_artifact_owns_summary(task_artifact, source_artifact):
+            if task_artifact_is_active(task_artifact):
+                # Keep the last completed source-outcome and demand facts on the
+                # poll while the new task runs; the active summary is source-free.
+                # Browser health, blocked flags, and queue stay live-run only.
+                completed_artifact = load_active_fetch_completed_summary(
+                    self._paths.jobs_fetch_report, source_artifact
+                )
+                completed_runtime = as_json_object(completed_artifact.get("runtime"))
+                return _SummarySidecarInputs(
+                    source_outcome=compact_source_health_summary(
+                        completed_artifact.get("sourceHealth")
+                    ),
+                    browser_health={},
+                    browser_demand=compact_browser_fallback_demand(
+                        completed_runtime.get("browserFallbackDemand")
+                    ),
+                    queue_pages=0,
+                    environment_blocked=False,
+                    environment_blocked_sources=0,
+                )
             # A terminal sidecar from the previous run must not drive the live
-            # KPI/source-health cards while a new task artifact is active.
+            # KPI/source-health cards while a newer task artifact owns the view.
             source_artifact = {}
         source_outcome = compact_source_health_summary(source_artifact.get("sourceHealth"))
         source_runtime = as_json_object(source_artifact.get("runtime"))

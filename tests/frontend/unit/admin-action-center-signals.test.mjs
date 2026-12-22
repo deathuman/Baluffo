@@ -249,6 +249,91 @@ test("environment-blocked browser fallback reports a warning and a source count"
   assert.match(refs.actionCenterStatusChipEl.innerHTML, /warning/);
 });
 
+test("active-fetch summary keeps the last completed source outcomes card until a completed payload clears it", async () => {
+  const completed = {
+    alerts: [],
+    kpis: {
+      lastSuccessfulFetchAge: "1h",
+      failedSourceRatioLatest: 93 / 1168,
+      sourceOutcomeSummary: {
+        totalSources: 1168,
+        hardFailedSources: 93,
+        retryableHardFailedSources: 93,
+        zeroJobsKeptSources: 28,
+        skippedOrExcludedSources: 654,
+        zeroKeptNeedsReviewNonFailedSources: 330,
+        browserFallbackRecommendedSources: 5,
+        browserFallbackAttemptedSources: 64,
+        browserFallbackFailedSources: 0
+      },
+      browserFallbackDemand: {
+        attempts: 64,
+        refused: 0,
+        pages: 64,
+        servedEmptyEnvironment: 0,
+        servedEmptyPage: 2
+      }
+    }
+  };
+  const active = {
+    alerts: [],
+    activePipelineOrFetchRunning: true,
+    fetchKpisStaleDuringActiveRun: true,
+    kpis: { lastSuccessfulFetchAge: "1h", failedSourceRatioLatest: 93 / 1168 }
+  };
+  const completedBelowThreshold = {
+    alerts: [],
+    kpis: {
+      lastSuccessfulFetchAge: "10m",
+      failedSourceRatioLatest: 1 / 1168,
+      sourceOutcomeSummary: {
+        totalSources: 1168,
+        hardFailedSources: 1,
+        retryableHardFailedSources: 1
+      }
+    }
+  };
+  const responses = [completed, active, completedBelowThreshold];
+  const { refs, controller } = createFixture({
+    fetchKpisSummaryFeed: {
+      load: async fetchPayload => fetchPayload(),
+      subscribe: () => () => {}
+    },
+    getBridge: async path => {
+      if (path === "/ops/fetch-kpis?view=summary") return responses.shift();
+      if (path === "/sync/status?view=summary") return cleanSyncPayload();
+      return null;
+    }
+  });
+
+  const fullCard = [
+    "The last fetch had these source results:",
+    "93 sources had hard errors.",
+    "28 sources kept zero jobs.",
+    "654 sources were skipped or excluded.",
+    "330 other zero-kept sources need review.",
+    "5 sources need browser fallback.",
+    "64 sources attempted fallback.",
+    "64 browser fallback calls.",
+    "64 page attempts.",
+    "0 refused in cooldown.",
+    "0 returned an empty environment.",
+    "2 returned an empty page."
+  ].join("\n");
+
+  await controller.pollActionCenter({ includeStorage: false });
+  assert.ok(refs.actionCenterItemsEl.innerHTML.includes(fullCard));
+
+  await controller.pollActionCenter({ includeStorage: false });
+  assert.match(refs.actionCenterItemsEl.innerHTML, /data-signal="failed_sources"/);
+  assert.ok(refs.actionCenterItemsEl.innerHTML.includes(fullCard));
+  assert.doesNotMatch(refs.actionCenterItemsEl.innerHTML, /% of sources had fetch errors/);
+
+  await controller.pollActionCenter({ includeStorage: false });
+  assert.doesNotMatch(refs.actionCenterItemsEl.innerHTML, /data-signal="failed_sources"/);
+  assert.doesNotMatch(refs.actionCenterItemsEl.innerHTML, /93 sources had hard errors/);
+});
+
 test("a passing browser fallback probe adds no action center signal", async () => {
   const { refs, controller } = createFixture({
     getBridge: async path => {

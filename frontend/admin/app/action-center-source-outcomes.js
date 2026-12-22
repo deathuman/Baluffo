@@ -144,14 +144,51 @@ function hardFailureThresholdMet(hardSources, totalSources, failedRatio, hasHard
   return hardSources >= Math.ceil((totalSources * HARD_FAILURE_WARN_PERCENT) / 100);
 }
 
+function hasObjectFields(value) {
+  return (
+    Boolean(value && typeof value === "object" && !Array.isArray(value))
+    && Object.keys(value).length > 0
+  );
+}
+
+// The fetch-KPI summary is source-free while a fetch runs. Keep the last
+// completed run's outcome detail on the active payload so the Source outcomes
+// card does not collapse; a terminal payload replaces it as-is.
+export function retainActiveFetchOutcome(previousHealth, nextHealth) {
+  if (!nextHealth || typeof nextHealth !== "object" || Array.isArray(nextHealth)) return nextHealth;
+  const activeFetch =
+    nextHealth.activePipelineOrFetchRunning === true
+    || nextHealth.fetchKpisStaleDuringActiveRun === true;
+  if (!activeFetch) return nextHealth;
+  const nextKpis = hasObjectFields(nextHealth.kpis) ? nextHealth.kpis : {};
+  if (hasObjectFields(nextKpis.sourceOutcomeSummary)) return nextHealth;
+  const previousKpis = hasObjectFields(previousHealth?.kpis) ? previousHealth.kpis : {};
+  const retained = {};
+  if (hasObjectFields(previousKpis.sourceOutcomeSummary)) {
+    retained.sourceOutcomeSummary = previousKpis.sourceOutcomeSummary;
+  }
+  if (hasObjectFields(previousKpis.browserFallbackDemand)) {
+    retained.browserFallbackDemand = previousKpis.browserFallbackDemand;
+  }
+  if (Object.keys(retained).length === 0) return nextHealth;
+  return { ...nextHealth, kpis: { ...nextKpis, ...retained } };
+}
+
 export function evaluateFailedSources(healthData) {
   if (!healthData) return null;
   const kpis = healthData.kpis || {};
   const ageHours = parseAge(kpis.lastSuccessfulFetchAge);
   if (ageHours > STALE_FETCH_HOURS) return null;
 
-  const failedRatio = Number(kpis.failedSourceRatioLatest || 0);
   const outcome = kpis.sourceOutcomeSummary || {};
+  const hasOutcomeSummary =
+    typeof outcome === "object" && !Array.isArray(outcome) && Object.keys(outcome).length > 0;
+  const activeFetch =
+    healthData.activePipelineOrFetchRunning === true
+    || healthData.fetchKpisStaleDuringActiveRun === true;
+  if (activeFetch && !hasOutcomeSummary) return null;
+
+  const failedRatio = Number(kpis.failedSourceRatioLatest || 0);
   const hasHardField = Number.isFinite(Number(outcome.hardFailedSources))
     || Number.isFinite(Number(outcome.failedSources));
   const hardSources = Number.isFinite(Number(outcome.hardFailedSources))

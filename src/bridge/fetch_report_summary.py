@@ -23,6 +23,7 @@ from src.shared.utils import parse_iso
 from src.source_registry_io import load_runtime_evidence, save_json_atomic
 
 FETCH_REPORT_SUMMARY_FILE_NAME = "jobs-fetch-report-summary.json"
+FETCH_REPORT_LAST_COMPLETED_SUMMARY_FILE_NAME = "jobs-fetch-report-last-completed-summary.json"
 _FETCH_REPORT_PREFIX_SUMMARY_MAX_BYTES = 1024 * 1024
 _TASK_STATE_FILE_NAME = "jobs-fetch-tasks.json"
 _TASK_IDENTITY_SCAN_MAX_BYTES = 256 * 1024
@@ -172,6 +173,10 @@ _BROWSER_STDERR_TAIL_LIMIT = 4096
 
 def fetch_report_summary_path(report_path: Path | str) -> Path:
     return Path(report_path).with_name(FETCH_REPORT_SUMMARY_FILE_NAME)
+
+
+def fetch_report_last_completed_summary_path(report_path: Path | str) -> Path:
+    return Path(report_path).with_name(FETCH_REPORT_LAST_COMPLETED_SUMMARY_FILE_NAME)
 
 
 def _source_row(row: dict[str, Any]) -> dict[str, Any]:
@@ -594,6 +599,87 @@ def load_fetch_task_summary_artifact(report_path: Path | str) -> dict[str, Any]:
     return _as_dict(load_runtime_evidence(Path(report_path).with_name("jobs-fetch-tasks.json"), {}))
 
 
+def compact_last_completed_summary_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Bounded last-completed projection for the Action Center card during a fetch.
+
+    Keeps only run identity, compact source-health counts, and the browser
+    fallback demand split. Source rows, arrays, browser health, forensics,
+    environment-blocked flags, and queue counts stay out of this sidecar.
+    """
+    report = _as_dict(payload)
+    source_health = compact_source_health_summary(report.get("sourceHealth"))
+    runtime = _as_dict(report.get("runtime"))
+    browser_demand = compact_browser_fallback_demand(runtime.get("browserFallbackDemand"))
+    if not source_health and not browser_demand:
+        return {}
+    projection: dict[str, Any] = {
+        "runId": _clean_text(report.get("runId")),
+        "finishedAt": _clean_text(report.get("finishedAt")),
+        "sourceHealth": source_health,
+    }
+    if browser_demand:
+        projection["runtime"] = {"browserFallbackDemand": browser_demand}
+    return projection
+
+
+def load_last_completed_fetch_summary_artifact(report_path: Path | str) -> dict[str, Any]:
+    payload = _as_dict(
+        load_runtime_evidence(fetch_report_last_completed_summary_path(report_path), {})
+    )
+    return compact_last_completed_summary_payload(payload)
+
+
+def _last_completed_summary_projection(payload: dict[str, Any]) -> dict[str, Any]:
+    status = str(payload.get("status") or "").strip().lower()
+    if status in {"error", "failed", "failure"} | FETCH_CANCELED_STATUSES:
+        # A failed or canceled report must not erase a prior good snapshot.
+        return {}
+    return compact_last_completed_summary_payload(payload)
+
+
+def load_active_fetch_completed_summary(
+    report_path: Path | str, source_artifact: dict[str, Any]
+) -> dict[str, Any]:
+    """Pick the completed outcome for an active fetch poll.
+
+    A terminal sidecar counts only when it is a completed run; failed or
+    canceled sidecars fall back to the bounded last-completed snapshot.
+    """
+    if fetch_artifact_is_terminal(source_artifact):
+        projection = _last_completed_summary_projection(source_artifact)
+        if projection:
+            return projection
+    return load_last_completed_fetch_summary_artifact(report_path)
+
+
+def _write_last_completed_summary_artifact(
+    report_path: Path | str, payload: dict[str, Any]
+) -> None:
+    try:
+        projection = _last_completed_summary_projection(payload)
+        if not projection:
+            return
+        save_json_atomic(fetch_report_last_completed_summary_path(report_path), projection)
+    except (OSError, TypeError, ValueError):
+        return
+
+
+def _backfill_last_completed_summary_artifact(report_path: Path | str) -> None:
+    try:
+        snapshot_path = fetch_report_last_completed_summary_path(report_path)
+        if _as_dict(load_runtime_evidence(snapshot_path, {})):
+            return
+        existing = load_fetch_report_summary_artifact(report_path)
+        if not fetch_artifact_is_terminal(existing):
+            return
+        projection = _last_completed_summary_projection(existing)
+        if not projection:
+            return
+        save_json_atomic(snapshot_path, projection)
+    except (OSError, TypeError, ValueError):
+        return
+
+
 def write_fetch_report_summary_artifact(
     report_path: Path | str,
     payload: dict[str, Any],
@@ -607,9 +693,14 @@ def write_fetch_report_summary_artifact(
         source="fetch-report-summary-artifact",
         include_sources=include_sources,
     )
+    terminal = fetch_artifact_is_terminal(payload)
+    if not terminal:
+        _backfill_last_completed_summary_artifact(report_path)
     path = fetch_report_summary_path(report_path)
     if callable(write_text_if_changed):
         write_text_if_changed(path, json.dumps(summary_payload, indent=2, ensure_ascii=False))
     else:
         save_json_atomic(path, summary_payload)
+    if terminal:
+        _write_last_completed_summary_artifact(report_path, payload)
     return summary_payload

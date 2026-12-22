@@ -663,11 +663,14 @@ export function createActionCenterController({
 
   const unsubscribeHealthFeed = healthFeed.subscribe(payload => {
     if (!hasPayload(payload)) return;
-    pollCache.health = payload;
+    const retainedPayload = sourceOutcomeEvaluators
+      ? sourceOutcomeEvaluators.retainActiveFetchOutcome(pollCache.health, payload)
+      : payload;
+    pollCache.health = retainedPayload;
     if (pollInFlight) {
       // The current poll is still waiting on sync/storage; let it render this
       // newer health payload instead of painting twice.
-      pollHealthPayload = payload;
+      pollHealthPayload = retainedPayload;
       return;
     }
     if (!hasCompletedPoll || shouldDeferCoreSignals()) return;
@@ -677,7 +680,10 @@ export function createActionCenterController({
       activeWorkDeferred: false
     };
     lastPollMeta = pollMeta;
-    renderSignals(evaluateAll(payload, pollCache.sync, pollCache.storage, pollCache.reclaim), pollMeta);
+    renderSignals(
+      evaluateAll(retainedPayload, pollCache.sync, pollCache.storage, pollCache.reclaim),
+      pollMeta
+    );
   });
 
   async function handleAction(action, signalId, preset) {
@@ -829,8 +835,17 @@ export function createActionCenterController({
       ]);
       const storagePayload = includeStorage ? storage : pollCache.storage || null;
       const reclaimPayload = includeStorage ? reclaim : pollCache.reclaim || null;
-      if (pollHealthPayload) pollCache.health = pollHealthPayload;
-      else if (!deferCore || hasPayload(health)) pollCache.health = health;
+      if (pollHealthPayload) {
+        pollCache.health = sourceOutcomeEvaluators.retainActiveFetchOutcome(
+          pollCache.health,
+          pollHealthPayload
+        );
+      } else if (!deferCore || hasPayload(health)) {
+        pollCache.health = sourceOutcomeEvaluators.retainActiveFetchOutcome(
+          pollCache.health,
+          health
+        );
+      }
       if (!deferCore || hasPayload(sync)) pollCache.sync = sync;
       pollCache.storage = storagePayload;
       pollCache.reclaim = reclaimPayload;
@@ -845,7 +860,7 @@ export function createActionCenterController({
       if (!deferCore && hasPayload(sync) && typeof onSyncStatus === "function") {
         onSyncStatus(sync);
       }
-      const resolvedHealth = pollHealthPayload || health;
+      const resolvedHealth = pollHealthPayload || pollCache.health;
       const healthChecked = hasPayload(resolvedHealth);
       const syncChecked = hasPayload(sync);
       const storageChecked = hasPayload(storagePayload);
