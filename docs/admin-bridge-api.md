@@ -117,7 +117,7 @@ When `sourceRegistry=sqlite`, the registry GET routes and POST mutations read an
 | POST | `/tasks/run-fetcher` | Run fetcher with presets (`{preset: "default"|"incremental"|"retry_failed"|"force_full"|"uncapped", ...}`) |
 | POST | `/tasks/run-jobs-pipeline` | Run jobs pipeline task |
 | POST | `/tasks/job-availability-check` | Start a bounded background direct-link check by exact `availabilityId` |
-| GET | `/tasks/job-availability-check-status?runId=` | Return bounded progress and result for a direct-link check |
+| GET | `/tasks/job-availability-check-status?runId=` | Return bounded progress and result for a direct-link check, or the stored sweep state and planned/checked/closed/left counts for a `sweep_...` run id |
 | GET | `/tasks/jobs-pipeline-schedule` | Return persisted recurring Jobs pipeline schedule config and runtime due/pending status |
 | POST | `/tasks/jobs-pipeline-schedule` | Update recurring Jobs pipeline schedule config (`{enabled, intervalHours}`; whole-hour interval `1`-`168`) and immediately re-evaluate due state |
 | POST | `/tasks/abort` | Abort active `fetch`, `discovery`, or `pipeline` run by `{taskType, runId, reason?}`. Standalone `sync` abort is rejected; pipeline sync-stage abort is deferred until sync completes |

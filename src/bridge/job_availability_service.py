@@ -430,11 +430,51 @@ class JobAvailabilityService:
         }
 
     def status(self, run_id: str) -> dict[str, Any]:
+        clean_run_id = str(run_id or "").strip()
         with self._lock:
-            row = self._runs.get(str(run_id or ""))
-            if not row:
-                return {"ok": False, "error": "availability_run_not_found"}
-            return {"ok": True, **self._bounded(row)}
+            row = self._runs.get(clean_run_id)
+            if row:
+                return {"ok": True, **self._bounded(row)}
+        return self._sweep_status(clean_run_id)
+
+    def _sweep_status(self, run_id: str) -> dict[str, Any]:
+        progress = self._read_sweep_progress()
+        progress_run_id = str(progress.get("runId") or "").strip()
+        matches_sweep = bool(progress_run_id) and (
+            run_id == progress_run_id or run_id == AVAILABILITY_SWEEP_TASK_TYPE
+        )
+        if not run_id or not matches_sweep:
+            return {"ok": False, "error": "availability_run_not_found"}
+        state = str(progress.get("state") or "").strip()
+        counts = self._sweep_counts(
+            int(progress.get("plannedCount") or 0),
+            int(progress.get("checkedCount") or 0),
+            int(progress.get("closedCount") or 0),
+            int(progress.get("leftCount") or 0),
+            str(progress.get("leftReason") or ""),
+        )
+        with self._sweep_lock:
+            live = dict(self._sweep_live_counts) if state == "in_progress" else {}
+        for key in ("plannedCount", "checkedCount", "closedCount", "leftCount", "leftReason"):
+            if key in live:
+                counts[key] = live[key]
+        return {
+            "ok": True,
+            "runId": progress_run_id,
+            "taskType": AVAILABILITY_SWEEP_TASK_TYPE,
+            "state": state,
+            "status": {
+                "in_progress": "running",
+                "completed": "succeeded",
+            }.get(state, state or "unknown"),
+            "active": state == "in_progress",
+            **counts,
+            "pipelineRunId": str(progress.get("pipelineRunId") or ""),
+            "mode": str(progress.get("mode") or ""),
+            "startedAt": str(progress.get("startedAt") or ""),
+            "updatedAt": str(progress.get("updatedAt") or ""),
+            "finishedAt": str(progress.get("finishedAt") or ""),
+        }
 
     def prepare_priority_manifest(self) -> dict[str, Any]:
         store = self.local_store_factory()
