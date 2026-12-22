@@ -58,3 +58,31 @@ test("jobs render omits unknown or empty contract and type chips but keeps the c
   assert.match(knownHtml, /class="job-contract unknown">Full-time<\/span>/);
   assert.match(knownHtml, /class="job-tag remote">Remote<\/span>/);
 });
+
+test("jobs render blanks unknown company labels but keeps the row and company cell", () => {
+  for (const company of ["Unknown", "Unknown company", "unknown COMPANY", "", "N/A"]) {
+    const html = render({
+      id: "5a",
+      title: "Gameplay Engineer",
+      company,
+      sector: "Game",
+      city: "Montreal",
+      country: "Canada",
+      workType: "Hybrid",
+      contractType: "Full-time"
+    });
+    assert.match(html, /data-ui="job-row"/);
+    assert.match(html, /Gameplay Engineer/);
+    assert.match(html, /<div class="col-company job-cell" data-label="Company">\s*<span class="job-company-compact"><\/span>\s*<\/div>/);
+    assert.doesNotMatch(html, />Unknown/);
+  }
+
+  const knownHtml = render({
+    id: "5b",
+    title: "Gameplay Engineer",
+    company: "Ubisoft",
+    city: "Montreal",
+    country: "Canada"
+  });
+  assert.match(knownHtml, /<span class="job-company-compact">Ubisoft<\/span>/);
+});

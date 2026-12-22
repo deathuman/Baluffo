@@ -60,6 +60,10 @@ function isUnknownValue(value) {
   return !text || text === "unknown" || text === "n/a";
 }
 
+function isUnknownCompanyValue(value) {
+  return isUnknownValue(value) || String(value || "").trim().toLowerCase() === "unknown company";
+}
+
 function isWorkModeValue(value, workType = "") {
   const text = String(value || "").trim().toLowerCase();
   const mode = String(workType || "").trim().toLowerCase();
@@ -234,7 +238,7 @@ export function renderJobRow(job, options = {}) {
     capitalizeFirst
   } = options;
   const safeTitle = escapeHtml(job.title);
-  const safeCompany = escapeHtml(job.company);
+  const safeCompany = isUnknownCompanyValue(job.company) ? "" : escapeHtml(job.company);
   const locationColumns = formatJobLocationColumns(job, { fullCountryName });
   const safeJobLink = sanitizeUrl(job.jobLink);
   const jobKey = getJobKeyForJob(job);
