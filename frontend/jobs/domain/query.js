@@ -102,10 +102,25 @@ function canonicalCountryCode(value) {
   return code ? (code === "UK" ? "GB" : code) : text;
 }
 
-function sanitizeCountryField(value) {
+function sanitizeCountryField(value, options = {}) {
   const text = sanitizePublicText(value);
-  if (!text || text === "Remote") return text;
+  if (!text) return "";
+  if (options?.preserveLabel) {
+    if (text === "Remote") return "Remote";
+    if (text.length === 2 && /^[A-Z]+$/.test(text)) return text;
+    const resolved = resolveCountryAcceptanceValue(text);
+    if (!resolved) return "";
+    const normalized = normalizeCountryToken(text);
+    if (COUNTRY_ACCEPTANCE.aliasToCanonical.has(normalized)) {
+      for (const [code, name] of Object.entries(COUNTRY_NAMES_BY_CODE)) {
+        if (name === resolved) return code;
+      }
+    }
+    return resolved;
+  }
+  if (text === "Remote") return "Remote";
   if (/^[A-Z]{2}$/.test(text)) return text === "UK" ? "GB" : text;
+  if (["unknown", "n/a", "na", "none", "null"].includes(text.toLowerCase())) return "";
   const resolved = resolveCountryAcceptanceValue(text);
   return resolved ? canonicalCountryCode(resolved) : "";
 }
@@ -253,10 +268,10 @@ export function isSemanticallyValidLocationValue(value, field = "city") {
   return !invalidLocationReason(value, field);
 }
 
-export function sanitizeLocationField(value, field = "city") {
+export function sanitizeLocationField(value, field = "city", options = {}) {
   const text = sanitizePublicText(value);
   if (!text) return "";
-  if (field === "country") return sanitizeCountryField(text);
+  if (field === "country") return sanitizeCountryField(text, options);
   return isSemanticallyValidLocationValue(text, field) ? text : "";
 }
 

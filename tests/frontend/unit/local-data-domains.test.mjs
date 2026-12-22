@@ -259,7 +259,7 @@ test("saved-jobs domain sanitizes city and country on read and write", async () 
     country: "Japan"
   });
   assert.equal(normalized.city, "");
-  assert.equal(normalized.country, "JP");
+  assert.equal(normalized.country, "Japan");
 
   await savedJobsDomain.saveJobForUser("u1", {
     title: "Role",
@@ -271,7 +271,7 @@ test("saved-jobs domain sanitizes city and country on read and write", async () 
 
   assert.equal(writes.length, 1);
   assert.equal(writes[0].city, "");
-  assert.equal(writes[0].country, "JP");
+  assert.equal(writes[0].country, "Japan");
 });
 
 test("saved-jobs domain updateJobNotes does not mutate updatedAt ordering field", async () => {

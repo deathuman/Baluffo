@@ -94,6 +94,15 @@ def test_normalize_country_treats_remote_as_missing_not_a_country() -> None:
     assert normalize_country("Remote") == ""
 
 
+def test_country_codes_that_are_also_territories_round_trip() -> None:
+    assert normalize_country("MS") == "MS"
+    assert normalize_country("NA") == "NA"
+    assert sanitize_country_text("MS") == ("MS", "")
+    assert sanitize_country_text("NA") == ("NA", "")
+    assert sanitize_country_text("na") == ("", "")
+    assert sanitize_country_text("N/A") == ("", "")
+
+
 @pytest.mark.parametrize(
     "value",
     [

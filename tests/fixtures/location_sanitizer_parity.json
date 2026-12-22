@@ -86,6 +86,24 @@
     },
     {
       "field": "country",
+      "value": "MS",
+      "sanitized": "MS",
+      "valid": true
+    },
+    {
+      "field": "country",
+      "value": "NA",
+      "sanitized": "NA",
+      "valid": true
+    },
+    {
+      "field": "country",
+      "value": "na",
+      "sanitized": "",
+      "valid": false
+    },
+    {
+      "field": "country",
       "value": "EU & NA",
       "sanitized": "EU & NA",
       "valid": true

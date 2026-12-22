@@ -57,7 +57,6 @@ US_STATE_CODE_TO_COUNTRY = {
     "KS": "US",
     "KY": "US",
     "MI": "US",
-    "MS": "US",
     "ND": "US",
     "NH": "US",
     "NJ": "US",

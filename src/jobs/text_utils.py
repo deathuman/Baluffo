@@ -689,14 +689,23 @@ def looks_like_country_token(value: Any) -> bool:
     return _looks_like_country_token_impl(value)
 
 
+def _uppercase_country_input(text: str) -> str | None:
+    if len(text) != 2 or not text.isascii() or not text.isalpha() or text != text.upper():
+        return None
+    if text == "UK":
+        return "GB"
+    return normalize_country(text)
+
+
 def sanitize_country_text(value: Any) -> tuple[str, str]:
     text = sanitize_public_text(value)
-    if not text or norm_text(text) in {"unknown", "n/a", "na", "none", "null", "remote"}:
+    if not text:
         return "", ""
-    if len(text) == 2 and text.isascii() and text.isalpha() and text == text.upper():
-        if text == "UK":
-            return "GB", ""
-        return normalize_country(text), ""
+    code = _uppercase_country_input(text)
+    if code is not None:
+        return code, ""
+    if norm_text(text) in {"unknown", "n/a", "na", "none", "null", "remote"}:
+        return "", ""
     resolved = resolve_country_acceptance_value(text)
     if resolved:
         normalized = normalize_country(resolved)
