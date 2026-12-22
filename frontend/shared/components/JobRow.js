@@ -137,6 +137,7 @@ function resolveRowLocation(job, locationColumns, { fullCountryName }) {
 
   const fallbackCountry = cleanRowLocationValue(locationColumns.countryLabel);
   if (!country && fallbackCountry && !isEmptyLocationValue(fallbackCountry, workType)) country = fallbackCountry;
+  if (!city && !country && workType.trim().toLowerCase() === "remote") country = "Remote";
   return { city, country };
 }
 

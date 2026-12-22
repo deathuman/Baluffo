@@ -191,7 +191,7 @@ test("jobs render suppresses duplicated location and unknown country display", (
     contractType: "Unknown"
   });
   assert.doesNotMatch(remoteHtml, /Remote, Remote/);
-  assert.match(remoteHtml, /class="job-country-main"><\/span>/);
+  assert.match(remoteHtml, /class="job-country-main">Remote<\/span>/);
   assert.match(remoteHtml, /class="job-city-sub"><\/span>/);
 
   const countryHtml = render({

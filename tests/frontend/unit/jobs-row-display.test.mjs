@@ -86,3 +86,30 @@ test("jobs render blanks unknown company labels but keeps the row and company ce
   });
   assert.match(knownHtml, /<span class="job-company-compact">Ubisoft<\/span>/);
 });
+
+test("jobs render shows Remote in location for remote-only rows", () => {
+  for (const job of [
+    { id: "7a", title: "Analytics Manager", company: "Atari", city: "Remote", country: "Remote", workType: "Remote" },
+    { id: "7b", title: "Engine Programmer", company: "Studio", city: "", country: "", workType: "Remote" },
+    { id: "7c", title: "QA Engineer", company: "Studio", city: "Unknown", country: "Unknown", workType: "Remote" }
+  ]) {
+    const html = render(job);
+    assert.match(html, /<span class="job-country-main">Remote<\/span>/);
+    assert.match(html, /<span class="job-city-sub"><\/span>/);
+    assert.doesNotMatch(html, /Remote, Remote/);
+  }
+
+  for (const workType of ["Hybrid", "Onsite"]) {
+    const html = render({ id: "7d", title: "Designer", company: "Studio", city: "", country: "", workType });
+    assert.match(html, /<span class="job-country-main"><\/span>/);
+    assert.match(html, /<span class="job-city-sub"><\/span>/);
+  }
+
+  const remoteCountryHtml = render({ id: "7e", title: "QA Engineer", company: "Studio", city: "", country: "US", workType: "Remote" });
+  assert.match(remoteCountryHtml, /<span class="job-country-main">US<\/span>/);
+  assert.match(remoteCountryHtml, /<span class="job-city-sub"><\/span>/);
+
+  const remoteCityHtml = render({ id: "7f", title: "Artist", company: "Studio", city: "Rome", country: "IT", workType: "Remote" });
+  assert.match(remoteCityHtml, /<span class="job-country-main">IT<\/span>/);
+  assert.match(remoteCityHtml, /<span class="job-city-sub">Rome<\/span>/);
+});
