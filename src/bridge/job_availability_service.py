@@ -867,6 +867,8 @@ class JobAvailabilityService:
                 started_at=started_at,
                 stage="availability_sweep",
                 owner_kind="bridge_thread",
+                parent_run_id=pipeline_run_id,
+                parent_task_type="pipeline" if pipeline_run_id else "",
                 progress=progress,
                 summary=summary,
             )

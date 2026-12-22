@@ -53,13 +53,43 @@ function pipelineChildSortValue(row) {
   return PIPELINE_CHILD_STAGE_ORDER[type] ?? 99;
 }
 
+function rowTypeKey(row) {
+  const type = String(row?.taskType || row?.type || "").trim().toLowerCase();
+  const runId = String(row?.runId || row?.id || "").trim();
+  return type && runId ? `${type}|${runId}` : "";
+}
+
+function rowParentPipelineId(row) {
+  const type = String(row?.taskType || row?.type || "").trim().toLowerCase();
+  if (!type || type === "pipeline") return "";
+  const parentTaskType = String(row?.parentTaskType || "").trim().toLowerCase();
+  if (parentTaskType && parentTaskType !== "pipeline") return "";
+  return String(row?.parentRunId || row?.summary?.pipelineRunId || "").trim();
+}
+
+function sortCurrentRows(rows) {
+  return [...rows].sort((a, b) => {
+    const aKey = rowTypeKey(a);
+    const bKey = rowTypeKey(b);
+    const aType = String(a?.taskType || a?.type || "").trim().toLowerCase();
+    const bType = String(b?.taskType || b?.type || "").trim().toLowerCase();
+    const aParent = rowParentPipelineId(a);
+    const bParent = rowParentPipelineId(b);
+    if (aType === "pipeline" && aKey && bParent === aKey.slice("pipeline|".length)) return -1;
+    if (bType === "pipeline" && bKey && aParent === bKey.slice("pipeline|".length)) return 1;
+    return parseRunStartedTimestampMs(b) - parseRunStartedTimestampMs(a);
+  });
+}
+
 function buildPipelineChildrenByParent(rows, nowMs) {
   const childrenByParent = new Map();
   rows.forEach(row => {
-    const parentTaskType = String(row?.parentTaskType || "").trim().toLowerCase();
-    const parentRunId = String(row?.parentRunId || "").trim();
     const type = String(row?.taskType || row?.type || "").trim().toLowerCase();
-    if (parentTaskType !== "pipeline" || !parentRunId || !type || type === "pipeline") return;
+    const parentTaskType = String(row?.parentTaskType || "").trim().toLowerCase();
+    const pipelineParentId = String(row?.summary?.pipelineRunId || "").trim();
+    const parentRunId = String(row?.parentRunId || pipelineParentId).trim();
+    const hasPipelineParent = parentTaskType === "pipeline" || (!parentTaskType && Boolean(pipelineParentId));
+    if (!hasPipelineParent || !parentRunId || !type || type === "pipeline") return;
     const child = row?.displayStatus ? row : toOpsRunRow(row, nowMs);
     const children = childrenByParent.get(parentRunId) || [];
     children.push(child);
@@ -136,11 +166,15 @@ function normalizeCurrentTaskStateRow(row, nowMs = Date.now()) {
   const active = Boolean(row.active);
   const finishedAt = active ? "" : String(row.finishedAt || "").trim();
   const taskProgress = normalizeTaskProgressPayload(row.taskProgress);
+  const parentRunId = String(row.parentRunId || row.summary?.pipelineRunId || "").trim();
+  const parentTaskType = String(row.parentTaskType || (parentRunId ? "pipeline" : "")).trim().toLowerCase();
   return {
     ...row,
     type: taskType,
     taskType,
     runId: String(row.runId || row.id || "").trim(),
+    parentRunId,
+    parentTaskType,
     startedAt,
     finishedAt,
     active,
@@ -251,31 +285,65 @@ export function deriveAdminRunsModel(
   nowMs = Date.now()
 ) {
   const taskRows = expandPipelineActiveChildren(getTaskStateRows(taskState));
-  const normalizedCurrentRows = taskRows
+  const normalizedTaskRows = taskRows
     .map(row => normalizeCurrentTaskStateRow(row, nowMs))
-    .filter(row => row && row.isLive);
+    .filter(Boolean);
+  const taskActiveRows = normalizedTaskRows.filter(row => row.isLive);
+  const historyRows = Array.isArray(historyRuns) ? historyRuns : [];
+  const completedModel = normalizeOpsRuns(historyRows, nowMs);
+  const activeByKey = new Map();
+  const activeTypes = new Set();
+  const addActiveRow = row => {
+    const key = rowTypeKey(row);
+    if (!key || activeByKey.has(key) || activeTypes.has(row.type)) return;
+    activeByKey.set(key, row);
+    activeTypes.add(row.type);
+  };
+  taskActiveRows.forEach(addActiveRow);
+  (Array.isArray(completedModel.currentRows) ? completedModel.currentRows : []).forEach(addActiveRow);
+  const historyAllRows = [
+    ...(Array.isArray(completedModel.currentRows) ? completedModel.currentRows : []),
+    ...(Array.isArray(completedModel.visibleCompletedRows) ? completedModel.visibleCompletedRows : []),
+    ...(Array.isArray(completedModel.olderCompletedRows) ? completedModel.olderCompletedRows : [])
+  ];
+  const lookupByKey = new Map();
+  [...historyAllRows, ...normalizedTaskRows].forEach(row => {
+    const key = rowTypeKey(row);
+    if (key && !lookupByKey.has(key)) lookupByKey.set(key, row);
+  });
+  const promotedParentKeys = new Set();
+  Array.from(activeByKey.values()).forEach(row => {
+    const parentId = rowParentPipelineId(row);
+    const parentKey = parentId ? `pipeline|${parentId}` : "";
+    if (!parentKey || activeByKey.has(parentKey)) return;
+    const parent = lookupByKey.get(parentKey);
+    if (!parent) return;
+    promotedParentKeys.add(parentKey);
+    activeByKey.set(parentKey, {
+      ...parent,
+      active: false,
+      isLive: false,
+      isContextParent: true
+    });
+  });
+  const sourceRows = [...lookupByKey.values(), ...activeByKey.values()];
   const currentRowsWithChildren = attachPipelineChildren(
-    normalizedCurrentRows,
-    normalizedCurrentRows,
+    sortCurrentRows(Array.from(activeByKey.values())),
+    sourceRows,
     nowMs
   );
-  const currentByType = new Map();
-  currentRowsWithChildren
-    .sort((a, b) => parseRunStartedTimestampMs(b) - parseRunStartedTimestampMs(a))
-    .forEach(row => {
-      const taskType = String(row?.taskType || row?.type || "").trim().toLowerCase();
-      if (!taskType || currentByType.has(taskType)) return;
-      currentByType.set(taskType, row);
-    });
-
-  const completedModel = normalizeOpsRuns(Array.isArray(historyRuns) ? historyRuns : [], nowMs);
+  const liveRows = currentRowsWithChildren.filter(row => Boolean(row?.isLive));
+  const visibleCompletedRows = (Array.isArray(completedModel.visibleCompletedRows) ? completedModel.visibleCompletedRows : [])
+    .filter(row => !promotedParentKeys.has(rowTypeKey(row)));
+  const olderCompletedRows = (Array.isArray(completedModel.olderCompletedRows) ? completedModel.olderCompletedRows : [])
+    .filter(row => !promotedParentKeys.has(rowTypeKey(row)));
 
   return {
-    currentRows: Array.from(currentByType.values()),
-    visibleCompletedRows: Array.isArray(completedModel.visibleCompletedRows) ? completedModel.visibleCompletedRows : [],
-    olderCompletedRows: Array.isArray(completedModel.olderCompletedRows) ? completedModel.olderCompletedRows : [],
-    hasLiveRuns: currentByType.size > 0,
-    liveTypes: Array.from(currentByType.keys())
+    currentRows: currentRowsWithChildren,
+    visibleCompletedRows,
+    olderCompletedRows,
+    hasLiveRuns: liveRows.length > 0,
+    liveTypes: Array.from(new Set(liveRows.map(row => row.type).filter(Boolean)))
   };
 }
 

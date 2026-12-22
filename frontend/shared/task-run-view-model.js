@@ -613,8 +613,13 @@ export function buildTaskRunView(row, { nowMs = Date.now() } = {}) {
     && progressUpdatedMs > 0
     && (nowValue - progressUpdatedMs) > (STALLED_AFTER_MS / 2)
   );
+  const progressOptions = {
+    startedAt: String(safeRow.startedAt || "").trim(),
+    nowMs: nowValue
+  };
   const progressDetail = progress
     ? formatTaskProgressDetail(taskType, progress, summary, {
+        ...progressOptions,
         includeCounts: status === "running" && taskType !== "discovery" ? false : true
       })
     : "";
@@ -622,7 +627,7 @@ export function buildTaskRunView(row, { nowMs = Date.now() } = {}) {
     ? formatScrapyStaticSourcesTailBadge(safeRow.workItems)
     : "";
   const countsLabel = progress
-    ? formatTaskProgressCounts(taskType, progress.counts, progress, summary)
+    ? formatTaskProgressCounts(taskType, progress.counts, progress, summary, progressOptions)
     : "";
   const progressLabel = [
     progressDetail,

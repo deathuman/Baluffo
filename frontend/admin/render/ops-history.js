@@ -5,6 +5,7 @@ import {
   buildTaskRunView
 } from "../../shared/task-run-view-model.js";
 import {
+  formatAvailabilitySweepEta,
   formatCompletedFetchProgressLabel,
   formatDiscoverySubtaskProgress,
   formatScrapyStaticSourcesTailBadge,
@@ -86,7 +87,7 @@ function formatSheetCleanupProgressLabel(row) {
   return parts.join(" | ");
 }
 
-function formatAvailabilitySweepProgressLabel(row) {
+function formatAvailabilitySweepProgressLabel(row, nowMs = Date.now()) {
   const summary = row?.summary && typeof row.summary === "object" ? row.summary : {};
   const progress = normalizeTaskProgressPayload(row?.taskProgress);
   const counts = progress?.counts || {};
@@ -104,8 +105,12 @@ function formatAvailabilitySweepProgressLabel(row) {
     `planned ${value("plannedCount").toLocaleString("en-US")}`,
     `checked ${value("checkedCount").toLocaleString("en-US")}`,
     `closed ${value("closedCount").toLocaleString("en-US")}`,
-    `left ${left.toLocaleString("en-US")}${leftDetail}`
-  ].join(" | ");
+    `left ${left.toLocaleString("en-US")}${leftDetail}`,
+    formatAvailabilitySweepEta({ ...summary, ...counts, leftReason }, { active }, summary, {
+      startedAt: row?.startedAt || "",
+      nowMs
+    })
+  ].filter(Boolean).join(" | ");
 }
 
 const DATA_QUALITY_ISSUE_LABELS = {
@@ -341,6 +346,8 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
   const currentRows = Array.isArray(model.currentRows) ? model.currentRows : [];
   const visibleCompletedRows = Array.isArray(model.visibleCompletedRows) ? model.visibleCompletedRows : [];
   const olderCompletedRows = Array.isArray(model.olderCompletedRows) ? model.olderCompletedRows : [];
+  const requestedNowMs = Number(options?.nowMs);
+  const renderNowMs = Number.isFinite(requestedNowMs) ? requestedNowMs : Date.now();
   const waitingForTaskState = Boolean(options?.waitingForTaskState);
   const taskStateUnavailable = Boolean(options?.taskStateUnavailable);
   // ponytail: distinguish "bridge hiccup" from "no active tasks": if last fetch failed,
@@ -412,7 +419,7 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
         displayStatus: String(row?.displayStatus || row?.status || "running").trim() || "running"
       };
     }
-    let runView = buildTaskRunView(row);
+    let runView = buildTaskRunView(row, { nowMs: renderNowMs });
     const rawStatus = String(row?.displayStatus || row?.status || "unknown");
     const statusToken = rawStatus.toLowerCase();
     const summary = row?.summary || {};
@@ -434,7 +441,7 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
         ...runView,
         title: "Availability sweep",
         primaryLabel: "Availability sweep",
-        progressLabel: formatAvailabilitySweepProgressLabel(row) || runView.progressLabel
+        progressLabel: formatAvailabilitySweepProgressLabel(row, renderNowMs) || runView.progressLabel
       };
     }
     const syncAction = String(summary?.action || "").trim().toLowerCase();
@@ -449,9 +456,13 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
       type,
       taskProgress,
       summary,
-      type === "fetch" || type === "discovery" || (type === "pipeline" && summary?.activeChildTaskType)
-        ? { includeCounts: false }
-        : {}
+      {
+        ...(type === "fetch" || type === "discovery" || (type === "pipeline" && summary?.activeChildTaskType)
+          ? { includeCounts: false }
+          : {}),
+        startedAt: String(row?.startedAt || "").trim(),
+        nowMs: renderNowMs
+      }
     );
     const currentRunTailBadge = row?.isLive && type === "fetch"
       ? formatScrapyStaticSourcesTailBadge(row?.workItems)
@@ -482,7 +493,7 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
             : row?.type === "data_quality"
               ? (runView.progressLabel || "")
             : row?.type === "availability_sweep"
-              ? (formatAvailabilitySweepProgressLabel(row) || runView.progressLabel || "")
+              ? (formatAvailabilitySweepProgressLabel(row, renderNowMs) || runView.progressLabel || "")
             // Normalized like the drawer and tooltip, so a top-level count in
             // taskProgress reaches the same label everywhere.
             : formatCompletedFetchProgressLabel(
