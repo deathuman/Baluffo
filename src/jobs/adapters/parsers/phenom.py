@@ -131,7 +131,7 @@ def parse_phenom_jobs_html(
         if not title:
             continue
         company = clean_text(fallback_company) or "Unknown"
-        if not looks_like_game_job(title, company):
+        if not looks_like_game_job(title, company, url=absolute):
             continue
         seen_links.add(absolute)
         location = _phenom_anchor_location(anchor) or _phenom_row_location(html_text, anchor_start)

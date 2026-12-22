@@ -350,7 +350,9 @@ def _collect_bamboohr_api_rows(
             listing_url=listing_url,
             fallback_company=fallback_company,
         )
-        if row is not None and looks_like_game_job(row.get("title"), row.get("company")):
+        if row is not None and looks_like_game_job(
+            row.get("title"), row.get("company"), url=row.get("jobLink") or row.get("url") or ""
+        ):
             rows.append(row)
     return rows
 
@@ -581,7 +583,9 @@ def _workday_page_new_rows(
             continue
         seen_external_paths.add(identity)
         new_identities += 1
-        if looks_like_game_job(row.get("title"), row.get("company")):
+        if looks_like_game_job(
+            row.get("title"), row.get("company"), url=row.get("jobLink") or row.get("url") or ""
+        ):
             rows.append(row)
         else:
             drop_reasons["non_game_job"] = drop_reasons.get("non_game_job", 0) + 1

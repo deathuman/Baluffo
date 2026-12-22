@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 from src.jobs.adapters.parsers.location import normalize_location_details
 from src.jobs.common.non_job_rows import classify_non_job_row, repair_non_job_row
+from src.jobs.game_detection import looks_like_game_job
 from src.jobs.job_link_company import company_from_job_link
 from src.jobs.models import RawJob
 from src.jobs.text_utils import clean_text, norm_text, normalize_url
@@ -496,6 +497,14 @@ def _google_sheets_row_to_job(
     repaired = repair_non_job_row(job)
     job["title"] = clean_text(repaired.get("title")) or title
     job["company"] = clean_text(repaired.get("company")) or company
+    if not looks_like_game_job(
+        job["title"],
+        job["company"],
+        url=job.get("jobLink") or "",
+        source=source_name,
+        sector=job.get("sector") or "",
+    ):
+        return None
     return job
 
 

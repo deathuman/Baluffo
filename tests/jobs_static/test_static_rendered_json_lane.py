@@ -111,8 +111,11 @@ def test_a_capture_that_returns_no_payloads_produces_no_rows() -> None:
     assert _extracted_rows(try_playwright_json=lambda _url, _timeout: (_CAPTURED, "", [])) == []
 
 
-def test_the_game_row_filter_still_runs_on_captured_rows() -> None:
-    """A board's back-office roles are dropped here exactly as on every other path."""
+def test_the_shared_game_rule_keeps_sector_game_rows_in_captured_payloads() -> None:
+    """The rendered-JSON lane stamps sector=Game, and the shared v2 rule keeps every
+    sector=Game row as at-risk, so the legal-counsel row stays alongside the game role.
+    A non-Game row without game evidence is dropped by the parser filter suite.
+    """
     payload = (
         "https://studio.example/api/jobs",
         '{"jobs": ['
@@ -127,7 +130,7 @@ def test_the_game_row_filter_still_runs_on_captured_rows() -> None:
         backoff_s=0,
         sources=_sources(),
     )
-    assert [row["title"] for row in rows] == ["Gameplay Engineer"]
+    assert [row["title"] for row in rows] == ["Gameplay Engineer", "Senior Legal Counsel"]
 
 
 def test_telemetry_payloads_do_not_become_rows() -> None:

@@ -241,7 +241,7 @@ def parse_greenhouse_jobs_payload_with_stats(
             drop_counts["missing_title_or_link"] += 1
             continue
         company = clean_text(row.get("company_name")) or company_fallback
-        if not looks_like_game_job(title, company):
+        if not looks_like_game_job(title, company, url=job_link):
             drop_counts["non_game_job"] += 1
             continue
         location_obj = row.get("location")
@@ -307,7 +307,10 @@ def parse_ashby_jobs_from_payload_with_stats(
             drop_counts["missing_title_or_link"] += 1
             continue
         company = clean_text(fallback_company) or "Unknown"
-        if not looks_like_game_job(title, company):
+        job_link = clean_text(row.get("jobUrl") or row.get("applyUrl"))
+        if not job_link:
+            job_link = f"{clean_text(board_url).rstrip('/')}/{posting_id}"
+        if not looks_like_game_job(title, company, url=job_link):
             # The row filter every JSON-feed parser applies: an Ashby board serves
             # the studio's whole board, and back-office roles are not the feed.
             drop_counts["non_game_job"] += 1
@@ -325,9 +328,6 @@ def parse_ashby_jobs_from_payload_with_stats(
         primary_location = location_parts[0] if location_parts else ""
         city, country, work_type = parse_generic_location_fields(primary_location)
         location_details = _normalized_location_details(location_parts)
-        job_link = clean_text(row.get("jobUrl") or row.get("applyUrl"))
-        if not job_link:
-            job_link = f"{clean_text(board_url).rstrip('/')}/{posting_id}"
         contract_type = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", clean_text(row.get("employmentType")))
         jobs.append(
             {
@@ -515,7 +515,7 @@ def parse_lever_jobs_payload_with_stats(
                 clean_text(row.get("descriptionPlain")),
             ]
         )
-        if not looks_like_game_job(title, company, tags_text):
+        if not looks_like_game_job(title, company, tags_text, url=link):
             drop_counts["non_game_job"] += 1
             continue
         jobs.append(
@@ -587,7 +587,7 @@ def parse_smartrecruiters_jobs_payload_with_stats(
                 clean_text(row.get("typeOfEmployment")),
             ]
         )
-        if not looks_like_game_job(title, company, tags):
+        if not looks_like_game_job(title, company, tags, url=link):
             drop_counts["non_game_job"] += 1
             continue
         jobs.append(
@@ -672,7 +672,7 @@ def parse_workable_jobs_payload_with_stats(
         if not title or not link:
             drop_counts["missing_title_or_link"] += 1
             continue
-        if not looks_like_game_job(title, company, tags):
+        if not looks_like_game_job(title, company, tags, url=link):
             drop_counts["non_game_job"] += 1
             continue
         jobs.append(
@@ -715,7 +715,9 @@ def parse_epic_games_jobs_payload(
         if not isinstance(row, dict):
             continue
         job = _epic_games_job_row(row, company)
-        if job and looks_like_game_job(job.get("title"), job.get("company")):
+        if job and looks_like_game_job(
+            job.get("title"), job.get("company"), url=job.get("jobLink") or ""
+        ):
             jobs.append(job)
     return jobs
 
@@ -767,7 +769,7 @@ def _epic_games_job_row(row: dict[str, Any], company: str) -> RawJob | None:
     tags = " ".join(
         clean_text(row.get(key)) for key in ("department", "product", "type", "filterText")
     )
-    if not looks_like_game_job(title, company_name, tags):
+    if not looks_like_game_job(title, company_name, tags, url=link):
         return None
     return {
         "sourceJobId": f"epic:{posting_id or hashlib.sha1(link.encode('utf-8')).hexdigest()[:10]}",
@@ -845,7 +847,7 @@ def parse_recruitee_jobs_payload_with_stats(
         if not title or not link:
             drop_counts["missing_title_or_link"] += 1
             continue
-        if not looks_like_game_job(title, company, tags):
+        if not looks_like_game_job(title, company, tags, url=link):
             drop_counts["non_game_job"] += 1
             continue
         jobs.append(
@@ -927,7 +929,7 @@ def parse_pinpoint_jobs_payload_with_stats(
                 clean_text(str(row.get("description") or "")),
             ]
         )
-        if not looks_like_game_job(title, company, tags):
+        if not looks_like_game_job(title, company, tags, url=link):
             drop_counts["non_game_job"] += 1
             continue
         jobs.append(
@@ -1145,7 +1147,7 @@ def parse_oracle_hcm_requisitions_payload(
                 "shortDescription",
             )
         )
-        if not looks_like_game_job(title, company, tags):
+        if not looks_like_game_job(title, company, tags, url=link):
             continue
         stable_id = job_id or hashlib.sha1(link.encode("utf-8")).hexdigest()[:10]
         jobs.append(

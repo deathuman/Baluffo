@@ -318,14 +318,14 @@ def test_run_static_studio_pages_source_milestone_plugin_extracts_intervieweb_if
             fetch_text=fake_fetch, timeout_s=5, retries=0, backoff_s=0
         )
         titles = {str(row.get("title") or "") for row in rows}
-        # The iframe lists a game role and an IT role; the game row filter at the
-        # static boundary keeps the game role and drops the back-office one.
-        assert titles == {"Game Designer_tech"}
-        assert len(rows) == 1
+        # The static plugin marks its rows sector=Game; the shared v2 rule keeps
+        # every sector=Game row (at risk), so both iframe rows stay.
+        assert titles == {"Game Designer_tech", "JUNIOR IT SERVICE DESK"}
+        assert len(rows) == 2
         detail = ((jf.SOURCE_DIAGNOSTICS.get("static_studio_pages") or {}).get("details") or [{}])[
             0
         ]
-        assert int((detail.get("stats") or {}).get("non_game_rows_dropped") or 0) == 1
+        assert int((detail.get("stats") or {}).get("non_game_rows_dropped") or 0) == 0
     finally:
         jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 

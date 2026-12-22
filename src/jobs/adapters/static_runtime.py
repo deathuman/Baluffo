@@ -67,7 +67,17 @@ def drop_non_game_rows(ctx: StaticSourceContext) -> int:
     rows = ctx.jobs[start:]
     if not rows:
         return 0
-    wanted = [row for row in rows if looks_like_game_job(row.get("title"), row.get("company"))]
+    wanted = [
+        row
+        for row in rows
+        if looks_like_game_job(
+            row.get("title"),
+            row.get("company"),
+            url=row.get("jobLink") or row.get("url") or "",
+            source=row.get("source") or "",
+            sector=row.get("sector") or "",
+        )
+    ]
     dropped = len(rows) - len(wanted)
     if dropped:
         ctx.jobs[start:] = wanted

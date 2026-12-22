@@ -359,7 +359,9 @@ def _append_gamesindustry_job(jobs: list[RawJob], seen_links: set[str], row: Raw
     job_link = normalize_url(row.get("jobLink"))
     if not job_link or "/job/" not in urlparse(job_link).path or job_link in seen_links:
         return
-    if not looks_like_game_job(row.get("title"), row.get("company")):
+    if not looks_like_game_job(
+        row.get("title"), row.get("company"), url=job_link, source="gamesindustry"
+    ):
         return
     seen_links.add(job_link)
     row["jobLink"] = job_link
@@ -557,7 +559,7 @@ def parse_wellfound_candidate(node: dict[str, Any], base_url: str) -> RawJob | N
     tags = node.get("tags") or []
     tags_text = " ".join(str(tag) for tag in tags) if isinstance(tags, list) else clean_text(tags)
     description = clean_text(node.get("description") or node.get("snippet"))
-    if not looks_like_game_job(title, company, tags_text, description):
+    if not looks_like_game_job(title, company, tags_text, description, url=link):
         return None
 
     location_text = clean_text(node.get("location") or node.get("locationName") or "")
@@ -623,7 +625,7 @@ def _wellfound_anchor_row(href: str, inner: str, base_url: str) -> RawJob | None
         return None
     title = re.sub(r"(?is)<[^>]+>", " ", inner)
     title = re.sub(r"\s+", " ", title).strip()
-    if not title or not looks_like_game_job(title):
+    if not title or not looks_like_game_job(title, url=href):
         return None
     return {
         "sourceJobId": "",

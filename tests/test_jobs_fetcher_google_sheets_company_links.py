@@ -6,7 +6,7 @@ from src import jobs_fetcher as jf
 def test_parse_google_sheets_csv_infers_company_from_linkedin_and_first_party_urls() -> None:
     csv_text = (
         "Company,Job Title,City,Country,Job Link\n"
-        ",Senior Render Artist,Barcelona,ES,https://es.linkedin.com/jobs/view/senior-render-artist-at-scopely-4371673234\n"
+        ",Senior Environment Artist,Barcelona,ES,https://es.linkedin.com/jobs/view/senior-render-artist-at-scopely-4371673234\n"
         ",Technical Artist,Wroclaw,PL,https://techland.net/job-offers/technical-artist-41\n"
     )
 

@@ -6,11 +6,9 @@ static lanes -- so a studio's back-office roles could reach the feed from those 
 (measured: 4,214 of 6,887 static rows in the live feed failed it, and one greenhouse board
 was read as collecting its whole board).
 
-The Google Sheets path is deliberately **exempt**: its rows carry the sheet's own
-``Game``/``Tech`` sector and the default feed intentionally includes Tech-sector sheet rows
-(see docs/snapshots/non-game-employer-evidence-2026-08-12.md). Applying the game filter
-there would delete the product's Tech half, which is why the exemption is pinned here next
-to the filters.
+The Google Sheets path now runs the same shared game filter as every other source: a
+different sheet sector no longer exempts a non-game row. Rows whose sheet sector is
+``Game`` still keep that sector.
 """
 
 from __future__ import annotations
@@ -164,16 +162,17 @@ def test_gamesindustry_row_helper_applies_the_filter() -> None:
     assert [row["title"] for row in jobs] == ["Game Designer"]
 
 
-# --- the Sheets exemption -------------------------------------------------------------
+# --- Google Sheets now uses the shared filter ---------------------------------------
 
 
-def test_google_sheets_rows_keep_their_own_sector_without_the_game_filter() -> None:
-    """A Tech-sector sheet row is product content, not pollution: it stays."""
+def test_google_sheets_rows_go_through_the_shared_game_filter() -> None:
+    """A non-game Tech row is dropped; a Game row stays and keeps its sheet sector."""
     csv_text = (
         "Company,City,Country,Job Title,Sector,Link\n"
         "Zscaler,Remote,US,Staff Site Reliability Engineer,Tech,https://example.com/jobs/1\n"
         "Pixel Forge,Amsterdam,NL,Gameplay Programmer,Game,https://example.com/jobs/2\n"
     )
     rows = jf.parse_google_sheets_csv(csv_text)
-    assert len(rows) == 2
-    assert {row["sector"] for row in rows} == {"Tech", "Game"}
+    assert len(rows) == 1
+    assert rows[0]["title"] == "Gameplay Programmer"
+    assert rows[0]["sector"] == "Game"

@@ -292,7 +292,12 @@ def _collect_normalized_jobs(
             invalid += 1
             errors.append(f"{source_name}: dropped invalid job payload from runner")
             continue
-        if not looks_like_game_job(normalized.get("title"), normalized.get("company")):
+        if not looks_like_game_job(
+            normalized.get("title"),
+            normalized.get("company"),
+            url=normalized.get("jobLink") or normalized.get("url") or "",
+            source=normalized.get("source") or "",
+        ):
             non_game += 1
             continue
         rows.append(normalized)

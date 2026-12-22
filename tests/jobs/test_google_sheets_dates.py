@@ -9,7 +9,7 @@ def test_parse_google_sheets_csv_reads_date_column_formats() -> None:
         "Company,City,Country,Title,Link,Added\n"
         "Studio A,Berlin,DE,Gameplay Programmer,https://example.com/jobs/1,24 Mar 2026\n"
         "Studio B,Paris,FR,Technical Artist,https://example.com/jobs/2,07.10.2025\n"
-        "Studio C,London,GB,Producer,https://example.com/jobs/3,2026-03-10\n"
+        "Studio C,London,GB,Level Designer,https://example.com/jobs/3,2026-03-10\n"
     )
     rows = jf.parse_google_sheets_csv(csv_text)
     assert [row["postedAt"] for row in rows] == [

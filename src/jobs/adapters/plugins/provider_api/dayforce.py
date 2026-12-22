@@ -345,7 +345,9 @@ def _dayforce_game_row(
         culture_code=culture_code,
         fallback_company=studio,
     )
-    if row is None or not looks_like_game_job(row.get("title"), row.get("company")):
+    if row is None or not looks_like_game_job(
+        row.get("title"), row.get("company"), url=row.get("jobLink") or row.get("url") or ""
+    ):
         return None
     return row
 

@@ -113,7 +113,7 @@ def _structured_listing_job(
     if not title:
         return None
     company = clean_text(fallback_company) or "Unknown"
-    if not looks_like_game_job(title, company):
+    if not looks_like_game_job(title, company, url=absolute, source=source_prefix):
         return None
     location, work_type = _structured_location_and_work_type(lines)
     location_details = normalize_location_details(location)

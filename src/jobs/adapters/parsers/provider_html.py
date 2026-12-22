@@ -61,7 +61,8 @@ def _ashby_structured_job(
     title = clean_text(posting.get("title"))
     if not posting_id or not title:
         return None
-    if not looks_like_game_job(title, company):
+    link = clean_text(posting.get("jobUrl") or posting.get("absolute_url") or posting.get("url"))
+    if not looks_like_game_job(title, company, url=link):
         # The row filter every JSON-feed parser applies: an HTML-board provider
         # serves the studio's whole board, and back-office roles are not the feed.
         return None
@@ -126,7 +127,7 @@ def _ashby_link_job(link: str, anchor_text: str, fallback_company: str) -> RawJo
     if not title:
         return None
     company = clean_text(fallback_company) or "Unknown"
-    if not looks_like_game_job(title, company):
+    if not looks_like_game_job(title, company, url=link):
         return None
     location_details = normalize_location_details("")
     return {
@@ -245,7 +246,7 @@ def parse_breezy_jobs_html(
         title = _breezy_anchor_title(anchor)
         if not title:
             continue
-        if not looks_like_game_job(title, company):
+        if not looks_like_game_job(title, company, url=link):
             continue
         context_window = _breezy_anchor_context(html_text, href, body_html)
         context_text = _breezy_template_text(context_window)
@@ -302,7 +303,7 @@ def parse_jazzhr_jobs_html(
         title = title.replace("View All Jobs", "").strip()
         if not title:
             continue
-        if not looks_like_game_job(title, company):
+        if not looks_like_game_job(title, company, url=link):
             continue
         context_window = html_text[match.end() : match.end() + 500]
         context_text = clean_text(strip_html_text(context_window))

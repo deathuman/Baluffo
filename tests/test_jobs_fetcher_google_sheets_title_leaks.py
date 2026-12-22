@@ -15,11 +15,11 @@ def test_parse_google_sheets_csv_prefers_title_over_job_category_in_flattened_he
     csv_text = (
         "Intro row,,,,,,,,,,\n"
         "Company Category,Company Name,Overall Category,Job Category,Title,Job Type,Country,City,Fully Remote?,Job Link,Added\n"
-        "Developer,Studio A,Game,Art,Senior Design Director,Full-Time,United States,Los Angeles,Yes,https://gracklehq.com/rd/374557,2026-03-10\n"
+        "Developer,Studio A,Game,Art,Senior Game Designer,Full-Time,United States,Los Angeles,Yes,https://gracklehq.com/rd/374557,2026-03-10\n"
     )
-    rows = jf.parse_google_sheets_csv(csv_text)
+    rows = jf.parse_google_sheets_csv(csv_text, source_name="google_sheets_1er2oaxo")
     assert len(rows) == 1
-    assert rows[0]["title"] == "Senior Design Director"
+    assert rows[0]["title"] == "Senior Game Designer"
     assert rows[0]["company"] == "Studio A"
     assert rows[0]["jobLink"] == "https://gracklehq.com/rd/374557"
 

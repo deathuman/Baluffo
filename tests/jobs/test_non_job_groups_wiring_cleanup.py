@@ -221,14 +221,13 @@ def test_google_sheets_parser_rejects_feed_and_share_but_keeps_real_jobs() -> No
         "https://linktr.ee/about/careers/staff-software-engineer-earn\n"
     )
     rows = parse_google_sheets_csv(csv_text, source_name=GOOGLE_SHEETS_SOURCE)
+    # The feed/share links are rejected as non-jobs; the DatHost support row and the
+    # Linktree software-engineer row are now dropped by the shared game filter because
+    # neither has game evidence. The Netease game row stays.
     assert [row["jobLink"] for row in rows] == [
         "https://sg.linkedin.com/jobs/view/technical-designer-at-netease-games-4494324086",
-        "https://dathost.net/blog/were-hiring-a-customer-support-champion",
-        "https://linktr.ee/about/careers/staff-software-engineer-earn",
     ]
-    assert rows[1]["title"] == "Customer Support Champion"
-    assert rows[2]["company"] == "Linktree"
-    assert rows[2]["title"] == "Staff Software Engineer, Earn"
+    assert rows[0]["title"] == "Technical Designer"
 
 
 # --- Finalize cleanup and summary ------------------------------------------

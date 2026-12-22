@@ -96,7 +96,7 @@ def parse_personio_feed_xml(
         # from the posting id. Without this every row is dropped as `missing_job_link`.
         job_link = clean_text(posting.findtext("url")) or personio_posting_url(feed_url, posting_id)
         tags = " ".join([department, office])
-        if not looks_like_game_job(title, company, tags):
+        if not looks_like_game_job(title, company, tags, url=job_link, source=source_name):
             continue
         jobs.append(
             {

@@ -71,7 +71,7 @@ def parse_remote_ok_payload(payload: Any, *, looks_like_game_job) -> list[RawJob
             continue
         if _looks_like_remote_ok_generic_non_job_title(title):
             continue
-        if not looks_like_game_job(title, company, tags_text):
+        if not looks_like_game_job(title, company, tags_text, url=str(row.get("url") or "")):
             continue
         location = clean_text(row.get("location") or "Remote")
         remote = "remote" in norm_text(location)
@@ -118,7 +118,7 @@ def parse_remotive_payload(payload: Any, *, looks_like_game_job) -> list[RawJob]
             continue
         if _looks_like_remote_ok_generic_non_job_title(title):
             continue
-        if not looks_like_game_job(title, company, tags_text):
+        if not looks_like_game_job(title, company, tags_text, url=str(row.get("url") or "")):
             continue
         location = clean_text(row.get("candidate_required_location") or "Remote")
         remote = "remote" in norm_text(location)
