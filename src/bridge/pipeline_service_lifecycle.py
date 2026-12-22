@@ -67,6 +67,8 @@ class _PipelineServiceLifecycleMixin(PipelineServiceState):
             result = self._pipeline_post_publish_callback(dict(payload))
             sweep = result.get("sweep") if isinstance(result, dict) else {}
             sweep_fields = sweep if isinstance(sweep, dict) else {}
+            cleanup = result.get("nonGameCleanup") if isinstance(result, dict) else {}
+            cleanup_fields = cleanup if isinstance(cleanup, dict) else {}
             self._bridge_log(
                 "info",
                 "jobs_pipeline_post_publish_completed",
@@ -74,6 +76,11 @@ class _PipelineServiceLifecycleMixin(PipelineServiceState):
                 projected=int((result or {}).get("projected") or 0)
                 if isinstance(result, dict)
                 else 0,
+                nonGameCleanupSafeCount=int(cleanup_fields.get("safe") or 0),
+                nonGameCleanupDoubtfulCount=int(cleanup_fields.get("doubtful") or 0),
+                nonGameCleanupGameDevHeldCount=int(cleanup_fields.get("gameDevHeld") or 0),
+                nonGameCleanupRemovedCount=int(cleanup_fields.get("removed") or 0),
+                nonGameCleanupLeftoverCount=int(cleanup_fields.get("leftovers") or 0),
                 sweepStarted=int(sweep_fields.get("started") or 0),
                 sweepPlannedCount=int(sweep_fields.get("planned") or 0),
                 sweepCheckedCount=int(sweep_fields.get("checked") or 0),

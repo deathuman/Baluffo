@@ -608,6 +608,260 @@ def reconcile_jobs_feed_availability_batch(
     return _reconcile_jobs_feed_availability_batch_locked(ctx, entries=entries)
 
 
+def _non_game_cleanup_result(dry_run: bool, trigger: str) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "dryRun": bool(dry_run),
+        "trigger": str(trigger or ""),
+        "mode": "json",
+        "rowCount": 0,
+        "safe": 0,
+        "doubtful": 0,
+        "gameDevHeld": 0,
+        "removed": 0,
+        "kept": 0,
+        "leftovers": 0,
+        "byReason": {},
+        "bySource": {},
+        "error": "",
+    }
+
+
+def _finish_non_game_cleanup(
+    ctx: JobsFeedContext,
+    result: dict[str, Any],
+    *,
+    dry_run: bool,
+    error: str = "",
+    leftovers: int,
+) -> dict[str, Any]:
+    result["ok"] = not error
+    result["error"] = error
+    result["leftovers"] = int(leftovers)
+    if error:
+        code = "jobs_feed_non_game_cleanup_failed"
+    elif dry_run:
+        code = "jobs_feed_non_game_cleanup_dry_run"
+    else:
+        code = "jobs_feed_non_game_cleanup_applied"
+    details = {
+        key: result[key]
+        for key in (
+            "trigger",
+            "dryRun",
+            "mode",
+            "rowCount",
+            "safe",
+            "doubtful",
+            "gameDevHeld",
+            "removed",
+            "kept",
+            "leftovers",
+        )
+    }
+    if error:
+        details["error"] = error
+    _record_jobs_feed_diagnostic(ctx, code=code, ok=not error, message=error, details=details)
+    try:
+        ctx.bridge_log("warning" if error else "info", "jobs_feed_non_game_cleanup", **details)
+    except Exception:
+        pass
+    return result
+
+
+def _read_non_game_rows(
+    ctx: JobsFeedContext, sqlite_store: Any | None
+) -> tuple[list[dict[str, Any]] | None, str]:
+    try:
+        rows = (
+            sqlite_store.current_rows()
+            if sqlite_store is not None
+            else _read_jobs_feed_rows(ctx.jobs_fetch_report)
+        )
+    except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
+        return None, str(exc)
+    return rows, ""
+
+
+def _fill_non_game_report(
+    result: dict[str, Any], rows: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    from collections import Counter
+
+    from src.jobs.non_game_rule import classify_non_game_rows
+
+    verdicts = classify_non_game_rows(rows)
+    buckets = Counter(verdict["bucket"] for verdict in verdicts)
+    result["rowCount"] = len(rows)
+    result["safe"] = buckets.get("safe", 0)
+    result["doubtful"] = buckets.get("doubtful", 0)
+    result["gameDevHeld"] = buckets.get("at_risk", 0)
+    result["kept"] = len(rows) - result["safe"]
+    result["byReason"] = dict(Counter(verdict["reason"] for verdict in verdicts))
+    result["bySource"] = dict(
+        Counter(
+            str(row.get("source") or "")
+            for row, verdict in zip(rows, verdicts, strict=False)
+            if verdict["bucket"] == "safe"
+        )
+    )
+    return verdicts
+
+
+def _restore_non_game_sqlite(
+    ctx: JobsFeedContext,
+    runtime_store: Any,
+    mode: str,
+    generation: str,
+    artifact_snapshot: dict[Path, str | None],
+) -> None:
+    try:
+        runtime_store.publish_generation(generation)
+        if mode == "shadow":
+            for path, content in artifact_snapshot.items():
+                if content is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    write_atomic_if_changed(path, content)
+        else:
+            export_jobs_feed_from_sqlite(
+                ctx,
+                runtime_store,
+                jobs_fetch_report=ctx.jobs_fetch_report,
+                rollback_authority_on_failure=False,
+            )
+    except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError):
+        pass
+
+
+def _apply_non_game_sqlite(
+    ctx: JobsFeedContext,
+    runtime_store: Any,
+    mode: str,
+    kept_rows: list[dict[str, Any]],
+    artifact_paths: tuple[Path, Path, Path],
+) -> str:
+    snapshot_generation = str(runtime_store.current_generation() or "")
+    if not snapshot_generation:
+        return "SQLite jobs feed authority has no published generation"
+    artifact_snapshot = _snapshot_artifacts(artifact_paths) if mode == "shadow" else {}
+    try:
+        runtime_store.replace_feed(
+            run_id=f"non_game_cleanup_{uuid.uuid4().hex[:12]}", rows=kept_rows
+        )
+        if not export_jobs_feed_from_sqlite(
+            ctx,
+            runtime_store,
+            jobs_fetch_report=ctx.jobs_fetch_report,
+            rollback_authority_on_failure=False,
+            rows=kept_rows,
+        ):
+            raise RuntimeError("jobs feed projection export failed")
+    except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
+        message = str(exc)
+        _restore_non_game_sqlite(ctx, runtime_store, mode, snapshot_generation, artifact_snapshot)
+        return message
+    return ""
+
+
+def _apply_non_game_json(
+    ctx: JobsFeedContext, kept_rows: list[dict[str, Any]], artifact_paths: tuple[Path, Path, Path]
+) -> str:
+    snapshot = JobsFeedReconciliationSnapshot(
+        mode="json",
+        generation="",
+        artifacts=_snapshot_artifacts(artifact_paths),
+    )
+    try:
+        _write_json_feed_exports(ctx, kept_rows)
+    except (RuntimeError, OSError, TypeError, ValueError) as exc:
+        message = str(exc)
+        rollback_jobs_feed_reconciliation(ctx, snapshot)
+        return message
+    return ""
+
+
+def _verify_non_game_cleanup(
+    ctx: JobsFeedContext,
+    sqlite_store: Any | None,
+    rows: list[dict[str, Any]],
+    safe_count: int,
+) -> tuple[int, int, int]:
+    from src.jobs.non_game_rule import is_clearly_non_game_row
+
+    try:
+        after_rows = (
+            sqlite_store.current_rows()
+            if sqlite_store is not None
+            else _read_jobs_feed_rows(ctx.jobs_fetch_report)
+        )
+    except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError):
+        after_rows = None
+    if after_rows is None:
+        return 0, len(rows) - safe_count, safe_count
+    leftovers = sum(1 for row in after_rows if is_clearly_non_game_row(row))
+    return max(0, len(rows) - len(after_rows)), len(after_rows), leftovers
+
+
+def run_non_game_feed_cleanup(
+    ctx: JobsFeedContext,
+    *,
+    dry_run: bool = False,
+    trigger: str = "",
+) -> dict[str, Any]:
+    """Report and remove clearly non-game rows from the published jobs feed.
+
+    Dry run reads the current rows and writes nothing. Apply drops only the
+    ``safe`` bucket; ``doubtful`` and game-dev at-risk rows are kept untouched.
+    SQLite authority (sqlite/shadow mode) publishes a new generation and
+    re-exports the three JSON feeds from the same rows; JSON authority rewrites
+    the three feeds under the reconciliation lock. A failed apply rolls back
+    and reports the ``leftovers`` count so the next pipeline publish or sweep
+    retries. There is no row cap: one pass classifies every current row.
+    """
+    result = _non_game_cleanup_result(dry_run, trigger)
+    with jobs_feed_reconciliation_transaction(ctx.data_dir, operation="non_game_feed_cleanup"):
+        runtime_store = _open_job_runtime_store(ctx)
+        mode = _jobs_feed_mode(ctx, runtime_store) if runtime_store is not None else "json"
+        result["mode"] = mode
+        sqlite_store = runtime_store if mode in {"sqlite", "shadow"} else None
+        rows, read_error = _read_non_game_rows(ctx, sqlite_store)
+        if rows is None:
+            return _finish_non_game_cleanup(
+                ctx,
+                result,
+                dry_run=dry_run,
+                error=read_error or "jobs feed rows are unavailable",
+                leftovers=0,
+            )
+        verdicts = _fill_non_game_report(result, rows)
+        safe_count = int(result["safe"])
+        if dry_run:
+            return _finish_non_game_cleanup(ctx, result, dry_run=dry_run, leftovers=safe_count)
+        if safe_count == 0:
+            return _finish_non_game_cleanup(ctx, result, dry_run=dry_run, leftovers=0)
+        kept_rows = [
+            row for row, verdict in zip(rows, verdicts, strict=False) if verdict["bucket"] != "safe"
+        ]
+        artifact_paths = (
+            _jobs_feed_path(ctx.jobs_fetch_report),
+            _jobs_feed_light_path(ctx.jobs_fetch_report),
+            _jobs_feed_startup_path(ctx.jobs_fetch_report),
+        )
+        if sqlite_store is not None:
+            error = _apply_non_game_sqlite(ctx, sqlite_store, mode, kept_rows, artifact_paths)
+        else:
+            error = _apply_non_game_json(ctx, kept_rows, artifact_paths)
+        if error:
+            return _finish_non_game_cleanup(
+                ctx, result, dry_run=dry_run, error=error, leftovers=safe_count
+            )
+        removed, kept, leftovers = _verify_non_game_cleanup(ctx, sqlite_store, rows, safe_count)
+        result["removed"] = removed
+        result["kept"] = kept
+        return _finish_non_game_cleanup(ctx, result, dry_run=dry_run, leftovers=leftovers)
+
+
 def _background_cleanup_key(ctx: JobsFeedContext) -> str:
     try:
         return str(ctx.data_dir.resolve())
@@ -1309,6 +1563,7 @@ __all__ = [
     "project_jobs_feed_for_pipeline",
     "reconcile_jobs_feed_availability",
     "reconcile_jobs_feed_availability_batch",
+    "run_non_game_feed_cleanup",
     "rollback_jobs_feed_reconciliation",
     "mirror_jobs_feed_rows",
 ]

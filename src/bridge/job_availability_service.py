@@ -1652,6 +1652,23 @@ class JobAvailabilityService:
             self._sweep_thread = None
             self._sweep_stop_event.clear()
             self._sweep_stop_reason = ""
+        try:
+            cleanup = self._run_non_game_feed_cleanup(trigger="availability_sweep")
+            self._log_sweep_event(
+                "info" if cleanup.get("ok") else "warning",
+                "availability_sweep_non_game_cleanup",
+                runId=run_id,
+                mode=cleanup.get("mode") or mode,
+                rowCount=int(cleanup.get("rowCount") or 0),
+                safe=int(cleanup.get("safe") or 0),
+                doubtful=int(cleanup.get("doubtful") or 0),
+                gameDevHeld=int(cleanup.get("gameDevHeld") or 0),
+                removed=int(cleanup.get("removed") or 0),
+                leftovers=int(cleanup.get("leftovers") or 0),
+                error=str(cleanup.get("error") or ""),
+            )
+        except Exception:
+            LOGGER.exception("availability sweep non-game cleanup failed")
 
     @staticmethod
     def _sweep_concurrency_settings(max_concurrent: int | None) -> tuple[int, int, bool]:
@@ -1948,11 +1965,13 @@ class JobAvailabilityService:
             projected = self.project_published_transitions()
         except (OSError, RuntimeError, TypeError, ValueError) as exc:
             projection_error = type(exc).__name__
+        non_game_cleanup = self._run_non_game_feed_cleanup(trigger="pipeline_publish")
         completion_run_id = str((completion or {}).get("runId") or "")
         sweep = self.start_sweep_from_plan(pipeline_run_id=completion_run_id)
         return {
             "runId": completion_run_id,
             "projected": projected,
+            "nonGameCleanup": non_game_cleanup,
             "identityMigration": identity_migration,
             **(
                 {"identityMigrationError": identity_migration_error}
@@ -2201,13 +2220,55 @@ class JobAvailabilityService:
                 path, json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
             )
 
+        bridge_log = self._bridge_log if callable(self._bridge_log) else (lambda *a, **k: None)
         return JobsFeedContext(
             data_dir=self.data_dir,
             jobs_fetch_report=self.data_dir / "jobs-fetch-report.json",
             now_iso=now_iso,
-            bridge_log=lambda *_args, **_kwargs: None,
+            bridge_log=bridge_log,
             save_json_atomic=_save_json_atomic,
         )
+
+    def _run_non_game_feed_cleanup(self, *, trigger: str) -> dict[str, Any]:
+        """Run the dry run, then apply the shared non-game cleanup.
+
+        The dry-run partition is reported first; the apply pass then drops only
+        the safe rows from feed and SQLite together. Failures are returned, never
+        raised, so a pipeline publish or sweep keeps going and retries next time.
+        """
+        from src.bridge.task_launch_jobs_feed import run_non_game_feed_cleanup
+
+        try:
+            context = self._jobs_feed_context()
+            dry_run = run_non_game_feed_cleanup(context, dry_run=True, trigger=trigger)
+            applied = run_non_game_feed_cleanup(context, dry_run=False, trigger=trigger)
+        except Exception as exc:  # Cleanup must never fail a pipeline or sweep.
+            LOGGER.exception("non-game feed cleanup failed trigger=%s", trigger)
+            return {
+                "ok": False,
+                "trigger": trigger,
+                "error": str(exc),
+                "safe": 0,
+                "doubtful": 0,
+                "gameDevHeld": 0,
+                "removed": 0,
+                "leftovers": 0,
+            }
+        return {
+            "ok": bool(applied.get("ok")),
+            "trigger": trigger,
+            "mode": applied.get("mode") or dry_run.get("mode") or "",
+            "rowCount": int(dry_run.get("rowCount") or 0),
+            "safe": int(dry_run.get("safe") or 0),
+            "doubtful": int(dry_run.get("doubtful") or 0),
+            "gameDevHeld": int(dry_run.get("gameDevHeld") or 0),
+            "removed": int(applied.get("removed") or 0),
+            "kept": int(applied.get("kept") or 0),
+            "leftovers": int(applied.get("leftovers") or 0),
+            "dryRun": dry_run,
+            "applied": applied,
+            "error": str(applied.get("error") or ""),
+        }
 
     def _rewrite_feeds(
         self, availability_id: str, entry: dict[str, Any]
