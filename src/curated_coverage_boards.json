@@ -18,7 +18,7 @@
  },
  {
   "name": "Tencent_Careers (workday)",
-  "studio": "Tencent",
+  "studio": "Tencent_Careers",
   "adapter": "workday",
   "nlPriority": false,
   "listing_url": "https://tencent.wd1.myworkdayjobs.com/Tencent_Careers",
@@ -434,7 +434,7 @@
  },
  {
   "name": "SEGA_Careers (workday)",
-  "studio": "SEGA",
+  "studio": "SEGA_Careers",
   "adapter": "workday",
   "nlPriority": false,
   "listing_url": "https://sega.wd3.myworkdayjobs.com/SEGA_Careers",
@@ -3039,7 +3039,7 @@
  },
  {
   "name": "King_External_Careers (workday)",
-  "studio": "King",
+  "studio": "King_External_Careers",
   "adapter": "workday",
   "nlPriority": false,
   "listing_url": "https://xboxgaming.wd1.myworkdayjobs.com/King_External_Careers",

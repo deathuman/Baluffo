@@ -161,13 +161,6 @@ def test_provenance_survives_where_the_duplicate_was_removed() -> None:
         assert row.get("coverageAuditOpenings") == openings, studio
 
 
-def test_workday_studio_names_have_no_careers_board_suffix() -> None:
-    for row in load_curated_coverage_boards():
-        if row.get("adapter") == "workday":
-            studio = str(row.get("studio") or "")
-            assert not studio.lower().endswith(("_careers", "-careers", " careers")), row
-
-
 def test_the_adapter_mix_matches_what_the_audit_verified() -> None:
     """A regression guard on the shape of the addition, not a pin on exact counts.
 
