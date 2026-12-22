@@ -932,3 +932,17 @@ Do not edit a section after it lands here. New releases are added by
 ### Notes
 
 - No data format changed for feeds, saved jobs, notes or synced rows. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
+
+## [0.3.106] - 2026-12-21
+
+### Availability sweep
+
+- Whole-pool sweep without fixed caps: an availability sweep now plans and checks its entire eligible pool in priority order, with rows that already have a 404/410 checkpoint first, then saved and oldest-first rotation. The fixed limits are gone: the 1,000-check total cap, the 25-checks-per-domain cap, the 20,000-entry checkpoint cap and the 500-entry shadow-result cap. Rows are no longer deferred behind a cap.
+- Resumable sweep progress: a new private progress file, `jobs-availability-sweep-progress.json`, records the planned pool, the rows already checked, the rows still pending, the planned, checked, closed and left counts, and the reason work stopped. Progress is saved before checks start and after every committed batch. If a sweep stops for a pipeline finalize, app shutdown, an apply failure or a sweep failure, the next pipeline publication or bridge startup resumes the pending rows instead of starting over or dropping rows. A completed sweep is not repeated.
+- Honest sweep counts and stop reasons: the existing Operations row and the sweep logs now show planned, checked, closed and left counts. Left is 0 for a completed sweep; otherwise it reports the exact rows left and the stop reason: `finalize_pending`, `shutdown`, `apply_failed` or `sweep_failed`. While a long batch runs, the Operations row refreshes its in-flight counts every 30 seconds; the saved progress still advances only when a batch commits. A validator error now records a failed-check result instead of silently counting the row as checked.
+- Kept sweep limits: every remaining limit protects a measured resource or safety bound, not the amount of work. Per check: a 12.0-second request timeout, a 1.0-second minimum between checks of the same host, 4 redirect hops (clamp 8), a 500,000-byte response body cap that matches the page parser, and 1 browser fallback per validator. Sweep concurrency defaults to 4 workers (clamp 1-8), and every planned row still runs in the same sweep.
+- Measured sweep bounds: results apply in batches of 4,000 checks per commit, which is transaction and resume granularity, not a work cap. On a 40,000-row local rehearsal with stubbed network, 500-row batches reached 16,022 checked in 280 seconds across 32 commits, while 4,000-row batches finished all 40,000 in 145.0 seconds across 10 commits. The 30-second Operations heartbeat keeps a long batch (about 17 minutes at the worst-case 4 checks per second) below the 10-minute stalled threshold and the 1-hour reaper lease. Shutdown waits up to 15 seconds (one 12-second request timeout plus margin) for in-flight checks and the final progress write; if that runs out, the last saved progress resumes on the next start.
+
+### Notes
+
+- No data format changed for public feeds, saved jobs, notes or synced rows. The new private progress file is stored beside the other availability files and is not served publicly. The same-origin Linux container and desktop localhost bridge compatibility stay as they are, GHCR multi-arch image publishing is unchanged, and the app still sends no wildcard browser CORS allow headers to arbitrary external origins.
