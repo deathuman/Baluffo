@@ -202,6 +202,34 @@ def test_canonicalize_job_normalizes_one_sided_title_slash_spacing() -> None:
         assert payload["title"] == expected, raw_title
 
 
+def test_canonicalize_keeps_city_state_when_locations_repeat_city() -> None:
+    row, reason = jf.canonicalize_job_with_reason(
+        {
+            "title": "Senior Technical Artist",
+            "company": "Tencent_Careers",
+            "city": "Singapore",
+            "country": "SG",
+            "locations": [{"city": "Singapore", "country": "SG"}],
+            "locationSummary": "Singapore, SG",
+            "jobLink": "https://example.com/jobs/singapore-city-state",
+            "sector": "Game",
+        },
+        source="workday_sources",
+        fetched_at="2026-03-20T00:00:00Z",
+    )
+    assert reason == ""
+    assert row is not None
+    payload = row if isinstance(row, dict) else row.to_dict()
+    assert payload["city"] == "Singapore"
+    assert payload["country"] == "SG"
+    assert payload["locations"] == [{"city": "Singapore", "country": "SG"}]
+    assert payload["locationSummary"] == "Singapore, SG"
+    rows = [payload]
+    _apply_final_location_quality_guardrail(rows)
+    assert rows[0]["city"] == "Singapore"
+    assert rows[0]["locationSummary"] == "Singapore, SG"
+
+
 def test_normalize_fetch_report_payload_preserves_city_garbage_audit() -> None:
     normalized_report = jobs_reporting.normalize_fetch_report_payload(
         {

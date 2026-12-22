@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import pytest
 
-from src.jobs.adapters.parsers.location import normalize_location_details
+from src.jobs.adapters.parsers.location import (
+    normalize_location_details,
+    parse_generic_location_fields,
+)
 from src.jobs.text_utils import (
     classify_city_filter_rejection,
     get_city_filter_option_values,
@@ -59,6 +62,16 @@ def test_city_filter_allowed_tokens_stay_valid_city_values() -> None:
         "",
         "invalid_city_semantic_noise",
     )
+
+
+def test_parse_keeps_city_state_name_when_country_is_explicit() -> None:
+    assert parse_generic_location_fields("Singapore, SG") == ("Singapore", "SG", "")
+    details = normalize_location_details([{"city": "Singapore", "country": "SG"}])
+    assert details["city"] == "Singapore"
+    assert details["country"] == "SG"
+    assert details["locations"] == [{"city": "Singapore", "country": "SG"}]
+    assert details["locationSummary"] == "Singapore, SG"
+    assert parse_generic_location_fields("Japan, JP") == ("", "JP", "")
 
 
 def test_city_filter_compound_values_split_only_with_matching_country_hints() -> None:

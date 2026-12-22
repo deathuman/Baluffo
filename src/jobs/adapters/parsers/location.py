@@ -1021,7 +1021,9 @@ def _invalid_text_result(text: str, parts: list[str]) -> tuple[str, str, str] | 
 
 def _pick_city_candidate(values: list[str]) -> str:
     for part in reversed(values):
-        if _is_plausibly_location_candidate(part) and not _looks_like_country_token(part):
+        if _is_plausibly_location_candidate(part) and (
+            not _looks_like_country_token(part) or lookup_city_country(part)
+        ):
             return part
     return ""
 
@@ -1092,8 +1094,9 @@ def _single_part_location(token: str) -> tuple[str, str, str]:
 
 
 def _first_country_location(parts: list[str]) -> tuple[str, str, str] | None:
-    first_country = _normalize_country_fragment(parts[0])
-    if not first_country:
+    first = parts[0]
+    first_country = _normalize_country_fragment(first)
+    if not first_country or lookup_city_country(first):
         return None
     return _pick_city_candidate(parts[1:]), first_country, ""
 
