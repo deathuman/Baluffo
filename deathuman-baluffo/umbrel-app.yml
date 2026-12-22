@@ -4,7 +4,7 @@ name: Baluffo
 tagline: Find and save game industry jobs
 icon: https://raw.githubusercontent.com/deathuman/Baluffo/main/packaging/baluffo.png
 category: Development
-version: "0.3.107"
+version: "0.3.108"
 port: 8877
 description: >-
   Discover game industry jobs from studios worldwide. Filter openings, save jobs,
@@ -19,23 +19,17 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Release 0.3.107
+  Release 0.3.108
 
 
-  **Availability sweep**
+  **Non-game cleanup**
 
-  - Validator reuse and timings: the availability validator now reuses one HTTP client across checks instead of creating a new client for each request, resolves DNS once per redirect hop, and records time spent in each check stage plus timeout and error counts in the sweep log. The 1-second per-host pacing, 12-second timeout, redirect, security and response-size limits stay unchanged.
+  - Shared non-game rule: one rule now decides which job rows are clearly non-game, doubtful, or game-dev at risk. Source filters and the old-row cleanup use the same rule. It reads the job title, company, job link, source and sector, and uses look-alike guards so names like Rebellion, Motive, Caesars, Unity and Condé Nast do not match by accident.
 
-  - Earlier feed commits: the sweep now commits the first confirmed closed row immediately and keeps in-flight checks running. On the first batch, if no closure occurs, it commits after 250 checked rows. Later closure commits wait for 250 ready rows or 120 seconds since the last commit, with at least 30 seconds between commits, and bulk commits stay at 4,000 rows. The end of the pool still flushes remaining rows, and each commit updates the feed with one rewrite. A one-read target map resolves standard and saved custom rows together, and feed export reuses rows already read.
+  - Every source filtered: Google Sheets rows, including the `google_sheets` sources, now go through the same game filter as every other source, so sheet rows with no game signal are dropped and rows whose sheet sector is Game stay. All parser paths also give the filter the job link, source and sector when they are available.
 
-  - Measured adaptive concurrency: when no worker count is set, the sweep starts at 4 workers and checks a 60-second window after at least 20 checks. It adds 2 workers while checks per second rise by at least 10% and four health gates pass: admin route p95 at most 1 second across the four polled routes, zero new accept stalls, timeout and error rate rise at most 2 points, and CPU below 70% of one core. A failed step drops back one step and freezes the ceiling with the reason recorded (`adminHealth`, `timeoutRate`, `cpu` or `throughputPlateau`). An explicit worker count stays fixed. The pool ceiling is 16, and reaching it is not a failure.
+  - Cleanup after publish and at sweep end: after a pipeline publish (after availability projection and before the sweep starts) and at the end of the availability sweep, the app runs a dry run first and writes the counts to the log, then removes clearly non-game rows from the published feed and SQLite together in one step. Doubtful rows and game-dev at-risk rows always stay. A failed apply rolls back and reports the leftover rows, and the next publish or sweep retries them. There is no row cap and no host command. The dry run writes no feed rows, and no new screens, Operations rows or user-facing fields are added.
 
-  - Failed checks leave evidence: if preparing a row or running a check fails, the sweep now writes an explicit `check_failed` result and checkpoint instead of silently marking the row done. An unresolved row scope skips the lifecycle write.
-
-  - Real sample projection: on a 200-URL read-only sample from published job links (one URL per host, not a full-host run), 4, 8, 12 and 16 workers gave 3.555, 4.464, 4.801 and 5.057 checks per second, projecting 3.12, 2.49, 2.31 and 2.19 hours for a 39,943-row pool.
-
-  - Local live-shape rehearsal: on 39,943 rows with 4,026 known-dead rows first and replayed network waits at 0.02 scale, the old code took 311.97 s and the new code 270.16 s (1.15x). Both checked 39,943 rows, closed 4,026 and left 0. Live rows stayed intact (35,917), closed rows were absent from JSON and SQLite, and the new code made 11 feed rewrites across 11 commits (old code: 10). The controller stepped 4 to 6 workers, then dropped to 4 and froze on `throughputPlateau`. At unscaled waits, the first closure committed in 4.45 s after 1 check, and the closed row was gone from JSON and SQLite (39,942 rows each). Every-second polling recorded zero accept stalls, zero SQLite busy delta, zero browser-fallback demand, and admin route p95 at most 576 ms. The 1-second per-host pacing stays; measured pace wait was 2.6 s on the sample and 0.2 s in the rehearsal (0.93% shared-host rows), so pacing was not the main limit.
-
-  - Documentation: DATA_CONTRACT.md and admin-bridge-api.md now record the commit rule, target map, rolling rate definition, health gates, frozen ceiling, `check_failed` evidence and the measured sample and rehearsal numbers.
+  - Local live-shape rehearsal: on 30,196 rows from the v2 dry-run shape, the dry run found 22,802 clearly non-game rows, 3,529 doubtful rows and 3,865 game-dev at-risk rows. Apply removed 22,802 rows, kept 7,394 rows and left 0 leftovers. A second pass removed 0 rows, SQLite and the JSON feed matched at 7,394 rows, and all 901 `sector=Game` rows stayed. The first live cleanup should report about 22,802 rows removed and 0 leftovers. This has not yet been measured on the host.
 storage:
   dataRoot: data
