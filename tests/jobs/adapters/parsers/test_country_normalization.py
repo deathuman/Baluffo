@@ -139,6 +139,19 @@ def test_location_parser_handles_ms_state_and_country(
         assert details["locationSummary"] == ""
 
 
+@pytest.mark.parametrize(
+    ("value", "expected_city", "expected_country"),
+    [
+        ("British Columbia, CA", "British Columbia", "CA"),
+        ("Ontario, CA", "Ontario", "CA"),
+    ],
+)
+def test_location_parser_keeps_canadian_province_with_colliding_ca_code(
+    value: str, expected_city: str, expected_country: str
+) -> None:
+    assert parse_generic_location_fields(value) == (expected_city, expected_country, "")
+
+
 def test_location_parser_keeps_montserrat_row_country_ms() -> None:
     row = {
         "title": "Game Developer",

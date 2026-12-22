@@ -1328,6 +1328,9 @@ def _two_letter_region_location(
         if city_country == last_region_country:
             return city, last_region_country, ""
         if not city_country:
+            city_region_country = _infer_country_from_region(city)
+            if city_region_country == normalize_country(last_code):
+                return city, city_region_country, ""
             if last_code.lower() in _REGION_COUNTRY_CODE_COLLISIONS:
                 return city, last_region_country, ""
             return city, normalize_country(last_code), ""
