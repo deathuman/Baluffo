@@ -19,11 +19,22 @@ resolver anchored on this module would silently read the repo copy instead.
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 COUNTRY_ACCEPTANCE_CONTRACT_NAME = "country_acceptance.json"
+_COUNTRY_TOKEN_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+_COUNTRY_TOKEN_COMBINING_RE = re.compile(r"[\u0300-\u036f]")
+
+
+def normalize_country_label_token(value: Any) -> str:
+    """Fold case, accents and punctuation into the contract's alphanumeric key."""
+
+    text = unicodedata.normalize("NFD", str(value or "").strip().lower())
+    return _COUNTRY_TOKEN_NON_ALNUM_RE.sub("", _COUNTRY_TOKEN_COMBINING_RE.sub("", text))
 
 
 def resolve_contract_path(filename: str, *, anchor: str | Path) -> Path:
@@ -77,9 +88,47 @@ def country_name_to_code(raw: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
+def _canonical_iso_code(code: str, known_codes: set[str]) -> str:
+    upper = str(code or "").strip().upper()
+    if upper == "UK" and "GB" in known_codes:
+        return "GB"
+    return upper
+
+
+def country_canonical_lookup(raw: Mapping[str, Any]) -> dict[str, str]:
+    """Map contract country names and aliases to canonical codes or preserved labels."""
+
+    country_names = raw.get("countryNameByCode") or {}
+    known_codes = {str(code or "").strip().upper() for code in country_names}
+    name_to_code: dict[str, str] = {}
+    for code, name in country_names.items():
+        canonical_code = _canonical_iso_code(str(code or ""), known_codes)
+        if len(canonical_code) != 2 or not canonical_code.isalpha():
+            continue
+        token = normalize_country_label_token(name)
+        if token and token not in name_to_code:
+            name_to_code[token] = canonical_code
+
+    lookup = dict(name_to_code)
+    for alias, target in (raw.get("normalizeAliasesToValue") or {}).items():
+        alias_token = normalize_country_label_token(alias)
+        if not alias_token:
+            continue
+        target_text = str(target or "").strip()
+        target_upper = str(target_text).strip().upper()
+        if target_upper in known_codes:
+            lookup[alias_token] = _canonical_iso_code(target_upper, known_codes)
+            continue
+        target_token = normalize_country_label_token(target_text)
+        lookup[alias_token] = name_to_code.get(target_token, target_text)
+    return lookup
+
+
 __all__ = [
     "COUNTRY_ACCEPTANCE_CONTRACT_NAME",
+    "country_canonical_lookup",
     "country_code_to_name",
     "country_name_to_code",
+    "normalize_country_label_token",
     "resolve_contract_path",
 ]

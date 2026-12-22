@@ -144,7 +144,7 @@ def test_deduplicate_jobs_filters_carried_compound_city_locations() -> None:
     assert stats["mergedCount"] == 1
     assert len(merged) == 1
     assert merged[0].locations == [
-        {"city": "Tokyo", "country": "Japan"},
-        {"city": "Fukuoka", "country": "Japan"},
+        {"city": "Tokyo", "country": "JP"},
+        {"city": "Fukuoka", "country": "JP"},
     ]
-    assert merged[0].locationSummary == "Tokyo, Japan | Fukuoka, Japan"
+    assert merged[0].locationSummary == "Tokyo, JP | Fukuoka, JP"

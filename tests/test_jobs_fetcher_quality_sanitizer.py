@@ -23,7 +23,7 @@ def test_public_text_sanitizer_cleans_html_contaminated_fields() -> None:
     payload = row if isinstance(row, dict) else row.to_dict()
     assert payload["title"] == "Technical Artist"
     assert payload["city"] == "Tokyo"
-    assert payload["country"] == "Japan"
+    assert payload["country"] == "JP"
     assert payload["contractType"] == "Full-time"
     assert payload["sector"] == "Game"
 

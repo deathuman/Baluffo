@@ -87,8 +87,8 @@ def test_canonicalize_job_with_reason_promotes_country_only_raw_city_value() -> 
     assert row is not None
     payload = row if isinstance(row, dict) else row.to_dict()
     assert payload["city"] == ""
-    assert payload["country"] == "Japan"
-    assert payload["locations"] == [{"city": "", "country": "Japan"}]
+    assert payload["country"] == "JP"
+    assert payload["locations"] == [{"city": "", "country": "JP"}]
 
 
 def test_final_location_quality_guardrail_cleans_unknown_country_placeholders() -> None:

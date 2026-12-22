@@ -95,9 +95,9 @@ def test_non_place_pipe_fragment_is_rejected_and_clean_fragment_is_kept() -> Non
 
     report = _apply_final_location_quality_guardrail(rows)
 
-    assert rows[0]["city"] == "Singapore-Guoco Midtown"
-    assert rows[0]["country"] == ""
-    assert rows[0]["locationSummary"] == "Singapore-Guoco Midtown"
+    assert rows[0]["city"] == ""
+    assert rows[0]["country"] == "SG"
+    assert rows[0]["locationSummary"] == "SG"
     assert rows[1]["city"] == ""
     assert rows[1]["country"] == ""
     assert rows[1]["locations"] == []

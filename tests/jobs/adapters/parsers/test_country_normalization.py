@@ -130,13 +130,25 @@ CONTRACT_NAME_ONLY_LABELS = [
     "Montserrat",
     "Puerto Rico",
 ]
+CONTRACT_NAME_ONLY_CODES = {
+    "Anguilla": "AI",
+    "Bermuda": "BM",
+    "European Union": "EU",
+    "Gibraltar": "GI",
+    "Greenland": "GL",
+    "Hong Kong": "HK",
+    "Isle of Man": "IM",
+    "Macau": "MO",
+    "Montserrat": "MS",
+    "Puerto Rico": "PR",
+}
 
 
 @pytest.mark.parametrize("value", CONTRACT_NAME_ONLY_LABELS)
-def test_contract_country_names_are_accepted_not_rejected(value: str) -> None:
+def test_contract_country_names_are_accepted_as_canonical_codes(value: str) -> None:
     sanitized, reason = sanitize_country_text(value)
     assert reason == "", f"{value!r} is listed in countryNameByCode but was rejected"
-    assert sanitized == value
+    assert sanitized == CONTRACT_NAME_ONLY_CODES[value]
 
 
 @pytest.mark.parametrize("value", CONTRACT_NAME_ONLY_LABELS)
@@ -179,3 +191,32 @@ def test_ambiguous_country_name_is_skipped_rather_than_guessed() -> None:
     )
     assert derived == {"poland": "PL"}
     assert COUNTRY_NAME_TO_CODE["united kingdom"] == "GB"
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("Japan", "JP"),
+        ("Canada", "CA"),
+        ("Germany", "DE"),
+        ("United Kingdom", "GB"),
+        ("UK", "GB"),
+        ("Türkiye", "TR"),
+        ("Côte d'Ivoire", "CI"),
+        ("South Korea", "KR"),
+        ("England", "England"),
+        ("United Arab Emirates", "United Arab Emirates"),
+        ("", ""),
+        ("Remote", ""),
+    ],
+)
+def test_normalize_country_uses_contract_codes_and_preserves_other_labels(
+    value: str, expected: str
+) -> None:
+    assert normalize_country(value) == expected
+    sanitized, reason = sanitize_country_text(value)
+    assert reason == ""
+    if expected:
+        assert sanitized == expected
+    else:
+        assert sanitized == ""

@@ -120,10 +120,10 @@ def _correct_rows() -> list[dict[str, Any]]:
             jobLink="https://example.com/jobs/14",
         ),
         _row(
-            city="Singapore-Guoco Midtown",
-            country="",
-            locations=[{"city": "Singapore-Guoco Midtown", "country": ""}],
-            locationSummary="Singapore-Guoco Midtown",
+            city="",
+            country="SG",
+            locations=[{"city": "", "country": "SG"}],
+            locationSummary="SG",
             jobLink="https://example.com/jobs/15",
         ),
         _row(

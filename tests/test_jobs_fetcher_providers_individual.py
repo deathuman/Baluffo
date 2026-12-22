@@ -223,9 +223,9 @@ def test_parse_greenhouse_jobs_payload_falls_back_to_description_location() -> N
     assert len(rows) == 1
     row = rows[0]
     assert row["city"] == "Tokyo"
-    assert row["country"] == "Japan"
-    assert row["locations"] == [{"city": "Tokyo", "country": "Japan"}]
-    assert row["locationSummary"] == "Tokyo, Japan"
+    assert row["country"] == "JP"
+    assert row["locations"] == [{"city": "Tokyo", "country": "JP"}]
+    assert row["locationSummary"] == "Tokyo, JP"
 
 
 def test_parse_pinpoint_jobs_payload_falls_back_to_description_location() -> None:
@@ -248,9 +248,9 @@ def test_parse_pinpoint_jobs_payload_falls_back_to_description_location() -> Non
     assert len(rows) == 1
     row = rows[0]
     assert row["city"] == "Tokyo"
-    assert row["country"] == "Japan"
-    assert row["locations"] == [{"city": "Tokyo", "country": "Japan"}]
-    assert row["locationSummary"] == "Tokyo, Japan"
+    assert row["country"] == "JP"
+    assert row["locations"] == [{"city": "Tokyo", "country": "JP"}]
+    assert row["locationSummary"] == "Tokyo, JP"
 
 
 def test_parse_ashby_jobs_from_html_fixture() -> None:

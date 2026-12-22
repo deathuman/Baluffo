@@ -60,12 +60,12 @@ def test_city_filter_compound_values_split_only_with_matching_country_hints() ->
 def test_normalize_location_details_splits_same_country_compound_city() -> None:
     details = normalize_location_details("Tokyo or Fukuoka, Japan")
     assert details["city"] == "Tokyo"
-    assert details["country"] == "Japan"
+    assert details["country"] == "JP"
     assert details["locations"] == [
-        {"city": "Tokyo", "country": "Japan"},
-        {"city": "Fukuoka", "country": "Japan"},
+        {"city": "Tokyo", "country": "JP"},
+        {"city": "Fukuoka", "country": "JP"},
     ]
-    assert details["locationSummary"] == "Tokyo, Japan | Fukuoka, Japan"
+    assert details["locationSummary"] == "Tokyo, JP | Fukuoka, JP"
 
 
 def test_normalize_location_details_keeps_remote_qualifier_out_of_city_and_country() -> None:

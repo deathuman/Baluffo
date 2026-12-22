@@ -87,7 +87,7 @@ test("jobs domain normalizes location fallbacks for display and filtering", () =
         { city: "Guildford", country: "UK" },
         { city: "Utrecht", country: "NL" }
       ]
-    }, "Guildford", "UK", "Guildford, UK | Utrecht, NL", ["Guildford", "Utrecht"], ["UK", "NL"]],
+    }, "Guildford", "GB", "Guildford, GB | Utrecht, NL", ["Guildford", "Utrecht"], ["GB", "NL"]],
     ["label-placeholder-country-fallback", {
       title: "Associate QA Coordinator United States",
       company: "IllFonic",
@@ -268,7 +268,7 @@ test("jobs domain sanitizes public text html fragments", () => {
   });
   assert.equal(rows[0].title, "Technical Artist");
   assert.equal(rows[0].city, "Tokyo");
-  assert.equal(rows[0].country, "Japan");
+  assert.equal(rows[0].country, "JP");
   assert.equal(rows[0].sector, "Game");
 });
 
@@ -292,10 +292,10 @@ test("jobs domain keeps snapshot-derived locations and summary sanitized", () =>
   assert.equal(snapshot.city, "");
   assert.equal(snapshot.country, "");
   assert.deepEqual(snapshot.locations, [
-    { city: "Tokyo", country: "Japan" },
+    { city: "Tokyo", country: "JP" },
     { city: "Guildford", country: "England" }
   ]);
-  assert.equal(snapshot.locationSummary, "Tokyo, Japan | Guildford, England");
+  assert.equal(snapshot.locationSummary, "Tokyo, JP | Guildford, England");
 });
 
 test("jobs domain applies city-noise, structural-noise, and country-promotion contracts", () => {
@@ -324,7 +324,7 @@ test("jobs domain applies city-noise, structural-noise, and country-promotion co
 
   assert.equal(sanitizeLocationField("Tokyo", "city"), "Tokyo");
   for (const [caseId, value, expected] of [
-    ["japan", "Japan", "Japan"],
+    ["japan", "Japan", "JP"],
     ["usa", "United States of America", "US"],
     ["turkiye", "Türkiye", "TR"],
     ["cote-divoire", "Côte d'Ivoire", "CI"],
@@ -369,7 +369,7 @@ test("jobs domain applies city-noise, structural-noise, and country-promotion co
     assert.equal(isSemanticallyValidLocationValue(value, "city"), false, value);
   }
 
-  for (const [value, expectedCountry] of [["EU & NA", "EU & NA"], ["UK", "UK"]]) {
+  for (const [value, expectedCountry] of [["EU & NA", "EU & NA"], ["UK", "GB"]]) {
     assert.equal(sanitizeLocationField(value, "city"), "", value);
     assert.equal(sanitizeLocationField(value, "country"), expectedCountry, value);
   }
@@ -381,6 +381,6 @@ test("jobs domain applies city-noise, structural-noise, and country-promotion co
     country: "Unknown",
   }], { professionLabels: {}, sanitizeUrl: value => value });
   assert.equal(countryRows[0].city, "");
-  assert.equal(countryRows[0].country, "UK");
-  assert.equal(countryRows[0].locationSummary, "UK");
+  assert.equal(countryRows[0].country, "GB");
+  assert.equal(countryRows[0].locationSummary, "GB");
 });

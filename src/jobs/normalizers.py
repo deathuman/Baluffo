@@ -2,9 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import re
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
+from src.jobs.country_contract import (
+    COUNTRY_ACCEPTANCE_CONTRACT_NAME,
+    country_canonical_lookup,
+    normalize_country_label_token,
+    resolve_contract_path,
+)
 from src.jobs.game_detection import has_positive_game_evidence
 from src.shared.coerce import as_text as _clean_text
 
@@ -90,6 +99,16 @@ def _has_positive_game_evidence(
     return has_positive_game_evidence(company, title, source, job_link, source_bundle)
 
 
+@lru_cache(maxsize=1)
+def _contract_country_lookup() -> dict[str, str]:
+    try:
+        path = resolve_contract_path(COUNTRY_ACCEPTANCE_CONTRACT_NAME, anchor=Path(__file__))
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return country_canonical_lookup(raw) if isinstance(raw, dict) else {}
+
+
 def normalize_country(value: Any) -> str:
     text = _clean_text(value)
     if not text or text == "Remote":
@@ -102,7 +121,11 @@ def normalize_country(value: Any) -> str:
     if _is_non_script_garbage_country(text):
         return ""
     lower = text.lower()
-    return COUNTRY_NAME_TO_CODE.get(lower, text)
+    mapped = COUNTRY_NAME_TO_CODE.get(lower)
+    if mapped is not None:
+        return mapped
+    contract_code = _contract_country_lookup().get(normalize_country_label_token(text))
+    return contract_code or text
 
 
 def _is_non_script_garbage_country(text: str) -> bool:

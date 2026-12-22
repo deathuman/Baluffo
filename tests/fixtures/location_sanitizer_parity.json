@@ -57,7 +57,7 @@
     {
       "field": "country",
       "value": "Japan",
-      "sanitized": "Japan",
+      "sanitized": "JP",
       "valid": true
     },
     {
@@ -75,7 +75,7 @@
     {
       "field": "country",
       "value": "UK",
-      "sanitized": "UK",
+      "sanitized": "GB",
       "valid": true
     },
     {

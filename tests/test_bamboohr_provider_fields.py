@@ -109,9 +109,9 @@ def test_bamboohr_provider_reads_ats_location_location_type_and_site_name(
     by_id = {row["sourceJobId"]: row for row in rows}
     assert by_id["bamboohr:262"]["company"] == "GamePoint"
     assert by_id["bamboohr:262"]["city"] == "Krakow"
-    assert by_id["bamboohr:262"]["country"] == "Poland"
+    assert by_id["bamboohr:262"]["country"] == "PL"
     assert by_id["bamboohr:262"]["workType"] == "Remote"
-    assert by_id["bamboohr:262"]["locationSummary"] == "Krakow, Malopolskie, Poland"
+    assert by_id["bamboohr:262"]["locationSummary"] == "Krakow, Malopolskie, PL"
     assert by_id["bamboohr:263"]["workType"] == "Onsite"
     assert by_id["bamboohr:263"]["city"] == "Culver City"
     assert by_id["bamboohr:263"]["country"] == "US"
@@ -172,7 +172,7 @@ def test_bamboohr_provider_repairs_hostname_company_without_site_name(
     assert len(rows) == 1
     assert rows[0]["company"] == "Gamepoint"
     assert rows[0]["city"] == "Krakow"
-    assert rows[0]["country"] == "Poland"
+    assert rows[0]["country"] == "PL"
     assert rows[0]["workType"] == "Onsite"
 
 

@@ -195,7 +195,7 @@ def test_exact_city_noise_outliers_are_blankened_by_the_city_sanitizer(value: st
     "value, expected_country",
     [
         ("EU & NA", "EU & NA"),
-        ("UK", "UK"),
+        ("UK", "GB"),
         ("Türkiye", "TR"),
         ("Côte d'Ivoire", "CI"),
     ],
@@ -414,10 +414,10 @@ def test_parse_generic_location_fields_extracts_standalone_work_type_labels(
 
 
 def test_parse_generic_location_fields_recovers_country_from_noisy_suffix() -> None:
-    assert parse_generic_location_fields("Argentina (PC") == ("", "Argentina", "")
+    assert parse_generic_location_fields("Argentina (PC") == ("", "AR", "")
     details = normalize_location_details("Argentina (PC")
     assert details["city"] == ""
-    assert details["country"] == "Argentina"
+    assert details["country"] == "AR"
     assert details["locationSummary"] == ""
 
 
@@ -450,7 +450,7 @@ def test_parse_generic_location_fields_prefers_city_over_state_country_triplet()
 def test_parse_generic_location_fields_prefers_city_over_cdmx_region_triplet() -> None:
     assert parse_generic_location_fields("Mexico City, CMDX, Mexico") == (
         "Mexico City",
-        "Mexico",
+        "MX",
         "",
     )
 

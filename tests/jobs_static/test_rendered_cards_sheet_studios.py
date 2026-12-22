@@ -176,12 +176,12 @@ def test_sheet_studios_preserves_existing_multi_location_payloads() -> None:
     assert len(rows) == 1
     row = rows[0]
     assert row["city"] == "Guildford"
-    assert row["country"] == "UK"
+    assert row["country"] == "GB"
     assert row["locations"] == [
-        {"city": "Guildford", "country": "UK"},
+        {"city": "Guildford", "country": "GB"},
         {"city": "Utrecht", "country": "NL"},
     ]
-    assert row["locationSummary"] == "Guildford, UK | Utrecht, NL"
+    assert row["locationSummary"] == "Guildford, GB | Utrecht, NL"
 
 
 def test_sheet_studios_sanitizes_one_man_studio_listing_city_noise() -> None:

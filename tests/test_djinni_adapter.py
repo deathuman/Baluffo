@@ -100,7 +100,7 @@ def test_parse_djinni_jsonld_uses_the_office_address_for_an_on_site_role() -> No
 
     row = jf.parse_djinni_jsonld(html, base_url=LISTING)[0]
 
-    assert (row["city"], row["country"]) == ("Rivne", "Ukraine")
+    assert (row["city"], row["country"]) == ("Rivne", "UA")
     assert row["workType"] == ""
     # The title carries "Intern", so the shared contract mapping keeps it.
     assert row["contractType"] == "Internship"

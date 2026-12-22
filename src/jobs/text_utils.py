@@ -431,7 +431,7 @@ def load_city_noise_contract() -> dict[str, Any]:
             return hints
         for key, value in values.items():
             city_key = normalize_city_noise_text(key)
-            country = normalize_country(clean_text(value))
+            country = clean_text(value)
             if city_key and country:
                 hints[city_key] = country
         return hints
@@ -677,42 +677,31 @@ def looks_like_country_token(value: Any) -> bool:
     return _looks_like_country_token_impl(value)
 
 
-def _resolved_country_label(text: str, resolved: str) -> tuple[str, str]:
-    """Accept an alias the acceptance list resolves to a known country code."""
-    if not resolved:
-        return "", ""
-    resolved_normalized = normalize_country(resolved)
-    if resolved_normalized in set(COUNTRY_NAME_TO_CODE.values()):
-        return resolved_normalized, ""
-    if resolved != text:
-        return resolved, ""
-    return "", ""
-
-
 def sanitize_country_text(value: Any) -> tuple[str, str]:
     text = sanitize_public_text(value)
     if not text or norm_text(text) in {"unknown", "n/a", "na", "none", "null", "remote"}:
         return "", ""
     if len(text) == 2 and text.isascii() and text.isalpha() and text == text.upper():
         if text == "UK":
-            return text, ""
+            return "GB", ""
         return normalize_country(text), ""
     resolved = resolve_country_acceptance_value(text)
-    alias = _resolved_country_label(text, resolved)
-    if alias[0]:
-        return alias
+    if resolved:
+        normalized = normalize_country(resolved)
+        if normalized and normalized != "Remote":
+            return normalized, ""
     normalized = normalize_country(text)
+    if normalized and normalized != text:
+        return normalized, ""
     if normalized in set(COUNTRY_NAME_TO_CODE.values()) or text.lower() in COUNTRY_NAME_TO_CODE:
         return normalized, ""
     reason = invalid_location_reason(text, field_name="country")
     if reason:
         return "", reason
-    if resolved:
-        return resolved, ""
     # Names the contract lists in countryNameByCode but not in acceptedExactLabels.
     contract_name = resolve_country_contract_name(text)
     if contract_name:
-        return contract_name, ""
+        return normalize_country(contract_name), ""
     return "", "invalid_country_semantic_noise"
 
 

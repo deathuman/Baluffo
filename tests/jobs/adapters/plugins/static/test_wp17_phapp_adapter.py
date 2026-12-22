@@ -92,7 +92,7 @@ def test_extract_meta_parses_blizzard_title_shape() -> None:
     assert meta is not None
     assert meta["title"] == "Senior Combat Designer, Systems - World of Warcraft"
     assert meta["city"] == "Irvine"
-    assert meta["country"] == "United States of America"
+    assert meta["country"] == "US"
     assert meta["company"] == "Blizzard Entertainment"
     assert meta["sourceJobId"] == "phapp:R027923"
 

@@ -35,7 +35,7 @@ def test_hrmos_plugin_extracts_listing_rows_without_detail_fetch() -> None:
     assert rows[0]["jobLink"] == "https://hrmos.co/pages/cygames/jobs/0001"
     assert rows[0]["title"] == "Gameplay Programmer"
     assert rows[0]["city"] == "Tokyo"
-    assert rows[0]["country"] == "Japan"
+    assert rows[0]["country"] == "JP"
 
 
 def test_hrmos_plugin_does_not_emit_full_prose_blob_as_location() -> None:
@@ -91,7 +91,7 @@ def test_riot_plugin_extracts_listing_rows_without_detail_fetch() -> None:
     assert rows[0]["jobLink"] == "https://www.riotgames.com/en/j/7449593"
     assert rows[0]["title"] == "Senior Software Engineer"
     assert rows[0]["city"] == "Dublin"
-    assert rows[0]["country"] == "Ireland"
+    assert rows[0]["country"] == "IE"
 
 
 def test_lionbridge_plugin_splits_city_region_country_listing_rows() -> None:
@@ -119,7 +119,7 @@ def test_lionbridge_plugin_splits_city_region_country_listing_rows() -> None:
     assert len(rows) == 1
     assert rows[0]["title"] == "Test Lead"
     assert rows[0]["city"] == "Mexico City"
-    assert rows[0]["country"] == "Mexico"
+    assert rows[0]["country"] == "MX"
 
 
 def test_choose_detail_traversal_mode_static_detail_policy_cases() -> None:

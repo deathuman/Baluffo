@@ -110,7 +110,7 @@ def test_canonicalize_job_with_reason_blanks_shared_city_noise_contract_fragment
         assert row is not None
         payload = row if isinstance(row, dict) else row.to_dict()
         assert payload["city"] == ""
-        assert payload["country"] == "Japan"
+        assert payload["country"] == "JP"
 
     for city, expected_country in [
         ("EU & NA", "EU & NA"),
@@ -155,7 +155,7 @@ def test_canonicalize_job_with_reason_blanks_structural_city_noise_values() -> N
         assert row is not None
         payload = row if isinstance(row, dict) else row.to_dict()
         assert payload["city"] == ""
-        assert payload["country"] == "Japan"
+        assert payload["country"] == "JP"
 
 
 @pytest.mark.parametrize(
@@ -185,7 +185,7 @@ def test_canonicalize_job_with_reason_blanks_structural_city_noise_values() -> N
             "static_source::region-country",
             "https://example.com/region-country",
             "Skopje",
-            "North Macedonia",
+            "MK",
             id="region-country-names",
         ),
     ],

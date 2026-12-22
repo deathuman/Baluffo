@@ -31,11 +31,11 @@ def test_final_location_quality_guardrail_cleans_dropdown_pollution_from_locatio
     assert rows[0]["country"] == "US"
     assert rows[0]["locations"] == [
         {"city": "McLean", "country": "US"},
-        {"city": "Tokyo", "country": "Japan"},
-        {"city": "Fukuoka", "country": "Japan"},
+        {"city": "Tokyo", "country": "JP"},
+        {"city": "Fukuoka", "country": "JP"},
         {"city": "", "country": "US"},
     ]
-    assert rows[0]["locationSummary"] == "McLean, US | Tokyo, Japan | Fukuoka, Japan | US"
+    assert rows[0]["locationSummary"] == "McLean, US | Tokyo, JP | Fukuoka, JP | US"
     assert report["fieldCounts"]["city"] == 1
     assert report["fieldCounts"]["country"] == 1
     assert report["fieldCounts"]["locations.city"] == 5

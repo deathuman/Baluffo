@@ -82,20 +82,27 @@ export function sanitizePublicText(value) {
   return normalized;
 }
 
+const COUNTRY_NAMES_BY_CODE = COUNTRY_ACCEPTANCE.countryNameByCode || {};
+
+function canonicalCountryCode(value) {
+  const text = String(value || "").trim();
+  const upper = text.toUpperCase();
+  if (COUNTRY_NAMES_BY_CODE[upper]) return upper === "UK" ? "GB" : upper;
+  const token = normalizeCountryToken(text);
+  const code = Object.keys(COUNTRY_NAMES_BY_CODE).find(
+    key => /^[A-Z]{2}$/.test(key) && normalizeCountryToken(COUNTRY_NAMES_BY_CODE[key]) === token
+  );
+  if (!code) return text;
+  return code === "UK" ? "GB" : code;
+}
+
 function sanitizeCountryField(value) {
   const text = sanitizePublicText(value);
   if (!text) return "";
   if (text === "Remote") return "Remote";
-  if (text.length === 2 && /^[A-Z]+$/.test(text)) return text;
+  if (text.length === 2 && /^[A-Z]+$/.test(text)) return text === "UK" ? "GB" : text;
   const resolved = resolveCountryAcceptanceValue(text);
-  if (!resolved) return "";
-  const normalized = normalizeCountryToken(text);
-  if (COUNTRY_ACCEPTANCE.aliasToCanonical.has(normalized)) {
-    for (const [code, name] of Object.entries(COUNTRY_ACCEPTANCE.countryNameByCode || {})) {
-      if (name === resolved) return code;
-    }
-  }
-  return resolved;
+  return resolved ? canonicalCountryCode(resolved) : "";
 }
 
 function matchesCitySentencePrefix(text, prefix) {
@@ -328,7 +335,7 @@ function normalizeLocationEntry(entry) {
   const rawCity = sanitizePublicText(entry.city || entry.addressLocality || "");
   const city = sanitizeLocationField(rawCity, "city");
   const country = sanitizeLocationField(entry.country || entry.addressCountry || "", "country");
-  const promotedCountry = !country ? resolveCountryAcceptanceValue(rawCity) : "";
+  const promotedCountry = !country ? sanitizeCountryField(resolveCountryAcceptanceValue(rawCity)) : "";
   const resolvedCountry = country || promotedCountry;
   if (!city && !resolvedCountry) return null;
   if (!city && isUnknownLocationToken(resolvedCountry)) return null;
@@ -356,11 +363,18 @@ export function normalizeJobLocations(value, fallbackCity = "", fallbackCountry 
     const rawFallbackCity = sanitizePublicText(fallbackCity || "");
     const city = sanitizeLocationField(rawFallbackCity, "city");
     const country = sanitizeLocationField(fallbackCountry || "", "country");
-    const promotedCountry = !country ? resolveCountryAcceptanceValue(rawFallbackCity) : "";
+    const promotedCountry = !country ? sanitizeCountryField(resolveCountryAcceptanceValue(rawFallbackCity)) : "";
     const resolvedCountry = country || promotedCountry;
     if (city || resolvedCountry) normalized.push({ city, country: resolvedCountry });
   }
   return normalized;
+}
+
+function cityIncludesCountry(city, country) {
+  const lowerCity = city.toLowerCase();
+  return [country, COUNTRY_NAMES_BY_CODE[country.toUpperCase()]].some(
+    name => name && lowerCity.endsWith(`, ${name.toLowerCase()}`)
+  );
 }
 
 export function buildJobLocationSummary(job) {
@@ -372,7 +386,7 @@ export function buildJobLocationSummary(job) {
       const rawCountry = sanitizeLocationField(location?.country || "", "country");
       const country = rawCountry === "Remote" ? "" : rawCountry;
       if (!city && !country) return "";
-      const label = city && country && city.toLowerCase().endsWith(`, ${country.toLowerCase()}`)
+      const label = city && country && cityIncludesCountry(city, country)
         ? city
         : [city, country].filter(Boolean).join(", ");
       const key = label.toLowerCase();
@@ -385,7 +399,7 @@ export function buildJobLocationSummary(job) {
   const city = sanitizeLocationField(job?.city || "", "city");
   const rawCountry = sanitizeLocationField(job?.country || "", "country");
   const country = rawCountry === "Remote" ? "" : rawCountry;
-  if (city && country && city.toLowerCase().endsWith(`, ${country.toLowerCase()}`)) return city;
+  if (city && country && cityIncludesCountry(city, country)) return city;
   return [city, country].filter(Boolean).join(", ");
 }
 
