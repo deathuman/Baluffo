@@ -84,8 +84,14 @@ def is_untrustworthy_company_label(value: str) -> bool:
     return norm_text(value) in common_config.UNTRUSTWORTHY_COMPANY_LABELS
 
 
+_BOARD_CAREERS_SUFFIX_RE = re.compile(r"(?i)[ _-]+careers$")
+
+
 def normalize_company_value(value: Any) -> str:
     company = clean_text(value)
+    if not company:
+        return ""
+    company = _BOARD_CAREERS_SUFFIX_RE.sub("", company).strip()
     if not company:
         return ""
     if is_untrustworthy_company_label(company):
