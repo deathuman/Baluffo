@@ -1184,9 +1184,22 @@ def _compact_known_city_country(
     return city_code
 
 
+_COMPACT_SLUG_UNSAFE_RE = re.compile(r"\s[-_]|[-_]\s|[/\\?:&=.#]")
+
+
+def _looks_like_compact_slug(text: str) -> bool:
+    if len(text) > 80 or text.count("-") + text.count("_") > 8:
+        return False
+    return not _COMPACT_SLUG_UNSAFE_RE.search(text)
+
+
 def _compact_slug_parts(token: str) -> tuple[list[str], str] | None:
     text = clean_text(token)
-    if not text or not _LOCATION_COMPACT_SEPARATOR_RE.search(text):
+    if (
+        not text
+        or not _looks_like_compact_slug(text)
+        or not _LOCATION_COMPACT_SEPARATOR_RE.search(text)
+    ):
         return None
     prefix_country = ""
     triple_parts = re.split(r"-{3,}", text, maxsplit=1)

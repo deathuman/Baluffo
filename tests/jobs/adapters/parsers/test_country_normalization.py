@@ -280,3 +280,8 @@ def test_normalize_country_uses_contract_codes_and_preserves_other_labels(
         assert sanitized == expected
     else:
         assert sanitized == ""
+
+
+def test_location_parser_does_not_decode_url_fragment_as_compact_slug() -> None:
+    url = "https://example.com/jobs/US-California-Palo-Alto"
+    assert parse_generic_location_fields(url) == ("", "", "")
