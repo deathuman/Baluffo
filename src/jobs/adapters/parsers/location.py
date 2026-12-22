@@ -39,6 +39,7 @@ from src.jobs.text_utils import (
     is_city_noise_fragment,
     looks_like_country_token,
     norm_text,
+    sanitize_country_text,
 )
 
 _LOCATION_KEY_SEPARATOR_RE = re.compile(r"[\s_-]+")
@@ -441,18 +442,26 @@ def _looks_like_country_token(value: str) -> bool:
     return looks_like_country_token(value)
 
 
+def _uppercase_country_code(value: str) -> str | None:
+    if len(value) != 2 or not value.isascii() or not value.isalpha() or not value.isupper():
+        return None
+    return normalize_country(value) if is_valid_country_code(value) else ""
+
+
 def _normalize_country_fragment(value: Any) -> str:
     text = clean_text(value)
-    if not text or norm_text(text) in _PLACEHOLDER_TOKENS | {
+    if not text:
+        return ""
+    code = _uppercase_country_code(text)
+    if code is not None:
+        return code
+    if norm_text(text) in _PLACEHOLDER_TOKENS | {
         "remote",
         "worldwide",
         "global",
         "anywhere",
     }:
         return ""
-    if len(text) == 2 and text.isascii() and text.isalpha() and text.isupper():
-        if not is_valid_country_code(text):
-            return ""
     if _looks_like_country_token(text):
         normalized = normalize_country(text)
         if normalized in {"Unknown", "Remote"}:
@@ -631,7 +640,7 @@ def _iter_location_fragments(location_value: Any) -> list[str]:
             fragments.extend(_list_item_location_fragments(item))
         return fragments
     text = clean_text(location_value)
-    if not text or site_text_location_reason(text):
+    if not text or (site_text_location_reason(text) and _compact_location_from_token(text) is None):
         return []
     return _split_pipe_fragments(text)
 
@@ -652,6 +661,8 @@ def _fragment_words(text: str, normalized: str) -> list[str]:
 
 def _fragment_matches_known_location(text: str, normalized: str) -> bool:
     if normalized in _REMOTEISH_LOCATION_TOKENS or bool(lookup_city_country(text)):
+        return True
+    if _compact_location_from_token(text) is not None:
         return True
     normalized_city = _normalize_city_key(text)
     if normalized_city in _CITY_COUNTRY_HINTS or normalized_city in _AMBIGUOUS_CITY_COUNTRY_HINTS:
@@ -832,7 +843,11 @@ def _primary_location_payload(
 
 
 def normalize_location_details(location_value: Any) -> dict[str, Any]:
-    if isinstance(location_value, str) and site_text_location_reason(location_value):
+    if (
+        isinstance(location_value, str)
+        and site_text_location_reason(location_value)
+        and _compact_location_from_token(location_value) is None
+    ):
         return {"city": "", "country": "", "locations": [], "locationSummary": ""}
     return _normalize_location_details_impl(location_value)
 
@@ -1028,42 +1043,219 @@ def _pick_city_candidate(values: list[str]) -> str:
     return ""
 
 
-def _compact_location_from_token(token: str) -> tuple[str, str] | None:
-    """Decode compact Workday-like ``Country-Region-City`` location slugs using the lookup contracts."""
+def _explicit_country_code(value: Any) -> str:
+    text = clean_text(value)
+    if not text:
+        return ""
+    country = _normalize_country_fragment(text)
+    if country:
+        return country
+    sanitized, _ = sanitize_country_text(text)
+    if sanitized and is_valid_country_code(sanitized):
+        return normalize_country(sanitized)
+    return ""
 
-    if not _LOCATION_COMPACT_SEPARATOR_RE.search(token):
+
+def _parenthetical_location(text: str) -> tuple[str, str, str] | None:
+    match = re.match(r"^(.*?)\s*[\(\[]\s*([^\(\)\[\]]+?)\s*[\)\]]\s*$", text)
+    if not match:
         return None
-    parts = [clean_text(part) for part in _LOCATION_COMPACT_SEPARATOR_RE.split(token)]
-    if len(parts) < 2 or any(not part for part in parts):
+    prefix = clean_text(match.group(1)).strip(" ,;:/-–—")
+    inner = clean_text(match.group(2)).strip(" ,;:/-–—")
+    if not prefix or not inner or _detect_work_type(prefix):
         return None
-    first = parts[0]
-    if not (
-        _normalize_country_fragment(first)
-        or _infer_country_from_region(first)
-        or lookup_city_country(first)
+    prefix_country = _explicit_country_code(prefix)
+    if not prefix_country:
+        for part in _LOCATION_PART_SPLIT_RE.split(prefix):
+            part = clean_text(part)
+            if not part:
+                continue
+            prefix_country = _explicit_country_code(part) or _infer_country_from_region(part)
+            if prefix_country:
+                prefix_country = normalize_country(prefix_country)
+                break
+    inner_country = _explicit_country_code(inner)
+    if prefix_country:
+        if not inner_country and (
+            _is_plausibly_location_candidate(inner)
+            or (
+                get_city_filter_option_values(inner, prefix_country)
+                and not invalid_location_reason(inner, field_name="city")
+            )
+        ):
+            return inner, prefix_country, ""
+        return None
+    if (
+        inner_country
+        and not _explicit_country_code(prefix)
+        and _is_plausibly_location_candidate(prefix)
     ):
-        return None
-    city_indexes = [index for index, part in enumerate(parts) if lookup_city_country(part)]
-    if not city_indexes:
-        return None
-    city_index = city_indexes[-1]
-    city = parts[city_index]
-    region = next(
-        (
-            part
-            for index, part in enumerate(parts)
-            if index != city_index and _infer_country_from_region(part)
+        return prefix, inner_country, ""
+    return None
+
+
+def _compact_country_spans(parts: list[str], excluded: set[int]) -> list[tuple[str, int, int, str]]:
+    spans: list[tuple[str, int, int, str]] = []
+    for start in range(len(parts)):
+        if start in excluded:
+            continue
+        for end in range(start + 1, len(parts) + 1):
+            if any(index in excluded for index in range(start, end)):
+                break
+            joined = " ".join(parts[start:end])
+            country = _explicit_country_code(joined)
+            if country:
+                spans.append((normalize_country(country), start, end, joined))
+    return spans
+
+
+def _compact_region_spans(parts: list[str], excluded: set[int]) -> list[tuple[str, int, int, str]]:
+    spans: list[tuple[str, int, int, str]] = []
+    for start in range(len(parts)):
+        if start in excluded:
+            continue
+        for end in range(start + 1, len(parts) + 1):
+            if any(index in excluded for index in range(start, end)):
+                break
+            joined = " ".join(parts[start:end])
+            region_country = _infer_country_from_region(joined)
+            if region_country and (
+                _looks_like_region_token(joined) or lookup_region_country(joined)
+            ):
+                spans.append((normalize_country(region_country), start, end, joined))
+    return spans
+
+
+def _compact_best_span(
+    spans: list[tuple[str, int, int, str]], total_parts: int
+) -> tuple[str, int, int, str]:
+    return max(
+        spans,
+        key=lambda span: (
+            span[2] - span[1],
+            1 if span[2] == total_parts else 0,
+            1 if span[1] == 0 else 0,
+            span[2],
         ),
-        "",
     )
-    country = (
-        _infer_country_from_region(region)
-        or lookup_city_country(city, region)
-        or _infer_country_from_city(city)
-    )
+
+
+def _compact_known_city_country(
+    parts: list[str],
+    start: int,
+    end: int,
+    city_country: str,
+    prefix_country: str,
+) -> str:
+    excluded = set(range(start, end))
+    explicit = _compact_country_spans(parts, excluded)
+    regions = _compact_region_spans(parts, excluded)
+    if prefix_country:
+        return normalize_country(prefix_country)
+    city_code = normalize_country(city_country) if city_country else ""
+    explicit_countries = {span[0] for span in explicit}
+    region_countries = {span[0] for span in regions}
+    if city_code:
+        if city_code in explicit_countries:
+            return city_code
+        if city_code in region_countries and city_code not in explicit_countries:
+            return city_code
+    if explicit:
+        best = _compact_best_span(explicit, len(parts))[0]
+        if best in region_countries or (city_code and city_code in region_countries):
+            return best if best in region_countries else city_code
+        return best
+    if regions:
+        if city_code in region_countries:
+            return city_code
+        return _compact_best_span(regions, len(parts))[0]
+    return city_code
+
+
+def _compact_slug_parts(token: str) -> tuple[list[str], str] | None:
+    text = clean_text(token)
+    if not text or not _LOCATION_COMPACT_SEPARATOR_RE.search(text):
+        return None
+    prefix_country = ""
+    triple_parts = re.split(r"-{3,}", text, maxsplit=1)
+    if len(triple_parts) == 2 and all(clean_text(part) for part in triple_parts):
+        prefix_country = _explicit_country_code(triple_parts[0])
+        text = clean_text(triple_parts[1])
+    parts = [
+        clean_text(part) for part in _LOCATION_COMPACT_SEPARATOR_RE.split(text) if clean_text(part)
+    ]
+    if len(parts) < 2:
+        return None
+    return parts, prefix_country
+
+
+def _compact_known_cities(parts: list[str]) -> list[tuple[int, int, int, str, str]]:
+    known_cities: list[tuple[int, int, int, str, str]] = []
+    for length in range(len(parts), 0, -1):
+        for start in range(0, len(parts) - length + 1):
+            joined = " ".join(parts[start : start + length])
+            city_country = lookup_city_country(joined) or _infer_country_from_city(joined)
+            if city_country:
+                known_cities.append(
+                    (length, start, start + length, joined, normalize_country(city_country))
+                )
+    known_cities.sort(key=lambda item: (-item[0], item[1]))
+    return known_cities
+
+
+def _compact_structural_location(parts: list[str], prefix_country: str) -> tuple[str, str] | None:
+    explicit = _compact_country_spans(parts, set())
+    regions = _compact_region_spans(parts, set())
+    country = normalize_country(prefix_country) if prefix_country else ""
+    consumed: set[int] = set()
+    if not country and explicit:
+        chosen = _compact_best_span(explicit, len(parts))
+        country = chosen[0]
+        consumed.update(range(chosen[1], chosen[2]))
+    if not country and regions:
+        chosen = _compact_best_span(regions, len(parts))
+        country = chosen[0]
+        consumed.update(range(chosen[1], chosen[2]))
     if not country:
         return None
+    for span_country, start, end, _ in explicit + regions:
+        if span_country == country:
+            consumed.update(range(start, end))
+    city = clean_text(" ".join(part for index, part in enumerate(parts) if index not in consumed))
+    if (
+        not city
+        or _explicit_country_code(city)
+        or not _is_plausibly_location_candidate(city)
+        or not get_city_filter_option_values(city, country)
+    ):
+        return None
     return city, normalize_country(country)
+
+
+def _compact_location_from_token(token: str) -> tuple[str, str] | None:
+    """Decode compact Workday-like location slugs using the lookup contracts."""
+
+    parsed = _compact_slug_parts(token)
+    if parsed is None:
+        return None
+    parts, prefix_country = parsed
+    for _, start, end, city, city_country in _compact_known_cities(parts):
+        excluded = set(range(start, end))
+        anchored = bool(
+            prefix_country
+            or _compact_country_spans(parts, excluded)
+            or _compact_region_spans(parts, excluded)
+            or _explicit_country_code(city)
+        )
+        country = _compact_known_city_country(parts, start, end, city_country, prefix_country)
+        if (
+            anchored
+            and country
+            and _is_plausibly_location_candidate(city)
+            and get_city_filter_option_values(city, country)
+        ):
+            return city, normalize_country(country)
+    return _compact_structural_location(parts, prefix_country)
 
 
 def _single_part_location(token: str) -> tuple[str, str, str]:
@@ -1170,6 +1362,12 @@ def _multi_part_location(parts: list[str]) -> tuple[str, str, str]:
 
 
 def _parse_plain_location_text(text: str) -> tuple[str, str, str]:
+    parenthetical = _parenthetical_location(text)
+    if parenthetical is not None:
+        return parenthetical
+    compact = _compact_location_from_token(text)
+    if compact is not None:
+        return compact[0], compact[1], ""
     parts = [clean_text(part) for part in _LOCATION_PART_SPLIT_RE.split(text) if clean_text(part)]
     if not parts:
         return "", "", ""

@@ -22,7 +22,7 @@ from html import unescape
 from types import ModuleType
 from typing import Any
 from urllib.error import HTTPError
-from urllib.parse import parse_qs, urljoin, urlparse
+from urllib.parse import parse_qs, unquote, urljoin, urlparse
 from urllib.request import Request, build_opener, urlopen
 
 from src.exceptions import AdapterValidationError
@@ -502,6 +502,14 @@ def _workday_detail_url(site_base_url: str, external_path: str) -> str:
     return normalize_url(f"{site.scheme or 'https'}://{site.netloc}{clean_path}")
 
 
+def _workday_location_slug_from_external_path(external_path: str) -> str:
+    path = clean_text(external_path)
+    if "/job/" not in path:
+        return ""
+    tail = path.split("/job/", 1)[1]
+    return clean_text(unquote(tail.split("/", 1)[0]))
+
+
 def _workday_api_job_row(
     posting: dict[str, Any],
     *,
@@ -510,7 +518,8 @@ def _workday_api_job_row(
     now: datetime | None = None,
 ) -> dict[str, Any] | None:
     title = clean_text(posting.get("title") or posting.get("jobTitle"))
-    detail_url = _workday_detail_url(site_base_url, clean_text(posting.get("externalPath")))
+    external_path = clean_text(posting.get("externalPath"))
+    detail_url = _workday_detail_url(site_base_url, external_path)
     if not title or not detail_url:
         return None
     bullet_fields = posting.get("bulletFields")
@@ -523,6 +532,13 @@ def _workday_api_job_row(
         bullet_values[0] if bullet_values else ""
     )
     location_details = normalize_location_details(location_text)
+    if not clean_text(location_details.get("city")) or not clean_text(
+        location_details.get("country")
+    ):
+        location_slug = _workday_location_slug_from_external_path(external_path)
+        slug_details = normalize_location_details(location_slug) if location_slug else {}
+        if not clean_text(location_details.get("city")) and clean_text(slug_details.get("city")):
+            location_details = slug_details
     city = clean_text(location_details.get("city"))
     country = clean_text(location_details.get("country"))
     locations = location_details.get("locations") or []

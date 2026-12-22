@@ -96,6 +96,52 @@ def test_workday_api_row_parses_compact_location_slugs() -> None:
         ), location_text
 
 
+def test_workday_api_row_parses_parenthetical_locations() -> None:
+    cases = [
+        ("Spain (Barcelona)", "Barcelona", "ES"),
+        ("Bulgaria (Sofia)", "Sofia", "BG"),
+        ("North Macedonia (Skopje)", "Skopje", "MK"),
+        ("Israel (Tel Aviv-Yafo)", "Tel Aviv-Yafo", "IL"),
+        ("Gibraltar (Waterport Wharf)", "Waterport Wharf", "GI"),
+        ("AUS - NSW (North Ryde)", "North Ryde", "AU"),
+        ("NZL - Canterbury (Christchurch)", "Christchurch", "NZ"),
+    ]
+    for location_text, city, country in cases:
+        row = workday_runner._workday_api_job_row(
+            {
+                "title": "Game Engineer",
+                "externalPath": "/job/Spain-Barcelona/Game-Engineer_R1",
+                "locationsText": location_text,
+            },
+            site_base_url="https://studio.wd3.myworkdayjobs.com/Site",
+            fallback_company="Studio",
+        )
+        assert row is not None
+        assert (row["city"], row["country"]) == (city, country), location_text
+
+
+def test_workday_api_row_uses_external_path_when_text_has_multiple_locations() -> None:
+    cases = [
+        ("3 Locations", "/job/Noida-UP-IN/Tech-Lead_R1", "Noida", "IN"),
+        ("3 Locations", "/job/Las-Vegas-NV-US/Principal_R1", "Las Vegas", "US"),
+        ("2 Locations", "/job/North-Ryde-NSW-AU/Customer_R1", "North Ryde", "AU"),
+        ("3 Locations", "/job/Quincy-MA-US/Responsible_R1", "Quincy", "US"),
+        ("2 Locations", "/job/NZL---Canterbury-Christchurch/Field_R1", "Christchurch", "NZ"),
+    ]
+    for location_text, external_path, city, country in cases:
+        row = workday_runner._workday_api_job_row(
+            {
+                "title": "Game Engineer",
+                "externalPath": external_path,
+                "locationsText": location_text,
+            },
+            site_base_url="https://studio.wd3.myworkdayjobs.com/Site",
+            fallback_company="Studio",
+        )
+        assert row is not None
+        assert (row["city"], row["country"]) == (city, country), external_path
+
+
 def test_pinpoint_deadline_is_not_used_as_posted_date() -> None:
     payload = {
         "data": [

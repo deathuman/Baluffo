@@ -67,6 +67,29 @@ def _city_aliases(raw_aliases: Any, cities: Mapping[str, str]) -> dict[str, str]
     return aliases
 
 
+def _region_acronyms(raw: Mapping[str, Any]) -> dict[str, str]:
+    """Unique initialisms for multi-word contract regions, e.g. NSW -> AU."""
+
+    candidates: dict[str, set[str]] = {}
+    for bucket in ("usStates", "caProvinces", "regions"):
+        values = raw.get(bucket)
+        if not isinstance(values, Mapping):
+            continue
+        for name, code in values.items():
+            words = normalize_location_lookup_key(name).split()
+            country = str(code or "").strip().upper()
+            if len(words) < 2 or len(country) != 2 or not country.isalpha():
+                continue
+            acronym = "".join(word[0] for word in words)
+            if 2 <= len(acronym) <= 4:
+                candidates.setdefault(acronym, set()).add(country)
+    return {
+        acronym: next(iter(countries))
+        for acronym, countries in candidates.items()
+        if len(countries) == 1
+    }
+
+
 @lru_cache(maxsize=1)
 def _load_contract() -> dict[str, Any]:
     path = resolve_contract_path(LOCATION_CITY_COUNTRY_CONTRACT_NAME, anchor=Path(__file__))
@@ -83,6 +106,7 @@ def _load_contract() -> dict[str, Any]:
         "usStates": _country_map(raw.get("usStates")),
         "caProvinces": _country_map(raw.get("caProvinces")),
         "regions": _country_map(raw.get("regions")),
+        "regionAcronyms": _region_acronyms(raw),
     }
 
 
@@ -150,7 +174,7 @@ def lookup_region_country(value: Any) -> str:
         country = str(contract[bucket].get(key, ""))
         if country:
             return country
-    return ""
+    return str(contract["regionAcronyms"].get(key, ""))
 
 
 def lookup_city_country(city: Any, region: Any = "") -> str:
