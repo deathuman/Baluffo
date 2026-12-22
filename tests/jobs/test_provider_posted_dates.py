@@ -71,6 +71,31 @@ def test_workday_api_row_converts_relative_posted_on() -> None:
     assert row["postedAt"] == "2026-12-12T12:00:00+00:00"
 
 
+def test_workday_api_row_parses_compact_location_slugs() -> None:
+    cases = [
+        ("Singapore-CapitaSky", "Singapore", "SG", "Singapore, SG"),
+        ("US-California-Palo Alto", "Palo Alto", "US", "Palo Alto, US"),
+        ("Singapore-Guoco Midtown", "Singapore", "SG", "Singapore, SG"),
+        ("Japan-Tokyo-Business Tower", "Tokyo", "JP", "Tokyo, JP"),
+    ]
+    for location_text, city, country, summary in cases:
+        row = workday_runner._workday_api_job_row(
+            {
+                "title": "Game Site Reliability Engineer",
+                "externalPath": "/job/Singapore-CapitaSky/Game-SRE_JR1",
+                "locationsText": location_text,
+            },
+            site_base_url="https://tencent.wd1.myworkdayjobs.com/Tencent_Careers",
+            fallback_company="Tencent",
+        )
+        assert row is not None
+        assert (row["city"], row["country"], row["locationSummary"]) == (
+            city,
+            country,
+            summary,
+        ), location_text
+
+
 def test_pinpoint_deadline_is_not_used_as_posted_date() -> None:
     payload = {
         "data": [

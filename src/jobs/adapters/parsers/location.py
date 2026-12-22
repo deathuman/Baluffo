@@ -44,6 +44,7 @@ from src.jobs.text_utils import (
 _LOCATION_KEY_SEPARATOR_RE = re.compile(r"[\s_-]+")
 _LOCATION_KEY_NON_ALNUM_RE = re.compile(r"[^a-z0-9 ]+")
 _LOCATION_PART_SPLIT_RE = re.compile(r"\s*[,/|;]\s*|\s+[–—]\s+|\s+-\s+")
+_LOCATION_COMPACT_SEPARATOR_RE = re.compile(r"[-_]+")
 _WORK_QUALIFIER_RE = re.compile(
     r"(?i)(?<![a-z])(?:fully\s+remote|remote(?:[-\s]first)?|hybrid(?:[-\s]remote)?"
     r"|remote[-\s]hybrid|anywhere|worldwide|global|on[-\s]?site|onsite)(?![a-z])"
@@ -1025,6 +1026,44 @@ def _pick_city_candidate(values: list[str]) -> str:
     return ""
 
 
+def _compact_location_from_token(token: str) -> tuple[str, str] | None:
+    """Decode compact Workday-like ``Country-Region-City`` location slugs using the lookup contracts."""
+
+    if not _LOCATION_COMPACT_SEPARATOR_RE.search(token):
+        return None
+    parts = [clean_text(part) for part in _LOCATION_COMPACT_SEPARATOR_RE.split(token)]
+    if len(parts) < 2 or any(not part for part in parts):
+        return None
+    first = parts[0]
+    if not (
+        _normalize_country_fragment(first)
+        or _infer_country_from_region(first)
+        or lookup_city_country(first)
+    ):
+        return None
+    city_indexes = [index for index, part in enumerate(parts) if lookup_city_country(part)]
+    if not city_indexes:
+        return None
+    city_index = city_indexes[-1]
+    city = parts[city_index]
+    region = next(
+        (
+            part
+            for index, part in enumerate(parts)
+            if index != city_index and _infer_country_from_region(part)
+        ),
+        "",
+    )
+    country = (
+        _infer_country_from_region(region)
+        or lookup_city_country(city, region)
+        or _infer_country_from_city(city)
+    )
+    if not country:
+        return None
+    return city, normalize_country(country)
+
+
 def _single_part_location(token: str) -> tuple[str, str, str]:
     if norm_text(token) in _PLACEHOLDER_TOKENS:
         return "", "", ""
@@ -1033,6 +1072,9 @@ def _single_part_location(token: str) -> tuple[str, str, str]:
     country = _normalize_country_fragment(token)
     if country:
         return "", country, ""
+    compact = _compact_location_from_token(token)
+    if compact is not None:
+        return compact[0], compact[1], ""
     words = token.split()
     if len(words) > 1:
         for split_at in range(len(words) - 1, 0, -1):
