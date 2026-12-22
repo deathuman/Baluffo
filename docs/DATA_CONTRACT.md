@@ -178,8 +178,9 @@ any new plan ids) in priority order on the next pipeline publication or bridge s
 closed, and left counts; left is 0 for a completed wave or carries the stop reason
 (`finalize_pending`, `shutdown`, `apply_failed`, `sweep_failed`). While a batch is open, the
 Operations row heartbeats every 30 s with in-flight checked counts so a live-length batch stays
-visibly running; the durable ledger still advances only on commit. A validator exception is
-recorded as `check_failed` evidence, never silently counted as checked with no row evidence.
+visibly running; the durable ledger still advances only on commit. A validator, target-prepare, or
+worker failure is recorded as `check_failed` evidence (at least a checkpoint row; an unresolved
+row never writes a lifecycle key), never silently counted as checked with no row evidence.
 
 Sweep commit rules: the first definitive `direct_closed` result that closes an available row
 commits immediately, with only ready results (in-flight checks continue). Without a closure, the
@@ -187,22 +188,28 @@ first commit falls back to 250 ready rows. After that, a waiting closure commits
 ready rows exist or 120 s have passed since the last commit, with a 30 s minimum gap; bulk commits
 stay at 4,000 rows, and pool-end and stop flush remain. Each commit calls one feed rewrite and
 holds the apply and feed locks only during apply/commit. Batch and terminal log events include
-commit sub-phase times, scheduler idle, rolling checks/s, timeout/error counts, validator phase
-times, and host distribution. `max_concurrent=None` is auto: start at 4 workers, size the pool to
+commit sub-phase times, scheduler idle, rolling checks/s (the interval since the prior commit),
+timeout/error counts, validator phase times, and host distribution. The sweep resolves canonical
+lifecycle rows and custom-saved manifest rows once into an `availabilityId` target map; commit
+still reloads the authoritative latest state and checks staleness. `max_concurrent=None` is auto:
+start at 4 workers, size the pool to
 the measured ceiling of 16, and step +2 after each 60 s window (at least 20 checks) while
 throughput rises at least 10% over the prior window and health holds. Health requires admin route
 p95 <=1000 ms for `/ops/task-state`, `/ops/dashboard-health?view=summary`, `/ops/fetch-kpis`, and
 `/ops/health`, zero new accept stalls, timeout/error rate rise <=2 points, and bridge process CPU
 <70% of one core. The first failed step drops back one step, freezes the ceiling, and records
-`adminHealth`, `timeoutRate`, `cpu`, or `throughputPlateau`; explicit `max_concurrent` stays fixed.
+`adminHealth`, `timeoutRate`, `cpu`, or `throughputPlateau` (the 16-worker pool cap is not a failure
+reason); explicit `max_concurrent` stays fixed.
 On a real read-only 200-URL sample (one check per distinct host), concurrency 4/8/12/16 measured
 3.555/4.464/4.801/5.057 checks/s. That projects the 39,943-row pool at about
 3.12/2.49/2.31/2.19 h (measured sample, not a host run). A local live-shape rehearsal with
 replayed waits (39,943 rows, 4,026 known-dead first, 0.02 latency scale for both code versions)
-finished baseline in 390.54 s and new in 280.11 s (1.39x), with 11 commits and 11 feed rewrites;
-the controller stepped 4->6->8->10, then dropped to 8 and froze on `cpu` (0.7075 CPU fraction).
-At unscaled waits, the first closure committed in 8.13 s at 1 check and left both JSON and SQLite
-feeds.
+finished baseline in 311.97 s and new in 270.16 s (1.15x), with 11 commits and 11 feed rewrites;
+the controller stepped 4->6, then dropped to 4 and froze on `throughputPlateau`. At unscaled
+waits, the first closure committed in 4.45 s at 1 check and left both JSON and SQLite feeds.
+Every-second admin polling recorded zero accept stalls, zero SQLite busy delta, zero browser
+fallback demand (`browserFallbackDemand` attempts 0; fallback health ok), and admin route p95 max
+576 ms.
 
 #### Kept availability sweep constraints
 
@@ -212,11 +219,11 @@ bound protects a measured resource or safety limit; none leaves sweep rows unfin
 | Constraint | Value | Why kept |
 |---|---|---|
 | Direct request timeout | 12.0 s per request | One stalled host cannot hold a concurrency slot indefinitely; a timed-out check records `direct_unverified` and the sweep continues. |
-| Per-domain pacing | 1.0 s minimum between checks of the same hostname | Polite request pacing (the 0.3.105 domain-lock fix keeps waiting for one host from blocking other hosts). Kept after measurement: on the 200-URL real sample at concurrency 4, total pace wait was 2.6 s (0.013 s per check), and the 39,943-row replay recorded 9.7 s of cumulative pace wait (0.93% shared-host rows), so pacing was not the main limit. |
+| Per-domain pacing | 1.0 s minimum between checks of the same hostname | Polite request pacing (the 0.3.105 domain-lock fix keeps waiting for one host from blocking other hosts). Kept after measurement: on the 200-URL real sample at concurrency 4, total pace wait was 2.6 s (0.013 s per check), and the 39,943-row replay recorded 0.2 s of cumulative pace wait (0.93% shared-host rows, spread across 4 hosts), so pacing was not the main limit. |
 | Redirect hops | 4 (constructor clamp 0-8) | Bounds redirect loops; a check beyond the limit records `direct_unverified` and the row still completes. |
 | Browser fallback | 1 use per validator instance | Browser rendering is expensive; only one ambiguous check can use it, and refused demand is counted. |
 | Response body cap | 500,000 bytes | Matches the page-parser bound (`_page_signals` also caps at 500,000 chars), preventing unbounded response memory. |
-| Sweep concurrency | Auto: start 4, step +2 per 60 s window to pool ceiling 16; explicit 1-16 fixed | Auto bounds parallel requests and bridge CPU/SQLite pressure while using measured headroom; every planned row still runs in the same sweep. Health gates freeze a step back with a recorded reason. Real 200-URL calibration: 4/8/12/16 gave 3.555/4.464/4.801/5.057 checks/s; the live-shape rehearsal stepped 4->6->8->10, then dropped to 8 on `cpu`. |
+| Sweep concurrency | Auto: start 4, step +2 per 60 s window to pool ceiling 16; explicit 1-16 fixed | Auto bounds parallel requests and bridge CPU/SQLite pressure while using measured headroom; every planned row still runs in the same sweep. Health gates freeze a step back with a recorded reason. Real 200-URL calibration: 4/8/12/16 gave 3.555/4.464/4.801/5.057 checks/s; the live-shape rehearsal stepped 4->6, then dropped to 4 on `throughputPlateau`. |
 | Apply batch | Bulk 4,000; first closure immediate; first fallback 250; later closure 250 ready rows or 120 s (30 s minimum gap) | Transaction/resume granularity, not a work cap. Early closure commits remove known-dead rows in minutes; coalescing prevents one feed rewrite per row. Each commit does one feed rewrite. Local 40,000-row rehearsal measured 4,000-row batches at 145.0 s (10 commits) versus 500-row batches at 16,022 checked after 280 s (32 commits). |
 | Operations heartbeat | 30 s | Keeps a long live batch (4,000 checks at ~4-5 checks/s is ~13-17 min) below the frontend 10-minute stalled threshold and the 1-hour reaper lease without writing durable progress before commit. Closure commits also refresh the row counts directly. |
 | Shutdown join | 15 s | One 12 s request timeout plus margin so in-flight checks and the final batch/progress write can land on shutdown; if the join expires, the last committed progress ledger resumes on the next start. |
