@@ -785,6 +785,13 @@ def _merge_location_with_existing_blank_country(
     return False
 
 
+def _city_options_for_location(city: str, country: str) -> list[str]:
+    options = get_city_filter_option_values(city, country) if city else []
+    if not options and city and _compact_slug_exceeds_cap(city):
+        return [city]
+    return options
+
+
 def _append_location_entry(
     *,
     locations: list[dict[str, str]],
@@ -794,7 +801,7 @@ def _append_location_entry(
 ) -> bool:
     if _normalize_location_key(city) in _REMOTEISH_LOCATION_TOKENS:
         city = ""
-    city_options = get_city_filter_option_values(city, country) if city else []
+    city_options = _city_options_for_location(city, country)
     if city and not city_options:
         return False
     if len(city_options) > 1:
@@ -1186,11 +1193,20 @@ def _compact_known_city_country(
 
 _COMPACT_SLUG_UNSAFE_RE = re.compile(r"\s[-_]|[-_]\s|[/\\?:&=.#]")
 
+# Caps stop the quadratic compact-slug split/lookup path. Two HEAD pipeline runs
+# stalled there and had to be stopped (114/1,693 sources after 10 min, then
+# 51/1,693 after 5 min). At the cap the decoder returns None: the raw value is
+# kept unchanged and the row is not dropped or blanked.
+
+
+def _compact_slug_exceeds_cap(text: str) -> bool:
+    if _COMPACT_SLUG_UNSAFE_RE.search(text) or not _LOCATION_COMPACT_SEPARATOR_RE.search(text):
+        return False
+    return len(text) > 80 or text.count("-") + text.count("_") > 8
+
 
 def _looks_like_compact_slug(text: str) -> bool:
-    if len(text) > 80 or text.count("-") + text.count("_") > 8:
-        return False
-    return not _COMPACT_SLUG_UNSAFE_RE.search(text)
+    return not _COMPACT_SLUG_UNSAFE_RE.search(text) and not _compact_slug_exceeds_cap(text)
 
 
 def _compact_slug_parts(token: str) -> tuple[list[str], str] | None:
@@ -1398,6 +1414,8 @@ def _parse_plain_location_text(text: str) -> tuple[str, str, str]:
     compact = _compact_location_from_token(text)
     if compact is not None:
         return compact[0], compact[1], ""
+    if _compact_slug_exceeds_cap(text):
+        return text, "", ""
     parts = [clean_text(part) for part in _LOCATION_PART_SPLIT_RE.split(text) if clean_text(part)]
     if not parts:
         return "", "", ""

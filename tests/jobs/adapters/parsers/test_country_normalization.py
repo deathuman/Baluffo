@@ -298,3 +298,24 @@ def test_normalize_country_uses_contract_codes_and_preserves_other_labels(
 def test_location_parser_does_not_decode_url_fragment_as_compact_slug() -> None:
     url = "https://example.com/jobs/US-California-Palo-Alto"
     assert parse_generic_location_fields(url) == ("", "", "")
+
+
+@pytest.mark.parametrize(
+    "slug",
+    [
+        "US-California-" + "Palo-Alto-" * 18 + "PaloAA",
+        "-".join(["Segment"] * 13),
+    ],
+)
+def test_compact_slug_caps_keep_raw_location(slug: str) -> None:
+    assert len(slug) > 80 or slug.count("-") + slug.count("_") > 8
+    assert parse_generic_location_fields(slug) == (slug, "", "")
+    details = normalize_location_details(slug)
+    assert details["city"] == slug
+    assert details["country"] == ""
+    assert details["locations"] == [{"city": slug, "country": ""}]
+    assert details["locationSummary"] == slug
+
+
+def test_compact_slug_under_caps_still_parses_workday_location() -> None:
+    assert parse_generic_location_fields("US-California-Palo Alto") == ("Palo Alto", "US", "")
