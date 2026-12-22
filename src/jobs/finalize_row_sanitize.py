@@ -24,7 +24,7 @@ from src.jobs.common.non_job_rows import (
 )
 from src.jobs.models import CanonicalJob
 from src.jobs.row_payload import row_payload
-from src.jobs.text_utils import clean_text
+from src.jobs.text_utils import clean_text, normalize_title_slash_spacing
 
 
 def _row_payload(row: CanonicalJob) -> dict[str, Any]:
@@ -54,7 +54,7 @@ def _repair_row_company(row: CanonicalJob) -> CanonicalJob:
 def _repair_row_fields(row: CanonicalJob) -> CanonicalJob:
     payload = _row_payload(row)
     repaired_payload = repair_non_job_row(payload)
-    title = clean_text(repaired_payload.get("title")) or row.title
+    title = normalize_title_slash_spacing(clean_text(repaired_payload.get("title")) or row.title)
     company = clean_text(repaired_payload.get("company")) or row.company
     repaired_row = row
     if title != row.title or company != row.company:

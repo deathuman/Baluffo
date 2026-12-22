@@ -65,6 +65,13 @@ export function fullCountryName(code, options = {}) {
   return fromShared || canonicalizeCountryName(code, options);
 }
 
+export function normalizeTitleSlashSpacing(value) {
+  return String(value || "").replace(
+    /([^\s/])(?:\/\s+|\s+\/)(?=[^\s/])/g,
+    "$1 / "
+  );
+}
+
 export function sanitizePublicText(value) {
   const decoded = String(value || "")
     .replace(/&nbsp;/gi, " ")
@@ -92,15 +99,13 @@ function canonicalCountryCode(value) {
   const code = Object.keys(COUNTRY_NAMES_BY_CODE).find(
     key => /^[A-Z]{2}$/.test(key) && normalizeCountryToken(COUNTRY_NAMES_BY_CODE[key]) === token
   );
-  if (!code) return text;
-  return code === "UK" ? "GB" : code;
+  return code ? (code === "UK" ? "GB" : code) : text;
 }
 
 function sanitizeCountryField(value) {
   const text = sanitizePublicText(value);
-  if (!text) return "";
-  if (text === "Remote") return "Remote";
-  if (text.length === 2 && /^[A-Z]+$/.test(text)) return text === "UK" ? "GB" : text;
+  if (!text || text === "Remote") return text;
+  if (/^[A-Z]{2}$/.test(text)) return text === "UK" ? "GB" : text;
   const resolved = resolveCountryAcceptanceValue(text);
   return resolved ? canonicalCountryCode(resolved) : "";
 }
@@ -372,7 +377,7 @@ export function normalizeJobLocations(value, fallbackCity = "", fallbackCountry 
 
 function cityIncludesCountry(city, country) {
   const lowerCity = city.toLowerCase();
-  return [country, COUNTRY_NAMES_BY_CODE[country.toUpperCase()]].some(
+  return [country, COUNTRY_NAMES_BY_CODE[country]].some(
     name => name && lowerCity.endsWith(`, ${name.toLowerCase()}`)
   );
 }

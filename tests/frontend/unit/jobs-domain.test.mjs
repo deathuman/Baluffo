@@ -384,3 +384,6 @@ test("jobs domain applies city-noise, structural-noise, and country-promotion co
   assert.equal(countryRows[0].country, "GB");
   assert.equal(countryRows[0].locationSummary, "GB");
 });
+test("jobs domain normalizes one-sided title slash spacing", () => {
+  for (const [raw, expected] of [["Artist/ 3D", "Artist / 3D"], ["Artist /3D", "Artist / 3D"], ["Artist / 3D", "Artist / 3D"], ["Artist/3D", "Artist/3D"], ["F2P/Mobile", "F2P/Mobile"], ["C++/C#", "C++/C#"], ["C++/ C#", "C++ / C#"]]) assert.equal(normalizeJobs([{ title: raw }], { professionLabels: {}, sanitizeUrl: value => value })[0].title, expected, raw);
+});

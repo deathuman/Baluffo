@@ -172,6 +172,36 @@ def test_public_text_quality_report_includes_city_garbage_audit() -> None:
     assert int(report["cityGarbageAudit"]["garbageRows"]) == 1
 
 
+def test_canonicalize_job_normalizes_one_sided_title_slash_spacing() -> None:
+    cases = [
+        ("Artist/ 3D", "Artist / 3D"),
+        ("Artist /3D", "Artist / 3D"),
+        ("Artist / 3D", "Artist / 3D"),
+        ("Artist/3D", "Artist/3D"),
+        ("F2P/Mobile", "F2P/Mobile"),
+        ("C++/C# Engineer", "C++/C# Engineer"),
+        ("C++/ C# Engineer", "C++ / C# Engineer"),
+        ("A // B", "A // B"),
+    ]
+    for index, (raw_title, expected) in enumerate(cases):
+        row, reason = jf.canonicalize_job_with_reason(
+            {
+                "title": raw_title,
+                "company": "Studio",
+                "city": "Berlin",
+                "country": "DE",
+                "jobLink": f"https://example.com/jobs/slash-{index}",
+                "sector": "Game",
+            },
+            source="static_source::slash",
+            fetched_at="2026-03-20T00:00:00Z",
+        )
+        assert reason == ""
+        assert row is not None
+        payload = row if isinstance(row, dict) else row.to_dict()
+        assert payload["title"] == expected, raw_title
+
+
 def test_normalize_fetch_report_payload_preserves_city_garbage_audit() -> None:
     normalized_report = jobs_reporting.normalize_fetch_report_payload(
         {

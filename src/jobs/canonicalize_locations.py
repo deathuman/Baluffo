@@ -37,6 +37,7 @@ from src.jobs.text_utils import (
     REMOTEISH_TOKENS,
     clean_text,
     norm_text,
+    normalize_title_slash_spacing,
     normalize_url,
     resolve_country_acceptance_value,
     sanitize_location_text,
@@ -598,7 +599,7 @@ def canonicalize_job_with_reason(
         return None, drop_reason
     if repaired_title is None:
         return None, "missing_title"
-    title = repaired_title
+    title = normalize_title_slash_spacing(repaired_title)
     raw_sector = sanitize_public_text(raw.get("sector"))
     normalized_sector = normalize_sector(
         raw_sector,

@@ -300,6 +300,18 @@ def location_summary_from_entries(entries: Sequence[Mapping[str, Any]]) -> str:
     )
 
 
+_TITLE_SLASH_SPACING_RE = re.compile(r"(?<=[^\s/])/\s+(?=[^\s/])|(?<=[^\s/])\s+/(?=[^\s/])")
+
+
+def normalize_title_slash_spacing(value: Any) -> str:
+    """Balance spacing around a title slash only when the source has one-sided whitespace."""
+
+    text = clean_text(value)
+    if not text or "/" not in text:
+        return text
+    return _TITLE_SLASH_SPACING_RE.sub(" / ", text)
+
+
 def sanitize_public_text(value: Any) -> str:
     text = _unescape_if_needed(clean_text(value))
     if not text:

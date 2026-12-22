@@ -4,6 +4,7 @@ import {
   detectWorkType,
   normalizeJobLocations,
   normalizeTimestamp,
+  normalizeTitleSlashSpacing,
   sanitizeLocationField,
   sanitizePublicText
 } from "./query.js";
@@ -217,7 +218,7 @@ export function normalizeJobs(rows, options = {}) {
   return rows.map((row, idx) => {
     const job = { ...row };
     job.id = job.id || (1000 + idx);
-    job.title = sanitizePublicText(job.title || "");
+    job.title = normalizeTitleSlashSpacing(sanitizePublicText(job.title || ""));
     job.company = sanitizePublicText(job.company || "");
     const rawCountry = sanitizePublicText(job.country || "");
     job.locations = normalizeJobLocations(job.locations, job.city || "", rawCountry);
