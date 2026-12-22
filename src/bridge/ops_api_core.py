@@ -154,6 +154,41 @@ def _snapshot_from_lifecycle_row(row: dict[str, Any]) -> _run_history_api.ChildT
     )
 
 
+def _history_row_key(row: dict[str, Any]) -> tuple[str, str]:
+    return (_task_type(row), _run_id(row))
+
+
+def _history_row_is_active(row: dict[str, Any]) -> bool:
+    return _row_active(row) and not str(row.get("finishedAt") or "").strip()
+
+
+def _merge_lifecycle_history_rows(
+    current_rows: list[dict[str, Any]],
+    recent_rows: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    merged: dict[tuple[str, str], dict[str, Any]] = {}
+    unkeyed: list[dict[str, Any]] = []
+    for row in recent_rows:
+        item = dict(row)
+        task_type, run_id = _history_row_key(item)
+        if task_type and run_id:
+            merged[(task_type, run_id)] = item
+        else:
+            unkeyed.append(item)
+    for row in current_rows:
+        item = {**row, "active": True, "finishedAt": ""}
+        task_type, run_id = _history_row_key(item)
+        if not (task_type and run_id):
+            unkeyed.append(item)
+            continue
+        existing = merged.get((task_type, run_id))
+        if existing is None or _history_row_is_active(existing):
+            merged[(task_type, run_id)] = item
+    rows = [*merged.values(), *unkeyed]
+    rows.sort(key=_row_order)
+    return rows
+
+
 def _lifecycle_child_tasks(
     rows: list[dict[str, Any]],
 ) -> dict[str, _run_history_api.ChildTaskSnapshot]:
@@ -502,5 +537,5 @@ class OpsApiCoreMixin(OpsApiState):
 
     def get_lifecycle_run_history_rows(self) -> list[dict[str, Any]]:
         lifecycle_recent = self._recent_lifecycle_rows()
-        lifecycle_recent.sort(key=_row_order)
-        return lifecycle_recent
+        lifecycle_current = self._current_lifecycle_rows()
+        return _merge_lifecycle_history_rows(lifecycle_current, lifecycle_recent)

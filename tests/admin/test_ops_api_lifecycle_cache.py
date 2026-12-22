@@ -210,8 +210,69 @@ def test_ops_api_reuses_lifecycle_rows_during_admin_read_burst(tmp_path) -> None
 
     assert health["lifecycle"]["currentCount"] == 1
     assert [row["runId"] for row in projection.rows] == ["fetch_done_1", "fetch_active_1"]
-    assert [row["runId"] for row in recent] == ["fetch_done_1"]
+    assert [row["runId"] for row in recent] == ["fetch_done_1", "fetch_active_1"]
+    assert recent[-1]["active"] is True
+    assert recent[-1]["finishedAt"] == ""
     assert calls == {"current": 1, "recent": 1, "schedule": 1}
+
+
+def test_ops_api_history_includes_active_sweep_and_dedupes_by_run(tmp_path) -> None:
+    sweep_row = {
+        "type": "availability_sweep",
+        "taskType": "availability_sweep",
+        "runId": "sweep_active_1",
+        "active": True,
+        "startedAt": "2026-12-22T10:00:00+00:00",
+        "heartbeatAt": "2026-12-22T10:05:00+00:00",
+        "summary": {
+            "pipelineRunId": "pipeline_1",
+            "plannedCount": 100,
+            "checkedCount": 25,
+            "closedCount": 5,
+            "leftCount": 75,
+        },
+    }
+    api, _calls = _make_ops_api(
+        tmp_path,
+        current_rows=[sweep_row],
+        recent_rows=[
+            {
+                "type": "pipeline",
+                "runId": "pipeline_1",
+                "active": False,
+                "status": "completed_with_warnings",
+                "startedAt": "2026-12-22T09:00:00+00:00",
+                "finishedAt": "2026-12-22T09:40:00+00:00",
+            },
+            {
+                "type": "data_quality",
+                "runId": "data_quality_pipeline_1",
+                "active": False,
+                "status": "warning",
+                "startedAt": "2026-12-22T09:41:00+00:00",
+                "finishedAt": "2026-12-22T09:42:00+00:00",
+            },
+            {
+                "type": "availability_sweep",
+                "runId": "sweep_active_1",
+                "active": True,
+                "status": "running",
+                "startedAt": "2026-12-22T10:00:00+00:00",
+            },
+        ],
+    )
+
+    rows = api.get_lifecycle_run_history_rows()
+
+    assert [row["runId"] for row in rows] == [
+        "pipeline_1",
+        "data_quality_pipeline_1",
+        "sweep_active_1",
+    ]
+    sweep = rows[-1]
+    assert sweep["active"] is True
+    assert sweep["finishedAt"] == ""
+    assert sweep["summary"]["pipelineRunId"] == "pipeline_1"
 
 
 def test_ops_api_reuses_pipeline_schedule_during_admin_read_burst(tmp_path) -> None:
