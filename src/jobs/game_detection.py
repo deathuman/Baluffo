@@ -5,107 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-GAME_KEYWORDS = {
-    "game",
-    "gaming",
-    "unity",
-    "unreal",
-    "gamedev",
-    "gameplay",
-    "technical artist",
-    "tech art",
-    "tech artist",
-    "shader",
-    "shader artist",
-    "material artist",
-    "world artist",
-    "terrain artist",
-    "environment art",
-    "environment artist",
-    "character artist",
-    "engine programmer",
-    "graphics programmer",
-}
-
-# Craft terms that identify a row as games work without identifying the *sector*.
-#
-# Kept separate from GAME_KEYWORDS on purpose. ``looks_like_game_job`` decides whether a row
-# belongs in the feed; ``has_positive_game_evidence`` decides what sector an employer is, and
-# the second is deliberately stricter -- a bare role word at an unnamed employer must not
-# imply Game, or every UX Designer at a bank lands in the games feed. Folding these into
-# GAME_KEYWORDS made exactly that happen and broke
-# tests/test_game_detection_company_url_evidence.py.
-#
-# Measured, not guessed. The audit found 1,226 catalogue roles missing from boards Baluffo
-# already collects that the row filter rejected outright -- Ubisoft's "Senior Hard Surface
-# Artist", CD Projekt Red's "Senior VFX Artist", Marvelous's ゲームデザイナー. Every token
-# recovered at least one and admitted none of a control set of plainly non-game roles
-# (Logistics Director, Marketing Manager, Junior .NET Developer, Principal Security Software
-# Engineer), via tools/coverage_classifier_candidates.py. 199 roles across 97 studios.
-#
-# Business and support roles are deliberately absent. A games studio hires project managers,
-# producers and finance business partners, and admitting those turns a games-jobs feed into a
-# jobs board -- which is why this was measured for what it admits as well as what it recovers.
-#
-# The lighting, QA/test and writer variants come from the zero-kept board probe: Housemarque's
-# lighting artists, KRAFTON/2kvegas/Scape/JustPlay QA and test roles, and Beamdog's "Senior
-# Writer". Writer is matched as title variants, not as the bare token, because "Technical
-# Writer", "Content Writer" and "Copywriter" are corporate roles the feed must keep rejecting.
-GAME_ROLE_KEYWORDS = {
-    "2d artist",
-    "3d artist",
-    "3d generalist",
-    "3d modeler",
-    "art director",
-    "technical director",
-    "creative director",
-    "concept artist",
-    "prop artist",
-    "vehicle artist",
-    "hard surface artist",
-    "environmental artist",
-    "illustrator",
-    "lighting artist",
-    "animator",
-    "animation",
-    "ui/ux",
-    "ui artist",
-    "ui designer",
-    "ux designer",
-    "vfx",
-    "level design",
-    "level designer",
-    "combat designer",
-    "systems designer",
-    "narrative designer",
-    "game writer",
-    "lead writer",
-    "narrative writer",
-    "senior writer",
-    "story writer",
-    "sound designer",
-    "publishing qa",
-    "qa analyst",
-    "qa chapter lead",
-    "qa tester",
-    "technical test analyst",
-    "technical test lead",
-    "tools programmer",
-    # Non-English listings. An ASCII substring test cannot see these at all: Japanese studios
-    # publish titles in Japanese (Marvelous's ゲームデザイナー, Bandai Namco's
-    # ゲームAIエンジニア) and Ubisoft publishes "Animateur.trice Cinématique Sénior" in
-    # French. Unambiguous craft terms, not whole sentences.
-    "ゲームデザイナー",
-    "デザイナー",
-    "エンジニア",
-    "アート",
-    "animateur",
-    "concepteur",
-    "développeur",
-    "ingénieur",
-}
-
-GAME_ROW_KEYWORDS = GAME_KEYWORDS | GAME_ROLE_KEYWORDS
+from src.jobs.non_game_rule import GAME_KEYWORDS, GAME_ROW_KEYWORDS, is_clearly_non_game_row
+from src.jobs.non_game_rule import GAME_ROLE_KEYWORDS as GAME_ROLE_KEYWORDS
 
 GAME_SOURCE_FAMILY_HINTS = {
     "8bitplay",
@@ -283,15 +184,31 @@ def has_game_source_provenance(
     return not provider_inconsistent
 
 
-def looks_like_game_job(*values: Any) -> bool:
-    """True if any value string contains a game-related keyword.
+def looks_like_game_job(*values: Any, url: str = "", source: str = "", sector: str = "") -> bool:
+    """True if the row has positive game evidence and is not clearly non-game.
 
-    Consults the sector-grade ``GAME_KEYWORDS`` and the craft-grade
-    ``GAME_ROLE_KEYWORDS`` together: this decides whether a *row* is games work, which is a
-    weaker question than deciding what sector an employer is in.
+    Positive evidence is the sector-grade ``GAME_KEYWORDS`` plus the craft-grade
+    ``GAME_ROLE_KEYWORDS`` across the supplied values (title, company, tags). The
+    shared non-game rule in ``non_game_rule`` then vetoes any row it marks clearly
+    non-game. Optional ``url``, ``source`` and ``sector`` context lets the rule read
+    employer names from job-URL slugs, game-specific sources and the row's sector.
     """
     text = " ".join(str(v or "").strip().lower() for v in values if v is not None)
-    return bool(text) and any(keyword in text for keyword in GAME_ROW_KEYWORDS)
+    has_positive_evidence = bool(text) and any(keyword in text for keyword in GAME_ROW_KEYWORDS)
+    if not has_positive_evidence and str(sector).strip() != "Game":
+        return False
+    parts = [str(v).strip() for v in values if v is not None and str(v).strip()]
+    title = parts[0] if parts else ""
+    company = parts[1] if len(parts) > 1 else ""
+    extra = " ".join(parts[2:])
+    row = {
+        "title": f"{title} {extra}".strip(),
+        "company": company,
+        "url": url,
+        "source": source,
+        "sector": sector,
+    }
+    return not is_clearly_non_game_row(row)
 
 
 def has_positive_game_evidence(
