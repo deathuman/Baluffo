@@ -3,45 +3,80 @@ import assert from "node:assert/strict";
 
 import { deriveAdminRunsModel } from "../../../frontend/admin/domain/runs.js";
 import { renderAdminOpsHistory } from "../../../frontend/admin/render.js";
-import { formatTaskProgressDetail } from "../../../frontend/shared/task-progress.js";
 import { createRenderEl as makeEl } from "./helpers/dom-test-helpers.mjs";
 
-test("availability sweep progress shows rate and ETA while active", () => {
-  const detail = formatTaskProgressDetail(
-    "availability_sweep",
+test("availability sweep row shows counts and ETA while active", () => {
+  const nowMs = Date.parse("2026-12-21T17:42:15Z");
+  const model = deriveAdminRunsModel(
     {
-      active: true,
-      phaseKey: "availability_sweep",
-      phaseLabel: "Checking job availability",
-      mode: "determinate",
-      ratio: 0.024,
-      counts: { plannedCount: 39943, checkedCount: 957, closedCount: 0, leftCount: 38986 }
+      taskState: {
+        tasks: [
+          {
+            taskType: "availability_sweep",
+            runId: "sweep_active",
+            active: true,
+            startedAt: "2026-12-21T17:23:07Z",
+            heartbeatAt: "2026-12-21T17:41:30Z",
+            summary: {
+              plannedCount: 39943,
+              checkedCount: 957,
+              closedCount: 0,
+              leftCount: 38986
+            },
+            taskProgress: {
+              active: true,
+              phaseKey: "availability_sweep",
+              phaseLabel: "Checking job availability",
+              mode: "determinate",
+              ratio: 0.024,
+              counts: { plannedCount: 39943, checkedCount: 957, closedCount: 0, leftCount: 38986 }
+            }
+          }
+        ]
+      },
+      historyRuns: []
     },
-    {},
-    { startedAt: "2026-12-21T17:23:07Z", nowMs: Date.parse("2026-12-21T17:42:15Z") }
+    nowMs
   );
+  const historyEl = makeEl();
+  renderAdminOpsHistory(historyEl, model, { historyLoaded: true, historyFullLoaded: true, nowMs });
 
-  assert.match(detail, /planned 39,943 \| checked 957 \| closed 0 \| left 38,986/);
-  assert.match(detail, /ETA ~13h left at 50\/min/);
+  assert.match(historyEl.innerHTML, /planned 39,943 \| checked 957 \| closed 0 \| left 38,986/);
+  assert.match(historyEl.innerHTML, /ETA ~13h left at 50\/min/);
 });
 
 test("availability sweep ETA is omitted once the sweep is no longer active", () => {
-  const detail = formatTaskProgressDetail(
-    "availability_sweep",
+  const nowMs = Date.parse("2026-12-21T17:42:15Z");
+  const model = deriveAdminRunsModel(
     {
-      active: false,
-      phaseKey: "completed",
-      phaseLabel: "Availability sweep complete",
-      mode: "determinate",
-      ratio: 1,
-      counts: { plannedCount: 100, checkedCount: 100, closedCount: 20, leftCount: 0 }
+      taskState: { tasks: [] },
+      historyRuns: [
+        {
+          runId: "sweep_done",
+          type: "availability_sweep",
+          status: "completed",
+          active: false,
+          startedAt: "2026-12-21T17:23:07Z",
+          finishedAt: "2026-12-21T17:42:15Z",
+          summary: { plannedCount: 100, checkedCount: 100, closedCount: 20, leftCount: 0 },
+          taskProgress: {
+            active: false,
+            phaseKey: "completed",
+            phaseLabel: "Availability sweep complete",
+            mode: "determinate",
+            ratio: 1,
+            counts: { plannedCount: 100, checkedCount: 100, closedCount: 20, leftCount: 0 }
+          }
+        }
+      ]
     },
-    {},
-    { startedAt: "2026-12-21T17:23:07Z", nowMs: Date.parse("2026-12-21T17:42:15Z") }
+    nowMs
   );
+  const historyEl = makeEl();
+  renderAdminOpsHistory(historyEl, model, { historyLoaded: true, historyFullLoaded: true, nowMs });
 
-  assert.match(detail, /planned 100 \| checked 100 \| closed 20 \| left 0/);
-  assert.doesNotMatch(detail, /ETA/);
+  assert.match(historyEl.innerHTML, /planned 100 \| checked 100 \| closed 20 \| left 0/);
+  assert.doesNotMatch(historyEl.innerHTML, /ETA/);
 });
 
 test("deriveAdminRunsModel shows the active sweep under its pipeline row", () => {

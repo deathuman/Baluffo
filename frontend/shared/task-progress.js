@@ -464,48 +464,7 @@ function formatSyncCounts(counts, summary) {
   return `active ${compactCount(active)} | pending ${compactCount(pending)} | rejected ${compactCount(rejected)}${changed}`;
 }
 
-function sweepCountValue(sourceCounts, sourceSummary, key) {
-  return Math.max(0, Number(sourceCounts[key] ?? sourceSummary[key] ?? 0));
-}
-
-function formatSweepRatePerMinute(ratePerMinute) {
-  const rate = Number(ratePerMinute);
-  if (!Number.isFinite(rate) || rate <= 0) return "";
-  return rate >= 10
-    ? compactCount(Math.round(rate))
-    : rate.toLocaleString("en-US", { maximumFractionDigits: 1 });
-}
-
-function formatSweepEtaDuration(seconds) {
-  const value = Math.max(0, Number(seconds || 0));
-  if (value < 60) return `~${Math.max(1, Math.ceil(value))}s`;
-  if (value < 3600) return `~${Math.max(1, Math.ceil(value / 60))}m`;
-  const hours = value / 3600;
-  return hours >= 10 ? `~${Math.round(hours)}h` : `~${hours.toFixed(1)}h`;
-}
-
-export function formatAvailabilitySweepEta(counts, progress, summary = {}, options = {}) {
-  if (!progress?.active) return "";
-  const sourceCounts = counts && typeof counts === "object" && !Array.isArray(counts) ? counts : {};
-  const sourceSummary = summary && typeof summary === "object" && !Array.isArray(summary) ? summary : {};
-  const planned = sweepCountValue(sourceCounts, sourceSummary, "plannedCount");
-  if (planned <= 0) return "";
-  const checked = sweepCountValue(sourceCounts, sourceSummary, "checkedCount");
-  const left = sweepCountValue(sourceCounts, sourceSummary, "leftCount");
-  if (left <= 0) return "ETA 0s";
-  const startedMs = Date.parse(String(options.startedAt || sourceSummary.startedAt || "").trim());
-  const nowMs = Number(options.nowMs ?? Date.now());
-  if (!Number.isFinite(startedMs) || !Number.isFinite(nowMs) || checked <= 0 || nowMs <= startedMs) {
-    return "ETA pending";
-  }
-  const elapsedSeconds = (nowMs - startedMs) / 1000;
-  const ratePerSecond = checked / elapsedSeconds;
-  if (!Number.isFinite(ratePerSecond) || ratePerSecond <= 0) return "ETA pending";
-  const ratePerMinute = ratePerSecond * 60;
-  return `ETA ${formatSweepEtaDuration(left / ratePerSecond)} left at ${formatSweepRatePerMinute(ratePerMinute)}/min`;
-}
-
-function formatAvailabilitySweepCounts(counts, progress, summary = {}, options = {}) {
+function formatAvailabilitySweepCounts(counts, progress, summary = {}) {
   const sourceCounts = counts && typeof counts === "object" && !Array.isArray(counts) ? counts : {};
   const sourceSummary = summary && typeof summary === "object" && !Array.isArray(summary) ? summary : {};
   const keys = ["plannedCount", "checkedCount", "closedCount", "leftCount"];
@@ -514,16 +473,16 @@ function formatAvailabilitySweepCounts(counts, progress, summary = {}, options =
     return "";
   }
   const active = Boolean(progress?.active);
-  const left = sweepCountValue(sourceCounts, sourceSummary, "leftCount");
+  const value = key => Math.max(0, Number(sourceCounts[key] ?? sourceSummary[key] ?? 0));
+  const left = value("leftCount");
   const leftReason = String(sourceCounts.leftReason ?? sourceSummary.leftReason ?? "").trim();
   const leftDetail = left > 0 && !active ? ` (${leftReason || "reason not reported"})` : "";
   return [
-    `planned ${compactCount(sweepCountValue(sourceCounts, sourceSummary, "plannedCount"))}`,
-    `checked ${compactCount(sweepCountValue(sourceCounts, sourceSummary, "checkedCount"))}`,
-    `closed ${compactCount(sweepCountValue(sourceCounts, sourceSummary, "closedCount"))}`,
-    `left ${compactCount(left)}${leftDetail}`,
-    formatAvailabilitySweepEta(sourceCounts, progress, sourceSummary, options)
-  ].filter(Boolean).join(" | ");
+    `planned ${compactCount(value("plannedCount"))}`,
+    `checked ${compactCount(value("checkedCount"))}`,
+    `closed ${compactCount(value("closedCount"))}`,
+    `left ${compactCount(left)}${leftDetail}`
+  ].join(" | ");
 }
 
 function formatPipelineCounts(counts, progress) {
@@ -540,13 +499,13 @@ function formatPipelineCounts(counts, progress) {
   return `${stepLabel} | output ${compactCount(final)} (baseline ${compactCount(baseline)})`;
 }
 
-export function formatTaskProgressCounts(taskType, counts, progress, summary = {}, options = {}) {
+export function formatTaskProgressCounts(taskType, counts, progress, summary = {}) {
   const normalizedType = String(taskType || "").trim().toLowerCase();
   if (normalizedType === "fetch") return formatFetcherCounts(counts, progress, summary);
   if (normalizedType === "discovery") return formatDiscoveryCounts(counts, progress);
   if (normalizedType === "sync") return formatSyncCounts(counts, summary);
   if (normalizedType === "pipeline") return formatPipelineCounts(counts, progress);
-  if (normalizedType === "availability_sweep") return formatAvailabilitySweepCounts(counts, progress, summary, options);
+  if (normalizedType === "availability_sweep") return formatAvailabilitySweepCounts(counts, progress, summary);
   return "";
 }
 
@@ -561,6 +520,6 @@ export function formatTaskProgressDetail(taskType, progress, summary = {}, optio
     ? `${phaseLabel}${progressPct ? ` (${progressPct})` : ""}`
     : "";
   if (options?.includeCounts === false) return phaseText;
-  const countsText = formatTaskProgressCounts(taskType, normalized.counts, normalized, summary, options);
+  const countsText = formatTaskProgressCounts(taskType, normalized.counts, normalized, summary);
   return [phaseText, countsText].filter(Boolean).join(" | ");
 }

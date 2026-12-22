@@ -5,7 +5,6 @@ import {
   buildTaskRunView
 } from "../../shared/task-run-view-model.js";
 import {
-  formatAvailabilitySweepEta,
   formatCompletedFetchProgressLabel,
   formatDiscoverySubtaskProgress,
   formatScrapyStaticSourcesTailBadge,
@@ -87,6 +86,44 @@ function formatSheetCleanupProgressLabel(row) {
   return parts.join(" | ");
 }
 
+function sweepCountValue(counts, summary, key) {
+  return Math.max(0, Number(counts[key] ?? summary[key] ?? 0));
+}
+
+function formatAvailabilitySweepRate(ratePerMinute) {
+  const rate = Number(ratePerMinute);
+  if (!Number.isFinite(rate) || rate <= 0) return "";
+  return rate >= 10
+    ? Math.round(rate).toLocaleString("en-US")
+    : rate.toLocaleString("en-US", { maximumFractionDigits: 1 });
+}
+
+function formatAvailabilitySweepEta(row, summary, counts, progress, nowMs) {
+  const active = Boolean(row?.isLive || row?.active || progress?.active);
+  if (!active) return "";
+  const planned = sweepCountValue(counts, summary, "plannedCount");
+  if (planned <= 0) return "";
+  const checked = sweepCountValue(counts, summary, "checkedCount");
+  const left = sweepCountValue(counts, summary, "leftCount");
+  if (left <= 0) return "ETA 0s";
+  const startedMs = Date.parse(String(row?.startedAt || summary.startedAt || "").trim());
+  const nowValue = Number(nowMs ?? Date.now());
+  if (!Number.isFinite(startedMs) || !Number.isFinite(nowValue) || checked <= 0 || nowValue <= startedMs) {
+    return "ETA pending";
+  }
+  const ratePerSecond = checked / ((nowValue - startedMs) / 1000);
+  if (!Number.isFinite(ratePerSecond) || ratePerSecond <= 0) return "ETA pending";
+  const seconds = left / ratePerSecond;
+  const duration = seconds < 60
+    ? `~${Math.max(1, Math.ceil(seconds))}s`
+    : seconds < 3600
+      ? `~${Math.max(1, Math.ceil(seconds / 60))}m`
+      : (seconds / 3600) >= 10
+        ? `~${Math.round(seconds / 3600)}h`
+        : `~${(seconds / 3600).toFixed(1)}h`;
+  return `ETA ${duration} left at ${formatAvailabilitySweepRate(ratePerSecond * 60)}/min`;
+}
+
 function formatAvailabilitySweepProgressLabel(row, nowMs = Date.now()) {
   const summary = row?.summary && typeof row.summary === "object" ? row.summary : {};
   const progress = normalizeTaskProgressPayload(row?.taskProgress);
@@ -97,19 +134,15 @@ function formatAvailabilitySweepProgressLabel(row, nowMs = Date.now()) {
     return "";
   }
   const active = Boolean(row?.isLive || row?.active || progress?.active);
-  const value = key => Math.max(0, Number(counts[key] ?? summary[key] ?? 0));
-  const left = value("leftCount");
+  const left = sweepCountValue(counts, summary, "leftCount");
   const leftReason = String(counts.leftReason ?? summary.leftReason ?? "").trim();
   const leftDetail = left > 0 && !active ? ` (${leftReason || "reason not reported"})` : "";
   return [
-    `planned ${value("plannedCount").toLocaleString("en-US")}`,
-    `checked ${value("checkedCount").toLocaleString("en-US")}`,
-    `closed ${value("closedCount").toLocaleString("en-US")}`,
+    `planned ${sweepCountValue(counts, summary, "plannedCount").toLocaleString("en-US")}`,
+    `checked ${sweepCountValue(counts, summary, "checkedCount").toLocaleString("en-US")}`,
+    `closed ${sweepCountValue(counts, summary, "closedCount").toLocaleString("en-US")}`,
     `left ${left.toLocaleString("en-US")}${leftDetail}`,
-    formatAvailabilitySweepEta({ ...summary, ...counts, leftReason }, { active }, summary, {
-      startedAt: row?.startedAt || "",
-      nowMs
-    })
+    formatAvailabilitySweepEta(row, summary, counts, progress, nowMs)
   ].filter(Boolean).join(" | ");
 }
 
@@ -456,14 +489,16 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
       type,
       taskProgress,
       summary,
-      {
-        ...(type === "fetch" || type === "discovery" || (type === "pipeline" && summary?.activeChildTaskType)
-          ? { includeCounts: false }
-          : {}),
-        startedAt: String(row?.startedAt || "").trim(),
-        nowMs: renderNowMs
-      }
+      type === "fetch" || type === "discovery" || (type === "pipeline" && summary?.activeChildTaskType)
+        ? { includeCounts: false }
+        : {}
     );
+    const sweepProgress = type === "availability_sweep"
+      ? normalizeTaskProgressPayload(row?.taskProgress)
+      : null;
+    const sweepEta = type === "availability_sweep"
+      ? formatAvailabilitySweepEta(row, summary, sweepProgress?.counts || {}, sweepProgress, renderNowMs)
+      : "";
     const currentRunTailBadge = row?.isLive && type === "fetch"
       ? formatScrapyStaticSourcesTailBadge(row?.workItems)
       : "";
@@ -475,6 +510,7 @@ export function renderAdminOpsHistory(historyEl, runsOrModel, options = {}) {
       : "";
     const liveRunDetail = [
       currentRunDetail,
+      sweepEta,
       currentRunSubtaskBadge,
       currentRunStageBadge,
       currentRunTailBadge
