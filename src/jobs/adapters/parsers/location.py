@@ -1192,17 +1192,21 @@ def _compact_known_city_country(
 
 
 _COMPACT_SLUG_UNSAFE_RE = re.compile(r"\s[-_]|[-_]\s|[/\\?:&=.#]")
+_COMPACT_SLUG_MAX_CHARS = 80
+_COMPACT_SLUG_MAX_SEPARATORS = 8
 
 # Caps stop the quadratic compact-slug split/lookup path. Two HEAD pipeline runs
 # stalled there and had to be stopped (114/1,693 sources after 10 min, then
 # 51/1,693 after 5 min). At the cap the decoder returns None: the raw value is
-# kept unchanged and the row is not dropped or blanked.
+# kept unchanged and the parser/normalizer does not drop or blank the row. The
+# separate >120-character city limit in finalization still applies later.
 
 
 def _compact_slug_exceeds_cap(text: str) -> bool:
     if _COMPACT_SLUG_UNSAFE_RE.search(text) or not _LOCATION_COMPACT_SEPARATOR_RE.search(text):
         return False
-    return len(text) > 80 or text.count("-") + text.count("_") > 8
+    separators = text.count("-") + text.count("_")
+    return len(text) > _COMPACT_SLUG_MAX_CHARS or separators > _COMPACT_SLUG_MAX_SEPARATORS
 
 
 def _looks_like_compact_slug(text: str) -> bool:

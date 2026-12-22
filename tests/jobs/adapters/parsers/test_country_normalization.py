@@ -301,14 +301,17 @@ def test_location_parser_does_not_decode_url_fragment_as_compact_slug() -> None:
 
 
 @pytest.mark.parametrize(
-    "slug",
+    ("slug", "expected_length", "expected_separators"),
     [
-        "US-California-" + "Palo-Alto-" * 18 + "PaloAA",
-        "-".join(["Segment"] * 13),
+        ("US-" + "A" * 196 + "-X", 200, 2),
+        ("-".join(["Ca"] * 13), 38, 12),
     ],
 )
-def test_compact_slug_caps_keep_raw_location(slug: str) -> None:
-    assert len(slug) > 80 or slug.count("-") + slug.count("_") > 8
+def test_compact_slug_caps_keep_raw_location(
+    slug: str, expected_length: int, expected_separators: int
+) -> None:
+    assert len(slug) == expected_length
+    assert slug.count("-") + slug.count("_") == expected_separators
     assert parse_generic_location_fields(slug) == (slug, "", "")
     details = normalize_location_details(slug)
     assert details["city"] == slug
