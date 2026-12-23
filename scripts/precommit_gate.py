@@ -468,6 +468,26 @@ def _run_precommit_command(
     return completed.returncode
 
 
+def check_staged_worktree_eol(files: list[str]) -> int:
+    """Block a commit when a staged text file sits on disk with wrong endings.
+
+    The staged snapshot is materialised from the index, so git's clean filter
+    normalizes it to LF and the guardrail EOL check inside the snapshot always
+    passes. A Windows writer (for example `Path.write_text` without
+    `newline="\\n"`) can leave the real working copy as CRLF while `git status`
+    stays clean; this check reads that working copy and blocks the commit.
+    """
+    from tools.repo_health.eol_contract_policy import check_worktree_eol_contract
+
+    messages = check_worktree_eol_contract(ROOT, paths=tuple(files))
+    if not messages:
+        return 0
+    print("pre-commit gate: staged files break the .gitattributes EOL contract:")
+    for message in messages:
+        print(f"- {message}")
+    return 1
+
+
 def build_changed_command(files: list[str]) -> list[str]:
     return [*_precommit_base_command(), "--files", *files]
 
@@ -660,6 +680,7 @@ def run_changed() -> int:
         print("No staged files found for pre-commit; skipping.")
         return 0
     failures: list[_StageFailure] = []
+    _run_stage("eol-worktree", lambda: check_staged_worktree_eol(files), failures)
     with validation_tree() as tree:
         staged = tree != ROOT
         env = _snapshot_env() if staged else None

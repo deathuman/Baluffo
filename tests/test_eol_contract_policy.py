@@ -9,6 +9,7 @@ stub.
 
 from __future__ import annotations
 
+import contextlib
 import subprocess
 from pathlib import Path
 
@@ -140,7 +141,7 @@ def test_report_is_capped_so_a_global_writer_failure_stays_readable(
     tmp_path: Path, monkeypatch
 ) -> None:
     records = [(f"file{index}.py", "crlf", "text=auto eol=lf") for index in range(25)]
-    monkeypatch.setattr(eol_contract_policy, "_tracked_eol_records", lambda _root: records)
+    monkeypatch.setattr(eol_contract_policy, "_tracked_eol_records", lambda *_args: records)
 
     messages = eol_contract_policy.check_worktree_eol_contract(tmp_path)
 
@@ -149,10 +150,53 @@ def test_report_is_capped_so_a_global_writer_failure_stays_readable(
     assert "... and 5 more" in messages[-1]
 
 
+def test_path_scoped_check_only_reports_requested_files(tmp_path: Path) -> None:
+    repo = _repository(tmp_path)
+    (repo / "clean.md").write_bytes(b"one\ntwo\n")
+    (repo / "drift.md").write_bytes(b"one\ntwo\n")
+    _commit_all(repo)
+    (repo / "drift.md").write_bytes(b"one\r\ntwo\r\n")
+    (repo / "unrelated.md").write_bytes(b"one\r\ntwo\r\n")
+
+    assert eol_contract_policy.check_worktree_eol_contract(repo, paths=("clean.md",)) == []
+    messages = eol_contract_policy.check_worktree_eol_contract(repo, paths=("drift.md",))
+
+    assert len(messages) == 1
+    assert "drift.md" in messages[0]
+
+
 def test_real_repository_satisfies_its_own_eol_contract() -> None:
     """Tripwire for this checkout: the gate itself must start from a clean tree."""
     assert eol_contract_policy.check_root_eol_contract() == []
     assert eol_contract_policy.check_worktree_eol_contract() == []
+
+
+def test_precommit_gate_blocks_a_staged_file_left_as_crlf_on_disk(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """The staged snapshot is LF, so the gate must also read the working copy."""
+    repo = _repository(tmp_path)
+    (repo / "notes.md").write_bytes(b"one\ntwo\n")
+    _commit_all(repo)
+    (repo / "notes.md").write_bytes(b"one\r\ntwo\r\n")
+    _git(repo, "add", "notes.md")
+
+    @contextlib.contextmanager
+    def working_tree():
+        yield repo
+
+    monkeypatch.setattr(precommit_gate, "ROOT", repo)
+    monkeypatch.setattr(precommit_gate, "collect_staged_files", lambda: ["notes.md"])
+    monkeypatch.setattr(precommit_gate, "_run_precommit_command", lambda command, **_: 0)
+    monkeypatch.setattr(precommit_gate, "validation_tree", working_tree)
+    monkeypatch.setattr(precommit_gate, "should_run_repo_guardrails", lambda files: False)
+    monkeypatch.setattr(precommit_gate, "has_staged_changes", lambda: False)
+    monkeypatch.setattr(precommit_gate, "run_complexity_baseline", lambda **_: 0)
+
+    assert precommit_gate.run_changed() == 1
+    out = capsys.readouterr().out
+    assert "notes.md" in out
+    assert "stage=eol-worktree exit=1" in out
 
 
 def test_eol_group_is_registered_and_wired() -> None:

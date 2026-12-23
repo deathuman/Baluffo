@@ -71,15 +71,23 @@ def _git_bytes(repo_root: Path, *args: str) -> bytes:
     return completed.stdout
 
 
-def _tracked_eol_records(repo_root: Path) -> list[tuple[str, str, str]]:
-    """``(path, worktree class, resolved attributes)`` for every tracked file.
+def _tracked_eol_records(
+    repo_root: Path, paths: tuple[str, ...] | None = None
+) -> list[tuple[str, str, str]]:
+    """``(path, worktree class, resolved attributes)`` for tracked files.
 
     ``git ls-files --eol -z`` emits ``i/<class> w/<class> attr/<attrs>\\t<path>\\0``.
     Splitting the header at most twice keeps attribute values that contain spaces
-    together instead of treating each one as a separate field.
+    together instead of treating each one as a separate field. ``paths`` narrows
+    the scan to the given tracked paths (used by the commit gate for staged files).
     """
+    args = ["ls-files", "--eol", "-z"]
+    if paths is not None:
+        if not paths:
+            return []
+        args.extend(["--", *paths])
     records: list[tuple[str, str, str]] = []
-    for record in _git_bytes(repo_root, "ls-files", "--eol", "-z").split(b"\0"):
+    for record in _git_bytes(repo_root, *args).split(b"\0"):
         if not record:
             continue
         header, _, raw_path = record.partition(b"\t")
@@ -126,11 +134,13 @@ def check_root_eol_contract(repo_root: Path | None = None) -> list[str]:
     ]
 
 
-def check_worktree_eol_contract(repo_root: Path | None = None) -> list[str]:
+def check_worktree_eol_contract(
+    repo_root: Path | None = None, *, paths: tuple[str, ...] | None = None
+) -> list[str]:
     """List tracked text files whose worktree endings contradict their ``eol`` attribute."""
     root = ROOT if repo_root is None else repo_root
     offenders: list[str] = []
-    for path, worktree, attributes in _tracked_eol_records(root):
+    for path, worktree, attributes in _tracked_eol_records(root, paths):
         expected = _expected_eol(attributes)
         if expected not in {"lf", "crlf"} or worktree in _UNCONVERTED_WORKTREE_CLASSES:
             continue
