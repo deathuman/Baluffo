@@ -71,13 +71,30 @@ def read_availability_tombstones(path: Path) -> dict[str, dict[str, Any]]:
     return normalize_availability_tombstones(read_json(path, {}))
 
 
+def _tombstone_entry_for_write(availability_id: str, raw_entry: Any) -> dict[str, Any] | None:
+    if not isinstance(raw_entry, Mapping):
+        return None
+    canonical = raw_entry.get("canonicalRow")
+    if not isinstance(canonical, Mapping):
+        return None
+    if all(field in canonical for field in OUTPUT_FIELDS):
+        candidate = {field: canonical.get(field) for field in OUTPUT_FIELDS}
+        if _clean_text(candidate.get("availabilityId")) == availability_id:
+            return {
+                "canonicalRow": candidate,
+                "retiredAt": _clean_text(raw_entry.get("retiredAt")),
+                "reason": _clean_text(raw_entry.get("reason")),
+            }
+    normalized = normalize_availability_tombstones({"rows": {availability_id: raw_entry}})
+    return normalized.get(availability_id)
+
+
 def write_availability_tombstones(
     path: Path, rows: Mapping[str, Mapping[str, Any]], *, updated_at: str
 ) -> None:
-    # ponytail: no re-normalization here — every producer validates each
-    # tombstone at capture time (_canonical_row), and re-running that pydantic
-    # validation over 40k tombstones here cost ~745 MiB of churn (OOM'd the
-    # pi4-tight seat). Stream the write so the JSON string never materializes.
+    # Stream the write and normalize each entry: producers already emit full
+    # canonical rows (fast path avoids pydantic churn over 33k+ tombstones), while
+    # malformed or partial entries are normalized once or dropped.
     def stream(handle) -> None:
         handle.write('{"schemaVersion":')
         json.dump(TOMBSTONE_SCHEMA_VERSION, handle)
@@ -87,22 +104,17 @@ def write_availability_tombstones(
         first = True
         for raw_id, raw_entry in rows.items():
             availability_id = _clean_text(raw_id)
-            if not availability_id or not isinstance(raw_entry, Mapping):
+            if not availability_id:
+                continue
+            entry = _tombstone_entry_for_write(availability_id, raw_entry)
+            if entry is None:
                 continue
             if not first:
                 handle.write(",")
             first = False
             json.dump(availability_id, handle, ensure_ascii=False)
             handle.write(":")
-            json.dump(
-                {
-                    "canonicalRow": dict(raw_entry.get("canonicalRow") or {}),
-                    "retiredAt": _clean_text(raw_entry.get("retiredAt")),
-                    "reason": _clean_text(raw_entry.get("reason")),
-                },
-                handle,
-                ensure_ascii=False,
-            )
+            json.dump(entry, handle, ensure_ascii=False)
         handle.write("}}")
 
     write_streamed_text_if_changed(path, stream)

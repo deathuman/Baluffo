@@ -2456,6 +2456,7 @@ class JobAvailabilityService:
         item: dict[str, Any],
         latest_by_path: dict[Path, dict[str, dict[str, Any]]],
         canonical_entries: dict[str, dict[str, Any]],
+        previous_entries: dict[str, tuple[Path, str, dict[str, Any]]] | None = None,
     ) -> tuple[str, dict[str, Any], dict[str, Any], bool] | None:
         availability_id = str(item["availabilityId"])
         scope = str(item["scope"])
@@ -2481,15 +2482,38 @@ class JobAvailabilityService:
         )
         next_entry = apply_direct_availability_evidence(current_entry, evidence)
         latest[lifecycle_key] = next_entry
+        applied_id = str(next_entry.get("availabilityId") or availability_id)
+        if previous_entries is not None:
+            previous_entries[applied_id] = (state_path, lifecycle_key, dict(current_entry))
         next_closed = (
             str(next_entry.get("availabilityStatus") or "available").strip().lower()
             == "unavailable"
         )
         newly_closed = next_closed and not previous_closed
-        applied_id = str(next_entry.get("availabilityId") or availability_id)
         if scope == "canonical":
             canonical_entries[applied_id] = next_entry
         return applied_id, next_entry, evidence, newly_closed
+
+    @staticmethod
+    def _discard_skipped_sweep_entries(
+        feed_reconciliation: tuple[JobsFeedContext, JobsFeedReconciliationSnapshot] | None,
+        previous_entries: dict[str, tuple[Path, str, dict[str, Any]]],
+        latest_by_path: dict[Path, dict[str, dict[str, Any]]],
+        canonical_entries: dict[str, dict[str, Any]],
+        applied_items: list[tuple[str, dict[str, Any], dict[str, Any], bool]],
+    ) -> list[tuple[str, dict[str, Any], dict[str, Any], bool]]:
+        if feed_reconciliation is None:
+            return applied_items
+        skipped = dict(getattr(feed_reconciliation[1], "skipped", {}) or {})
+        if not skipped:
+            return applied_items
+        for availability_id in skipped:
+            previous = previous_entries.get(availability_id)
+            if previous is not None:
+                state_path, lifecycle_key, prior_entry = previous
+                latest_by_path[state_path][lifecycle_key] = prior_entry
+            canonical_entries.pop(availability_id, None)
+        return [item for item in applied_items if item[0] not in skipped]
 
     def _commit_sweep_batch(
         self,
@@ -2504,10 +2528,13 @@ class JobAvailabilityService:
         tuple[JobsFeedContext, JobsFeedReconciliationSnapshot] | None,
     ]:
         applied_items: list[tuple[str, dict[str, Any], dict[str, Any], bool]] = []
+        previous_entries: dict[str, tuple[Path, str, dict[str, Any]]] = {}
         feed_reconciliation = None
         with jobs_feed_reconciliation_transaction(self.data_dir, operation="availability_commit"):
             for item in results:
-                staged = self._stage_sweep_result(item, latest_by_path, canonical_entries)
+                staged = self._stage_sweep_result(
+                    item, latest_by_path, canonical_entries, previous_entries
+                )
                 if staged is None:
                     continue
                 applied_items.append(staged)
@@ -2520,6 +2547,13 @@ class JobAvailabilityService:
                         timings.get("feedRewriteMs", 0.0)
                         + (time.perf_counter() - feed_started) * 1000.0
                     )
+                applied_items = self._discard_skipped_sweep_entries(
+                    feed_reconciliation,
+                    previous_entries,
+                    latest_by_path,
+                    canonical_entries,
+                    applied_items,
+                )
             lifecycle_started = time.perf_counter()
             try:
                 for state_path in dirty_paths:

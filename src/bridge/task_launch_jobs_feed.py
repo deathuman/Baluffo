@@ -13,7 +13,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -93,6 +93,9 @@ class JobsFeedReconciliationSnapshot:
     # not exist before the transition. Their absence is restored afterwards
     # without copying the large projections into the snapshot itself.
     absent_artifacts: tuple[Path, ...] = ()
+    # Per-row transitions skipped because their tombstone could not be restored;
+    # the sweep keeps valid rows and reports each skipped row once.
+    skipped: dict[str, str] = field(default_factory=dict)
 
 
 def _artifact_snapshot_paths(path: Path) -> tuple[Path, ...]:
@@ -390,7 +393,7 @@ def _availability_updated_rows_batch(
     rows: list[dict[str, Any]],
     entries: dict[str, dict[str, Any]],
     tombstones: dict[str, dict[str, Any]],
-) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], dict[str, str]]:
     """Apply many availability entries in one pass over the feed rows."""
     from src.jobs.availability_tombstones import (
         capture_availability_tombstone,
@@ -403,6 +406,7 @@ def _availability_updated_rows_batch(
     }
     updated: list[dict[str, Any]] = []
     found: set[str] = set()
+    skipped: dict[str, str] = {}
     for current in rows:
         availability_id = str(current.get("availabilityId") or "")
         entry = entries.get(availability_id)
@@ -416,18 +420,38 @@ def _availability_updated_rows_batch(
             updated.append(merged)
             tombstones.pop(availability_id, None)
         else:
-            capture_availability_tombstone(tombstones, current, entry)
+            try:
+                capture_availability_tombstone(tombstones, current, entry)
+            except (TypeError, ValueError) as exc:
+                skipped[availability_id] = str(exc) or "availability canonical row unavailable"
+                updated.append(dict(current))
     restored = False
     for availability_id, entry in entries.items():
         if statuses[availability_id] == "available" and availability_id not in found:
-            updated.append(restore_availability_tombstone(tombstones, availability_id, entry))
+            try:
+                restored_row = restore_availability_tombstone(tombstones, availability_id, entry)
+            except (TypeError, ValueError, KeyError) as exc:
+                skipped[availability_id] = str(exc) or "availability canonical row unavailable"
+                continue
+            updated.append(restored_row)
             restored = True
     if restored:
         updated.sort(
             key=lambda row: str(row.get("postedAt") or row.get("lastSeenAt") or ""),
             reverse=True,
         )
-    return updated, tombstones
+    return updated, tombstones, skipped
+
+
+def _record_skipped_feed_transitions(ctx: JobsFeedContext, skipped: dict[str, str]) -> None:
+    for availability_id, rule in skipped.items():
+        _record_jobs_feed_diagnostic(
+            ctx,
+            code="jobs_feed_availability_restore_skipped",
+            ok=False,
+            message=rule,
+            details={"availabilityId": availability_id, "rule": rule},
+        )
 
 
 def _write_json_feed_exports(ctx: JobsFeedContext, rows: list[dict[str, Any]]) -> None:
@@ -510,7 +534,9 @@ def _reconcile_jobs_feed_availability_batch_locked(
                 read_started = time.perf_counter()
                 rows = runtime_store.current_rows()
                 tombstones = read_availability_tombstones(tombstone_path)
-                rows, tombstones = _availability_updated_rows_batch(rows, safe_entries, tombstones)
+                rows, tombstones, skipped = _availability_updated_rows_batch(
+                    rows, safe_entries, tombstones
+                )
                 record_operation_duration(
                     "availability_sweep.feed_read", (time.perf_counter() - read_started) * 1000.0
                 )
@@ -539,7 +565,8 @@ def _reconcile_jobs_feed_availability_batch_locked(
                     "availability_sweep.tombstone_write",
                     (time.perf_counter() - tombstone_started) * 1000.0,
                 )
-                return snapshot
+                _record_skipped_feed_transitions(ctx, skipped)
+                return replace(snapshot, skipped=skipped)
             except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
                 rollback_jobs_feed_reconciliation(ctx, snapshot)
                 _record_jobs_feed_diagnostic(
@@ -563,10 +590,13 @@ def _reconcile_jobs_feed_availability_batch_locked(
                 raise RuntimeError("private jobs feed is unavailable")
             tombstone_path = _jobs_feed_tombstone_path(ctx.jobs_fetch_report)
             tombstones = read_availability_tombstones(tombstone_path)
-            next_rows, tombstones = _availability_updated_rows_batch(rows, safe_entries, tombstones)
+            next_rows, tombstones, skipped = _availability_updated_rows_batch(
+                rows, safe_entries, tombstones
+            )
             _write_json_feed_exports(ctx, next_rows)
             write_availability_tombstones(tombstone_path, tombstones, updated_at=ctx.now_iso())
-            return snapshot
+            _record_skipped_feed_transitions(ctx, skipped)
+            return replace(snapshot, skipped=skipped)
         except (RuntimeError, OSError, TypeError, ValueError) as exc:
             _record_jobs_feed_diagnostic(
                 ctx,
@@ -589,7 +619,12 @@ def _reconcile_jobs_feed_availability_locked(
     safe_id = str(availability_id or "").strip()
     if not safe_id:
         return None
-    return _reconcile_jobs_feed_availability_batch_locked(ctx, entries={safe_id: entry})
+    snapshot = _reconcile_jobs_feed_availability_batch_locked(ctx, entries={safe_id: entry})
+    if snapshot is not None and snapshot.skipped:
+        rollback_jobs_feed_reconciliation(ctx, snapshot)
+        rule = next(iter(snapshot.skipped.values())) or "availability transition skipped"
+        raise ValueError(rule)
+    return snapshot
 
 
 def reconcile_jobs_feed_availability(

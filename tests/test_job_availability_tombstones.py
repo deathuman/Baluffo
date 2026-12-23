@@ -4,7 +4,9 @@ from src.jobs.availability_tombstones import (
     capture_availability_tombstone,
     reconcile_availability_tombstones,
     restore_availability_tombstone,
+    write_availability_tombstones,
 )
+from src.shared.json_io import read_json
 
 
 def _canonical_row(availability_id: str = "availability_1") -> dict:
@@ -53,6 +55,32 @@ def test_tombstone_restores_complete_canonical_row_with_lifecycle_overlay() -> N
     assert restored["workType"] == "Hybrid"
     assert restored["availabilityStatus"] == "available"
     assert tombstones == {}
+
+
+def test_write_normalizes_entries_and_drops_malformed_ones(tmp_path) -> None:
+    path = tmp_path / "jobs-availability-tombstones.json"
+    valid = _canonical_row()
+    write_availability_tombstones(
+        path,
+        {
+            "availability_1": {
+                "canonicalRow": valid,
+                "retiredAt": "2026-07-01T10:00:00+00:00",
+                "reason": "source_absent",
+            },
+            "availability_no_row": {"retiredAt": "2026-07-01T10:00:00+00:00"},
+            "availability_empty_row": {
+                "canonicalRow": {},
+                "retiredAt": "2026-07-01T10:00:00+00:00",
+                "reason": "source_absent",
+            },
+        },
+        updated_at="2026-07-02T10:00:00+00:00",
+    )
+    raw = read_json(path, {})["rows"]
+    assert set(raw) == {"availability_1"}
+    assert raw["availability_1"]["canonicalRow"]["availabilityId"] == "availability_1"
+    assert raw["availability_1"]["canonicalRow"]["title"] == "Engine Programmer"
 
 
 def test_missing_or_conflicting_tombstones_fail_closed() -> None:
