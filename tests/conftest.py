@@ -218,12 +218,10 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     """Write this worker's assignment record; never fails the run if it cannot be written."""
 
     record_session_end(session)
-    # The controller finishes after every xdist worker; sweep anything left behind
-    # in this checkout now that no test is still writing into the shared root.
+    # The controller finishes after every xdist worker. Keep the normal age gate:
+    # a concurrent run in this checkout may still own young folders.
     if not os.environ.get("PYTEST_XDIST_WORKER"):
-        _report_stale_sweep_failures(
-            cleanup_stale_workspace_tmpdirs(*_WORKSPACE_TMP_ROOT_PATHS, min_age_s=0.0)
-        )
+        _report_stale_sweep_failures(cleanup_stale_workspace_tmpdirs(*_WORKSPACE_TMP_ROOT_PATHS))
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:

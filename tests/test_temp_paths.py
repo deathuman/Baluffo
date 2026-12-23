@@ -75,7 +75,7 @@ def test_cleanup_stale_workspace_tmpdirs_sweeps_every_prefix(tmp_path: Path) -> 
     for folder in old:
         os.utime(folder, (old_time, old_time))
 
-    failures = cleanup_stale_workspace_tmpdirs(root, min_age_s=1800.0)
+    failures = cleanup_stale_workspace_tmpdirs(root)
 
     assert failures == []
     assert all(not folder.exists() for folder in old)
