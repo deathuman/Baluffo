@@ -1017,6 +1017,107 @@ def _verify_non_game_cleanup(
     return max(0, len(rows) - len(after_rows)), len(after_rows), leftovers
 
 
+def _removed_non_game_targets(
+    lifecycle: dict[str, dict[str, Any]], removed_rows: list[dict[str, Any]]
+) -> list[tuple[str, str, dict[str, Any]]]:
+    keys_by_id: dict[str, str] = {}
+    for key, entry in lifecycle.items():
+        if isinstance(entry, dict):
+            availability_id = str(entry.get("availabilityId") or "").strip()
+            if availability_id:
+                keys_by_id.setdefault(availability_id, str(key))
+    targets: list[tuple[str, str, dict[str, Any]]] = []
+    for row in removed_rows:
+        if not isinstance(row, dict):
+            continue
+        availability_id = str(row.get("availabilityId") or "").strip()
+        lifecycle_key = keys_by_id.get(availability_id, "")
+        if availability_id and lifecycle_key:
+            targets.append((lifecycle_key, availability_id, row))
+    return targets
+
+
+def _stage_removed_non_game_closures(
+    lifecycle: dict[str, dict[str, Any]],
+    tombstones: dict[str, dict[str, Any]],
+    targets: list[tuple[str, str, dict[str, Any]]],
+    checked_at: str,
+) -> tuple[dict[str, dict[str, Any] | None], str]:
+    from src.jobs.availability_tombstones import capture_availability_tombstone
+    from src.jobs.state_lifecycle import apply_direct_availability_evidence
+
+    previous_tombstones: dict[str, dict[str, Any] | None] = {}
+    for lifecycle_key, availability_id, row in targets:
+        previous_tombstones.setdefault(availability_id, tombstones.get(availability_id))
+        evidence = {
+            "kind": "direct_closed",
+            "confidence": "definitive",
+            "checkedAt": checked_at,
+            "source": "non_game_cleanup",
+        }
+        next_entry = apply_direct_availability_evidence(
+            dict(lifecycle.get(lifecycle_key) or {}), evidence
+        )
+        try:
+            capture_availability_tombstone(tombstones, row, next_entry)
+        except (TypeError, ValueError) as exc:
+            return previous_tombstones, str(exc) or "availability tombstone capture failed"
+        lifecycle[lifecycle_key] = next_entry
+    return previous_tombstones, ""
+
+
+def _restore_non_game_tombstones(
+    tombstone_path: Path,
+    tombstones: dict[str, dict[str, Any]],
+    previous_tombstones: dict[str, dict[str, Any] | None],
+    checked_at: str,
+) -> None:
+    from src.jobs.availability_tombstones import write_availability_tombstones
+
+    for availability_id, prior in previous_tombstones.items():
+        if prior is None:
+            tombstones.pop(availability_id, None)
+        else:
+            tombstones[availability_id] = prior
+    try:
+        write_availability_tombstones(tombstone_path, tombstones, updated_at=checked_at)
+    except Exception:
+        pass
+
+
+def _close_removed_non_game_rows(ctx: JobsFeedContext, removed_rows: list[dict[str, Any]]) -> str:
+    """Close lifecycle rows and record tombstones for rows cleanup removed."""
+    from src.jobs.availability_tombstones import (
+        read_availability_tombstones,
+        write_availability_tombstones,
+    )
+    from src.jobs.state_lifecycle import read_job_lifecycle_state, write_job_lifecycle_state
+
+    lifecycle_path = ctx.data_dir / "jobs-lifecycle-state.json"
+    lifecycle = read_job_lifecycle_state(lifecycle_path)
+    targets = _removed_non_game_targets(lifecycle, removed_rows)
+    if not targets:
+        return ""
+    tombstone_path = _jobs_feed_tombstone_path(ctx.jobs_fetch_report)
+    tombstones = read_availability_tombstones(tombstone_path)
+    checked_at = ctx.now_iso()
+    previous_tombstones, error = _stage_removed_non_game_closures(
+        lifecycle, tombstones, targets, checked_at
+    )
+    if error:
+        return error
+    try:
+        write_availability_tombstones(tombstone_path, tombstones, updated_at=checked_at)
+    except (OSError, TypeError, ValueError) as exc:
+        return str(exc) or "availability tombstone write failed"
+    try:
+        write_job_lifecycle_state(lifecycle_path, lifecycle)
+    except (OSError, TypeError, ValueError) as exc:
+        _restore_non_game_tombstones(tombstone_path, tombstones, previous_tombstones, checked_at)
+        return str(exc) or "lifecycle state write failed"
+    return ""
+
+
 def run_non_game_feed_cleanup(
     ctx: JobsFeedContext,
     *,
@@ -1054,6 +1155,9 @@ def run_non_game_feed_cleanup(
             return _finish_non_game_cleanup(ctx, result, dry_run=dry_run, leftovers=safe_count)
         if safe_count == 0:
             return _finish_non_game_cleanup(ctx, result, dry_run=dry_run, leftovers=0)
+        removed_rows = [
+            row for row, verdict in zip(rows, verdicts, strict=False) if verdict["bucket"] == "safe"
+        ]
         kept_rows = [
             row for row, verdict in zip(rows, verdicts, strict=False) if verdict["bucket"] != "safe"
         ]
@@ -1062,15 +1166,39 @@ def run_non_game_feed_cleanup(
             _jobs_feed_light_path(ctx.jobs_fetch_report),
             _jobs_feed_startup_path(ctx.jobs_fetch_report),
         )
+        rollback_generation = ""
+        rollback_artifacts: dict[Path, str | None] = {}
+        rollback_snapshot: JobsFeedReconciliationSnapshot | None = None
         if sqlite_store is not None:
+            rollback_generation = str(sqlite_store.current_generation() or "")
+            rollback_artifacts = _snapshot_artifacts(artifact_paths) if mode == "shadow" else {}
             error = _apply_non_game_sqlite(ctx, sqlite_store, mode, kept_rows, artifact_paths)
         else:
+            rollback_snapshot = JobsFeedReconciliationSnapshot(
+                mode="json", generation="", artifacts=_snapshot_artifacts(artifact_paths)
+            )
             error = _apply_non_game_json(ctx, kept_rows, artifact_paths)
         if error:
             return _finish_non_game_cleanup(
                 ctx, result, dry_run=dry_run, error=error, leftovers=safe_count
             )
         removed, kept, leftovers = _verify_non_game_cleanup(ctx, sqlite_store, rows, safe_count)
+        if leftovers == 0:
+            closure_error = _close_removed_non_game_rows(ctx, removed_rows)
+            if closure_error:
+                if sqlite_store is not None:
+                    _restore_non_game_sqlite(
+                        ctx, sqlite_store, mode, rollback_generation, rollback_artifacts
+                    )
+                elif rollback_snapshot is not None:
+                    rollback_jobs_feed_reconciliation(ctx, rollback_snapshot)
+                return _finish_non_game_cleanup(
+                    ctx,
+                    result,
+                    dry_run=dry_run,
+                    error=closure_error,
+                    leftovers=safe_count,
+                )
         result["removed"] = removed
         result["kept"] = kept
         return _finish_non_game_cleanup(ctx, result, dry_run=dry_run, leftovers=leftovers)
