@@ -500,19 +500,51 @@ def _log_fetch_watch_retry(
         return
 
 
-def watch_fetch_lifecycle(
+_WATCHERS_LOCK = threading.Lock()
+_ACTIVE_FETCH_WATCHERS: set[tuple[threading.Thread, threading.Event]] = set()
+
+
+def _close_aborted_fetch_lifecycle(
+    ctx: FetchLifecycleContext, *, run_id: str, lifecycle_row: dict[str, Any] | None
+) -> None:
+    finished_at = ctx.now_iso()
+    repaired = repair_fetch_canceled_evidence(
+        report_path=ctx.jobs_fetch_report,
+        tasks_path=ctx.jobs_fetch_tasks,
+        run_id=run_id,
+        finished_at=finished_at,
+        load_json_object=ctx.load_json_object,
+        save_json_atomic=ctx.save_json_atomic,
+        normalize_report=ctx.normalize_fetch_report_contract,
+        reason=str((lifecycle_row or {}).get("summary", {}).get("abortReason") or ""),
+        overwrite_finished=True,
+    )
+    ctx.cancel_lifecycle_run(
+        run_id,
+        "fetch",
+        finished_at=str(repaired.get("finishedAt") or finished_at),
+        terminal_reason=ABORT_TERMINAL_REASON,
+        summary=dict(repaired.get("summary") or {}),
+        progress=dict(repaired.get("taskProgress") or {}),
+    )
+
+
+def _watch_fetch_until_inactive(
     ctx: FetchLifecycleContext,
     *,
     run_id: str,
     pid: int,
+    stop: threading.Event,
+    heartbeat_gate: dict[str, Any],
 ) -> None:
-    heartbeat_gate: dict[str, Any] = {}
-    while True:
+    while not stop.is_set():
         stage = "watch"
         try:
             lifecycle_row = ctx.get_lifecycle_row(run_id, "fetch")
             stage = "closeout"
             if close_fetch_lifecycle_from_report(ctx, run_id=run_id):
+                return
+            if stop.is_set():
                 return
             if ctx.pid_is_running(int(pid)):
                 stage = "heartbeat"
@@ -521,37 +553,23 @@ def watch_fetch_lifecycle(
                     run_id=run_id,
                     heartbeat_gate=heartbeat_gate,
                 )
-                time.sleep(2.0)
+                if stop.wait(2.0):
+                    return
                 continue
             if row_abort_requested(lifecycle_row):
-                stage = "abort_closeout"
-                finished_at = ctx.now_iso()
-                repaired = repair_fetch_canceled_evidence(
-                    report_path=ctx.jobs_fetch_report,
-                    tasks_path=ctx.jobs_fetch_tasks,
-                    run_id=run_id,
-                    finished_at=finished_at,
-                    load_json_object=ctx.load_json_object,
-                    save_json_atomic=ctx.save_json_atomic,
-                    normalize_report=ctx.normalize_fetch_report_contract,
-                    reason=str((lifecycle_row or {}).get("summary", {}).get("abortReason") or ""),
-                    overwrite_finished=True,
-                )
-                ctx.cancel_lifecycle_run(
-                    run_id,
-                    "fetch",
-                    finished_at=str(repaired.get("finishedAt") or finished_at),
-                    terminal_reason=ABORT_TERMINAL_REASON,
-                    summary=dict(repaired.get("summary") or {}),
-                    progress=dict(repaired.get("taskProgress") or {}),
-                )
+                _close_aborted_fetch_lifecycle(ctx, run_id=run_id, lifecycle_row=lifecycle_row)
                 return
-            break
+            return
         except _FETCH_WATCH_ERRORS as exc:
             _log_fetch_watch_retry(ctx, run_id=run_id, stage=stage, error=exc)
-            time.sleep(FETCH_LIFECYCLE_WATCH_RETRY_S)
-            continue
-    while True:
+            if stop.wait(FETCH_LIFECYCLE_WATCH_RETRY_S):
+                return
+
+
+def _watch_fetch_terminal_closeout(
+    ctx: FetchLifecycleContext, *, run_id: str, stop: threading.Event
+) -> None:
+    while not stop.is_set():
         try:
             if close_fetch_lifecycle_from_report(ctx, run_id=run_id):
                 return
@@ -570,7 +588,25 @@ def watch_fetch_lifecycle(
                 stage="terminal_closeout",
                 error=exc,
             )
-            time.sleep(FETCH_LIFECYCLE_WATCH_RETRY_S)
+            if stop.wait(FETCH_LIFECYCLE_WATCH_RETRY_S):
+                return
+
+
+def watch_fetch_lifecycle(
+    ctx: FetchLifecycleContext,
+    *,
+    run_id: str,
+    pid: int,
+    stop_event: threading.Event | None = None,
+) -> None:
+    heartbeat_gate: dict[str, Any] = {}
+    stop = stop_event or threading.Event()
+    _watch_fetch_until_inactive(
+        ctx, run_id=run_id, pid=pid, stop=stop, heartbeat_gate=heartbeat_gate
+    )
+    if stop.is_set():
+        return
+    _watch_fetch_terminal_closeout(ctx, run_id=run_id, stop=stop)
 
 
 def start_fetch_lifecycle_watch(
@@ -579,16 +615,42 @@ def start_fetch_lifecycle_watch(
     run_id: str,
     pid: int,
 ) -> None:
-    threading.Thread(
+    stop_event = threading.Event()
+    thread = threading.Thread(
         target=watch_fetch_lifecycle,
         kwargs={
             "ctx": ctx,
             "run_id": run_id,
             "pid": int(pid),
+            "stop_event": stop_event,
         },
         name=f"fetch-lifecycle-watch-{run_id}",
         daemon=True,
-    ).start()
+    )
+    with _WATCHERS_LOCK:
+        _ACTIVE_FETCH_WATCHERS.add((thread, stop_event))
+    thread.start()
+
+
+def stop_fetch_lifecycle_watchers(timeout_s: float = 2.0) -> int:
+    """Ask every live fetch lifecycle watcher thread to stop; return the still-alive count.
+
+    Tests launch real fetch watcher threads against temporary data folders. A watcher
+    kept a SQLite store open after the test ended, which blocked the temp-folder
+    removal on Windows; stopping the thread lets its store close cleanly.
+    """
+    with _WATCHERS_LOCK:
+        watchers = list(_ACTIVE_FETCH_WATCHERS)
+    for _thread, stop_event in watchers:
+        stop_event.set()
+    deadline = time.monotonic() + max(0.0, float(timeout_s))
+    for thread, _stop_event in watchers:
+        thread.join(timeout=max(0.0, deadline - time.monotonic()))
+    with _WATCHERS_LOCK:
+        for item in watchers:
+            if not item[0].is_alive():
+                _ACTIVE_FETCH_WATCHERS.discard(item)
+    return sum(1 for thread, _stop_event in watchers if thread.is_alive())
 
 
 # ── launch failure ──────────────────────────────────────────────────
@@ -675,6 +737,7 @@ __all__ = [
     "reset_fetch_approval_state",
     "run_fetch_data_quality_check",
     "start_fetch_lifecycle_watch",
+    "stop_fetch_lifecycle_watchers",
     "watch_fetch_lifecycle",
     "write_fetch_launch_failure",
 ]

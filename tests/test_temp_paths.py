@@ -55,6 +55,8 @@ def test_remove_workspace_tmpdir_raises_when_removal_fails(
         "rmtree",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("locked by another process")),
     )
+    monkeypatch.setattr(temp_paths, "_REMOVAL_ATTEMPTS", 2)
+    monkeypatch.setattr(temp_paths, "_REMOVAL_DELAY_S", 0.0)
 
     with pytest.raises(WorkspaceCleanupError, match="Could not remove test workspace folder"):
         remove_workspace_tmpdir(root)

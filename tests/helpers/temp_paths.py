@@ -1,3 +1,4 @@
+import gc
 import os
 import shutil
 import stat
@@ -36,17 +37,29 @@ def _make_writable(path: str | Path) -> None:
         pass
 
 
-def remove_workspace_tmpdir(path: Path) -> None:
-    """Remove one workspace folder, including read-only files, or raise.
+def release_workspace_handles() -> None:
+    """Stop background test workers and close SQLite stores before deleting a folder.
 
-    Windows refuses to delete a read-only file (for example a copied ``.git/objects``
-    entry), and the old ``ignore_errors=True`` call hid that failure so every affected
-    test left its folder behind for good. Clear the read-only attribute on the failing
-    entry, retry, and raise :class:`WorkspaceCleanupError` when anything is still there.
+    A leaked fetch lifecycle watcher or storage store kept ``baluffo-runtime.db`` open
+    after a test, so Windows refused the delete and the old ``ignore_errors=True``
+    left the folder behind for good.
     """
-    target = Path(path)
-    if not target.exists() and not target.is_symlink():
-        return
+    try:
+        from src.bridge.task_launch_fetch_lifecycle import stop_fetch_lifecycle_watchers
+    except ImportError:
+        pass
+    else:
+        stop_fetch_lifecycle_watchers(timeout_s=1.0)
+    try:
+        from src.bridge.storage_health import close_storage_stores
+    except ImportError:
+        pass
+    else:
+        close_storage_stores()
+    gc.collect()
+
+
+def _remove_once(target: Path) -> list[str]:
     failures: list[str] = []
 
     def _on_error(func, raw_path, exc_info) -> None:
@@ -68,9 +81,35 @@ def remove_workspace_tmpdir(path: Path) -> None:
             target.unlink()
     except OSError as exc:
         failures.append(f"{target}: {exc}")
-    if failures or target.exists() or target.is_symlink():
-        detail = "; ".join(failures) or f"{target} still exists"
-        raise WorkspaceCleanupError(f"Could not remove test workspace folder {target}: {detail}")
+    return failures
+
+
+_REMOVAL_ATTEMPTS = 20
+_REMOVAL_DELAY_S = 0.1
+
+
+def remove_workspace_tmpdir(path: Path) -> None:
+    """Remove one workspace folder, including read-only files, or raise.
+
+    Windows refuses to delete a read-only file (for example a copied ``.git/objects``
+    entry), and the old ``ignore_errors=True`` call hid that failure so every affected
+    test left its folder behind for good. Stop leaked workers, clear read-only
+    attributes, retry briefly for handles that are closing, and raise
+    :class:`WorkspaceCleanupError` when anything is still there.
+    """
+    target = Path(path)
+    if not target.exists() and not target.is_symlink():
+        return
+    failures: list[str] = []
+    for attempt in range(_REMOVAL_ATTEMPTS):
+        failures = _remove_once(target)
+        if not target.exists() and not target.is_symlink():
+            return
+        release_workspace_handles()
+        if attempt < _REMOVAL_ATTEMPTS - 1:
+            time.sleep(_REMOVAL_DELAY_S)
+    detail = "; ".join(failures) or f"{target} still exists"
+    raise WorkspaceCleanupError(f"Could not remove test workspace folder {target}: {detail}")
 
 
 def cleanup_stale_workspace_tmpdirs(
