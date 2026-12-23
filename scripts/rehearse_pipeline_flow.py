@@ -7,12 +7,17 @@ pipeline finalization with a deterministic duplicate-pair loader, publishes the
 feed into SQLite, and runs the real availability sweep with a deterministic
 validator.  Every check prints ``PASS``/``FAIL`` with the real counts.
 
+The working copy is removed at the end of the run, pass or fail, so a rehearsal does
+not leave a multi-hundred-megabyte database copy behind. Pass ``--keep-work-dir`` to
+keep it on purpose for inspection.
+
 Exit code is 0 only when every check passes.
 """
 
 from __future__ import annotations
 
 import argparse
+import gc
 import gzip
 import json
 import shutil
@@ -84,7 +89,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--work-dir",
         default=str(DEFAULT_WORK_DIR),
-        help="Working copy directory (recreated on every run).",
+        help="Working copy directory (recreated on every run, removed at the end).",
+    )
+    parser.add_argument(
+        "--keep-work-dir",
+        action="store_true",
+        help="Keep the working copy after the run instead of removing it.",
     )
     parser.add_argument("--batch-size", type=int, default=4000, help="Sweep apply batch size.")
     parser.add_argument("--pairs", type=int, default=2, help="Dedupe pairs returned by the loader.")
@@ -129,6 +139,46 @@ def _skipped_diagnostics(diagnostics: list[dict[str, Any]]) -> dict[str, str]:
     return skipped
 
 
+def _release_work_dir_handles(work_dir: Path) -> None:
+    """Let background workers finish and close cached stores before deletion."""
+    try:
+        from src.bridge.task_launch_jobs_feed import wait_for_jobs_feed_generation_cleanup
+    except ImportError:
+        pass
+    else:
+        wait_for_jobs_feed_generation_cleanup(work_dir, timeout_s=5.0)
+    try:
+        from src.bridge.storage_health import close_storage_stores
+    except ImportError:
+        pass
+    else:
+        close_storage_stores()
+    gc.collect()
+
+
+def _remove_work_dir(work_dir: Path) -> None:
+    def _on_error(func: Any, raw_path: str, _exc_info: Any) -> None:
+        try:
+            Path(raw_path).chmod(0o777)
+        except OSError:
+            pass
+        try:
+            func(raw_path)
+        except OSError:
+            pass
+
+    for attempt in range(20):
+        if not work_dir.exists():
+            return
+        shutil.rmtree(work_dir, onerror=_on_error)
+        if not work_dir.exists():
+            return
+        _release_work_dir_handles(work_dir)
+        if attempt < 19:
+            time.sleep(0.1)
+    raise RuntimeError(f"Could not remove rehearsal work dir: {work_dir}")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     checks = CheckLog()
@@ -158,13 +208,42 @@ def main(argv: list[str] | None = None) -> int:
         shutil.rmtree(work_dir)
     work_dir.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, work_dir)
-    copied_files = sum(1 for path in work_dir.rglob("*") if path.is_file())
-    checks.add(
-        "work_copy_isolated",
-        source not in work_dir.parents and work_dir != source,
-        f"workCopy={work_dir} copiedFiles={copied_files} sourceFiles={len(source_before)}",
-    )
+    try:
+        copied_files = sum(1 for path in work_dir.rglob("*") if path.is_file())
+        checks.add(
+            "work_copy_isolated",
+            source not in work_dir.parents and work_dir != source,
+            f"workCopy={work_dir} copiedFiles={copied_files} sourceFiles={len(source_before)}",
+        )
+        return _run_rehearsal(
+            args,
+            checks=checks,
+            source=source,
+            work_dir=work_dir,
+            started=started,
+            source_before=source_before,
+            source_feed_rows=source_feed_rows,
+            source_lifecycle_rows=source_lifecycle_rows,
+        )
+    finally:
+        if args.keep_work_dir:
+            checks.info(f"kept work dir: {work_dir}")
+        else:
+            _remove_work_dir(work_dir)
+            checks.info(f"removed work dir: {work_dir}")
 
+
+def _run_rehearsal(
+    args: argparse.Namespace,
+    *,
+    checks: CheckLog,
+    source: Path,
+    work_dir: Path,
+    started: float,
+    source_before: dict[str, tuple[int, int]],
+    source_feed_rows: list[Any],
+    source_lifecycle_rows: dict[str, Any],
+) -> int:
     # From here on every read/write targets the working copy.  Opening the
     # SQLite database even read-only checkpoints WAL files, so the source dump
     # must never be opened directly.
