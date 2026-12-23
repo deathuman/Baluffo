@@ -486,3 +486,53 @@ def test_non_game_cleanup_closes_removed_lifecycle_rows_and_writes_tombstones(
     tombstones = _raw_tombstone_rows(data_dir)
     assert set(tombstones) == {removed_id}
     assert tombstones[removed_id]["canonicalRow"]["availabilityId"] == removed_id
+
+
+@pytest.mark.parametrize("mismatch", ["planCreatedAt", "ids"], ids=["plan-time", "plan-ids"])
+def test_stale_saved_progress_is_ignored_and_full_plan_runs(tmp_path: Path, mismatch: str) -> None:
+    data_dir = tmp_path / "data"
+    builder = StoreShapeBuilder(data_dir, sqlite=True)
+    feed_ids = builder.add_feed_jobs(4)
+    shape = builder.build()
+    write_sweep_progress_shape(
+        data_dir,
+        plan=shape.plan,
+        completed_ids=["availability_stale_0001"],
+        pending_ids=["availability_stale_0002"],
+        state="stopped",
+        left_reason="apply_failed",
+        run_id="sweep_stale",
+        plan_created_at=("2026-12-21T17:13:42+00:00" if mismatch == "planCreatedAt" else ""),
+    )
+
+    links = _links_by_availability_id(data_dir)
+    checked_urls: list[str] = []
+    service = JobAvailabilityService(
+        data_dir=data_dir,
+        local_store_factory=lambda: None,
+        validator=_policy_validator(
+            {link: "live" for link in links.values()}, checked_urls=checked_urls
+        ),
+        enforce_direct=True,
+        apply_batch_size=2,
+    )
+    result = service.start_sweep_from_plan(max_concurrent=2)
+    assert result["planned"] == len(shape.plan_ids)
+    assert result["started"] == len(shape.plan_ids)
+    assert result["checked"] == 0
+    assert not result.get("resumed")
+    assert wait_for_sweep(service, timeout_s=60.0)
+
+    assert sorted(checked_urls) == sorted(
+        links[availability_id] for availability_id in shape.plan_ids
+    )
+    progress_check = sweep_progress_check(data_dir)
+    assert progress_check["ok"], progress_check["checks"]
+    progress = progress_check["progress"]
+    assert progress["state"] == "completed"
+    assert progress["plannedCount"] == len(shape.plan_ids)
+    assert progress["checkedCount"] == len(shape.plan_ids)
+    assert progress["planCreatedAt"] == shape.plan["createdAt"]
+    agreement = store_agreement(data_dir, expected_sqlite=True)
+    assert agreement["ok"], agreement["checks"]
+    assert agreement["counts"]["feed"] == len(feed_ids)

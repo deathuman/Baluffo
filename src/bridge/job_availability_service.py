@@ -1867,8 +1867,17 @@ class JobAvailabilityService:
         prior_state = str(prior.get("state") or "")
         prior_completed = self._sweep_ids(prior.get("completedIds"))
         prior_pending = self._sweep_ids(prior.get("pendingIds"))
-        resuming = prior_state in {"in_progress", "stopped"} and bool(
-            prior_completed or prior_pending
+        prior_plan_created_at = str(prior.get("planCreatedAt") or "")
+        prior_ids = set(prior_completed) | set(prior_pending)
+        matches_plan = (
+            bool(plan_created_at)
+            and prior_plan_created_at == plan_created_at
+            and prior_ids == set(plan_ids)
+        )
+        resuming = (
+            prior_state in {"in_progress", "stopped"}
+            and bool(prior_completed or prior_pending)
+            and matches_plan
         )
         if resuming:
             completed_ids = prior_completed
@@ -1883,7 +1892,7 @@ class JobAvailabilityService:
             checked_count = len(completed_ids)
             closed_count = max(0, int(prior.get("closedCount") or 0))
             wave_started_at = str(prior.get("waveStartedAt") or prior.get("startedAt") or "")
-            effective_plan_created_at = str(prior.get("planCreatedAt") or plan_created_at)
+            effective_plan_created_at = plan_created_at
             effective_pipeline_run_id = pipeline_run_id or str(prior.get("pipelineRunId") or "")
             mode = str(prior.get("mode") or plan_mode)
         else:
