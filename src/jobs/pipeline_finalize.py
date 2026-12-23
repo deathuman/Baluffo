@@ -157,6 +157,12 @@ from .finalize_availability import (
     _write_availability_artifacts as _write_availability_artifacts,
 )
 from .finalize_availability import (
+    apply_closed_missing_feed_counts as apply_closed_missing_feed_counts,
+)
+from .finalize_availability import (
+    close_available_lifecycle_rows_missing_from_feed as close_available_lifecycle_rows_missing_from_feed,
+)
+from .finalize_availability import (
     write_availability_health_baseline as write_availability_health_baseline,
 )
 from .finalize_failure_report import (
@@ -878,6 +884,11 @@ def finalize_pipeline_run(
         deduped_rows = identity_preparation.rows
         observed_for_lifecycle = identity_preparation.observed_rows
         lifecycle_rows = identity_preparation.lifecycle_rows
+    observed_availability_ids = {
+        clean_text(row_payload(row).get("availabilityId"))
+        for row in observed_for_lifecycle
+        if clean_text(row_payload(row).get("availabilityId"))
+    }
     lifecycle_finished_at = now_iso()
     # ponytail: keep the pre-lifecycle CanonicalJob list so tombstone
     # reconciliation can index it without a full 40k+ to_dict() snapshot.
@@ -1005,6 +1016,13 @@ def finalize_pipeline_run(
                 payload_rows=deduped_payload_rows,
                 lifecycle_fingerprint_at_setup=lifecycle_state_fingerprint,
             )
+            closed_missing_from_feed = close_available_lifecycle_rows_missing_from_feed(
+                lifecycle_rows,
+                deduped_payload_rows,
+                observed_availability_ids=observed_availability_ids,
+                finished_at=lifecycle_finished_at,
+            )
+            apply_closed_missing_feed_counts(lifecycle_counts_map, closed_missing_from_feed)
             location_quality_audit = _merge_refreshed_location_audit(
                 deduped_payload_rows, location_quality_audit
             )

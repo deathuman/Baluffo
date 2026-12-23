@@ -14,21 +14,81 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Callable
+from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
 from typing import Any
 
 from src.bridge.fetch_report_summary import load_fetch_report_summary_artifact
 from src.jobs.availability_schedule import build_availability_sweep_plan
+from src.jobs.common.config import LIFECYCLE_REMOVE_TO_ARCHIVE_DAYS
+from src.jobs.common.datetime_utils import parse_datetime
 from src.jobs.models import CanonicalJob
 from src.jobs.pipeline_run_setup import canonicalize_existing_output_row
 from src.jobs.state_lifecycle import (
     build_availability_history_payload,
     lifecycle_state_fingerprint,
 )
+from src.jobs.state_lifecycle_availability import _normalize_availability_status
+from src.jobs.state_lifecycle_transitions import _apply_missing_lifecycle_entry
 from src.jobs.text_utils import clean_text
 from src.pipeline_io import read_existing_output
 from src.shared.json_io import existing_json_candidate
+
+
+def close_available_lifecycle_rows_missing_from_feed(
+    lifecycle_rows: dict[str, dict[str, Any]],
+    payload_rows: list[dict[str, Any]],
+    *,
+    observed_availability_ids: set[str],
+    finished_at: str,
+) -> int:
+    """Close available lifecycle rows whose job did not survive into the feed.
+
+    Dedupe can merge several observed rows into one feed row while lifecycle saw every
+    observed row. The merged-away lifecycle entry must not stay available: the sweep
+    would otherwise try to restore it against a feed/tombstone pair that has no row.
+    """
+    feed_ids = {
+        clean_text(row.get("availabilityId"))
+        for row in payload_rows
+        if isinstance(row, dict) and clean_text(row.get("availabilityId"))
+    }
+    now_dt = parse_datetime(finished_at) or datetime.now(UTC)
+    closed = 0
+    for key, entry in list(lifecycle_rows.items()):
+        if not isinstance(entry, dict):
+            continue
+        availability_id = clean_text(entry.get("availabilityId"))
+        if not availability_id or availability_id in feed_ids:
+            continue
+        if availability_id not in observed_availability_ids:
+            continue
+        if _normalize_availability_status(entry) != "available":
+            continue
+        next_entry = dict(entry)
+        _apply_missing_lifecycle_entry(
+            next_entry,
+            now_dt=now_dt,
+            finished_at=finished_at,
+            remove_to_archive_days=LIFECYCLE_REMOVE_TO_ARCHIVE_DAYS,
+        )
+        lifecycle_rows[key] = next_entry
+        closed += 1
+    return closed
+
+
+def apply_closed_missing_feed_counts(
+    lifecycle_counts_map: dict[str, Any], closed_count: int
+) -> None:
+    if closed_count <= 0:
+        return
+    lifecycle_counts_map["availabilityAvailable"] = max(
+        0, int(lifecycle_counts_map.get("availabilityAvailable") or 0) - closed_count
+    )
+    lifecycle_counts_map["availabilityUnavailable"] = (
+        int(lifecycle_counts_map.get("availabilityUnavailable") or 0) + closed_count
+    )
 
 
 def _previous_availability_health(paths: Any) -> dict[str, Any] | None:
