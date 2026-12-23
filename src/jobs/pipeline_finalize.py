@@ -163,6 +163,9 @@ from .finalize_availability import (
     close_available_lifecycle_rows_missing_from_feed as close_available_lifecycle_rows_missing_from_feed,
 )
 from .finalize_availability import (
+    dedupe_input_availability_ids as dedupe_input_availability_ids,
+)
+from .finalize_availability import (
     write_availability_health_baseline as write_availability_health_baseline,
 )
 from .finalize_failure_report import (
@@ -830,6 +833,9 @@ def finalize_pipeline_run(
         lifecycle_rows = read_job_lifecycle_state(paths.lifecycle_state_path)
         lifecycle_rows_owned = True
     _record_lifecycle_row_count(runtime_payload, task_runtime, len(lifecycle_rows))
+    # Capture availability ids present before dedupe so seeded rows that dedupe
+    # merges away are closed with the freshly observed rows.
+    dedupe_input_ids = dedupe_input_availability_ids(canonical_rows)
     canonical_rows, observed_rows, finalize_cleanup_stats = sanitize_finalize_rows_with_stats(
         canonical_rows, observed_rows=observed_rows
     )
@@ -1020,6 +1026,7 @@ def finalize_pipeline_run(
                 lifecycle_rows,
                 deduped_payload_rows,
                 observed_availability_ids=observed_availability_ids,
+                dedupe_input_availability_ids=dedupe_input_ids,
                 finished_at=lifecycle_finished_at,
             )
             apply_closed_missing_feed_counts(lifecycle_counts_map, closed_missing_from_feed)

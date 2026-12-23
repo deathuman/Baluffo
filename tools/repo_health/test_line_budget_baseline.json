@@ -60,6 +60,7 @@
     "tests/frontend/unit/task-run-view-model.test.mjs": 574,
     "tests/frontend/unit/task-progress.test.mjs": 447,
     "tests/helpers/bridge_api.py": 401,
+    "tests/helpers/pipeline_store_shapes.py": 1232,
     "tests/jobs/adapters/parsers/test_location.py": 472,
     "tests/jobs_static/test_detail_fallback.py": 928,
     "tests/jobs_static/test_scrapy_static_runtime.py": 520,

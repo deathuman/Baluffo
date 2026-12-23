@@ -25,6 +25,7 @@ from src.jobs.common.config import LIFECYCLE_REMOVE_TO_ARCHIVE_DAYS
 from src.jobs.common.datetime_utils import parse_datetime
 from src.jobs.models import CanonicalJob
 from src.jobs.pipeline_run_setup import canonicalize_existing_output_row
+from src.jobs.row_payload import row_payload
 from src.jobs.state_lifecycle import (
     build_availability_history_payload,
     lifecycle_state_fingerprint,
@@ -36,19 +37,32 @@ from src.pipeline_io import read_existing_output
 from src.shared.json_io import existing_json_candidate
 
 
+def dedupe_input_availability_ids(rows: list[Any]) -> set[str]:
+    """Return availability ids present before dedupe, including seeded rows."""
+    availability_ids: set[str] = set()
+    for row in rows:
+        availability_id = clean_text(row_payload(row).get("availabilityId"))
+        if availability_id:
+            availability_ids.add(availability_id)
+    return availability_ids
+
+
 def close_available_lifecycle_rows_missing_from_feed(
     lifecycle_rows: dict[str, dict[str, Any]],
     payload_rows: list[dict[str, Any]],
     *,
     observed_availability_ids: set[str],
+    dedupe_input_availability_ids: set[str] | None = None,
     finished_at: str,
 ) -> int:
     """Close available lifecycle rows whose job did not survive into the feed.
 
-    Dedupe can merge several observed rows into one feed row while lifecycle saw every
-    observed row. The merged-away lifecycle entry must not stay available: the sweep
-    would otherwise try to restore it against a feed/tombstone pair that has no row.
+    Dedupe can merge several rows into one feed row while lifecycle saw every
+    input row, including rows seeded from the previous feed. Every removed
+    lifecycle entry must not stay available: the sweep would otherwise try to
+    restore it against a feed/tombstone pair that has no row.
     """
+    removed_availability_ids = observed_availability_ids | set(dedupe_input_availability_ids or ())
     feed_ids = {
         clean_text(row.get("availabilityId"))
         for row in payload_rows
@@ -62,7 +76,7 @@ def close_available_lifecycle_rows_missing_from_feed(
         availability_id = clean_text(entry.get("availabilityId"))
         if not availability_id or availability_id in feed_ids:
             continue
-        if availability_id not in observed_availability_ids:
+        if availability_id not in removed_availability_ids:
             continue
         if _normalize_availability_status(entry) != "available":
             continue
