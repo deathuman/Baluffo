@@ -603,6 +603,8 @@ export function createActionCenterController({
   let pollHealthPayload = null;
   let pollSequence = 0;
   const errorDetailOpen = {};
+  const detailsOpen = {};
+  const sourceList = { open: false, status: "idle", rows: [], error: "", key: "", token: 0, runId: "", promise: null };
   let lastSignals = {};
 
   // Critical first, then warnings, in SIGNAL_ORDER. Deliberately *not* capped here:
@@ -664,9 +666,72 @@ export function createActionCenterController({
     return { state: "unavailable", summary: UNAVAILABLE_SUMMARY };
   }
 
+  function resetSourceList(key = "") {
+    sourceList.token += 1;
+    sourceList.open = false;
+    sourceList.status = "idle";
+    sourceList.rows = [];
+    sourceList.error = "";
+    sourceList.key = key;
+    sourceList.runId = "";
+    sourceList.promise = null;
+  }
+
+  async function loadFailedSourceList() {
+    const key = sourceList.key;
+    if (!key || sourceList.status === "loading") return sourceList.promise;
+    const token = ++sourceList.token;
+    sourceList.status = "loading";
+    sourceList.error = "";
+    rerenderSignals();
+    const promise = (async () => {
+      try {
+        const report = await getBridge("/ops/fetch-report", { timeoutMs: 30000, affectsReachability: false });
+        if (token !== sourceList.token || key !== sourceList.key) return;
+        const evaluators = await ensureSourceOutcomeEvaluators();
+        const rows = (Array.isArray(report?.sources) ? report.sources : [])
+          .filter(evaluators.isHardFailedSourceRow)
+          .map(row => ({
+            name: String(row?.name || row?.studio || "Unknown source").trim() || "Unknown source",
+            adapter: String(row?.adapter || "").trim(),
+            error: evaluators.sourceFailureErrorText(row)
+          }));
+        sourceList.rows = rows;
+        sourceList.runId = String(report?.runId || "");
+        sourceList.status = "ready";
+      } catch (err) {
+        if (token !== sourceList.token || key !== sourceList.key) return;
+        sourceList.status = "error";
+        sourceList.error = String(err?.message || err || "unknown error");
+      } finally {
+        if (token === sourceList.token) sourceList.promise = null;
+      }
+    })();
+    sourceList.promise = promise;
+    await promise;
+    if (sourceList.open && token === sourceList.token) {
+      rerenderSignals();
+      focusSelector('[data-signal="failed_sources"] [data-source-list]');
+    }
+  }
+
   function withSignalDetailState(signal) {
-    if (signal?.errorDetails) return { ...signal, errorDetailsOpen: Boolean(errorDetailOpen[signal.id]) };
-    return signal;
+    let next = signal;
+    if (next?.errorDetails) next = { ...next, errorDetailsOpen: Boolean(errorDetailOpen[next.id]) };
+    if (Array.isArray(next?.details) && next.details.length > 0) {
+      next = { ...next, detailsOpen: Boolean(detailsOpen[next.id]) };
+    }
+    if (next?.id === "failed_sources") {
+      const same = next.sourceListKey === sourceList.key;
+      next = {
+        ...next,
+        sourceListOpen: same && sourceList.open,
+        sourceListStatus: same ? sourceList.status : "idle",
+        sourceListRows: same ? sourceList.rows : [],
+        sourceListError: same ? sourceList.error : ""
+      };
+    }
+    return next;
   }
 
   function rerenderSignals() {
@@ -690,6 +755,8 @@ export function createActionCenterController({
     lastPollMeta = pollMeta || {};
     if (!itemsContainer) return;
 
+    const nextSourceKey = String(signals?.failed_sources?.sourceListKey || "");
+    if (nextSourceKey !== sourceList.key) resetSourceList(nextSourceKey);
     const allSignals = orderedSignalsAll(signals);
     const nowMs = Date.now();
     clearAllDismissed(nowMs);
@@ -783,11 +850,35 @@ export function createActionCenterController({
       errorDetailOpen[signalId] = false;
       rerenderSignals();
       focusSelector(`[data-signal="${signalId}"] [data-action="review"]`);
+    } else if (action === "toggle-details" || action === "close-details") {
+      detailsOpen[signalId] = action === "toggle-details" ? !detailsOpen[signalId] : false;
+      rerenderSignals();
+      const target = detailsOpen[signalId]
+        ? `[data-signal="${signalId}"] [data-details-panel]`
+        : `[data-signal="${signalId}"] [data-action="toggle-details"]`;
+      focusSelector(target);
+    } else if (action === "close-sources") {
+      sourceList.open = false;
+      rerenderSignals();
+      focusSelector('[data-signal="failed_sources"] [data-action="review"]');
+    } else if (action === "retry-sources") {
+      sourceList.open = true;
+      loadFailedSourceList().catch(() => {});
     } else if (action === "review") {
       if (signalId === "storage_health" && lastSignals?.[signalId]?.errorDetails) {
         errorDetailOpen[signalId] = true;
         rerenderSignals();
         focusSelector(`[data-signal="${signalId}"] [data-diagnostic-index="0"]`);
+        return;
+      }
+      if (signalId === "failed_sources") {
+        sourceList.open = true;
+        if (sourceList.status === "ready") {
+          rerenderSignals();
+          focusSelector('[data-signal="failed_sources"] [data-source-list]');
+        } else {
+          loadFailedSourceList().catch(() => {});
+        }
         return;
       }
       const contentEl = document.querySelector("[data-ui=\"admin-content\"]");

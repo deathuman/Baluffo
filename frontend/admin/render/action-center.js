@@ -123,24 +123,87 @@ function renderErrorDetailsPanel(signal, open) {
     </section>`;
 }
 
+function renderMoreDetailsPanel(signal, open) {
+  const lines = Array.isArray(signal?.details) ? signal.details.filter(Boolean) : [];
+  if (lines.length === 0) return "";
+  const signalId = escapeHtml(String(signal?.id || ""));
+  const items = lines.map(line => `<li>${escapeHtml(line)}</li>`).join("");
+  return `<section id="action-center-details-${signalId}" class="action-center-signal-panel action-center-more-details" data-details-panel="${signalId}" aria-label="Details" tabindex="-1"${open ? "" : " hidden"}>
+      <div class="action-center-panel-head">
+        <p class="action-center-panel-title">Details</p>
+        <button class="btn clear-filters-btn action-center-panel-btn" type="button" data-action="close-details" data-signal="${signalId}">Hide</button>
+      </div>
+      <ul class="action-center-detail-list">${items}</ul>
+    </section>`;
+}
+
+function renderFailedSourcesPanel(signal) {
+  if (signal?.id !== "failed_sources") return "";
+  const open = signal?.sourceListOpen === true;
+  const status = String(signal?.sourceListStatus || "idle");
+  const rows = Array.isArray(signal?.sourceListRows) ? signal.sourceListRows : [];
+  const count = status === "ready" ? rows.length : Number(signal?.failedSourceCount || 0);
+  const signalId = escapeHtml(String(signal?.id || ""));
+  let body = `<p class="action-center-panel-note">Open Review to load failed sources.</p>`;
+  if (status === "loading") {
+    body = `<p class="action-center-panel-note">Loading failed sources from the latest fetch report...</p>`;
+  } else if (status === "error") {
+    body = `<p class="action-center-panel-note">Could not load failed sources: ${escapeHtml(String(signal?.sourceListError || "unknown error"))}</p>`;
+  } else if (status === "ready") {
+    body = rows.length
+      ? `<ul class="action-center-source-list">${rows.map(row => `<li class="action-center-source-item">
+          <div class="action-center-source-head">
+            <span class="action-center-source-name">${escapeHtml(row.name || "Unknown source")}</span>
+            ${row.adapter ? `<span class="action-center-source-adapter">${escapeHtml(row.adapter)}</span>` : ""}
+          </div>
+          <p class="action-center-source-error">${escapeHtml(row.error || "No error text recorded.")}</p>
+        </li>`).join("")}</ul>`
+      : `<p class="action-center-panel-note">No hard-error sources in the latest fetch report.</p>`;
+  }
+  const retry = status === "error"
+    ? `<button class="btn clear-filters-btn action-center-panel-btn" type="button" data-action="retry-sources" data-signal="${signalId}">Retry</button>`
+    : "";
+  return `<section id="action-center-sources-${signalId}" class="action-center-signal-panel action-center-source-panel" data-source-list="${signalId}" role="region" aria-label="Failed sources" tabindex="-1"${open ? "" : " hidden"}>
+      <div class="action-center-panel-head">
+        <p class="action-center-panel-title">Failed sources (${escapeHtml(String(count))})</p>
+        <div class="action-center-panel-actions">
+          ${retry}
+          <button class="btn clear-filters-btn action-center-panel-btn" type="button" data-action="close-sources" data-signal="${signalId}">Hide</button>
+        </div>
+      </div>
+      ${body}
+    </section>`;
+}
+
 export function renderSignalRow(signal) {
   const severity = signal?.severity === "critical" ? "critical" : "warning";
   const label = String(signal?.label || signal?.id || "").trim();
+  const signalId = String(signal?.id || "");
   const summary = String(signal?.summary || "").trim();
   const detail = summary
     ? `<span class="action-center-signal-summary">${escapeHtml(summary)}</span>`
+    : "";
+  const details = Array.isArray(signal?.details) ? signal.details.filter(Boolean) : [];
+  const detailsOpen = signal?.detailsOpen === true;
+  const detailToggle = details.length > 0
+    ? `<button class="action-center-detail-toggle" type="button" data-action="toggle-details" data-signal="${escapeHtml(signalId)}" aria-expanded="${detailsOpen ? "true" : "false"}" aria-controls="action-center-details-${escapeHtml(signalId)}">${detailsOpen ? "Hide details" : "Show details"}</button>`
     : "";
   const actions = Array.isArray(signal?.actions) ? signal.actions : [];
   const actionsHtml = actions
     .map(action => renderActionButton(action, signal))
     .filter(Boolean)
     .join("");
-  const panelsHtml = renderErrorDetailsPanel(signal, signal?.errorDetailsOpen === true);
-  return `<div class="action-center-signal action-center-signal-${severity}" data-signal="${escapeHtml(String(signal?.id || ""))}">
+  const panelsHtml = [
+    renderErrorDetailsPanel(signal, signal?.errorDetailsOpen === true),
+    renderMoreDetailsPanel(signal, detailsOpen),
+    renderFailedSourcesPanel(signal)
+  ].join("");
+  return `<div class="action-center-signal action-center-signal-${severity}" data-signal="${escapeHtml(signalId)}">
       <span class="admin-status-chip ${severityChipClass(severity)} action-center-signal-chip">${escapeHtml(severity)}</span>
       <div class="action-center-signal-content">
         <span class="action-center-signal-label">${escapeHtml(label)}</span>
         ${detail}
+        ${detailToggle}
       </div>
       <div class="action-center-signal-actions">${actionsHtml}</div>
       ${panelsHtml}
@@ -152,9 +215,12 @@ function renderActionButton(action, signal) {
   if (!meta) return "";
   const signalId = String(signal?.id || "");
   const presetAttr = meta.preset ? ` data-preset="${escapeHtml(meta.preset)}"` : "";
-  const expandedAttr = action === "review" && signalId === "storage_health" && signal?.errorDetails
-    ? ` aria-expanded="${signal?.errorDetailsOpen === true ? "true" : "false"}" aria-controls="action-center-error-${escapeHtml(signalId)}"`
-    : "";
+  let expandedAttr = "";
+  if (action === "review" && signalId === "storage_health" && signal?.errorDetails) {
+    expandedAttr = ` aria-expanded="${signal?.errorDetailsOpen === true ? "true" : "false"}" aria-controls="action-center-error-${escapeHtml(signalId)}"`;
+  } else if (action === "review" && signalId === "failed_sources") {
+    expandedAttr = ` aria-expanded="${signal?.sourceListOpen === true ? "true" : "false"}" aria-controls="action-center-sources-${escapeHtml(signalId)}"`;
+  }
   return `<button class="btn clear-filters-btn action-center-signal-btn" type="button" data-action="${escapeHtml(meta.dataAction)}" data-signal="${escapeHtml(signalId)}"${presetAttr}${expandedAttr}>${actionCenterIcon(meta.icon)}<span>${escapeHtml(meta.label)}</span></button>`;
 }
 

@@ -102,11 +102,11 @@ test("failed-source copy separates zero-yield and browser-fallback counts", asyn
   const html = refs.actionCenterItemsEl.innerHTML;
   assert.match(html, /391 sources had hard errors\./);
   assert.match(html, /1,207 other zero-kept sources need review\./);
-  assert.ok(
-    html.includes(
-      "The last fetch had these source results:\n391 sources had hard errors.\n1,207 other zero-kept sources need review.\n206 sources need browser fallback.\n48 sources attempted fallback.\n35 of them failed."
-    )
-  );
+  assert.ok(html.includes("The last fetch had these source results:\n391 sources had hard errors."));
+  assert.ok(html.includes("1,207 other zero-kept sources need review."));
+  assert.ok(html.includes("206 sources need browser fallback."));
+  assert.ok(html.includes("48 sources attempted fallback."));
+  assert.ok(html.includes("35 of them failed."));
   assert.doesNotMatch(html, /2,055 kept zero jobs/);
   assert.equal((html.match(/class="action-center-signal /g) || []).length, 1);
 });
@@ -306,27 +306,23 @@ test("active-fetch summary keeps the last completed source outcomes card until a
     }
   });
 
-  const fullCard = [
+  const shortSummary = [
     "The last fetch had these source results:",
-    "93 sources had hard errors.",
+    "93 of 1,168 sources had hard errors (8.0%).",
     "28 sources kept zero jobs.",
-    "654 sources were skipped or excluded.",
-    "330 other zero-kept sources need review.",
-    "5 sources need browser fallback.",
-    "64 sources attempted fallback.",
-    "64 browser fallback calls.",
-    "64 page attempts.",
-    "0 refused in cooldown.",
-    "0 returned an empty environment.",
-    "2 returned an empty page."
+    "654 sources were skipped or excluded."
   ].join("\n");
+  const detailLines = ["330 other zero-kept sources need review.", "5 sources need browser fallback.",
+    "64 sources attempted fallback.", "64 browser fallback calls.", "64 page attempts.",
+    "0 refused in cooldown.", "0 returned an empty environment.", "2 returned an empty page."];
 
   await controller.pollActionCenter({ includeStorage: false });
-  assert.ok(refs.actionCenterItemsEl.innerHTML.includes(fullCard));
+  assert.ok(refs.actionCenterItemsEl.innerHTML.includes(shortSummary));
+  detailLines.forEach(line => assert.ok(refs.actionCenterItemsEl.innerHTML.includes(line), line));
 
   await controller.pollActionCenter({ includeStorage: false });
   assert.match(refs.actionCenterItemsEl.innerHTML, /data-signal="failed_sources"/);
-  assert.ok(refs.actionCenterItemsEl.innerHTML.includes(fullCard));
+  assert.ok(refs.actionCenterItemsEl.innerHTML.includes(shortSummary));
   assert.doesNotMatch(refs.actionCenterItemsEl.innerHTML, /3% or more of sources had fetch errors/);
 
   await controller.pollActionCenter({ includeStorage: false });

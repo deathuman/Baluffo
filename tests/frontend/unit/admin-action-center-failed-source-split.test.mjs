@@ -34,7 +34,7 @@ test("failed-source copy splits hard errors, zero-kept and skipped counts", asyn
   const html = refs.actionCenterItemsEl.innerHTML;
   assert.ok(
     html.includes(
-      "The last fetch had these source results:\n601 sources had hard errors.\n430 sources kept zero jobs.\n521 sources were skipped or excluded."
+      "The last fetch had these source results:\n601 of 2,013 sources had hard errors (29.9%).\n430 sources kept zero jobs.\n521 sources were skipped or excluded."
     )
   );
   assert.doesNotMatch(html, /1,467 sources failed/);
@@ -134,20 +134,23 @@ test("failed-source copy lists one fact per line in the screenshot order", () =>
     signal.summary,
     [
       "The last fetch had these source results:",
-      "130 sources had hard errors.",
+      "130 of 1,180 sources had hard errors (11.0%).",
       "35 sources kept zero jobs.",
-      "641 sources were skipped or excluded.",
-      "181 other zero-kept sources need review.",
-      "5 sources need browser fallback.",
-      "77 sources attempted fallback.",
-      "1 of them failed.",
-      "77 browser fallback calls.",
-      "77 page attempts.",
-      "0 refused in cooldown.",
-      "0 returned an empty environment.",
-      "4 returned an empty page."
+      "641 sources were skipped or excluded."
     ].join("\n")
   );
+  assert.deepEqual(signal.details, [
+    "181 other zero-kept sources need review.",
+    "5 sources need browser fallback.",
+    "77 sources attempted fallback.",
+    "1 of them failed.",
+    "77 browser fallback calls.",
+    "77 page attempts.",
+    "0 refused in cooldown.",
+    "0 returned an empty environment.",
+    "4 returned an empty page."
+  ]);
+  assert.equal(signal.failedSourceCount, 130);
 });
 
 function hardFailureHealth(hardSources, totalSources, { age = "1h" } = {}) {
@@ -177,14 +180,14 @@ test("failed-source warning ignores one error in a large run but warns in a smal
   assert.ok(evaluateFailedSources(hardFailureHealth(1, 33)));
   const small = evaluateFailedSources(hardFailureHealth(1, 10));
   assert.ok(small);
-  assert.match(small.summary, /1 source had a hard error\./);
+  assert.match(small.summary, /1 of 10 sources had a hard error \(10\.0%\)\./);
   assert.deepEqual(small.actions, ["review", "retry_failed", "dismiss"]);
 });
 
 test("failed-source warning keeps the live 130 of 1,180 decision and recent-fetch rule", () => {
   const live = evaluateFailedSources(hardFailureHealth(130, 1180));
   assert.ok(live);
-  assert.match(live.summary, /130 sources had hard errors\./);
+  assert.match(live.summary, /130 of 1,180 sources had hard errors \(11\.0%\)\./);
   assert.equal(evaluateFailedSources(hardFailureHealth(130, 1180, { age: "13h" })), null);
   assert.ok(evaluateFailedSources(hardFailureHealth(130, 1180, { age: "12h" })));
 });
@@ -239,7 +242,7 @@ test("source outcomes card opens only from the hard-error threshold with and wit
   assert.ok(atThreshold);
   assert.equal(
     atThreshold.summary,
-    "The last fetch had these source results:\n30 sources had hard errors."
+    "The last fetch had these source results:\n30 of 1,000 sources had hard errors (3.0%)."
   );
   assert.deepEqual(atThreshold.actions, ["review", "retry_failed", "dismiss"]);
 
@@ -258,14 +261,16 @@ test("source outcomes card opens only from the hard-error threshold with and wit
     withDetails.summary,
     [
       "The last fetch had these source results:",
-      "30 sources had hard errors.",
+      "30 of 1,000 sources had hard errors (3.0%).",
       "40 sources kept zero jobs.",
-      "600 sources were skipped or excluded.",
-      "35 other zero-kept sources need review.",
-      "5 sources need browser fallback.",
-      "64 sources attempted fallback."
+      "600 sources were skipped or excluded."
     ].join("\n")
   );
+  assert.deepEqual(withDetails.details, [
+    "35 other zero-kept sources need review.",
+    "5 sources need browser fallback.",
+    "64 sources attempted fallback."
+  ]);
 
   assert.ok(evaluateFailedSources(outcomeHealth(31, 1000, nonHard)));
   assert.ok(evaluateFailedSources(outcomeHealth(36, 1180)));
@@ -342,7 +347,7 @@ test("active fetch payload without source outcomes renders no card or ratio fall
     }
   });
   assert.ok(activeWithOutcome);
-  assert.match(activeWithOutcome.summary, /93 sources had hard errors\./);
+  assert.match(activeWithOutcome.summary, /93 of 1,168 sources had hard errors \(8\.0%\)\./);
   assert.match(activeWithOutcome.summary, /28 sources kept zero jobs\./);
   assert.doesNotMatch(activeWithOutcome.summary, /3% or more of sources had fetch errors/);
 });

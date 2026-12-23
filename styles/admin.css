@@ -5278,6 +5278,94 @@ body::-webkit-scrollbar-thumb:hover,
   overflow-wrap: anywhere;
 }
 
+.action-center-detail-toggle {
+  align-self: flex-start;
+  margin-top: 0.15rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-text, var(--text-primary));
+  font: inherit;
+  font-size: 0.78rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.action-center-detail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.action-center-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.action-center-panel-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.action-center-source-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-height: 22rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.action-center-source-item {
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--surface-11);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface-4) 65%, transparent);
+}
+
+.action-center-source-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.action-center-source-name {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.action-center-source-adapter {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.action-center-source-error {
+  margin: 0.25rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.action-center-more-details:focus,
+.action-center-source-panel:focus {
+  outline: 2px solid var(--tint-warning);
+  outline-offset: 2px;
+}
+
 /* Below 520px the three-column signal grid stacks: the chip and actions move to
    their own rows so a long message cannot squeeze the actions out of the card. */
 @media (max-width: 520px) {
@@ -5288,6 +5376,8 @@ body::-webkit-scrollbar-thumb:hover,
 
   .action-center-diagnostic-meta { grid-template-columns: minmax(0, 1fr); }
   .action-center-diagnostic-meta dt { margin-top: 0.15rem; }
+  .action-center-source-list { max-height: 18rem; }
+  .action-center-panel-head { align-items: flex-start; }
 
   .action-center-signal-actions {
     justify-content: flex-start;

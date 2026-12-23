@@ -217,40 +217,93 @@ export function evaluateFailedSources(healthData) {
   const hardWarning = hardFailureThresholdMet(hardSources, totalSources, failedRatio, hasHardField);
   if (!hardWarning) return null;
 
-  const lines = [];
+  const summaryLines = [];
+  const detailLines = [];
   if (hardSources > 0) {
-    lines.push(
-      `${sourceCountLabel(hardSources)} had ${hardSources === 1 ? "a hard error" : "hard errors"}.`
+    const percent = totalSources > 0
+      ? ` (${((hardSources / totalSources) * 100).toFixed(1)}%)`
+      : "";
+    summaryLines.push(
+      totalSources > 0
+        ? `${formatCount(hardSources)} of ${formatCount(totalSources)} sources had ` +
+          `${hardSources === 1 ? "a hard error" : "hard errors"}${percent}.`
+        : `${sourceCountLabel(hardSources)} had ${hardSources === 1 ? "a hard error" : "hard errors"}.`
     );
   }
-  if (zeroJobsKept > 0) {
-    lines.push(`${sourceCountLabel(zeroJobsKept)} kept zero jobs.`);
-  }
+  if (zeroJobsKept > 0) summaryLines.push(`${sourceCountLabel(zeroJobsKept)} kept zero jobs.`);
   if (skippedOrExcluded > 0) {
-    lines.push(
+    summaryLines.push(
       `${sourceCountLabel(skippedOrExcluded)} ${skippedOrExcluded === 1 ? "was" : "were"} skipped or excluded.`
     );
   }
   if (zeroReview > 0) {
     const prefix = hardSources > 0 ? "other " : "";
-    lines.push(
+    detailLines.push(
       `${formatCount(zeroReview)} ${prefix}zero-kept source${zeroReview === 1 ? "" : "s"} ` +
         `${zeroReview === 1 ? "needs" : "need"} review.`
     );
   }
-  lines.push(...browserFallbackOutcomeLines(outcome));
-  lines.push(...browserFallbackDemandLines(kpis.browserFallbackDemand));
-  if (lines.length === 0) {
-    lines.push(`${HARD_FAILURE_WARN_PERCENT}% or more of sources had fetch errors.`);
+  detailLines.push(...browserFallbackOutcomeLines(outcome));
+  detailLines.push(...browserFallbackDemandLines(kpis.browserFallbackDemand));
+  if (summaryLines.length === 0) {
+    summaryLines.push(`${HARD_FAILURE_WARN_PERCENT}% or more of sources had fetch errors.`);
   }
+  const demand = browserFallbackDemandFacts(kpis.browserFallbackDemand);
   return {
     id: "failed_sources",
     severity: "warning",
-    summary: ["The last fetch had these source results:", ...lines].join("\n"),
+    summary: ["The last fetch had these source results:", ...summaryLines].join("\n"),
+    details: detailLines,
+    failedSourceCount: hardSources,
+    sourceListKey: [
+      hardSources,
+      totalSources,
+      zeroJobsKept,
+      skippedOrExcluded,
+      zeroReview,
+      retryableHardSources,
+      demand?.attempts || 0,
+      demand?.pages || 0
+    ].join("|"),
     actions: retryableHardSources > 0
       ? ["review", "retry_failed", "dismiss"]
       : ["review", "dismiss"]
   };
+}
+
+export function isHardFailedSourceRow(row) {
+  if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+  const status = String(row.status || "").trim().toLowerCase();
+  const detailStatus = String(row.detailStatus || "").trim().toLowerCase();
+  if (status === "excluded" || detailStatus === "excluded") return false;
+  return status === "error" || status === "failed" || detailStatus === "error";
+}
+
+function detailErrorText(details) {
+  const list = Array.isArray(details) ? details : [];
+  for (const detail of list) {
+    let entry = detail;
+    if (typeof detail === "string") {
+      const trimmed = detail.trim();
+      if (!trimmed.startsWith("{")) continue;
+      try {
+        entry = JSON.parse(trimmed);
+      } catch {
+        continue;
+      }
+    }
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const text = String(entry.error || entry.message || "").trim();
+    if (text) return text;
+  }
+  return "";
+}
+
+export function sourceFailureErrorText(row) {
+  if (!row || typeof row !== "object") return "";
+  const raw = String(row.error || "").trim() || detailErrorText(row.details);
+  const firstLine = raw.split(/\r?\n/).map(line => line.trim()).find(Boolean) || "";
+  return firstLine.length > 240 ? `${firstLine.slice(0, 237)}...` : firstLine;
 }
 
 const BROWSER_STAGE_LABELS = Object.freeze({ context: "context creation" });
