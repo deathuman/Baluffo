@@ -30,7 +30,7 @@ from src.baluffo_version import compare_baluffo_versions
 from src.shared.coerce import as_dict as _as_dict
 from src.shared.github_https import build_github_ssl_context, wrap_github_request_error
 from src.shared.hashing import sha256_file
-from src.shared.json_io import read_json_object
+from src.shared.json_io import atomic_temp_path, read_json_object
 from src.shared.utils import now_iso
 from src.ship import desktop_update_constants as constants_mod
 from src.ship import desktop_update_manifest as manifest_mod
@@ -174,7 +174,7 @@ def _replace_with_retry(source: Path, target: Path) -> None:
 
 def _write_atomic(path: Path, payload: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+    tmp = atomic_temp_path(path)
     tmp.write_text(payload, encoding="utf-8")
     try:
         _replace_with_retry(tmp, path)

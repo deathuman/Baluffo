@@ -10,7 +10,6 @@ import subprocess
 import sys
 import threading
 import time
-import uuid
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
@@ -47,6 +46,7 @@ from src.bridge.storage_task_rows import STORAGE_TASK_TYPES
 from src.runtime_seed import seed_runtime_data
 from src.shared.client_disconnect import is_expected_client_disconnect
 from src.shared.http_server_capacity import CapacityThreadingHTTPServer
+from src.shared.json_io import atomic_temp_path
 
 DEFAULT_INTERNAL_BRIDGE_PORT = 18080
 DEFAULT_PROXY_TIMEOUT_SECONDS = 8.0
@@ -187,9 +187,7 @@ def _write_json_file(path: Path, payload: dict[str, Any]) -> None:
     # Unique per write: two concurrent requests (or a timed-out one still running)
     # used to share one fixed ``.tmp`` name, so one replace removed the file under
     # the other and raised FileNotFoundError, and a crash left the file behind.
-    tmp = target.with_name(
-        f"{target.name}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}.tmp"
-    )
+    tmp = atomic_temp_path(target)
     try:
         tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         for attempt in range(10):

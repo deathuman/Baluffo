@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import re
 import shutil
+import threading
 import time
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -49,6 +52,13 @@ def gzip_backed_json_storage_path(path: Path) -> Path:
     if path.suffix == ".gz" or not is_gzip_backed_json_name(path.name):
         return path
     return path.with_name(path.name + ".gz")
+
+
+def atomic_temp_path(target: Path) -> Path:
+    """Return a unique temp path beside ``target`` for an atomic replace."""
+    path = Path(target)
+    suffix = f".{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}.tmp"
+    return path.with_name(f"{path.name}{suffix}")
 
 
 def existing_json_candidate(path: Path) -> Path | None:

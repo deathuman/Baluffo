@@ -14,13 +14,12 @@ import hashlib
 import json
 import os
 import time
-import uuid
 from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from src.shared.json_io import json_dumps
+from src.shared.json_io import atomic_temp_path, json_dumps
 from src.shared.text_utils import clean_text as _shared_clean_text
 from src.shared.utils import now_iso as _shared_now_iso
 from src.shared.utils import parse_iso as _shared_parse_iso_from_utils
@@ -63,7 +62,7 @@ def _load_json_object(path: Path, default: dict[str, Any]) -> dict[str, Any]:
 
 def _atomic_write_bytes(path: Path, payload: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+    tmp = atomic_temp_path(path)
     tmp.write_bytes(payload)
     try:
         for attempt in range(6):

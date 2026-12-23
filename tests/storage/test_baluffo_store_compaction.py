@@ -63,7 +63,7 @@ def test_interrupted_compact_copy_keeps_the_original(
             assert status["status"] == "budget-exceeded"
             assert status["error"] == "interrupted"
             assert store.execute_read("SELECT value FROM marker") == [{"value": "kept"}]
-            assert list(store.data_dir.glob("*.compact-*.tmp")) == []
+            assert list(store.data_dir.glob("*.tmp")) == []
 
 
 def test_compact_database_reclaims_free_pages_and_keeps_rows() -> None:

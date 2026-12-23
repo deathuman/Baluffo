@@ -12,12 +12,12 @@ import os
 import re
 import threading
 import time
-import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from src.shared.json_io import atomic_temp_path
 from src.shared.utils import parse_iso
 
 LOCK = threading.RLock()
@@ -34,7 +34,7 @@ def _read_json(path: Path, fallback: Any) -> Any:
 
 def _write_atomic(path: Path, payload: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    tmp = atomic_temp_path(path)
     tmp.write_text(payload, encoding="utf-8")
     try:
         for attempt in range(6):

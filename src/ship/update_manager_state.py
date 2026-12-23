@@ -6,7 +6,6 @@ import contextlib
 import json
 import os
 import time
-import uuid
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from functools import cmp_to_key
@@ -14,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from src.baluffo_version import compare_baluffo_versions
+from src.shared.json_io import atomic_temp_path
 
 from .update_manager_paths import LOG_NAME, STATE_NAME, ShipPaths
 from .update_manager_validation import health_check_version
@@ -32,7 +32,7 @@ def read_json(path: Path, fallback: dict[str, Any] | None = None) -> dict[str, A
 
 def _write_atomic(path: Path, payload: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+    tmp = atomic_temp_path(path)
     tmp.write_text(payload, encoding="utf-8")
     try:
         for attempt in range(6):

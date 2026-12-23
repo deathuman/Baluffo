@@ -4,6 +4,7 @@ import json
 import os
 import threading
 import time
+import uuid
 from pathlib import Path
 from urllib.error import URLError
 
@@ -11,7 +12,9 @@ import pytest
 
 from src import container_gateway
 from src.bridge.pipeline_control_files import write_pipeline_status
+from src.bridge.stale_temp_cleanup import cleanup_stale_data_temps
 from src.container_gateway import _GatewayState
+from src.shared.json_io import atomic_temp_path
 
 
 class _AliveBridgeProcess:
@@ -130,6 +133,11 @@ def test_gateway_startup_removes_stale_atomic_temps(tmp_path: Path) -> None:
         data_dir / "admin-task-lifecycle.json.37.1797728145072126907.tmp",
         data_dir / "source-registry-active.json.41.1797728145072126908.tmp",
         data_dir / "desktop-session.json.42.1797728145072126909.tmp",
+        data_dir / f"jobs-unified.json.37.{uuid.uuid4().hex}.tmp",
+        data_dir / f"baluffo-runtime.db.37.140.{uuid.uuid4().hex}.tmp",
+        data_dir / f"local-data-store.json.{uuid.uuid4().hex}.tmp",
+        data_dir / "baluffo-runtime.db.compact-37-deadbeef.tmp",
+        data_dir / ".runtime-restore-db-abcdef1234.tmp",
     ]
     for path in stale:
         path.write_text("{}", encoding="utf-8")
@@ -164,9 +172,14 @@ def test_gateway_startup_keeps_fresh_and_current_process_temps(tmp_path: Path) -
     data_dir.mkdir(parents=True, exist_ok=True)
     fresh = data_dir / "admin-task-lifecycle.json.37.1797728145072126907.tmp"
     fresh.write_text("{}", encoding="utf-8")
+    fresh_uuid = data_dir / f"jobs-unified.json.37.140.{uuid.uuid4().hex}.tmp"
+    fresh_uuid.write_text("{}", encoding="utf-8")
     current_pid = data_dir / f"admin-task-lifecycle.json.{os.getpid()}.1797728145072126908.tmp"
     current_pid.write_text("{}", encoding="utf-8")
     _backdate(current_pid)
+    current_uuid = data_dir / (f"jobs-unified.json.{os.getpid()}.140.{uuid.uuid4().hex}.tmp")
+    current_uuid.write_text("{}", encoding="utf-8")
+    _backdate(current_uuid)
 
     _GatewayState(
         data_dir=data_dir,
@@ -176,7 +189,56 @@ def test_gateway_startup_keeps_fresh_and_current_process_temps(tmp_path: Path) -
     )
 
     assert fresh.exists()
+    assert fresh_uuid.exists()
     assert current_pid.exists()
+    assert current_uuid.exists()
+
+
+def test_atomic_temp_path_is_swept_when_stale(tmp_path: Path) -> None:
+    target = tmp_path / "jobs-unified.json"
+    temp = atomic_temp_path(target)
+    assert temp.parent == target.parent
+    assert temp.name.startswith(f"{target.name}.{os.getpid()}.")
+    assert temp.suffix == ".tmp"
+    temp.write_text("{}", encoding="utf-8")
+    _backdate(temp)
+
+    removed = cleanup_stale_data_temps(tmp_path, current_pid=os.getpid() + 1)
+
+    assert removed == [temp.name]
+    assert not temp.exists()
+
+
+def test_cleanup_stale_data_temps_recurses_but_keeps_backups_and_real_files(
+    tmp_path: Path,
+) -> None:
+    run_dir = tmp_path / "artifacts" / "fetch" / "run1"
+    user_dir = tmp_path / "local-user-data" / "users" / "u1"
+    nested_temps = [
+        run_dir / f"evidence.json.gz.37.140.{uuid.uuid4().hex}.tmp",
+        user_dir / f"saved-jobs.json.{uuid.uuid4().hex}.tmp",
+        tmp_path / "updater" / f"install-state.json.37.140.{uuid.uuid4().hex}.tmp",
+    ]
+    for path in nested_temps:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}", encoding="utf-8")
+        _backdate(path)
+    fresh = run_dir / f"evidence.json.gz.37.140.{uuid.uuid4().hex}.tmp"
+    fresh.write_text("{}", encoding="utf-8")
+    real = user_dir / "saved-jobs.json"
+    real.write_text("[]", encoding="utf-8")
+    backup_temp = tmp_path / "backups" / "backup-1" / f"manifest.json.37.{uuid.uuid4().hex}.tmp"
+    backup_temp.parent.mkdir(parents=True, exist_ok=True)
+    backup_temp.write_text("{}", encoding="utf-8")
+    _backdate(backup_temp)
+
+    removed = cleanup_stale_data_temps(tmp_path, current_pid=os.getpid() + 1)
+
+    assert sorted(removed) == sorted(path.name for path in nested_temps)
+    assert all(not path.exists() for path in nested_temps)
+    assert fresh.exists()
+    assert real.read_text(encoding="utf-8") == "[]"
+    assert backup_temp.exists()
 
 
 def test_gateway_json_write_uses_unique_temp_name(tmp_path: Path) -> None:

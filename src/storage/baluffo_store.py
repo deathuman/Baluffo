@@ -23,6 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
+from src.shared.json_io import atomic_temp_path
 from src.storage.retention_cancel import RetentionCancelled
 from src.storage_metrics import record_slow_store_write
 
@@ -2338,9 +2339,7 @@ class BaluffoStore:
         database_bytes = int(before.get("databaseBytes") or 0)
         freelist_bytes = int(before.get("freelistBytes") or 0)
         budget_ms = int(round(self.compaction_budget_s * 1000))
-        staging = self.db_path.with_name(
-            f"{self.db_path.name}.compact-{os.getpid()}-{uuid.uuid4().hex[:8]}.tmp"
-        )
+        staging = atomic_temp_path(self.db_path)
         # The copy needs room for the live pages, not for the current file: a
         # bloated freelist is exactly the case this exists to reclaim.
         live_bytes = max(0, database_bytes - freelist_bytes)

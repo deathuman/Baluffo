@@ -8,7 +8,6 @@ import json
 import os
 import threading
 import time
-import uuid
 import zlib
 from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 from pathlib import Path
@@ -16,7 +15,7 @@ from typing import Any
 
 from src import fetch_source_ledger as source_ledger
 from src import report_history_slots as report_slots
-from src.shared.json_io import gzip_backed_json_storage_path
+from src.shared.json_io import atomic_temp_path, gzip_backed_json_storage_path
 from src.storage_json_metrics import record_json_text_write
 
 RawJob = dict[str, Any]
@@ -244,7 +243,7 @@ def write_streamed_text_if_changed(path: Path, stream_fn: Callable[[Any], None])
     """
     target = _storage_target_path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = target.with_name(f"{target.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+    tmp_path = atomic_temp_path(target)
     _sweep_stale_tmp(target)
     try:
         write_count = _write_streamed_tmp(tmp_path, target, stream_fn)
@@ -298,7 +297,7 @@ def write_pipeline_rows_sidecar(path: Path, rows: Sequence[RawJob]) -> None:
 
     target = _pipeline_rows_sidecar_path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = target.with_name(f"{target.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+    tmp_path = atomic_temp_path(target)
     _sweep_stale_tmp(target)
     try:
         # codeql[py/path-injection] Sidecar lives beside a trusted pipeline artifact.
@@ -561,7 +560,7 @@ def _write_atomic_text(
     path = _trusted_local_path(path)
     # codeql[py/path-injection] Pipeline IO only creates trusted local runtime artifact parents.
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+    tmp_path = atomic_temp_path(path)
     _sweep_stale_tmp(path)
     try:
         if path.suffix == ".gz":
