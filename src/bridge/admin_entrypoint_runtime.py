@@ -18,6 +18,7 @@ from typing import Any, cast
 
 from src.bridge import startup_work_budget, storage_health, storage_reclaim_triggers
 from src.bridge.server import runtime_state as bridge_runtime_state
+from src.bridge.stale_temp_cleanup import cleanup_stale_data_temps
 from src.bridge.storage_task_rows import STORAGE_TASK_TYPES
 from src.jobs.pipeline_bootstrap import ensure_review_state_files
 from src.local_data_store import LocalDataPaths, LocalDataStore
@@ -76,6 +77,7 @@ def prepare_bridge_runtime(
     """Run the pre-listen bridge startup chain, recording a phase after each step."""
     begin_bridge_startup(append_startup_metric=append_startup_metric)
     configure(config)
+    cleanup_stale_data_temps(Path(config.data_dir).resolve())
     db_sizes = storage_health.runtime_db_file_sizes(Path(config.data_dir).resolve())
     append_startup_phase(
         "desktop_bridge_configured",

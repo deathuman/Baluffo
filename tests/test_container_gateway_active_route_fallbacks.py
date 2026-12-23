@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
+import threading
+import time
 from pathlib import Path
 from urllib.error import URLError
 
@@ -110,6 +113,111 @@ def test_gateway_sync_summary_timeout_uses_last_ready_cache(
     assert payload["degraded"] is True
     assert payload["delayed"] is True
     assert payload["source"] == "container-gateway-sync-cache"
+
+
+def _backdate(path: Path, *, age_s: float = 7200.0) -> None:
+    old = time.time() - age_s
+    os.utime(path, (old, old))
+
+
+def test_gateway_startup_removes_stale_atomic_temps(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    stale = [
+        data_dir / "jobs-pipeline-schedule-cache.json.tmp",
+        data_dir / "jobs-pipeline-schedule-cache.json.37.1797728145072126907.tmp",
+        data_dir / "sync-status-summary-cache.json.tmp",
+        data_dir / "admin-task-lifecycle.json.37.1797728145072126907.tmp",
+        data_dir / "source-registry-active.json.41.1797728145072126908.tmp",
+        data_dir / "desktop-session.json.42.1797728145072126909.tmp",
+    ]
+    for path in stale:
+        path.write_text("{}", encoding="utf-8")
+        _backdate(path)
+    real_files = [
+        data_dir / "jobs-pipeline-schedule-cache.json",
+        data_dir / "admin-task-lifecycle.json",
+        data_dir / "source-registry-active.json",
+        data_dir / "desktop-session.json",
+    ]
+    for path in real_files:
+        path.write_text('{"ok": true}', encoding="utf-8")
+        _backdate(path)
+    unrelated = data_dir / "other.json.tmp"
+    unrelated.write_text("{}", encoding="utf-8")
+    _backdate(unrelated)
+
+    _GatewayState(
+        data_dir=data_dir,
+        static_root=Path(__file__).resolve().parents[1],
+        internal_base_url="http://127.0.0.1:9",
+        bridge_process=_AliveBridgeProcess(),
+    )
+
+    assert all(not path.exists() for path in stale)
+    assert all(path.read_text(encoding="utf-8") == '{"ok": true}' for path in real_files)
+    assert unrelated.exists()
+
+
+def test_gateway_startup_keeps_fresh_and_current_process_temps(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    fresh = data_dir / "admin-task-lifecycle.json.37.1797728145072126907.tmp"
+    fresh.write_text("{}", encoding="utf-8")
+    current_pid = data_dir / f"admin-task-lifecycle.json.{os.getpid()}.1797728145072126908.tmp"
+    current_pid.write_text("{}", encoding="utf-8")
+    _backdate(current_pid)
+
+    _GatewayState(
+        data_dir=data_dir,
+        static_root=Path(__file__).resolve().parents[1],
+        internal_base_url="http://127.0.0.1:9",
+        bridge_process=_AliveBridgeProcess(),
+    )
+
+    assert fresh.exists()
+    assert current_pid.exists()
+
+
+def test_gateway_json_write_uses_unique_temp_name(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    target = data_dir / "jobs-pipeline-schedule-cache.json"
+    # A stale fixed-name sibling must not be consumed or overwritten by a new write.
+    stale_fixed = data_dir / "jobs-pipeline-schedule-cache.json.tmp"
+    stale_fixed.write_text("stale", encoding="utf-8")
+
+    container_gateway._write_json_file(target, {"ok": True, "status": {"nextRunAt": ""}})
+
+    assert json.loads(target.read_text(encoding="utf-8"))["ok"] is True
+    assert stale_fixed.read_text(encoding="utf-8") == "stale"
+    assert [path.name for path in data_dir.glob("*.tmp")] == [stale_fixed.name]
+
+
+def test_gateway_json_write_concurrent_writers_leave_no_temp(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    target = data_dir / "jobs-pipeline-schedule-cache.json"
+    barrier = threading.Barrier(4)
+    errors: list[BaseException] = []
+
+    def _writer(index: int) -> None:
+        barrier.wait()
+        try:
+            for attempt in range(20):
+                container_gateway._write_json_file(target, {"writer": index, "attempt": attempt})
+        except BaseException as exc:  # pragma: no cover - asserted below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=_writer, args=(i,)) for i in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert errors == []
+    assert json.loads(target.read_text(encoding="utf-8"))["writer"] in range(4)
+    assert list(data_dir.glob("*.tmp")) == []
 
 
 def test_gateway_direct_schedule_rejects_past_next_run_during_active_pipeline(

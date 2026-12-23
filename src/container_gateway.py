@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
@@ -41,6 +42,7 @@ from src.bridge.pipeline_stall import (
     compute_pipeline_stall_info,
 )
 from src.bridge.server.static_files import StaticFileService
+from src.bridge.stale_temp_cleanup import cleanup_stale_data_temps
 from src.bridge.storage_task_rows import STORAGE_TASK_TYPES
 from src.runtime_seed import seed_runtime_data
 from src.shared.client_disconnect import is_expected_client_disconnect
@@ -182,9 +184,28 @@ def _read_json_file(path: Path) -> dict[str, Any]:
 def _write_json_file(path: Path, payload: dict[str, Any]) -> None:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_suffix(f"{target.suffix}.tmp")
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(target)
+    # Unique per write: two concurrent requests (or a timed-out one still running)
+    # used to share one fixed ``.tmp`` name, so one replace removed the file under
+    # the other and raised FileNotFoundError, and a crash left the file behind.
+    tmp = target.with_name(
+        f"{target.name}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}.tmp"
+    )
+    try:
+        tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        for attempt in range(10):
+            try:
+                tmp.replace(target)
+                break
+            except PermissionError:
+                # Windows refuses a replace while another writer is swapping the same
+                # destination; each writer has its own temp, so a short retry wins.
+                if attempt == 9:
+                    raise
+                time.sleep(0.01 * (attempt + 1))
+    except BaseException:
+        with suppress(OSError):
+            tmp.unlink()
+        raise
 
 
 def _route_path(raw_path: str) -> str:
@@ -230,6 +251,7 @@ class _GatewayState:
         self.internal_port = _coerce_port(parsed_internal.port, DEFAULT_INTERNAL_BRIDGE_PORT)
         self.bridge_process = bridge_process
         self.started_at = _now_iso()
+        cleanup_stale_data_temps(self.data_dir)
 
     def bridge_alive(self) -> bool:
         return self.bridge_process.poll() is None
