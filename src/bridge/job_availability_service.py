@@ -57,6 +57,7 @@ SWEEP_CONCURRENCY_START = 4
 SWEEP_CONCURRENCY_STEP = 2
 SWEEP_CONCURRENCY_CEILING = 16
 SWEEP_RAMP_WINDOW_S = 60.0
+SWEEP_RATE_WINDOW_S = 60.0
 SWEEP_RAMP_MIN_CHECKS = 20
 SWEEP_RAMP_MIN_GAIN = 0.10
 SWEEP_ADMIN_P95_LIMIT_MS = 1000.0
@@ -105,6 +106,9 @@ class _SweepRunState:
     window_checks: int = 0
     window_cpu_started: float = 0.0
     window_timing: dict[str, Any] = field(default_factory=dict)
+    rate_window_started_at: str = ""
+    rate_window_started_monotonic: float = 0.0
+    rate_window_checked_at_start: int = 0
     last_window_rate: float = 0.0
     baseline_failure_rate: float = 0.0
     window_baseline_set: bool = False
@@ -115,6 +119,12 @@ class _SweepRunState:
     host_summary: dict[str, Any] = field(default_factory=dict)
     phase_totals: dict[str, float] = field(default_factory=dict)
     targets: dict[str, tuple[str, str, Path, dict[str, Any]]] = field(default_factory=dict)
+    commit_pool: Any = None
+    commit_future: Any = None
+    commit_ids: list[str] = field(default_factory=list)
+    commit_trigger: str = ""
+    commit_previous_checked: int = 0
+    commit_previous_monotonic: float = 0.0
 
 
 def _default_sweep_health_probe() -> dict[str, Any]:
@@ -234,13 +244,19 @@ def reconcile_jobs_feed_availability(
 
 
 def reconcile_jobs_feed_availability_batch(
-    ctx: JobsFeedContext, *, entries: dict[str, dict[str, Any]]
+    ctx: JobsFeedContext, *, entries: dict[str, dict[str, Any]], defer_export: bool = False
 ) -> JobsFeedReconciliationSnapshot | None:
     from src.bridge.task_launch_jobs_feed import (
         reconcile_jobs_feed_availability_batch as implementation,
     )
 
-    return implementation(ctx, entries=entries)
+    return implementation(ctx, entries=entries, defer_export=defer_export)
+
+
+def flush_scheduled_jobs_feed_export(data_dir: Path, *, timeout_s: float = 60.0) -> bool:
+    from src.bridge.task_launch_jobs_feed import flush_scheduled_jobs_feed_export as implementation
+
+    return implementation(data_dir, timeout_s=timeout_s)
 
 
 def rollback_jobs_feed_reconciliation(
@@ -340,6 +356,13 @@ class JobAvailabilityService:
         self._lifecycle_cache_path: Path | None = None
         self._lifecycle_cache_stamp: tuple[int, int] | None = None
         self._lifecycle_cache_rows: dict[str, dict[str, Any]] = {}
+        self._checkpoint_cache_lock = threading.Lock()
+        self._checkpoint_cache_path: Path | None = None
+        self._checkpoint_cache_stamp: tuple[int, int] | None = None
+        self._checkpoint_cache_rows: dict[str, dict[str, Any]] = {}
+        self._history_cache_lock = threading.Lock()
+        self._history_cache_stamp: tuple[int, int] | None = None
+        self._history_cache_payload: dict[str, Any] | None = None
         self._sweep_lock = threading.Lock()
         self._sweep_thread: threading.Thread | None = None
         self._sweep_stop_event = threading.Event()
@@ -404,6 +427,14 @@ class JobAvailabilityService:
             self._lifecycle_cache_stamp = stamp
             self._lifecycle_cache_rows = rows
         return dict(rows)
+
+    def _write_lifecycle_rows(self, state_path: Path, rows: dict[str, dict[str, Any]]) -> None:
+        write_job_lifecycle_state(state_path, rows)
+        stamp = lifecycle_state_fingerprint(state_path)
+        with self._lifecycle_cache_lock:
+            self._lifecycle_cache_path = state_path
+            self._lifecycle_cache_stamp = stamp
+            self._lifecycle_cache_rows = dict(rows)
 
     def _bounded(self, row: dict[str, Any]) -> dict[str, Any]:
         result_raw = row.get("result")
@@ -503,7 +534,7 @@ class JobAvailabilityService:
                 if str(entry.get("availabilityId") or key) in custom_ids
             }
             if retained_custom != existing_custom:
-                write_job_lifecycle_state(self.custom_lifecycle_path, retained_custom)
+                self._write_lifecycle_rows(self.custom_lifecycle_path, retained_custom)
         return dict(payload or {})
 
     def start_overdue_catchup(self, *, limit: int = 10) -> dict[str, Any]:
@@ -762,6 +793,22 @@ class JobAvailabilityService:
             "leftReason": str(left_reason or ""),
         }
 
+    def _sweep_rate_window_counts(
+        self, state: _SweepRunState, checked_count: int
+    ) -> dict[str, Any]:
+        now_mono = self._sweep_clock()
+        elapsed = max(0.0, now_mono - state.rate_window_started_monotonic)
+        if elapsed >= SWEEP_RATE_WINDOW_S and checked_count > state.rate_window_checked_at_start:
+            state.rate_window_started_monotonic = now_mono
+            state.rate_window_started_at = now_iso()
+            state.rate_window_checked_at_start = checked_count
+        if not state.rate_window_started_at:
+            state.rate_window_started_at = now_iso()
+        return {
+            "windowStartedAt": state.rate_window_started_at,
+            "windowCheckedCount": max(0, checked_count - state.rate_window_checked_at_start),
+        }
+
     def _write_sweep_progress(
         self,
         *,
@@ -818,6 +865,9 @@ class JobAvailabilityService:
         }
         if left_reason:
             progress_counts["leftReason"] = left_reason
+        for key in ("windowStartedAt", "windowCheckedCount"):
+            if key in counts:
+                progress_counts[key] = counts[key]
         progress = {
             "active": state == "running",
             "phaseKey": {
@@ -1012,12 +1062,18 @@ class JobAvailabilityService:
             state.left_reason = stop_reason
 
     @staticmethod
-    def _mark_sweep_completed(state: _SweepRunState, closed_delta: int) -> None:
-        for availability_id in state.unflushed_ids:
+    def _mark_sweep_completed_ids(
+        state: _SweepRunState, availability_ids: list[str], closed_delta: int
+    ) -> None:
+        for availability_id in availability_ids:
             if availability_id not in state.completed_set:
                 state.completed_set.add(availability_id)
                 state.completed.append(availability_id)
         state.closed_count += max(0, int(closed_delta or 0))
+
+    @staticmethod
+    def _mark_sweep_completed(state: _SweepRunState, closed_delta: int) -> None:
+        JobAvailabilityService._mark_sweep_completed_ids(state, state.unflushed_ids, closed_delta)
         state.unflushed_ids = []
         state.unflushed_results = []
 
@@ -1254,6 +1310,7 @@ class JobAvailabilityService:
             state.closed_count,
             planned_count - live_checked,
         )
+        live_counts.update(self._sweep_rate_window_counts(state, live_checked))
         with self._sweep_lock:
             self._sweep_live_counts = dict(live_counts)
         self._update_sweep_activity(
@@ -1295,31 +1352,6 @@ class JobAvailabilityService:
                     return "closure"
         return ""
 
-    def _apply_open_sweep_batch(
-        self, state: _SweepRunState
-    ) -> tuple[int, int, dict[str, float]] | None:
-        if read_finalize_pending(self.data_dir) is not None:
-            state.left_reason = "finalize_pending"
-            return None
-        commit_timings: dict[str, float] = {}
-        try:
-            applied_count, closed_delta = self._apply_checked_evidence_batch(
-                state.unflushed_results,
-                stop_on_finalize_pending=True,
-                timings=commit_timings,
-            )
-        except _SweepStopPending as exc:
-            state.left_reason = str(exc) or "finalize_pending"
-            return None
-        except Exception:
-            LOGGER.exception("availability sweep batch apply failed")
-            state.left_reason = "apply_failed"
-            return None
-        for key, value in commit_timings.items():
-            state.phase_totals[key] = state.phase_totals.get(key, 0.0) + float(value)
-        self._mark_sweep_completed(state, closed_delta)
-        return int(applied_count), int(closed_delta), commit_timings
-
     def _persist_sweep_batch_progress(
         self,
         state: _SweepRunState,
@@ -1339,6 +1371,15 @@ class JobAvailabilityService:
             state.closed_count,
             planned_count - len(state.completed_set),
         )
+        counts.update(self._sweep_rate_window_counts(state, len(state.completed_set)))
+        with self._sweep_lock:
+            self._sweep_live_counts = dict(counts)
+        self._update_sweep_activity(
+            run_id,
+            counts=counts,
+            pipeline_run_id=pipeline_run_id,
+            mode=mode,
+        )
         self._write_sweep_progress(
             state="in_progress",
             run_id=run_id,
@@ -1353,16 +1394,30 @@ class JobAvailabilityService:
             completed_ids=state.completed,
             pending_ids=[aid for aid in all_ids_order if aid not in state.completed_set],
         )
-        with self._sweep_lock:
-            self._sweep_live_counts = dict(counts)
-        self._update_sweep_activity(
-            run_id,
-            counts=counts,
-            pipeline_run_id=pipeline_run_id,
-            mode=mode,
-        )
 
-    def _handle_sweep_batch(
+    def _start_sweep_commit(self, state: _SweepRunState, trigger: str) -> None:
+        limit = max(1, int(self._sweep_apply_batch_size))
+        state.commit_ids = list(state.unflushed_ids[:limit])
+        batch_results = list(state.unflushed_results[:limit])
+        state.unflushed_ids = state.unflushed_ids[limit:]
+        state.unflushed_results = state.unflushed_results[limit:]
+        state.commit_trigger = trigger
+        state.commit_previous_checked = len(state.completed_set)
+        state.commit_previous_monotonic = state.last_commit_monotonic or state.started_monotonic
+
+        def run_commit() -> tuple[int, int, dict[str, float]] | None:
+            timings: dict[str, float] = {}
+            try:
+                applied_count, closed_delta = self._apply_checked_evidence_batch(
+                    batch_results, stop_on_finalize_pending=True, timings=timings
+                )
+            except _SweepStopPending:
+                raise
+            return int(applied_count), int(closed_delta), timings
+
+        state.commit_future = state.commit_pool.submit(run_commit)
+
+    def _finish_sweep_commit(
         self,
         state: _SweepRunState,
         *,
@@ -1375,17 +1430,31 @@ class JobAvailabilityService:
         pipeline_run_id: str,
         mode: str,
     ) -> None:
-        if state.left_reason:
+        future = state.commit_future
+        if future is None or not future.done():
             return
-        trigger = self._sweep_flush_decision(state)
-        if not trigger:
+        state.commit_future = None
+        batch_ids = state.commit_ids
+        trigger = state.commit_trigger
+        previous_checked_count = state.commit_previous_checked
+        previous_commit_monotonic = state.commit_previous_monotonic
+        state.commit_ids = []
+        state.commit_trigger = ""
+        try:
+            applied = future.result()
+        except _SweepStopPending as exc:
+            state.left_reason = str(exc) or "finalize_pending"
             return
-        previous_checked_count = len(state.completed_set)
-        previous_commit_monotonic = state.last_commit_monotonic or state.started_monotonic
-        applied = self._apply_open_sweep_batch(state)
-        if applied is None or state.left_reason:
+        except Exception:
+            LOGGER.exception("availability sweep batch apply failed")
+            state.left_reason = "apply_failed"
+            return
+        if applied is None:
             return
         applied_count, closed_delta, commit_timings = applied
+        for key, value in commit_timings.items():
+            state.phase_totals[key] = state.phase_totals.get(key, 0.0) + float(value)
+        self._mark_sweep_completed_ids(state, batch_ids, closed_delta)
         now_mono = self._sweep_clock()
         interval_s = (
             max(0.001, now_mono - previous_commit_monotonic) if previous_commit_monotonic else 0.0
@@ -1438,6 +1507,26 @@ class JobAvailabilityService:
             progressWriteMs=round(progress_ms, 1),
         )
 
+    def _handle_sweep_batch(
+        self,
+        state: _SweepRunState,
+        *,
+        run_id: str,
+        all_ids_order: list[str],
+        planned_count: int,
+        started_at: str,
+        wave_started_at: str,
+        plan_created_at: str,
+        pipeline_run_id: str,
+        mode: str,
+    ) -> None:
+        if state.left_reason or state.commit_future is not None:
+            return
+        trigger = self._sweep_flush_decision(state)
+        if not trigger:
+            return
+        self._start_sweep_commit(state, trigger)
+
     def _sweep_loop(
         self,
         state: _SweepRunState,
@@ -1453,17 +1542,42 @@ class JobAvailabilityService:
         mode: str,
     ) -> None:
         last_heartbeat = self._sweep_clock()
+
+        def finish_commit() -> None:
+            self._finish_sweep_commit(
+                state,
+                run_id=run_id,
+                all_ids_order=all_ids_order,
+                planned_count=planned_count,
+                started_at=started_at,
+                wave_started_at=wave_started_at,
+                plan_created_at=plan_created_at,
+                pipeline_run_id=pipeline_run_id,
+                mode=mode,
+            )
+
         while True:
+            finish_commit()
             self._mark_sweep_stop(state)
             if state.left_reason:
-                if not state.active:
+                if not state.active and state.commit_future is None:
                     return
             else:
                 self._fill_sweep_workers(state, pool=pool, max_concurrent=state.concurrency_limit)
-                if not state.active and not state.pending and not state.unflushed_ids:
+                if (
+                    not state.active
+                    and not state.pending
+                    and not state.unflushed_ids
+                    and state.commit_future is None
+                ):
                     return
             wait_started = time.perf_counter()
-            done = self._wait_sweep_futures(state)
+            if state.active:
+                done = self._wait_sweep_futures(state)
+            else:
+                done = set()
+                if state.commit_future is not None:
+                    wait([state.commit_future], timeout=0.1, return_when=FIRST_COMPLETED)
             if not done:
                 state.phase_totals["schedulerIdleMs"] = state.phase_totals.get(
                     "schedulerIdleMs", 0.0
@@ -1477,6 +1591,7 @@ class JobAvailabilityService:
                 pipeline_run_id=pipeline_run_id,
                 mode=mode,
             )
+            finish_commit()
             self._handle_sweep_batch(
                 state,
                 run_id=run_id,
@@ -1515,6 +1630,13 @@ class JobAvailabilityService:
         for key, value in commit_timings.items():
             state.phase_totals[key] = state.phase_totals.get(key, 0.0) + float(value)
         self._mark_sweep_completed(state, closed_delta)
+
+    def _flush_sweep_exports(self) -> None:
+        try:
+            if not flush_scheduled_jobs_feed_export(self.data_dir):
+                LOGGER.warning("availability sweep feed export flush timed out")
+        except Exception:
+            LOGGER.exception("availability sweep feed export flush failed")
 
     def _run_sweep(
         self,
@@ -1555,6 +1677,9 @@ class JobAvailabilityService:
         state.last_commit_monotonic = started_monotonic if completed_ids else 0.0
         state.window_started_monotonic = started_monotonic
         state.window_cpu_started = self._sweep_cpu_clock()
+        state.rate_window_started_monotonic = started_monotonic
+        state.rate_window_started_at = started_at or now_iso()
+        state.rate_window_checked_at_start = len(completed_ids)
         initial_probe = self._sweep_health_snapshot()
         state.prev_accept_stalls = int(initial_probe.get("acceptStallCount") or 0)
         state.prev_admin_errors = int(initial_probe.get("adminErrorCount") or 0)
@@ -1569,6 +1694,11 @@ class JobAvailabilityService:
             max_workers=state.concurrency_ceiling,
             thread_name_prefix="baluffo-availability-check",
         )
+        commit_pool = ThreadPoolExecutor(
+            max_workers=1,
+            thread_name_prefix="baluffo-availability-commit",
+        )
+        state.commit_pool = commit_pool
         try:
             try:
                 self._sweep_loop(
@@ -1593,6 +1723,8 @@ class JobAvailabilityService:
                         state.unflushed_ids.append(availability_id)
         finally:
             pool.shutdown(wait=True, cancel_futures=False)
+            commit_pool.shutdown(wait=True, cancel_futures=False)
+        self._flush_sweep_exports()
         left_reason = state.left_reason
         completed = state.completed
         completed_set = state.completed_set
@@ -2077,13 +2209,24 @@ class JobAvailabilityService:
         with jobs_feed_reconciliation_transaction(
             self.data_dir, operation="availability_checkpoint"
         ):
-            payload = read_json(path, {})
-            rows = (payload.get("rows") or []) if isinstance(payload, dict) else []
-            by_id = {
-                str(row.get("availabilityId") or ""): dict(row)
-                for row in rows
-                if isinstance(row, dict) and str(row.get("availabilityId") or "")
-            }
+            stamp = lifecycle_state_fingerprint(path)
+            with self._checkpoint_cache_lock:
+                if (
+                    stamp is not None
+                    and path == self._checkpoint_cache_path
+                    and stamp == self._checkpoint_cache_stamp
+                ):
+                    by_id = {key: dict(row) for key, row in self._checkpoint_cache_rows.items()}
+                else:
+                    by_id = {}
+            if not by_id:
+                payload = read_json(path, {})
+                rows = (payload.get("rows") or []) if isinstance(payload, dict) else []
+                by_id = {
+                    str(row.get("availabilityId") or ""): dict(row)
+                    for row in rows
+                    if isinstance(row, dict) and str(row.get("availabilityId") or "")
+                }
             for availability_id, evidence, completed_at in entries:
                 checked_at = str(evidence.get("checkedAt") or completed_at)
                 previous = by_id.get(availability_id) or {}
@@ -2115,6 +2258,11 @@ class JobAvailabilityService:
                     separators=(",", ":"),
                 ),
             )
+            next_stamp = lifecycle_state_fingerprint(path)
+            with self._checkpoint_cache_lock:
+                self._checkpoint_cache_path = path
+                self._checkpoint_cache_stamp = next_stamp
+                self._checkpoint_cache_rows = by_id
 
     def _record_direct_checkpoint(
         self, availability_id: str, evidence: dict[str, Any], completed_at: str
@@ -2331,7 +2479,9 @@ class JobAvailabilityService:
         from src.bridge.task_launch_jobs_feed import JobsFeedReconciliationSnapshot
 
         context = self._jobs_feed_context()
-        snapshot = reconcile_jobs_feed_availability_batch(context, entries=entries)
+        snapshot = reconcile_jobs_feed_availability_batch(
+            context, entries=entries, defer_export=True
+        )
         if not isinstance(snapshot, JobsFeedReconciliationSnapshot):
             raise RuntimeError("jobs feed availability reconciliation failed")
         return context, snapshot
@@ -2392,9 +2542,13 @@ class JobAvailabilityService:
                         str(next_entry.get("availabilityId") or ""), next_entry
                     )
                 latest[lifecycle_key] = next_entry
-                write_job_lifecycle_state(state_path, latest)
+                self._write_lifecycle_rows(state_path, latest)
             except (OSError, RuntimeError, TypeError, ValueError):
                 if feed_reconciliation is not None:
+                    try:
+                        flush_scheduled_jobs_feed_export(self.data_dir, timeout_s=10.0)
+                    except Exception:
+                        pass
                     rollback_jobs_feed_reconciliation(*feed_reconciliation)
                 raise
 
@@ -2404,14 +2558,7 @@ class JobAvailabilityService:
         # fetch finalization waiting for the lock. Refresh it after the commit
         # and never turn a derived-history failure into a transition rollback.
         if scope == "canonical":
-            try:
-                history = build_availability_history_payload(latest, finished_at=completed_at)
-                write_atomic_if_changed(
-                    self.history_path,
-                    json.dumps(history, ensure_ascii=False, separators=(",", ":")),
-                )
-            except (OSError, RuntimeError, TypeError, ValueError) as exc:
-                LOGGER.warning("availability history refresh failed: %s", exc)
+            self._refresh_batch_history(latest, completed_at, changed_entries=[next_entry])
         if (
             feed_reconciliation is not None
             and feed_reconciliation[0] is not None
@@ -2515,6 +2662,34 @@ class JobAvailabilityService:
             canonical_entries.pop(availability_id, None)
         return [item for item in applied_items if item[0] not in skipped]
 
+    def _rollback_sweep_feed(
+        self,
+        feed_reconciliation: tuple[JobsFeedContext, JobsFeedReconciliationSnapshot] | None,
+    ) -> None:
+        if feed_reconciliation is None:
+            return
+        try:
+            flush_scheduled_jobs_feed_export(self.data_dir, timeout_s=10.0)
+        except Exception:
+            pass
+        rollback_jobs_feed_reconciliation(*feed_reconciliation)
+
+    def _flush_sweep_feed_export(
+        self,
+        feed_reconciliation: tuple[JobsFeedContext, JobsFeedReconciliationSnapshot] | None,
+        timings: dict[str, float] | None,
+    ) -> None:
+        if feed_reconciliation is None:
+            return
+        export_started = time.perf_counter()
+        if not flush_scheduled_jobs_feed_export(self.data_dir):
+            LOGGER.warning("availability sweep feed export flush timed out")
+        if timings is not None:
+            timings["feedExportFlushMs"] = (
+                timings.get("feedExportFlushMs", 0.0)
+                + (time.perf_counter() - export_started) * 1000.0
+            )
+
     def _commit_sweep_batch(
         self,
         results: list[dict[str, Any]],
@@ -2557,25 +2732,105 @@ class JobAvailabilityService:
             lifecycle_started = time.perf_counter()
             try:
                 for state_path in dirty_paths:
-                    write_job_lifecycle_state(state_path, latest_by_path[state_path])
+                    self._write_lifecycle_rows(state_path, latest_by_path[state_path])
             except (OSError, RuntimeError, TypeError, ValueError):
-                if feed_reconciliation is not None:
-                    rollback_jobs_feed_reconciliation(*feed_reconciliation)
+                self._rollback_sweep_feed(feed_reconciliation)
                 raise
             if timings is not None:
                 timings["lifecycleWriteMs"] = (
                     timings.get("lifecycleWriteMs", 0.0)
                     + (time.perf_counter() - lifecycle_started) * 1000.0
                 )
+        self._flush_sweep_feed_export(feed_reconciliation, timings)
         return applied_items, feed_reconciliation
 
-    def _refresh_batch_history(self, latest: dict[str, dict[str, Any]], completed_at: str) -> None:
+    def _cached_history_payload(self) -> dict[str, Any] | None:
+        stamp = lifecycle_state_fingerprint(self.history_path)
+        if stamp is None:
+            return None
+        with self._history_cache_lock:
+            if stamp == self._history_cache_stamp and self._history_cache_payload is not None:
+                return self._history_cache_payload
         try:
-            history = build_availability_history_payload(latest, finished_at=completed_at)
+            existing = read_json(self.history_path, None)
+        except Exception:
+            return None
+        if not isinstance(existing, dict) or not isinstance(existing.get("rows"), list):
+            return None
+        with self._history_cache_lock:
+            self._history_cache_stamp = stamp
+            self._history_cache_payload = existing
+        return existing
+
+    def _store_history_cache(self, history: dict[str, Any]) -> None:
+        stamp = lifecycle_state_fingerprint(self.history_path)
+        with self._history_cache_lock:
+            self._history_cache_stamp = stamp
+            self._history_cache_payload = history
+
+    def _refresh_batch_history(
+        self,
+        latest: dict[str, dict[str, Any]],
+        completed_at: str,
+        *,
+        changed_entries: list[dict[str, Any]] | None = None,
+    ) -> None:
+        try:
+            cached = self._cached_history_payload() if changed_entries is not None else None
+            history: dict[str, Any] | None = None
+            if cached is not None and changed_entries is not None:
+                history_days = max(1, int(cached.get("historyDays") or 30))
+                changed = {
+                    str(entry.get("availabilityId") or ""): entry
+                    for entry in changed_entries
+                    if str(entry.get("availabilityId") or "")
+                }
+                now_dt = parse_datetime(completed_at)
+                merged_rows: list[dict[str, Any]] = []
+                for row in cached.get("rows") or []:
+                    if not isinstance(row, dict):
+                        continue
+                    availability_id = str(row.get("availabilityId") or "")
+                    if availability_id in changed:
+                        continue
+                    changed_at = str(
+                        row.get("availabilityUnavailableAt")
+                        or row.get("availabilityCheckedAt")
+                        or ""
+                    )
+                    changed_dt = parse_datetime(changed_at)
+                    if (
+                        now_dt
+                        and changed_dt
+                        and (now_dt - changed_dt).total_seconds() > history_days * 86400
+                    ):
+                        continue
+                    merged_rows.append(row)
+                refreshed = build_availability_history_payload(
+                    changed, finished_at=completed_at, history_days=history_days
+                )
+                merged_rows.extend(refreshed.get("rows") or [])
+                merged_rows.sort(
+                    key=lambda row: str(
+                        row.get("availabilityUnavailableAt")
+                        or row.get("availabilityCheckedAt")
+                        or ""
+                    ),
+                    reverse=True,
+                )
+                history = {
+                    "schemaVersion": refreshed.get("schemaVersion"),
+                    "updatedAt": completed_at,
+                    "historyDays": history_days,
+                    "rows": merged_rows,
+                }
+            if history is None:
+                history = build_availability_history_payload(latest, finished_at=completed_at)
             write_atomic_if_changed(
                 self.history_path,
                 json.dumps(history, ensure_ascii=False, separators=(",", ":")),
             )
+            self._store_history_cache(history)
         except (OSError, RuntimeError, TypeError, ValueError) as exc:
             LOGGER.warning("availability history refresh failed: %s", exc)
 
@@ -2645,7 +2900,9 @@ class JobAvailabilityService:
                 if self.lifecycle_path in dirty_paths:
                     history_started = time.perf_counter()
                     self._refresh_batch_history(
-                        latest_by_path.get(self.lifecycle_path) or {}, completed_at
+                        latest_by_path.get(self.lifecycle_path) or {},
+                        completed_at,
+                        changed_entries=list(canonical_entries.values()),
                     )
                     _add_timing("historyMs", history_started)
                 cleanup_started = time.perf_counter()

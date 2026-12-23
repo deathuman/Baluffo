@@ -45,6 +45,54 @@ test("availability sweep row shows counts and ETA while active", () => {
   assert.match(historyEl.innerHTML, /ETA ~13h left at 50\/min/);
 });
 
+test("availability sweep ETA uses the recent window rate instead of whole-run average", () => {
+  const nowMs = Date.parse("2026-12-21T17:42:15Z");
+  const model = deriveAdminRunsModel(
+    {
+      taskState: {
+        tasks: [
+          {
+            taskType: "availability_sweep",
+            runId: "sweep_active",
+            active: true,
+            startedAt: "2026-12-21T16:42:15Z",
+            heartbeatAt: "2026-12-21T17:41:30Z",
+            summary: {
+              plannedCount: 39943,
+              checkedCount: 957,
+              closedCount: 0,
+              leftCount: 38986,
+              windowStartedAt: "2026-12-21T17:42:05Z",
+              windowCheckedCount: 50
+            },
+            taskProgress: {
+              active: true,
+              phaseKey: "availability_sweep",
+              phaseLabel: "Checking job availability",
+              mode: "determinate",
+              ratio: 0.024,
+              counts: {
+                plannedCount: 39943,
+                checkedCount: 957,
+                closedCount: 0,
+                leftCount: 38986,
+                windowStartedAt: "2026-12-21T17:42:05Z",
+                windowCheckedCount: 50
+              }
+            }
+          }
+        ]
+      },
+      historyRuns: []
+    },
+    nowMs
+  );
+  const historyEl = makeEl();
+  renderAdminOpsHistory(historyEl, model, { historyLoaded: true, historyFullLoaded: true, nowMs });
+
+  assert.match(historyEl.innerHTML, /ETA ~2\.2h left at 300\/min/);
+});
+
 test("availability sweep ETA is omitted once the sweep is no longer active", () => {
   const nowMs = Date.parse("2026-12-21T17:42:15Z");
   const model = deriveAdminRunsModel(

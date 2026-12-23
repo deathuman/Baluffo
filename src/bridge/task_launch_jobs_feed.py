@@ -96,6 +96,99 @@ class JobsFeedReconciliationSnapshot:
     # Per-row transitions skipped because their tombstone could not be restored;
     # the sweep keeps valid rows and reports each skipped row once.
     skipped: dict[str, str] = field(default_factory=dict)
+    # Backup of affected rows when an incremental in-place SQLite update must be
+    # rolled back.
+    feed_backup: Any = None
+
+
+_EXPORT_STATE_LOCK = threading.Lock()
+_EXPORT_STATES: dict[str, dict[str, Any]] = {}
+
+
+def _feed_export_state(data_dir: Path) -> dict[str, Any]:
+    key = str(Path(data_dir).resolve())
+    with _EXPORT_STATE_LOCK:
+        state = _EXPORT_STATES.get(key)
+        if state is None:
+            state = {
+                "key": key,
+                "cond": threading.Condition(),
+                "pending": None,
+                "active": False,
+                "thread": None,
+            }
+            _EXPORT_STATES[key] = state
+        return state
+
+
+def _run_feed_export_worker(state: dict[str, Any]) -> None:
+    cond = state["cond"]
+    with cond:
+        state["thread"] = threading.current_thread()
+    while True:
+        with cond:
+            while state["pending"] is None:
+                cond.wait()
+            cond.wait(0.15)
+            pending = state["pending"]
+            state["pending"] = None
+        if pending is None:
+            continue
+        ctx, runtime_store, generation = pending
+        try:
+            if str(runtime_store.current_generation() or "") == generation:
+                export_jobs_feed_from_sqlite(
+                    ctx,
+                    runtime_store,
+                    jobs_fetch_report=ctx.jobs_fetch_report,
+                    rollback_authority_on_failure=False,
+                )
+        except Exception as exc:
+            ctx.bridge_log("warning", "jobs_feed_export_coalesced_failed", error=str(exc))
+        with cond:
+            if state["pending"] is None:
+                state["active"] = False
+                cond.notify_all()
+
+
+def schedule_jobs_feed_export(ctx: JobsFeedContext, runtime_store: Any, *, generation: str) -> None:
+    """Request one coalesced background export of the latest SQLite feed."""
+    state = _feed_export_state(ctx.data_dir)
+    with state["cond"]:
+        state["pending"] = (ctx, runtime_store, _clean_text_export(generation))
+        state["active"] = True
+        if state["thread"] is None:
+            thread = threading.Thread(
+                target=_run_feed_export_worker,
+                args=(state,),
+                name="baluffo-feed-export",
+                daemon=True,
+            )
+            state["thread"] = thread
+            thread.start()
+        state["cond"].notify_all()
+
+
+def _clean_text_export(value: Any) -> str:
+    return str(value or "").strip()
+
+
+def flush_scheduled_jobs_feed_export(data_dir: Path, *, timeout_s: float = 60.0) -> bool:
+    """Wait until any scheduled coalesced export has written the latest feed."""
+    key = str(Path(data_dir).resolve())
+    with _EXPORT_STATE_LOCK:
+        state = _EXPORT_STATES.get(key)
+    if state is None:
+        return True
+    deadline = time.monotonic() + max(0.0, float(timeout_s))
+    cond = state["cond"]
+    with cond:
+        while state["active"]:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            cond.wait(min(0.1, remaining))
+    return True
 
 
 def _artifact_snapshot_paths(path: Path) -> tuple[Path, ...]:
@@ -443,6 +536,60 @@ def _availability_updated_rows_batch(
     return updated, tombstones, skipped
 
 
+def _availability_updated_subset(
+    rows: list[dict[str, Any]],
+    entries: dict[str, dict[str, Any]],
+    tombstones: dict[str, dict[str, Any]],
+) -> tuple[list[dict[str, Any]], set[str], dict[str, str]]:
+    """Apply entries to the matched feed rows only, returning upserts and deletes."""
+    from src.jobs.availability_tombstones import (
+        capture_availability_tombstone,
+        restore_availability_tombstone,
+    )
+
+    statuses = {
+        availability_id: str(entry.get("availabilityStatus") or "available")
+        for availability_id, entry in entries.items()
+    }
+    upserts: list[dict[str, Any]] = []
+    delete_ids: set[str] = set()
+    found: set[str] = set()
+    skipped: dict[str, str] = {}
+    for current in rows:
+        availability_id = str(current.get("availabilityId") or "")
+        entry = entries.get(availability_id)
+        if entry is None:
+            continue
+        found.add(availability_id)
+        if statuses[availability_id] == "available":
+            merged = dict(current)
+            merged.update(entry)
+            upserts.append(merged)
+            tombstones.pop(availability_id, None)
+        else:
+            try:
+                capture_availability_tombstone(tombstones, current, entry)
+            except (TypeError, ValueError) as exc:
+                skipped[availability_id] = str(exc) or "availability canonical row unavailable"
+            else:
+                delete_ids.add(availability_id)
+    restored: list[dict[str, Any]] = []
+    for availability_id, entry in entries.items():
+        if statuses[availability_id] != "available" or availability_id in found:
+            continue
+        try:
+            restored.append(restore_availability_tombstone(tombstones, availability_id, entry))
+        except (TypeError, ValueError, KeyError) as exc:
+            skipped[availability_id] = str(exc) or "availability canonical row unavailable"
+    if restored:
+        restored.sort(
+            key=lambda row: str(row.get("postedAt") or row.get("lastSeenAt") or ""),
+            reverse=True,
+        )
+        upserts.extend(restored)
+    return upserts, delete_ids, skipped
+
+
 def _record_skipped_feed_transitions(ctx: JobsFeedContext, skipped: dict[str, str]) -> None:
     for availability_id, rule in skipped.items():
         _record_jobs_feed_diagnostic(
@@ -471,8 +618,84 @@ def _write_json_feed_exports(ctx: JobsFeedContext, rows: list[dict[str, Any]]) -
     )
 
 
+def _publish_sqlite_batch_availability(
+    ctx: JobsFeedContext,
+    runtime_store: Any,
+    snapshot: JobsFeedReconciliationSnapshot,
+    safe_entries: dict[str, dict[str, Any]],
+    tombstone_path: Path,
+    *,
+    defer_export: bool,
+) -> JobsFeedReconciliationSnapshot | None:
+    from src.jobs.availability_tombstones import (
+        read_availability_tombstones,
+        write_availability_tombstones,
+    )
+
+    try:
+        previous_generation = snapshot.generation
+        if not previous_generation:
+            raise RuntimeError("SQLite jobs feed authority has no published generation")
+        read_started = time.perf_counter()
+        matched_rows = runtime_store.rows_by_availability_ids(set(safe_entries))
+        tombstones = read_availability_tombstones(tombstone_path)
+        upserts, delete_ids, skipped = _availability_updated_subset(
+            matched_rows, safe_entries, tombstones
+        )
+        backup = None
+        if upserts or delete_ids:
+            backup = runtime_store.backup_availability_rows(set(safe_entries))
+            runtime_store.apply_availability_row_changes(
+                run_id=f"availability_{uuid.uuid4().hex}",
+                upsert_rows=upserts,
+                delete_availability_ids=delete_ids,
+            )
+        record_operation_duration(
+            "availability_sweep.feed_read", (time.perf_counter() - read_started) * 1000.0
+        )
+        export_started = time.perf_counter()
+        if defer_export:
+            if backup is not None:
+                schedule_jobs_feed_export(
+                    ctx,
+                    runtime_store,
+                    generation=str(runtime_store.current_generation() or ""),
+                )
+        elif backup is not None and not export_jobs_feed_from_sqlite(
+            ctx,
+            runtime_store,
+            jobs_fetch_report=ctx.jobs_fetch_report,
+            rollback_authority_on_failure=False,
+        ):
+            raise RuntimeError("jobs feed projection export failed")
+        record_operation_duration(
+            "availability_sweep.feed_export", (time.perf_counter() - export_started) * 1000.0
+        )
+        tombstone_started = time.perf_counter()
+        write_availability_tombstones(tombstone_path, tombstones, updated_at=ctx.now_iso())
+        record_operation_duration(
+            "availability_sweep.tombstone_write",
+            (time.perf_counter() - tombstone_started) * 1000.0,
+        )
+        _record_skipped_feed_transitions(ctx, skipped)
+        return replace(snapshot, skipped=skipped, feed_backup=backup)
+    except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
+        rollback_jobs_feed_reconciliation(ctx, snapshot)
+        _record_jobs_feed_diagnostic(
+            ctx,
+            code="jobs_feed_availability_reconcile_failed",
+            ok=False,
+            message=str(exc),
+            details={
+                "availabilityId": next(iter(safe_entries)),
+                "availabilityCount": len(safe_entries),
+            },
+        )
+        return None
+
+
 def _reconcile_jobs_feed_availability_batch_locked(
-    ctx: JobsFeedContext, *, entries: dict[str, dict[str, Any]]
+    ctx: JobsFeedContext, *, entries: dict[str, dict[str, Any]], defer_export: bool = False
 ) -> JobsFeedReconciliationSnapshot | None:
     """Publish availability transitions in one feed rewrite while holding the lock."""
     from src.jobs.availability_tombstones import (
@@ -525,61 +748,15 @@ def _reconcile_jobs_feed_availability_batch_locked(
                 else ()
             ),
         )
-        previous_generation = ""
         if runtime_store is not None and mode == "sqlite":
-            try:
-                previous_generation = snapshot.generation
-                if not previous_generation:
-                    raise RuntimeError("SQLite jobs feed authority has no published generation")
-                read_started = time.perf_counter()
-                rows = runtime_store.current_rows()
-                tombstones = read_availability_tombstones(tombstone_path)
-                rows, tombstones, skipped = _availability_updated_rows_batch(
-                    rows, safe_entries, tombstones
-                )
-                record_operation_duration(
-                    "availability_sweep.feed_read", (time.perf_counter() - read_started) * 1000.0
-                )
-                replace_started = time.perf_counter()
-                runtime_store.replace_feed(run_id=f"availability_{uuid.uuid4().hex}", rows=rows)
-                record_operation_duration(
-                    "availability_sweep.sqlite_replace",
-                    (time.perf_counter() - replace_started) * 1000.0,
-                )
-                export_started = time.perf_counter()
-                if not export_jobs_feed_from_sqlite(
-                    ctx,
-                    runtime_store,
-                    jobs_fetch_report=ctx.jobs_fetch_report,
-                    rollback_authority_on_failure=False,
-                    rows=rows,
-                ):
-                    raise RuntimeError("jobs feed projection export failed")
-                record_operation_duration(
-                    "availability_sweep.feed_export",
-                    (time.perf_counter() - export_started) * 1000.0,
-                )
-                tombstone_started = time.perf_counter()
-                write_availability_tombstones(tombstone_path, tombstones, updated_at=ctx.now_iso())
-                record_operation_duration(
-                    "availability_sweep.tombstone_write",
-                    (time.perf_counter() - tombstone_started) * 1000.0,
-                )
-                _record_skipped_feed_transitions(ctx, skipped)
-                return replace(snapshot, skipped=skipped)
-            except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
-                rollback_jobs_feed_reconciliation(ctx, snapshot)
-                _record_jobs_feed_diagnostic(
-                    ctx,
-                    code="jobs_feed_availability_reconcile_failed",
-                    ok=False,
-                    message=str(exc),
-                    details={
-                        "availabilityId": next(iter(safe_entries)),
-                        "availabilityCount": len(safe_entries),
-                    },
-                )
-                return None
+            return _publish_sqlite_batch_availability(
+                ctx,
+                runtime_store,
+                snapshot,
+                safe_entries,
+                tombstone_path,
+                defer_export=defer_export,
+            )
         try:
             # The snapshot already holds this artifact's text, so parse that
             # instead of decompressing and decoding the feed a second time.
@@ -637,10 +814,12 @@ def reconcile_jobs_feed_availability(
 
 
 def reconcile_jobs_feed_availability_batch(
-    ctx: JobsFeedContext, *, entries: dict[str, dict[str, Any]]
+    ctx: JobsFeedContext, *, entries: dict[str, dict[str, Any]], defer_export: bool = False
 ) -> JobsFeedReconciliationSnapshot | None:
     """Publish a bounded batch of availability transitions in one feed rewrite."""
-    return _reconcile_jobs_feed_availability_batch_locked(ctx, entries=entries)
+    return _reconcile_jobs_feed_availability_batch_locked(
+        ctx, entries=entries, defer_export=defer_export
+    )
 
 
 def _non_game_cleanup_result(dry_run: bool, trigger: str) -> dict[str, Any]:
@@ -1140,11 +1319,21 @@ def rollback_jobs_feed_reconciliation(
 
     with jobs_feed_reconciliation_transaction(ctx.data_dir, operation="availability_rollback"):
         runtime_store = _open_job_runtime_store(ctx)
-        if snapshot.mode == "sqlite" and snapshot.generation and runtime_store is not None:
+        restored_incremental = False
+        if snapshot.feed_backup is not None and runtime_store is not None:
+            runtime_store.restore_availability_backup(snapshot.feed_backup)
+            restored_incremental = True
+        if (
+            not restored_incremental
+            and snapshot.mode == "sqlite"
+            and snapshot.generation
+            and runtime_store is not None
+        ):
             runtime_store.publish_generation(snapshot.generation)
             runtime_store.store.set_authority_mode(
                 "jobsFeed", "sqlite", reason="availability-reconciliation-rollback"
             )
+        if (restored_incremental or snapshot.mode == "sqlite") and runtime_store is not None:
             if not export_jobs_feed_from_sqlite(
                 ctx, runtime_store, jobs_fetch_report=ctx.jobs_fetch_report
             ):

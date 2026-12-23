@@ -107,11 +107,21 @@ function formatAvailabilitySweepEta(row, summary, counts, progress, nowMs) {
   const left = sweepCountValue(counts, summary, "leftCount");
   if (left <= 0) return "ETA 0s";
   const startedMs = Date.parse(String(row?.startedAt || summary.startedAt || "").trim());
+  const windowStartedMs = Date.parse(
+    String(counts.windowStartedAt ?? summary.windowStartedAt ?? "").trim()
+  );
+  const windowChecked = sweepCountValue(counts, summary, "windowCheckedCount");
   const nowValue = Number(nowMs ?? Date.now());
-  if (!Number.isFinite(startedMs) || !Number.isFinite(nowValue) || checked <= 0 || nowValue <= startedMs) {
+  if (!Number.isFinite(nowValue)) return "ETA pending";
+  let ratePerSecond = NaN;
+  if (Number.isFinite(windowStartedMs) && windowChecked > 0 && nowValue > windowStartedMs) {
+    ratePerSecond = windowChecked / ((nowValue - windowStartedMs) / 1000);
+  } else if (Number.isFinite(startedMs) && checked > 0 && nowValue > startedMs) {
+    ratePerSecond = checked / ((nowValue - startedMs) / 1000);
+  }
+  if (!Number.isFinite(startedMs) && !Number.isFinite(windowStartedMs)) {
     return "ETA pending";
   }
-  const ratePerSecond = checked / ((nowValue - startedMs) / 1000);
   if (!Number.isFinite(ratePerSecond) || ratePerSecond <= 0) return "ETA pending";
   const seconds = left / ratePerSecond;
   const duration = seconds < 60

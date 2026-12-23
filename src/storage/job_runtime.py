@@ -133,6 +133,79 @@ def _json_loads_list(value: Any) -> list[Any]:
     return list(loaded) if isinstance(loaded, list) else []
 
 
+def _generation_hash_summary(conn: Any, generation: str) -> dict[str, Any]:
+    job_rows = conn.execute(
+        "SELECT job_key, payload_json FROM jobs WHERE feed_generation = ? ORDER BY row_ordinal ASC",
+        (generation,),
+    ).fetchall()
+    source_rows = conn.execute(
+        "SELECT job_key, payload_json FROM job_sources WHERE feed_generation = ? "
+        "ORDER BY job_key ASC, source_ordinal ASC",
+        (generation,),
+    ).fetchall()
+    sources_by_job: dict[str, list[dict[str, Any]]] = {}
+    for row in source_rows:
+        sources_by_job.setdefault(_clean_text(row["job_key"]), []).append(
+            _json_loads_object(row["payload_json"])
+        )
+    rows: list[dict[str, Any]] = []
+    for row in job_rows:
+        payload = _json_loads_object(row["payload_json"])
+        payload["sourceBundle"] = sources_by_job.get(_clean_text(row["job_key"]), [])
+        rows.append(payload)
+    source_payloads = [_json_loads_object(row["payload_json"]) for row in source_rows]
+    return {
+        "rowCount": len(rows),
+        "sourceCount": len(source_rows),
+        "rowHash": jobs_feed_rows_hash(rows),
+        "sourceHash": _sha256_json(source_payloads),
+    }
+
+
+def _update_job_feed_state_conn(
+    conn: Any, generation: str, run_id: str, summary: Mapping[str, Any], updated_at: str
+) -> None:
+    conn.execute(
+        """
+        UPDATE job_feed_state
+        SET current_generation = ?, run_id = ?, row_count = ?, row_hash = ?,
+            source_count = ?, source_hash = ?, schema_version = ?,
+            updated_at = ?, published_at = ?, payload_json = ?
+        WHERE id = 1
+        """,
+        (
+            generation,
+            _clean_text(run_id),
+            int(summary.get("rowCount") or 0),
+            _clean_text(summary.get("rowHash")),
+            int(summary.get("sourceCount") or 0),
+            _clean_text(summary.get("sourceHash")),
+            JOB_FEED_SCHEMA_VERSION,
+            updated_at,
+            updated_at,
+            _json_dumps({"generation": generation}),
+        ),
+    )
+    conn.execute(
+        """
+        INSERT INTO job_feed_generation_stats(
+            feed_generation, row_count, source_count, updated_at
+        )
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(feed_generation) DO UPDATE SET
+            row_count = excluded.row_count,
+            source_count = excluded.source_count,
+            updated_at = excluded.updated_at
+        """,
+        (
+            generation,
+            int(summary.get("rowCount") or 0),
+            int(summary.get("sourceCount") or 0),
+            updated_at,
+        ),
+    )
+
+
 def _report_feed_progress(
     on_progress: Callable[[dict[str, Any]], None] | None,
     phase: str,
@@ -482,6 +555,334 @@ class JobRuntimeStore:
             source_hash=summary.source_hash,
             published=True,
         )
+
+    def _availability_job_map(self, conn: Any, generation: str) -> list[dict[str, Any]]:
+        rows = conn.execute(
+            "SELECT job_key, row_ordinal, json_extract(payload_json, '$.availabilityId') "
+            "AS availability_id FROM jobs WHERE feed_generation = ?",
+            (generation,),
+        ).fetchall()
+        return [dict(row) for row in rows if _clean_text(row["availability_id"])]
+
+    def rows_by_availability_ids(
+        self, availability_ids: set[str], *, generation: str = ""
+    ) -> list[dict[str, Any]]:
+        """Load only feed rows whose availabilityId is in the requested set."""
+        ids = {_clean_text(value) for value in availability_ids if _clean_text(value)}
+        feed_generation = _clean_text(generation) or self.current_generation()
+        if not ids or not feed_generation:
+            return []
+        mapping = self.store.execute_read(
+            "SELECT job_key, row_ordinal, json_extract(payload_json, '$.availabilityId') "
+            "AS availability_id FROM jobs WHERE feed_generation = ?",
+            (feed_generation,),
+        )
+        matched = sorted(
+            (row for row in mapping if _clean_text(row.get("availability_id")) in ids),
+            key=lambda row: int_or_default(row.get("row_ordinal")),
+        )
+        keys = [
+            _clean_text(row.get("job_key")) for row in matched if _clean_text(row.get("job_key"))
+        ]
+        payloads: dict[str, dict[str, Any]] = {}
+        sources: dict[str, list[dict[str, Any]]] = {}
+        for start in range(0, len(keys), _SOURCE_ALIAS_QUERY_CHUNK):
+            chunk = keys[start : start + _SOURCE_ALIAS_QUERY_CHUNK]
+            placeholders = ",".join("?" for _ in chunk)
+            for row in self.store.execute_read(
+                f"SELECT job_key, payload_json FROM jobs WHERE feed_generation = ? "
+                f"AND job_key IN ({placeholders})",
+                [feed_generation, *chunk],
+            ):
+                payloads[_clean_text(row.get("job_key"))] = _json_loads_object(
+                    row.get("payload_json")
+                )
+            for row in self.store.execute_read(
+                f"SELECT job_key, payload_json FROM job_sources WHERE feed_generation = ? "
+                f"AND job_key IN ({placeholders}) ORDER BY source_ordinal ASC",
+                [feed_generation, *chunk],
+            ):
+                sources.setdefault(_clean_text(row.get("job_key")), []).append(
+                    _json_loads_object(row.get("payload_json"))
+                )
+        rows: list[dict[str, Any]] = []
+        for row in matched:
+            key = _clean_text(row.get("job_key"))
+            payload = payloads.get(key)
+            if payload is None:
+                continue
+            payload["sourceBundle"] = sources.get(key, [])
+            rows.append(payload)
+        return rows
+
+    def backup_availability_rows(self, availability_ids: set[str]) -> dict[str, Any]:
+        """Capture raw rows for the affected ids so an in-place update can roll back."""
+        ids = {_clean_text(value) for value in availability_ids if _clean_text(value)}
+        generation = self.current_generation()
+        if not generation or not ids:
+            return {
+                "generation": generation,
+                "runId": _clean_text(self.current_summary().get("runId")),
+                "affectedIds": sorted(ids),
+                "jobs": [],
+                "sources": [],
+            }
+        mapping = self.store.execute_read(
+            "SELECT job_key, json_extract(payload_json, '$.availabilityId') AS availability_id "
+            "FROM jobs WHERE feed_generation = ?",
+            (generation,),
+        )
+        keys = [
+            _clean_text(row.get("job_key"))
+            for row in mapping
+            if _clean_text(row.get("availability_id")) in ids and _clean_text(row.get("job_key"))
+        ]
+        jobs: list[dict[str, Any]] = []
+        sources: list[dict[str, Any]] = []
+        for start in range(0, len(keys), _SOURCE_ALIAS_QUERY_CHUNK):
+            chunk = keys[start : start + _SOURCE_ALIAS_QUERY_CHUNK]
+            placeholders = ",".join("?" for _ in chunk)
+            jobs.extend(
+                self.store.execute_read(
+                    f"SELECT * FROM jobs WHERE feed_generation = ? AND job_key IN ({placeholders})",
+                    [generation, *chunk],
+                )
+            )
+            sources.extend(
+                self.store.execute_read(
+                    f"SELECT * FROM job_sources WHERE feed_generation = ? "
+                    f"AND job_key IN ({placeholders})",
+                    [generation, *chunk],
+                )
+            )
+        return {
+            "generation": generation,
+            "runId": _clean_text(self.current_summary().get("runId")),
+            "affectedIds": sorted(ids),
+            "jobs": jobs,
+            "sources": sources,
+        }
+
+    def apply_availability_row_changes(
+        self,
+        *,
+        run_id: str,
+        upsert_rows: Sequence[Mapping[str, Any]],
+        delete_availability_ids: set[str],
+    ) -> dict[str, Any]:
+        """Update only the changed feed rows in place inside the current generation."""
+        generation = self.current_generation()
+        if not generation:
+            raise RuntimeError("SQLite jobs feed authority has no published generation")
+        upserts = [dict(row) for row in upsert_rows if isinstance(row, Mapping)]
+        deletes = {_clean_text(value) for value in delete_availability_ids if _clean_text(value)}
+        updated_at = self._now_iso()
+
+        def apply(conn: Any) -> dict[str, Any]:
+            existing = self._availability_job_map(conn, generation)
+            by_id = {_clean_text(row["availability_id"]): row for row in existing}
+            used_keys = {_clean_text(row["job_key"]) for row in existing}
+            next_ordinal = (
+                max((int_or_default(row.get("row_ordinal")) for row in existing), default=-1) + 1
+            )
+            deleted_keys: set[str] = set()
+            for availability_id in deletes:
+                info = by_id.get(availability_id)
+                if info is None:
+                    continue
+                job_key = _clean_text(info.get("job_key"))
+                deleted_keys.add(job_key)
+                conn.execute(
+                    "DELETE FROM job_sources WHERE feed_generation = ? AND job_key = ?",
+                    (generation, job_key),
+                )
+                conn.execute(
+                    "DELETE FROM jobs WHERE feed_generation = ? AND job_key = ?",
+                    (generation, job_key),
+                )
+            for row in upserts:
+                availability_id = _clean_text(row.get("availabilityId"))
+                if not availability_id:
+                    continue
+                job_records, source_records, _, _ = self._records_for_rows(
+                    run_id=run_id, rows=[row], generation=generation, updated_at=updated_at
+                )
+                record = job_records[0]
+                info = by_id.get(availability_id)
+                if info is not None and _clean_text(info.get("job_key")) not in deleted_keys:
+                    job_key = _clean_text(info.get("job_key"))
+                    ordinal = int_or_default(info.get("row_ordinal"))
+                    conn.execute(
+                        """
+                        UPDATE jobs
+                        SET row_ordinal = ?, run_id = ?, row_hash = ?, title = ?, company = ?,
+                            location = ?, status = ?, first_seen_at = ?, last_seen_at = ?,
+                            updated_at = ?, payload_json = ?, schema_version = ?
+                        WHERE feed_generation = ? AND job_key = ?
+                        """,
+                        (
+                            ordinal,
+                            record["run_id"],
+                            record["row_hash"],
+                            record["title"],
+                            record["company"],
+                            record["location"],
+                            record["status"],
+                            record["first_seen_at"],
+                            record["last_seen_at"],
+                            record["updated_at"],
+                            record["payload_json"],
+                            record["schema_version"],
+                            generation,
+                            job_key,
+                        ),
+                    )
+                    conn.execute(
+                        "DELETE FROM job_sources WHERE feed_generation = ? AND job_key = ?",
+                        (generation, job_key),
+                    )
+                else:
+                    base_key = record["job_key"]
+                    job_key = base_key
+                    suffix = 1
+                    while job_key in used_keys:
+                        job_key = f"{base_key}_dup_{next_ordinal}_{suffix}"
+                        suffix += 1
+                    ordinal = next_ordinal
+                    next_ordinal += 1
+                    conn.execute(
+                        """
+                        INSERT INTO jobs(
+                            feed_generation, job_key, row_ordinal, run_id, row_hash,
+                            title, company, location, status, first_seen_at, last_seen_at,
+                            updated_at, payload_json, schema_version
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            generation,
+                            job_key,
+                            ordinal,
+                            record["run_id"],
+                            record["row_hash"],
+                            record["title"],
+                            record["company"],
+                            record["location"],
+                            record["status"],
+                            record["first_seen_at"],
+                            record["last_seen_at"],
+                            record["updated_at"],
+                            record["payload_json"],
+                            record["schema_version"],
+                        ),
+                    )
+                used_keys.add(job_key)
+                for source_ordinal, source in enumerate(source_records):
+                    conn.execute(
+                        """
+                        INSERT INTO job_sources(
+                            feed_generation, job_key, source_ordinal, source_id,
+                            source_job_id, source_name, source_key, row_hash,
+                            payload_json, schema_version, updated_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            generation,
+                            job_key,
+                            source_ordinal,
+                            source["source_id"],
+                            source["source_job_id"],
+                            source["source_name"],
+                            source["source_key"],
+                            source["row_hash"],
+                            source["payload_json"],
+                            source["schema_version"],
+                            source["updated_at"],
+                        ),
+                    )
+            summary = _generation_hash_summary(conn, generation)
+            _update_job_feed_state_conn(conn, generation, run_id, summary, updated_at)
+            return summary
+
+        with self.store.bulk_insert_mode():
+            return self.store.write(apply)
+
+    def restore_availability_backup(self, backup: Mapping[str, Any]) -> dict[str, Any]:
+        """Restore the raw rows captured by ``backup_availability_rows``."""
+        generation = self.current_generation()
+        if not generation:
+            raise RuntimeError("SQLite jobs feed authority has no published generation")
+        affected = {_clean_text(value) for value in backup.get("affectedIds") or []}
+        updated_at = self._now_iso()
+
+        def restore(conn: Any) -> dict[str, Any]:
+            existing = self._availability_job_map(conn, generation)
+            for row in existing:
+                if _clean_text(row["availability_id"]) not in affected:
+                    continue
+                job_key = _clean_text(row["job_key"])
+                conn.execute(
+                    "DELETE FROM job_sources WHERE feed_generation = ? AND job_key = ?",
+                    (generation, job_key),
+                )
+                conn.execute(
+                    "DELETE FROM jobs WHERE feed_generation = ? AND job_key = ?",
+                    (generation, job_key),
+                )
+            job_columns = (
+                "feed_generation",
+                "job_key",
+                "row_ordinal",
+                "run_id",
+                "row_hash",
+                "title",
+                "company",
+                "location",
+                "status",
+                "first_seen_at",
+                "last_seen_at",
+                "updated_at",
+                "payload_json",
+                "schema_version",
+            )
+            for job in backup.get("jobs") or []:
+                conn.execute(
+                    f"INSERT INTO jobs({', '.join(job_columns)}) VALUES ("
+                    f"{', '.join('?' for _ in job_columns)})",
+                    (generation, *(job.get(column) for column in job_columns[1:])),
+                )
+            source_columns = (
+                "feed_generation",
+                "job_key",
+                "source_ordinal",
+                "source_id",
+                "source_job_id",
+                "source_name",
+                "source_key",
+                "row_hash",
+                "payload_json",
+                "schema_version",
+                "updated_at",
+            )
+            for source in backup.get("sources") or []:
+                conn.execute(
+                    f"INSERT INTO job_sources({', '.join(source_columns)}) VALUES ("
+                    f"{', '.join('?' for _ in source_columns)})",
+                    (generation, *(source.get(column) for column in source_columns[1:])),
+                )
+            summary = _generation_hash_summary(conn, generation)
+            _update_job_feed_state_conn(
+                conn,
+                generation,
+                _clean_text(backup.get("runId")),
+                summary,
+                updated_at,
+            )
+            return summary
+
+        with self.store.bulk_insert_mode():
+            return self.store.write(restore)
 
     def publish_generation(
         self,
