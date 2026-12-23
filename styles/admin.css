@@ -5192,6 +5192,92 @@ body::-webkit-scrollbar-thumb:hover,
   height: 0.85rem;
 }
 
+.action-center-signal-panel {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--surface-11);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--table-row-even) 55%, transparent);
+}
+
+.action-center-signal-panel[hidden] { display: none; }
+
+.action-center-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+}
+
+.action-center-panel-title {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.action-center-panel-btn {
+  font-size: 0.78rem;
+  padding: 0.2rem 0.45rem;
+}
+
+.action-center-error-count {
+  margin: 0 0 0.5rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.action-center-diagnostic-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.action-center-diagnostic-item {
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--tint-critical);
+  border-left: 3px solid var(--tint-critical);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--tint-critical) 8%, transparent);
+  scroll-margin: 1rem;
+}
+
+.action-center-diagnostic-item:focus {
+  outline: 2px solid var(--tint-critical);
+  outline-offset: 2px;
+}
+
+.action-center-diagnostic-message {
+  margin: 0 0 0.4rem;
+  font-size: 0.86rem;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+
+.action-center-diagnostic-meta {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.2rem 0.6rem;
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.action-center-diagnostic-meta > div { display: contents; }
+.action-center-diagnostic-meta dt { color: var(--text-muted); }
+
+.action-center-diagnostic-meta dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
 /* Below 520px the three-column signal grid stacks: the chip and actions move to
    their own rows so a long message cannot squeeze the actions out of the card. */
 @media (max-width: 520px) {
@@ -5199,6 +5285,9 @@ body::-webkit-scrollbar-thumb:hover,
     grid-template-columns: minmax(0, 1fr);
     align-items: start;
   }
+
+  .action-center-diagnostic-meta { grid-template-columns: minmax(0, 1fr); }
+  .action-center-diagnostic-meta dt { margin-top: 0.15rem; }
 
   .action-center-signal-actions {
     justify-content: flex-start;

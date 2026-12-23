@@ -92,21 +92,50 @@ export function severityChipClass(severity) {
 // A text-similarity filter was tried and rejected — it scored the genuinely useful
 // sync summary ("Sync needs attention" / "Sync conflict needs review…") as a
 // restatement and hid it.
+function renderErrorDetailsPanel(signal, open) {
+  const info = signal?.errorDetails;
+  const failed = Array.isArray(info?.failedDiagnostics) ? info.failedDiagnostics : [];
+  if (failed.length === 0) return "";
+  const signalId = escapeHtml(String(signal?.id || ""));
+  const total = Math.max(Number(info?.totalDiagnostics || 0), failed.length);
+  const countLine = `${failed.length} of ${total} storage check${total === 1 ? "" : "s"} failed.`;
+  const items = failed.map((diagnostic, index) => {
+    const meta = [];
+    if (diagnostic.message) meta.push(["Reason", diagnostic.message]);
+    if (diagnostic.code) meta.push(["Code", diagnostic.code]);
+    if (diagnostic.surfaceLabel) meta.push(["Surface", diagnostic.surfaceLabel]);
+    (diagnostic.details || []).forEach(row => meta.push([row.label, row.value]));
+    const metaHtml = meta
+      .map(([key, value]) => `<div><dt>${escapeHtml(key)}</dt><dd>${key === "Code" ? `<code>${escapeHtml(value)}</code>` : escapeHtml(value)}</dd></div>`)
+      .join("");
+    return `<li class="action-center-diagnostic-item" tabindex="-1" data-diagnostic-index="${index}">
+        <p class="action-center-diagnostic-message">${escapeHtml(diagnostic.plainMessage || "A storage check failed.")}</p>
+        <dl class="action-center-diagnostic-meta">${metaHtml}</dl>
+      </li>`;
+  }).join("");
+  return `<section id="action-center-error-${signalId}" class="action-center-signal-panel action-center-error-detail" data-error-detail="${signalId}" aria-label="Error detail"${open ? "" : " hidden"}>
+      <div class="action-center-panel-head">
+        <p class="action-center-panel-title">Error detail</p>
+        <button class="btn clear-filters-btn action-center-panel-btn" type="button" data-action="close-error" data-signal="${signalId}">Hide</button>
+      </div>
+      <p class="action-center-error-count">${escapeHtml(countLine)}</p>
+      <ol class="action-center-diagnostic-list">${items}</ol>
+    </section>`;
+}
+
 export function renderSignalRow(signal) {
   const severity = signal?.severity === "critical" ? "critical" : "warning";
   const label = String(signal?.label || signal?.id || "").trim();
   const summary = String(signal?.summary || "").trim();
-
   const detail = summary
     ? `<span class="action-center-signal-summary">${escapeHtml(summary)}</span>`
     : "";
-
   const actions = Array.isArray(signal?.actions) ? signal.actions : [];
   const actionsHtml = actions
-    .map(action => renderActionButton(action, signal?.id))
+    .map(action => renderActionButton(action, signal))
     .filter(Boolean)
     .join("");
-
+  const panelsHtml = renderErrorDetailsPanel(signal, signal?.errorDetailsOpen === true);
   return `<div class="action-center-signal action-center-signal-${severity}" data-signal="${escapeHtml(String(signal?.id || ""))}">
       <span class="admin-status-chip ${severityChipClass(severity)} action-center-signal-chip">${escapeHtml(severity)}</span>
       <div class="action-center-signal-content">
@@ -114,14 +143,19 @@ export function renderSignalRow(signal) {
         ${detail}
       </div>
       <div class="action-center-signal-actions">${actionsHtml}</div>
+      ${panelsHtml}
     </div>`;
 }
 
-function renderActionButton(action, signalId) {
+function renderActionButton(action, signal) {
   const meta = ACTION_META.get(action);
   if (!meta) return "";
+  const signalId = String(signal?.id || "");
   const presetAttr = meta.preset ? ` data-preset="${escapeHtml(meta.preset)}"` : "";
-  return `<button class="btn clear-filters-btn action-center-signal-btn" type="button" data-action="${escapeHtml(meta.dataAction)}" data-signal="${escapeHtml(String(signalId || ""))}"${presetAttr}>${actionCenterIcon(meta.icon)}<span>${escapeHtml(meta.label)}</span></button>`;
+  const expandedAttr = action === "review" && signalId === "storage_health" && signal?.errorDetails
+    ? ` aria-expanded="${signal?.errorDetailsOpen === true ? "true" : "false"}" aria-controls="action-center-error-${escapeHtml(signalId)}"`
+    : "";
+  return `<button class="btn clear-filters-btn action-center-signal-btn" type="button" data-action="${escapeHtml(meta.dataAction)}" data-signal="${escapeHtml(signalId)}"${presetAttr}${expandedAttr}>${actionCenterIcon(meta.icon)}<span>${escapeHtml(meta.label)}</span></button>`;
 }
 
 function renderStatusLine({ state, summary, detail = "" }) {

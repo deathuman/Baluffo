@@ -197,3 +197,33 @@ test("a signal summary is never dropped, even when it resembles the label", () =
   assert.match(html, /Sync needs attention/);
   assert.match(html, /Sync conflict needs review; data refresh can continue/);
 });
+
+test("an open error detail panel shows plain words before code and details", () => {
+  const html = renderSignalRow(signal({
+    id: "storage_health",
+    severity: "critical",
+    label: "Storage health issue detected",
+    summary: "A job availability update could not find its saved row. The jobs feed was not changed.\n1 of 39 storage checks failed.",
+    errorDetailsOpen: true,
+    errorDetails: {
+      totalDiagnostics: 39,
+      failedDiagnostics: [{
+        plainMessage: "A job availability update could not find its saved row. The jobs feed was not changed.",
+        message: "availability canonical row unavailable",
+        code: "jobs_feed_availability_reconcile_failed",
+        surfaceLabel: "Jobs feed (jobsFeed)",
+        details: [
+          { label: "Availability ID", value: "availability_65e84933f44af78b6f22f6a71781f6b0" },
+          { label: "Rows in batch", value: "907" }
+        ]
+      }]
+    },
+    actions: ["review", "copy_diagnostics", "dismiss"]
+  }));
+  assert.match(html, /aria-expanded="true"/);
+  assert.match(html, /aria-controls="action-center-error-storage_health"/);
+  assert.doesNotMatch(html, /aria-label="Error detail" hidden/);
+  assert.match(html, /data-diagnostic-index="0"/);
+  assert.match(html, /tabindex="-1"/);
+  assert.ok(html.indexOf("could not find its saved row") < html.indexOf("jobs_feed_availability_reconcile_failed"));
+});

@@ -185,6 +185,36 @@ function storageReasonMessage(storage) {
   return text.replace(/\s+/g, " ").slice(0, 240);
 }
 
+const DIAGNOSTIC_PLAIN_COPY = {
+  jobs_feed_availability_reconcile_failed:
+    "A job availability update could not find its saved row. The jobs feed was not changed."
+};
+const DIAGNOSTIC_DETAIL_LABELS = { availabilityId: "Availability ID", availabilityCount: "Rows in batch" };
+
+function plainDiagnosticMessage(diagnostic) {
+  const code = String(diagnostic?.code || "").trim();
+  if (DIAGNOSTIC_PLAIN_COPY[code]) return DIAGNOSTIC_PLAIN_COPY[code];
+  const message = String(diagnostic?.message || "").trim().replace(/\s+/g, " ").slice(0, 200);
+  return message ? `Storage check failed: ${message}` : "A storage check failed.";
+}
+
+function diagnosticSurfaceLabel(surface) {
+  const raw = String(surface || "").trim();
+  if (!raw) return "";
+  return raw === "jobsFeed" ? "Jobs feed (jobsFeed)" : raw;
+}
+
+function diagnosticDetailRows(details) {
+  if (!details || typeof details !== "object" || Array.isArray(details)) return [];
+  return Object.entries(details)
+    .filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== "")
+    .map(([key, value]) => ({
+      label: DIAGNOSTIC_DETAIL_LABELS[key]
+        || key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, ch => ch.toUpperCase()),
+      value: (typeof value === "object" ? JSON.stringify(value) : String(value)).slice(0, 400)
+    }));
+}
+
 // Mirrors the store's own rule: a check that was skipped for size is not a result.
 function quickCheckFailed(storage) {
   if (storage?.quickCheckDeferred === true || storage?.quickCheckDeferred === 1) return false;
@@ -321,11 +351,23 @@ function evaluateStorageHealth(storageData) {
         actions
       };
     }
+    const failedDiagnostics = diagnostics.filter(d => d && d.ok === false);
+    const totalChecks = diagnostics.length;
     return {
       id: "storage_health",
       severity: "critical",
-      // Specific rather than "Storage is unhealthy", which only restated the label.
-      summary: `${diagFailures} storage diagnostic${diagFailures !== 1 ? "s" : ""} reported errors`,
+      summary: `${plainDiagnosticMessage(failedDiagnostics[0])}
+${diagFailures} of ${totalChecks} storage check${totalChecks === 1 ? "" : "s"} failed.`,
+      errorDetails: {
+        totalDiagnostics: totalChecks,
+        failedDiagnostics: failedDiagnostics.map(diagnostic => ({
+          plainMessage: plainDiagnosticMessage(diagnostic),
+          message: String(diagnostic.message || "").trim(),
+          code: String(diagnostic.code || "").trim(),
+          surfaceLabel: diagnosticSurfaceLabel(diagnostic.surface),
+          details: diagnosticDetailRows(diagnostic.details)
+        }))
+      },
       actions
     };
   }
@@ -560,6 +602,8 @@ export function createActionCenterController({
   let pollInFlight = false;
   let pollHealthPayload = null;
   let pollSequence = 0;
+  const errorDetailOpen = {};
+  let lastSignals = {};
 
   // Critical first, then warnings, in SIGNAL_ORDER. Deliberately *not* capped here:
   // the cap is a display concern, and applying it before the `hasMore` comparison
@@ -620,8 +664,30 @@ export function createActionCenterController({
     return { state: "unavailable", summary: UNAVAILABLE_SUMMARY };
   }
 
+  function withSignalDetailState(signal) {
+    if (signal?.errorDetails) return { ...signal, errorDetailsOpen: Boolean(errorDetailOpen[signal.id]) };
+    return signal;
+  }
+
+  function rerenderSignals() {
+    renderSignals(lastSignals, lastPollMeta || {});
+  }
+
+  function focusSelector(selector) {
+    const run = () => {
+      const target = typeof document !== "undefined" ? document.querySelector?.(selector) : null;
+      if (!target) return;
+      target.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      target.focus?.({ preventScroll: true });
+    };
+    if (typeof globalThis.requestAnimationFrame === "function") globalThis.requestAnimationFrame(run);
+    else run();
+  }
+
   function renderSignals(signals, pollMeta = {}) {
     const itemsContainer = refs.actionCenterItemsEl;
+    lastSignals = signals || {};
+    lastPollMeta = pollMeta || {};
     if (!itemsContainer) return;
 
     const allSignals = orderedSignalsAll(signals);
@@ -641,7 +707,7 @@ export function createActionCenterController({
     itemsContainer.innerHTML = renderActionCenterBody({
       state: status.state,
       summary: status.summary,
-      signals: visible.map(withLabel)
+      signals: visible.map(signal => withSignalDetailState(withLabel(signal)))
     });
 
     if (refs.actionCenterStatusChipEl) {
@@ -713,7 +779,17 @@ export function createActionCenterController({
       await pollActionCenter();
     } else if (action === "copy-diagnostics") {
       copySignalDiagnostics(signalId);
+    } else if (action === "close-error") {
+      errorDetailOpen[signalId] = false;
+      rerenderSignals();
+      focusSelector(`[data-signal="${signalId}"] [data-action="review"]`);
     } else if (action === "review") {
+      if (signalId === "storage_health" && lastSignals?.[signalId]?.errorDetails) {
+        errorDetailOpen[signalId] = true;
+        rerenderSignals();
+        focusSelector(`[data-signal="${signalId}"] [data-diagnostic-index="0"]`);
+        return;
+      }
       const contentEl = document.querySelector("[data-ui=\"admin-content\"]");
       if (contentEl) {
         contentEl.scrollIntoView({ behavior: "smooth" });
