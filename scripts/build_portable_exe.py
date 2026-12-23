@@ -539,6 +539,39 @@ def _remove_path_with_retry(path: Path) -> None:
         raise RuntimeError(f"Could not clear path due to a file lock: {path}") from last_error
 
 
+PYINSTALLER_SCRATCH_DIR_NAMES = (
+    ".pyinstaller-work",
+    ".pyinstaller-spec",
+    ".pyinstaller-helper-work",
+    ".pyinstaller-helper-spec",
+)
+
+
+def cleanup_pyinstaller_scratch(output_dir: Path) -> list[Path]:
+    """Remove the PyInstaller work and spec folders a successful build leaves beside it."""
+    parent = Path(output_dir).expanduser().resolve().parent
+    removed: list[Path] = []
+    for name in PYINSTALLER_SCRATCH_DIR_NAMES:
+        target = parent / name
+        if not target.exists():
+            continue
+        _remove_path_with_retry(target)
+        removed.append(target)
+    return removed
+
+
+def _prune_old_portable_archives(archive_path: Path) -> list[Path]:
+    """Keep only the just-validated portable archive; remove older version zips."""
+    resolved = Path(archive_path).expanduser().resolve()
+    removed: list[Path] = []
+    for candidate in sorted(resolved.parent.glob("baluffo-portable-*.zip")):
+        if candidate.name == resolved.name:
+            continue
+        _remove_path_with_retry(candidate)
+        removed.append(candidate)
+    return removed
+
+
 def _staging_sibling(target: Path) -> Path:
     """Unique hidden sibling path used to stage a publication beside its destination."""
     resolved = Path(target).expanduser().resolve()
@@ -1251,6 +1284,9 @@ def create_zip(output_dir: Path, *, version: str, exe_name: str = DEFAULT_EXE_NA
                 else:
                     zip_file.write(path, rel)
         validate_portable_zip(staging, output_dir=resolved_output)
+    removed = _prune_old_portable_archives(archive_path)
+    if removed:
+        print(f"Old portable archives removed: {len(removed)}")
     return archive_path
 
 
@@ -1561,6 +1597,9 @@ def _build_or_reuse_portable(
     )
     if removed_entries:
         print(f"Portable build cache pruned: {len(removed_entries)} old entrie(s)")
+    removed_scratch = cleanup_pyinstaller_scratch(portable_root)
+    if removed_scratch:
+        print(f"PyInstaller scratch removed: {len(removed_scratch)} folder(s)")
     return exe_path, helper_path, provenance
 
 
