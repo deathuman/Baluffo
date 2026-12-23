@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import atexit
 import os
+import sys
 import time
 from collections.abc import Callable, Generator
 
@@ -53,6 +54,7 @@ from tests.helpers.discovery_artifact_hygiene import (
 from tests.helpers.global_seam_guard import global_seam_guard as global_seam_guard
 from tests.helpers.temp_paths import (
     TEST_TMP_ROOT,
+    WorkspaceCleanupError,
     cleanup_stale_workspace_tmpdirs,
     make_workspace_tmpdir,
     remove_workspace_tmpdir,
@@ -74,11 +76,22 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CODEX_TMP_ROOT = TEST_TMP_ROOT
 CODEX_TMP_ROOT.mkdir(parents=True, exist_ok=True)
 
-cleanup_stale_workspace_tmpdirs(
+_WORKSPACE_TMP_ROOT_PATHS = (
     REPO_ROOT / ".codex-test-tmp",
     REPO_ROOT / ".codex-tmp-tests",
     CODEX_TMP_ROOT,
 )
+
+
+def _report_stale_sweep_failures(failures: list[str]) -> None:
+    if not failures:
+        return
+    print(
+        f"Warning: {len(failures)} stale test workspace folder(s) could not be removed:",
+        file=sys.stderr,
+    )
+    for failure in failures:
+        print(f"  {failure}", file=sys.stderr)
 
 
 @pytest.fixture(autouse=True)
@@ -166,8 +179,14 @@ def make_test_root(codex_tmp_root: Path):
 
     yield _make
 
+    failures: list[str] = []
     for root in created:
-        remove_workspace_tmpdir(root)
+        try:
+            remove_workspace_tmpdir(root)
+        except WorkspaceCleanupError as exc:
+            failures.append(str(exc))
+    if failures:
+        raise WorkspaceCleanupError("\n".join(failures))
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -176,6 +195,11 @@ def pytest_configure(config: pytest.Config) -> None:
     )
     _claim_single_pytest_session(config)
     record_session_start(config)
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    del session
+    _report_stale_sweep_failures(cleanup_stale_workspace_tmpdirs(*_WORKSPACE_TMP_ROOT_PATHS))
 
 
 def pytest_runtest_logstart(nodeid: str, location: tuple[str, int | None, str]) -> None:
@@ -194,6 +218,12 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     """Write this worker's assignment record; never fails the run if it cannot be written."""
 
     record_session_end(session)
+    # The controller finishes after every xdist worker; sweep anything left behind
+    # in this checkout now that no test is still writing into the shared root.
+    if not os.environ.get("PYTEST_XDIST_WORKER"):
+        _report_stale_sweep_failures(
+            cleanup_stale_workspace_tmpdirs(*_WORKSPACE_TMP_ROOT_PATHS, min_age_s=0.0)
+        )
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:

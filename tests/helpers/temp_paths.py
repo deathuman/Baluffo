@@ -1,4 +1,6 @@
+import os
 import shutil
+import stat
 import time
 import uuid
 from contextlib import contextmanager
@@ -11,10 +13,14 @@ ROOT = Path(__file__).resolve().parents[2]
 TEST_TMP_ROOT = ROOT / ".tmp" / "pytest"
 
 # A leftover is only a leftover once no live process can still own it. The sweep
-# below runs at conftest import, which happens in every xdist worker and in the
-# child pytest processes tests spawn, so a younger directory belongs to a test
-# some process is executing right now.
+# runs at test session start in every xdist worker and in the child pytest processes
+# tests spawn, so a younger directory belongs to a test some process is executing
+# right now.
 STALE_TMPDIR_MIN_AGE_S = 30 * 60.0
+
+
+class WorkspaceCleanupError(RuntimeError):
+    """A test workspace folder could not be removed."""
 
 
 def make_workspace_tmpdir(prefix: str, *, root: Path = TEST_TMP_ROOT) -> Path:
@@ -23,37 +29,79 @@ def make_workspace_tmpdir(prefix: str, *, root: Path = TEST_TMP_ROOT) -> Path:
     return path
 
 
+def _make_writable(path: str | Path) -> None:
+    try:
+        os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+    except OSError:
+        pass
+
+
 def remove_workspace_tmpdir(path: Path) -> None:
-    shutil.rmtree(path, ignore_errors=True)
+    """Remove one workspace folder, including read-only files, or raise.
+
+    Windows refuses to delete a read-only file (for example a copied ``.git/objects``
+    entry), and the old ``ignore_errors=True`` call hid that failure so every affected
+    test left its folder behind for good. Clear the read-only attribute on the failing
+    entry, retry, and raise :class:`WorkspaceCleanupError` when anything is still there.
+    """
+    target = Path(path)
+    if not target.exists() and not target.is_symlink():
+        return
+    failures: list[str] = []
+
+    def _on_error(func, raw_path, exc_info) -> None:
+        del exc_info
+        failed_path = Path(raw_path)
+        if not failed_path.exists() and not failed_path.is_symlink():
+            return
+        _make_writable(failed_path)
+        try:
+            func(raw_path)
+        except OSError as exc:
+            failures.append(f"{failed_path}: {exc}")
+
+    try:
+        if target.is_dir() and not target.is_symlink():
+            shutil.rmtree(target, onerror=_on_error)
+        else:
+            _make_writable(target)
+            target.unlink()
+    except OSError as exc:
+        failures.append(f"{target}: {exc}")
+    if failures or target.exists() or target.is_symlink():
+        detail = "; ".join(failures) or f"{target} still exists"
+        raise WorkspaceCleanupError(f"Could not remove test workspace folder {target}: {detail}")
 
 
 def cleanup_stale_workspace_tmpdirs(
     *roots: Path, min_age_s: float = STALE_TMPDIR_MIN_AGE_S
-) -> None:
-    """Remove ``pytest-*`` leftovers from earlier runs, never a live directory.
+) -> list[str]:
+    """Remove older ``*`` folders under the workspace roots; return failure messages.
 
-    Running this at conftest import means every xdist worker and every child
-    pytest process a test launches sweeps the same root while other workers are
-    still writing to it. ``tmp_path`` directories are named ``pytest-tmp-*``, so
-    an unguarded sweep deleted the working directory of a test running in
-    another worker -- which is why the suite failed only when sharded (`-n 2`
-    stayed green, `-n 4` lost a different test each run). A directory's age is
-    the only signal a separate process can rely on, so young directories are
-    left alone and a crashed run's leftovers are collected on a later start.
+    Every test workspace folder is swept, whatever its prefix. The old sweep matched
+    only ``pytest-*`` names, so ``reclaim-*``, ``admin-bridge-*``, ``task-launch-*`` and
+    every other prefix stayed for good once a teardown failed. A directory's age is the
+    only signal a separate process can rely on, so young directories are left alone and
+    a crashed run's leftovers are collected on a later start or at session end.
     """
     cutoff = time.time() - min_age_s
+    failures: list[str] = []
     for stale_root in roots:
         if not stale_root.exists():
             continue
         for child in stale_root.iterdir():
-            if not (child.is_dir() and child.name.startswith("pytest-")):
+            if not child.is_dir():
                 continue
             try:
                 if child.stat().st_mtime > cutoff:
                     continue
             except OSError:
                 continue
-            remove_workspace_tmpdir(child)
+            try:
+                remove_workspace_tmpdir(child)
+            except WorkspaceCleanupError as exc:
+                failures.append(str(exc))
+    return failures
 
 
 @contextmanager
