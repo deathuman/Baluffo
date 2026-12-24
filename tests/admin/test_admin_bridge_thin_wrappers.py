@@ -431,10 +431,12 @@ def test_on_bridge_started_records_each_startup_step_metric(
     expected_steps = [
         "compaction_hold_seed",
         "runtime_evidence_journal_cleanup",
+        "registry_sqlite_authority_move",
         "registry_journal_compaction",
         "registry_seed_sync",
         "registry_sheet_cleanup",
         "stale_task_cleanup",
+        "lifecycle_tombstone_repair",
         "runtime_backup",
         "discovery_reconciliation_retry_drain",
         "startup_sync_schedule",
