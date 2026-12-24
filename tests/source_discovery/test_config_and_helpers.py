@@ -36,6 +36,53 @@ def test_removed_retired_sheet_entry_is_not_configured() -> None:
     assert "sheetDirectory" not in sd.DEFAULT_DISCOVERY_CONFIG
 
 
+def test_load_discovery_config_drops_retired_dead_sheet_directory() -> None:
+    from src.bridge.source_registry_sheet_cleanup import DEAD_SHEET_ID
+
+    with workspace_tmpdir("source-discovery-dead-sheet") as root:
+        config_path = root / "discovery.json"
+        with override_discovery_config(discovery_config_path=config_path):
+            config_path.parent.mkdir(parents=True, exist_ok=True)
+            config_path.write_text(
+                json.dumps(
+                    {
+                        "gamesmap": {"enabled": True},
+                        "sheetDirectory": {
+                            "sheetId": DEAD_SHEET_ID,
+                            "gid": "567781753",
+                            "activeAuditPath": str(root / "sheet-audit.json"),
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            cfg = sd.load_discovery_config()
+        assert "sheetDirectory" not in cfg
+        assert bool((cfg.get("gamesmap") or {}).get("enabled"))
+
+
+def test_load_discovery_config_keeps_live_sheet_directory() -> None:
+    with workspace_tmpdir("source-discovery-live-sheet") as root:
+        config_path = root / "discovery.json"
+        with override_discovery_config(discovery_config_path=config_path):
+            config_path.parent.mkdir(parents=True, exist_ok=True)
+            config_path.write_text(
+                json.dumps(
+                    {
+                        "sheetDirectory": {
+                            "sheetId": "sheet_test",
+                            "gid": "1",
+                            "activeAuditPath": str(root / "sheet-audit.json"),
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            cfg = sd.load_discovery_config()
+        assert (cfg.get("sheetDirectory") or {}).get("sheetId") == "sheet_test"
+        assert (cfg.get("sheetDirectory") or {}).get("gid") == "1"
+
+
 def test_adapter_queue_caps_use_updated_provider_growth_defaults() -> None:
     assert sd.ADAPTER_QUEUE_CAPS == {
         "greenhouse": 12,

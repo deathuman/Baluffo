@@ -390,6 +390,98 @@ x,Example Studio,Remote,yes,https://boards.greenhouse.io/examplestudio
             assert all(str(row.get("discoveryMethod") or "") == "sheet_directory" for row in queued)
 
 
+def test_run_discovery_configured_sheet_parse_failure_is_visible_with_reason() -> None:
+    with workspace_tmpdir("directory-audit-report-sheet-parse-failure") as root:
+        with override_discovery_runtime(root, studio_seeds=[], static_candidates=[]):
+            config = {
+                "stageToggles": {
+                    "curatedSeed": False,
+                    "sheetDirectory": True,
+                    "providerPatterns": False,
+                    "seedCareersScan": False,
+                    "gamesmap": False,
+                    "gameprog": False,
+                    "gamedevmap": False,
+                    "webSearch": False,
+                },
+                "sheetDirectory": {
+                    "sheetId": "sheet_test",
+                    "gid": "1",
+                    "activeAuditPath": str(root / "sheet-audit.json"),
+                    "activeAuditRecoveryEnabled": False,
+                },
+                "gamesmap": {"enabled": False},
+                "gameprog": {"enabled": False},
+                "gamedevmap": {"enabled": False},
+            }
+
+            report = sd.run_discovery(
+                timeout_s=5,
+                top_n=0,
+                mode="dynamic",
+                include_web_search=False,
+                discovery_config=config,
+                fetcher=lambda _url, _timeout: "Column A,Column B\nx,y\n",
+            )
+
+            audit_summary = report["directoryAuditSummaries"]["sheet_directory"]
+            assert audit_summary["rawRows"] == 0
+            assert audit_summary["parseFailures"] == 1
+            sheet_summary = report["sheetDirectorySummary"]
+            assert sheet_summary["parseFailed"] is True
+            assert sheet_summary["failureCount"] == 1
+            assert sheet_summary["failureReason"] == "no rows parsed (check sheet header/columns)"
+            sheet_failures = [
+                failure
+                for failure in report["failures"]
+                if failure.get("adapter") == "sheet_directory"
+            ]
+            assert len(sheet_failures) == 1
+            assert sheet_failures[0]["stage"] == "directory_parse"
+            assert sheet_failures[0]["error"] == "no rows parsed (check sheet header/columns)"
+
+
+def test_run_discovery_ignores_retired_dead_sheet_directory_config() -> None:
+    from src.bridge.source_registry_sheet_cleanup import DEAD_SHEET_ID
+
+    with workspace_tmpdir("directory-audit-report-dead-sheet") as root:
+        with override_discovery_runtime(root, studio_seeds=[], static_candidates=[]):
+            config = {
+                "stageToggles": {
+                    "curatedSeed": False,
+                    "sheetDirectory": True,
+                    "providerPatterns": False,
+                    "seedCareersScan": False,
+                    "gamesmap": False,
+                    "gameprog": False,
+                    "gamedevmap": False,
+                    "webSearch": False,
+                },
+                "sheetDirectory": {
+                    "sheetId": DEAD_SHEET_ID,
+                    "gid": "567781753",
+                    "activeAuditPath": str(root / "sheet-audit.json"),
+                },
+                "gamesmap": {"enabled": False},
+                "gameprog": {"enabled": False},
+                "gamedevmap": {"enabled": False},
+            }
+
+            report = sd.run_discovery(
+                timeout_s=5,
+                top_n=0,
+                mode="dynamic",
+                include_web_search=False,
+                discovery_config=config,
+                fetcher=lambda *_args: (_ for _ in ()).throw(
+                    AssertionError("retired dead sheet must not be fetched")
+                ),
+            )
+
+            assert "sheet_directory" not in report["directoryAuditSummaries"]
+            assert report["summary"]["generatedCountByStage"].get("sheet_directory", 0) == 0
+
+
 def test_run_discovery_sheet_directory_uses_audit_path() -> None:
     with workspace_tmpdir("directory-audit-report-sheet") as root:
         with override_discovery_runtime(

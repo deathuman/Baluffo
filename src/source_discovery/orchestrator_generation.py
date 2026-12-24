@@ -471,7 +471,9 @@ def _run_curated_seed_stage(
 
 def _configured_sheet_directory_sheet(config: dict[str, Any] | None) -> tuple[str, str]:
     section = (config or {}).get("sheetDirectory")
-    if not isinstance(section, dict):
+    if not isinstance(section, dict) or discovery_config_module.sheet_directory_section_is_retired(
+        section
+    ):
         return "", ""
     return (
         str(section.get("sheetId") or "").strip(),
@@ -502,7 +504,9 @@ def _route_sheet_failures(
     static_rows: list[dict[str, Any]],
     failures: list[dict[str, Any]],
 ) -> None:
-    if failures and (deps.fetcher is orchestrator.fetch_text or (provider_rows or static_rows)):
+    # A configured sheet that parses to zero rows returns no provider/static rows
+    # yet its parse failure must stay visible in the report.
+    if failures:
         state.web_failures.extend(failures)
 
 

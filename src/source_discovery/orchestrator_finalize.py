@@ -366,6 +366,14 @@ def _build_failure_counter(failures: list[dict[str, Any]]) -> Counter[str]:
     return failure_counter
 
 
+def _sheet_directory_failure_reason(failures: list[dict[str, Any]]) -> str:
+    for failure in failures:
+        error = str(failure.get("error") or "").strip()
+        if error:
+            return error
+    return ""
+
+
 def _build_sheet_directory_summary(
     *,
     failures: list[dict[str, Any]],
@@ -385,6 +393,7 @@ def _build_sheet_directory_summary(
             str(failure.get("stage")) == "directory_parse" for failure in sheet_directory_failures
         ),
         "failureCount": len(sheet_directory_failures),
+        "failureReason": _sheet_directory_failure_reason(sheet_directory_failures),
         "generatedCount": int(
             (summary.get("generatedCountByStage") or {}).get("sheet_directory", 0)
         ),

@@ -746,6 +746,27 @@ def studio_seeds_with_feed_recheck_priority() -> list[dict[str, Any]]:
     return [*recheck, *seeds]
 
 
+def _retired_sheet_directory_ids() -> frozenset[str]:
+    from src.bridge.source_registry_sheet_cleanup import DEAD_SHEET_ID
+
+    token = str(DEAD_SHEET_ID or "").strip().lower()
+    return frozenset({token}) if token else frozenset()
+
+
+def sheet_directory_section_is_retired(section: Any) -> bool:
+    """True when a saved sheetDirectory section still names the dead sheet."""
+    if not isinstance(section, dict):
+        return False
+    dead_ids = _retired_sheet_directory_ids()
+    if not dead_ids:
+        return False
+    for key in ("sheetId", "sheetUrl", "url", "selectedCsvUrl"):
+        value = str(section.get(key) or "").strip().lower()
+        if value and any(dead_id in value for dead_id in dead_ids):
+            return True
+    return False
+
+
 def load_discovery_config(config_path: Path | str | None = None) -> dict[str, Any]:
     path = Path(config_path) if config_path is not None else Path(DISCOVERY_CONFIG_PATH)
     payload = {
@@ -768,6 +789,8 @@ def load_discovery_config(config_path: Path | str | None = None) -> dict[str, An
             payload[key] = merged
             continue
         payload[key] = dict(value)
+    if sheet_directory_section_is_retired(payload.get("sheetDirectory")):
+        payload.pop("sheetDirectory", None)
     return payload
 
 
