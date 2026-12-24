@@ -1080,9 +1080,10 @@ def _removed_non_game_targets(
         if not isinstance(row, dict):
             continue
         availability_id = str(row.get("availabilityId") or "").strip()
-        lifecycle_key = keys_by_id.get(availability_id, "")
-        if availability_id and lifecycle_key:
-            targets.append((lifecycle_key, availability_id, row))
+        if not availability_id:
+            continue
+        lifecycle_key = keys_by_id.get(availability_id) or f"availability:{availability_id}"
+        targets.append((lifecycle_key, availability_id, row))
     return targets
 
 
@@ -1104,9 +1105,20 @@ def _stage_removed_non_game_closures(
             "checkedAt": checked_at,
             "source": "non_game_cleanup",
         }
-        next_entry = apply_direct_availability_evidence(
-            dict(lifecycle.get(lifecycle_key) or {}), evidence
-        )
+        base_entry = dict(lifecycle.get(lifecycle_key) or {})
+        if not base_entry:
+            base_entry = {
+                "availabilityId": availability_id,
+                "title": str(row.get("title") or "").strip(),
+                "company": str(row.get("company") or "").strip(),
+                "jobLink": str(row.get("jobLink") or "").strip(),
+                "source": str(row.get("source") or "").strip(),
+                "sourceJobId": str(row.get("sourceJobId") or "").strip(),
+                "firstSeenAt": str(row.get("firstSeenAt") or checked_at),
+                "lastSeenAt": str(row.get("lastSeenAt") or checked_at),
+                "dedupKey": str(row.get("dedupKey") or "").strip(),
+            }
+        next_entry = apply_direct_availability_evidence(base_entry, evidence)
         try:
             capture_availability_tombstone(tombstones, row, next_entry)
         except (TypeError, ValueError) as exc:
