@@ -101,6 +101,7 @@ def test_run_discovery_with_auto_approval_off_stages_pending_through_sqlite() ->
                 # staged as pending rather than promoted.
                 assert [source_identity(row) for row in current["active"]] == ["seeded-active"]
                 assert [str(row.get("name")) for row in current["pending"]] == ["Authority Static"]
+                assert current["pending"][0]["pendingReason"] == "auto_approval_disabled"
     finally:
         close_storage_stores()
 

@@ -429,6 +429,46 @@ def _board_duplicate_blocks_approval(
     return True
 
 
+PENDING_WAIT_REASON_AUTO_APPROVAL_DISABLED = "auto_approval_disabled"
+
+
+def _pending_wait_reason(
+    row: dict[str, Any],
+    report_row: dict[str, Any] | None = None,
+    *,
+    blocked_reason: str = "",
+) -> str:
+    """Explain why a pending row was not approved, in one stored token."""
+    if blocked_reason:
+        return blocked_reason
+    report = as_json_object(report_row)
+    if _conflict_veto_applies(row, report_row):
+        for value in (row.get("pendingReason"), row.get("stateChangedBy"), row.get("approvedBy")):
+            token = str(value or "").strip().lower()
+            if token in AUTO_APPROVAL_BLOCKED_PENDING_REASONS:
+                return token
+        return "conflict_veto"
+    if bool(row.get("deferred")):
+        return "deferred_candidate"
+    if row_has_weak_signal(row, report):
+        return "weak_signal"
+    if _discovery_row_has_blocking_state(row, report):
+        return "blocking_state"
+    if _discovery_jobs_count(row, report) <= 0:
+        return "no_jobs"
+    if _discovery_row_has_blocking_error(row, report):
+        return "probe_error"
+    return "manual_review"
+
+
+def _with_pending_wait_reason(row: dict[str, Any], reason: str) -> dict[str, Any]:
+    """Keep a stored reason; fill a blank one so no pending row waits silently."""
+    updated = dict(row)
+    if not str(updated.get("pendingReason") or "").strip():
+        updated["pendingReason"] = reason
+    return updated
+
+
 def _auto_approve_pending_rows(
     pending_rows: list[dict[str, Any]],
     *,
@@ -449,7 +489,7 @@ def _auto_approve_pending_rows(
     for row in pending_rows:
         row_id = source_identity(row)
         if row_id and row_id in blocked_ids:
-            remaining.append(dict(row))
+            remaining.append(_with_pending_wait_reason(row, "routing_conflict"))
             continue
         report_row = report_candidates_by_id.get(row_id)
         merged_row = dict(report_row or row)
@@ -466,7 +506,7 @@ def _auto_approve_pending_rows(
                 duplicates=duplicates,
             )
         ):
-            remaining.append(dict(row))
+            remaining.append(_with_pending_wait_reason(row, "duplicate_of_existing"))
             continue
         if _static_alias_blocks_auto_approval(
             row,
@@ -475,7 +515,7 @@ def _auto_approve_pending_rows(
             moved_aliases=moved_static_aliases,
             blocked_ids=blocked_ids,
         ):
-            remaining.append(dict(row))
+            remaining.append(_with_pending_wait_reason(row, "static_alias_duplicate"))
             continue
         if _pending_row_is_auto_approvable(row, report_row=report_row):
             _append_auto_approved_row(
@@ -488,7 +528,7 @@ def _auto_approve_pending_rows(
                 promotion_reason=promotion_reason,
             )
         else:
-            remaining.append(dict(row))
+            remaining.append(_with_pending_wait_reason(row, _pending_wait_reason(row, report_row)))
     return moved, remaining, moved_ids, moved_static_aliases, blocked_ids
 
 
@@ -639,7 +679,14 @@ def apply_discovery_auto_approval(
             "rejected": unique_sources(normalized_state["rejected"]),
         }
     else:
-        next_state = normalized_state
+        next_state = {
+            "active": normalized_state["active"],
+            "pending": [
+                _with_pending_wait_reason(row, PENDING_WAIT_REASON_AUTO_APPROVAL_DISABLED)
+                for row in normalized_state["pending"]
+            ],
+            "rejected": normalized_state["rejected"],
+        }
 
     # One source of truth: approvals are the rows moved from pending to active now.
     approved_count = len(moved)
