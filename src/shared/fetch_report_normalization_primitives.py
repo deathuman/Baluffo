@@ -119,6 +119,28 @@ _PARTIAL_FAILURE_NUMBER_KEYS = (
 )
 
 
+def _board_timing_fields(source: dict[str, Any]) -> dict[str, Any]:
+    """Carry per-board timing and outcome fields through report normalization."""
+    fields: dict[str, Any] = {}
+    for key in ("startedAt", "finishedAt"):
+        value = _clean_text(source.get(key))
+        if value:
+            fields[key] = value
+    deadline_kind = _clean_text(source.get("deadlineKind"))
+    if deadline_kind:
+        fields["deadlineKind"] = deadline_kind
+    outcome = _clean_text(source.get("outcome")).lower()
+    if outcome:
+        fields["outcome"] = outcome
+    if source.get("boardTimeoutMs") is not None:
+        fields["boardTimeoutMs"] = _clamped_int(source.get("boardTimeoutMs"))
+    if source.get("timedOut"):
+        fields["timedOut"] = True
+    if source.get("retryEligible"):
+        fields["retryEligible"] = True
+    return fields
+
+
 def _partial_failure_fields(source: dict[str, Any]) -> dict[str, Any]:
     """Carry provider-family partial failure evidence without dropping it on normalize."""
     fields: dict[str, Any] = {}
@@ -342,6 +364,7 @@ def normalize_fetch_report_source_row_base(
     # loader-to-output flow, which is why it can read 0 for a fully filtered family.
     payload.update(_parser_accounting_fields(src, clean_text_func=clean_text_func))
     payload.update(_partial_failure_fields(src))
+    payload.update(_board_timing_fields(src))
     # Additive: a stored report written before this key backfills from the same row
     # fields, so Retry classifies old reports too instead of treating every source as
     # unclassified and re-queuing the dead ones.
@@ -469,5 +492,6 @@ def coerce_fetch_report_detail_row(detail: Any) -> dict[str, Any] | None:
         value = _clean_text(candidate.get(key))
         if value:
             row[key] = value
+    row.update(_board_timing_fields(candidate))
     row.update(_parser_accounting_fields(candidate))
     return row

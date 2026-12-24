@@ -11,6 +11,7 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused provider adapter
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable
 from typing import Any
 
@@ -51,6 +52,8 @@ def _dispatch_provider_api(
     registry_entries_fn: Callable[[str], list[dict[str, Any]]] | None = None,
     try_playwright: Callable[[str, int], tuple[str, str]] | None = None,
     board_keys: frozenset[str] | None = None,
+    progress_callback: Callable[..., Any] | None = None,
+    board_timeout_s: float | None = None,
 ) -> list[RawJob]:
     ensure_provider_plugins()
     plugin, _selection = default_registry.select(
@@ -70,6 +73,30 @@ def _dispatch_provider_api(
         run_kwargs["try_playwright"] = try_playwright
     if board_keys is not None:
         run_kwargs["board_keys"] = board_keys
+    run_fn = getattr(plugin, "run_fn", None)
+    run_fn_signature = None
+    if callable(run_fn):
+        try:
+            run_fn_signature = inspect.signature(run_fn)
+        except (TypeError, ValueError):
+            run_fn_signature = None
+    accepts_kwargs = bool(
+        run_fn_signature
+        and any(
+            parameter.kind == inspect.Parameter.VAR_KEYWORD
+            for parameter in run_fn_signature.parameters.values()
+        )
+    )
+
+    def _supports(key: str) -> bool:
+        if run_fn_signature is None:
+            return False
+        return accepts_kwargs or key in run_fn_signature.parameters
+
+    if progress_callback is not None and _supports("progress_callback"):
+        run_kwargs["progress_callback"] = progress_callback
+    if board_timeout_s is not None and _supports("board_timeout_s"):
+        run_kwargs["board_timeout_s"] = board_timeout_s
     rows = plugin.run(**run_kwargs)
     return list(rows)
 
@@ -96,6 +123,8 @@ def _make_sources_runner(
         force_refresh_all: bool = False,
         try_playwright: Callable[[str, int], tuple[str, str]] | None = None,
         board_keys: frozenset[str] | None = None,
+        progress_callback: Callable[..., Any] | None = None,
+        board_timeout_s: float | None = None,
     ) -> list[RawJob]:
         return _dispatch_provider_api(
             adapter_key,
@@ -107,6 +136,8 @@ def _make_sources_runner(
             force_refresh_all=force_refresh_all,
             try_playwright=try_playwright if accepts_try_playwright else None,
             board_keys=board_keys,
+            progress_callback=progress_callback,
+            board_timeout_s=board_timeout_s,
         )
 
     return runner

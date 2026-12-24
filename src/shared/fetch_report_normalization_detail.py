@@ -13,6 +13,7 @@ from typing import Any
 from src.shared.coerce import as_text as _clean_text
 from src.shared.fetch_report_normalization_loss import normalize_fetch_report_loss
 from src.shared.fetch_report_normalization_primitives import (
+    _board_timing_fields,
     _clamped_int,
     _clean_label,
     _clean_pages,
@@ -142,6 +143,7 @@ def normalize_jobs_fetch_report_detail_item(
     deadline_kind = clean_text_func(item.get("deadlineKind"))
     if deadline_kind:
         clean_item["deadlineKind"] = deadline_kind
+    clean_item.update(_board_timing_fields(item))
     enrich_fetch_report_source_row_metadata(
         clean_item,
         item,

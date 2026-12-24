@@ -18,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from functools import partial
 from html import unescape
 from types import ModuleType
 from typing import Any
@@ -33,11 +34,18 @@ from src.jobs.adapters.parsers.location import (
     parse_generic_location_fields,
 )
 from src.jobs.adapters.plugins.provider_api.lifecycle import (
-    apply_provider_cache_decision as _apply_structured_cache_decision,
-)
-from src.jobs.adapters.plugins.provider_api.lifecycle import (
+    ProviderBoardTimeoutError,
+    emit_provider_board_progress,
+    finalize_provider_board_report,
+    mark_provider_board_timeout,
+    provider_family_deadline,
     provider_family_status,
     provider_partial_failure_summary,
+    resolve_provider_board_timeout_s,
+    run_provider_board_with_timeout,
+)
+from src.jobs.adapters.plugins.provider_api.lifecycle import (
+    apply_provider_cache_decision as _apply_structured_cache_decision,
 )
 from src.jobs.adapters.plugins.provider_api.source_errors import (
     EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS,
@@ -53,6 +61,7 @@ from src.jobs.location_lookup import is_valid_country_code
 from src.jobs.normalizers import normalize_country
 from src.jobs.registry import registry_entries
 from src.jobs.text_utils import clean_text, norm_text, normalize_url
+from src.shared.utils import now_iso
 
 certifi: ModuleType | None
 try:
@@ -1010,78 +1019,270 @@ def _finalize_structured_entry_report(
         )
 
 
-def _run_structured_listing_sources(
+@dataclass
+class _StructuredFamilyRun:
+    """One structured-family run's per-board execution, timing, and progress."""
+
+    adapter_name: str
+    registry_adapter: str
+    default_error: str
+    build_url: Callable[[dict[str, Any]], str]
+    collect_board: Callable[[str, str, str, list[str]], _StructuredRowsResult]
+    source_state_rows: dict[str, dict[str, Any]] | None
+    force_refresh_all: bool
+    progress_callback: Callable[..., Any] | None
+    board_bound_s: float
+    family_deadline: float | None
+    sources: list[dict[str, Any]]
+    progress_state: dict[str, int]
+
+    def _emit(self, board_name: str, board_url: str, board_index: int, outcome: str = "") -> None:
+        if outcome:
+            self.progress_state["completed"] += 1
+            if outcome in {"failed", "timed_out"}:
+                self.progress_state["failed"] += 1
+            if outcome == "timed_out":
+                self.progress_state["timedOut"] += 1
+        emit_provider_board_progress(
+            self.progress_callback,
+            adapter_name=self.adapter_name,
+            board_name=board_name,
+            board_url=board_url,
+            board_index=board_index,
+            board_total=len(self.sources),
+            completed=int(self.progress_state["completed"]),
+            failed=int(self.progress_state["failed"]),
+            timed_out=int(self.progress_state["timedOut"]),
+            outcome=outcome,
+        )
+
+    def _deadline(self) -> tuple[float, str, str, bool]:
+        if self.family_deadline is None:
+            return self.board_bound_s, "board_timeout", "", False
+        remaining = self.family_deadline - time.monotonic()
+        if remaining <= 0:
+            return (
+                0.0,
+                "family_ceiling",
+                "family safety ceiling timeout: timed out before board start",
+                True,
+            )
+        if remaining < self.board_bound_s:
+            return (
+                remaining,
+                "family_ceiling",
+                f"family safety ceiling timeout: timed out after {remaining:.1f}s "
+                "before the board finished",
+                False,
+            )
+        return self.board_bound_s, "board_timeout", "", False
+
+    def _execute_board(
+        self,
+        *,
+        source_name: str,
+        studio: str,
+        listing_url: str,
+        base_report: dict[str, Any],
+    ) -> tuple[dict[str, Any], _StructuredRowsResult, list[str]]:
+        entry_report = dict(base_report)
+        if not listing_url:
+            entry_report["status"] = "error"
+            entry_report["error"] = self.default_error
+            return (
+                entry_report,
+                _StructuredRowsResult(discovered_candidates=0, emitted_rows=[]),
+                [f"{self.adapter_name}:{source_name}: {self.default_error}"],
+            )
+        if _skip_structured_for_cache(entry_report):
+            return (
+                entry_report,
+                _StructuredRowsResult(discovered_candidates=0, emitted_rows=[]),
+                [],
+            )
+        board_errors: list[str] = []
+        try:
+            result = self.collect_board(listing_url, source_name, studio, board_errors)
+        except EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS as exc:
+            reraise_unexpected_provider_api_source_exception(exc)
+            entry_report["status"] = "error"
+            entry_report["error"] = str(exc)
+            return (
+                entry_report,
+                _StructuredRowsResult(discovered_candidates=0, emitted_rows=[]),
+                [*board_errors, str(exc)],
+            )
+        for row in result.emitted_rows:
+            row["adapter"] = self.adapter_name
+            row["studio"] = studio
+            row["source"] = source_name
+        return entry_report, result, board_errors
+
+    def _record_timeout(
+        self,
+        base_report: dict[str, Any],
+        *,
+        errors: list[str],
+        details: list[dict[str, Any]],
+        source_name: str,
+        listing_url: str,
+        board_index: int,
+        started_monotonic: float,
+        timeout_s: float,
+        deadline_kind: str,
+        detail: str,
+    ) -> None:
+        mark_provider_board_timeout(
+            base_report,
+            adapter_name=self.adapter_name,
+            source_name=source_name,
+            bound_s=self.board_bound_s,
+            deadline_kind=deadline_kind,
+            timeout_s=timeout_s,
+            started_monotonic=started_monotonic,
+            detail=detail,
+        )
+        errors.append(str(base_report["error"]))
+        details.append(base_report)
+        self._emit(source_name, listing_url, board_index, "timed_out")
+
+    def run_board(
+        self,
+        board_index: int,
+        source: dict[str, Any],
+        *,
+        errors: list[str],
+        details: list[dict[str, Any]],
+        jobs: list[dict[str, Any]],
+    ) -> None:
+        source_name, studio = _structured_source_identity(source, self.registry_adapter)
+        listing_url = self.build_url(source)
+        started_monotonic = time.perf_counter()
+        base_report = _structured_entry_report(
+            adapter_name=self.adapter_name,
+            studio=studio,
+            source_name=source_name,
+            source_id=clean_text(source.get("id")),
+        )
+        base_report["startedAt"] = now_iso()
+        base_report["boardTimeoutMs"] = max(0, int(round(self.board_bound_s * 1000)))
+        _apply_structured_cache_decision(
+            entry_report=base_report,
+            source_name=source_name,
+            adapter_name=self.adapter_name,
+            source_state_rows=self.source_state_rows,
+            force_refresh_all=self.force_refresh_all,
+        )
+        self._emit(source_name, listing_url, board_index)
+        timeout_to_use, deadline_kind, detail, exhausted = self._deadline()
+        if exhausted:
+            self._record_timeout(
+                base_report,
+                errors=errors,
+                details=details,
+                source_name=source_name,
+                listing_url=listing_url,
+                board_index=board_index,
+                started_monotonic=started_monotonic,
+                timeout_s=0.0,
+                deadline_kind=deadline_kind,
+                detail=detail,
+            )
+            return
+        try:
+            entry_report, result, board_errors = run_provider_board_with_timeout(
+                partial(
+                    self._execute_board,
+                    source_name=source_name,
+                    studio=studio,
+                    listing_url=listing_url,
+                    base_report=base_report,
+                ),
+                board_name=source_name,
+                timeout_s=timeout_to_use,
+                deadline_kind=deadline_kind,
+            )
+        except ProviderBoardTimeoutError:
+            self._record_timeout(
+                base_report,
+                errors=errors,
+                details=details,
+                source_name=source_name,
+                listing_url=listing_url,
+                board_index=board_index,
+                started_monotonic=started_monotonic,
+                timeout_s=timeout_to_use,
+                deadline_kind=deadline_kind,
+                detail=detail,
+            )
+            return
+        finalize_provider_board_report(
+            entry_report,
+            started_monotonic=started_monotonic,
+            timeout_ms=self.board_bound_s * 1000,
+        )
+        _finalize_structured_entry_report(entry_report, result)
+        errors.extend(board_errors)
+        jobs.extend(result.emitted_rows)
+        details.append(entry_report)
+        outcome = clean_text(entry_report.get("outcome")) or (
+            "ok" if clean_text(entry_report.get("status")).lower() == "ok" else "failed"
+        )
+        self._emit(source_name, listing_url, board_index, outcome)
+
+
+def _run_structured_family(
     *,
     adapter_name: str,
     registry_adapter: str,
     default_error: str,
-    parse_listing,
-    build_url,
-    fetch_text: Callable[[str, int], str],
+    build_url: Callable[[dict[str, Any]], str],
+    collect_board: Callable[[str, str, str, list[str]], _StructuredRowsResult],
     timeout_s: int,
     retries: int,
     backoff_s: float,
     source_state_rows: dict[str, dict[str, Any]] | None = None,
     force_refresh_all: bool = False,
+    progress_callback: Callable[..., Any] | None = None,
+    board_timeout_s: float | None = None,
 ) -> list[dict[str, Any]]:
     jobs: list[dict[str, Any]] = []
     errors: list[str] = []
     details: list[dict[str, Any]] = []
-    for source in registry_entries(registry_adapter):
-        source_name, studio = _structured_source_identity(source, registry_adapter)
-        listing_url = build_url(source)
-        entry_report = _structured_entry_report(
-            adapter_name=adapter_name,
-            studio=studio,
-            source_name=source_name,
-            source_id=clean_text(source.get("id")),
+    sources = list(registry_entries(registry_adapter))
+    board_bound_s = resolve_provider_board_timeout_s(
+        board_timeout_s=board_timeout_s,
+        retries=retries,
+        timeout_s=timeout_s,
+        backoff_s=backoff_s,
+        source_state_rows=source_state_rows,
+        source_names=[
+            _structured_source_identity(source, registry_adapter)[0] for source in sources
+        ],
+    )
+    family_deadline, _family_ceiling_s = provider_family_deadline()
+    run = _StructuredFamilyRun(
+        adapter_name=adapter_name,
+        registry_adapter=registry_adapter,
+        default_error=default_error,
+        build_url=build_url,
+        collect_board=collect_board,
+        source_state_rows=source_state_rows,
+        force_refresh_all=force_refresh_all,
+        progress_callback=progress_callback,
+        board_bound_s=board_bound_s,
+        family_deadline=family_deadline,
+        sources=sources,
+        progress_state={"completed": 0, "failed": 0, "timedOut": 0},
+    )
+    for board_index, source in enumerate(sources, start=1):
+        run.run_board(
+            board_index,
+            source,
+            errors=errors,
+            details=details,
+            jobs=jobs,
         )
-        _apply_structured_cache_decision(
-            entry_report=entry_report,
-            source_name=source_name,
-            adapter_name=adapter_name,
-            source_state_rows=source_state_rows,
-            force_refresh_all=force_refresh_all,
-        )
-        if not listing_url:
-            entry_report["status"] = "error"
-            entry_report["error"] = default_error
-            details.append(entry_report)
-            continue
-        if _skip_structured_for_cache(entry_report):
-            details.append(entry_report)
-            continue
-        board_errors: list[str] = []
-        try:
-            result = _collect_structured_rows(
-                listing_url=listing_url,
-                adapter_name=adapter_name,
-                source_name=source_name,
-                studio=studio,
-                parse_listing=parse_listing,
-                fetch_text=fetch_text,
-                timeout_s=timeout_s,
-                retries=retries,
-                backoff_s=backoff_s,
-                errors=board_errors,
-            )
-        except EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS as exc:
-            reraise_unexpected_provider_api_source_exception(exc)
-            entry_report["status"] = "error"
-            entry_report["error"] = str(exc)
-            errors.extend(board_errors)
-            errors.append(str(exc))
-            board_errors = []
-            result = _StructuredRowsResult(discovered_candidates=0, emitted_rows=[])
-        errors.extend(board_errors)
-        _finalize_structured_entry_report(entry_report, result)
-        for row in result.emitted_rows:
-            row["adapter"] = adapter_name
-            row["studio"] = studio
-            row["source"] = source_name
-        jobs.extend(result.emitted_rows)
-        details.append(entry_report)
-
     partial_failure = provider_partial_failure_summary(details, errors)
     family_status = provider_family_status(details, errors)
     diagnostics_kwargs: dict[str, Any] = {
@@ -1097,6 +1298,54 @@ def _run_structured_listing_sources(
     return jobs
 
 
+def _run_structured_listing_sources(
+    *,
+    adapter_name: str,
+    registry_adapter: str,
+    default_error: str,
+    parse_listing,
+    build_url,
+    fetch_text: Callable[[str, int], str],
+    timeout_s: int,
+    retries: int,
+    backoff_s: float,
+    source_state_rows: dict[str, dict[str, Any]] | None = None,
+    force_refresh_all: bool = False,
+    progress_callback: Callable[..., Any] | None = None,
+    board_timeout_s: float | None = None,
+) -> list[dict[str, Any]]:
+    def collect_board(
+        listing_url: str, source_name: str, studio: str, board_errors: list[str]
+    ) -> _StructuredRowsResult:
+        return _collect_structured_rows(
+            listing_url=listing_url,
+            adapter_name=adapter_name,
+            source_name=source_name,
+            studio=studio,
+            parse_listing=parse_listing,
+            fetch_text=fetch_text,
+            timeout_s=timeout_s,
+            retries=retries,
+            backoff_s=backoff_s,
+            errors=board_errors,
+        )
+
+    return _run_structured_family(
+        adapter_name=adapter_name,
+        registry_adapter=registry_adapter,
+        default_error=default_error,
+        build_url=build_url,
+        collect_board=collect_board,
+        timeout_s=timeout_s,
+        retries=retries,
+        backoff_s=backoff_s,
+        source_state_rows=source_state_rows,
+        force_refresh_all=force_refresh_all,
+        progress_callback=progress_callback,
+        board_timeout_s=board_timeout_s,
+    )
+
+
 def run_bamboohr_sources_source(
     *,
     fetch_text: Callable[[str, int], str],
@@ -1105,6 +1354,8 @@ def run_bamboohr_sources_source(
     backoff_s: float,
     source_state_rows: dict[str, dict[str, Any]] | None = None,
     force_refresh_all: bool = False,
+    progress_callback: Callable[..., Any] | None = None,
+    board_timeout_s: float | None = None,
 ) -> list[dict[str, Any]]:
     def parse_bamboohr_with_list_fallback(
         html: str,
@@ -1138,6 +1389,8 @@ def run_bamboohr_sources_source(
         backoff_s=backoff_s,
         source_state_rows=source_state_rows,
         force_refresh_all=force_refresh_all,
+        progress_callback=progress_callback,
+        board_timeout_s=board_timeout_s,
     )
 
 
@@ -1149,69 +1402,35 @@ def run_workday_sources_source(
     backoff_s: float,
     source_state_rows: dict[str, dict[str, Any]] | None = None,
     force_refresh_all: bool = False,
+    progress_callback: Callable[..., Any] | None = None,
+    board_timeout_s: float | None = None,
 ) -> list[dict[str, Any]]:
-    jobs: list[dict[str, Any]] = []
-    errors: list[str] = []
-    details: list[dict[str, Any]] = []
-    for source in registry_entries("workday"):
-        source_name, studio = _structured_source_identity(source, "workday")
-        listing_url = _default_listing_url(source)
-        entry_report = _structured_entry_report(
+    def collect_board(
+        listing_url: str, source_name: str, studio: str, board_errors: list[str]
+    ) -> _StructuredRowsResult:
+        return _collect_workday_rows(
+            listing_url=listing_url,
             adapter_name="workday",
+            source_name=source_name,
             studio=studio,
-            source_name=source_name,
-            source_id=clean_text(source.get("id")),
+            fetch_text=fetch_text,
+            timeout_s=timeout_s,
+            retries=retries,
+            backoff_s=backoff_s,
+            errors=board_errors,
         )
-        _apply_structured_cache_decision(
-            entry_report=entry_report,
-            source_name=source_name,
-            adapter_name="workday",
-            source_state_rows=source_state_rows,
-            force_refresh_all=force_refresh_all,
-        )
-        if not listing_url:
-            entry_report["status"] = "error"
-            entry_report["error"] = "missing listing_url/pages"
-            details.append(entry_report)
-            continue
-        if _skip_structured_for_cache(entry_report):
-            details.append(entry_report)
-            continue
-        try:
-            result = _collect_workday_rows(
-                listing_url=listing_url,
-                adapter_name="workday",
-                source_name=source_name,
-                studio=studio,
-                fetch_text=fetch_text,
-                timeout_s=timeout_s,
-                retries=retries,
-                backoff_s=backoff_s,
-                errors=errors,
-            )
-        except EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS as exc:
-            reraise_unexpected_provider_api_source_exception(exc)
-            entry_report["status"] = "error"
-            entry_report["error"] = str(exc)
-            result = _StructuredRowsResult(discovered_candidates=0, emitted_rows=[])
-        _finalize_structured_entry_report(entry_report, result)
-        for row in result.emitted_rows:
-            row["adapter"] = "workday"
-            row["studio"] = studio
-            row["source"] = source_name
-        jobs.extend(result.emitted_rows)
-        details.append(entry_report)
 
-    partial_failure = provider_partial_failure_summary(details, errors)
-    family_status = provider_family_status(details, errors)
-    diagnostics_kwargs: dict[str, Any] = {
-        "adapter": "workday",
-        "studio": "multiple",
-        "details": details,
-        "partial_errors": errors,
-        "family_status": family_status,
-    }
-    if partial_failure is not None:
-        diagnostics_kwargs["partial_failure"] = partial_failure
-    set_source_diagnostics("workday_sources", **diagnostics_kwargs)
-    return jobs
+    return _run_structured_family(
+        adapter_name="workday",
+        registry_adapter="workday",
+        default_error="missing listing_url/pages",
+        build_url=_default_listing_url,
+        collect_board=collect_board,
+        timeout_s=timeout_s,
+        retries=retries,
+        backoff_s=backoff_s,
+        source_state_rows=source_state_rows,
+        force_refresh_all=force_refresh_all,
+        progress_callback=progress_callback,
+        board_timeout_s=board_timeout_s,
+    )

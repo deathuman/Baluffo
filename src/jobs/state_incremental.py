@@ -258,6 +258,24 @@ def _next_eligible_decision(
     return _future_next_eligible_decision(entry)
 
 
+def _early_provider_cache_decision(
+    entry: dict[str, Any],
+    now_dt: datetime,
+    effective_adapter: str,
+    respect_quarantine: bool,
+) -> dict[str, str] | None:
+    if respect_quarantine:
+        quarantine = _quarantine_decision(entry, now_dt)
+        if quarantine:
+            return quarantine
+    if effective_adapter != "static" and norm_text(entry.get("lastStatus")) == "error":
+        # A failed provider board must retry automatically on the next run; the
+        # freshness window it may have earned before the failure cannot park it.
+        # Quarantine still owns repeated failures and circuit braking.
+        return {"cacheDecision": "run_now", "cacheDecisionReason": "provider_error_retry"}
+    return None
+
+
 def get_incremental_cache_decision(
     source_name: str,
     state_rows: dict[str, dict[str, Any]],
@@ -273,10 +291,11 @@ def get_incremental_cache_decision(
         return {"cacheDecision": "run_now", "cacheDecisionReason": "no_cache_state"}
     effective_adapter = adapter_for_cache(source_name, entry, adapter=adapter)
     now_dt = datetime.now(UTC)
-    if respect_quarantine:
-        quarantine = _quarantine_decision(entry, now_dt)
-        if quarantine:
-            return quarantine
+    early_decision = _early_provider_cache_decision(
+        entry, now_dt, effective_adapter, respect_quarantine
+    )
+    if early_decision:
+        return early_decision
     no_jobs_recheck = _no_jobs_recheck_decision(entry, now_dt)
     if no_jobs_recheck:
         return no_jobs_recheck

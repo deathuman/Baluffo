@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
+from functools import partial
 from typing import Any
 
 from src.ashby_board_urls import ashby_board_slug, ashby_source_api_url
@@ -30,12 +31,22 @@ from src.jobs.models import RawJob
 from src.jobs.registry import registry_entries
 from src.jobs.text_utils import clean_text
 from src.jobs.transport import apply_full_read_response_headers, conditional_revalidate_url
+from src.shared.utils import now_iso
 
 from .lifecycle import (
+    ProviderBoardTimeoutError,
     apply_parser_stats,
     apply_provider_cache_decision,
     build_provider_entry_report,
+    emit_provider_board_progress,
+    finalize_provider_board_report,
+    mark_provider_board_timeout,
+    provider_failed_board_count,
+    provider_family_deadline,
+    provider_http_429_board_count,
     provider_revalidate_not_modified,
+    resolve_provider_board_timeout_s,
+    run_provider_board_with_timeout,
     skip_provider_for_cache,
 )
 from .source_errors import (
@@ -71,11 +82,16 @@ class _RequestPacer:
         if self._interval_s <= 0:
             return
         with self._lock:
+            now = time.monotonic()
+            start_at = now
             if self._last_started is not None:
-                remaining = self._interval_s - (time.monotonic() - self._last_started)
-                if remaining > 0:
-                    time.sleep(remaining)
-            self._last_started = time.monotonic()
+                start_at = max(now, self._last_started + self._interval_s)
+            self._last_started = start_at
+        delay = start_at - now
+        if delay > 0:
+            # Sleep outside the lock: an abandoned timed-out board worker must
+            # never hold the pacer and block the sibling boards behind it.
+            time.sleep(delay)
 
 
 def _retry_after_header_value(exc: Exception) -> str:
@@ -521,6 +537,248 @@ def _apply_parse_accounting(
     entry_report["keptCount"] = len(parsed)
 
 
+@dataclass
+class _JsonFeedBoardRun:
+    """One family run's per-board execution, timing, and progress state."""
+
+    adapter_name: str
+    registry_adapter: str
+    default_error: str
+    parse_payload: ParsePayload | None
+    build_url: BuildUrl
+    payload_count: PayloadCount | None
+    fetch_text: Callable[[str, int], str]
+    fetch_payload: FetchPayload | None
+    timeout_s: int
+    retries: int
+    backoff_s: float
+    source_state_rows: dict[str, dict[str, object]] | None
+    force_refresh_all: bool
+    parse_payload_with_stats: ParsePayloadWithStats | None
+    source_slug: SourceSlug | None
+    retry_after: Callable[[Exception], float] | None
+    progress_callback: Callable[..., Any] | None
+    board_bound_s: float
+    family_deadline: float | None
+    sources_total: int
+    pacer: _RequestPacer
+    state_lock: Any
+    progress_state: dict[str, int]
+
+    def _emit(self, source_name: str, endpoint: str, board_index: int, outcome: str = "") -> None:
+        with self.state_lock:
+            if outcome:
+                self.progress_state["completed"] += 1
+                if outcome in {"failed", "timed_out"}:
+                    self.progress_state["failed"] += 1
+                if outcome == "timed_out":
+                    self.progress_state["timedOut"] += 1
+            # Callbacks may update one shared task file: emit under the lock so two
+            # boards finishing together cannot race their progress writes.
+            emit_provider_board_progress(
+                self.progress_callback,
+                adapter_name=self.adapter_name,
+                board_name=source_name,
+                board_url=endpoint,
+                board_index=board_index,
+                board_total=self.sources_total,
+                completed=int(self.progress_state["completed"]),
+                failed=int(self.progress_state["failed"]),
+                timed_out=int(self.progress_state["timedOut"]),
+                outcome=outcome,
+            )
+
+    def _deadline(self) -> tuple[float, str, str, bool]:
+        if self.family_deadline is None:
+            return self.board_bound_s, "board_timeout", "", False
+        remaining = self.family_deadline - time.monotonic()
+        if remaining <= 0:
+            return (
+                0.0,
+                "family_ceiling",
+                "family safety ceiling timeout: timed out before board start",
+                True,
+            )
+        if remaining < self.board_bound_s:
+            return (
+                remaining,
+                "family_ceiling",
+                f"family safety ceiling timeout: timed out after {remaining:.1f}s "
+                "before the board finished",
+                False,
+            )
+        return self.board_bound_s, "board_timeout", "", False
+
+    def _execute_board(
+        self,
+        source: dict[str, object],
+        *,
+        source_name: str,
+        studio: str,
+        endpoint: str,
+        base_report: dict[str, object],
+    ) -> tuple[list[RawJob], dict[str, object], str, str]:
+        source_jobs: list[RawJob] = []
+        error = ""
+        error_provider_url = ""
+        entry_report = dict(base_report)
+        if not endpoint:
+            entry_report["status"] = "error"
+            entry_report["error"] = self.default_error
+            error = f"{self.registry_adapter}:{source_name}: {self.default_error}"
+            return source_jobs, entry_report, error, error_provider_url
+        if skip_provider_for_cache(entry_report):
+            return source_jobs, entry_report, error, error_provider_url
+        self.pacer.wait()
+        if provider_revalidate_not_modified(
+            url=endpoint,
+            entry_report=entry_report,
+            source_name=source_name,
+            source_state_rows=self.source_state_rows,
+            timeout_s=self.timeout_s,
+            revalidate_url=conditional_revalidate_url,
+        ):
+            return source_jobs, entry_report, error, error_provider_url
+        try:
+            fetch_started = time.perf_counter()
+            captured: dict[str, str] = {}
+            payload = _resolve_json_feed_fetch(
+                endpoint,
+                self.fetch_payload,
+                self.fetch_text,
+                self.timeout_s,
+                self.retries,
+                self.backoff_s,
+                capture_headers=captured,
+                retry_after=self.retry_after,
+            )
+            apply_full_read_response_headers(entry_report, captured)
+            entry_report["fetchMs"] = _elapsed_ms(fetch_started)
+            parse_started = time.perf_counter()
+            parsed, parse_stats = _parse_with_optional_stats(
+                self.parse_payload,
+                self.parse_payload_with_stats,
+                source,
+                payload,
+                studio,
+            )
+            entry_report["parseMs"] = _elapsed_ms(parse_started)
+            _apply_parse_accounting(entry_report, parse_stats, payload, parsed, self.payload_count)
+            for row in parsed:
+                row["adapter"] = self.adapter_name
+                row["studio"] = studio
+            source_jobs.extend(parsed)
+        except EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS as exc:
+            reraise_unexpected_provider_api_source_exception(exc)
+            entry_report["status"] = "error"
+            entry_report["error"] = str(exc)
+            _apply_workable_429_cooldown(entry_report, self.adapter_name, exc)
+            error_provider_url = endpoint
+            error = f"{self.registry_adapter}:{source_name}: {exc}"
+        return source_jobs, entry_report, error, error_provider_url
+
+    def _record_timeout(
+        self,
+        base_report: dict[str, object],
+        *,
+        source_name: str,
+        endpoint: str,
+        board_index: int,
+        started_monotonic: float,
+        timeout_s: float,
+        deadline_kind: str,
+        detail: str,
+    ) -> tuple[list[RawJob], dict[str, object], str, str]:
+        mark_provider_board_timeout(
+            base_report,
+            adapter_name=self.adapter_name,
+            source_name=source_name,
+            bound_s=self.board_bound_s,
+            deadline_kind=deadline_kind,
+            timeout_s=timeout_s,
+            started_monotonic=started_monotonic,
+            detail=detail,
+        )
+        self._emit(source_name, endpoint, board_index, "timed_out")
+        return [], base_report, str(base_report["error"]), endpoint
+
+    def process_source(
+        self, board_index: int, source: dict[str, object]
+    ) -> tuple[list[RawJob], dict[str, object], str, str]:
+        source_name, studio = _json_feed_source_identity(source, self.registry_adapter)
+        endpoint = self.build_url(source)
+        board_slug = self.source_slug(source) if self.source_slug is not None else ""
+        started_monotonic = time.perf_counter()
+        base_report: dict[str, object] = build_provider_entry_report(
+            adapter_name=self.adapter_name,
+            studio=studio,
+            source_name=source_name,
+            extra=_entry_extra_for_board(
+                endpoint=endpoint,
+                board_slug=board_slug,
+                source_id=clean_text(source.get("id")),
+            ),
+        )
+        base_report["startedAt"] = now_iso()
+        base_report["boardTimeoutMs"] = max(0, int(round(self.board_bound_s * 1000)))
+        apply_provider_cache_decision(
+            entry_report=base_report,
+            source_name=source_name,
+            adapter_name=self.adapter_name,
+            source_state_rows=self.source_state_rows,
+            force_refresh_all=self.force_refresh_all,
+            url=endpoint,
+        )
+        self._emit(source_name, endpoint, board_index)
+        timeout_to_use, deadline_kind, detail, exhausted = self._deadline()
+        if exhausted:
+            return self._record_timeout(
+                base_report,
+                source_name=source_name,
+                endpoint=endpoint,
+                board_index=board_index,
+                started_monotonic=started_monotonic,
+                timeout_s=0.0,
+                deadline_kind=deadline_kind,
+                detail=detail,
+            )
+        try:
+            source_jobs, entry_report, error, error_provider_url = run_provider_board_with_timeout(
+                partial(
+                    self._execute_board,
+                    source,
+                    source_name=source_name,
+                    studio=studio,
+                    endpoint=endpoint,
+                    base_report=base_report,
+                ),
+                board_name=source_name,
+                timeout_s=timeout_to_use,
+                deadline_kind=deadline_kind,
+            )
+            finalize_provider_board_report(
+                entry_report,
+                started_monotonic=started_monotonic,
+                timeout_ms=self.board_bound_s * 1000,
+            )
+        except ProviderBoardTimeoutError:
+            return self._record_timeout(
+                base_report,
+                source_name=source_name,
+                endpoint=endpoint,
+                board_index=board_index,
+                started_monotonic=started_monotonic,
+                timeout_s=timeout_to_use,
+                deadline_kind=deadline_kind,
+                detail=detail,
+            )
+        outcome = clean_text(entry_report.get("outcome")) or (
+            "ok" if clean_text(entry_report.get("status")).lower() == "ok" else "failed"
+        )
+        self._emit(source_name, endpoint, board_index, outcome)
+        return source_jobs, entry_report, error, error_provider_url
+
+
 def _run_json_feed_sources(
     *,
     adapter_name: str,
@@ -541,107 +799,64 @@ def _run_json_feed_sources(
     source_fetch_concurrency: int = JSON_FEED_SOURCE_FETCH_CONCURRENCY,
     request_min_interval_s: float = 0.0,
     retry_after: Callable[[Exception], float] | None = None,
+    progress_callback: Callable[..., Any] | None = None,
+    board_timeout_s: float | None = None,
 ) -> list[RawJob]:
     jobs: list[RawJob] = []
     errors: list[str] = []
     details: list[dict[str, object]] = []
     provider_url = ""
-    pacer = _RequestPacer(request_min_interval_s)
-
-    def _process_source(
-        source: dict[str, object],
-    ) -> tuple[list[RawJob], dict[str, object], str, str]:
-        source_started = time.perf_counter()
-        source_name, studio = _json_feed_source_identity(source, registry_adapter)
-        endpoint = build_url(source)
-        source_jobs: list[RawJob] = []
-        error = ""
-        error_provider_url = ""
-        board_slug = source_slug(source) if source_slug is not None else ""
-        entry_report = build_provider_entry_report(
-            adapter_name=adapter_name,
-            studio=studio,
-            source_name=source_name,
-            extra=_entry_extra_for_board(
-                endpoint=endpoint,
-                board_slug=board_slug,
-                source_id=clean_text(source.get("id")),
-            ),
-        )
-        apply_provider_cache_decision(
-            entry_report=entry_report,
-            source_name=source_name,
-            adapter_name=adapter_name,
-            source_state_rows=source_state_rows,
-            force_refresh_all=force_refresh_all,
-            url=endpoint,
-        )
-        if not endpoint:
-            entry_report["status"] = "error"
-            entry_report["error"] = default_error
-            entry_report["durationMs"] = _elapsed_ms(source_started)
-            error = f"{registry_adapter}:{source_name}: {default_error}"
-            return source_jobs, entry_report, error, error_provider_url
-        if skip_provider_for_cache(entry_report):
-            entry_report["durationMs"] = _elapsed_ms(source_started)
-            return source_jobs, entry_report, error, error_provider_url
-        pacer.wait()
-        if provider_revalidate_not_modified(
-            url=endpoint,
-            entry_report=entry_report,
-            source_name=source_name,
-            source_state_rows=source_state_rows,
-            timeout_s=timeout_s,
-            revalidate_url=conditional_revalidate_url,
-        ):
-            entry_report["durationMs"] = _elapsed_ms(source_started)
-            return source_jobs, entry_report, error, error_provider_url
-        try:
-            fetch_started = time.perf_counter()
-            captured: dict[str, str] = {}
-            payload = _resolve_json_feed_fetch(
-                endpoint,
-                fetch_payload,
-                fetch_text,
-                timeout_s,
-                retries,
-                backoff_s,
-                capture_headers=captured,
-                retry_after=retry_after,
-            )
-            apply_full_read_response_headers(entry_report, captured)
-            entry_report["fetchMs"] = _elapsed_ms(fetch_started)
-            parse_started = time.perf_counter()
-            parsed, parse_stats = _parse_with_optional_stats(
-                parse_payload,
-                parse_payload_with_stats,
-                source,
-                payload,
-                studio,
-            )
-            entry_report["parseMs"] = _elapsed_ms(parse_started)
-            _apply_parse_accounting(entry_report, parse_stats, payload, parsed, payload_count)
-            for row in parsed:
-                row["adapter"] = adapter_name
-                row["studio"] = studio
-            source_jobs.extend(parsed)
-        except EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS as exc:
-            reraise_unexpected_provider_api_source_exception(exc)
-            entry_report["status"] = "error"
-            entry_report["error"] = str(exc)
-            _apply_workable_429_cooldown(entry_report, adapter_name, exc)
-            error_provider_url = endpoint
-            error = f"{registry_adapter}:{source_name}: {exc}"
-        entry_report["durationMs"] = _elapsed_ms(source_started)
-        return source_jobs, entry_report, error, error_provider_url
-
     sources = list(registry_entries(registry_adapter))
+    board_bound_s = resolve_provider_board_timeout_s(
+        board_timeout_s=board_timeout_s,
+        retries=retries,
+        timeout_s=timeout_s,
+        backoff_s=backoff_s,
+        source_state_rows=source_state_rows,
+        source_names=[
+            _json_feed_source_identity(source, registry_adapter)[0] for source in sources
+        ],
+    )
+    family_deadline, _family_ceiling_s = provider_family_deadline()
     concurrency = max(1, min(source_fetch_concurrency, len(sources) or 1))
+    run = _JsonFeedBoardRun(
+        adapter_name=adapter_name,
+        registry_adapter=registry_adapter,
+        default_error=default_error,
+        parse_payload=parse_payload,
+        build_url=build_url,
+        payload_count=payload_count,
+        fetch_text=fetch_text,
+        fetch_payload=fetch_payload,
+        timeout_s=timeout_s,
+        retries=retries,
+        backoff_s=backoff_s,
+        source_state_rows=source_state_rows,
+        force_refresh_all=force_refresh_all,
+        parse_payload_with_stats=parse_payload_with_stats,
+        source_slug=source_slug,
+        retry_after=retry_after,
+        progress_callback=progress_callback,
+        board_bound_s=board_bound_s,
+        family_deadline=family_deadline,
+        sources_total=len(sources),
+        pacer=_RequestPacer(request_min_interval_s),
+        state_lock=threading.Lock(),
+        progress_state={"completed": 0, "failed": 0, "timedOut": 0},
+    )
     if concurrency <= 1 or len(sources) <= 1:
-        results = [_process_source(source) for source in sources]
+        results = [
+            run.process_source(index, source) for index, source in enumerate(sources, start=1)
+        ]
     else:
         with ThreadPoolExecutor(max_workers=concurrency) as executor:
-            results = list(executor.map(_process_source, sources))
+            results = list(
+                executor.map(
+                    run.process_source,
+                    range(1, len(sources) + 1),
+                    sources,
+                )
+            )
     for source_jobs, entry_report, error, error_provider_url in results:
         entry_report["sourceFetchConcurrency"] = concurrency
         if source_jobs:
@@ -667,7 +882,7 @@ def _family_status(details: list[dict[str, object]], errors: list[str]) -> str:
     total = len(details)
     if total <= 1:
         return ""
-    failed = len(errors)
+    failed = provider_failed_board_count(details, errors)
     succeeded = sum(1 for detail in details if clean_text(detail.get("status")).lower() == "ok")
     cooling_down = sum(
         1
@@ -721,9 +936,9 @@ def _partial_failure_summary(
     if not errors:
         return None
     total = len(details)
-    failed = len(errors)
+    failed = provider_failed_board_count(details, errors)
     succeeded = sum(1 for detail in details if clean_text(detail.get("status")).lower() == "ok")
-    http_429 = sum(1 for error in errors if re.search(r"\b429\b", clean_text(error)))
+    http_429 = provider_http_429_board_count(details, errors)
     summary = f"{failed}/{total} boards failed"
     if http_429:
         summary += f" ({http_429} HTTP 429)"

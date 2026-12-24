@@ -9,16 +9,19 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused provider lifecyc
 from __future__ import annotations
 
 import re
+import threading
+import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from src.jobs.state_incremental import get_incremental_cache_decision
-from src.jobs.text_utils import clean_text, normalize_url
+from src.jobs.text_utils import clean_text, norm_text, normalize_url
 from src.jobs.transport import (
     apply_conditional_revalidate_result,
     conditional_revalidate_url,
     probe_retirement_active,
 )
+from src.shared.utils import now_iso
 
 
 def build_provider_entry_report(
@@ -92,12 +95,29 @@ def apply_provider_cache_decision(
     )
 
 
+def provider_failed_board_count(details: list[dict[str, object]], errors: list[str]) -> int:
+    """Count failed boards one board at a time, never one error string at a time."""
+    if not details:
+        return len(errors)
+    return sum(
+        1
+        for detail in details
+        if norm_text(detail.get("status")) == "error" or bool(detail.get("timedOut"))
+    )
+
+
+def provider_http_429_board_count(details: list[dict[str, object]], errors: list[str]) -> int:
+    if not details:
+        return sum(1 for error in errors if re.search(r"\b429\b", clean_text(error)))
+    return sum(1 for detail in details if re.search(r"\b429\b", clean_text(detail.get("error"))))
+
+
 def provider_family_status(details: list[dict[str, object]], errors: list[str]) -> str:
     """Family rollup while every board keeps its own outcome."""
     total = len(details)
     if total <= 1:
         return ""
-    failed = len(errors)
+    failed = provider_failed_board_count(details, errors)
     succeeded = sum(1 for detail in details if clean_text(detail.get("status")).lower() == "ok")
     cooling_down = sum(
         1
@@ -118,9 +138,9 @@ def provider_partial_failure_summary(
     if not errors:
         return None
     total = len(details)
-    failed = len(errors)
+    failed = provider_failed_board_count(details, errors)
     succeeded = sum(1 for detail in details if clean_text(detail.get("status")).lower() == "ok")
-    http_429 = sum(1 for error in errors if re.search(r"\b429\b", clean_text(error)))
+    http_429 = provider_http_429_board_count(details, errors)
     summary = f"{failed}/{total} boards failed"
     if http_429:
         summary += f" ({http_429} HTTP 429)"
@@ -271,3 +291,243 @@ def provider_revalidate_not_modified(
     entry_report["exclusionReason"] = "cache_not_modified_304"
     entry_report["cacheDecisionReason"] = "not_modified_304"
     return True
+
+
+# Measured wall time of one healthy provider board, in seconds, from
+# `_out/live-dump-2026-12-23/data/fetch-report-history` Workable board rows
+# (34 reports, 2,313 rows): p50 0.655 s, p95 28.504 s, p99 32.374 s, max 48.944 s.
+# The per-board bound is derived from this measured maximum and the configured
+# retry budget, never from a fresh arbitrary constant.
+MEASURED_PROVIDER_BOARD_MAX_S = 48.944
+
+
+class ProviderBoardTimeoutError(TimeoutError):
+    """One provider board exceeded its own bound; sibling boards keep running."""
+
+    def __init__(self, *, board_name: str, timeout_s: float, deadline_kind: str) -> None:
+        self.board_name = board_name
+        self.timeout_s = float(timeout_s)
+        self.deadline_kind = deadline_kind
+        super().__init__(
+            f"provider board timeout: timed out after {self.timeout_s:.3f}s ({deadline_kind})"
+        )
+
+
+def derive_provider_board_timeout_s(
+    *,
+    retries: int,
+    timeout_s: int,
+    backoff_s: float = 0.0,
+    source_state_rows: Mapping[str, Mapping[str, Any]] | None = None,
+    source_names: list[str] | tuple[str, ...] = (),
+) -> tuple[float, float]:
+    """Return ``(board_bound_s, measured_max_s)`` for one board attempt budget.
+
+    The bound is the measured per-board maximum (or a longer healthy board seen
+    in state) multiplied by the number of attempts the configured retry budget
+    allows, and never less than that retry budget's own wall time. A board that
+    hits the bound is reported and retried on the next run.
+    """
+    measured_max_s = float(MEASURED_PROVIDER_BOARD_MAX_S)
+    rows = source_state_rows if isinstance(source_state_rows, Mapping) else {}
+    for name in source_names:
+        entry = rows.get(name)
+        if not isinstance(entry, Mapping):
+            continue
+        if norm_text(entry.get("lastStatus")) == "error":
+            continue
+        try:
+            duration_s = float(entry.get("lastDurationMs") or 0) / 1000.0
+        except (TypeError, ValueError):
+            continue
+        if duration_s > measured_max_s:
+            measured_max_s = duration_s
+    attempts = max(1, int(retries or 0) + 1)
+    retry_wall_s = max(1.0, float(timeout_s or 0)) * attempts + max(
+        0.0, float(backoff_s or 0)
+    ) * max(0, int(retries or 0))
+    return round(max(measured_max_s, retry_wall_s) * attempts, 3), measured_max_s
+
+
+def resolve_provider_board_timeout_s(
+    *,
+    board_timeout_s: float | None,
+    retries: int,
+    timeout_s: int,
+    backoff_s: float,
+    source_state_rows: Mapping[str, Mapping[str, Any]] | None,
+    source_names: list[str] | tuple[str, ...],
+) -> float:
+    """Explicit test/override bound, or the measured-and-retry derived one."""
+    if board_timeout_s is not None:
+        return max(0.001, float(board_timeout_s))
+    bound_s, _measured_max_s = derive_provider_board_timeout_s(
+        retries=retries,
+        timeout_s=timeout_s,
+        backoff_s=backoff_s,
+        source_state_rows=source_state_rows,
+        source_names=source_names,
+    )
+    return bound_s
+
+
+def provider_family_deadline() -> tuple[float | None, float]:
+    """Return ``(deadline_monotonic, ceiling_s)`` keeping a finish reserve.
+
+    The family runner stops starting new boards just before the outer source
+    ceiling, so it can still write every detail row and its diagnostics before
+    the scheduler abandons the worker.
+    """
+    from src.jobs.common.config import fetch_source_ceiling_s
+
+    ceiling_s = float(fetch_source_ceiling_s())
+    if ceiling_s <= 0:
+        return None, ceiling_s
+    reserve_s = min(1.0, max(0.0, ceiling_s * 0.05))
+    return time.monotonic() + max(0.001, ceiling_s - reserve_s), ceiling_s
+
+
+def run_provider_board_with_timeout(
+    fn: Callable[[], Any],
+    *,
+    board_name: str,
+    timeout_s: float,
+    deadline_kind: str = "board_timeout",
+) -> Any:
+    """Run one board in a daemon thread and stop waiting at ``timeout_s``.
+
+    A wedged board's worker may stay blocked in an HTTP call; it is detached
+    with daemon=True and its result is ignored, while the family loop moves to
+    the next board. That is what keeps one slow board from losing its 69 peers.
+    """
+    if timeout_s <= 0:
+        raise ProviderBoardTimeoutError(
+            board_name=board_name, timeout_s=timeout_s, deadline_kind=deadline_kind
+        )
+    result: dict[str, Any] = {}
+
+    def _run() -> None:
+        try:
+            result["value"] = fn()
+        except BaseException as exc:  # pragma: no cover - re-raised on the caller thread
+            result["error"] = exc
+            result["traceback"] = exc.__traceback__
+
+    worker = threading.Thread(
+        target=_run,
+        name=f"provider-board-{board_name}"[:60],
+        daemon=True,
+    )
+    worker.start()
+    worker.join(float(timeout_s))
+    if worker.is_alive():
+        raise ProviderBoardTimeoutError(
+            board_name=board_name, timeout_s=timeout_s, deadline_kind=deadline_kind
+        )
+    if "error" in result:
+        error = result["error"]
+        traceback = result.get("traceback")
+        if isinstance(error, BaseException) and traceback is not None:
+            raise error.with_traceback(traceback)
+        raise error
+    return result.get("value")
+
+
+def finalize_provider_board_report(
+    entry_report: dict[str, Any],
+    *,
+    started_monotonic: float,
+    timeout_ms: float,
+    outcome: str = "",
+) -> None:
+    """Stamp finish time, duration and ok/failed/skipped/timed_out outcome."""
+    duration_ms = max(0, int(round((time.perf_counter() - started_monotonic) * 1000)))
+    entry_report["finishedAt"] = now_iso()
+    entry_report["durationMs"] = duration_ms
+    entry_report["boardTimeoutMs"] = max(0, int(round(float(timeout_ms))))
+    if outcome:
+        entry_report["outcome"] = outcome
+        return
+    status = norm_text(entry_report.get("status"))
+    if status == "ok":
+        entry_report["outcome"] = "ok"
+    elif status == "excluded":
+        entry_report["outcome"] = "skipped"
+    elif entry_report.get("timedOut"):
+        entry_report["outcome"] = "timed_out"
+    else:
+        entry_report["outcome"] = "failed"
+
+
+def mark_provider_board_timeout(
+    entry_report: dict[str, Any],
+    *,
+    adapter_name: str,
+    source_name: str,
+    bound_s: float,
+    deadline_kind: str,
+    timeout_s: float,
+    started_monotonic: float | None,
+    detail: str = "",
+) -> None:
+    """Write a timed-out board result that stays in the report and retries."""
+    elapsed_ms = (
+        max(0, int(round((time.perf_counter() - started_monotonic) * 1000)))
+        if started_monotonic is not None
+        else 0
+    )
+    if deadline_kind == "family_ceiling":
+        reason = detail or "family safety ceiling timeout: timed out before board start"
+    else:
+        reason = detail or f"provider board timeout: timed out after {timeout_s:.1f}s"
+    entry_report["status"] = "error"
+    entry_report["error"] = f"{adapter_name}:{source_name}: {reason}"
+    entry_report["timedOut"] = True
+    entry_report["retryEligible"] = True
+    entry_report["deadlineKind"] = deadline_kind
+    entry_report["classification"] = "timeout"
+    entry_report["outcome"] = "timed_out"
+    entry_report["finishedAt"] = now_iso()
+    entry_report["durationMs"] = elapsed_ms
+    entry_report["boardTimeoutMs"] = max(0, int(round(float(bound_s) * 1000)))
+
+
+def emit_provider_board_progress(
+    progress_callback: Callable[..., Any] | None,
+    *,
+    adapter_name: str,
+    board_name: str,
+    board_url: str,
+    board_index: int,
+    board_total: int,
+    completed: int,
+    failed: int,
+    timed_out: int,
+    outcome: str = "",
+) -> None:
+    """Report one board start/finish without changing the work-item contract."""
+    if not callable(progress_callback):
+        return
+    starting = not outcome
+    counts: dict[str, Any] = {
+        "total": board_total,
+        "completed": completed,
+        "failed": failed,
+        "timedOut": timed_out,
+    }
+    if starting:
+        phase_label = f"{adapter_name} board {board_index}/{board_total}"
+        target_label = f"{board_name} ({board_index}/{board_total})"
+    else:
+        counts["outcome"] = outcome
+        phase_label = f"{adapter_name} board {board_index}/{board_total}: {outcome}"
+        target_label = f"{board_name}: {outcome} ({completed}/{board_total})"
+    progress_callback(
+        phase_key="provider_board",
+        phase_label=phase_label,
+        message="",
+        event_level="muted",
+        target_label=target_label,
+        target_url=board_url,
+        counts=counts,
+    )
