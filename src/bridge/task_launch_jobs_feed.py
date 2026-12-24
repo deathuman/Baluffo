@@ -145,6 +145,7 @@ def _run_feed_export_worker(state: dict[str, Any]) -> None:
                     runtime_store,
                     jobs_fetch_report=ctx.jobs_fetch_report,
                     rollback_authority_on_failure=False,
+                    verify_publish=False,
                 )
                 if not exported:
                     ctx.bridge_log(
@@ -711,6 +712,7 @@ def _publish_sqlite_batch_availability(
             runtime_store,
             jobs_fetch_report=ctx.jobs_fetch_report,
             rollback_authority_on_failure=False,
+            verify_publish=False,
         ):
             raise RuntimeError("jobs feed projection export failed")
         record_operation_duration(
@@ -807,7 +809,6 @@ def _reconcile_jobs_feed_availability_batch_locked(
                 rows, safe_entries, tombstones
             )
             _write_json_feed_exports(ctx, next_rows)
-            _assert_jobs_feed_publish_integrity(ctx, runtime_store)
             _record_skipped_feed_transitions(ctx, skipped)
             return replace(snapshot, skipped=skipped, tombstones=tombstones)
         except (RuntimeError, OSError, TypeError, ValueError) as exc:

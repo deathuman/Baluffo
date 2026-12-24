@@ -428,11 +428,15 @@ def test_definitive_404_or_410_closes_published_row_when_enforced(
                 checked_at="2026-07-10T10:00:00+00:00",
             )
 
+    logs: list[dict[str, Any]] = []
     service = JobAvailabilityService(
         data_dir=data_dir,
         local_store_factory=lambda: None,
         validator=Validator(),
         enforce_direct=True,
+        bridge_log=lambda level, event, **fields: logs.append(
+            {"level": level, "event": event, **fields}
+        ),
     )
     started = service.start({"availabilityId": "availability_closed"})
     status = _wait_for_terminal_status(service, started["runId"])
@@ -451,6 +455,7 @@ def test_definitive_404_or_410_closes_published_row_when_enforced(
         assert JobRuntimeStore(storage).current_rows() == []
     tombstones = read_availability_tombstones(data_dir / "jobs-availability-tombstones.json")
     assert "availability_closed" in tombstones
+    assert not any(item["event"] == "jobs_feed_publish_integrity_mismatch" for item in logs)
 
 
 def _wait_for_sweep(service: JobAvailabilityService, timeout_s: float = 5.0) -> bool:

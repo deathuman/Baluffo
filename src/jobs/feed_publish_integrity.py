@@ -238,15 +238,19 @@ def check_lifecycle_tombstone_reconciliation(
 ) -> LifecycleTombstoneReconciliation:
     """Compare lifecycle statuses, tombstone ids, and published DB ids."""
     from src.jobs.availability_tombstones import read_availability_tombstone_ids
-    from src.jobs.lifecycle_removal_owner import reconcile_lifecycle_tombstone_counts
+    from src.jobs.lifecycle_removal_owner import (
+        lifecycle_rows_with_archive_history,
+        reconcile_lifecycle_tombstone_counts,
+    )
     from src.jobs.state_lifecycle import read_job_lifecycle_state
 
     resolved = Path(data_dir)
     try:
         lifecycle_rows = read_job_lifecycle_state(resolved / LIFECYCLE_ARTIFACT_NAME)
+        reconciliation_rows = lifecycle_rows_with_archive_history(resolved, lifecycle_rows)
         tombstone_ids = read_availability_tombstone_ids(resolved / TOMBSTONE_ARTIFACT_NAME)
         counts = reconcile_lifecycle_tombstone_counts(
-            lifecycle_rows, tombstone_ids, db_availability_ids
+            reconciliation_rows, tombstone_ids, db_availability_ids
         )
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         return LifecycleTombstoneReconciliation(

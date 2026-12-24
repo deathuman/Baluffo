@@ -162,6 +162,44 @@ def test_commit_restores_previous_tombstones_when_lifecycle_write_fails(tmp_path
     assert written == [{"availability_1": {"rows": {}}}, previous]
 
 
+def test_commit_reads_existing_tombstones_for_rollback_when_previous_omitted(
+    tmp_path: Path,
+) -> None:
+    lifecycle_path = tmp_path / "jobs-lifecycle-state.json"
+    tombstone_path = tmp_path / "jobs-availability-tombstones.json"
+    previous = {
+        "availability_old": {
+            "canonicalRow": make_store_row("availability_old", index=1),
+            "retiredAt": "2026-07-01T00:00:00+00:00",
+            "reason": "source_absent",
+        }
+    }
+    write_availability_tombstones(tombstone_path, previous, updated_at="2026-07-01T00:00:00+00:00")
+
+    def fail_lifecycle(_path: Path, _rows: dict[str, Any]) -> None:
+        raise OSError("lifecycle locked")
+
+    with pytest.raises(OSError, match="lifecycle locked"):
+        commit_lifecycle_and_tombstones(
+            lifecycle_path=lifecycle_path,
+            lifecycle_rows={"a": {"status": "likely_removed", "availabilityId": "availability_1"}},
+            tombstones={
+                "availability_1": {
+                    "canonicalRow": make_store_row("availability_1", index=2),
+                    "retiredAt": "2026-07-10T00:00:00+00:00",
+                    "reason": "direct_unavailable",
+                }
+            },
+            tombstone_path=tombstone_path,
+            updated_at="2026-07-10T00:00:00+00:00",
+            lifecycle_writer=fail_lifecycle,
+        )
+
+    restored = read_availability_tombstones(tombstone_path)
+    assert set(restored) == {"availability_old"}
+    assert restored["availability_old"]["canonicalRow"]["availabilityId"] == "availability_old"
+
+
 def _seed_published_db(data_dir: Path, availability_ids: list[str]) -> None:
     store = BaluffoStore(data_dir)
     try:
@@ -216,8 +254,22 @@ def test_startup_repair_closes_missing_db_rows_and_fixes_tombstones_once(
                 "retiredAt": "2026-07-10T10:00:00+00:00",
                 "reason": "source_absent",
             },
+            "availability_archive_only": {
+                "canonicalRow": make_store_row("availability_archive_only", index=7),
+                "retiredAt": "2026-07-10T10:00:00+00:00",
+                "reason": "source_absent",
+            },
         },
         updated_at="2026-07-10T10:00:00+00:00",
+    )
+    write_job_lifecycle_state(
+        data_dir / "jobs-lifecycle-archive-2025.json",
+        {
+            "availability:availability_archive_only": {
+                "status": "archived",
+                "availabilityId": "availability_archive_only",
+            }
+        },
     )
     stored_lifecycle = gzip_backed_json_storage_path(lifecycle_path)
     original_lifecycle = stored_lifecycle.read_bytes()
@@ -230,7 +282,7 @@ def test_startup_repair_closes_missing_db_rows_and_fixes_tombstones_once(
     assert result["countsBefore"] == {
         "likelyRemovedWithoutTombstone": 1,
         "activeMissingFromDb": 1,
-        "archivedWithTombstone": 1,
+        "archivedWithTombstone": 2,
     }
     assert result["countsAfter"] == {
         "likelyRemovedWithoutTombstone": 0,
@@ -239,8 +291,8 @@ def test_startup_repair_closes_missing_db_rows_and_fixes_tombstones_once(
     }
     assert result["closedCount"] == 1
     assert result["tombstonesWritten"] == 2
-    assert result["tombstonesRemoved"] == 1
-    assert result["tombstoneCountBefore"] == 2
+    assert result["tombstonesRemoved"] == 2
+    assert result["tombstoneCountBefore"] == 3
     assert result["tombstoneCountAfter"] == 3
     backup_dir = Path(result["backupDir"])
     assert backup_dir.is_dir()
@@ -255,6 +307,8 @@ def test_startup_repair_closes_missing_db_rows_and_fixes_tombstones_once(
     assert gone["availabilityEvidence"]["kind"] == "source_absent"
     assert repaired_lifecycle["availability:availability_live"]["status"] == "active"
     assert repaired_lifecycle["availability:availability_archived"]["status"] == "archived"
+    archived_history = read_job_lifecycle_state(data_dir / "jobs-lifecycle-archive-2025.json")
+    assert archived_history["availability:availability_archive_only"]["status"] == "archived"
     tombstones = read_availability_tombstones(tombstone_path)
     assert set(tombstones) == {
         "availability_gone",

@@ -2590,6 +2590,7 @@ class JobAvailabilityService:
                     rollback_jobs_feed_reconciliation(*feed_reconciliation)
                 raise
 
+        self._assert_feed_publish_integrity_after_commit(feed_reconciliation)
         # The lifecycle write is the authoritative commit. History is a derived
         # projection and used to be rebuilt and rewritten while the cross-process
         # feed lock was held; on a large runtime database that work could keep
@@ -2749,6 +2750,20 @@ class JobAvailabilityService:
             pass
         rollback_jobs_feed_reconciliation(*feed_reconciliation)
 
+    @staticmethod
+    def _assert_feed_publish_integrity_after_commit(
+        feed_reconciliation: tuple[JobsFeedContext, JobsFeedReconciliationSnapshot] | None,
+    ) -> None:
+        """Run the full publish check only after lifecycle and tombstones commit."""
+        if feed_reconciliation is None:
+            return
+        context = feed_reconciliation[0]
+        if context is None:
+            return
+        from src.bridge.task_launch_jobs_feed import _assert_jobs_feed_publish_integrity
+
+        _assert_jobs_feed_publish_integrity(context, None)
+
     def _flush_sweep_feed_export(
         self,
         feed_reconciliation: tuple[JobsFeedContext, JobsFeedReconciliationSnapshot] | None,
@@ -2764,6 +2779,7 @@ class JobAvailabilityService:
                 timings.get("feedExportFlushMs", 0.0)
                 + (time.perf_counter() - export_started) * 1000.0
             )
+        self._assert_feed_publish_integrity_after_commit(feed_reconciliation)
 
     def _commit_sweep_batch(
         self,

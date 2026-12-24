@@ -398,6 +398,11 @@ def commit_lifecycle_and_tombstones(
         )
     writer = lifecycle_writer or _default_lifecycle_writer
     tombstones_changed = tombstone_path is not None and tombstones is not None
+    if tombstones_changed and previous_tombstones is None and tombstone_path is not None:
+        try:
+            previous_tombstones = read_availability_tombstones(tombstone_path)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            previous_tombstones = {}
     if tombstones_changed:
         tombstone_writer(tombstone_path, tombstones, updated_at=updated_at)
     try:
@@ -409,6 +414,41 @@ def commit_lifecycle_and_tombstones(
             except Exception:
                 pass
         raise
+
+
+def lifecycle_rows_with_archive_history(
+    data_dir: Path,
+    lifecycle_rows: Mapping[str, Mapping[str, Any]],
+) -> dict[str, Mapping[str, Any]]:
+    """Add archived audit-file rows to the current lifecycle rows for checks."""
+    from src.jobs.state_lifecycle import read_job_lifecycle_state
+
+    merged: dict[str, Mapping[str, Any]] = dict(lifecycle_rows)
+    seen_ids = {
+        _availability_id(entry)
+        for entry in merged.values()
+        if isinstance(entry, Mapping) and _availability_id(entry)
+    }
+    archive_paths = sorted(
+        set(data_dir.glob("jobs-lifecycle-archive-*.json"))
+        | set(data_dir.glob("jobs-lifecycle-archive-*.json.gz"))
+    )
+    for archive_path in archive_paths:
+        if not archive_path.is_file():
+            continue
+        try:
+            archived_rows = read_job_lifecycle_state(archive_path)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            continue
+        for key, entry in archived_rows.items():
+            if not isinstance(entry, Mapping):
+                continue
+            availability_id = _availability_id(entry)
+            if not availability_id or availability_id in seen_ids:
+                continue
+            merged[f"__archive__:{key}:{availability_id}"] = entry
+            seen_ids.add(availability_id)
+    return merged
 
 
 def _backup_lifecycle_tombstone_files(data_dir: Path, *, now_iso: str) -> tuple[Path, int]:
@@ -511,7 +551,9 @@ def repair_lifecycle_tombstones_on_startup(
         lifecycle_rows = read_job_lifecycle_state(lifecycle_path)
         existing_tombstones = read_availability_tombstones(tombstone_path)
         before_counts = reconcile_lifecycle_tombstone_counts(
-            lifecycle_rows, existing_tombstones, db_ids
+            lifecycle_rows_with_archive_history(resolved, lifecycle_rows),
+            existing_tombstones,
+            db_ids,
         )
         if before_counts.ok:
             return {
@@ -554,7 +596,11 @@ def repair_lifecycle_tombstones_on_startup(
         tombstones = sync_tombstones_with_lifecycle(
             staged_tombstones, lifecycle_rows=lifecycle_rows
         )
-        after_counts = reconcile_lifecycle_tombstone_counts(lifecycle_rows, tombstones, db_ids)
+        after_counts = reconcile_lifecycle_tombstone_counts(
+            lifecycle_rows_with_archive_history(resolved, lifecycle_rows),
+            tombstones,
+            db_ids,
+        )
         if not after_counts.ok:
             raise RuntimeError("lifecycle tombstone repair did not reconcile")
         tombstones_written = len(set(tombstones) - set(existing_tombstones))
@@ -619,6 +665,7 @@ __all__ = [
     "apply_direct_transition",
     "apply_missing_lifecycle_transition",
     "commit_lifecycle_and_tombstones",
+    "lifecycle_rows_with_archive_history",
     "reconcile_lifecycle_tombstone_counts",
     "record_closed_lifecycle_entry",
     "repair_lifecycle_tombstones_on_startup",
