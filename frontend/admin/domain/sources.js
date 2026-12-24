@@ -152,12 +152,26 @@ function rowMatchesGroupError(row, group) {
   return tokens.some(token => errorText.includes(token));
 }
 
+function probeEvidenceStatus(row) {
+  const evidence = row?.probeEvidence;
+  if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) return "";
+  const token = String(evidence.status ?? "").trim().toLowerCase();
+  if (!token) return "";
+  if (token === "ok" || token === "healthy" || token === "success") return "ok";
+  if (token === "error" || token === "failed" || token === "failure") return "error";
+  const httpStatus = Number(token);
+  if (Number.isInteger(httpStatus) && httpStatus >= 400 && httpStatus <= 599) return "error";
+  return "";
+}
+
 export function deriveSourceStatus(row) {
   const mergedStatus = normalizeSourceStatusToken(row?._lastStatus);
   if (mergedStatus) return mergedStatus;
   const rowStatus = normalizeSourceStatusToken(row?.status);
   if (rowStatus) return rowStatus;
   if (String(row?.lastProbeError || "").trim()) return "error";
+  const evidenceStatus = probeEvidenceStatus(row);
+  if (evidenceStatus) return evidenceStatus;
   const jobsFound = getSourceFetchJobsCount(row);
   if (Number.isFinite(jobsFound) && jobsFound > 0) return "ok";
   if (String(row?.lastProbedAt || "").trim()) return "warning";

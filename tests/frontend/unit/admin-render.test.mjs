@@ -305,6 +305,43 @@ test("admin render: pending and active warning statuses explain the warning on h
   );
 });
 
+test("admin render: probe-evidence statuses render healthy ok and critical error chips", () => {
+  const html = renderSourcesTableHtml(
+    [
+      {
+        id: "probe-ok",
+        name: "Probe OK (Greenhouse)",
+        adapter: "greenhouse",
+        studio: "Probe OK",
+        jobsFound: 2,
+        lastProbedAt: "2026-01-02T00:00:00Z",
+        probeEvidence: { status: "ok", jobsFound: 2 }
+      },
+      {
+        id: "probe-404",
+        name: "Probe Missing (Greenhouse)",
+        adapter: "greenhouse",
+        studio: "Probe Missing",
+        jobsFound: 0,
+        lastProbedAt: "2026-01-02T00:00:00Z",
+        probeEvidence: { status: 404, jobsFound: 0, error: "HTTP 404" }
+      }
+    ],
+    "pending",
+    row => Number(row.jobsFound || 0).toLocaleString(),
+    row => deriveSourceStatus(row)
+  );
+
+  assert.match(
+    html,
+    /data-source-id="probe-ok"[\s\S]*?admin-status-chip healthy"[^>]*>ok<\/span>/
+  );
+  assert.match(
+    html,
+    /data-source-id="probe-404"[\s\S]*?admin-status-chip critical"[^>]*>error<\/span>/
+  );
+});
+
 test("admin render: pending source table separates approval jobs from fetch health", () => {
   const html = renderSourcesTableHtml(
     [

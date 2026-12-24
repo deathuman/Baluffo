@@ -217,6 +217,41 @@ test("admin domain derives not_run status when no probe/report data exists", () 
   assert.equal(deriveSourceStatus({ status: "n/a" }), "not_run");
 });
 
+test("admin domain derives source status from probe evidence and keeps the probed warning fallback", () => {
+  assert.equal(
+    deriveSourceStatus({ lastProbedAt: "2026-01-02T00:00:00Z", probeEvidence: { status: "ok" } }),
+    "ok"
+  );
+  assert.equal(
+    deriveSourceStatus({ lastProbedAt: "2026-01-02T00:00:00Z", probeEvidence: { status: "healthy" } }),
+    "ok"
+  );
+  assert.equal(
+    deriveSourceStatus({ lastProbedAt: "2026-01-02T00:00:00Z", probeEvidence: { status: "success" } }),
+    "ok"
+  );
+  assert.equal(deriveSourceStatus({ probeEvidence: { status: "404" } }), "error");
+  assert.equal(deriveSourceStatus({ probeEvidence: { status: 503 } }), "error");
+  assert.equal(deriveSourceStatus({ probeEvidence: { status: "error" } }), "error");
+  assert.equal(deriveSourceStatus({ probeEvidence: { status: "failed" } }), "error");
+  assert.equal(
+    deriveSourceStatus({ lastProbedAt: "2026-01-02T00:00:00Z", probeEvidence: { status: "" } }),
+    "warning"
+  );
+  assert.equal(deriveSourceStatus({ lastProbedAt: "2026-01-02T00:00:00Z" }), "warning");
+  assert.equal(deriveSourceStatus({ probeEvidence: {} }), "not_run");
+});
+
+test("admin domain filters probe-evidence rows by healthy and error", () => {
+  const rows = [
+    { id: "ok", lastProbedAt: "2026-01-02T00:00:00Z", probeEvidence: { status: "ok" } },
+    { id: "bad", lastProbedAt: "2026-01-02T00:00:00Z", probeEvidence: { status: 404 } },
+    { id: "probed", lastProbedAt: "2026-01-02T00:00:00Z" }
+  ];
+  assert.deepEqual(applySourceFilter(rows, "healthy").map(row => row.id), ["ok"]);
+  assert.deepEqual(applySourceFilter(rows, "error").map(row => row.id), ["bad"]);
+});
+
 test("admin domain normalizes ops runs into current + collapsed completed groups", () => {
   const model = normalizeOpsRuns([
     { id: "p1", type: "pipeline", status: "started", startedAt: "2026-03-08T10:01:00.000Z", finishedAt: "", durationMs: 0 },
