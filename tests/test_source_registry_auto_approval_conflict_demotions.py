@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Any
 
 from src import source_registry as sr
+from src.source_registry_state import REGISTRY_EVIDENCE_SOURCE_DISCOVERY_PROBE
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -76,6 +77,41 @@ def test_discovery_auto_approval_does_not_reactivate_conflict_demoted_pending_ro
         assert all("approvedBy" not in row for row in report["candidates"])
         assert all("liveAt" not in row for row in report["candidates"])
         assert not approval_path.exists()
+
+
+def test_discovery_auto_approval_lifts_stored_conflict_veto_with_same_run_probe() -> None:
+    with workspace_tmpdir("source-registry") as tmp:
+        approval_path = Path(tmp) / "source-approval-state.json"
+        row = {
+            "id": "static:listing_url:https://example.com/fresh/careers",
+            "adapter": "static",
+            "name": "Fresh Probe Studio",
+            "jobsFound": 5,
+            "sampleCount": 5,
+            "weakSignal": False,
+            "status": "healthy",
+            "candidateState": "validated",
+            "registryState": "pending",
+            "pendingReason": "fetch_failure_retire",
+            "stateChangedBy": "fetch_failure_retirement",
+            "probeEvidenceSource": REGISTRY_EVIDENCE_SOURCE_DISCOVERY_PROBE,
+            "reprobeEvidenceAt": "2026-12-24T00:00:00Z",
+        }
+        report: dict[str, Any] = {"summary": {}, "runtime": {}, "candidates": [dict(row)]}
+
+        next_state, approved = sr.apply_discovery_auto_approval(
+            {"active": [], "pending": [dict(row)], "rejected": []},
+            report,
+            auto_approve_enabled=True,
+            approval_state_path=approval_path,
+            now_iso_fn=lambda: "2026-12-24T00:00:00Z",
+        )
+
+        assert approved == 1
+        assert [row["id"] for row in next_state["active"]] == [row["id"]]
+        assert next_state["pending"] == []
+        assert report["summary"]["approvedCandidateCount"] == 1
+        assert report["summary"]["liveCandidateCount"] == 1
 
 
 def test_discovery_auto_approval_does_not_activate_static_url_alias_duplicate() -> None:

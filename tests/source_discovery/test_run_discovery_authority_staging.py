@@ -27,6 +27,23 @@ _ACTIVE_ROW = {
     "careersUrl": "https://seeded.example/careers",
     "jobsFound": 2,
 }
+_RETIRED_STATIC_PENDING = {
+    "id": "static:listing_url:https://authority.example/jobs",
+    "adapter": "static",
+    "name": "Authority Static",
+    "studio": "Authority Static",
+    "listing_url": "https://authority.example/jobs",
+    "pages": ["https://authority.example/jobs"],
+    "registryState": "pending",
+    "candidateState": "hidden",
+    "hiddenFromDefault": True,
+    "pendingReason": "fetch_failure_retire",
+    "stateChangedBy": "fetch_failure_retirement",
+    "jobsFound": 0,
+    "sampleCount": 0,
+    "weakSignal": False,
+    "lastProbedAt": "2026-12-20T00:00:00+00:00",
+}
 _STATIC_CANDIDATE = {
     "name": "Authority Static",
     "studio": "Authority Static",
@@ -84,6 +101,53 @@ def test_run_discovery_with_auto_approval_off_stages_pending_through_sqlite() ->
                 # staged as pending rather than promoted.
                 assert [source_identity(row) for row in current["active"]] == ["seeded-active"]
                 assert [str(row.get("name")) for row in current["pending"]] == ["Authority Static"]
+    finally:
+        close_storage_stores()
+
+
+def test_healthy_static_candidate_is_approved_in_the_same_discovery_run() -> None:
+    try:
+        with workspace_tmpdir("source-discovery") as root:
+            with override_discovery_runtime(
+                root,
+                studio_seeds=[],
+                static_candidates=[_STATIC_CANDIDATE],
+            ):
+                SourceRegistryRuntimeStore(get_storage_store(root)).replace_state(
+                    state={
+                        "active": [dict(_ACTIVE_ROW)],
+                        "pending": [dict(_RETIRED_STATIC_PENDING)],
+                        "rejected": [],
+                    },
+                    tombstones={},
+                    reason="test_seed",
+                )
+
+                def fake_fetch(url: str, _timeout: int) -> str:
+                    if url == "https://authority.example/jobs":
+                        return '<a href="https://authority.example/jobs/role-1">Role</a>'
+                    raise RuntimeError(f"unexpected URL: {url}")
+
+                report = sd.run_discovery(
+                    timeout_s=5,
+                    top_n=0,
+                    mode="dynamic",
+                    include_web_search=False,
+                    discovery_config=discovery_config_without_generator_stages(
+                        autoApproveHealthyPendingOnComplete=True
+                    ),
+                    fetcher=fake_fetch,
+                )
+
+                assert report["runtime"]["autoApproval"]["approvedCount"] == 1
+                assert report["runtime"]["autoApproval"]["authorityMode"] == "sqlite"
+                current = _authority_state(root)
+                assert source_identity(_RETIRED_STATIC_PENDING) in {
+                    source_identity(row) for row in current["active"]
+                }
+                assert source_identity(_RETIRED_STATIC_PENDING) not in {
+                    source_identity(row) for row in current["pending"]
+                }
     finally:
         close_storage_stores()
 

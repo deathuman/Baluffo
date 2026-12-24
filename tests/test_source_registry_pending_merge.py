@@ -9,6 +9,7 @@ from src.source_registry_pending_merge import (
     MERGE_CONFLICT_LIMIT,
     merge_run_pending_rows,
 )
+from src.source_registry_state import REGISTRY_EVIDENCE_SOURCE_DISCOVERY_PROBE
 
 _CURRENT = {
     "id": "b",
@@ -53,6 +54,46 @@ def test_audit_counts_dropped_rows_duplicates_and_skipped_observations() -> None
         "duplicateRunRows": 1,
         "observationsSkippedStaleRun": 1,
     }
+
+
+def test_fresh_positive_run_stamps_discovery_probe_evidence() -> None:
+    current = {
+        **_CURRENT,
+        "jobsFound": 0,
+        "pendingReason": "fetch_failure_retire",
+        "lastProbedAt": "2026-07-01T09:00:00+00:00",
+    }
+    run = {
+        **_CURRENT,
+        "jobsFound": 7,
+        "sampleCount": 7,
+        "lastProbeStatus": "ok",
+        "weakSignal": False,
+        "lastProbedAt": "2026-07-01T10:00:00+00:00",
+    }
+    merged, _restaged, updated = merge_run_pending_rows([current], [run])
+    assert updated == 1
+    assert merged[0]["probeEvidenceSource"] == REGISTRY_EVIDENCE_SOURCE_DISCOVERY_PROBE
+    assert merged[0]["reprobeEvidenceAt"] == run["lastProbedAt"]
+
+
+def test_fresh_failed_or_zero_run_does_not_stamp_discovery_probe_evidence() -> None:
+    failed_run = {
+        **_CURRENT,
+        "lastProbeStatus": "error",
+        "lastProbeError": "fetch timed out",
+        "lastProbedAt": "2026-07-01T10:00:00+00:00",
+    }
+    zero_run = {
+        **_CURRENT,
+        "jobsFound": 0,
+        "lastProbeStatus": "ok",
+        "lastProbedAt": "2026-07-01T10:00:00+00:00",
+    }
+    failed_merged, _restaged, _updated = merge_run_pending_rows([_CURRENT], [failed_run])
+    zero_merged, _restaged, _updated = merge_run_pending_rows([_CURRENT], [zero_run])
+    assert "probeEvidenceSource" not in failed_merged[0]
+    assert "probeEvidenceSource" not in zero_merged[0]
 
 
 def test_fresh_run_carries_defer_count_with_the_other_observations() -> None:

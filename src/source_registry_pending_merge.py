@@ -18,6 +18,7 @@ from src.shared.utils import parse_iso
 from src.source_registry_board_identity import find_board_duplicate
 from src.source_registry_identity import source_identity, source_url_fingerprint, unique_sources
 from src.source_registry_state import (
+    REGISTRY_EVIDENCE_SOURCE_DISCOVERY_PROBE,
     REGISTRY_REASON_REPEATED_ZERO_JOBS,
     apply_repeated_zero_job_hide,
     is_hidden_from_default,
@@ -117,6 +118,35 @@ def _copy_value(value: Any) -> Any:
     return list(value) if isinstance(value, list) else value
 
 
+def _run_jobs_count(run: Mapping[str, Any]) -> int:
+    for key in ("jobsFound", "sampleCount"):
+        try:
+            value = int(run.get(key) or 0)
+        except (TypeError, ValueError, OverflowError):
+            value = 0
+        if value > 0:
+            return value
+    return 0
+
+
+def _stamp_discovery_probe_evidence(
+    current: dict[str, Any], run: Mapping[str, Any], *, failed_probe: bool
+) -> None:
+    """Mark a pending row the main discovery probe refreshed this run.
+
+    The run's own probe is fresh evidence for the stored conflict/retire veto,
+    the same way the bounded pending re-probe pass is. Only a successful positive
+    probe is stamped; weak, zero-job, duplicate and error checks below still decide.
+    """
+    if failed_probe or str(run.get("probeEvidenceSource") or "").strip():
+        return
+    last_probed_at = str(run.get("lastProbedAt") or "").strip()
+    if not last_probed_at or _run_jobs_count(run) <= 0:
+        return
+    current["probeEvidenceSource"] = REGISTRY_EVIDENCE_SOURCE_DISCOVERY_PROBE
+    current["reprobeEvidenceAt"] = last_probed_at
+
+
 def _carry_observations(current: dict[str, Any], run: Mapping[str, Any]) -> None:
     failed_probe = _run_reports_probe_failure(run)
     for field in RUN_OBSERVATION_FIELDS:
@@ -130,6 +160,7 @@ def _carry_observations(current: dict[str, Any], run: Mapping[str, Any]) -> None
         current[field] = str(value or "") if field == "lastProbeError" else _copy_value(value)
     if "lastProbeError" not in run and not failed_probe:
         current["lastProbeError"] = ""
+    _stamp_discovery_probe_evidence(current, run, failed_probe=failed_probe)
 
 
 def _bounded_conflict_value(value: Any) -> str:

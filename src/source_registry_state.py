@@ -42,6 +42,14 @@ RETIRE_TERMINAL_CLASSIFICATION = "site_gone_or_moved"
 RETIRE_PROBE_TERMINAL_CLASSIFICATION = "board_not_found"
 RETIRE_TERMINAL_HTTP_STATUSES = frozenset({404, 410})
 REGISTRY_MIGRATION_V2 = "registry_migration_v2"
+# Evidence sources that mark a pending row's probe result as freshly measured in
+# this discovery run. The pending re-probe pass stamps its own source; the main
+# discovery probe stamps a row it refreshed while merging the run into pending.
+REGISTRY_EVIDENCE_SOURCE_PENDING_REPROBE = "pending_reprobe"
+REGISTRY_EVIDENCE_SOURCE_DISCOVERY_PROBE = "discovery_run_probe"
+REGISTRY_FRESH_EVIDENCE_SOURCES = frozenset(
+    {REGISTRY_EVIDENCE_SOURCE_PENDING_REPROBE, REGISTRY_EVIDENCE_SOURCE_DISCOVERY_PROBE}
+)
 ZERO_JOB_HIDDEN_DEFER_THRESHOLD = 3
 
 

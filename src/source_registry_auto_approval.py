@@ -23,6 +23,8 @@ from src.source_registry_identity import (
 )
 from src.source_registry_io import load_json_object, save_json_atomic
 from src.source_registry_state import (
+    REGISTRY_EVIDENCE_SOURCE_PENDING_REPROBE,
+    REGISTRY_FRESH_EVIDENCE_SOURCES,
     REGISTRY_REASON_DISCOVERY_AUTO_APPROVE,
     transition_registry_to_active,
 )
@@ -41,8 +43,9 @@ AUTO_APPROVAL_BLOCKED_PENDING_REASONS = frozenset(
     }
 )
 # Stamped by the discovery finalize re-probe pass on a pending row whose evidence it
-# just measured. A stored conflict-demote reason on such a row only loses a tie.
-AUTO_APPROVAL_REPROBE_EVIDENCE_SOURCE = "pending_reprobe"
+# just measured, or by the pending merge when the main discovery probe refreshed
+# the row in this run. A stored conflict-demote reason on such a row only loses a tie.
+AUTO_APPROVAL_REPROBE_EVIDENCE_SOURCE = REGISTRY_EVIDENCE_SOURCE_PENDING_REPROBE
 
 
 def _normalize_discovery_health_status(value: Any) -> str:
@@ -152,7 +155,7 @@ def _has_fresh_reprobe_evidence(
         or as_json_object(report_row).get("probeEvidenceSource")
         or ""
     ).strip()
-    return evidence_source == AUTO_APPROVAL_REPROBE_EVIDENCE_SOURCE
+    return evidence_source in REGISTRY_FRESH_EVIDENCE_SOURCES
 
 
 def _conflict_veto_applies(row: dict[str, Any], report_row: dict[str, Any] | None = None) -> bool:
