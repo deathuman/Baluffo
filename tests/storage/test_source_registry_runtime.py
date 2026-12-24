@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from src.storage.baluffo_store import BaluffoStore
 from src.storage.source_registry_runtime import (
     SourceRegistryRuntimeStore,
@@ -278,3 +280,47 @@ def test_source_registry_stage_normalizes_partial_state_and_cleanup_cap_zero() -
             assert runtime.tombstones_for_generation("first") == {"plain": {"value": "deleted"}}
             assert runtime.cleanup_old_generations(delete_cap=0) == 0
             assert runtime.state_for_generation("first")["active"] == [{"id": "first"}]
+
+
+def test_source_registry_summary_counts_pending_flags_and_recomputes_old_payload() -> None:
+    with workspace_tmpdir("source-registry-runtime-summary-flags") as data_dir:
+        with BaluffoStore(data_dir) as store:
+            runtime = SourceRegistryRuntimeStore(store)
+            state = {
+                "active": [{"id": "active-1"}],
+                "pending": [
+                    {"id": "hidden", "hiddenFromDefault": True},
+                    {"id": "deferred", "deferReason": "domain_cap"},
+                    {
+                        "id": "duplicate",
+                        "pendingReason": "duplicate_family_weaker_variant",
+                        "duplicateOfSourceId": "active-1",
+                    },
+                ],
+                "rejected": [],
+            }
+            runtime.replace_state(state=state, tombstones={}, generation="summary-flags")
+
+            summary = runtime.current_summary()
+            assert summary["pendingCount"] == 3
+            assert summary["hiddenPendingCount"] == 1
+            assert summary["deferredPendingCount"] == 1
+            assert summary["duplicatePendingCount"] == 1
+
+            legacy_payload = {
+                "generation": "summary-flags",
+                "pendingParkedCount": 0,
+                "pendingReviewBacklogCount": 0,
+                "pendingParkedByReason": {},
+                "pendingReviewBacklogByReason": {},
+            }
+            store.write(
+                lambda conn: conn.execute(
+                    "UPDATE source_registry_state SET payload_json = ? WHERE id = 1",
+                    (json.dumps(legacy_payload),),
+                )
+            )
+            recomputed = runtime.current_summary()
+            assert recomputed["hiddenPendingCount"] == 1
+            assert recomputed["deferredPendingCount"] == 1
+            assert recomputed["duplicatePendingCount"] == 1
