@@ -53,14 +53,21 @@ class _FakeDeps:
         provider_url: str = "",
         details: list[dict[str, Any]],
         partial_errors: list[str],
+        partial_failure: dict[str, Any] | None = None,
+        family_status: str = "",
     ) -> None:
-        self.SOURCE_DIAGNOSTICS[name] = {
+        payload: dict[str, Any] = {
             "adapter": adapter,
             "studio": studio,
             "providerUrl": provider_url,
             "details": details,
             "partialErrors": partial_errors,
         }
+        if partial_failure:
+            payload["partialFailure"] = partial_failure
+        if family_status:
+            payload["familyStatus"] = family_status
+        self.SOURCE_DIAGNOSTICS[name] = payload
 
 
 @dataclass(frozen=True)

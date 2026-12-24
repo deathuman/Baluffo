@@ -251,9 +251,7 @@ def run_personio_sources_source(
         details=details,
         partial_errors=errors,
     )
-    if jobs or not errors:
-        return jobs
-    raise AdapterValidationError.from_errors(errors)
+    return jobs
 
 
 __all__ = ["run_personio_sources_source"]

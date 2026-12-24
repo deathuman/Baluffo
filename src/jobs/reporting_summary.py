@@ -448,6 +448,46 @@ def _coverage_report_outcomes(
     return outcomes
 
 
+def _coverage_errored_family_adapters(
+    report_rows: Sequence[Mapping[str, Any]],
+) -> set[str]:
+    """Adapters whose family report row failed without naming every board.
+
+    When a provider family row errors, active boards that never got a detail row
+    were attempted under that failed family; they must count as failed, not fall
+    into the pre-filtered/unmapped bucket just because no detail survived.
+    """
+    adapters: set[str] = set()
+    for row in report_rows:
+        if _is_static_coverage_row(row):
+            continue
+        if clean_text(row.get("sourceId")):
+            continue
+        outcome = _coverage_outcome_for_status(row.get("status"), _row_exclusion_reason(row))
+        if outcome is None or outcome[0] != "failed":
+            continue
+        adapter = clean_text(row.get("adapter")).lower()
+        if adapter:
+            adapters.add(adapter)
+    return adapters
+
+
+def _mark_missing_errored_family_rows_failed(
+    active: list[dict[str, Any]],
+    outcomes: dict[str, tuple[str, str]],
+    errored_adapters: set[str],
+) -> None:
+    if not errored_adapters:
+        return
+    for row in active:
+        source_id = clean_text(row.get("id"))
+        if not source_id or source_id in outcomes:
+            continue
+        adapter = clean_text(row.get("adapter")).lower() or "static"
+        if adapter in errored_adapters:
+            outcomes[source_id] = ("failed", "")
+
+
 def _coverage_missing_rows(
     active: list[dict[str, Any]],
     outcomes: Mapping[str, tuple[str, str]],
@@ -627,6 +667,9 @@ def build_source_coverage(
     name_to_id = _coverage_name_to_id(active)
     report_rows = _coverage_report_rows(source_rows)
     outcomes = _coverage_report_outcomes(report_rows, active_by_id, name_to_id)
+    _mark_missing_errored_family_rows_failed(
+        active, outcomes, _coverage_errored_family_adapters(report_rows)
+    )
     missing_rows = _coverage_missing_rows(active, outcomes)
     prefiltered_ids, prefilter_reasons = _coverage_prefiltered_ids(
         missing_rows, active, using_default_loaders=using_default_loaders

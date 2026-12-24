@@ -399,11 +399,7 @@ def _run_dover_sources(
         details=details,
         partial_errors=errors,
     )
-    if jobs:
-        return jobs
-    if errors:
-        raise AdapterValidationError.from_errors(errors)
-    return []
+    return jobs
 
 
 def make_dover_sources_runner(

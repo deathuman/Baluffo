@@ -42,7 +42,6 @@ from http.cookiejar import CookieJar
 from typing import Any
 from urllib.parse import urlparse
 
-from src.exceptions import AdapterValidationError
 from src.jobs.adapters.html_parsers import strip_html_text
 from src.jobs.adapters.plugins.provider_api.lifecycle import (
     apply_provider_cache_decision,
@@ -487,11 +486,7 @@ def run_dayforce_sources_source(
         details=details,
         partial_errors=errors,
     )
-    if jobs:
-        return jobs
-    if errors:
-        raise AdapterValidationError.from_errors(errors)
-    return []
+    return jobs
 
 
 __all__ = [

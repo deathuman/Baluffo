@@ -244,14 +244,14 @@ def test_breezy_anti_bot_retry_exhaustion_emits_queue_compatible_diagnostics(
 
     monkeypatch.setattr(html_board_runner, "fetch_with_retries", fake_fetch_with_retries)
 
-    with pytest.raises(AdapterValidationError):
-        provider_api.run_breezy_sources_source(
-            fetch_text=lambda _url, _timeout: "",
-            timeout_s=5,
-            retries=0,
-            backoff_s=0,
-            try_playwright=lambda _url, _timeout: ("", "blocked"),
-        )
+    rows = provider_api.run_breezy_sources_source(
+        fetch_text=lambda _url, _timeout: "",
+        timeout_s=5,
+        retries=0,
+        backoff_s=0,
+        try_playwright=lambda _url, _timeout: ("", "blocked"),
+    )
+    assert rows == []
 
     detail = fake_provider_deps.source_diagnostics["breezy_sources"]["details"][0]
     assert detail["sourceId"] == "breezy:board_url:https://lucky-vr.breezy.hr/"

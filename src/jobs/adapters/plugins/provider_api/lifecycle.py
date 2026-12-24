@@ -8,10 +8,10 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused provider lifecyc
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from src.exceptions import AdapterValidationError
 from src.jobs.state_incremental import get_incremental_cache_decision
 from src.jobs.text_utils import clean_text, normalize_url
 from src.jobs.transport import (
@@ -92,6 +92,49 @@ def apply_provider_cache_decision(
     )
 
 
+def provider_family_status(details: list[dict[str, object]], errors: list[str]) -> str:
+    """Family rollup while every board keeps its own outcome."""
+    total = len(details)
+    if total <= 1:
+        return ""
+    failed = len(errors)
+    succeeded = sum(1 for detail in details if clean_text(detail.get("status")).lower() == "ok")
+    cooling_down = sum(
+        1
+        for detail in details
+        if clean_text(detail.get("status")).lower() == "excluded"
+        and clean_text(detail.get("cacheDecision")) == "cooldown_skip"
+    )
+    if (failed or cooling_down) and (succeeded or cooling_down):
+        return "partial"
+    if failed >= total:
+        return "failed"
+    return ""
+
+
+def provider_partial_failure_summary(
+    details: list[dict[str, object]], errors: list[str]
+) -> dict[str, object] | None:
+    if not errors:
+        return None
+    total = len(details)
+    failed = len(errors)
+    succeeded = sum(1 for detail in details if clean_text(detail.get("status")).lower() == "ok")
+    http_429 = sum(1 for error in errors if re.search(r"\b429\b", clean_text(error)))
+    summary = f"{failed}/{total} boards failed"
+    if http_429:
+        summary += f" ({http_429} HTTP 429)"
+    return {
+        "summary": summary,
+        "failedBoards": failed,
+        "totalBoards": total,
+        "succeededBoards": succeeded,
+        "skippedBoards": max(0, total - failed - succeeded),
+        "rateLimitedBoards": http_429,
+        "http429Count": http_429,
+    }
+
+
 def run_registry_entries_source(
     *,
     registry_entries_fn: Callable[[str], list[dict[str, Any]]],
@@ -135,19 +178,20 @@ def run_registry_entries_source(
             errors.append(error_text)
             provider_url = provider_url or clean_text(entry_report.get("providerUrl"))
 
-    set_diagnostics(
-        source_name,
-        adapter=adapter_name,
-        studio="multiple",
-        provider_url=provider_url,
-        details=details,
-        partial_errors=errors,
-    )
-    if jobs:
-        return jobs
-    if errors:
-        raise AdapterValidationError.from_errors(errors)
-    return []
+    partial_failure = provider_partial_failure_summary(details, errors)
+    family_status = provider_family_status(details, errors)
+    diagnostics_kwargs: dict[str, Any] = {
+        "adapter": adapter_name,
+        "studio": "multiple",
+        "provider_url": provider_url,
+        "details": details,
+        "partial_errors": errors,
+        "family_status": family_status,
+    }
+    if partial_failure is not None:
+        diagnostics_kwargs["partial_failure"] = partial_failure
+    set_diagnostics(source_name, **diagnostics_kwargs)
+    return jobs
 
 
 def apply_parser_stats(entry_report: dict[str, object], stats: Mapping[str, Any]) -> None:

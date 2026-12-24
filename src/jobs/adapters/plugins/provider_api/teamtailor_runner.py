@@ -14,7 +14,6 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 
-from src.exceptions import AdapterValidationError
 from src.jobs.adapters.html_parsers import (
     parse_jobpostings_from_html,
     parse_teamtailor_listing_links,
@@ -279,11 +278,7 @@ def _run_teamtailor_sources(
         details=details,
         partial_errors=errors,
     )
-    if jobs:
-        return jobs
-    if errors:
-        raise AdapterValidationError.from_errors(errors)
-    return []
+    return jobs
 
 
 def _elapsed_ms(started: float) -> int:

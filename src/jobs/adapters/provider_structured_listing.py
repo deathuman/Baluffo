@@ -35,6 +35,10 @@ from src.jobs.adapters.parsers.location import (
 from src.jobs.adapters.plugins.provider_api.lifecycle import (
     apply_provider_cache_decision as _apply_structured_cache_decision,
 )
+from src.jobs.adapters.plugins.provider_api.lifecycle import (
+    provider_family_status,
+    provider_partial_failure_summary,
+)
 from src.jobs.adapters.plugins.provider_api.source_errors import (
     EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS,
     reraise_unexpected_provider_api_source_exception,
@@ -1047,6 +1051,7 @@ def _run_structured_listing_sources(
         if _skip_structured_for_cache(entry_report):
             details.append(entry_report)
             continue
+        board_errors: list[str] = []
         try:
             result = _collect_structured_rows(
                 listing_url=listing_url,
@@ -1058,13 +1063,17 @@ def _run_structured_listing_sources(
                 timeout_s=timeout_s,
                 retries=retries,
                 backoff_s=backoff_s,
-                errors=errors,
+                errors=board_errors,
             )
-        except (AdapterValidationError, OSError, ValueError) as exc:
+        except EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS as exc:
+            reraise_unexpected_provider_api_source_exception(exc)
             entry_report["status"] = "error"
             entry_report["error"] = str(exc)
+            errors.extend(board_errors)
             errors.append(str(exc))
+            board_errors = []
             result = _StructuredRowsResult(discovered_candidates=0, emitted_rows=[])
+        errors.extend(board_errors)
         _finalize_structured_entry_report(entry_report, result)
         for row in result.emitted_rows:
             row["adapter"] = adapter_name
@@ -1073,18 +1082,19 @@ def _run_structured_listing_sources(
         jobs.extend(result.emitted_rows)
         details.append(entry_report)
 
-    set_source_diagnostics(
-        f"{registry_adapter}_sources",
-        adapter=adapter_name,
-        studio="multiple",
-        details=details,
-        partial_errors=errors,
-    )
-    if jobs:
-        return jobs
-    if errors:
-        raise AdapterValidationError.from_errors(errors)
-    return []
+    partial_failure = provider_partial_failure_summary(details, errors)
+    family_status = provider_family_status(details, errors)
+    diagnostics_kwargs: dict[str, Any] = {
+        "adapter": adapter_name,
+        "studio": "multiple",
+        "details": details,
+        "partial_errors": errors,
+        "family_status": family_status,
+    }
+    if partial_failure is not None:
+        diagnostics_kwargs["partial_failure"] = partial_failure
+    set_source_diagnostics(f"{registry_adapter}_sources", **diagnostics_kwargs)
+    return jobs
 
 
 def run_bamboohr_sources_source(
@@ -1192,15 +1202,16 @@ def run_workday_sources_source(
         jobs.extend(result.emitted_rows)
         details.append(entry_report)
 
-    set_source_diagnostics(
-        "workday_sources",
-        adapter="workday",
-        studio="multiple",
-        details=details,
-        partial_errors=errors,
-    )
-    if jobs:
-        return jobs
-    if errors:
-        raise AdapterValidationError.from_errors(errors)
-    return []
+    partial_failure = provider_partial_failure_summary(details, errors)
+    family_status = provider_family_status(details, errors)
+    diagnostics_kwargs: dict[str, Any] = {
+        "adapter": "workday",
+        "studio": "multiple",
+        "details": details,
+        "partial_errors": errors,
+        "family_status": family_status,
+    }
+    if partial_failure is not None:
+        diagnostics_kwargs["partial_failure"] = partial_failure
+    set_source_diagnostics("workday_sources", **diagnostics_kwargs)
+    return jobs

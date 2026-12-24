@@ -660,11 +660,7 @@ def _run_json_feed_sources(
         errors=errors,
         family_status=_family_status(details, errors),
     )
-    if jobs:
-        return jobs
-    if errors:
-        raise AdapterValidationError.from_errors(errors)
-    return []
+    return jobs
 
 
 def _family_status(details: list[dict[str, object]], errors: list[str]) -> str:

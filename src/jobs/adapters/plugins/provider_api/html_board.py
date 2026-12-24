@@ -13,7 +13,6 @@ from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlparse
 
-from src.exceptions import AdapterValidationError
 from src.jobs.adapters import provider_parsers as _provider_parsers
 from src.jobs.adapters.plugins.types import AdapterPluginContext, SimpleAdapterPlugin
 from src.jobs.common.diagnostics import set_source_diagnostics
@@ -353,11 +352,7 @@ def _run_html_board_sources(
         details=details,
         partial_errors=errors,
     )
-    if jobs:
-        return jobs
-    if errors:
-        raise AdapterValidationError.from_errors(errors)
-    return []
+    return jobs
 
 
 def _breezy_json_url(board_url: str) -> str:

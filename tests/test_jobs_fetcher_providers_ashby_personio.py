@@ -21,10 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
-import pytest
-
 from src import jobs_fetcher as jf
-from src.exceptions import AdapterValidationError
 
 _THAT_GAME_JOB_ID = "7ea5dd25-3fcb-4d42-8217-89dd9b6f5083"
 
@@ -217,15 +214,15 @@ def test_run_personio_sources_source_classifies_rate_limited_errors() -> None:
         ),
     ):
         jf.SOURCE_DIAGNOSTICS.clear()
-        with pytest.raises(AdapterValidationError):
-            jf.run_personio_sources_source(
-                fetch_text=lambda _url, _timeout: (_ for _ in ()).throw(
-                    RuntimeError("HTTP 429 for https://innogames.jobs.personio.de/xml")
-                ),
-                timeout_s=5,
-                retries=0,
-                backoff_s=0,
-            )
+        rows = jf.run_personio_sources_source(
+            fetch_text=lambda _url, _timeout: (_ for _ in ()).throw(
+                RuntimeError("HTTP 429 for https://innogames.jobs.personio.de/xml")
+            ),
+            timeout_s=5,
+            retries=0,
+            backoff_s=0,
+        )
+        assert rows == []
         detail = ((jf.SOURCE_DIAGNOSTICS.get("personio_sources") or {}).get("details") or [{}])[0]
         assert str(detail.get("classification") or "") == "rate_limited"
 
@@ -308,18 +305,18 @@ def test_personio_429_with_stale_success_queues_feed_recheck() -> None:
         mock.patch.object(personio_module, "_append_feed_recheck_queue") as append_queue,
     ):
         jf.SOURCE_DIAGNOSTICS.clear()
-        with pytest.raises(AdapterValidationError):
-            jf.run_personio_sources_source(
-                fetch_text=lambda _url, _timeout: (_ for _ in ()).throw(
-                    RuntimeError("HTTP 429 for https://welevel.jobs.personio.de/xml")
-                ),
-                timeout_s=5,
-                retries=0,
-                backoff_s=0,
-                source_state_rows={
-                    "Welevel (Personio)": {"lastSuccessAt": stale, "lastNonEmptyAt": stale}
-                },
-            )
+        rows = jf.run_personio_sources_source(
+            fetch_text=lambda _url, _timeout: (_ for _ in ()).throw(
+                RuntimeError("HTTP 429 for https://welevel.jobs.personio.de/xml")
+            ),
+            timeout_s=5,
+            retries=0,
+            backoff_s=0,
+            source_state_rows={
+                "Welevel (Personio)": {"lastSuccessAt": stale, "lastNonEmptyAt": stale}
+            },
+        )
+        assert rows == []
         append_queue.assert_called_once_with(
             studio="Welevel",
             name="Welevel (Personio)",
@@ -346,18 +343,18 @@ def test_personio_429_with_recent_success_does_not_queue() -> None:
         mock.patch.object(personio_module, "_append_feed_recheck_queue") as append_queue,
     ):
         jf.SOURCE_DIAGNOSTICS.clear()
-        with pytest.raises(AdapterValidationError):
-            jf.run_personio_sources_source(
-                fetch_text=lambda _url, _timeout: (_ for _ in ()).throw(
-                    RuntimeError("HTTP 429 for https://healthy.jobs.personio.de/xml")
-                ),
-                timeout_s=5,
-                retries=0,
-                backoff_s=0,
-                source_state_rows={
-                    "Healthy Studio (Personio)": {"lastSuccessAt": recent, "lastNonEmptyAt": recent}
-                },
-            )
+        rows = jf.run_personio_sources_source(
+            fetch_text=lambda _url, _timeout: (_ for _ in ()).throw(
+                RuntimeError("HTTP 429 for https://healthy.jobs.personio.de/xml")
+            ),
+            timeout_s=5,
+            retries=0,
+            backoff_s=0,
+            source_state_rows={
+                "Healthy Studio (Personio)": {"lastSuccessAt": recent, "lastNonEmptyAt": recent}
+            },
+        )
+        assert rows == []
         append_queue.assert_not_called()
 
 

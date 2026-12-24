@@ -1,13 +1,32 @@
 """Tests for jobs fetcher pipeline provider-family behavior."""
 
+from __future__ import annotations
+
 import json
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
 from src import jobs_fetcher as jf
+from src.jobs.adapters import provider_api
+from src.jobs.adapters import provider_structured_listing as structured_runner
+from src.jobs.common.http import HttpStatusError
 from tests.helpers.concurrency import BlockingActiveCounter
 from tests.helpers.temp_paths import workspace_tmpdir
+
+
+class _BambooResponse:
+    def __init__(self, payload: bytes) -> None:
+        self._payload = payload
+
+    def __enter__(self) -> _BambooResponse:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return self._payload
 
 
 def test_provider_family_json_sources_refresh_only_stale_boards() -> None:
@@ -111,6 +130,69 @@ def test_provider_family_json_sources_refresh_only_stale_boards() -> None:
     assert int(stale_detail["durationMs"]) >= 0
     assert int(stale_detail["fetchMs"]) >= 0
     assert int(stale_detail["parseMs"]) >= 0
+
+
+def test_bamboohr_family_report_keeps_board_rows_when_one_board_401s(
+    monkeypatch: Any,
+) -> None:
+    boards = [
+        {
+            "id": "bamboohr:api_url:https://good.bamboohr.com/careers/list",
+            "name": "good.bamboohr.com (bamboohr)",
+            "studio": "good.bamboohr.com",
+            "adapter": "bamboohr",
+            "listing_url": "https://good.bamboohr.com/careers",
+        },
+        {
+            "id": "bamboohr:api_url:https://mrsw.bamboohr.com/careers/list",
+            "name": "mrsw.bamboohr.com (bamboohr)",
+            "studio": "mrsw.bamboohr.com",
+            "adapter": "bamboohr",
+            "listing_url": "https://mrsw.bamboohr.com/careers",
+        },
+    ]
+
+    def fake_urlopen(request: Any, timeout: int) -> _BambooResponse:
+        assert request.full_url == "https://good.bamboohr.com/careers/list"
+        return _BambooResponse(b'{"result": []}')
+
+    def fake_fetch(url: str, _timeout: int) -> str:
+        if "mrsw.bamboohr.com" in url:
+            raise HttpStatusError(401, url)
+        return "<html><body><main id='root'></main></body></html>"
+
+    def loader(**kwargs: Any) -> list[Any]:
+        return provider_api.run_bamboohr_sources_source(
+            fetch_text=fake_fetch,
+            timeout_s=int(kwargs.get("timeout_s") or 5),
+            retries=int(kwargs.get("retries") or 0),
+            backoff_s=float(kwargs.get("backoff_s") or 0.0),
+            source_state_rows=kwargs.get("source_state_rows"),
+            force_refresh_all=True,
+        )
+
+    monkeypatch.setattr(structured_runner, "registry_entries", lambda _adapter: boards)
+    monkeypatch.setattr(structured_runner, "urlopen", fake_urlopen)
+    with workspace_tmpdir("jobs-fetcher-bamboohr-family") as tmp:
+        report = jf.run_pipeline(
+            output_dir=Path(tmp),
+            source_loaders=[("bamboohr_sources", loader)],
+            show_progress=False,
+            force_refresh_all=True,
+        )
+
+    row = next(item for item in report["sources"] if item["name"] == "bamboohr_sources")
+    assert row["status"] == "error"
+    assert len(row["details"]) == 2
+    assert row["partialFailure"]["summary"] == "1/2 boards failed"
+    boards_by_name = {item["name"]: item for item in report["boardResults"]}
+    assert set(boards_by_name) == {
+        "good.bamboohr.com (bamboohr)",
+        "mrsw.bamboohr.com (bamboohr)",
+    }
+    assert boards_by_name["good.bamboohr.com (bamboohr)"]["status"] == "ok"
+    assert boards_by_name["mrsw.bamboohr.com (bamboohr)"]["status"] == "error"
+    assert "HTTP 401" in boards_by_name["mrsw.bamboohr.com (bamboohr)"]["error"]
 
 
 def test_provider_family_revalidate_only_board_skips_fetch_on_not_modified() -> None:

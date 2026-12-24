@@ -5,9 +5,9 @@ from typing import Any
 
 import pytest
 
-from src.exceptions import AdapterValidationError
 from src.jobs.adapters import provider_api
 from src.jobs.adapters import provider_structured_listing as provider_structured_listing_runner
+from src.jobs.common.http import HttpStatusError
 from tests.test_provider_migration import _bind_fake_deps, _FakeDeps
 
 
@@ -211,14 +211,70 @@ def test_bamboohr_provider_rejects_marketing_homepage_as_board(
 
     monkeypatch.setattr(provider_structured_listing_runner, "urlopen", fake_urlopen)
 
-    with pytest.raises(AdapterValidationError):
-        provider_api.run_bamboohr_sources_source(
-            fetch_text=fake_fetch,
-            timeout_s=5,
-            retries=0,
-            backoff_s=0.0,
-        )
-
-    details = deps.SOURCE_DIAGNOSTICS["bamboohr_sources"]["details"][0]
+    rows = provider_api.run_bamboohr_sources_source(
+        fetch_text=fake_fetch,
+        timeout_s=5,
+        retries=0,
+        backoff_s=0.0,
+    )
+    assert rows == []
+    diagnostics = deps.SOURCE_DIAGNOSTICS["bamboohr_sources"]
+    details = diagnostics["details"][0]
     assert details["status"] == "error"
     assert details["keptCount"] == 0
+    assert diagnostics["partialFailure"]["summary"] == "1/1 boards failed"
+
+
+def test_bamboohr_family_keeps_each_board_when_one_board_401s(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    deps = _FakeDeps({})
+    deps.set_registry_entries(
+        "bamboohr",
+        [
+            {
+                "id": "bamboohr:api_url:https://good.bamboohr.com/careers/list",
+                "name": "good.bamboohr.com (bamboohr)",
+                "studio": "good.bamboohr.com",
+                "adapter": "bamboohr",
+                "listing_url": "https://good.bamboohr.com/careers",
+            },
+            {
+                "id": "bamboohr:api_url:https://mrsw.bamboohr.com/careers/list",
+                "name": "mrsw.bamboohr.com (bamboohr)",
+                "studio": "mrsw.bamboohr.com",
+                "adapter": "bamboohr",
+                "listing_url": "https://mrsw.bamboohr.com/careers",
+            },
+        ],
+    )
+    _bind_fake_deps(monkeypatch, deps)
+
+    def fake_urlopen(request: Any, timeout: int) -> _BytesResponse:
+        assert request.full_url == "https://good.bamboohr.com/careers/list"
+        return _BytesResponse(b'{"result": []}')
+
+    def fake_fetch(url: str, _timeout: int) -> str:
+        if "mrsw.bamboohr.com" in url:
+            raise HttpStatusError(401, url)
+        return "<html><body><main id='root'></main></body></html>"
+
+    monkeypatch.setattr(provider_structured_listing_runner, "urlopen", fake_urlopen)
+
+    rows = provider_api.run_bamboohr_sources_source(
+        fetch_text=fake_fetch,
+        timeout_s=5,
+        retries=0,
+        backoff_s=0.0,
+    )
+
+    assert rows == []
+    diagnostics = deps.SOURCE_DIAGNOSTICS["bamboohr_sources"]
+    details = {detail["name"]: detail for detail in diagnostics["details"]}
+    assert len(details) == 2
+    assert details["good.bamboohr.com (bamboohr)"]["status"] == "ok"
+    assert details["mrsw.bamboohr.com (bamboohr)"]["status"] == "error"
+    assert "HTTP 401" in details["mrsw.bamboohr.com (bamboohr)"]["error"]
+    assert len(diagnostics["partialErrors"]) == 1
+    assert diagnostics["familyStatus"] == "partial"
+    assert diagnostics["partialFailure"]["summary"] == "1/2 boards failed"

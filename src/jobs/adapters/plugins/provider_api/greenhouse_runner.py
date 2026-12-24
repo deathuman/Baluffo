@@ -150,11 +150,7 @@ def _run_greenhouse_boards(
         details=details,
         partial_errors=errors,
     )
-    if jobs:
-        return jobs
-    if errors:
-        raise AdapterValidationError.from_errors(errors)
-    return []
+    return jobs
 
 
 def _boards_in_scope(
