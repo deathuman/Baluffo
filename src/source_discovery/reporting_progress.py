@@ -91,7 +91,6 @@ def _stage_progress_fields(
 def _candidate_summary_counts(current_candidates: list[dict[str, Any]]) -> dict[str, int]:
     counts = {
         "validated": 0,
-        "approved": 0,
         "live": 0,
         "quarantined": 0,
         "queued": 0,
@@ -109,8 +108,6 @@ def _candidate_summary_counts(current_candidates: list[dict[str, Any]]) -> dict[
         if bool(row.get("nlPriority")):
             counts["nl"] += 1
         candidate_state = str(row.get("candidateState") or "").strip().lower()
-        if candidate_state in {"approved", "live"}:
-            counts["approved"] += 1
         if candidate_state == "live":
             counts["live"] += 1
         if candidate_state == "quarantined":
@@ -199,7 +196,9 @@ def build_stage_summary(
         "probedCandidateCount": probed,
         "queuedCandidateCount": counts["queued"],
         "validatedCandidateCount": counts["validated"],
-        "approvedCandidateCount": counts["approved"],
+        # Approvals are the real pending->active transitions this run applies;
+        # candidate state is not an approval tally.
+        "approvedCandidateCount": 0,
         "liveCandidateCount": counts["live"],
         "quarantinedCandidateCount": counts["quarantined"],
         "discoverableButDeferredCount": len(current_candidates) - counts["queued"],

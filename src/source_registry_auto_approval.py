@@ -614,14 +614,15 @@ def apply_discovery_auto_approval(
     else:
         next_state = normalized_state
 
-    approved_count = max(int(summary.get("approvedCandidateCount") or 0), len(moved))
+    # One source of truth: approvals are the rows moved from pending to active now.
+    approved_count = len(moved)
     summary["approvedCandidateCount"] = approved_count
     summary["liveCandidateCount"] = max(int(summary.get("liveCandidateCount") or 0), approved_count)
     report["summary"] = summary
 
     runtime_auto = dict(runtime_auto)
     runtime_auto["enabled"] = bool(auto_approve_enabled)
-    runtime_auto["approvedCount"] = max(int(runtime_auto.get("approvedCount") or 0), approved_count)
+    runtime_auto["approvedCount"] = approved_count
     runtime = dict(runtime)
     runtime["autoApproval"] = runtime_auto
     report["runtime"] = runtime
@@ -677,9 +678,9 @@ def apply_discovery_auto_approval(
 
     if auto_approve_enabled and moved and record_approval_state:
         approval_state = load_json_object(approval_state_path, {"approvedSinceLastRun": 0})
-        approval_state["approvedSinceLastRun"] = int(
-            approval_state.get("approvedSinceLastRun") or 0
-        ) + len(moved)
+        approval_state["approvedSinceLastRun"] = (
+            int(approval_state.get("approvedSinceLastRun") or 0) + approved_count
+        )
         save_json_atomic(approval_state_path, approval_state)
 
     return next_state, approved_count
