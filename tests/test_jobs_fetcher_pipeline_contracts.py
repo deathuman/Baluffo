@@ -43,9 +43,19 @@ def test_pipeline_output_contract_matches_frontend() -> None:
         assert (row["workType"], isinstance(row["focusScore"], int)) == ("Remote", True)
 
 
-def test_pipeline_default_source_loader_contract_excludes_wellfound_and_keeps_core_families() -> (
-    None
-):
+def test_pipeline_default_source_loader_contract_excludes_wellfound_and_keeps_core_families(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.jobs import registry as jobs_registry
+    from src.jobs.common.registry_defaults import DEFAULT_STUDIO_SOURCE_REGISTRY
+
+    # The contract is about the default registry, not whatever workspace database
+    # happens to be present beside data/source-registry-active.json.
+    monkeypatch.setattr(
+        jobs_registry,
+        "STUDIO_SOURCE_REGISTRY",
+        [dict(row) for row in DEFAULT_STUDIO_SOURCE_REGISTRY],
+    )
     loader_names = [name for name, _ in jf.default_source_loaders()]
 
     assert "wellfound" not in loader_names
