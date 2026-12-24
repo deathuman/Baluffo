@@ -291,6 +291,7 @@ def run_pipeline(
                 lifecycle_state_fingerprint=setup.lifecycle_state_fingerprint,
                 preserved_run_identity=setup.previous_run_identity,
                 startup_retirement=getattr(setup, "startup_retirement", None),
+                **pipeline_execution_flow_mod.provider_probe_finalize_kwargs(setup),
             ),
         )
     except Exception as exc:
@@ -314,6 +315,7 @@ def run_pipeline(
         jobs_registry.set_include_pending_provider_migration(previous_include_pending)
         if setup is not None:
             setup.stop_progress_reporter()
+            pipeline_execution_flow_mod.close_pipeline_runtime_resources(setup)
             # The fetched-rows sidecar is ephemeral and hydration owns deleting it: it
             # goes only after a verified read. A failed hydration keeps it as evidence,
             # and the next run's writer truncates it.

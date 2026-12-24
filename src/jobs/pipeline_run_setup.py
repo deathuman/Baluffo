@@ -131,6 +131,7 @@ class PipelineRunSetup:
     fetched_rows_writer: Any | None = None
     previous_run_identity: dict[str, str] | None = None
     startup_retirement: dict[str, Any] | None = None
+    fetch_text_impl: Callable[[str, int], str] | None = None
 
 
 from dataclasses import replace as _dc_replace
@@ -920,4 +921,5 @@ def prepare_pipeline_run(
         fetched_rows_writer=fetched_rows_writer,
         previous_run_identity=previous_run_identity,
         startup_retirement=startup_retirement,
+        fetch_text_impl=fetch_text_impl,
     )

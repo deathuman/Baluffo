@@ -56,6 +56,12 @@ PROVIDER_COVERAGE_ADAPTERS = frozenset(
         "dover",
     }
 )
+_FAILURE_STATE_FIELDS = (
+    "quarantinedUntilAt",
+    "lastFailureAt",
+    "lastError",
+    "failureStreakStartedAt",
+)
 
 
 def structured_duplicate_rate(value: Any) -> float:
@@ -514,6 +520,7 @@ def normalize_source_state_payload(
             "quarantinedUntilAt": clean_text(entry_src.get("quarantinedUntilAt")),
             "cooldownReason": clean_text(entry_src.get("cooldownReason")),
             "lastFailureAt": clean_text(entry_src.get("lastFailureAt")),
+            "failureStreakStartedAt": clean_text(entry_src.get("failureStreakStartedAt")),
             "lastError": clean_text(entry_src.get("lastError")),
             "lastZeroExtractionAt": clean_text(entry_src.get("lastZeroExtractionAt")),
             "lastZeroExtractionReason": clean_text(entry_src.get("lastZeroExtractionReason")),
@@ -1001,7 +1008,7 @@ def apply_successful_source_state(
     )
     if not preserve_failure_count:
         entry["consecutiveFailures"] = 0
-    for key in ("quarantinedUntilAt", "lastFailureAt", "lastError"):
+    for key in _FAILURE_STATE_FIELDS:
         entry.pop(key, None)
     failure_bucket = report.get("failureBucket")
     if failure_bucket:
@@ -1060,6 +1067,8 @@ def apply_errored_source_state(
     failure_count = int(entry.get("consecutiveFailures") or 0) + 1
     entry["consecutiveFailures"] = failure_count
     entry["lastFailureAt"] = finished_at
+    if parse_datetime(entry.get("failureStreakStartedAt")) is None:
+        entry["failureStreakStartedAt"] = finished_at
     entry["lastError"] = clean_text(report.get("error"))
     # The latest outcome failed; a prior zero-yield label is no longer current.
     entry.pop("lastZeroExtractionAt", None)
@@ -1117,7 +1126,7 @@ def apply_excluded_source_state(
         entry["lastSuccessfulFetchAt"] = finished_at
         entry["lastSeenInFetchAt"] = finished_at
         entry["consecutiveFailures"] = 0
-        for key in ("quarantinedUntilAt", "lastFailureAt", "lastError"):
+        for key in _FAILURE_STATE_FIELDS:
             entry.pop(key, None)
 
 

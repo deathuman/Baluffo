@@ -314,6 +314,10 @@ def _run_finalize(
     lifecycle_rows: dict[str, dict[str, Any]] | None = None,
     preserved_previous: bool = False,
     preserved_run_identity: dict[str, str] | None = None,
+    provider_probe_fetch_text: Any | None = None,
+    provider_probe_timeout_s: int = 5,
+    circuit_breaker_failures: int = 2,
+    circuit_breaker_cooldown_minutes: int = 30,
     **harness_options: Any,
 ) -> tuple[dict[str, Any], dict[str, Any], Any, dict[str, str]]:
     calls = _install_terminal_harness(
@@ -362,11 +366,13 @@ def _run_finalize(
         started_at="2026-06-21T09:00:00+00:00",
         run_started_mono=0.0,
         run_id="fetch_1",
-        circuit_breaker_failures=2,
-        circuit_breaker_cooldown_minutes=30,
         circuit_breaker_zero_kept=3,
         static_suppression_policy={"existingPolicy": True},
         preserved_run_identity=preserved_run_identity,
+        provider_probe_fetch_text=provider_probe_fetch_text,
+        provider_probe_timeout_s=provider_probe_timeout_s,
+        circuit_breaker_failures=circuit_breaker_failures,
+        circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
     )
     return report, calls, paths, progress_phase
 

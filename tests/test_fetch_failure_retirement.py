@@ -67,13 +67,14 @@ def test_retirement_threshold_requires_a_long_quarantine_and_one_more_failure() 
     assert static_policy["retirementThreshold"] == 7
     assert FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES == 24 * 60
 
-    # Default provider policy (3 failures / 3 hours) is too short to retire.
-    assert (
-        fetch_failure_retirement_policy("greenhouse_boards", failures=3, cooldown_minutes=180)[
-            "retirementThreshold"
-        ]
-        == 0
+    # Provider boards keep the short breaker cycle but still retire at threshold + 1
+    # once their tracked failure streak reaches the same day minimum.
+    provider_policy = fetch_failure_retirement_policy(
+        "greenhouse_boards", failures=3, cooldown_minutes=180
     )
+    assert provider_policy["circuitBreakerThreshold"] == 3
+    assert provider_policy["circuitBreakerCooldownMinutes"] == 180
+    assert provider_policy["retirementThreshold"] == 4
     # A provider policy configured with a day or more of quarantine follows the same rule.
     assert (
         fetch_failure_retirement_policy("greenhouse_boards", failures=3, cooldown_minutes=24 * 60)[
@@ -171,6 +172,7 @@ def test_selector_uses_active_rows_policy_and_failed_this_run() -> None:
         "Short (Greenhouse)": {
             "lastStatus": "error",
             "consecutiveFailures": 10,
+            "failureStreakStartedAt": "2026-12-15T10:18:24+00:00",
             "lastError": "boom",
         },
         "static_source::stale-not-active": {
@@ -183,12 +185,13 @@ def test_selector_uses_active_rows_policy_and_failed_this_run() -> None:
         state_rows,
         failures=3,
         cooldown_minutes=180,
+        now_iso=_NOW,
     )
     assert [item["sourceId"] for item in candidates] == [dead["id"], quiet["id"]]
     assert candidates[0]["evidence"]["consecutiveFailures"] == 11
     assert candidates[0]["evidence"]["retirementThreshold"] == 7
     assert skipped[six["id"]] == "below_retirement_threshold"
-    assert skipped[provider_short["id"]] == "quarantine_below_retirement_policy"
+    assert skipped[provider_short["id"]] == "failure_duration_under_minimum"
 
     # A runtime pass only retires rows whose failure happened in this run.
     failed_only, failed_skipped = select_fetch_failure_retirement_candidates(
@@ -197,6 +200,7 @@ def test_selector_uses_active_rows_policy_and_failed_this_run() -> None:
         failures=3,
         cooldown_minutes=180,
         failed_source_ids={dead["id"], six["id"]},
+        now_iso=_NOW,
     )
     assert [item["sourceId"] for item in failed_only] == [dead["id"]]
     assert failed_skipped[quiet["id"]] == "not_failed_this_run"

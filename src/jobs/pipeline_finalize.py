@@ -21,7 +21,7 @@ import threading
 import time
 import traceback
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -54,7 +54,7 @@ from src.jobs.availability_tombstones import (
 from src.jobs.common.browser_fallback_policy import (
     configured_browser_fallback_cooldown_minutes,
 )
-from src.jobs.common.config import STRICT_GAME_ONLY_ENABLED
+from src.jobs.common.config import DEFAULT_TIMEOUT_S, STRICT_GAME_ONLY_ENABLED
 from src.jobs.common.contracts_dedup_review_state import read_dedup_review_state_artifact
 from src.jobs.common.contracts_fetch_report import normalize_fetch_report_payload
 from src.jobs.common.contracts_provider_coverage import build_provider_coverage_summary
@@ -80,6 +80,7 @@ from src.jobs.feed_reconciliation_lock import (
 from src.jobs.fetch_failure_retirement import (
     apply_retirement_candidates,
     build_fetch_failure_retirement_summary,
+    filter_retirement_candidates_by_final_probe,
     merge_registry_retirement_summaries,
     registry_view_counts,
     select_fetch_failure_retirement_candidates,
@@ -641,6 +642,8 @@ def _apply_fetch_failure_retirement(
     circuit_breaker_cooldown_minutes: int,
     finished_at: str,
     snapshot: Mapping[str, Any] | None = None,
+    probe_fetch_text: Callable[[str, int], str] | None = None,
+    probe_timeout_s: int = DEFAULT_TIMEOUT_S,
 ) -> dict[str, Any]:
     failed_ids = _failed_source_ids_for_retirement(report_rows, active_rows)
     candidates, skipped = select_fetch_failure_retirement_candidates(
@@ -652,6 +655,12 @@ def _apply_fetch_failure_retirement(
         require_quarantine_served=True,
         prior_state_rows=prior_source_state_rows,
         now_iso=finished_at,
+    )
+    candidates, skipped = filter_retirement_candidates_by_final_probe(
+        candidates,
+        skipped,
+        probe_fetch_text=probe_fetch_text,
+        probe_timeout_s=probe_timeout_s,
     )
     before = registry_view_counts(view_before)
     summary = build_fetch_failure_retirement_summary(
@@ -743,6 +752,8 @@ def _attach_source_coverage_and_retirement(
     circuit_breaker_cooldown_minutes: int,
     finished_at: str,
     startup_retirement: Mapping[str, Any] | None = None,
+    provider_probe_fetch_text: Callable[[str, int], str] | None = None,
+    provider_probe_timeout_s: int = DEFAULT_TIMEOUT_S,
 ) -> None:
     registry_view_before, registry_view_error, registry_snapshot = (
         _load_finalize_registry_view_with_snapshot(paths, source_state_rows)
@@ -774,6 +785,8 @@ def _attach_source_coverage_and_retirement(
         circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
         finished_at=finished_at,
         snapshot=registry_snapshot,
+        probe_fetch_text=provider_probe_fetch_text,
+        probe_timeout_s=provider_probe_timeout_s,
     )
     if registry_view_error:
         retirement["registryViewError"] = registry_view_error
@@ -824,6 +837,8 @@ def finalize_pipeline_run(
     lifecycle_rows_owned: bool = False,
     preserved_run_identity: dict[str, str] | None = None,
     startup_retirement: Mapping[str, Any] | None = None,
+    provider_probe_fetch_text: Callable[[str, int], str] | None = None,
+    provider_probe_timeout_s: int = DEFAULT_TIMEOUT_S,
 ) -> dict[str, Any]:
     finalization_timings: dict[str, int] = {}
     if lifecycle_rows is None:
@@ -1264,6 +1279,8 @@ def finalize_pipeline_run(
         circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
         finished_at=finished_at,
         startup_retirement=startup_retirement,
+        provider_probe_fetch_text=provider_probe_fetch_text,
+        provider_probe_timeout_s=provider_probe_timeout_s,
     )
     parser_regression_queue_rows = _write_post_retirement_review_queues(
         paths=paths,

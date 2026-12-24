@@ -12,7 +12,7 @@ import json
 import os
 import shutil
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -20,6 +20,7 @@ from typing import Any
 from src.jobs.common.datetime_utils import parse_datetime
 from src.jobs.common.registry import redundant_static_source_ids
 from src.jobs.common.registry_defaults import REDUNDANT_STATIC_IF_PROVIDER
+from src.jobs.provider_board_probe import probe_provider_board
 from src.jobs.state_source_records import (
     source_state_key_for_registry_row,
     static_circuit_breaker_policy,
@@ -47,6 +48,7 @@ __all__ = [
     "mark_retirement_backup_applied",
     "build_fetch_failure_retirement_summary",
     "fetch_failure_retirement_policy",
+    "filter_retirement_candidates_by_final_probe",
     "merge_registry_retirement_summaries",
     "registry_view_counts",
     "retire_stuck_static_sources",
@@ -55,9 +57,11 @@ __all__ = [
 ]
 
 _STATIC_SOURCE_PREFIX = "static_source::"
-# A source retires only after a long quarantine (at least a day) has been served and
-# the source fails again. The default provider policy is 3 failures / 3 hours, so it
-# does not qualify; the static policy is 6 failures / 7 days, so it retires at 7.
+# A source retires only after at least a day of failure quarantine has been served
+# and the source fails again. Static rows serve that day inside their long open
+# quarantine; provider boards keep their 3-failure/180-minute breaker cycles and
+# accumulate the same day in ``failureStreakStartedAt`` across runs. Both then use
+# the same threshold+1 retirement path.
 FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES = 24 * 60
 # A source that never kept a job and has returned zero jobs for 24 consecutive runs
 # (the live audit population) retires without waiting for the normal 7-failure path.
@@ -71,7 +75,9 @@ def fetch_failure_retirement_policy(
     threshold, cooldown = static_circuit_breaker_policy(
         source_name, failures=failures, cooldown_minutes=cooldown_minutes
     )
-    eligible = threshold > 0 and cooldown >= FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES
+    is_static = str(source_name or "").startswith(_STATIC_SOURCE_PREFIX)
+    long_quarantine = cooldown >= FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES
+    eligible = threshold > 0 and cooldown > 0 and (long_quarantine or not is_static)
     return {
         "circuitBreakerThreshold": threshold,
         "circuitBreakerCooldownMinutes": cooldown,
@@ -205,6 +211,35 @@ def _is_single_403_or_429_failure(entry: Mapping[str, Any], failure_count: int) 
     return any(token in error for token in ("403", "forbidden", "429", "too many requests"))
 
 
+def _provider_failure_duration_skip_reason(entry: Mapping[str, Any], now_dt: datetime) -> str:
+    started = parse_datetime(entry.get("failureStreakStartedAt"))
+    if started is None:
+        return "failure_streak_started_at_missing"
+    if now_dt - started < timedelta(minutes=FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES):
+        return "failure_duration_under_minimum"
+    return ""
+
+
+def _quarantine_skip_reason(
+    entry: Mapping[str, Any],
+    *,
+    now_dt: datetime,
+    is_static: bool,
+    require_open_quarantine_minutes: int,
+    allow_expired_quarantine: bool,
+) -> str:
+    if not is_static:
+        return _provider_failure_duration_skip_reason(entry, now_dt)
+    if require_open_quarantine_minutes <= 0:
+        return ""
+    return _quarantine_open_skip_reason(
+        entry,
+        now_dt=now_dt,
+        minimum_minutes=require_open_quarantine_minutes,
+        allow_expired_quarantine=allow_expired_quarantine,
+    )
+
+
 def _retirement_skip_reason(
     *,
     policy: Mapping[str, int],
@@ -219,6 +254,7 @@ def _retirement_skip_reason(
     entry: Mapping[str, Any],
     now_dt: datetime,
     zero_kept_retirement: bool = False,
+    is_static: bool = True,
 ) -> str:
     if _is_single_403_or_429_failure(entry, failure_count):
         return "single_403_or_429"
@@ -233,16 +269,13 @@ def _retirement_skip_reason(
     if require_quarantine_served and prior_state_rows is not None:
         if _quarantine_not_served(prior_state_rows.get(state_key), now_dt):
             return "quarantine_not_served"
-    if require_open_quarantine_minutes > 0:
-        open_skip_reason = _quarantine_open_skip_reason(
-            entry,
-            now_dt=now_dt,
-            minimum_minutes=require_open_quarantine_minutes,
-            allow_expired_quarantine=allow_expired_quarantine,
-        )
-        if open_skip_reason:
-            return open_skip_reason
-    return ""
+    return _quarantine_skip_reason(
+        entry,
+        now_dt=now_dt,
+        is_static=is_static,
+        require_open_quarantine_minutes=require_open_quarantine_minutes,
+        allow_expired_quarantine=allow_expired_quarantine,
+    )
 
 
 def _retirement_candidate(
@@ -256,8 +289,15 @@ def _retirement_candidate(
     failure_count: int,
     policy: Mapping[str, int],
     zero_kept_retirement: bool = False,
+    now_dt: datetime | None = None,
 ) -> dict[str, Any]:
     name = clean_text(row.get("name"))
+    streak_started = parse_datetime(entry.get("failureStreakStartedAt"))
+    failure_duration_minutes = (
+        max(0, int((now_dt - streak_started).total_seconds() // 60))
+        if now_dt is not None and streak_started is not None
+        else 0
+    )
     return {
         "row": dict(row),
         "sourceId": source_id,
@@ -284,6 +324,8 @@ def _retirement_candidate(
             "minimumQuarantineMinutes": FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES,
             "lastStatus": clean_text(entry.get("lastStatus")),
             "lastFailureAt": clean_text(entry.get("lastFailureAt")),
+            "failureStreakStartedAt": clean_text(entry.get("failureStreakStartedAt")),
+            "failureDurationMinutes": failure_duration_minutes,
             "quarantinedUntilAt": clean_text(entry.get("quarantinedUntilAt")),
             "lastError": clean_text(entry.get("lastError"))[:500],
         },
@@ -318,6 +360,8 @@ def select_fetch_failure_retirement_candidates(
     failure count normally lives under ``static_source::<id>``, but a row fetched
     inside a provider family can live under its display name or an entry carrying
     its ``sourceId``. Resolve those keys without guessing across duplicate names.
+    Provider boards keep the short breaker cycle and must also show a failure
+    streak of at least one day across runs before they qualify for a final probe.
     """
     candidates: list[dict[str, Any]] = []
     skipped: dict[str, str] = {}
@@ -381,6 +425,7 @@ def select_fetch_failure_retirement_candidates(
             entry=entry,
             now_dt=now_dt,
             zero_kept_retirement=zero_kept_retirement,
+            is_static=is_static,
         )
         if skip_reason:
             skipped[source_id] = skip_reason
@@ -396,9 +441,50 @@ def select_fetch_failure_retirement_candidates(
                 failure_count=failure_count,
                 policy=policy,
                 zero_kept_retirement=zero_kept_retirement,
+                now_dt=now_dt,
             )
         )
     return candidates, skipped
+
+
+def filter_retirement_candidates_by_final_probe(
+    candidates: Sequence[Mapping[str, Any]],
+    skipped: Mapping[str, str],
+    *,
+    probe_fetch_text: Callable[[str, int], str] | None,
+    probe_timeout_s: int,
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Keep static candidates and probe provider candidates once before retiring."""
+    kept: list[dict[str, Any]] = []
+    next_skipped = dict(skipped)
+    for candidate in candidates:
+        adapter = clean_text(candidate.get("adapter")).lower()
+        source_id = clean_text(candidate.get("sourceId"))
+        is_static = adapter == "static" or source_id.startswith("static:")
+        if is_static:
+            kept.append(dict(candidate))
+            continue
+        if probe_fetch_text is None:
+            next_skipped[source_id] = "final_probe_unavailable"
+            continue
+        row = candidate.get("row")
+        probe = probe_provider_board(
+            row if isinstance(row, Mapping) else {}, probe_fetch_text, timeout_s=probe_timeout_s
+        )
+        if not probe.get("complete"):
+            next_skipped[source_id] = "final_probe_no_url"
+            continue
+        if probe.get("answered"):
+            next_skipped[source_id] = "final_probe_answered"
+            continue
+        if not probe.get("terminal"):
+            next_skipped[source_id] = "final_probe_transient"
+            continue
+        evidence = dict(candidate.get("evidence") or {})
+        evidence["retirementCause"] = "consecutive_failures"
+        evidence["finalProbe"] = probe
+        kept.append({**candidate, "evidence": evidence})
+    return kept, next_skipped
 
 
 def select_stuck_static_retirement_candidates(

@@ -62,6 +62,7 @@ def make_pipeline_setup(
         fetched_rows_writer=None,
         previous_run_identity=None,
         startup_retirement=None,
+        fetch_text_impl=None,
     )
     declared = {field.name for field in fields(PipelineRunSetup)}
     missing = declared - set(vars(setup))

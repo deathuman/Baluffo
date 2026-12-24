@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.jobs.adapters import static_sources as static_sources_mod
+from src.jobs.common.config import DEFAULT_TIMEOUT_S
 from src.jobs.pipeline_stage_source_execution import run_source_execution_stage
 from src.jobs.registry import PROVIDER_REGISTRY_ADAPTERS, registry_entries
 from src.jobs.state_source_state import append_excluded_default_sources
@@ -92,37 +93,46 @@ def _attach_provider_migration_metadata(source_reports: list[dict[str, Any]]) ->
                 _copy_provider_migration_metadata(item, registry_row)
 
 
-def _close_runtime_resources(async_fetcher: Any, redirect_resolver: Any) -> None:
+def provider_probe_finalize_kwargs(setup: PipelineRunSetup) -> dict[str, Any]:
+    """Forward the live fetch callable and stage timeout to finalize's probe."""
+    stage_config = getattr(setup, "stage_config", None)
+    timeout_s = int(getattr(stage_config, "timeout_s", DEFAULT_TIMEOUT_S) or DEFAULT_TIMEOUT_S)
+    return {
+        "provider_probe_fetch_text": getattr(setup, "fetch_text_impl", None),
+        "provider_probe_timeout_s": timeout_s,
+    }
+
+
+def close_pipeline_runtime_resources(setup: PipelineRunSetup) -> None:
+    """Close the fetch transport after finalize, which may still probe a board."""
+    async_fetcher = getattr(setup, "async_fetcher", None)
     if async_fetcher is not None:
         async_fetcher.close()
-    close_redirect_resolver = getattr(redirect_resolver, "close", None)
+    close_redirect_resolver = getattr(getattr(setup, "redirect_resolver", None), "close", None)
     if callable(close_redirect_resolver):
         close_redirect_resolver()
 
 
 def execute_pipeline_sources(setup: PipelineRunSetup) -> None:
-    try:
-        run_source_execution_stage(
-            config=setup.stage_config,
-            selected_loaders=setup.selected_loaders,
-            fetch_text_limited=setup.fetch_text_limited,
-            fetch_text_static_limited=setup.fetch_text_static_limited,
-            static_listing_async_fetch=setup.static_listing_async_fetch,
-            source_state_rows=setup.source_state_rows,
-            redirect_resolver=setup.redirect_resolver,
-            task_runtime=setup.task_runtime,
-            task_rows=setup.task_runtime.task_rows,
-            task_lock=setup.task_runtime.task_lock,
-            thread_local=setup.task_runtime.thread_local,
-            write_task_state=setup.write_task_state,
-            write_progress_report=setup.write_progress_report,
-            canonical_rows=setup.canonical_rows,
-            source_reports=setup.source_reports,
-            fetched_rows_writer=getattr(setup, "fetched_rows_writer", None),
-            runtime_payload=setup.runtime_payload,
-        )
-    finally:
-        _close_runtime_resources(setup.async_fetcher, setup.redirect_resolver)
+    run_source_execution_stage(
+        config=setup.stage_config,
+        selected_loaders=setup.selected_loaders,
+        fetch_text_limited=setup.fetch_text_limited,
+        fetch_text_static_limited=setup.fetch_text_static_limited,
+        static_listing_async_fetch=setup.static_listing_async_fetch,
+        source_state_rows=setup.source_state_rows,
+        redirect_resolver=setup.redirect_resolver,
+        task_runtime=setup.task_runtime,
+        task_rows=setup.task_runtime.task_rows,
+        task_lock=setup.task_runtime.task_lock,
+        thread_local=setup.task_runtime.thread_local,
+        write_task_state=setup.write_task_state,
+        write_progress_report=setup.write_progress_report,
+        canonical_rows=setup.canonical_rows,
+        source_reports=setup.source_reports,
+        fetched_rows_writer=getattr(setup, "fetched_rows_writer", None),
+        runtime_payload=setup.runtime_payload,
+    )
 
     if setup.using_default_loaders:
         append_excluded_default_sources(setup.source_reports)
