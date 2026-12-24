@@ -31,7 +31,9 @@ from src.jobs.dedup_identity import (
     SOCIAL_SOURCE_NAMES as SOCIAL_SOURCE_NAMES,
 )
 from src.jobs.dedup_identity import (
+    _body_identity_keys,
     _has_meaningful_locations,
+    _posting_identity_keys,
     _sparse_identity_key,
     dedup_secondary_key,
     prefer_live_primary_row,
@@ -85,6 +87,10 @@ def deduplicate_jobs(
     by_sparse_identity: dict[str, int] = {}
     by_social: dict[str, int] = {}
     by_smartrecruiters_title_location_alias: dict[str, int] = {}
+    by_posting_identity: dict[str, int] = {}
+    by_body_identity: dict[str, int] = {}
+    posting_identity_keys_by_idx: list[frozenset[str]] = []
+    body_identity_keys_by_idx: list[frozenset[str]] = []
     elevato_sides = _ElevatoSideIndex()
     source_bundles_by_idx: list[list[dict[str, Any]]] = []
     source_bundle_keys_by_idx: list[set[str]] = []
@@ -129,12 +135,16 @@ def deduplicate_jobs(
         secondary = dedup_secondary_key(current)
         social_key = _social_key(payload)
         sparse_identity = _sparse_identity_key(current)
+        current_posting_identity_keys = _posting_identity_keys(payload)
+        current_body_identity_keys = _body_identity_keys(payload)
         target_idx, merge_reason = _find_merge_target(
             primary=primary,
             secondary=secondary,
             social_key=social_key,
             sparse_identity=sparse_identity,
             current=current,
+            current_posting_identity_keys=current_posting_identity_keys,
+            current_body_identity_keys=current_body_identity_keys,
             current_has_meaningful_locations=_has_meaningful_locations(current),
             merged_rows=merged_rows,
             by_primary=by_primary,
@@ -142,6 +152,10 @@ def deduplicate_jobs(
             by_social=by_social,
             by_sparse_identity=by_sparse_identity,
             by_smartrecruiters_title_location_alias=by_smartrecruiters_title_location_alias,
+            posting_identity_keys_by_idx=posting_identity_keys_by_idx,
+            body_identity_keys_by_idx=body_identity_keys_by_idx,
+            by_posting_identity=by_posting_identity,
+            by_body_identity=by_body_identity,
             elevato_sides=elevato_sides,
             google_sheets_generic_role_guard_samples=(google_sheets_generic_role_guard_samples),
             google_sheets_generic_role_guard_counts=google_sheets_generic_role_guard_counts,
@@ -153,12 +167,18 @@ def deduplicate_jobs(
                 secondary=secondary,
                 sparse_identity=sparse_identity,
                 social_key=social_key,
+                posting_identity_keys=current_posting_identity_keys,
+                body_identity_keys=current_body_identity_keys,
                 merged_rows=merged_rows,
                 by_primary=by_primary,
                 by_secondary=by_secondary,
                 by_sparse_identity=by_sparse_identity,
                 by_social=by_social,
                 by_smartrecruiters_title_location_alias=(by_smartrecruiters_title_location_alias),
+                by_posting_identity=by_posting_identity,
+                by_body_identity=by_body_identity,
+                posting_identity_keys_by_idx=posting_identity_keys_by_idx,
+                body_identity_keys_by_idx=body_identity_keys_by_idx,
                 source_bundles_by_idx=source_bundles_by_idx,
                 source_bundle_keys_by_idx=source_bundle_keys_by_idx,
                 source_bundle_counts_by_idx=source_bundle_counts_by_idx,
@@ -185,6 +205,10 @@ def deduplicate_jobs(
             merge_reason=merge_reason,
             existing=merged_rows[target_idx],
             payload=payload,
+            existing_posting_identity_keys=posting_identity_keys_by_idx[target_idx],
+            incoming_posting_identity_keys=current_posting_identity_keys,
+            existing_body_identity_keys=body_identity_keys_by_idx[target_idx],
+            incoming_body_identity_keys=current_body_identity_keys,
         )
         _increment_count(merge_gate_tier_counts, gate_tier)
         gate_tier_reason_count_key = _merge_gate_tier_reason_count_key(gate_tier, gate_tier_reason)
@@ -215,6 +239,12 @@ def deduplicate_jobs(
             by_sparse_identity=by_sparse_identity,
             by_social=by_social,
             by_smartrecruiters_title_location_alias=by_smartrecruiters_title_location_alias,
+            by_posting_identity=by_posting_identity,
+            by_body_identity=by_body_identity,
+            posting_identity_keys_by_idx=posting_identity_keys_by_idx,
+            body_identity_keys_by_idx=body_identity_keys_by_idx,
+            current_posting_identity_keys=current_posting_identity_keys,
+            current_body_identity_keys=current_body_identity_keys,
             elevato_sides=elevato_sides,
             source_bundles_by_idx=source_bundles_by_idx,
             source_bundle_keys_by_idx=source_bundle_keys_by_idx,

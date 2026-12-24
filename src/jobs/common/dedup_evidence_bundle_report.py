@@ -447,6 +447,7 @@ def build_dedup_evidence(
                 "monitorProviderGracklehqRedirectAlias",
                 "monitorSmartrecruitersSameBodyDuplicate",
                 "monitorSmartrecruitersTitleLocationAlias",
+                "monitorSmartrecruitersSamePostingIdentity",
             )
         },
         "currentRunBlockingNonPrimaryMergeReasonCounts": {

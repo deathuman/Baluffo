@@ -228,6 +228,61 @@ def _dedup_key(
     return f"secondary:{hashlib.sha1(fallback.encode('utf-8')).hexdigest()}"
 
 
+def _find_evidence_merge_target(
+    *,
+    primary: str,
+    current: CanonicalJob,
+    merged_rows: list[CanonicalJob],
+    current_posting_identity_keys: frozenset[str],
+    current_body_identity_keys: frozenset[str],
+    posting_identity_keys_by_idx: list[frozenset[str]],
+    body_identity_keys_by_idx: list[frozenset[str]],
+    by_posting_identity: dict[str, int],
+    by_body_identity: dict[str, int],
+) -> int | None:
+    """Find a target sharing a posting identity or body-hash plus title/company."""
+    candidates: list[tuple[str, int]] = []
+    for key in current_posting_identity_keys:
+        target_idx = by_posting_identity.get(key)
+        if target_idx is not None and key in posting_identity_keys_by_idx[target_idx]:
+            candidates.append((key, target_idx))
+    for key in current_body_identity_keys:
+        target_idx = by_body_identity.get(key)
+        if target_idx is not None and key in body_identity_keys_by_idx[target_idx]:
+            candidates.append((key, target_idx))
+    for _key, target_idx in candidates:
+        if _blocks_google_sheets_generic_role_url_merge(
+            current=current,
+            target=merged_rows[target_idx],
+            current_primary=primary,
+        ):
+            continue
+        return target_idx
+    return None
+
+
+def _index_evidence_keys(
+    *,
+    idx: int,
+    posting_identity_keys: frozenset[str],
+    body_identity_keys: frozenset[str],
+    by_posting_identity: dict[str, int],
+    by_body_identity: dict[str, int],
+    posting_identity_keys_by_idx: list[frozenset[str]],
+    body_identity_keys_by_idx: list[frozenset[str]],
+) -> None:
+    if idx == len(posting_identity_keys_by_idx):
+        posting_identity_keys_by_idx.append(posting_identity_keys)
+        body_identity_keys_by_idx.append(body_identity_keys)
+    else:
+        posting_identity_keys_by_idx[idx] = posting_identity_keys
+        body_identity_keys_by_idx[idx] = body_identity_keys
+    for key in posting_identity_keys:
+        by_posting_identity[key] = idx
+    for key in body_identity_keys:
+        by_body_identity[key] = idx
+
+
 def _find_merge_target(
     *,
     primary: str,
@@ -235,6 +290,8 @@ def _find_merge_target(
     social_key: str,
     sparse_identity: str,
     current: CanonicalJob,
+    current_posting_identity_keys: frozenset[str],
+    current_body_identity_keys: frozenset[str],
     current_has_meaningful_locations: bool,
     merged_rows: list[CanonicalJob],
     by_primary: dict[str, int],
@@ -242,12 +299,29 @@ def _find_merge_target(
     by_social: dict[str, int],
     by_sparse_identity: dict[str, int],
     by_smartrecruiters_title_location_alias: dict[str, int],
+    posting_identity_keys_by_idx: list[frozenset[str]],
+    body_identity_keys_by_idx: list[frozenset[str]],
+    by_posting_identity: dict[str, int],
+    by_body_identity: dict[str, int],
     elevato_sides: _ElevatoSideIndex,
     google_sheets_generic_role_guard_samples: list[dict[str, str]],
     google_sheets_generic_role_guard_counts: dict[str, int],
 ) -> tuple[int | None, str]:
     if primary and primary in by_primary:
         return by_primary[primary], "primary_url"
+    evidence_target_idx = _find_evidence_merge_target(
+        primary=primary,
+        current=current,
+        merged_rows=merged_rows,
+        current_posting_identity_keys=current_posting_identity_keys,
+        current_body_identity_keys=current_body_identity_keys,
+        posting_identity_keys_by_idx=posting_identity_keys_by_idx,
+        body_identity_keys_by_idx=body_identity_keys_by_idx,
+        by_posting_identity=by_posting_identity,
+        by_body_identity=by_body_identity,
+    )
+    if evidence_target_idx is not None:
+        return evidence_target_idx, "secondary_key"
     secondary_target_idx, secondary_reason, secondary_blocked = _find_secondary_merge_target(
         primary=primary,
         secondary=secondary,
@@ -489,12 +563,18 @@ def _append_new_dedup_row(
     secondary: str,
     sparse_identity: str,
     social_key: str,
+    posting_identity_keys: frozenset[str],
+    body_identity_keys: frozenset[str],
     merged_rows: list[CanonicalJob],
     by_primary: dict[str, int],
     by_secondary: dict[str, int],
     by_sparse_identity: dict[str, int],
     by_social: dict[str, int],
     by_smartrecruiters_title_location_alias: dict[str, int],
+    by_posting_identity: dict[str, int],
+    by_body_identity: dict[str, int],
+    posting_identity_keys_by_idx: list[frozenset[str]],
+    body_identity_keys_by_idx: list[frozenset[str]],
     source_bundles_by_idx: list[list[dict[str, Any]]],
     source_bundle_keys_by_idx: list[set[str]],
     source_bundle_counts_by_idx: list[int],
@@ -544,4 +624,13 @@ def _append_new_dedup_row(
         idx=len(merged_rows) - 1,
         row=merged_rows[-1],
         by_smartrecruiters_title_location_alias=by_smartrecruiters_title_location_alias,
+    )
+    _index_evidence_keys(
+        idx=len(merged_rows) - 1,
+        posting_identity_keys=posting_identity_keys,
+        body_identity_keys=body_identity_keys,
+        by_posting_identity=by_posting_identity,
+        by_body_identity=by_body_identity,
+        posting_identity_keys_by_idx=posting_identity_keys_by_idx,
+        body_identity_keys_by_idx=body_identity_keys_by_idx,
     )

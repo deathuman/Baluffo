@@ -36,8 +36,10 @@ from .common import social as common_social
 from .common import url as common_url
 from .common.greenhouse_identity import greenhouse_job_identity_from_url
 from .common.smartrecruiters_identity import (
+    smartrecruiters_body_hashes,
     smartrecruiters_live_bundle_entry,
     smartrecruiters_primary_liveness_rank,
+    smartrecruiters_row_posting_identities,
 )
 
 fingerprint_url = common_url.fingerprint_url
@@ -603,11 +605,32 @@ def _epic_job_identity_from_url(url: Any) -> str:
     return f"epic:{match.group(1)}" if match else ""
 
 
+def _posting_identity_keys(payload: Mapping[str, Any]) -> frozenset[str]:
+    return frozenset(
+        set(smartrecruiters_row_posting_identities(payload))
+        | set(_provider_job_identities(payload))
+    )
+
+
+def _posting_identity_match(left: Mapping[str, Any], right: Mapping[str, Any]) -> bool:
+    return bool(_posting_identity_keys(left) & _posting_identity_keys(right))
+
+
+def _body_identity_keys(payload: Mapping[str, Any]) -> frozenset[str]:
+    title = norm_text(payload.get("title"))
+    company = norm_text(payload.get("company"))
+    if not title or not company:
+        return frozenset()
+    return frozenset(
+        f"body:{body_hash}|{title}|{company}" for body_hash in smartrecruiters_body_hashes(payload)
+    )
+
+
 def _provider_job_identities(payload: Mapping[str, Any]) -> frozenset[str]:
     """Provider requisition identities carried by a row's IDs or job-detail links."""
     identities: set[str] = set()
     source_job_id = norm_text(payload.get("sourceJobId"))
-    if source_job_id.startswith(("epic:", "greenhouse:")):
+    if source_job_id.startswith(("epic:", "greenhouse:", "ashby:", "lever:", "workable:")):
         identities.add(source_job_id)
     epic_identity = _epic_job_identity_from_url(payload.get("jobLink"))
     if epic_identity:

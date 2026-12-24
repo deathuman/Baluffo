@@ -22,6 +22,7 @@ from src.jobs.common.smartrecruiters_identity import (
 from src.jobs.dedup_identity import (
     _is_provider_gracklehq_redirect_alias,
     _merge_source_class,
+    _posting_identity_match,
     _sparse_identity_key,
     dedup_secondary_key,
     fingerprint_url,
@@ -31,6 +32,7 @@ from src.jobs.dedup_state import _apply_location_state, _source_bundle_working_s
 from src.jobs.dedup_targeting import (
     _dedup_key,
     _ElevatoSideIndex,
+    _index_evidence_keys,
     _index_row_keys,
     _index_smartrecruiters_title_location_alias_keys,
     _social_key,
@@ -54,6 +56,10 @@ def _merge_gate_tier(
     merge_reason: str,
     existing: CanonicalJob,
     payload: Mapping[str, Any],
+    existing_posting_identity_keys: frozenset[str] | None = None,
+    incoming_posting_identity_keys: frozenset[str] | None = None,
+    existing_body_identity_keys: frozenset[str] | None = None,
+    incoming_body_identity_keys: frozenset[str] | None = None,
 ) -> tuple[str, str]:
     reason = clean_text(merge_reason)
     if reason == "primary_url":
@@ -65,9 +71,19 @@ def _merge_gate_tier(
     existing_payload = row_payload(existing)
     existing_class = _merge_source_class(existing_payload)
     incoming_class = _merge_source_class(payload)
-    if reason in {"secondary_key", "sparse_identity"} and (
-        smartrecruiters_same_body_duplicate_match(existing_payload, payload)
-    ):
+    posting_identity_proven = bool(
+        existing_posting_identity_keys is not None
+        and incoming_posting_identity_keys is not None
+        and existing_posting_identity_keys & incoming_posting_identity_keys
+    ) or _posting_identity_match(existing_payload, payload)
+    body_identity_proven = bool(
+        existing_body_identity_keys is not None
+        and incoming_body_identity_keys is not None
+        and existing_body_identity_keys & incoming_body_identity_keys
+    ) or smartrecruiters_same_body_duplicate_match(existing_payload, payload)
+    if reason in {"secondary_key", "sparse_identity"} and posting_identity_proven:
+        return "monitor", "smartrecruiters_same_posting_identity"
+    if reason in {"secondary_key", "sparse_identity"} and body_identity_proven:
         return "monitor", "smartrecruiters_same_body_duplicate"
     if reason in {
         "secondary_key",
@@ -118,6 +134,9 @@ def _merge_gate_tier_payload(counts: dict[str, int]) -> dict[str, int]:
         "monitorSmartrecruitersTitleLocationAlias": int(
             counts.get("monitorSmartrecruitersTitleLocationAlias") or 0
         ),
+        "monitorSmartrecruitersSamePostingIdentity": int(
+            counts.get("monitorSmartrecruitersSamePostingIdentity") or 0
+        ),
     }
 
 
@@ -140,6 +159,10 @@ def _merge_gate_tier_reason_count_key(gate_tier: str, gate_tier_reason: str) -> 
             "monitor",
             "smartrecruiters_title_location_alias",
         ): "monitorSmartrecruitersTitleLocationAlias",
+        (
+            "monitor",
+            "smartrecruiters_same_posting_identity",
+        ): "monitorSmartrecruitersSamePostingIdentity",
     }.get((clean_text(gate_tier), clean_text(gate_tier_reason)), "")
 
 
@@ -200,6 +223,12 @@ def _merge_into_target(
     by_sparse_identity: dict[str, int],
     by_social: dict[str, int],
     by_smartrecruiters_title_location_alias: dict[str, int],
+    by_posting_identity: dict[str, int],
+    by_body_identity: dict[str, int],
+    posting_identity_keys_by_idx: list[frozenset[str]],
+    body_identity_keys_by_idx: list[frozenset[str]],
+    current_posting_identity_keys: frozenset[str],
+    current_body_identity_keys: frozenset[str],
     elevato_sides: _ElevatoSideIndex,
     source_bundles_by_idx: list[list[dict[str, Any]]],
     source_bundle_keys_by_idx: list[set[str]],
@@ -246,6 +275,17 @@ def _merge_into_target(
         idx=target_idx,
         row=merged_rows[target_idx],
         by_smartrecruiters_title_location_alias=by_smartrecruiters_title_location_alias,
+    )
+    _index_evidence_keys(
+        idx=target_idx,
+        posting_identity_keys=(
+            posting_identity_keys_by_idx[target_idx] | current_posting_identity_keys
+        ),
+        body_identity_keys=(body_identity_keys_by_idx[target_idx] | current_body_identity_keys),
+        by_posting_identity=by_posting_identity,
+        by_body_identity=by_body_identity,
+        posting_identity_keys_by_idx=posting_identity_keys_by_idx,
+        body_identity_keys_by_idx=body_identity_keys_by_idx,
     )
     # A merge can rewrite the target's source or link, so its Elevato side membership is only
     # still right because it is re-derived here.

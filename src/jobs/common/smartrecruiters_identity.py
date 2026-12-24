@@ -72,6 +72,28 @@ def smartrecruiters_posting_identity_keys(item: Mapping[str, Any]) -> set[str]:
     return keys
 
 
+def _is_smartrecruiters_provider_entry(entry: Mapping[str, Any]) -> bool:
+    source = clean_text(entry.get("source")).lower()
+    adapter = clean_text(entry.get("adapter")).lower()
+    source_job_id = clean_text(entry.get("sourceJobId")).lower()
+    return bool(
+        source.startswith("smartrecruiters")
+        or adapter == "smartrecruiters"
+        or source_job_id.startswith("smartrecruiters:")
+    )
+
+
+def smartrecruiters_row_posting_identities(job: Mapping[str, Any]) -> frozenset[str]:
+    """Posting identities a row can prove: its own IDs/URL plus SR provider bundle entries."""
+    identities = set(smartrecruiters_posting_identity_keys(job))
+    bundle = job.get("sourceBundle")
+    if isinstance(bundle, list):
+        for entry in bundle:
+            if isinstance(entry, Mapping) and _is_smartrecruiters_provider_entry(entry):
+                identities.update(smartrecruiters_posting_identity_keys(entry))
+    return frozenset(identities)
+
+
 def _primary_matches_bundle_entry(job: Mapping[str, Any], entry: Mapping[str, Any]) -> bool:
     job_link = clean_text(job.get("jobLink"))
     entry_link = clean_text(entry.get("jobLink"))
