@@ -21,6 +21,7 @@ from src.shared.utils import int_or_default
 from src.shared.utils import now_iso as _shared_now_iso
 from src.source_registry_identity import source_identity
 from src.source_registry_pending_pool import pending_pool_counts
+from src.source_registry_state import is_deferred_pending, is_hidden_from_default
 from src.storage.baluffo_store import DEFAULT_BATCH_SIZE, BaluffoStore
 
 SOURCE_REGISTRY_SCHEMA_VERSION = 1
@@ -68,6 +69,20 @@ def _normalize_tombstones(tombstones: Mapping[str, Any] | None) -> dict[str, dic
             continue
         normalized[text_key] = dict(value) if isinstance(value, Mapping) else {"value": value}
     return normalized
+
+
+def _pending_summary_counts(rows: Sequence[Any]) -> dict[str, Any]:
+    pending_rows = [dict(row) for row in rows if isinstance(row, Mapping)]
+    counts = pending_pool_counts(pending_rows)
+    counts["hiddenPendingCount"] = sum(1 for row in pending_rows if is_hidden_from_default(row))
+    counts["deferredPendingCount"] = sum(1 for row in pending_rows if is_deferred_pending(row))
+    counts["duplicatePendingCount"] = sum(
+        1
+        for row in pending_rows
+        if _clean_text(row.get("duplicateOfSourceId"))
+        or "duplicate" in _clean_text(row.get("pendingReason")).lower()
+    )
+    return counts
 
 
 def _row_identity(row: Mapping[str, Any], bucket: str, ordinal: int) -> str:
@@ -300,8 +315,10 @@ class SourceRegistryRuntimeStore:
         if expected_tombstone_hash and tombstone_hash != expected_tombstone_hash:
             raise ValueError("source registry generation tombstone hash mismatch")
         now = self._now_iso()
-        pending_pool = pending_pool_counts(state["pending"])
-        summary_payload = {"generation": registry_generation, **pending_pool}
+        summary_payload = {
+            "generation": registry_generation,
+            **_pending_summary_counts(state["pending"]),
+        }
 
         def publish(conn: Any) -> None:
             conn.execute(
@@ -453,21 +470,25 @@ class SourceRegistryRuntimeStore:
                 "pendingReviewBacklogCount": 0,
                 "pendingParkedByReason": {},
                 "pendingReviewBacklogByReason": {},
+                "hiddenPendingCount": 0,
+                "deferredPendingCount": 0,
+                "duplicatePendingCount": 0,
             }
         row = rows[0]
         generation = _clean_text(row.get("current_generation"))
         payload = _json_loads_object(row.get("payload_json"))
-        if "pendingParkedCount" not in payload or "pendingReviewBacklogCount" not in payload:
-            if generation:
-                pending_pool = pending_pool_counts(
-                    self.state_for_generation(generation).get("pending") or []
-                )
-                payload = {**payload, **pending_pool}
-            else:
-                payload = {
-                    **payload,
-                    **pending_pool_counts([]),
-                }
+        pending_summary_keys = (
+            "pendingParkedCount",
+            "pendingReviewBacklogCount",
+            "hiddenPendingCount",
+            "deferredPendingCount",
+            "duplicatePendingCount",
+        )
+        if any(key not in payload for key in pending_summary_keys):
+            pending_rows = (
+                self.state_for_generation(generation).get("pending") or [] if generation else []
+            )
+            payload = {**payload, **_pending_summary_counts(pending_rows)}
         return {
             "generation": generation,
             "reason": _clean_text(row.get("reason")),
@@ -479,6 +500,9 @@ class SourceRegistryRuntimeStore:
             "pendingReviewBacklogCount": int_or_default(payload.get("pendingReviewBacklogCount")),
             "pendingParkedByReason": dict(payload.get("pendingParkedByReason") or {}),
             "pendingReviewBacklogByReason": dict(payload.get("pendingReviewBacklogByReason") or {}),
+            "hiddenPendingCount": int_or_default(payload.get("hiddenPendingCount")),
+            "deferredPendingCount": int_or_default(payload.get("deferredPendingCount")),
+            "duplicatePendingCount": int_or_default(payload.get("duplicatePendingCount")),
             "stateHash": _clean_text(row.get("state_hash")),
             "tombstoneHash": _clean_text(row.get("tombstone_hash")),
             "publishedAt": _clean_text(row.get("published_at")),
