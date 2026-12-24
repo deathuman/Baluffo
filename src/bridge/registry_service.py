@@ -955,9 +955,12 @@ class RegistryService:
 
     @staticmethod
     def summarize_state(state: dict[str, list[dict[str, Any]]]) -> dict[str, int]:
+        pending_pool = pending_pool_counts(state["pending"])
         return {
             "activeCount": len(state["active"]),
             "pendingCount": len(state["pending"]),
+            "pendingParkedCount": int(pending_pool["pendingParkedCount"]),
+            "pendingReviewBacklogCount": int(pending_pool["pendingReviewBacklogCount"]),
             "rejectedCount": len(state["rejected"]),
         }
 

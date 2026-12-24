@@ -3,10 +3,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from src.bridge.api import _empty_registry_summary_payload, _empty_state_summary
 from src.bridge.registry_service import RegistryPaths, RegistryService
 from src.bridge.registry_sync_summary import derive_registry_sync_summary
 from src.bridge.routes.get_discovery import _discovery_report_summary_payload
 from src.bridge.storage_health import close_storage_stores, get_storage_store
+from src.bridge.sync_task_flow import _apply_pull_result_summary, _apply_push_result_summary
 from src.source_registry import save_json_atomic
 from src.source_registry_pending_pool import (
     is_parked_pending_row,
@@ -90,6 +92,39 @@ def test_registry_summaries_keep_the_pending_pool_split_apart(tmp_path: Path) ->
             assert summary["pendingReviewBacklogByReason"]["gamedevmap"] == 2
     finally:
         close_storage_stores()
+
+
+def test_other_report_counts_keep_the_pending_pool_split_apart() -> None:
+    state = {"active": [], "pending": _pending_rows(), "rejected": []}
+    state_counts = RegistryService.summarize_state(state)
+    assert state_counts["pendingCount"] == 10
+    assert state_counts["pendingParkedCount"] == 7
+    assert state_counts["pendingReviewBacklogCount"] == 3
+    for empty in (_empty_state_summary(state), _empty_registry_summary_payload()):
+        assert empty["pendingParkedCount"] == 0
+        assert empty["pendingReviewBacklogCount"] == 0
+
+    pull_summary: dict[str, Any] = {}
+    _apply_pull_result_summary({"ok": True, "summary": state_counts}, pull_summary)
+    assert pull_summary["pendingParkedCount"] == 7
+    assert pull_summary["pendingReviewBacklogCount"] == 3
+
+    push_summary: dict[str, Any] = {}
+    _apply_push_result_summary(
+        {
+            "ok": True,
+            "counts": {
+                "active": 0,
+                "pending": 10,
+                "rejected": 0,
+                "pendingParkedCount": 7,
+                "pendingReviewBacklogCount": 3,
+            },
+        },
+        push_summary,
+    )
+    assert push_summary["pendingParkedCount"] == 7
+    assert push_summary["pendingReviewBacklogCount"] == 3
 
 
 def test_sqlite_runtime_summary_persists_the_pending_pool_split() -> None:

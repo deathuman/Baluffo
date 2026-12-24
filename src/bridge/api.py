@@ -200,6 +200,8 @@ def _empty_state_summary(_state: RegistryState) -> StateSummary:
     return {
         "activeCount": 0,
         "pendingCount": 0,
+        "pendingParkedCount": 0,
+        "pendingReviewBacklogCount": 0,
         "rejectedCount": 0,
     }
 
@@ -208,6 +210,10 @@ def _empty_registry_summary_payload() -> JsonObject:
     return {
         "activeCount": 0,
         "pendingCount": 0,
+        "pendingParkedCount": 0,
+        "pendingReviewBacklogCount": 0,
+        "pendingParkedByReason": {},
+        "pendingReviewBacklogByReason": {},
         "rejectedCount": 0,
         "tombstoneCount": 0,
         "stateHash": "",

@@ -46,6 +46,7 @@ from src.shared.json_shapes import as_json_object
 from src.shared.profile_utils import run_profiled
 from src.shared.utils import parse_iso as parse_iso_from_utils
 from src.source_registry import load_json_object, save_json_atomic
+from src.source_registry_pending_pool import pending_pool_counts
 from src.storage.task_runtime import TaskRuntimeStore
 
 _SYNC_SHARD_FIELD_NAMES = (
@@ -87,6 +88,19 @@ def _beat_sync_lifecycle(
     last_beat[0] = now
     with contextlib.suppress(*_STARTUP_SYNC_ERRORS):
         lifecycle.heartbeat_run(run_id, "sync", heartbeat_at=now_iso())
+
+
+_PENDING_POOL_COUNT_KEYS = ("pendingParkedCount", "pendingReviewBacklogCount")
+
+
+def _pending_pool_progress_fields(source: Mapping[str, Any]) -> dict[str, int]:
+    return {key: int(source.get(key) or 0) for key in _PENDING_POOL_COUNT_KEYS if key in source}
+
+
+def _local_pending_pool_fields(pool: Mapping[str, Any], *, pending_total: int) -> dict[str, int]:
+    if int(pool.get("pendingCount") or 0) != int(pending_total or 0):
+        return {}
+    return {key: int(pool.get(key) or 0) for key in _PENDING_POOL_COUNT_KEYS}
 
 
 def _sync_shard_fields(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -612,17 +626,19 @@ class SyncService:
             }
         )
         append_sync_timing_record(self._sync_timing_history_path, timing_record)
+        pull_progress_counts = {
+            "action": "pull",
+            "activeCount": int(summary.get("activeCount") or 0),
+            "pendingCount": int(summary.get("pendingCount") or 0),
+            "rejectedCount": int(summary.get("rejectedCount") or 0),
+            "changed": bool(result.get("changed")),
+            "skipped": bool(result.get("skipped")),
+        }
+        pull_progress_counts.update(_pending_pool_progress_fields(summary))
         emit_progress(
             phase_key="finalize",
             phase_label="Finalizing pull",
-            counts={
-                "action": "pull",
-                "activeCount": int(summary.get("activeCount") or 0),
-                "pendingCount": int(summary.get("pendingCount") or 0),
-                "rejectedCount": int(summary.get("rejectedCount") or 0),
-                "changed": bool(result.get("changed")),
-                "skipped": bool(result.get("skipped")),
-            },
+            counts=pull_progress_counts,
             event_level="success",
             message="Sync pull skipped; remote manifest unchanged."
             if bool(result.get("skipped"))
@@ -676,6 +692,7 @@ class SyncService:
         )
         with timing.record_stage("loadLocalRegistry"):
             state = self._load_state()
+        local_pending_pool = pending_pool_counts(state.get("pending") or [])
         emit_progress(
             phase_key="snapshot_build",
             phase_label="Building local snapshot",
@@ -683,6 +700,8 @@ class SyncService:
                 "action": action,
                 "activeCount": len(state.get("active") or []),
                 "pendingCount": len(state.get("pending") or []),
+                "pendingParkedCount": int(local_pending_pool["pendingParkedCount"]),
+                "pendingReviewBacklogCount": int(local_pending_pool["pendingReviewBacklogCount"]),
                 "rejectedCount": len(state.get("rejected") or []),
             },
             event_level="muted",
@@ -740,6 +759,9 @@ class SyncService:
                     "rejected": len(state.get("rejected") or []),
                 }
             )
+            counts.update(
+                _local_pending_pool_fields(local_pending_pool, pending_total=int(counts["pending"]))
+            )
         if dry_run:
             preview_record = timing.finish(
                 {
@@ -762,16 +784,18 @@ class SyncService:
                     "remoteTiming": remote_timing,
                 }
             )
+            preview_progress_counts = {
+                "action": "preview",
+                "activeCount": counts["active"],
+                "pendingCount": counts["pending"],
+                "rejectedCount": counts["rejected"],
+                "wouldChange": bool(result.get("wouldChange")),
+            }
+            preview_progress_counts.update(_pending_pool_progress_fields(counts))
             emit_progress(
                 phase_key="finalize",
                 phase_label="Finalizing preview",
-                counts={
-                    "action": "preview",
-                    "activeCount": counts["active"],
-                    "pendingCount": counts["pending"],
-                    "rejectedCount": counts["rejected"],
-                    "wouldChange": bool(result.get("wouldChange")),
-                },
+                counts=preview_progress_counts,
                 event_level="success",
                 message="Push preview found changes to write."
                 if bool(result.get("wouldChange"))
@@ -840,15 +864,17 @@ class SyncService:
             }
         )
         append_sync_timing_record(self._sync_timing_history_path, timing_record)
+        push_progress_counts = {
+            "action": "push",
+            "activeCount": counts["active"],
+            "pendingCount": counts["pending"],
+            "rejectedCount": counts["rejected"],
+        }
+        push_progress_counts.update(_pending_pool_progress_fields(counts))
         emit_progress(
             phase_key="finalize",
             phase_label="Finalizing push",
-            counts={
-                "action": "push",
-                "activeCount": counts["active"],
-                "pendingCount": counts["pending"],
-                "rejectedCount": counts["rejected"],
-            },
+            counts=push_progress_counts,
             event_level="success",
             message="Sync push summary updated."
             if pushed

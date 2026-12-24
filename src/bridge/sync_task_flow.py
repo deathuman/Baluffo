@@ -155,9 +155,14 @@ def _apply_pull_result_summary(result: dict[str, Any], summary: dict[str, Any]) 
         {
             "activeCount": int(state_summary.get("activeCount") or 0),
             "pendingCount": int(state_summary.get("pendingCount") or 0),
+            "pendingParkedCount": int(state_summary.get("pendingParkedCount") or 0),
+            "pendingReviewBacklogCount": int(state_summary.get("pendingReviewBacklogCount") or 0),
             "rejectedCount": int(state_summary.get("rejectedCount") or 0),
         }
     )
+    for key in ("pendingParkedByReason", "pendingReviewBacklogByReason"):
+        if isinstance(state_summary.get(key), dict):
+            summary[key] = dict(state_summary[key])
     return status
 
 
@@ -185,6 +190,9 @@ def _apply_push_result_summary(result: dict[str, Any], summary: dict[str, Any]) 
             "rejectedCount": int(counts.get("rejected") or 0),
         }
     )
+    for key in ("pendingParkedCount", "pendingReviewBacklogCount"):
+        if key in counts:
+            summary[key] = int(counts.get(key) or 0)
     return status
 
 
@@ -378,6 +386,8 @@ def run_sync_task_worker(
                 "action": action,
                 "activeCount": int(summary.get("activeCount") or 0),
                 "pendingCount": int(summary.get("pendingCount") or 0),
+                "pendingParkedCount": int(summary.get("pendingParkedCount") or 0),
+                "pendingReviewBacklogCount": int(summary.get("pendingReviewBacklogCount") or 0),
                 "rejectedCount": int(summary.get("rejectedCount") or 0),
             },
             level=_sync_finished_level(status),
