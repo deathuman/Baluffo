@@ -34,6 +34,7 @@ from src.jobs.dedup_identity import (
     _has_meaningful_locations,
     _sparse_identity_key,
     dedup_secondary_key,
+    prefer_live_primary_row,
 )
 from src.jobs.dedup_identity import (
     choose_base_record as choose_base_record,
@@ -122,6 +123,7 @@ def deduplicate_jobs(
 
     for row in rows:
         current = row if isinstance(row, CanonicalJob) else CanonicalJob.from_mapping(row)
+        current = prefer_live_primary_row(current)
         payload = row_payload(current)
         primary = fingerprint_url(payload.get("jobLink"))
         secondary = dedup_secondary_key(current)

@@ -35,6 +35,10 @@ from .common import config as common_config
 from .common import social as common_social
 from .common import url as common_url
 from .common.greenhouse_identity import greenhouse_job_identity_from_url
+from .common.smartrecruiters_identity import (
+    smartrecruiters_live_bundle_entry,
+    smartrecruiters_primary_liveness_rank,
+)
 
 fingerprint_url = common_url.fingerprint_url
 SOCIAL_SOURCE_NAMES = common_social.SOCIAL_SOURCE_NAMES
@@ -495,12 +499,37 @@ def _company_display_quality(value: Any) -> int:
     return score
 
 
+def prefer_live_primary_row(row: CanonicalJob) -> CanonicalJob:
+    """Promote a carried live SmartRecruiters posting over a dead primary link."""
+    payload = row_payload(row)
+    if smartrecruiters_primary_liveness_rank(payload) == 2:
+        return row
+    live = smartrecruiters_live_bundle_entry(payload)
+    if live is None:
+        return row
+    live_link = normalize_url(live.get("jobLink"))
+    if not live_link:
+        return row
+    updated = row.to_dict()
+    updated["jobLink"] = live_link
+    for field in ("sourceJobId", "source", "postedAt", "adapter"):
+        if clean_text(live.get(field)):
+            updated[field] = clean_text(live.get(field))
+    return CanonicalJob.from_mapping(updated)
+
+
 def choose_base_record(
     left: CanonicalJob, right: CanonicalJob
 ) -> tuple[CanonicalJob, CanonicalJob]:
     if _is_elevato_static_google_sheets_pair(left, right):
         if _is_elevato_static_row(right):
             return right, left
+        return left, right
+    left_liveness = smartrecruiters_primary_liveness_rank(row_payload(left))
+    right_liveness = smartrecruiters_primary_liveness_rank(row_payload(right))
+    if right_liveness > left_liveness:
+        return right, left
+    if left_liveness > right_liveness:
         return left, right
     left_rich = record_richness(left)
     right_rich = record_richness(right)

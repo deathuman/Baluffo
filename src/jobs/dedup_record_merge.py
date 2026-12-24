@@ -18,6 +18,7 @@ from src.jobs.canonicalize import (
     norm_text,
     normalize_url,
 )
+from src.jobs.common.smartrecruiters_identity import smartrecruiters_primary_liveness_rank
 from src.jobs.dedup_identity import (
     _GRACKLEHQ_SOURCE_NAME,
     _GUERRILLA_GAMESJOBSDIRECT_STATIC_SOURCE,
@@ -47,10 +48,16 @@ def _merge_records_with_source_bundle_state(
     location_keys: set[str],
 ) -> tuple[dict[str, Any], int]:
     base, other = choose_base_record(existing, candidate)
-    merged = dict(base.to_dict())
+    base_dict = base.to_dict()
+    merged = dict(base_dict)
     other_dict = other.to_dict()
+    base_rank = smartrecruiters_primary_liveness_rank(base_dict)
+    other_rank = smartrecruiters_primary_liveness_rank(other_dict)
     _merge_output_fields(merged, other_dict)
     _prefer_company_and_posted_at(merged, other_dict)
+    if base_rank > other_rank:
+        # A newer dead/unknown repost must not replace the more live posting's date.
+        merged["postedAt"] = clean_text(base_dict.get("postedAt"))
     _prefer_specific_title(merged, other_dict)
 
     candidate_dict = candidate.to_dict()

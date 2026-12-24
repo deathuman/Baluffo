@@ -48,6 +48,107 @@ def smartrecruiters_job_identity_from_url(url: Any) -> tuple[str, str]:
     return "", ""
 
 
+def smartrecruiters_posting_identity_keys(item: Mapping[str, Any]) -> set[str]:
+    """Identity keys for one posting-like mapping (row, URL or bundle entry)."""
+    keys: set[str] = set()
+    source_job_id = clean_text(item.get("sourceJobId"))
+    id_match = re.match(r"^smartrecruiters:[^:]+:(\d+)$", source_job_id, re.I)
+    if id_match:
+        keys.add(f"smartrecruiters:{id_match.group(1)}")
+    _slug, posting_id = smartrecruiters_job_identity_from_url(
+        item.get("jobLink") or item.get("url")
+    )
+    if posting_id:
+        keys.add(f"smartrecruiters:{posting_id}")
+    link = clean_text(item.get("jobLink") or item.get("url"))
+    embedded = re.search(
+        r"findgamejobs\.com/job/smartrecruiters-[^/?#]*?(\d{6,})(?=$|[/?#])", link, re.I
+    )
+    if embedded:
+        keys.add(f"smartrecruiters:{embedded.group(1)}")
+    posting_uuid = clean_text(item.get("uuid") or item.get("postingUuid"))
+    if posting_uuid:
+        keys.add(f"smartrecruiters-uuid:{posting_uuid.lower()}")
+    return keys
+
+
+def _primary_matches_bundle_entry(job: Mapping[str, Any], entry: Mapping[str, Any]) -> bool:
+    job_link = clean_text(job.get("jobLink"))
+    entry_link = clean_text(entry.get("jobLink"))
+    if job_link and entry_link and normalize_url(job_link) == normalize_url(entry_link):
+        return True
+    job_source_id = clean_text(job.get("sourceJobId"))
+    entry_source_id = clean_text(entry.get("sourceJobId"))
+    if job_source_id and entry_source_id and job_source_id == entry_source_id:
+        return True
+    return bool(
+        smartrecruiters_posting_identity_keys(job) & smartrecruiters_posting_identity_keys(entry)
+    )
+
+
+def smartrecruiters_primary_active(job: Mapping[str, Any]) -> bool | None:
+    """Liveness of the row's primary posting, from carried API evidence."""
+    explicit = smartrecruiters_active_flag(job)
+    if explicit is not None:
+        return explicit
+    bundle = job.get("sourceBundle")
+    if not isinstance(bundle, list):
+        return None
+    job_is_sr = is_smartrecruiters_evidence_entry(job)
+    flags: list[bool] = []
+    for entry in bundle:
+        if not isinstance(entry, Mapping):
+            continue
+        if not job_is_sr and not is_smartrecruiters_evidence_entry(entry):
+            continue
+        if not _primary_matches_bundle_entry(job, entry):
+            continue
+        flag = smartrecruiters_active_flag(entry)
+        if flag is not None:
+            flags.append(flag)
+    if True in flags:
+        return True
+    if False in flags:
+        return False
+    return None
+
+
+def smartrecruiters_primary_liveness_rank(job: Mapping[str, Any]) -> int:
+    active = smartrecruiters_primary_active(job)
+    if active is True:
+        return 2
+    if active is False:
+        return 0
+    return 1
+
+
+def smartrecruiters_live_bundle_entry(job: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """A live SmartRecruiters posting carried in the row's source bundle."""
+    bundle = job.get("sourceBundle")
+    if not isinstance(bundle, list):
+        return None
+    for entry in bundle:
+        if not isinstance(entry, Mapping) or entry.get("active") is not True:
+            continue
+        source = clean_text(entry.get("source")).lower()
+        adapter = clean_text(entry.get("adapter")).lower()
+        source_job_id = clean_text(entry.get("sourceJobId")).lower()
+        if not (
+            source.startswith("smartrecruiters")
+            or adapter == "smartrecruiters"
+            or source_job_id.startswith("smartrecruiters:")
+        ):
+            continue
+        has_link = bool(normalize_url(entry.get("jobLink")))
+        has_id = any(
+            key.startswith("smartrecruiters:")
+            for key in smartrecruiters_posting_identity_keys(entry)
+        )
+        if has_link or has_id:
+            return entry
+    return None
+
+
 def smartrecruiters_active_flag(value: Any) -> bool | None:
     """The API ``active`` flag carried by a SmartRecruiters payload row.
 
