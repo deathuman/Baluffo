@@ -145,6 +145,7 @@ class _RegistryOperation:
     bucket_rows: dict[str, tuple[list[dict[str, Any]], str]] = field(default_factory=dict)
     tombstones: dict[str, dict[str, Any]] | None = None
     tombstones_loaded: bool = False
+    seeding_sqlite_from_json: bool = False
     json_tombstones: dict[str, dict[str, Any]] | None = None
     json_tombstones_loaded: bool = False
     source_state_payload: dict[str, Any] | None = None
@@ -643,6 +644,10 @@ class RegistryService:
 
     def load_tombstones(self) -> dict[str, dict[str, Any]]:
         operation = self._current_operation()
+        if operation is not None and operation.seeding_sqlite_from_json:
+            # Seeding reads JSON exports only; a tombstone read here must never
+            # re-enter the SQLite seed path.
+            return self._load_tombstones_json()
         if (
             operation is not None
             and operation.tombstones_loaded
@@ -656,6 +661,9 @@ class RegistryService:
         return tombstones
 
     def _load_tombstones_uncached(self) -> dict[str, dict[str, Any]]:
+        operation = self._current_operation()
+        if operation is not None and operation.seeding_sqlite_from_json:
+            return self._load_tombstones_json()
         if self._authority_mode() == "sqlite":
             try:
                 runtime_store = self._runtime_store()
@@ -891,7 +899,13 @@ class RegistryService:
             if runtime_store.current_generation():
                 # Another process published while this one waited; read its state.
                 return self._load_state_from_sqlite()
-            state = self._load_json_state_normalized()
+            with self.operation() as operation:
+                previous_seeding = operation.seeding_sqlite_from_json
+                operation.seeding_sqlite_from_json = True
+                try:
+                    state = self._load_json_state_normalized()
+                finally:
+                    operation.seeding_sqlite_from_json = previous_seeding
             publish_state_and_export(
                 self._data_dir,
                 state,
