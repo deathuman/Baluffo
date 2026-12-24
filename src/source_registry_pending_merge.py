@@ -107,6 +107,12 @@ def _run_is_newer(current: Mapping[str, Any], run: Mapping[str, Any]) -> bool:
     return current_at is None or run_at > current_at
 
 
+def _run_is_same_probe(current: Mapping[str, Any], run: Mapping[str, Any]) -> bool:
+    run_at = parse_iso(run.get("lastProbedAt"))
+    current_at = parse_iso(current.get("lastProbedAt"))
+    return run_at is not None and current_at is not None and run_at == current_at
+
+
 def _run_reports_probe_failure(run: Mapping[str, Any]) -> bool:
     if str(run.get("lastProbeError") or "").strip():
         return True
@@ -354,6 +360,40 @@ def _collapse_run_rows(
     return run_by_id
 
 
+def _merge_existing_pending_row(
+    row: dict[str, Any],
+    run_row: dict[str, Any],
+    *,
+    identity: str,
+    run_is_newer: bool,
+    conflicts: list[dict[str, Any]] | None,
+    audit: dict[str, int],
+    routing_conflict_ids: set[str] | None,
+) -> None:
+    if run_is_newer:
+        _carry_fill_only(
+            row,
+            run_row,
+            identity=identity,
+            conflicts=conflicts,
+            audit=audit,
+            routing_conflict_ids=routing_conflict_ids,
+        )
+        _carry_observations(row, run_row)
+        return
+    if _run_is_same_probe(row, run_row):
+        # The same probe timestamp means this row already holds this run's
+        # observations (for example a replayed export); mark the fresh
+        # healthy evidence so the stored veto can be lifted.
+        _stamp_discovery_probe_evidence(
+            row, run_row, failed_probe=_run_reports_probe_failure(run_row)
+        )
+    if any(field in run_row for field in RUN_OBSERVATION_FIELDS):
+        # The authority probed later, so its values stay. Count only run rows
+        # that actually carried observations to skip.
+        _bump(audit, "observationsSkippedStaleRun")
+
+
 def merge_run_pending_rows(
     current_pending: Iterable[Mapping[str, Any]],
     run_pending: Sequence[Mapping[str, Any]],
@@ -431,21 +471,15 @@ def merge_run_pending_rows(
         if run_row is None:
             continue
         before = dict(row)
-        run_is_newer = _run_is_newer(row, run_row)
-        if run_is_newer:
-            _carry_fill_only(
-                row,
-                run_row,
-                identity=identity,
-                conflicts=conflicts,
-                audit=stats,
-                routing_conflict_ids=routing_conflict_ids,
-            )
-            _carry_observations(row, run_row)
-        elif any(field in run_row for field in RUN_OBSERVATION_FIELDS):
-            # The authority probed later, so its values stay. Count only run rows
-            # that actually carried observations to skip.
-            _bump(stats, "observationsSkippedStaleRun")
+        _merge_existing_pending_row(
+            row,
+            run_row,
+            identity=identity,
+            run_is_newer=_run_is_newer(row, run_row),
+            conflicts=conflicts,
+            audit=stats,
+            routing_conflict_ids=routing_conflict_ids,
+        )
         _carry_zero_job_hide(row, run_row)
         if row != before:
             updated_count += 1
