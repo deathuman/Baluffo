@@ -21,6 +21,8 @@ _io = _reload(_io)
 
 ACTIVE_PATH = _io.ACTIVE_PATH
 ACTIVE_SEED_PATH = _io.ACTIVE_SEED_PATH
+sync_report_approval_counts = _auto.sync_report_approval_counts
+
 APPROVAL_STATE_PATH = _io.APPROVAL_STATE_PATH
 DATA_DIR = _io.DATA_DIR
 DEFAULTS_DIR = _io.DEFAULTS_DIR

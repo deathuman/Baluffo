@@ -76,5 +76,6 @@ def test_auto_approval_counts_only_rows_moved_this_run() -> None:
         assert approved == 0
         assert next_state["active"] == []
         assert report["summary"]["approvedCandidateCount"] == 0
+        assert report["summary"]["liveCandidateCount"] == 1
         assert report["runtime"]["autoApproval"]["approvedCount"] == 0
         assert not approval_path.exists()

@@ -35,6 +35,7 @@ from src.source_registry import (
     REGISTRY_REASON_DISCOVERY_AUTO_APPROVE,
     apply_discovery_auto_approval,
     source_identity,
+    sync_report_approval_counts,
     transition_registry_to_active,
     unique_sources,
 )
@@ -1004,6 +1005,10 @@ class DiscoveryServiceRegistryMixin(DiscoveryServiceState):
                 )
                 self._log_pending_merge_audit(run_id=run_id, finished_at=finished_at, merge=merge)
                 report_declares_auto_approval = self._report_declares_auto_approval(report)
+                report_summary_before = dict(as_json_object(report.get("summary")))
+                runtime_auto_before = dict(
+                    as_json_object(as_json_object(report.get("runtime")).get("autoApproval"))
+                )
                 next_state, auto_approved = apply_discovery_auto_approval(
                     staged_state,
                     report,
@@ -1022,6 +1027,13 @@ class DiscoveryServiceRegistryMixin(DiscoveryServiceState):
                     before_signature=before_signature,
                     finalization_counts=finalization_counts,
                     report_declares_auto_approval=report_declares_auto_approval,
+                )
+                self._sync_reconciled_report_approval_counts(
+                    report,
+                    auto_approved=auto_approved,
+                    finalization_counts=finalization_counts,
+                    summary_before=report_summary_before,
+                    runtime_auto_before=runtime_auto_before,
                 )
                 after_signature = self._state_bucket_identity_signature(next_state)
                 state_changed = before_signature != after_signature or merge.updated > 0
@@ -1108,6 +1120,34 @@ class DiscoveryServiceRegistryMixin(DiscoveryServiceState):
             retryRecorded=True,
         )
         return report, 0, False
+
+    @staticmethod
+    def _sync_reconciled_report_approval_counts(
+        report: dict[str, Any],
+        *,
+        auto_approved: int,
+        finalization_counts: dict[str, int] | None,
+        summary_before: dict[str, Any],
+        runtime_auto_before: dict[str, Any],
+    ) -> None:
+        if finalization_counts is not None or int(auto_approved) != 0:
+            sync_report_approval_counts(report, auto_approved)
+            return
+        # No finalization snapshot and no move: keep the run's declared tally.
+        summary_now = as_json_object(report.get("summary"))
+        for key in ("approvedCandidateCount", "liveCandidateCount"):
+            if key in summary_before:
+                summary_now[key] = summary_before[key]
+            else:
+                summary_now.pop(key, None)
+        report["summary"] = summary_now
+        runtime_now = as_json_object(report.get("runtime"))
+        runtime_auto_now = dict(as_json_object(runtime_now.get("autoApproval")))
+        if "approvedCount" in runtime_auto_before:
+            runtime_auto_now["approvedCount"] = runtime_auto_before["approvedCount"]
+        else:
+            runtime_auto_now.pop("approvedCount", None)
+        report["runtime"] = {**runtime_now, "autoApproval": runtime_auto_now}
 
     def _apply_declared_auto_approval_fallback(
         self,

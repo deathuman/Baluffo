@@ -393,6 +393,10 @@ def test_reconcile_terminal_discovery_registry_replays_report_declared_promotion
     assert promoted["registryState"] == "active"
     assert promoted["stateChangedBy"] == "discovery_auto_approve"
     assert promoted["stateChangedAt"] == "2026-03-20T12:05:30Z"
+    saved = json.loads(report_path.read_text(encoding="utf-8"))
+    assert saved["summary"]["approvedCandidateCount"] == 1
+    assert saved["summary"]["liveCandidateCount"] == 1
+    assert saved["runtime"]["autoApproval"]["approvedCount"] == 1
     assert "discovery_registry_reconciled_from_terminal_report" in events
 
 

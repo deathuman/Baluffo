@@ -318,6 +318,30 @@ def _stamp_live_transition(
     return updated
 
 
+def _report_candidate_is_live(row: dict[str, Any]) -> bool:
+    if str(row.get("candidateState") or "").strip().lower() == "live":
+        return True
+    registry_state = str(row.get("registryState") or "").strip().lower()
+    changed_by = str(row.get("stateChangedBy") or row.get("approvedBy") or "").strip()
+    return registry_state == "active" and changed_by == "discovery_auto_approve"
+
+
+def sync_report_approval_counts(report: dict[str, Any], approved_count: int) -> None:
+    """Write the real approval count and the matching live candidate count."""
+    summary = as_json_object(report.get("summary"))
+    runtime = as_json_object(report.get("runtime"))
+    normalized_approved = max(0, int(approved_count or 0))
+    live_count = sum(
+        1 for row in json_object_rows(report.get("candidates")) if _report_candidate_is_live(row)
+    )
+    summary["approvedCandidateCount"] = normalized_approved
+    summary["liveCandidateCount"] = live_count
+    report["summary"] = summary
+    runtime_auto = dict(as_json_object(runtime.get("autoApproval")))
+    runtime_auto["approvedCount"] = normalized_approved
+    report["runtime"] = {**runtime, "autoApproval": runtime_auto}
+
+
 def _promotion_reason_for_candidate(row: dict[str, Any]) -> str:
     adapter = str(row.get("adapter") or "").strip().lower()
     confidence = str(row.get("confidence") or "").strip().lower()
@@ -616,13 +640,8 @@ def apply_discovery_auto_approval(
 
     # One source of truth: approvals are the rows moved from pending to active now.
     approved_count = len(moved)
-    summary["approvedCandidateCount"] = approved_count
-    summary["liveCandidateCount"] = max(int(summary.get("liveCandidateCount") or 0), approved_count)
-    report["summary"] = summary
-
     runtime_auto = dict(runtime_auto)
     runtime_auto["enabled"] = bool(auto_approve_enabled)
-    runtime_auto["approvedCount"] = approved_count
     runtime = dict(runtime)
     runtime["autoApproval"] = runtime_auto
     report["runtime"] = runtime
@@ -675,6 +694,8 @@ def apply_discovery_auto_approval(
                 )
             next_candidates.append(updated_row)
         report["candidates"] = next_candidates
+
+    sync_report_approval_counts(report, approved_count)
 
     if auto_approve_enabled and moved and record_approval_state:
         approval_state = load_json_object(approval_state_path, {"approvedSinceLastRun": 0})
