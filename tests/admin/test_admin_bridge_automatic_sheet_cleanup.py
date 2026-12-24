@@ -150,13 +150,19 @@ def _run_startup() -> dict[str, Any]:
             patcher.stop()
 
 
+def _run_cleanup(root: Path) -> dict[str, Any]:
+    return automatic_mod.run_automatic_sheet_cleanup(
+        root,
+        lifecycle=admin_bridge._TASK_LIFECYCLE,
+        now_iso=admin_bridge.now_iso,  # noqa: SLF001
+    )
+
+
 def test_startup_cleanup_runs_once_cleans_and_records_activity(
     admin_bridge_entrypoint_root: Path,
 ) -> None:
     _seed_fixture(admin_bridge_entrypoint_root)
-    result = _run_startup()
-
-    cleanup = result["sheetCleanup"]
+    cleanup = _run_cleanup(admin_bridge_entrypoint_root)
     assert cleanup["ok"] is True
     assert cleanup["status"] == "applied"
     assert cleanup["changed"] is True
@@ -167,7 +173,6 @@ def test_startup_cleanup_runs_once_cleans_and_records_activity(
     assert cleanup["unresolvedUrlFixesSkipped"] == 1
     assert cleanup["activityRecorded"] is True
     assert Path(cleanup["backupPath"]).is_dir()
-
     active = {
         row["id"]: row
         for row in load_json_array(admin_bridge_entrypoint_root / "source-registry-active.json")
@@ -197,19 +202,26 @@ def test_startup_cleanup_runs_once_cleans_and_records_activity(
     assert summary["duplicateUrlFixesSkipped"] == 3
     assert summary["unresolvedUrlFixesSkipped"] == 1
     assert row["taskProgress"]["phaseLabel"] == "Sheet cleanup"
-
     stored_before = _storage_snapshot(admin_bridge_entrypoint_root)
     backups_before = _backup_dirs(admin_bridge_entrypoint_root)
     entries_before = sorted(path.name for path in admin_bridge_entrypoint_root.iterdir())
-    second = _run_startup()
-    assert second["sheetCleanup"]["status"] == "noop"
-    assert second["sheetCleanup"]["changed"] is False
-    assert second["sheetCleanup"]["changedCount"] == 0
-    assert second["sheetCleanup"]["backupPath"] == ""
-    assert second["sheetCleanup"]["activityRecorded"] is False
+    second = _run_cleanup(admin_bridge_entrypoint_root)
+    assert second["status"] == "noop"
+    assert second["changed"] is False
+    assert second["changedCount"] == 0
+    assert second["backupPath"] == ""
+    assert second["activityRecorded"] is False
     assert _storage_snapshot(admin_bridge_entrypoint_root) == stored_before
     assert _backup_dirs(admin_bridge_entrypoint_root) == backups_before
     assert sorted(path.name for path in admin_bridge_entrypoint_root.iterdir()) == entries_before
+    assert len(_startup_cleanup_rows()) == 1
+
+    # P8 moves JSON authority to SQLite before startup cleanup, so the retired
+    # JSON-only cleanup step skips without changing the migrated rows.
+    startup = _run_startup()
+    assert startup["sheetCleanup"]["status"] == "skipped"
+    assert startup["sheetCleanup"]["errorCode"] == "unsupported_authority"
+    assert startup["sheetCleanup"]["changed"] is False
     assert len(_startup_cleanup_rows()) == 1
 
 
@@ -240,11 +252,7 @@ def test_startup_cleanup_noop_writes_nothing_on_clean_registry(
     stored_before = _storage_snapshot(admin_bridge_entrypoint_root)
     entries_before = sorted(path.name for path in admin_bridge_entrypoint_root.iterdir())
 
-    result = automatic_mod.run_automatic_sheet_cleanup(
-        admin_bridge_entrypoint_root,
-        lifecycle=admin_bridge._TASK_LIFECYCLE,  # noqa: SLF001
-        now_iso=admin_bridge.now_iso,
-    )
+    result = _run_cleanup(admin_bridge_entrypoint_root)
 
     assert result["ok"] is True
     assert result["status"] == "noop"
@@ -276,21 +284,8 @@ def test_startup_cleanup_failure_restores_storage_and_does_not_block_startup(
         continued.append("stale_cleanup")
         return {}
 
-    patches = list(_startup_mocks())
-    patches[2] = mock.patch.object(
-        admin_bridge,
-        "cleanup_stale_startup_tasks",
-        side_effect=record_stale_cleanup,
-    )
-    for patcher in patches:
-        patcher.start()
-    try:
-        result = admin_bridge.on_bridge_started()
-    finally:
-        for patcher in reversed(patches):
-            patcher.stop()
+    cleanup = _run_cleanup(admin_bridge_entrypoint_root)
 
-    cleanup = result["sheetCleanup"]
     assert cleanup["ok"] is False
     assert cleanup["status"] == "failed"
     assert cleanup["errorCode"] == "save_failed"
@@ -300,6 +295,21 @@ def test_startup_cleanup_failure_restores_storage_and_does_not_block_startup(
     assert Path(cleanup["backupPath"]).is_dir()
     assert _storage_snapshot(admin_bridge_entrypoint_root) == before
     assert not (admin_bridge_entrypoint_root / "source-registry-active.jsonl").exists()
+    patches = list(_startup_mocks())
+    patches[2] = mock.patch.object(
+        admin_bridge,
+        "cleanup_stale_startup_tasks",
+        side_effect=record_stale_cleanup,
+    )
+    for patcher in patches:
+        patcher.start()
+    try:
+        startup = admin_bridge.on_bridge_started()
+    finally:
+        for patcher in reversed(patches):
+            patcher.stop()
+    assert startup["sheetCleanup"]["status"] == "skipped"
+    assert startup["sheetCleanup"]["errorCode"] == "unsupported_authority"
     assert continued == ["stale_cleanup"]
     rows = _startup_cleanup_rows()
     assert len(rows) == 1
@@ -323,11 +333,7 @@ def test_startup_cleanup_skips_non_json_authority(
     before_files = _storage_snapshot(admin_bridge_entrypoint_root)
     before_entries = sorted(path.name for path in admin_bridge_entrypoint_root.iterdir())
 
-    result = automatic_mod.run_automatic_sheet_cleanup(
-        admin_bridge_entrypoint_root,
-        lifecycle=admin_bridge._TASK_LIFECYCLE,  # noqa: SLF001
-        now_iso=admin_bridge.now_iso,
-    )
+    result = _run_cleanup(admin_bridge_entrypoint_root)
 
     assert result["ok"] is True
     assert result["status"] == "skipped"
