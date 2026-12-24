@@ -122,6 +122,19 @@ test("every admin registry token that the page uses is spelled exactly as declar
   }
 });
 
+test("every source filter button carries the data-ui handle the controller binds", () => {
+  const html = read("admin.html");
+  const filterButtons = [...html.matchAll(/<button[^>]*admin-source-filter-btn[^>]*>/g)].map(match => match[0]);
+  assert.equal(filterButtons.length, 5);
+  for (const tag of filterButtons) {
+    assert.match(
+      tag,
+      /data-ui="admin-source-filter-btn"/,
+      "a filter button without its data-ui handle resolves to null and the filter click does nothing"
+    );
+  }
+});
+
 test("the inspector refs the controller depends on resolve to real elements", () => {
   const html = read("admin.html");
 
