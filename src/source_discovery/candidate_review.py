@@ -331,6 +331,7 @@ def build_candidate_review_payload(
         "hiddenOrDeferredCandidates": _top_rows(
             candidates,
             lambda row: bool(row.get("hiddenFromDefault")) or bool(row.get("deferred")),
+            limit=None,
         ),
         "needsBrowserProbeCandidates": _top_rows(
             candidates,

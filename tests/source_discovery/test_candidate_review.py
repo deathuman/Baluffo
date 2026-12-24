@@ -104,6 +104,8 @@ def test_candidate_review_recommendation_counts_match_their_lane_lists() -> None
                 "dropReason": "weak",
             }
         )
+    for index in range(10):
+        rows.append({"name": f"Hidden {index}", "adapter": "static", "hiddenFromDefault": True})
 
     payload = build_candidate_review_payload(rows)
 
@@ -120,6 +122,11 @@ def test_candidate_review_recommendation_counts_match_their_lane_lists() -> None
     assert (
         payload["recommendationCounts"]["reject_candidate"]
         == len(payload["likelyRejectCandidates"])
+        == 10
+    )
+    assert (
+        payload["recommendationCounts"]["hide_pending"]
+        == len(payload["hiddenOrDeferredCandidates"])
         == 10
     )
     assert len(payload["topCandidates"]) == 8
