@@ -75,11 +75,22 @@ def _ashby_api_twin() -> dict[str, Any]:
     }
 
 
-def test_policy_defaults_to_forty_and_zero_disables_the_pass() -> None:
-    assert resolve_pending_reprobe_policy({}).per_run == 40
+def test_policy_defaults_to_measured_time_slice_and_zero_disables_the_pass() -> None:
+    default = resolve_pending_reprobe_policy({})
+    assert default.per_run == 0
+    assert default.time_budget_s == 30.0
+    assert default.enabled is True
     assert resolve_pending_reprobe_policy(None).enabled is True
-    assert resolve_pending_reprobe_policy({"pendingReprobePerRun": 0}).enabled is False
-    assert resolve_pending_reprobe_policy({"pendingReprobePerRun": "bad"}).per_run == 40
+    disabled = resolve_pending_reprobe_policy(
+        {"pendingReprobePerRun": 0, "pendingReprobeTimeBudgetSeconds": 0}
+    )
+    assert disabled.enabled is False
+    assert resolve_pending_reprobe_policy({"pendingReprobePerRun": "bad"}).per_run == 0
+    assert resolve_pending_reprobe_policy({"pendingReprobePerRun": 7}).per_run == 7
+    assert (
+        resolve_pending_reprobe_policy({"pendingReprobeTimeBudgetSeconds": 12}).time_budget_s
+        == 12.0
+    )
 
 
 def test_select_takes_the_oldest_evidence_inside_the_budget() -> None:
@@ -91,6 +102,7 @@ def test_select_takes_the_oldest_evidence_inside_the_budget() -> None:
     selection = select_stale_rows(rows, limit=40, at=NOW)
 
     assert len(selection.rows) == 40
+    assert selection.stale_count == 60
     assert selection.settled_count == 0
     # Oldest first, and the newest third of the table waits for a later run.
     selected_stamps = [row["lastProbedAt"] for row in selection.rows]
@@ -526,4 +538,66 @@ def test_finalize_publishes_zero_counters_when_nothing_is_stale(tmp_path: Path) 
         "skippedByReason": {"fresh_evidence": 1},
         "settledUnusable": 0,
         "settledRepeatedFailure": 0,
+        "waiting": 0,
+        "queuedForNextRun": 0,
+        "doneThisRun": 0,
+        "estimatedRunsToClear": 0,
+        "deferredByTimeSlice": 0,
+        "timeBudgetSeconds": 30.0,
+        "timeSliceElapsedMs": 0,
+        "timeSliceExhausted": False,
     }
+
+
+def test_finalize_pending_reprobe_time_slice_keeps_leftover_queued(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = [
+        _greenhouse_row(f"greenhouse:slug:board-{index}", lastProbedAt=_ago(72 + index))
+        for index in range(60)
+    ]
+
+    async def fake_batch(batch_rows: list[dict[str, Any]], **_kwargs: Any) -> list[Any]:
+        return [(dict(row), True, 6, "", 5) for row in batch_rows]
+
+    monkeypatch.setattr(orchestrator_probe, "_run_probe_batch", fake_batch)
+    ticks = iter([0.0, 0.0, 30.0, 30.0])
+    monkeypatch.setattr(orchestrator_finalize, "_monotonic", lambda: next(ticks))
+
+    class Root:
+        DEFAULT_APPROVAL_STATE_PATH = tmp_path / "source-approval-state.json"
+
+        def emit_log(self, message: str) -> None:
+            return None
+
+        def async_probe_candidate(self, *_args: Any, **_kwargs: Any) -> Any:
+            raise AssertionError("the batch stub must replace the real probe")
+
+        def _discovery_report_write_path(self) -> Path:
+            return tmp_path / "source-discovery-report.json"
+
+        def save_json_atomic(self, path: Path, payload: Any) -> None:
+            return None
+
+        def apply_discovery_approval_to_authority(self, **kwargs: Any) -> Any:
+            return ({"active": [], "pending": kwargs["pending_rows"], "rejected": []}, 0, "json")
+
+    state = DiscoveryRunState(pending_existing=rows)
+    report = _finalize(tmp_path, state=state, root=Root())[0]
+    counters = report["summary"]["pendingReprobe"]
+
+    assert counters["reprobed"] == 40
+    assert counters["doneThisRun"] == 40
+    assert counters["waiting"] == 20
+    assert counters["queuedForNextRun"] == 20
+    assert counters["deferredByTimeSlice"] == 20
+    assert counters["estimatedRunsToClear"] == 1
+    assert counters["timeBudgetSeconds"] == 30.0
+    assert counters["timeSliceElapsedMs"] == 30000
+    assert counters["timeSliceExhausted"] is True
+    untouched = [
+        row
+        for row in state.pending_existing
+        if row["lastProbedAt"] in {r["lastProbedAt"] for r in rows}
+    ]
+    assert len(untouched) == 20

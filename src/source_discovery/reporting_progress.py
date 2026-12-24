@@ -150,6 +150,12 @@ def build_stage_summary(
     pattern_probe_budget_limit: int = 0,
     pattern_probe_budget_eligible_count: int = 0,
     pattern_probe_budget_picked_count: int = 0,
+    pattern_probe_time_budget_s: float = 0.0,
+    pattern_probe_done_count: int = 0,
+    pattern_probe_waiting_count: int = 0,
+    pattern_probe_deferred_count: int = 0,
+    pattern_probe_slice_elapsed_ms: int = 0,
+    pattern_probe_slice_exhausted: bool = False,
     deferred_counts: dict[str, int] | None = None,
     queued_by_adapter: dict[str, int] | None = None,
     deferred_by_adapter: dict[str, int] | None = None,
@@ -165,6 +171,18 @@ def build_stage_summary(
     deferred_by_cap = int(sum(int(value or 0) for value in deferred_reason_rows.values()))
     pattern_budget_eligible = max(0, int(pattern_probe_budget_eligible_count or 0))
     pattern_budget_picked = max(0, int(pattern_probe_budget_picked_count or 0))
+    pattern_done = max(0, int(pattern_probe_done_count or pattern_budget_picked or 0))
+    pattern_waiting = max(0, int(pattern_probe_waiting_count or 0))
+    if pattern_waiting == 0 and pattern_budget_eligible > pattern_done:
+        pattern_waiting = pattern_budget_eligible - pattern_done
+    pattern_estimated_runs = (
+        0
+        if pattern_waiting <= 0
+        else (
+            max(1, (pattern_waiting + pattern_done - 1) // pattern_done) if pattern_done else None
+        )
+    )
+    pattern_time_budget = max(0.0, float(pattern_probe_time_budget_s or 0.0))
     # Share of the threshold-gated pool that got a probe attempt. The audit
     # baseline was 32 probed / (32 + 9,565 skipped) = 0.33%.
     probe_denominator = int(probed or 0) + int(skipped_low_evidence_probe_count or 0)
@@ -210,6 +228,22 @@ def build_stage_summary(
         "patternProbeBudgetEligibleCount": pattern_budget_eligible,
         "patternProbeBudgetPickedCount": pattern_budget_picked,
         "patternProbeBudgetSkippedCount": max(0, pattern_budget_eligible - pattern_budget_picked),
+        "patternProbeTimeBudgetSeconds": pattern_time_budget,
+        "patternProbeDoneCount": pattern_done,
+        "patternProbeWaitingCount": pattern_waiting,
+        "patternProbeEstimatedRunsToClear": pattern_estimated_runs,
+        "patternProbeDeferredByTimeSliceCount": max(0, int(pattern_probe_deferred_count or 0)),
+        "patternProbeTimeSliceElapsedMs": max(0, int(pattern_probe_slice_elapsed_ms or 0)),
+        "patternProbeTimeSliceExhausted": bool(pattern_probe_slice_exhausted),
+        "patternProbeBacklog": {
+            "waiting": pattern_waiting,
+            "doneThisRun": pattern_done,
+            "estimatedRunsToClear": pattern_estimated_runs,
+            "deferredByTimeSlice": max(0, int(pattern_probe_deferred_count or 0)),
+            "timeBudgetSeconds": pattern_time_budget,
+            "timeSliceElapsedMs": max(0, int(pattern_probe_slice_elapsed_ms or 0)),
+            "timeSliceExhausted": bool(pattern_probe_slice_exhausted),
+        },
         "probeRatePct": probe_rate_pct,
         "adapterCounts": dict(adapter_counter),
         "queuedByAdapter": dict(queued_by_adapter or {}),
@@ -402,6 +436,12 @@ def write_discovery_progress_report(
     pattern_probe_budget_limit: int = 0,
     pattern_probe_budget_eligible_count: int = 0,
     pattern_probe_budget_picked_count: int = 0,
+    pattern_probe_time_budget_s: float = 0.0,
+    pattern_probe_done_count: int = 0,
+    pattern_probe_waiting_count: int = 0,
+    pattern_probe_deferred_count: int = 0,
+    pattern_probe_slice_elapsed_ms: int = 0,
+    pattern_probe_slice_exhausted: bool = False,
     suppressed_static_count: int,
     suppressed_static_by_reason: dict[str, int],
     suppressed_static_by_stage: dict[str, int],
@@ -441,6 +481,12 @@ def write_discovery_progress_report(
         pattern_probe_budget_limit=pattern_probe_budget_limit,
         pattern_probe_budget_eligible_count=pattern_probe_budget_eligible_count,
         pattern_probe_budget_picked_count=pattern_probe_budget_picked_count,
+        pattern_probe_time_budget_s=pattern_probe_time_budget_s,
+        pattern_probe_done_count=pattern_probe_done_count,
+        pattern_probe_waiting_count=pattern_probe_waiting_count,
+        pattern_probe_deferred_count=pattern_probe_deferred_count,
+        pattern_probe_slice_elapsed_ms=pattern_probe_slice_elapsed_ms,
+        pattern_probe_slice_exhausted=pattern_probe_slice_exhausted,
         validation_skipped_count=validation_skipped_count,
         probe_failed_count=probe_failed_count,
         queue_filtered_count=queue_filtered_count,

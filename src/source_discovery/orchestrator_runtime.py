@@ -70,7 +70,15 @@ class DiscoveryRunState:
     pattern_probe_budget_limit: int = 0
     pattern_probe_budget_eligible_count: int = 0
     pattern_probe_budget_picked_count: int = 0
-    pattern_probe_budget_selected: set[str] = field(default_factory=set)
+    pattern_probe_time_budget_s: float = 0.0
+    pattern_probe_attempt_count_cap: int = 0
+    pattern_probe_order: list[str] = field(default_factory=list)
+    pattern_probe_attempted_rows: list[dict[str, Any]] = field(default_factory=list)
+    pattern_probe_done_count: int = 0
+    pattern_probe_waiting_count: int = 0
+    pattern_probe_deferred_count: int = 0
+    pattern_probe_slice_elapsed_ms: int = 0
+    pattern_probe_slice_exhausted: bool = False
     suppressed_static_count: int = 0
     suppressed_static_by_reason: Counter[str] = field(default_factory=Counter)
     suppressed_static_by_stage: Counter[str] = field(default_factory=Counter)
@@ -155,6 +163,12 @@ class DiscoveryRunState:
             pattern_probe_budget_limit=self.pattern_probe_budget_limit,
             pattern_probe_budget_eligible_count=self.pattern_probe_budget_eligible_count,
             pattern_probe_budget_picked_count=self.pattern_probe_budget_picked_count,
+            pattern_probe_time_budget_s=self.pattern_probe_time_budget_s,
+            pattern_probe_done_count=self.pattern_probe_done_count,
+            pattern_probe_waiting_count=self.pattern_probe_waiting_count,
+            pattern_probe_deferred_count=self.pattern_probe_deferred_count,
+            pattern_probe_slice_elapsed_ms=self.pattern_probe_slice_elapsed_ms,
+            pattern_probe_slice_exhausted=self.pattern_probe_slice_exhausted,
             validation_skipped_count=self.validation_skipped_count,
             probe_failed_count=self.probe_failed_count,
             queue_filtered_count=self.queue_filtered_count,

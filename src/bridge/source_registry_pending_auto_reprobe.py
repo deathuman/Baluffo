@@ -786,10 +786,28 @@ def _summary_payload(
     backup_path: str,
     verification: Any,
 ) -> dict[str, Any]:
+    waiting = max(
+        0,
+        int(counts["skippedRecent"]) + int(counts["skippedLimit"]) + int(counts["skippedTime"]),
+    )
+    done_this_run = max(0, int(counts["probed"]))
+    estimated_runs = (
+        0
+        if waiting <= 0
+        else (max(1, (waiting + done_this_run - 1) // done_this_run) if done_this_run else None)
+    )
     return {
         "ok": ok,
         "status": "failed" if not ok else ("applied" if changed else "noop"),
         "migrationId": AUTO_REPROBE_MIGRATION_ID,
+        "waiting": waiting,
+        "doneThisRun": done_this_run,
+        "estimatedRunsToClear": estimated_runs,
+        "backlog": {
+            "waiting": waiting,
+            "doneThisRun": done_this_run,
+            "estimatedRunsToClear": estimated_runs,
+        },
         "changed": bool(changed and ok),
         "changedCount": int(applied.get("changedCount") or 0) if ok else 0,
         "targetCount": counts["targets"],

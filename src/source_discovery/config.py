@@ -234,11 +234,18 @@ MIN_STATIC_EVIDENCE_TO_PROBE = 22
 MIN_PROVIDER_EVIDENCE_TO_QUEUE = 26
 MIN_STATIC_EVIDENCE_TO_QUEUE = 34
 LOW_EVIDENCE_PROBE_LIMIT = 12
-# Speculative provider-pattern rows score 14 and sit below the probe threshold by
-# design. This budget probes the least-recently-attempted ones, so the pool rotates
-# instead of the same rows being refused every run. 0 disables the budget.
-PATTERN_PROBE_BUDGET_PER_RUN = 250
-PATTERN_PROVIDER_PROBE_THRESHOLD = 30
+# Measured from run discovery_36fe4b918e: all 9,315 pattern rows skipped by the
+# old 24/30 threshold scored exactly 14. The threshold is therefore the measured
+# score of the rows we want to keep, and probing time decides what stays queued.
+PATTERN_PROVIDER_PROBE_THRESHOLD = 14
+# Legacy per-run count cap. The measured run showed 250 probes cost ~72 s, so a
+# probe count is not a time limit. 0 means no default count cap: the measured time
+# slice below governs the pass. Kept only for explicit caller/test overrides.
+PATTERN_PROBE_BUDGET_PER_RUN = 0
+# Measured probe cost 287 ms/probe (136 s probe stage / 473 probes, run
+# discovery_36fe4b918e); the whole run took 346 s. A 60 s pattern slice is about
+# 209 probes at that rate and limits pattern probing to ~17% of a measured run.
+PATTERN_PROBE_TIME_SLICE_S = 60
 PATTERN_PROVIDER_QUEUE_THRESHOLD = 40
 DOMAIN_QUEUE_CAP_DEFAULT = 2
 ADAPTER_QUEUE_CAPS: dict[str, int] = {
@@ -255,9 +262,14 @@ ADAPTER_QUEUE_CAPS: dict[str, int] = {
     "personio": 3,
     "static": 8,
 }
-# Per-run budget for the stale-pending re-probe pass in the discovery finalize stage.
-# 0 turns the pass off. The pass is bounded so it never pages a whole pending table.
-PENDING_REPROBE_PER_RUN = 40
+# Measured probe cost 287 ms/probe (136 s / 473 probes, run discovery_36fe4b918e).
+# A 30 s stale-pending slice is about 104 probes at that rate; for the measured
+# 2,283-row pending table it clears the backlog in ~22 runs instead of 57 at 40/run,
+# and costs ~9% of the measured 346 s discovery run.
+PENDING_REPROBE_TIME_SLICE_S = 30
+# Legacy per-run count cap; 0 means no default count limit and the time slice
+# governs. Kept only for explicit overrides (0 with a 0 time slice disables).
+PENDING_REPROBE_PER_RUN = 0
 PROBE_FAILURE_QUARANTINE_THRESHOLD = 3
 PROBE_FAILURE_MEMORY_RETENTION_DAYS = 45
 UNCAPPED_DISCOVERY_DOMAIN_QUEUE_CAP = 8
@@ -278,12 +290,14 @@ UNCAPPED_DISCOVERY_ADAPTER_QUEUE_CAPS: dict[str, int] = {
 
 DEFAULT_DISCOVERY_THRESHOLDS: dict[str, int] = {
     "pendingReprobePerRun": PENDING_REPROBE_PER_RUN,
+    "pendingReprobeTimeBudgetSeconds": PENDING_REPROBE_TIME_SLICE_S,
     "minProviderEvidenceToProbe": MIN_PROVIDER_EVIDENCE_TO_PROBE,
     "minStaticEvidenceToProbe": MIN_STATIC_EVIDENCE_TO_PROBE,
     "minProviderEvidenceToQueue": MIN_PROVIDER_EVIDENCE_TO_QUEUE,
     "minStaticEvidenceToQueue": MIN_STATIC_EVIDENCE_TO_QUEUE,
     "lowEvidenceProbeLimit": LOW_EVIDENCE_PROBE_LIMIT,
     "patternProbeBudgetPerRun": PATTERN_PROBE_BUDGET_PER_RUN,
+    "patternProbeTimeBudgetSeconds": PATTERN_PROBE_TIME_SLICE_S,
     "patternProviderProbeThreshold": PATTERN_PROVIDER_PROBE_THRESHOLD,
     "patternProviderQueueThreshold": PATTERN_PROVIDER_QUEUE_THRESHOLD,
 }
@@ -789,9 +803,42 @@ def load_discovery_config(config_path: Path | str | None = None) -> dict[str, An
             payload[key] = merged
             continue
         payload[key] = dict(value)
+    _migrate_legacy_probe_limits(payload)
     if sheet_directory_section_is_retired(payload.get("sheetDirectory")):
         payload.pop("sheetDirectory", None)
     return payload
+
+
+# Persisted configs written before P7 carry the old unmeasured limits. Migrate
+# only those exact legacy defaults; any other value is an explicit override and
+# is kept (the deferral tests pin threshold 32).
+_LEGACY_PATTERN_PROBE_THRESHOLDS = frozenset({24, 30})
+_LEGACY_PATTERN_PROBE_BUDGET_PER_RUN = 250
+_LEGACY_PENDING_REPROBE_PER_RUN = 40
+
+
+def _migrate_legacy_probe_limits(payload: dict[str, Any]) -> None:
+    thresholds = payload.get("thresholds")
+    if not isinstance(thresholds, dict):
+        return
+    try:
+        legacy_threshold = int(str(thresholds.get("patternProviderProbeThreshold") or ""))
+        if legacy_threshold in _LEGACY_PATTERN_PROBE_THRESHOLDS:
+            thresholds["patternProviderProbeThreshold"] = PATTERN_PROVIDER_PROBE_THRESHOLD
+    except (TypeError, ValueError):
+        pass
+    try:
+        legacy_budget = int(str(thresholds.get("patternProbeBudgetPerRun") or ""))
+        if legacy_budget == _LEGACY_PATTERN_PROBE_BUDGET_PER_RUN:
+            thresholds["patternProbeBudgetPerRun"] = PATTERN_PROBE_BUDGET_PER_RUN
+    except (TypeError, ValueError):
+        pass
+    try:
+        legacy_pending = int(str(thresholds.get("pendingReprobePerRun") or ""))
+        if legacy_pending == _LEGACY_PENDING_REPROBE_PER_RUN:
+            thresholds["pendingReprobePerRun"] = PENDING_REPROBE_PER_RUN
+    except (TypeError, ValueError):
+        pass
 
 
 STUDIO_SEEDS: list[dict[str, Any]] = load_studio_seeds()

@@ -1,11 +1,12 @@
-"""Tests for the rotating speculative pattern-probe budget."""
+"""Tests for the measured pattern-probe threshold, time slice, and backlog."""
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from src.source_discovery import config as discovery_config_module
-from src.source_discovery import pattern_probe_budget
+from src.source_discovery import orchestrator_probe, pattern_probe_budget
 from src.source_discovery.scoring import resolve_discovery_thresholds
 
 from ._helpers import (
@@ -37,7 +38,9 @@ def _ids(rows: list[dict[str, Any]]) -> set[str]:
     return {str(row.get("slug") or "") for row in rows}
 
 
-def _run_config(*, budget: int, threshold: int = 24) -> dict[str, Any]:
+def _run_config(
+    *, budget: int = 0, threshold: int = 14, time_budget: int | None = None
+) -> dict[str, Any]:
     config = discovery_config_without_generator_stages()
     config["stageToggles"] = {
         "curatedSeed": False,
@@ -49,10 +52,13 @@ def _run_config(*, budget: int, threshold: int = 24) -> dict[str, Any]:
         "gamedevmap": False,
         "webSearch": False,
     }
-    config["thresholds"] = {
+    thresholds: dict[str, Any] = {
         "patternProviderProbeThreshold": threshold,
         "patternProbeBudgetPerRun": budget,
     }
+    if time_budget is not None:
+        thresholds["patternProbeTimeBudgetSeconds"] = time_budget
+    config["thresholds"] = thresholds
     return config
 
 
@@ -60,15 +66,16 @@ def _run_with_rows(
     root,
     rows: list[dict[str, Any]],
     *,
-    budget: int,
-    threshold: int = 24,
+    budget: int = 0,
+    threshold: int = 14,
+    time_budget: int | None = None,
     jobs_found: int = 0,
     calls: list[str] | None = None,
 ) -> dict[str, Any]:
     seen = calls if calls is not None else []
 
     def fake_probe(candidate, *args: Any, **kwargs: Any) -> tuple[bool, int, str]:
-        seen.append(str(candidate.get("name") or ""))
+        seen.append(str(candidate.get("studio") or candidate.get("name") or ""))
         return True, jobs_found, ""
 
     with (
@@ -103,14 +110,24 @@ def _run_with_rows(
             top_n=0,
             mode="dynamic",
             include_web_search=False,
-            discovery_config=_run_config(budget=budget, threshold=threshold),
+            discovery_config=_run_config(
+                budget=budget, threshold=threshold, time_budget=time_budget
+            ),
         )
 
 
-def test_pattern_probe_budget_default_and_config_override() -> None:
-    assert discovery_config_module.PATTERN_PROBE_BUDGET_PER_RUN == 250
-    assert discovery_config_module.DEFAULT_DISCOVERY_THRESHOLDS["patternProbeBudgetPerRun"] == 250
-    assert int(resolve_discovery_thresholds({})["patternProbeBudgetPerRun"]) == 250
+def test_pattern_probe_defaults_measure_threshold_and_time_slices() -> None:
+    assert discovery_config_module.PATTERN_PROVIDER_PROBE_THRESHOLD == 14
+    assert discovery_config_module.PATTERN_PROBE_BUDGET_PER_RUN == 0
+    assert discovery_config_module.PATTERN_PROBE_TIME_SLICE_S == 60
+    assert discovery_config_module.PENDING_REPROBE_PER_RUN == 0
+    assert discovery_config_module.PENDING_REPROBE_TIME_SLICE_S == 30
+    defaults = resolve_discovery_thresholds({})
+    assert defaults["patternProviderProbeThreshold"] == 14
+    assert defaults["patternProbeBudgetPerRun"] == 0
+    assert defaults["patternProbeTimeBudgetSeconds"] == 60
+    assert defaults["pendingReprobePerRun"] == 0
+    assert defaults["pendingReprobeTimeBudgetSeconds"] == 30
     assert (
         int(
             resolve_discovery_thresholds({"thresholds": {"patternProbeBudgetPerRun": 7}})[
@@ -126,6 +143,37 @@ def test_pattern_probe_budget_default_and_config_override() -> None:
             ]
         )
         == 0
+    )
+
+
+def test_load_discovery_config_migrates_legacy_limits_but_keeps_overrides(tmp_path) -> None:
+    legacy = tmp_path / "source-discovery-config.json"
+    legacy.write_text(
+        json.dumps(
+            {
+                "thresholds": {
+                    "patternProviderProbeThreshold": 24,
+                    "patternProbeBudgetPerRun": 250,
+                    "pendingReprobePerRun": 40,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded = discovery_config_module.load_discovery_config(legacy)
+    assert loaded["thresholds"]["patternProviderProbeThreshold"] == 14
+    assert loaded["thresholds"]["patternProbeBudgetPerRun"] == 0
+    assert loaded["thresholds"]["pendingReprobePerRun"] == 0
+
+    override = tmp_path / "override.json"
+    override.write_text(
+        json.dumps({"thresholds": {"patternProviderProbeThreshold": 32}}), encoding="utf-8"
+    )
+    assert (
+        discovery_config_module.load_discovery_config(override)["thresholds"][
+            "patternProviderProbeThreshold"
+        ]
+        == 32
     )
 
 
@@ -158,51 +206,88 @@ def test_recently_probed_row_is_not_picked_while_unprobed_row_waits(tmp_path) ->
     assert _ids(picked) == {"bravo"}
 
 
-def test_budget_picks_below_threshold_rows_and_reports_them() -> None:
+def test_count_cap_limits_pattern_probes_and_reports_backlog() -> None:
     rows = [_pattern_row(slug) for slug in ("alpha", "bravo", "charlie", "delta")]
     with workspace_tmpdir("source-discovery-pattern-budget") as root:
         with override_discovery_runtime(root, studio_seeds=[], static_candidates=[]):
             calls: list[str] = []
             report = _run_with_rows(root, rows, budget=2, jobs_found=0, calls=calls)
             summary = report["summary"]
+            assert len(calls) == 2
             assert summary["patternProbeBudgetPerRun"] == 2
             assert summary["patternProbeBudgetEligibleCount"] == 4
             assert summary["patternProbeBudgetPickedCount"] == 2
             assert summary["patternProbeBudgetSkippedCount"] == 2
-            assert summary["skippedLowEvidenceProbeCount"] == 2
-            assert summary["probedCount"] == 2
-            assert summary["probeRatePct"] == 50.0
+            assert summary["patternProbeDoneCount"] == 2
+            assert summary["patternProbeWaitingCount"] == 2
+            assert summary["patternProbeEstimatedRunsToClear"] == 1
+            assert summary["patternProbeBacklog"]["waiting"] == 2
+            assert summary["patternProbeBacklog"]["doneThisRun"] == 2
+            assert summary["patternProbeBacklog"]["estimatedRunsToClear"] == 1
+            assert summary["skippedLowEvidenceProbeCount"] == 0
+            assert summary["probeRatePct"] == 100.0
             assert summary["thresholds"]["patternProbeBudgetPerRun"] == 2
-            assert len(calls) == 2
             attempts = pattern_probe_budget.load_attempts(pattern_probe_budget.state_path(root))
             assert len(attempts) == 2
 
 
-def test_two_runs_pick_different_pattern_rows() -> None:
-    rows = [_pattern_row(slug) for slug in ("alpha", "bravo", "charlie", "delta")]
-    with workspace_tmpdir("source-discovery-pattern-rotation") as root:
+def test_pattern_probe_time_slice_defers_leftover_and_next_run_continues(
+    monkeypatch,
+) -> None:
+    rows = [_pattern_row(f"studio-{index:03d}") for index in range(100)]
+    with workspace_tmpdir("source-discovery-pattern-slice") as root:
         with override_discovery_runtime(root, studio_seeds=[], static_candidates=[]):
             first_calls: list[str] = []
+            # start clock, pre-chunk check, post-chunk check, final elapsed read
+            ticks = iter([0.0, 0.0, 30.0, 30.0])
+            monkeypatch.setattr(orchestrator_probe, "_monotonic", lambda: next(ticks))
+            report = _run_with_rows(
+                root, rows, budget=0, time_budget=1, jobs_found=0, calls=first_calls
+            )
+            summary = report["summary"]
+            assert len(first_calls) == 40
+            assert summary["patternProbeTimeBudgetSeconds"] == 1.0
+            assert summary["patternProbeDoneCount"] == 40
+            assert summary["patternProbeWaitingCount"] == 60
+            assert summary["patternProbeDeferredByTimeSliceCount"] == 60
+            assert summary["patternProbeTimeSliceExhausted"] is True
+            assert summary["patternProbeEstimatedRunsToClear"] == 2
+            assert summary["patternProbeTimeSliceElapsedMs"] == 30000
+            attempts = pattern_probe_budget.load_attempts(pattern_probe_budget.state_path(root))
+            assert len(attempts) == 40
+
             second_calls: list[str] = []
-            _run_with_rows(root, rows, budget=2, jobs_found=0, calls=first_calls)
-            _run_with_rows(root, rows, budget=2, jobs_found=0, calls=second_calls)
-            assert len(first_calls) == 2
-            assert len(second_calls) == 2
-            assert set(first_calls).isdisjoint(set(second_calls))
+            ticks_second = iter([0.0, 0.0, 30.0, 30.0])
+            monkeypatch.setattr(orchestrator_probe, "_monotonic", lambda: next(ticks_second))
+            second = _run_with_rows(
+                root, rows, budget=0, time_budget=1, jobs_found=0, calls=second_calls
+            )
+            second_summary = second["summary"]
+            # Second run probes only unattempted rows first; the first 40 are new.
+            assert len(second_calls) == 40
+            assert set(first_calls).isdisjoint(second_calls)
+            assert second_summary["patternProbeDoneCount"] == 40
+            assert second_summary["patternProbeWaitingCount"] == 60
+            assert second_summary["patternProbeDeferredByTimeSliceCount"] == 60
+            assert second_summary["patternProbeTimeSliceExhausted"] is True
+            assert second_summary["patternProbeEstimatedRunsToClear"] == 2
+            attempts_after = pattern_probe_budget.load_attempts(
+                pattern_probe_budget.state_path(root)
+            )
+            assert len(attempts_after) == 80
 
 
-def test_budget_row_passing_threshold_is_probed_as_before() -> None:
+def test_pattern_rows_pass_at_measured_score_threshold() -> None:
     rows = [_pattern_row("alpha", score=30), _pattern_row("bravo", score=14)]
     with workspace_tmpdir("source-discovery-pattern-threshold") as root:
         with override_discovery_runtime(root, studio_seeds=[], static_candidates=[]):
             calls: list[str] = []
-            report = _run_with_rows(root, rows, budget=1, jobs_found=1, calls=calls)
+            report = _run_with_rows(root, rows, time_budget=60, jobs_found=1, calls=calls)
             summary = report["summary"]
-            assert set(calls) == {
-                "Alpha Studio (Greenhouse)",
-                "Bravo Studio (Greenhouse)",
-            }
-            assert summary["patternProbeBudgetPickedCount"] == 1
+            assert set(calls) == {"Alpha Studio", "Bravo Studio"}
+            assert summary["patternProbeBudgetPickedCount"] == 2
+            assert summary["patternProbeDoneCount"] == 2
+            assert summary["patternProbeWaitingCount"] == 0
             assert summary["skippedLowEvidenceProbeCount"] == 0
             assert summary["probedCount"] == 2
 

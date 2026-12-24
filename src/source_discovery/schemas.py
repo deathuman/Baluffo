@@ -54,6 +54,15 @@ class DiscoveryReportSummarySchema(BaseModel):
     patternProbeBudgetEligibleCount: int = 0
     patternProbeBudgetPickedCount: int = 0
     patternProbeBudgetSkippedCount: int = 0
+    patternProbeTimeBudgetSeconds: float = 0.0
+    patternProbeDoneCount: int = 0
+    patternProbeWaitingCount: int = 0
+    patternProbeEstimatedRunsToClear: int | None = None
+    patternProbeDeferredByTimeSliceCount: int = 0
+    patternProbeTimeSliceElapsedMs: int = 0
+    patternProbeTimeSliceExhausted: bool = False
+    patternProbeBacklog: dict[str, Any] = Field(default_factory=dict)
+    pendingReprobe: dict[str, Any] = Field(default_factory=dict)
     probeRatePct: float = 0.0
     adapterCounts: dict[str, int] = Field(default_factory=dict)
     queuedByAdapter: dict[str, int] = Field(default_factory=dict)

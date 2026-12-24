@@ -39,9 +39,14 @@ from src.source_registry_identity import source_identity
 from src.source_registry_probe_endpoint import with_probe_endpoint
 from src.source_registry_review import probe_evidence
 
-# The pass is bounded per run. A whole pending table is never paged: the budget is
-# spent oldest-evidence-first, so a row is reached within a few runs, not in one.
-DEFAULT_REPROBE_PER_RUN = 40
+from .config import PENDING_REPROBE_PER_RUN, PENDING_REPROBE_TIME_SLICE_S
+
+# The measured probe cost is 287 ms/probe (136 s probe stage / 473 probes, run
+# discovery_36fe4b918e). The default is a 30 s slice (~104 probes/run), which
+# clears the measured 2,283-row pending table in ~22 runs instead of 57 at 40/run.
+# DEFAULT_REPROBE_PER_RUN is a legacy explicit count cap only; 0 means time slices.
+DEFAULT_REPROBE_PER_RUN = PENDING_REPROBE_PER_RUN
+DEFAULT_REPROBE_TIME_SLICE_S = PENDING_REPROBE_TIME_SLICE_S
 # Stored evidence younger than this is an answer, not a question.
 STALE_EVIDENCE_HOURS = 24
 # A moment-limited server must not be retried on every run.
@@ -99,32 +104,52 @@ _STALE_EVIDENCE_FIELDS = (
 
 @dataclass(frozen=True)
 class PendingReprobePolicy:
-    """Per-run budget for the stale-pending re-probe pass."""
+    """Measured time slice plus optional explicit count cap for the re-probe pass."""
 
     per_run: int = DEFAULT_REPROBE_PER_RUN
+    time_budget_s: float = DEFAULT_REPROBE_TIME_SLICE_S
 
     @property
     def enabled(self) -> bool:
-        return self.per_run > 0
+        return self.per_run > 0 or self.time_budget_s > 0
 
 
 def resolve_pending_reprobe_policy(config: Mapping[str, Any] | None) -> PendingReprobePolicy:
-    """Read the budget; a missing key keeps the default, 0 turns the pass off."""
+    """Read the time slice and optional count cap; both 0 turns the pass off."""
     source = config if isinstance(config, Mapping) else {}
     try:
         per_run = max(0, int(source.get("pendingReprobePerRun", DEFAULT_REPROBE_PER_RUN)))
     except (TypeError, ValueError, OverflowError):
         per_run = DEFAULT_REPROBE_PER_RUN
-    return PendingReprobePolicy(per_run=per_run)
+    try:
+        time_budget_s = max(
+            0.0,
+            float(source.get("pendingReprobeTimeBudgetSeconds", DEFAULT_REPROBE_TIME_SLICE_S)),
+        )
+    except (TypeError, ValueError, OverflowError):
+        time_budget_s = DEFAULT_REPROBE_TIME_SLICE_S
+    return PendingReprobePolicy(per_run=per_run, time_budget_s=time_budget_s)
+
+
+def estimate_runs_to_clear(waiting: int, done_this_run: int) -> int | None:
+    """Estimated runs left at this run's throughput; None when nothing was done."""
+    waiting_count = max(0, int(waiting))
+    done_count = max(0, int(done_this_run))
+    if waiting_count <= 0:
+        return 0
+    if done_count <= 0:
+        return None
+    return max(1, (waiting_count + done_count - 1) // done_count)
 
 
 @dataclass(frozen=True)
 class PendingReprobeSelection:
-    """Rows inside the budget, and the rows whose evidence is still an answer."""
+    """Rows inside the slice, rows settled, and the full stale backlog count."""
 
     rows: list[dict[str, Any]] = field(default_factory=list)
     settled_count: int = 0
     settled_by_reason: dict[str, int] = field(default_factory=dict)
+    stale_count: int = 0
 
 
 def _attempt_stamps(row: Mapping[str, Any]) -> tuple[str, str]:
@@ -266,27 +291,33 @@ def select_stale_rows(
     limit: int,
     at: str,
 ) -> PendingReprobeSelection:
-    """Pick up to ``limit`` stale pending rows, oldest evidence first."""
-    if limit <= 0:
-        return PendingReprobeSelection()
+    """Pick up to ``limit`` stale pending rows, oldest evidence first.
+
+    The whole pending table is scanned even when ``limit`` stops selection, so the
+    report can show the real stale backlog and estimated runs to clear. Rows past
+    the limit stay untouched for the next run; they are never silently dropped.
+    """
     ordered = sorted(
         (dict(row) for row in rows if isinstance(row, Mapping)),
         key=_evidence_sort_key,
     )
     selected: list[dict[str, Any]] = []
     settled: dict[str, int] = {}
+    stale_count = 0
+    max_selected = max(0, int(limit))
     for row in ordered:
-        if len(selected) >= limit:
-            break
         reason = settled_reason(row, at=at)
         if reason:
             settled[reason] = settled.get(reason, 0) + 1
             continue
-        selected.append(row)
+        stale_count += 1
+        if len(selected) < max_selected:
+            selected.append(row)
     return PendingReprobeSelection(
         rows=selected,
         settled_count=sum(settled.values()),
         settled_by_reason=settled,
+        stale_count=stale_count,
     )
 
 
@@ -573,6 +604,7 @@ __all__ = [
     "DECISION_APPROVE",
     "DECISION_KEEP_PENDING",
     "DEFAULT_REPROBE_PER_RUN",
+    "DEFAULT_REPROBE_TIME_SLICE_S",
     "STALE_EVIDENCE_HOURS",
     "PendingReprobeDecision",
     "PendingReprobePolicy",
@@ -581,6 +613,7 @@ __all__ = [
     "approval_plan",
     "conflict_demote_reason",
     "decide",
+    "estimate_runs_to_clear",
     "merge_results",
     "probe_ended_in_block",
     "probe_input",

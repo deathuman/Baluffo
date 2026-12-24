@@ -35,7 +35,12 @@ from .browser_queue_drain import (
     drain_browser_queue,
     resolve_browser_queue_drain_policy,
 )
-from .config import DISCOVERY_STAGES, LOW_EVIDENCE_PROBE_LIMIT, PATTERN_PROBE_BUDGET_PER_RUN
+from .config import (
+    DISCOVERY_STAGES,
+    LOW_EVIDENCE_PROBE_LIMIT,
+    PATTERN_PROBE_BUDGET_PER_RUN,
+    PATTERN_PROBE_TIME_SLICE_S,
+)
 from .core import (
     _evidence_threshold_for_probe,
     adapter_domain_fingerprint,
@@ -184,8 +189,6 @@ def _route_valid_probe_candidate(
     threshold = _evidence_threshold_for_probe(raw, deps.thresholds)
     if evidence_score >= threshold:
         return False, low_evidence_probes_used
-    if stage == "provider_pattern" and source_identity(raw) in state.pattern_probe_budget_selected:
-        return False, low_evidence_probes_used
     if stage == "provider_pattern":
         state.skipped_low_evidence_probe_count += 1
         state.failures.append(
@@ -221,60 +224,42 @@ def _route_valid_probe_candidate(
     return False, low_evidence_probes_used + 1
 
 
-def _pattern_probe_budget_candidates(
-    *, deps: DiscoveryRunDeps, state: DiscoveryRunState
-) -> list[dict[str, Any]]:
-    """Below-threshold pattern rows that could be probed by the budget this run."""
-    rows: list[dict[str, Any]] = []
-    for raw in state.filtered:
-        if str(raw.get("discoveryStage") or "provider_pattern") != "provider_pattern":
-            continue
-        if _is_prevalidated_discovery_candidate(raw):
-            continue
-        if int(raw.get("evidenceScore") or 0) >= _evidence_threshold_for_probe(
-            raw, deps.thresholds
-        ):
-            continue
-        if str(source_identity(raw) or "") in state.probe_quarantine_index:
-            continue
-        valid, _reason = validate_candidate_for_probe(raw)
-        if not valid:
-            continue
-        rows.append(raw)
-    return rows
+def _configure_pattern_probe_slice(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> None:
+    """Order threshold-passing pattern rows for the measured probe time slice.
 
-
-def _apply_pattern_probe_budget(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> None:
-    """Pick and record the rotating pattern probes, before the probe loop runs."""
-    limit = max(
+    Attempts are recorded only after a row is actually probed, so rows left over
+    when the slice ends stay unattempted and lead the rotation next run.
+    """
+    pattern_rows = [
+        raw
+        for raw in state.probe_inputs
+        if str(raw.get("discoveryStage") or "provider_pattern") == "provider_pattern"
+    ]
+    state.pattern_probe_budget_eligible_count = len(pattern_rows)
+    state.pattern_probe_budget_limit = max(
         0,
         int(deps.thresholds.get("patternProbeBudgetPerRun", PATTERN_PROBE_BUDGET_PER_RUN) or 0),
     )
-    state.pattern_probe_budget_limit = limit
-    if limit <= 0:
+    state.pattern_probe_attempt_count_cap = state.pattern_probe_budget_limit
+    state.pattern_probe_time_budget_s = max(
+        0.0,
+        float(
+            deps.thresholds.get("patternProbeTimeBudgetSeconds", PATTERN_PROBE_TIME_SLICE_S) or 0
+        ),
+    )
+    if not pattern_rows:
+        state.pattern_probe_order = []
+        state.pattern_probe_waiting_count = 0
         return
-
-    rows = _pattern_probe_budget_candidates(deps=deps, state=state)
-    state.pattern_probe_budget_eligible_count = len(rows)
     path = pattern_probe_budget_module.state_path(Path(source_registry_module.ACTIVE_PATH).parent)
-    picked = pattern_probe_budget_module.select_rows(
-        rows,
-        limit=limit,
+    ordered = pattern_probe_budget_module.select_rows(
+        pattern_rows,
+        limit=len(pattern_rows),
         attempts=pattern_probe_budget_module.load_attempts(path),
         prior_by_id=state.prior_review_candidates_by_id,
     )
-    state.pattern_probe_budget_picked_count = len(picked)
-    state.pattern_probe_budget_selected = {source_identity(row) for row in picked}
-    if not picked:
-        return
-    try:
-        pattern_probe_budget_module.record_attempts(path, picked, at=deps.started_at)
-    except OSError as exc:
-        _require_root().emit_log(f"Pattern probe budget attempt log write failed: {exc}")
-    _require_root().emit_log(
-        f"Pattern probe budget picked {len(picked)} of {len(rows)} eligible "
-        f"below-threshold row(s), limit={limit}."
-    )
+    state.pattern_probe_order = [source_identity(row) for row in ordered]
+    state.pattern_probe_waiting_count = len(ordered)
 
 
 def _load_web_search_audit_rows(
@@ -1286,7 +1271,6 @@ def _prepare_probe_queue(
         root=orchestrator,
     )
     orchestrator.emit_log(f"Starting probe phase for {len(state.filtered)} candidate(s).")
-    _apply_pattern_probe_budget(deps=deps, state=state)
     state.write_progress_report(
         state.queueable_candidates,
         phase="probing_candidates",
@@ -1305,6 +1289,7 @@ def _prepare_probe_queue(
             stage=stage,
             low_evidence_probes_used=low_evidence_probes_used,
         )
+    _configure_pattern_probe_slice(deps=deps, state=state)
 
 
 def prepare_probe_inputs(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> None:

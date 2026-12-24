@@ -10,19 +10,24 @@ from __future__ import annotations
 
 import asyncio
 import time
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from src import source_registry as source_registry_module
 from src.jobs.browser_fallback import BrowserFallbackCircuitBreaker
 from src.shared.profile_utils import run_profiled
 from src.shared.utils import now_iso
 from src.source_registry import source_identity
 
+from . import pattern_probe_budget as pattern_probe_budget_module
+from .config import PATTERN_PROBE_TIME_SLICE_S
 from .core import (
     classify_probe_failure_stage,
     compute_candidate_rank,
     compute_candidate_score,
     normalize_candidate,
+    probe_concurrency_defaults,
     should_queue_candidate,
 )
 from .io_runtime import endpoint_url
@@ -246,28 +251,42 @@ def _record_probe_result(
     _queue_healthy_candidate(raw, jobs_found, state=state)
 
 
-def _run_initial_probe_pass(
+def _monotonic() -> float:
+    """Clock seam for the pattern probe time slice (patched in tests)."""
+    return time.monotonic()
+
+
+def _run_probe_rows(
+    rows: list[dict[str, Any]],
+    *,
+    deps: DiscoveryRunDeps,
+    try_playwright: Any,
+    playwright_semaphore: asyncio.Semaphore | None,
+    profile_name: str,
+) -> list[tuple[dict[str, Any], bool, int, str, int]]:
+    return run_profiled(
+        lambda: asyncio.run(
+            _run_probe_batch(
+                rows,
+                deps=deps,
+                try_playwright=try_playwright,
+                playwright_semaphore=playwright_semaphore,
+            )
+        ),
+        profile_name=profile_name,
+    )
+
+
+def _record_probe_results(
+    results: list[tuple[dict[str, Any], bool, int, str, int]],
     *,
     orchestrator: Any,
     deps: DiscoveryRunDeps,
     state: DiscoveryRunState,
-    try_playwright: Any,
-    playwright_semaphore: asyncio.Semaphore | None,
-) -> None:
-    for completed, (raw, ok, jobs_found, error, probe_duration_ms) in enumerate(
-        run_profiled(
-            lambda: asyncio.run(
-                _run_probe_batch(
-                    state.probe_inputs,
-                    deps=deps,
-                    try_playwright=try_playwright,
-                    playwright_semaphore=playwright_semaphore,
-                )
-            ),
-            profile_name="discovery_probe_batch_initial",
-        ),
-        start=1,
-    ):
+    completed_before: int = 0,
+) -> int:
+    completed = completed_before
+    for raw, ok, jobs_found, error, probe_duration_ms in results:
         _record_probe_result(
             raw,
             ok=ok,
@@ -277,6 +296,7 @@ def _run_initial_probe_pass(
             deps=deps,
             state=state,
         )
+        completed += 1
         if completed % 10 == 0:
             _emit_probe_progress(
                 orchestrator=orchestrator,
@@ -284,6 +304,138 @@ def _run_initial_probe_pass(
                 state=state,
                 completed=completed,
             )
+    return completed
+
+
+def _pattern_slice_chunk_limit(count_cap: int, attempted_count: int) -> int:
+    chunk_size = max(1, int(probe_concurrency_defaults()["total"]))
+    if count_cap:
+        chunk_size = min(chunk_size, count_cap - attempted_count)
+    return max(0, chunk_size)
+
+
+def _record_pattern_probe_attempts(state: DiscoveryRunState) -> None:
+    if not state.pattern_probe_done_count:
+        return
+    path = pattern_probe_budget_module.state_path(Path(source_registry_module.ACTIVE_PATH).parent)
+    try:
+        pattern_probe_budget_module.record_attempts(
+            path, state.pattern_probe_attempted_rows, at=now_iso()
+        )
+    except OSError as exc:
+        _require_root().emit_log(f"Pattern probe slice attempt log write failed: {exc}")
+
+
+def _run_pattern_probe_slice(
+    *,
+    orchestrator: Any,
+    deps: DiscoveryRunDeps,
+    state: DiscoveryRunState,
+    pattern_rows: list[dict[str, Any]],
+    completed: int,
+    try_playwright: Any,
+    playwright_semaphore: asyncio.Semaphore | None,
+) -> None:
+    order_rank = {identity: index for index, identity in enumerate(state.pattern_probe_order)}
+    pattern_rows.sort(key=lambda row: order_rank.get(source_identity(row), len(order_rank)))
+    slice_started = _monotonic()
+    time_budget_s = max(
+        0.0,
+        float(state.pattern_probe_time_budget_s or PATTERN_PROBE_TIME_SLICE_S or 0.0),
+    )
+    count_cap = max(0, int(state.pattern_probe_attempt_count_cap or 0))
+    attempted_rows: list[dict[str, Any]] = []
+    remaining_rows = list(pattern_rows)
+    slice_exhausted = time_budget_s <= 0
+    while remaining_rows and not slice_exhausted:
+        chunk_limit = _pattern_slice_chunk_limit(count_cap, len(attempted_rows))
+        if chunk_limit <= 0:
+            break
+        if (_monotonic() - slice_started) >= time_budget_s:
+            slice_exhausted = True
+            break
+        chunk = remaining_rows[:chunk_limit]
+        results = _run_probe_rows(
+            chunk,
+            deps=deps,
+            try_playwright=try_playwright,
+            playwright_semaphore=playwright_semaphore,
+            profile_name="discovery_probe_batch_pattern_slice",
+        )
+        completed = _record_probe_results(
+            results,
+            orchestrator=orchestrator,
+            deps=deps,
+            state=state,
+            completed_before=completed,
+        )
+        attempted_rows.extend(chunk)
+        remaining_rows = remaining_rows[len(chunk) :]
+        if remaining_rows and (_monotonic() - slice_started) >= time_budget_s:
+            slice_exhausted = True
+    state.pattern_probe_attempted_rows = attempted_rows
+    state.pattern_probe_done_count = len(attempted_rows)
+    state.pattern_probe_waiting_count = len(remaining_rows)
+    state.pattern_probe_deferred_count = len(remaining_rows)
+    state.pattern_probe_slice_elapsed_ms = max(0, int((_monotonic() - slice_started) * 1000))
+    state.pattern_probe_slice_exhausted = bool(slice_exhausted and remaining_rows)
+    state.pattern_probe_budget_picked_count = len(attempted_rows)
+    _record_pattern_probe_attempts(state)
+    if remaining_rows:
+        orchestrator.emit_log(
+            "Pattern probe time slice kept "
+            f"{len(remaining_rows)} row(s) queued for the next run "
+            f"(done={len(attempted_rows)}, budget={time_budget_s:.0f}s, "
+            f"elapsedMs={state.pattern_probe_slice_elapsed_ms})."
+        )
+
+
+def _run_initial_probe_pass(
+    *,
+    orchestrator: Any,
+    deps: DiscoveryRunDeps,
+    state: DiscoveryRunState,
+    try_playwright: Any,
+    playwright_semaphore: asyncio.Semaphore | None,
+) -> None:
+    non_pattern_rows = [
+        row
+        for row in state.probe_inputs
+        if str(row.get("discoveryStage") or "provider_pattern") != "provider_pattern"
+    ]
+    pattern_rows = [
+        row
+        for row in state.probe_inputs
+        if str(row.get("discoveryStage") or "provider_pattern") == "provider_pattern"
+    ]
+    completed = 0
+    if non_pattern_rows:
+        results = _run_probe_rows(
+            non_pattern_rows,
+            deps=deps,
+            try_playwright=try_playwright,
+            playwright_semaphore=playwright_semaphore,
+            profile_name="discovery_probe_batch_initial",
+        )
+        completed = _record_probe_results(
+            results,
+            orchestrator=orchestrator,
+            deps=deps,
+            state=state,
+            completed_before=completed,
+        )
+    if not pattern_rows:
+        state.pattern_probe_waiting_count = 0
+        return
+    _run_pattern_probe_slice(
+        orchestrator=orchestrator,
+        deps=deps,
+        state=state,
+        pattern_rows=pattern_rows,
+        completed=completed,
+        try_playwright=try_playwright,
+        playwright_semaphore=playwright_semaphore,
+    )
 
 
 def _write_patch_recovery_progress(

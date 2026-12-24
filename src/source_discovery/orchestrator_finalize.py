@@ -9,6 +9,7 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused discovery finali
 from __future__ import annotations
 
 import asyncio
+import time
 from collections import Counter
 from collections.abc import MutableMapping
 from typing import Any
@@ -28,7 +29,7 @@ from src.source_registry_pending_pool import pending_pool_counts
 from src.source_registry_state import transition_registry_to_pending
 
 from . import pending_reprobe
-from .core import apply_queue_balancing
+from .core import apply_queue_balancing, probe_concurrency_defaults
 from .orchestrator_runtime import DiscoveryRunDeps, DiscoveryRunState
 from .provider_migration_advisory import stage_provider_candidates_with_diagnostics
 from .reporting import (
@@ -218,8 +219,13 @@ def _dedupe_new_registry_candidates(
     return kept, payload
 
 
+def _monotonic() -> float:
+    """Clock seam for the pending re-probe time slice (patched in tests)."""
+    return time.monotonic()
+
+
 def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> None:
-    """Re-probe the stale pending rows, inside a bounded per-run budget.
+    """Re-probe stale pending rows inside a measured per-run time slice.
 
     Auto-approval reads the evidence stored on a pending row, and that evidence was
     measured when the board was found: a board that was empty or unreachable that
@@ -227,15 +233,17 @@ def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunSt
     reading, so a board that serves jobs now can be approved now, and refreshes the
     failure evidence so a block is honoured for 24 hours instead of every run.
 
-    The probe is the run's own probe path, and the budget is `pendingReprobePerRun`
-    (default 40), so a pending table is never paged in one run.
+    The measured basis is 287 ms/probe (136 s / 473 probes, run discovery_36fe4b918e);
+    the default 30 s slice is ~104 probes and clears 2,283 stale rows in ~22 runs.
+    Rows left over stay queued untouched for the next run.
     """
     orchestrator = _require_root()
     policy = pending_reprobe.resolve_pending_reprobe_policy(deps.thresholds)
     reprobe_at = now_iso()
+    selection_limit = policy.per_run if policy.per_run > 0 else len(state.pending_existing)
     selection = pending_reprobe.select_stale_rows(
         state.pending_existing,
-        limit=policy.per_run,
+        limit=selection_limit if policy.enabled else 0,
         at=reprobe_at,
     )
     state.pending_reprobe = {
@@ -246,6 +254,14 @@ def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunSt
         "skippedByReason": dict(selection.settled_by_reason),
         "settledUnusable": 0,
         "settledRepeatedFailure": 0,
+        "waiting": int(selection.stale_count),
+        "queuedForNextRun": int(selection.stale_count),
+        "doneThisRun": 0,
+        "estimatedRunsToClear": pending_reprobe.estimate_runs_to_clear(selection.stale_count, 0),
+        "deferredByTimeSlice": 0,
+        "timeBudgetSeconds": float(policy.time_budget_s),
+        "timeSliceElapsedMs": 0,
+        "timeSliceExhausted": False,
     }
     # A root without the probe seam cannot probe; leave the counters at zero
     # instead of paying for a batch no caller asked for.
@@ -253,8 +269,9 @@ def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunSt
         return
     if not selection.rows:
         orchestrator.emit_log(
-            "Pending re-probe: no stale row inside the budget "
-            f"(perRun={policy.per_run}, settled={selection.settled_count} "
+            "Pending re-probe: no stale row inside the time slice "
+            f"(timeBudgetSeconds={policy.time_budget_s:.0f}, perRun={policy.per_run}, "
+            f"stale={selection.stale_count}, settled={selection.settled_count} "
             f"{dict(selection.settled_by_reason)})."
         )
         return
@@ -262,22 +279,41 @@ def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunSt
 
     orchestrator.emit_log(
         "Pending re-probe: "
-        f"selected={len(selection.rows)}, settled={selection.settled_count} "
-        f"{dict(selection.settled_by_reason)}, perRun={policy.per_run}."
+        f"stale={selection.stale_count}, selected={len(selection.rows)}, "
+        f"settled={selection.settled_count} {dict(selection.settled_by_reason)}, "
+        f"timeBudgetSeconds={policy.time_budget_s:.0f}, perRun={policy.per_run}."
     )
     probe_inputs = [pending_reprobe.probe_input(row) for row in selection.rows]
     try_playwright, playwright_semaphore = _browser_fallback_controls(state=state)
-    results = run_profiled(
-        lambda: asyncio.run(
-            _run_probe_batch(
-                probe_inputs,
-                deps=deps,
-                try_playwright=try_playwright,
-                playwright_semaphore=playwright_semaphore,
-            )
-        ),
-        profile_name="discovery_probe_batch_pending_reprobe",
-    )
+    slice_started = _monotonic()
+    deadline = slice_started + max(0.0, policy.time_budget_s)
+    chunk_size = max(1, int(probe_concurrency_defaults()["total"]))
+    remaining_inputs = list(probe_inputs)
+    attempted_inputs: list[dict[str, Any]] = []
+    results: list[tuple[dict[str, Any], bool, int, str, int]] = []
+    slice_exhausted = policy.time_budget_s <= 0
+    while remaining_inputs and not slice_exhausted:
+        if _monotonic() >= deadline:
+            slice_exhausted = True
+            break
+        chunk = remaining_inputs[:chunk_size]
+        batch_results = run_profiled(
+            lambda chunk=chunk: asyncio.run(
+                _run_probe_batch(
+                    chunk,
+                    deps=deps,
+                    try_playwright=try_playwright,
+                    playwright_semaphore=playwright_semaphore,
+                )
+            ),
+            profile_name="discovery_probe_batch_pending_reprobe",
+        )
+        results.extend(batch_results)
+        attempted_inputs.extend(chunk)
+        remaining_inputs = remaining_inputs[len(chunk) :]
+        if remaining_inputs and _monotonic() >= deadline:
+            slice_exhausted = True
+            break
     state.pending_existing = pending_reprobe.merge_results(
         state.pending_existing,
         results,
@@ -295,23 +331,34 @@ def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunSt
         if str(row.get("probeSettledReason") or "").startswith("repeated_failure")
     )
     probed_ids: set[str] = set()
-    for probe_row in probe_inputs:
+    for probe_row in attempted_inputs:
         for value in (probe_row.get("id"), source_identity(dict(probe_row))):
             token = str(value or "").strip()
             if token:
                 probed_ids.add(token)
     state.pending_reprobe_ids = probed_ids
     reprobed = len(results)
+    waiting = max(0, int(selection.stale_count) - reprobed)
     state.pending_reprobe = {
         **dict(state.pending_reprobe),
         "reprobed": reprobed,
         "keptPending": reprobed,
         "settledUnusable": unusable_settled,
         "settledRepeatedFailure": repeated_settled,
+        "waiting": waiting,
+        "queuedForNextRun": waiting,
+        "doneThisRun": reprobed,
+        "estimatedRunsToClear": pending_reprobe.estimate_runs_to_clear(waiting, reprobed),
+        "deferredByTimeSlice": len(remaining_inputs),
+        "timeBudgetSeconds": float(policy.time_budget_s),
+        "timeSliceElapsedMs": max(0, int((_monotonic() - slice_started) * 1000)),
+        "timeSliceExhausted": bool(slice_exhausted and remaining_inputs),
     }
     orchestrator.emit_log(
-        f"Pending re-probe finished: reprobed={reprobed}, settled={selection.settled_count}, "
-        f"settledUnusable={unusable_settled}, settledRepeatedFailure={repeated_settled}."
+        f"Pending re-probe finished: reprobed={reprobed}, waiting={waiting}, "
+        f"estimatedRunsToClear={state.pending_reprobe.get('estimatedRunsToClear')}, "
+        f"settled={selection.settled_count}, settledUnusable={unusable_settled}, "
+        f"settledRepeatedFailure={repeated_settled}."
     )
 
 
@@ -497,6 +544,12 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
         pattern_probe_budget_limit=state.pattern_probe_budget_limit,
         pattern_probe_budget_eligible_count=state.pattern_probe_budget_eligible_count,
         pattern_probe_budget_picked_count=state.pattern_probe_budget_picked_count,
+        pattern_probe_time_budget_s=state.pattern_probe_time_budget_s,
+        pattern_probe_done_count=state.pattern_probe_done_count,
+        pattern_probe_waiting_count=state.pattern_probe_waiting_count,
+        pattern_probe_deferred_count=state.pattern_probe_deferred_count,
+        pattern_probe_slice_elapsed_ms=state.pattern_probe_slice_elapsed_ms,
+        pattern_probe_slice_exhausted=state.pattern_probe_slice_exhausted,
         validation_skipped_count=state.validation_skipped_count,
         probe_failed_count=state.probe_failed_count,
         queue_filtered_count=state.queue_filtered_count,
