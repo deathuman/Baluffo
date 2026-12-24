@@ -104,35 +104,25 @@ async function syncSourceTablesAfterTaskCompletion({
     return result;
   }
 
+  const loadMoreContext = {
+    state,
+    refs,
+    getBridge,
+    toAdminFilterState,
+    renderSourcesTable,
+    applySourceFilter,
+    getSourceDiscoveryJobsCount,
+    appendDiscoveryLog,
+    getErrorMessage
+  };
+
   async function loadMoreSources(bucket) {
-    const normalizedBucket = String(bucket || "").trim().toLowerCase();
-    if (!["pending", "active", "rejected"].includes(normalizedBucket)) return null;
-    const page = state.sourceTablePages?.[normalizedBucket];
-    if (!page || !String(page.nextCursor || "").trim()) return null;
-    if (!state.sourceTableLoadMoreBusy || typeof state.sourceTableLoadMoreBusy !== "object") {
-      state.sourceTableLoadMoreBusy = {};
-    }
-    if (state.sourceTableLoadMoreBusy[normalizedBucket]) return null;
-    state.sourceTableLoadMoreBusy[normalizedBucket] = true;
     try {
       const { loadMoreSourceRows } = await import("./discovery-render.js");
-      return await loadMoreSourceRows({
-        state,
-        refs,
-        bucket: normalizedBucket,
-        getBridge,
-        toAdminFilterState,
-        renderSourcesTable,
-        applySourceFilter,
-        getSourceDiscoveryJobsCount,
-        appendDiscoveryLog,
-        getErrorMessage
-      });
+      return await loadMoreSourceRows({ ...loadMoreContext, bucket });
     } catch (err) {
-      appendDiscoveryLog(`Could not load more ${normalizedBucket} sources: ${getErrorMessage(err)}`, "error");
+      appendDiscoveryLog(`Could not load more ${bucket} sources: ${getErrorMessage(err)}`, "error");
       return null;
-    } finally {
-      state.sourceTableLoadMoreBusy[normalizedBucket] = false;
     }
   }
 
