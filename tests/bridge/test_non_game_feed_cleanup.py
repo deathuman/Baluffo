@@ -203,6 +203,30 @@ def test_second_run_removes_zero(tmp_path: Path) -> None:
 # --- rollback ------------------------------------------------------------------------
 
 
+def test_cleanup_publish_with_leftovers_still_asserts_integrity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    runtime = _seed_sqlite(data_dir, _feed_rows())
+    monkeypatch.setattr(
+        feed_module, "_verify_non_game_cleanup", lambda *_args, **_kwargs: (2, 3, 1)
+    )
+
+    result = run_non_game_feed_cleanup(_ctx(data_dir), dry_run=False, trigger="test")
+
+    assert result["ok"] is True
+    assert result["removed"] == 2
+    assert result["kept"] == 3
+    assert result["leftovers"] == 1
+    assert result["publishIntegrity"]["checked"] is True
+    assert result["publishIntegrity"]["ok"] is True
+    assert result["publishIntegrity"]["feedRowCount"] == 3
+    assert result["publishIntegrity"]["dbRowCount"] == 3
+    assert result["publishIntegrity"]["feedStateRowCount"] == 3
+    assert len(runtime.current_rows()) == 3
+
+
 def test_sqlite_apply_failure_rolls_back_generation_and_feed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

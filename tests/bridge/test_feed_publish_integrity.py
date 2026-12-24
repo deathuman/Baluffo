@@ -192,3 +192,72 @@ def test_assertion_helper_is_noop_when_no_sqlite_generation_exists(tmp_path: Pat
     assert integrity.mismatch is False
     assert diagnostics == []
     assert logs == []
+
+
+def test_sqlite_authority_without_a_generation_fails_loudly(tmp_path: Path, request: Any) -> None:
+    data_dir = tmp_path / "data"
+    store = BaluffoStore(data_dir)
+    request.addfinalizer(store.close)
+    store.set_authority_mode("jobsFeed", "sqlite", reason="test-seed")
+    diagnostics: list[dict[str, Any]] = []
+    logs: list[dict[str, Any]] = []
+    ctx = _ctx(data_dir, diagnostics, logs)
+    write_atomic_if_changed(data_dir / "jobs-unified.json", '[{"availabilityId":"a"}]')
+
+    integrity = _assert_jobs_feed_publish_integrity(ctx, None)
+
+    assert integrity.checked is True
+    assert integrity.mismatch is True
+    assert integrity.feed_count == 1
+    assert integrity.db_count == 0
+    assert integrity.state_count == 0
+    assert "feed rows=1, DB published rows=0, feed state rows=0" in integrity.message()
+    mismatch = [item for item in diagnostics if item["code"] == FEED_PUBLISH_MISMATCH_CODE]
+    assert len(mismatch) == 1
+    assert mismatch[0]["details"]["feedStateRowCount"] == 0
+    assert any(item["event"] == FEED_PUBLISH_MISMATCH_EVENT for item in logs)
+
+
+def test_json_authority_without_a_generation_stays_quiet(tmp_path: Path, request: Any) -> None:
+    data_dir = tmp_path / "data"
+    store = BaluffoStore(data_dir)
+    request.addfinalizer(store.close)
+    store.set_authority_mode("jobsFeed", "json", reason="test-seed")
+    diagnostics: list[dict[str, Any]] = []
+    logs: list[dict[str, Any]] = []
+    ctx = _ctx(data_dir, diagnostics, logs)
+    write_atomic_if_changed(data_dir / "jobs-unified.json", '[{"availabilityId":"a"}]')
+
+    integrity = _assert_jobs_feed_publish_integrity(ctx, None)
+
+    assert integrity.checked is False
+    assert integrity.mismatch is False
+    assert diagnostics == []
+    assert logs == []
+
+
+def test_deferred_export_worker_reports_exception_and_mismatch(
+    tmp_path: Path, monkeypatch: Any, request: Any
+) -> None:
+    data_dir = tmp_path / "data"
+    runtime = _seed_runtime(data_dir, 2, request)
+    write_atomic_if_changed(data_dir / "jobs-unified.json", '[{"availabilityId":"stale"}]')
+    diagnostics: list[dict[str, Any]] = []
+    logs: list[dict[str, Any]] = []
+    ctx = _ctx(data_dir, diagnostics, logs)
+
+    def fail_export(*_args: Any, **_kwargs: Any) -> bool:
+        raise RuntimeError("export exploded")
+
+    monkeypatch.setattr(feed_module, "export_jobs_feed_from_sqlite", fail_export)
+    schedule_jobs_feed_export(ctx, runtime, generation=runtime.current_generation())
+    assert flush_scheduled_jobs_feed_export(data_dir, timeout_s=5.0) is True
+
+    failed = [item for item in logs if item["event"] == "jobs_feed_export_coalesced_failed"]
+    assert len(failed) == 1
+    assert failed[0]["error"] == "export exploded"
+    mismatch = [item for item in diagnostics if item["code"] == FEED_PUBLISH_MISMATCH_CODE]
+    assert len(mismatch) == 1
+    assert mismatch[0]["details"]["feedRowCount"] == 1
+    assert mismatch[0]["details"]["dbRowCount"] == 2
+    assert mismatch[0]["details"]["feedStateRowCount"] == 2

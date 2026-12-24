@@ -153,6 +153,7 @@ def _run_feed_export_worker(state: dict[str, Any]) -> None:
                     _assert_jobs_feed_publish_integrity(ctx, runtime_store)
         except Exception as exc:
             ctx.bridge_log("warning", "jobs_feed_export_coalesced_failed", error=str(exc))
+            _assert_jobs_feed_publish_integrity(ctx, runtime_store)
         with cond:
             if state["pending"] is None:
                 state["active"] = False
@@ -1260,9 +1261,9 @@ def run_non_game_feed_cleanup(
                     error=closure_error,
                     leftovers=safe_count,
                 )
-            result["publishIntegrity"] = _assert_jobs_feed_publish_integrity(
-                ctx, sqlite_store
-            ).summary()
+        result["publishIntegrity"] = _assert_jobs_feed_publish_integrity(
+            ctx, sqlite_store
+        ).summary()
         result["removed"] = removed
         result["kept"] = kept
         return _finish_non_game_cleanup(ctx, result, dry_run=dry_run, leftovers=leftovers)

@@ -82,39 +82,62 @@ def count_jobs_feed_rows(feed_path: Path | str) -> int | None:
     return None
 
 
-def _read_db_counts(data_dir: Path, runtime_store: Any | None) -> tuple[str, int, int, str]:
-    """Return ``(generation, db_rows, state_rows, error)`` without writing."""
+def _read_authority_mode(connection: sqlite3.Connection) -> str:
+    """Return the jobsFeed authority mode, defaulting to the store's sqlite mode."""
+    try:
+        has_table = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'storage_authority_modes'"
+        ).fetchone()
+        if has_table is None:
+            return "sqlite"
+        row = connection.execute(
+            "SELECT mode FROM storage_authority_modes WHERE surface = 'jobsFeed'"
+        ).fetchone()
+    except sqlite3.Error:
+        return "sqlite"
+    return str(row[0] or "sqlite").strip().lower() if row else "sqlite"
+
+
+def _read_db_counts(data_dir: Path, runtime_store: Any | None) -> tuple[str, int, int, str, str]:
+    """Return ``(generation, db_rows, state_rows, error, authority_mode)`` read-only."""
     if runtime_store is not None:
+        mode = "json"
+        try:
+            modes = runtime_store.store.get_authority_modes() or {}
+            mode = str(modes.get("jobsFeed") or "sqlite").strip().lower()
+        except (AttributeError, sqlite3.Error):
+            pass
         generation = str(runtime_store.current_generation() or "").strip()
         summary = runtime_store.current_summary() or {}
         state_count = _safe_count(summary.get("rowCount"))
         if not generation:
-            return "", 0, state_count, ""
+            return "", 0, state_count, "", mode
         scalar = runtime_store.store.execute_scalar(
             "SELECT COUNT(*) FROM jobs WHERE feed_generation = ?",
             (generation,),
         )
-        return generation, _safe_count(scalar), state_count, ""
+        return generation, _safe_count(scalar), state_count, "", mode
     db_path = Path(data_dir) / DEFAULT_DB_NAME
     if not db_path.exists():
-        return "", 0, 0, "database missing"
+        return "", 0, 0, "database missing", ""
     connection = sqlite3.connect(str(db_path), timeout=5.0)
     try:
         connection.execute("PRAGMA query_only = ON")
+        mode = _read_authority_mode(connection)
         row = connection.execute(
             "SELECT current_generation, row_count FROM job_feed_state WHERE id = 1"
         ).fetchone()
         if row is None:
-            return "", 0, 0, "feed state missing"
+            return "", 0, 0, "feed state missing", mode
         generation = str(row[0] or "").strip()
         state_count = _safe_count(row[1])
         if not generation:
-            return "", 0, state_count, ""
+            return "", 0, state_count, "", mode
         db_row = connection.execute(
             "SELECT COUNT(*) FROM jobs WHERE feed_generation = ?",
             (generation,),
         ).fetchone()
-        return generation, _safe_count(db_row[0] if db_row else 0), state_count, ""
+        return generation, _safe_count(db_row[0] if db_row else 0), state_count, "", mode
     finally:
         connection.close()
 
@@ -130,7 +153,7 @@ def check_jobs_feed_publish_integrity(
     feed_missing = feed_count is None
     feed_rows = 0 if feed_count is None else feed_count
     try:
-        generation, db_count, state_count, read_note = _read_db_counts(
+        generation, db_count, state_count, read_note, authority_mode = _read_db_counts(
             Path(data_dir), runtime_store
         )
     except (sqlite3.Error, AttributeError, OSError, RuntimeError, TypeError, ValueError) as exc:
@@ -141,6 +164,15 @@ def check_jobs_feed_publish_integrity(
             reason=str(exc) or type(exc).__name__,
         )
     if not generation:
+        if authority_mode in {"sqlite", "shadow"} and not feed_missing:
+            return FeedPublishIntegrity(
+                checked=True,
+                ok=False,
+                feed_count=feed_rows,
+                db_count=0,
+                state_count=state_count,
+                reason=read_note or "no published generation",
+            )
         return FeedPublishIntegrity(
             checked=False,
             ok=True,
