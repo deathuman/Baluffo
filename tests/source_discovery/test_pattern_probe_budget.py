@@ -231,6 +231,20 @@ def test_count_cap_limits_pattern_probes_and_reports_backlog() -> None:
             assert len(attempts) == 2
 
 
+def test_explicit_pattern_count_cap_runs_with_zero_time_budget() -> None:
+    rows = [_pattern_row(slug) for slug in ("alpha", "bravo", "charlie")]
+    with workspace_tmpdir("source-discovery-pattern-count-zero-time") as root:
+        with override_discovery_runtime(root, studio_seeds=[], static_candidates=[]):
+            calls: list[str] = []
+            report = _run_with_rows(root, rows, budget=2, time_budget=0, calls=calls)
+            summary = report["summary"]
+            assert len(calls) == 2
+            assert summary["patternProbeDoneCount"] == 2
+            assert summary["patternProbeWaitingCount"] == 1
+            assert summary["patternProbeEstimatedRunsToClear"] == 1
+            assert summary["patternProbeTimeSliceExhausted"] is False
+
+
 def test_pattern_probe_time_slice_defers_leftover_and_next_run_continues(
     monkeypatch,
 ) -> None:
@@ -267,10 +281,10 @@ def test_pattern_probe_time_slice_defers_leftover_and_next_run_continues(
             assert len(second_calls) == 40
             assert set(first_calls).isdisjoint(second_calls)
             assert second_summary["patternProbeDoneCount"] == 40
-            assert second_summary["patternProbeWaitingCount"] == 60
+            assert second_summary["patternProbeWaitingCount"] == 20
             assert second_summary["patternProbeDeferredByTimeSliceCount"] == 60
             assert second_summary["patternProbeTimeSliceExhausted"] is True
-            assert second_summary["patternProbeEstimatedRunsToClear"] == 2
+            assert second_summary["patternProbeEstimatedRunsToClear"] == 1
             attempts_after = pattern_probe_budget.load_attempts(
                 pattern_probe_budget.state_path(root)
             )

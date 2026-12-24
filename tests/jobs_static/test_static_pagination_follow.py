@@ -53,11 +53,15 @@ def _make_runner(
     state_entry: dict[str, Any] | None = None,
     pages: list[str] | None = None,
     detail_concurrency: int = 1,
+    fail_urls: set[str] | None = None,
 ) -> tuple[StaticFetchRunner, StaticSourceContext, list[str]]:
     fetch_log: list[str] = []
+    failing = set(fail_urls or ())
 
     def fetch_text(url: str, _timeout: int) -> str:
         fetch_log.append(url)
+        if url in failing:
+            raise RuntimeError(f"fetch failed for {url}")
         return pages_by_url.get(url, "")
 
     source_name = "Cygames Static Pagination"

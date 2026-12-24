@@ -724,6 +724,7 @@ class StaticFetchRunner:
         )
         try:
             if not bool(result.get("ok")):
+                self._record_failed_discovered_listing(page_url)
                 self._note_listing_failure(page_url, result.get("error"))
                 self.ctx.emit_heartbeat()
                 return
@@ -781,6 +782,17 @@ class StaticFetchRunner:
             }:
                 self.stop_source = True
             self.ctx.emit_heartbeat()
+
+    # mutation — counts a failed discovered continuation page as not fetched
+    def _record_failed_discovered_listing(self, page_url: str) -> None:
+        if page_url in self._configured_pages:
+            return
+        # A discovered continuation page was popped before this fetch;
+        # count it as not fetched instead of losing it.
+        self.stats["pagination_pages_not_fetched"] = (
+            int(self.stats.get("pagination_pages_not_fetched") or 0) + 1
+        )
+        self.entry_report["paginationTruncated"] = True
 
     # mutation — modifies in-place state
     def _queue_discovered_pagination_pages(self, page_url: str, listing_htmls: list[str]) -> None:
@@ -1123,11 +1135,17 @@ class StaticFetchRunner:
         provisional_rows_found,
     ):
         source_key = _source_detail_key(self.ctx)
-        known_urls = {candidate.url for candidate in detail_links}
+        stored_tail_urls = [
+            url for url in _stored_detail_tail(self.ctx.state_entry) if is_fetchable_http_url(url)
+        ]
+        stored_tail_set = set(stored_tail_urls)
+        # Promote stored tail URLs to the front even when the changed listing
+        # rediscovers them, and remove the duplicate discovered entry.
         tail_candidates = [
-            StaticDetailCandidate(url=url, depth=0, parent_url=page_url)
-            for url in _stored_detail_tail(self.ctx.state_entry)
-            if url not in known_urls and is_fetchable_http_url(url)
+            StaticDetailCandidate(url=url, depth=0, parent_url=page_url) for url in stored_tail_urls
+        ]
+        detail_links = [
+            candidate for candidate in detail_links if candidate.url not in stored_tail_set
         ]
         probable_detail_links = [
             candidate

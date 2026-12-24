@@ -101,6 +101,11 @@ def _first_seen_at(
     return _MISSING_AGE
 
 
+def unattempted_count(rows: list[dict[str, Any]], attempts: dict[str, dict[str, Any]]) -> int:
+    """Rows with no recorded attempt yet: the backlog still waiting to clear."""
+    return sum(1 for row in rows if source_identity(row) not in attempts)
+
+
 def select_rows(
     rows: list[dict[str, Any]],
     *,

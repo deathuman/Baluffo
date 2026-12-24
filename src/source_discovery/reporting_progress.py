@@ -173,8 +173,6 @@ def build_stage_summary(
     pattern_budget_picked = max(0, int(pattern_probe_budget_picked_count or 0))
     pattern_done = max(0, int(pattern_probe_done_count or pattern_budget_picked or 0))
     pattern_waiting = max(0, int(pattern_probe_waiting_count or 0))
-    if pattern_waiting == 0 and pattern_budget_eligible > pattern_done:
-        pattern_waiting = pattern_budget_eligible - pattern_done
     pattern_estimated_runs = (
         0
         if pattern_waiting <= 0

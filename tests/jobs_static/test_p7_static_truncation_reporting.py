@@ -110,6 +110,49 @@ def test_plugin_pagination_time_budget_counts_unfetched_pages(monkeypatch) -> No
     assert meta["paginationTruncated"] is True
 
 
+def test_failed_discovered_pagination_page_counts_as_not_fetched() -> None:
+    next_url = f"{_BASE}?page=2"
+    page_one = _listing_html(1, job_ids=["1001"], extra_pages=[2])
+    runner, ctx, _fetch_log = _make_runner(
+        {_BASE: page_one},
+        fail_urls={next_url},
+    )
+
+    runner.run()
+
+    assert ctx.stats["pagination_pages_discovered"] == 1
+    assert ctx.stats["pagination_pages_not_fetched"] == 1
+    assert ctx.entry_report["paginationTruncated"] is True
+    assert ctx.entry_report["paginationPagesNotFetched"] == 1
+
+
+def test_changed_listing_promotes_stored_detail_tail_first(monkeypatch) -> None:
+    tail_url = f"{_BASE}/00001003"
+    pages_by_url = {
+        _BASE: _listing_html(1, job_ids=["1001", "1002", "1003"], extra_pages=[1]),
+    }
+    for job_id in ("1001", "1002", "1003"):
+        pages_by_url[f"{_BASE}/0000{job_id}"] = (
+            f"<html><body><h1>Engineer {job_id}</h1></body></html>"
+        )
+    runner, ctx, fetch_log = _make_runner(
+        pages_by_url,
+        state_entry={"lastDetailTail": [tail_url]},
+        detail_concurrency=1,
+    )
+    monkeypatch.setattr(
+        static_listing_traversal,
+        "_detail_budget_exhausted",
+        lambda *_args, **_kwargs: False,
+    )
+
+    runner.run()
+
+    detail_fetches = [url for url in fetch_log if "/0000" in url]
+    assert detail_fetches == [tail_url, f"{_BASE}/00001001", f"{_BASE}/00001002"]
+    assert ctx.entry_report["detailTail"] == []
+
+
 def _tail_runner(monkeypatch, *, state_entry: dict[str, Any] | None = None):
     pages_by_url = {
         _BASE: _listing_html(1, job_ids=["1001", "1002", "1003"], extra_pages=[1]),

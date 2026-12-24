@@ -377,7 +377,7 @@ def _ashby_conflict_fresh() -> dict[str, Any]:
     }
 
 
-def _deps(tmp_path: Path) -> DiscoveryRunDeps:
+def _deps(tmp_path: Path, *, thresholds: dict[str, Any] | None = None) -> DiscoveryRunDeps:
     return DiscoveryRunDeps(
         timeout_s=5,
         top_n=10,
@@ -385,7 +385,7 @@ def _deps(tmp_path: Path) -> DiscoveryRunDeps:
         mode="dynamic",
         include_web_search=False,
         effective_config={},
-        thresholds={},
+        thresholds=dict(thresholds or {}),
         run_id="run-reprobe",
         started_at="2026-12-14T11:59:00+00:00",
         run_started_mono=time.perf_counter(),
@@ -400,7 +400,11 @@ def _deps(tmp_path: Path) -> DiscoveryRunDeps:
 
 
 def _finalize(
-    tmp_path: Path, *, state: DiscoveryRunState, root: Any
+    tmp_path: Path,
+    *,
+    state: DiscoveryRunState,
+    root: Any,
+    thresholds: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     staged: dict[str, Any] = {}
     state.write_progress_report = mock.Mock()  # type: ignore[method-assign]
@@ -412,7 +416,9 @@ def _finalize(
             orchestrator_finalize, "build_candidate_review_payload", lambda *_, **__: {}
         ),
     ):
-        report = orchestrator_finalize.finalize_run(deps=_deps(tmp_path), state=state)
+        report = orchestrator_finalize.finalize_run(
+            deps=_deps(tmp_path, thresholds=thresholds), state=state
+        )
     return report, staged
 
 
@@ -547,6 +553,53 @@ def test_finalize_publishes_zero_counters_when_nothing_is_stale(tmp_path: Path) 
         "timeSliceElapsedMs": 0,
         "timeSliceExhausted": False,
     }
+
+
+def test_finalize_explicit_pending_count_runs_with_zero_time_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = [
+        _greenhouse_row(f"greenhouse:slug:cap-{index}", lastProbedAt=_ago(72 + index))
+        for index in range(5)
+    ]
+
+    async def fake_batch(batch_rows: list[dict[str, Any]], **_kwargs: Any) -> list[Any]:
+        return [(dict(row), True, 6, "", 5) for row in batch_rows]
+
+    monkeypatch.setattr(orchestrator_probe, "_run_probe_batch", fake_batch)
+
+    class Root:
+        DEFAULT_APPROVAL_STATE_PATH = tmp_path / "source-approval-state.json"
+
+        def emit_log(self, message: str) -> None:
+            return None
+
+        def async_probe_candidate(self, *_args: Any, **_kwargs: Any) -> Any:
+            raise AssertionError("the batch stub must replace the real probe")
+
+        def _discovery_report_write_path(self) -> Path:
+            return tmp_path / "source-discovery-report.json"
+
+        def save_json_atomic(self, path: Path, payload: Any) -> None:
+            return None
+
+        def apply_discovery_approval_to_authority(self, **kwargs: Any) -> Any:
+            return ({"active": [], "pending": kwargs["pending_rows"], "rejected": []}, 0, "json")
+
+    state = DiscoveryRunState(pending_existing=rows)
+    report = _finalize(
+        tmp_path,
+        state=state,
+        root=Root(),
+        thresholds={"pendingReprobePerRun": 2, "pendingReprobeTimeBudgetSeconds": 0},
+    )[0]
+    counters = report["summary"]["pendingReprobe"]
+
+    assert counters["doneThisRun"] == 2
+    assert counters["waiting"] == 3
+    assert counters["estimatedRunsToClear"] == 2
+    assert counters["timeBudgetSeconds"] == 0.0
+    assert counters["timeSliceExhausted"] is False
 
 
 def test_finalize_pending_reprobe_time_slice_keeps_leftover_queued(

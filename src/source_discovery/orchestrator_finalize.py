@@ -291,9 +291,10 @@ def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunSt
     remaining_inputs = list(probe_inputs)
     attempted_inputs: list[dict[str, Any]] = []
     results: list[tuple[dict[str, Any], bool, int, str, int]] = []
-    slice_exhausted = policy.time_budget_s <= 0
+    time_limited = policy.time_budget_s > 0
+    slice_exhausted = False
     while remaining_inputs and not slice_exhausted:
-        if _monotonic() >= deadline:
+        if time_limited and _monotonic() >= deadline:
             slice_exhausted = True
             break
         chunk = remaining_inputs[:chunk_size]
@@ -311,7 +312,7 @@ def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunSt
         results.extend(batch_results)
         attempted_inputs.extend(chunk)
         remaining_inputs = remaining_inputs[len(chunk) :]
-        if remaining_inputs and _monotonic() >= deadline:
+        if time_limited and remaining_inputs and _monotonic() >= deadline:
             slice_exhausted = True
             break
     state.pending_existing = pending_reprobe.merge_results(

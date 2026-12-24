@@ -631,6 +631,42 @@ def test_auto_reprobe_restores_backup_and_records_failure_when_save_fails(
     assert runtime_state["lastRun"]["errorCode"] == "reprobe_write_failed"
 
 
+def test_auto_reprobe_backlog_excludes_fresh_rows_from_waiting() -> None:
+    summary = auto_reprobe._summary_payload(  # noqa: SLF001
+        results=[],
+        counts={
+            "targets": 17,
+            "probed": 2,
+            "approved": 0,
+            "retired": 0,
+            "keptPending": 2,
+            "updatedPending": 2,
+            "failed": 0,
+            "skippedRecent": 4,
+            "skippedLimit": 5,
+            "skippedTime": 6,
+            "notPending": 0,
+        },
+        changed=False,
+        applied={},
+        ok=True,
+        error_code="",
+        error="",
+        state_path=Path("auto-reprobe-state.json"),
+        backup_path="",
+        verification=None,
+    )
+
+    assert summary["waiting"] == 11
+    assert summary["doneThisRun"] == 2
+    assert summary["estimatedRunsToClear"] == 6
+    assert summary["backlog"] == {
+        "waiting": 11,
+        "doneThisRun": 2,
+        "estimatedRunsToClear": 6,
+    }
+
+
 def test_startup_seed_sync_metrics_expose_auto_reprobe_summary() -> None:
     fields = admin_task_runtime._startup_seed_sync_metric_fields(  # noqa: SLF001
         {

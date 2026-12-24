@@ -346,12 +346,13 @@ def _run_pattern_probe_slice(
     count_cap = max(0, int(state.pattern_probe_attempt_count_cap or 0))
     attempted_rows: list[dict[str, Any]] = []
     remaining_rows = list(pattern_rows)
-    slice_exhausted = time_budget_s <= 0
+    time_limited = time_budget_s > 0
+    slice_exhausted = False
     while remaining_rows and not slice_exhausted:
         chunk_limit = _pattern_slice_chunk_limit(count_cap, len(attempted_rows))
         if chunk_limit <= 0:
             break
-        if (_monotonic() - slice_started) >= time_budget_s:
+        if time_limited and (_monotonic() - slice_started) >= time_budget_s:
             slice_exhausted = True
             break
         chunk = remaining_rows[:chunk_limit]
@@ -371,16 +372,20 @@ def _run_pattern_probe_slice(
         )
         attempted_rows.extend(chunk)
         remaining_rows = remaining_rows[len(chunk) :]
-        if remaining_rows and (_monotonic() - slice_started) >= time_budget_s:
+        if time_limited and remaining_rows and (_monotonic() - slice_started) >= time_budget_s:
             slice_exhausted = True
     state.pattern_probe_attempted_rows = attempted_rows
     state.pattern_probe_done_count = len(attempted_rows)
-    state.pattern_probe_waiting_count = len(remaining_rows)
     state.pattern_probe_deferred_count = len(remaining_rows)
     state.pattern_probe_slice_elapsed_ms = max(0, int((_monotonic() - slice_started) * 1000))
     state.pattern_probe_slice_exhausted = bool(slice_exhausted and remaining_rows)
     state.pattern_probe_budget_picked_count = len(attempted_rows)
     _record_pattern_probe_attempts(state)
+    path = pattern_probe_budget_module.state_path(Path(source_registry_module.ACTIVE_PATH).parent)
+    attempts_after = pattern_probe_budget_module.load_attempts(path)
+    state.pattern_probe_waiting_count = pattern_probe_budget_module.unattempted_count(
+        pattern_rows, attempts_after
+    )
     if remaining_rows:
         orchestrator.emit_log(
             "Pattern probe time slice kept "

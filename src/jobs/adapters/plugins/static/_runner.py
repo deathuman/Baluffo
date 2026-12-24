@@ -717,6 +717,12 @@ def run_simple_static_plugin(
         spec=spec,
         try_playwright=try_playwright,
     )
+    _merge_plugin_fetch_stats(
+        source_row,
+        pages_fetched=len(fetched_pages),
+        total_reported=0,
+        pagination_pages_not_fetched=pagination_pages_not_fetched,
+    )
     if not fetched_pages:
         return []
     if _blocked_by_page_gate(

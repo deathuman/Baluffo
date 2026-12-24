@@ -786,10 +786,9 @@ def _summary_payload(
     backup_path: str,
     verification: Any,
 ) -> dict[str, Any]:
-    waiting = max(
-        0,
-        int(counts["skippedRecent"]) + int(counts["skippedLimit"]) + int(counts["skippedTime"]),
-    )
+    # Fresh evidence is settled, not backlog: only rows deferred by the
+    # per-run count or time slice are still waiting for a later run.
+    waiting = max(0, int(counts["skippedLimit"]) + int(counts["skippedTime"]))
     done_this_run = max(0, int(counts["probed"]))
     estimated_runs = (
         0
