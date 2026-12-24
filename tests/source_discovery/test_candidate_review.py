@@ -73,6 +73,58 @@ def test_candidate_review_payload_builds_compact_review_lanes() -> None:
     assert payload["hiddenOrDeferredCandidates"][0]["name"] == "Hidden"
 
 
+def test_candidate_review_recommendation_counts_match_their_lane_lists() -> None:
+    rows: list[dict[str, object]] = []
+    for index in range(12):
+        rows.append(
+            {
+                "name": f"Duplicate {index}",
+                "adapter": "greenhouse",
+                "duplicateOfActiveSource": True,
+                "jobsFound": 2,
+                "score": 70,
+            }
+        )
+    for index in range(10):
+        rows.append(
+            {
+                "name": f"Blocked {index}",
+                "adapter": "static",
+                "lastProbeError": "HTTP 403",
+                "score": 50,
+            }
+        )
+    for index in range(10):
+        rows.append(
+            {
+                "name": f"Noise {index}",
+                "adapter": "static",
+                "jobsFound": 0,
+                "score": 10,
+                "dropReason": "weak",
+            }
+        )
+
+    payload = build_candidate_review_payload(rows)
+
+    assert (
+        payload["recommendationCounts"]["duplicate_candidate"]
+        == len(payload["duplicateCandidates"])
+        == 12
+    )
+    assert (
+        payload["recommendationCounts"]["needs_browser_probe"]
+        == len(payload["needsBrowserProbeCandidates"])
+        == 10
+    )
+    assert (
+        payload["recommendationCounts"]["reject_candidate"]
+        == len(payload["likelyRejectCandidates"])
+        == 10
+    )
+    assert len(payload["topCandidates"]) == 8
+
+
 def test_candidate_review_payload_includes_provider_staging_diagnostics() -> None:
     payload = build_candidate_review_payload(
         [

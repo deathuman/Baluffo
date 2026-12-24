@@ -291,7 +291,7 @@ def _compact_candidate(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _top_rows(
-    rows: list[dict[str, Any]], predicate: Any, *, limit: int = 8
+    rows: list[dict[str, Any]], predicate: Any, *, limit: int | None = 8
 ) -> list[dict[str, Any]]:
     selected = [row for row in rows if predicate(row)]
     selected.sort(
@@ -318,12 +318,15 @@ def build_candidate_review_payload(
             candidates, lambda row: bool(row.get("providerDetected"))
         ),
         "candidatesWithJobs": _top_rows(candidates, lambda row: _as_int(row.get("jobsFound")) > 0),
+        # Recommendation-backed lanes carry every matching row so each
+        # recommendationCounts key equals the row count of its list.
         "duplicateCandidates": _top_rows(
             candidates,
             lambda row: (
                 bool(row.get("duplicateOfActiveSource"))
                 or bool(row.get("duplicateOfPendingSource"))
             ),
+            limit=None,
         ),
         "hiddenOrDeferredCandidates": _top_rows(
             candidates,
@@ -332,10 +335,12 @@ def build_candidate_review_payload(
         "needsBrowserProbeCandidates": _top_rows(
             candidates,
             lambda row: _text(row.get("promotionRecommendation")) == "needs_browser_probe",
+            limit=None,
         ),
         "likelyRejectCandidates": _top_rows(
             candidates,
             lambda row: _text(row.get("promotionRecommendation")) == "reject_candidate",
+            limit=None,
         ),
         "providerMigration": build_provider_migration_payload(
             candidates,
