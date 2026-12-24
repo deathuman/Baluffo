@@ -18,6 +18,7 @@ from typing import Any
 
 from src.bridge.lifecycle_cleanup import DISCOVERY_STALL_CAP_SECONDS
 from src.bridge.performance_profile import record_operation_duration
+from src.jobs.feed_publish_integrity import FEED_PUBLISH_MISMATCH_KIND
 
 from .pipeline_service_types import (
     PipelineAbortRequested,
@@ -330,12 +331,57 @@ class _PipelineServiceStageMixin(PipelineServiceState):
         # report's counts to that view before the pipeline moves on.
         self._finalize_discovery_report_counts()
         warning = self._fetch_failure_warning(report)
-        self._run_feed_projection_stage(
+        projection = self._run_feed_projection_stage(
             run_id=run_id,
             fetch_run_id=fetch_run_id,
             report=report,
         )
+        publish_warning = self._feed_publish_integrity_warning(projection)
+        if publish_warning is not None:
+            self._pipeline_extra_warnings.append(publish_warning)
         return warning
+
+    def _record_feed_projection_evidence(
+        self, result: dict[str, Any], *, fetch_run_id: str
+    ) -> dict[str, Any]:
+        evidence = self._feed_projection_evidence(result, fetch_run_id=fetch_run_id)
+        with self._lock:
+            self._status.update(evidence)
+            integrity = result.get("publishIntegrity")
+            if isinstance(integrity, dict):
+                self._status["feedPublishIntegrity"] = dict(integrity)
+        return evidence
+
+    @staticmethod
+    def _feed_publish_integrity_warning(result: Any) -> dict[str, Any] | None:
+        if not isinstance(result, dict):
+            return None
+        raw = result.get("publishIntegrity")
+        integrity = raw if isinstance(raw, dict) else {}
+        if integrity.get("checked") is False or integrity.get("ok", True) is not False:
+            return None
+        feed_count = int(integrity.get("feedRowCount") or 0)
+        db_count = int(integrity.get("dbRowCount") or 0)
+        state_count = int(integrity.get("feedStateRowCount") or 0)
+        message = str(integrity.get("message") or "").strip() or (
+            "Jobs feed publish count mismatch: "
+            f"feed rows={feed_count}, DB published rows={db_count}, "
+            f"feed state rows={state_count}"
+        )
+        return {
+            "kind": FEED_PUBLISH_MISMATCH_KIND,
+            "stage": "feed_projection",
+            "message": message,
+            "feedRowCount": feed_count,
+            "dbRowCount": db_count,
+            "feedStateRowCount": state_count,
+            "generation": str(integrity.get("generation") or ""),
+            "blocking": False,
+            "recommendedAction": (
+                "Compare jobs-unified.json with the published SQLite feed generation and "
+                "repair the mismatched publish before the next run."
+            ),
+        }
 
     def _finalize_discovery_report_counts(self) -> None:
         """Refresh the stored discovery report to the live registry read view.
@@ -746,9 +792,7 @@ class _PipelineServiceStageMixin(PipelineServiceState):
                 error=message,
             )
             raise RuntimeError(message)
-        evidence = self._feed_projection_evidence(result, fetch_run_id=fetch_run_id)
-        with self._lock:
-            self._status.update(evidence)
+        evidence = self._record_feed_projection_evidence(result, fetch_run_id=fetch_run_id)
         final_phase = "skipped" if bool(result.get("skipped")) else "complete"
         final_label = (
             "Feed projection skipped."
@@ -1167,6 +1211,7 @@ class _PipelineServiceStageMixin(PipelineServiceState):
 
     def _run_worker(self, run_id: str) -> None:
         try:
+            self._pipeline_extra_warnings = []
             self._check_abort(run_id)
             self._run_discovery_stage(run_id)
             self._check_abort(run_id)
@@ -1178,7 +1223,15 @@ class _PipelineServiceStageMixin(PipelineServiceState):
             sync_warning = self._run_sync_push_stage(run_id)
             self._check_abort(run_id)
             final_output_count = self._current_fetch_output_count()
-            warnings = [warning for warning in (fetch_warning, sync_warning) if warning is not None]
+            warnings = [
+                warning
+                for warning in (
+                    fetch_warning,
+                    *self._pipeline_extra_warnings,
+                    sync_warning,
+                )
+                if warning is not None
+            ]
             if warnings:
                 self._set_completed(
                     status="warning",

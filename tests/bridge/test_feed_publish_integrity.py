@@ -1,0 +1,194 @@
+"""Post-publish jobs feed count assertion across publish paths."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import src.bridge.task_launch_jobs_feed as feed_module
+from src.bridge.task_launch_jobs_feed import (
+    JobsFeedContext,
+    _assert_jobs_feed_publish_integrity,
+    export_jobs_feed_from_sqlite,
+    flush_scheduled_jobs_feed_export,
+    project_jobs_feed_for_pipeline,
+    schedule_jobs_feed_export,
+)
+from src.jobs.feed_publish_integrity import (
+    FEED_PUBLISH_MISMATCH_CODE,
+    FEED_PUBLISH_MISMATCH_EVENT,
+    check_jobs_feed_publish_integrity,
+)
+from src.pipeline_io import write_atomic_if_changed
+from src.shared.json_io import read_json
+from src.storage import BaluffoStore, JobRuntimeStore
+from tests.helpers.pipeline_store_shapes import make_store_row
+
+
+def _ctx(
+    data_dir: Path, diagnostics: list[dict[str, Any]], logs: list[dict[str, Any]]
+) -> JobsFeedContext:
+    return JobsFeedContext(
+        data_dir=data_dir,
+        jobs_fetch_report=data_dir / "jobs-fetch-report.json",
+        now_iso=lambda: "2026-12-24T00:00:00+00:00",
+        bridge_log=lambda level, event, **fields: logs.append(
+            {"level": level, "event": event, **fields}
+        ),
+        save_json_atomic=lambda _path, _payload: None,
+        record_storage_diagnostic=lambda **fields: diagnostics.append(fields),
+    )
+
+
+def _seed_runtime(data_dir: Path, count: int, request: Any) -> JobRuntimeStore:
+    rows = [
+        make_store_row(f"availability_integrity_{index:04d}", index=index)
+        for index in range(1, count + 1)
+    ]
+    store = BaluffoStore(data_dir)
+    request.addfinalizer(store.close)
+    store.set_authority_mode("jobsFeed", "sqlite", reason="test-seed")
+    runtime = JobRuntimeStore(store)
+    runtime.replace_feed(run_id="seed", rows=rows)
+    return runtime
+
+
+def test_export_asserts_equal_counts_and_records_no_mismatch(tmp_path: Path, request: Any) -> None:
+    data_dir = tmp_path / "data"
+    runtime = _seed_runtime(data_dir, 2, request)
+    diagnostics: list[dict[str, Any]] = []
+    logs: list[dict[str, Any]] = []
+    ctx = _ctx(data_dir, diagnostics, logs)
+
+    exported = export_jobs_feed_from_sqlite(ctx, runtime, jobs_fetch_report=ctx.jobs_fetch_report)
+
+    assert exported is True
+    assert len(read_json(data_dir / "jobs-unified.json", [])) == 2
+    assert [item["code"] for item in diagnostics] == ["jobs_feed_sqlite_export_written"]
+    assert logs == []
+
+
+def test_export_logs_three_counts_when_state_count_differs(tmp_path: Path, request: Any) -> None:
+    data_dir = tmp_path / "data"
+    runtime = _seed_runtime(data_dir, 2, request)
+    runtime.store.write(
+        lambda conn: conn.execute("UPDATE job_feed_state SET row_count = 1 WHERE id = 1"),
+        operation="test-tamper-state-count",
+    )
+    diagnostics: list[dict[str, Any]] = []
+    logs: list[dict[str, Any]] = []
+    ctx = _ctx(data_dir, diagnostics, logs)
+
+    exported = export_jobs_feed_from_sqlite(ctx, runtime, jobs_fetch_report=ctx.jobs_fetch_report)
+
+    assert exported is True
+    assert len(read_json(data_dir / "jobs-unified.json", [])) == 2
+    mismatch = [item for item in diagnostics if item["code"] == FEED_PUBLISH_MISMATCH_CODE]
+    assert len(mismatch) == 1
+    assert mismatch[0]["surface"] == "jobsFeed"
+    assert mismatch[0]["ok"] is False
+    details = mismatch[0]["details"]
+    assert details["feedRowCount"] == 2
+    assert details["dbRowCount"] == 2
+    assert details["feedStateRowCount"] == 1
+    assert "feed rows=2" in mismatch[0]["message"]
+    assert "DB published rows=2" in mismatch[0]["message"]
+    assert "feed state rows=1" in mismatch[0]["message"]
+    warning = [item for item in logs if item["event"] == FEED_PUBLISH_MISMATCH_EVENT]
+    assert len(warning) == 1
+    assert warning[0]["level"] == "warning"
+    assert warning[0]["feedRowCount"] == 2
+    assert warning[0]["dbRowCount"] == 2
+    assert warning[0]["feedStateRowCount"] == 1
+
+
+def test_integrity_check_reports_feed_db_and_state_counts(tmp_path: Path, request: Any) -> None:
+    data_dir = tmp_path / "data"
+    runtime = _seed_runtime(data_dir, 2, request)
+    feed_path = data_dir / "jobs-unified.json"
+    write_atomic_if_changed(feed_path, '[{"availabilityId":"availability_only_one"}]')
+
+    integrity = check_jobs_feed_publish_integrity(
+        data_dir=data_dir,
+        feed_path=feed_path,
+        runtime_store=runtime,
+    )
+    direct = check_jobs_feed_publish_integrity(
+        data_dir=data_dir,
+        feed_path=feed_path,
+    )
+
+    for result in (integrity, direct):
+        assert result.checked is True
+        assert result.mismatch is True
+        assert result.feed_count == 1
+        assert result.db_count == 2
+        assert result.state_count == 2
+        assert "feed rows=1, DB published rows=2, feed state rows=2" in result.message()
+
+
+def test_unchanged_publish_path_still_asserts_counts(tmp_path: Path, request: Any) -> None:
+    data_dir = tmp_path / "data"
+    runtime = _seed_runtime(data_dir, 2, request)
+    diagnostics: list[dict[str, Any]] = []
+    logs: list[dict[str, Any]] = []
+    ctx = _ctx(data_dir, diagnostics, logs)
+    assert export_jobs_feed_from_sqlite(ctx, runtime, jobs_fetch_report=ctx.jobs_fetch_report)
+    diagnostics.clear()
+    logs.clear()
+    runtime.store.write(
+        lambda conn: conn.execute("UPDATE job_feed_state SET row_count = 1 WHERE id = 1"),
+        operation="test-tamper-state-count",
+    )
+
+    result = project_jobs_feed_for_pipeline(ctx, {"runId": "fetch_jobs_2"})
+
+    assert result["ok"] is True
+    assert result["status"] == "unchanged"
+    assert result["publishIntegrity"]["ok"] is False
+    assert result["publishIntegrity"]["feedRowCount"] == 2
+    assert result["publishIntegrity"]["dbRowCount"] == 2
+    assert result["publishIntegrity"]["feedStateRowCount"] == 1
+    assert [item["code"] for item in diagnostics] == [
+        "jobs_feed_content_unchanged",
+        FEED_PUBLISH_MISMATCH_CODE,
+    ]
+    assert any(item["event"] == FEED_PUBLISH_MISMATCH_EVENT for item in logs)
+
+
+def test_deferred_export_worker_reports_failed_export_and_mismatch(
+    tmp_path: Path, monkeypatch: Any, request: Any
+) -> None:
+    data_dir = tmp_path / "data"
+    runtime = _seed_runtime(data_dir, 2, request)
+    write_atomic_if_changed(data_dir / "jobs-unified.json", '[{"availabilityId":"stale"}]')
+    diagnostics: list[dict[str, Any]] = []
+    logs: list[dict[str, Any]] = []
+    ctx = _ctx(data_dir, diagnostics, logs)
+    monkeypatch.setattr(feed_module, "export_jobs_feed_from_sqlite", lambda *_a, **_k: False)
+
+    schedule_jobs_feed_export(ctx, runtime, generation=runtime.current_generation())
+    assert flush_scheduled_jobs_feed_export(data_dir, timeout_s=5.0) is True
+
+    assert any(item["event"] == "jobs_feed_export_coalesced_failed" for item in logs)
+    mismatch = [item for item in diagnostics if item["code"] == FEED_PUBLISH_MISMATCH_CODE]
+    assert len(mismatch) == 1
+    assert mismatch[0]["details"]["feedRowCount"] == 1
+    assert mismatch[0]["details"]["dbRowCount"] == 2
+    assert mismatch[0]["details"]["feedStateRowCount"] == 2
+
+
+def test_assertion_helper_is_noop_when_no_sqlite_generation_exists(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    diagnostics: list[dict[str, Any]] = []
+    logs: list[dict[str, Any]] = []
+    ctx = _ctx(data_dir, diagnostics, logs)
+    write_atomic_if_changed(data_dir / "jobs-unified.json", '[{"availabilityId":"a"}]')
+
+    integrity = _assert_jobs_feed_publish_integrity(ctx, None)
+
+    assert integrity.checked is False
+    assert integrity.mismatch is False
+    assert diagnostics == []
+    assert logs == []

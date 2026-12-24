@@ -160,6 +160,74 @@ def test_pipeline_worker_projects_feed_before_sync_and_records_completion_eviden
     assert completion_notifications[-1]["feedGeneration"] == "gen_1"
 
 
+def test_pipeline_warns_with_three_feed_counts_on_publish_mismatch() -> None:
+    finished_runs: list[dict[str, Any]] = []
+    logs: list[tuple[Any, ...]] = []
+
+    def project_feed(
+        _report: dict[str, Any],
+        *,
+        on_progress: Any = None,
+    ) -> dict[str, Any]:
+        return {
+            **_projection_result(),
+            "publishIntegrity": {
+                "checked": True,
+                "ok": False,
+                "feedRowCount": 11923,
+                "dbRowCount": 11020,
+                "feedStateRowCount": 11020,
+                "generation": "gen_1",
+                "message": (
+                    "Jobs feed publish count mismatch: feed rows=11923, "
+                    "DB published rows=11020, feed state rows=11020"
+                ),
+            },
+        }
+
+    service = make_pipeline_service(
+        pipeline_status=_status(),
+        current_fetch_output_count=lambda: 11020,
+        start_fetcher_task=lambda _payload: {
+            "started": True,
+            "runId": "fetch_1",
+            "startedAt": "2026-05-06T18:00:00Z",
+        },
+        project_feed=project_feed,
+        bridge_log=lambda *args, **_kwargs: logs.append(args),
+        finish_lifecycle_run=lambda run_id, task_type, **kwargs: append_and_return(
+            finished_runs, {"runId": run_id, "taskType": task_type, **kwargs}, {}
+        ),
+    )
+    service._run_discovery_stage = lambda run_id: None  # type: ignore[method-assign]
+    service._wait_for_child_report = lambda **_kwargs: {  # type: ignore[method-assign]
+        "runId": "fetch_1",
+        "startedAt": "2026-05-06T18:00:00Z",
+        "finishedAt": "2026-05-06T18:20:00Z",
+        "summary": {"outputCount": 11020},
+    }
+    service._run_registry_conflict_adjudication_stage = lambda run_id: None  # type: ignore[method-assign]
+    service._run_sync_push_stage = lambda _run_id: None  # type: ignore[assignment]
+
+    service._run_worker("pipeline_1")
+
+    payload = service.get_status_payload()
+    assert payload["stage"] == "completed_with_warnings"
+    assert payload["completedWithWarnings"] is True
+    assert payload["feedPublishIntegrity"]["ok"] is False
+    assert payload["feedPublishIntegrity"]["feedRowCount"] == 11923
+    assert payload["feedPublishIntegrity"]["dbRowCount"] == 11020
+    assert payload["feedPublishIntegrity"]["feedStateRowCount"] == 11020
+    warnings = payload["warnings"]
+    assert len(warnings) == 1
+    assert warnings[0]["kind"] == "feed_publish_mismatch"
+    assert warnings[0]["feedRowCount"] == 11923
+    assert warnings[0]["dbRowCount"] == 11020
+    assert warnings[0]["feedStateRowCount"] == 11020
+    assert "feed rows=11923" in warnings[0]["message"]
+    assert finished_runs[-1]["terminal_reason"] == "completed_with_warnings"
+
+
 def test_pipeline_worker_does_not_complete_or_sync_when_feed_projection_fails() -> None:
     calls: list[str] = []
     failed_runs: list[dict[str, Any]] = []

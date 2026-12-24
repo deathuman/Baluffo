@@ -429,6 +429,38 @@ class DataQualityService:
             )
         return dict(result)
 
+    def _attach_feed_publish_integrity(self, result: dict[str, Any], *, source_run_id: str) -> None:
+        from src.jobs.feed_publish_integrity import (
+            FEED_PUBLISH_MISMATCH_CODE,
+            FEED_PUBLISH_MISMATCH_EVENT,
+            check_jobs_feed_publish_integrity,
+        )
+
+        integrity = check_jobs_feed_publish_integrity(
+            data_dir=self._feed_path.parent,
+            feed_path=self._feed_path,
+        )
+        result["feedPublishIntegrity"] = integrity.summary()
+        if not integrity.mismatch:
+            return
+        self._log(
+            "warning",
+            FEED_PUBLISH_MISMATCH_EVENT,
+            runId=source_run_id,
+            **integrity.details(),
+        )
+        status = clean_text(result.get("status")).lower()
+        if status not in {"clean", "warnings"}:
+            return
+        reason = integrity.message()
+        existing_reason = clean_text(result.get("statusReason"))
+        if reason and reason not in existing_reason:
+            result["statusReason"] = f"{existing_reason}; {reason}" if existing_reason else reason
+        if status == "clean":
+            result["status"] = "warnings"
+        if not clean_text(result.get("errorCode")):
+            result["errorCode"] = FEED_PUBLISH_MISMATCH_CODE
+
     def _write_latest(self, payload: dict[str, Any]) -> bool:
         try:
             self._save_json_atomic(self._latest_result_path, payload)
@@ -478,6 +510,7 @@ class DataQualityService:
         result["runId"] = clean_text(result.get("runId")) or source_run_id
         result["sourceTaskType"] = clean_text(result.get("sourceTaskType")) or source_task_type
         result["durationMs"] = duration_ms
+        self._attach_feed_publish_integrity(result, source_run_id=source_run_id)
         finished_at = str(self._now_iso() or started_at)
         activity_recorded = False
         if activity_started:

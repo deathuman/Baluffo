@@ -559,6 +559,47 @@ def test_bootstrap_success_close_runs_fetch_data_quality_hook(tmp_path: Path) ->
     assert not staging_dir.exists()
 
 
+def test_data_quality_detail_reports_feed_publish_count_mismatch(tmp_path: Path) -> None:
+    from src.storage import BaluffoStore, JobRuntimeStore
+    from tests.helpers.pipeline_store_shapes import make_store_row
+
+    db_rows = [make_store_row(f"availability_dq_{index:04d}", index=index) for index in (1, 2)]
+    with BaluffoStore(tmp_path) as store:
+        store.set_authority_mode("jobsFeed", "sqlite", reason="test-seed")
+        JobRuntimeStore(store).replace_feed(run_id="seed", rows=db_rows)
+    lifecycle = FakeLifecycle()
+    service = _service(tmp_path, rows=[_row()], lifecycle=lifecycle)
+
+    result = service.run(run_id="pipeline_mismatch", task_type="pipeline")
+
+    assert result["status"] == "warnings"
+    assert result["errorCode"] == "jobs_feed_publish_mismatch"
+    assert "feed rows=1, DB published rows=2, feed state rows=2" in result["statusReason"]
+    integrity = result["feedPublishIntegrity"]
+    assert integrity["ok"] is False
+    assert integrity["feedRowCount"] == 1
+    assert integrity["dbRowCount"] == 2
+    assert integrity["feedStateRowCount"] == 2
+    assert _latest(tmp_path)["feedPublishIntegrity"]["ok"] is False
+    row = lifecycle.rows()[0]
+    assert row["status"] == "succeeded"
+    assert row["terminalReason"] == "completed_with_warnings"
+
+    def load(path: Path, default: Any) -> Any:
+        try:
+            payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return default
+        return payload if isinstance(payload, dict) else default
+
+    api = make_ops_api(tmp_path, deps_overrides={"load_json_object": load})
+    exposed = api.compute_ops_health()["dataQuality"]["feedPublishIntegrity"]
+    assert exposed["ok"] is False
+    assert exposed["feedRowCount"] == 1
+    assert exposed["dbRowCount"] == 2
+    assert exposed["feedStateRowCount"] == 2
+
+
 def test_ops_api_exposes_latest_data_quality_result(tmp_path: Path) -> None:
     lifecycle = FakeLifecycle()
     service = _service(tmp_path, rows=_clean_rows(1), lifecycle=lifecycle)

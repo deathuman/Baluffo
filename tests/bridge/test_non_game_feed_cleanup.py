@@ -171,6 +171,10 @@ def test_apply_sqlite_mode_drops_safe_and_keeps_feed_and_sqlite_equal(
     assert result["removed"] == 2
     assert result["kept"] == 3
     assert result["leftovers"] == 0
+    assert result["publishIntegrity"]["ok"] is True
+    assert result["publishIntegrity"]["feedRowCount"] == 3
+    assert result["publishIntegrity"]["dbRowCount"] == 3
+    assert result["publishIntegrity"]["feedStateRowCount"] == 3
     sqlite_ids = {row["id"] for row in runtime.current_rows()}
     json_ids = {row["id"] for row in _read_json_feed(data_dir)}
     assert sqlite_ids == {"doubtful-1", "at-risk-1", "sector-game-1"}

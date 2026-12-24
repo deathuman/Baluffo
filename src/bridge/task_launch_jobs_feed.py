@@ -137,12 +137,20 @@ def _run_feed_export_worker(state: dict[str, Any]) -> None:
         ctx, runtime_store, generation = pending
         try:
             if str(runtime_store.current_generation() or "") == generation:
-                export_jobs_feed_from_sqlite(
+                exported = export_jobs_feed_from_sqlite(
                     ctx,
                     runtime_store,
                     jobs_fetch_report=ctx.jobs_fetch_report,
                     rollback_authority_on_failure=False,
                 )
+                if not exported:
+                    ctx.bridge_log(
+                        "warning",
+                        "jobs_feed_export_coalesced_failed",
+                        error="jobs feed export failed",
+                        generation=generation,
+                    )
+                    _assert_jobs_feed_publish_integrity(ctx, runtime_store)
         except Exception as exc:
             ctx.bridge_log("warning", "jobs_feed_export_coalesced_failed", error=str(exc))
         with cond:
@@ -305,6 +313,40 @@ def _record_jobs_feed_diagnostic(
     )
 
 
+def _assert_jobs_feed_publish_integrity(
+    ctx: JobsFeedContext,
+    runtime_store: Any | None,
+    *,
+    feed_path: Path | None = None,
+) -> Any:
+    """Assert feed rows == DB published rows == feed-state rows after publish."""
+    from src.jobs.feed_publish_integrity import (
+        FEED_PUBLISH_MISMATCH_CODE,
+        FEED_PUBLISH_MISMATCH_EVENT,
+        check_jobs_feed_publish_integrity,
+    )
+
+    integrity = check_jobs_feed_publish_integrity(
+        data_dir=ctx.data_dir,
+        feed_path=feed_path or _jobs_feed_path(ctx.jobs_fetch_report),
+        runtime_store=runtime_store,
+    )
+    if integrity.mismatch:
+        details = integrity.details()
+        _record_jobs_feed_diagnostic(
+            ctx,
+            code=FEED_PUBLISH_MISMATCH_CODE,
+            ok=False,
+            message=integrity.message(),
+            details=details,
+        )
+        try:
+            ctx.bridge_log("warning", FEED_PUBLISH_MISMATCH_EVENT, **details)
+        except Exception:
+            pass
+    return integrity
+
+
 # ── store helpers ───────────────────────────────────────────────────
 
 
@@ -417,11 +459,11 @@ def export_jobs_feed_from_sqlite(
     jobs_fetch_report: Path,
     rollback_authority_on_failure: bool = True,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
-    rows: list[dict[str, Any]] | None = None,
+    verify_publish: bool = True,
 ) -> bool:
     try:
         _emit_feed_projection_progress(ctx, on_progress, "export", detail="read_rows")
-        export_rows = list(rows) if rows is not None else runtime_store.current_rows()
+        export_rows = runtime_store.current_rows()
         json_path = _jobs_feed_path(jobs_fetch_report)
         light_path = _jobs_feed_light_path(jobs_fetch_report)
         startup_path = _jobs_feed_startup_path(jobs_fetch_report)
@@ -463,6 +505,8 @@ def export_jobs_feed_from_sqlite(
                 "startupJson": str(startup_path),
             },
         )
+        if verify_publish:
+            _assert_jobs_feed_publish_integrity(ctx, runtime_store, feed_path=json_path)
         return True
     except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
         if rollback_authority_on_failure:
@@ -771,6 +815,7 @@ def _reconcile_jobs_feed_availability_batch_locked(
                 rows, safe_entries, tombstones
             )
             _write_json_feed_exports(ctx, next_rows)
+            _assert_jobs_feed_publish_integrity(ctx, runtime_store)
             write_availability_tombstones(tombstone_path, tombstones, updated_at=ctx.now_iso())
             _record_skipped_feed_transitions(ctx, skipped)
             return replace(snapshot, skipped=skipped)
@@ -837,6 +882,7 @@ def _non_game_cleanup_result(dry_run: bool, trigger: str) -> dict[str, Any]:
         "leftovers": 0,
         "byReason": {},
         "bySource": {},
+        "publishIntegrity": {},
         "error": "",
     }
 
@@ -875,6 +921,8 @@ def _finish_non_game_cleanup(
     }
     if error:
         details["error"] = error
+    if result.get("publishIntegrity"):
+        details["publishIntegrity"] = dict(result["publishIntegrity"])
     _record_jobs_feed_diagnostic(ctx, code=code, ok=not error, message=error, details=details)
     try:
         ctx.bridge_log("warning" if error else "info", "jobs_feed_non_game_cleanup", **details)
@@ -943,6 +991,7 @@ def _restore_non_game_sqlite(
                 runtime_store,
                 jobs_fetch_report=ctx.jobs_fetch_report,
                 rollback_authority_on_failure=False,
+                verify_publish=False,
             )
     except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError):
         pass
@@ -968,7 +1017,7 @@ def _apply_non_game_sqlite(
             runtime_store,
             jobs_fetch_report=ctx.jobs_fetch_report,
             rollback_authority_on_failure=False,
-            rows=kept_rows,
+            verify_publish=False,
         ):
             raise RuntimeError("jobs feed projection export failed")
     except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
@@ -1199,6 +1248,9 @@ def run_non_game_feed_cleanup(
                     error=closure_error,
                     leftovers=safe_count,
                 )
+            result["publishIntegrity"] = _assert_jobs_feed_publish_integrity(
+                ctx, sqlite_store
+            ).summary()
         result["removed"] = removed
         result["kept"] = kept
         return _finish_non_game_cleanup(ctx, result, dry_run=dry_run, leftovers=leftovers)
@@ -1510,6 +1562,17 @@ def _current_feed_identity(runtime_store: Any) -> tuple[str, str]:
     return current_generation, current_content_hash
 
 
+def _record_publish_integrity(
+    ctx: JobsFeedContext,
+    runtime_store: Any,
+    sink: list[Any] | None,
+) -> Any:
+    integrity = _assert_jobs_feed_publish_integrity(ctx, runtime_store)
+    if sink is not None:
+        sink.append(integrity)
+    return integrity
+
+
 def _unchanged_jobs_feed_result(
     ctx: JobsFeedContext,
     runtime_store: Any,
@@ -1519,6 +1582,7 @@ def _unchanged_jobs_feed_result(
     content_hash: str,
     mode: str,
     on_progress: Callable[[dict[str, Any]], None] | None,
+    integrity_sink: list[Any] | None = None,
 ) -> tuple[bool, Any, list[str]]:
     _emit_feed_projection_progress(
         ctx,
@@ -1541,6 +1605,7 @@ def _unchanged_jobs_feed_result(
             "mode": mode,
         },
     )
+    _record_publish_integrity(ctx, runtime_store, integrity_sink)
     return True, runtime_store, _cleanup_candidates(runtime_store)
 
 
@@ -1549,6 +1614,7 @@ def _mirror_jobs_feed_rows_locked(
     report: dict[str, Any],
     *,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
+    integrity_sink: list[Any] | None = None,
 ) -> tuple[bool, JobRuntimeStore | None, list[str]]:
     _emit_feed_projection_progress(
         ctx, on_progress, "lock", detail="waiting", operation="fetch_feed_mirror"
@@ -1600,6 +1666,7 @@ def _mirror_jobs_feed_rows_locked(
                     content_hash=incoming_content_hash,
                     mode=mode,
                     on_progress=on_progress,
+                    integrity_sink=integrity_sink,
                 )
             expected_hash = jobs_feed_rows_hash(rows)
             _emit_feed_projection_progress(
@@ -1681,6 +1748,7 @@ def _mirror_jobs_feed_rows_locked(
                     runtime_store,
                     jobs_fetch_report=ctx.jobs_fetch_report,
                     on_progress=on_progress,
+                    verify_publish=False,
                 ):
                     _emit_feed_projection_progress(
                         ctx, on_progress, "export", detail="failed", generation=staged.generation
@@ -1689,6 +1757,7 @@ def _mirror_jobs_feed_rows_locked(
                 _emit_feed_projection_progress(
                     ctx, on_progress, "export", detail="complete", generation=staged.generation
                 )
+            _record_publish_integrity(ctx, runtime_store, integrity_sink)
             _record_jobs_feed_diagnostic(
                 ctx,
                 code="jobs_feed_projection_match",
@@ -1750,6 +1819,7 @@ def project_jobs_feed_for_pipeline(
         published_at: str = "",
         row_count: int = 0,
         source_count: int = 0,
+        publish_integrity: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         return {
             "ok": ok,
@@ -1763,17 +1833,20 @@ def project_jobs_feed_for_pipeline(
             "sourceCount": source_count,
             "mode": mode,
             "unchanged": status == "unchanged",
+            "publishIntegrity": dict(publish_integrity or {}),
             "error": error,
         }
 
     if not run_id:
         _emit_feed_projection_progress(ctx, on_progress, "failed", detail="missing_run_id")
         return result(ok=False, status="failed", error="fetch run id is missing")
+    integrity_sink: list[Any] = []
     try:
         ok, runtime_store, _cleanup_generations = _mirror_jobs_feed_rows_locked(
             ctx,
             report,
             on_progress=on_progress,
+            integrity_sink=integrity_sink,
         )
     except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
         _emit_feed_projection_progress(
@@ -1819,6 +1892,11 @@ def project_jobs_feed_for_pipeline(
         sourceCount=int((summary or {}).get("sourceCount") or 0),
         mode=mode,
     )
+    publish_integrity = (
+        integrity_sink[-1].summary()
+        if integrity_sink and hasattr(integrity_sink[-1], "summary")
+        else None
+    )
     return result(
         ok=True,
         status="unchanged" if feed_run_id != run_id else "published",
@@ -1828,6 +1906,7 @@ def project_jobs_feed_for_pipeline(
         published_at=published_at,
         row_count=int((summary or {}).get("rowCount") or 0),
         source_count=int((summary or {}).get("sourceCount") or 0),
+        publish_integrity=publish_integrity,
     )
 
 
