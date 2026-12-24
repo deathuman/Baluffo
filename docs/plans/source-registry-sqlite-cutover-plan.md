@@ -420,16 +420,18 @@ switch authority to `sqlite`, and verify digest parity. A second start is a no-o
 | A plain file copy loses the WAL | SQLite backup API only |
 | A fetch writes during the seed | Stop the service in the window; busy gate; offline seed |
 | The deployed image is not the local rehearsal build | Registry code is identical; confirm version, commit, and tool import in gate 2 |
-| A read rolls back to JSON after the flip | Rehearsal gate; rollback diagnostics; post-flip checks |
+| A SQLite read or write fails after the cutover | Authority stays `sqlite`; an explicit unhealthy state and diagnostic are recorded; a JSON mismatch repairs the export |
 | Old generations consume space | Leave them; the proposed [generation cleanup plan](source-registry-generation-cleanup-plan.md) measures the need and previews an explicit keep rule after the cutover |
 | The 13-row apply is mixed into the cutover | Keep it separate; run the route truth gate on `0.3.080` first |
 
 ## Rollback
 
-Set `sourceRegistry=json` through `BaluffoStore.set_authority_mode`, restart, and
-verify the JSON exact counts and hashes. Restore the JSON exports only if they differ
-from the backup. Keep the SQLite database and every generation for diagnosis. Do not
-delete the database, and do not run the 13-row apply as part of a rollback.
+Do not set `sourceRegistry=json`; no live code path may do that and the runtime
+refuses it. To recover, stop the app and restore the SQLite database backup and the
+matching JSON export backup together, then restart on `sqlite` authority and verify
+the exact counts and hashes. Keep the failed SQLite database and every generation
+for diagnosis. Do not delete the database, and do not run the 13-row apply as part
+of a rollback.
 
 ## Open items
 
@@ -441,9 +443,11 @@ delete the database, and do not run the 13-row apply as part of a rollback.
 - No host access, image archive, or remote check is part of this plan. The earlier
   `_out/host-cutover/` archive and its scripts are unused; keep or delete them, but do
   not treat them as a prerequisite.
-- A release that seeds and flips by itself at boot would need a storage startup
-  change, its own tests, and its own approval. This plan does not add it; the window
-  stays explicit.
+- The app now performs a one-time startup move from legacy JSON authority to SQLite
+  when the stored generation is older than the export. It backs up the JSON files,
+  unions the stale SQLite tombstones, verifies digest parity, and logs the move once;
+  a second start is a no-op. The earlier host-command flip window is no longer
+  required.
 - The old-generation cleanup is proposed in
   [`source-registry-generation-cleanup-plan.md`](source-registry-generation-cleanup-plan.md).
   It is blocked until this cutover completes and a read-only snapshot exists; it does

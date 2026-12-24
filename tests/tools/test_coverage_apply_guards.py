@@ -222,3 +222,27 @@ def test_an_unwritable_backup_directory_refuses_before_the_publish() -> None:
 
         assert snapshot(db_path) == before
         assert exports(db_path.parent) == []
+
+
+def test_apply_refuses_while_authority_is_json_and_keeps_json_authority() -> None:
+    from src.storage.baluffo_store import BaluffoStore, read_authority_mode_readonly
+
+    with workspace_tmpdir("coverage-guard-json-authority") as tmp:
+        root = Path(tmp)
+        db_path = seed_store(root, [row(1)])
+        store = BaluffoStore(db_path.parent, db_name=db_path.name, defer_maintenance=True)
+        try:
+            store.set_authority_mode("sourceRegistry", "json", reason="legacy")
+        finally:
+            store.close()
+        before = snapshot(db_path)
+
+        try:
+            run_plan(root, apply=True, extra=["--registry-db", str(db_path)])
+        except SystemExit as exc:
+            assert "sourceRegistry authority is 'json'" in str(exc)
+        else:  # pragma: no cover - refusal is the behaviour under test
+            raise AssertionError("apply under json authority must refuse")
+
+        assert snapshot(db_path) == before
+        assert read_authority_mode_readonly(db_path.parent, "sourceRegistry") == "json"

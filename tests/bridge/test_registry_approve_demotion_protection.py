@@ -188,3 +188,20 @@ def test_direct_demotion_follows_protected_ids() -> None:
     ]
     assert retired["demoted"] == 1
     assert [row["id"] for row in retired["state"]["pending"]] == [static_id]
+
+
+def test_repeated_demotion_reads_with_a_fixed_stamp_hash_identically() -> None:
+    from src.storage.source_registry_runtime import source_registry_state_hash
+
+    state = _state(_static_row(approved_by="registry_manual_approve"))
+    static_id = "static:listing_url:https://studio.example/careers"
+    first = apply_registry_conflict_safe_demotions(
+        state, {}, protected_ids=set(), now="2026-12-24T00:00:00Z"
+    )
+    second = apply_registry_conflict_safe_demotions(
+        state, {}, protected_ids=set(), now="2026-12-24T00:00:00Z"
+    )
+
+    assert first["demoted"] == 1
+    assert source_registry_state_hash(first["state"]) == source_registry_state_hash(second["state"])
+    assert static_id in {row["id"] for row in first["state"]["pending"]}

@@ -555,6 +555,12 @@ def move_json_authority_to_sqlite(
                 }
             if not _registry_export_files(paths):
                 return {"applied": False, "reason": "no_registry_exports"}
+            # Copy the JSON files before any loader can normalize, seed, or quarantine
+            # them; the move must preserve the exact pre-move export.
+            stamp = "".join(ch if ch.isalnum() else "" for ch in str(now_iso or ""))[
+                :24
+            ] or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+            backup_dir, backup_files = _backup_export_files(resolved, paths, stamp)
             state = _normalized_state(load_state())
             json_tombstones = _normalized_tombstones(load_tombstones())
             old_tombstones = runtime.current_tombstones() if generation else {}
@@ -564,10 +570,6 @@ def move_json_authority_to_sqlite(
                 **stale_tombstones,
                 **json_tombstones,
             }
-            stamp = "".join(ch if ch.isalnum() else "" for ch in str(now_iso or ""))[
-                :24
-            ] or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-            backup_dir, backup_files = _backup_export_files(resolved, paths, stamp)
             new_summary = runtime.replace_state(
                 state=state,
                 tombstones=merged_tombstones,

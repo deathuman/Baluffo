@@ -158,3 +158,25 @@ def test_metadata_only_registry_save_failure_preserves_old_state(
         )
 
     assert registry_io.load_json_array(active_path, []) == [before]
+
+
+def test_sqlite_authority_ignores_json_delta_journals(tmp_path: Path) -> None:
+    from src.source_registry_publish import load_registry_state_from_authority
+    from src.storage.baluffo_store import BaluffoStore
+    from src.storage.source_registry_runtime import SourceRegistryRuntimeStore
+
+    active_path = tmp_path / "source-registry-active.json"
+    registry_io.save_json_atomic(active_path, [{"id": "json-old"}])
+    registry_io.save_json_atomic(active_path, [{"id": "json-newer"}])
+    with BaluffoStore(tmp_path, defer_maintenance=True) as store:
+        SourceRegistryRuntimeStore(store).replace_state(
+            state={"active": [{"id": "sqlite-row"}], "pending": [], "rejected": []},
+            tombstones={},
+            reason="test",
+        )
+        store.set_authority_mode("sourceRegistry", "sqlite", reason="test")
+
+    state, authority = load_registry_state_from_authority(tmp_path)
+
+    assert authority == "sqlite"
+    assert [row["id"] for row in state["active"]] == ["sqlite-row"]

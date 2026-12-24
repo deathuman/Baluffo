@@ -446,6 +446,10 @@ def _log_startup_auto_reprobe(root_mod: Any, payload: dict[str, Any]) -> None:
 
 def _run_startup_sqlite_authority_move(root_mod: Any, data_dir: Path) -> JsonObject:
     """One-time move from legacy JSON registry authority to SQLite authority."""
+    from src.storage.baluffo_store import DEFAULT_DB_NAME
+
+    if not (data_dir / DEFAULT_DB_NAME).is_file():
+        return {"applied": False, "reason": "no_sqlite_store"}
     from src.bridge.admin_entrypoint_services import get_registry_service
 
     service = get_registry_service(root_mod=root_mod)
@@ -455,6 +459,19 @@ def _run_startup_sqlite_authority_move(root_mod: Any, data_dir: Path) -> JsonObj
         load_tombstones=service.load_tombstones,
         now_iso=str(root_mod.now_iso() or ""),
     )
+
+
+def _log_startup_sqlite_authority_move(root_mod: Any, move_result: JsonObject) -> None:
+    if move_result.get("applied"):
+        root_mod.bridge_log(
+            "info",
+            "registry_sqlite_authority_moved",
+            generation=move_result.get("generation"),
+            activeCount=move_result.get("activeCount"),
+            pendingCount=move_result.get("pendingCount"),
+            tombstoneCount=move_result.get("tombstoneCount"),
+            backupDir=move_result.get("backupDir"),
+        )
 
 
 def _run_startup_seed_sync(root_mod: Any) -> JsonObject:
@@ -470,17 +487,24 @@ def _run_startup_seed_sync(root_mod: Any) -> JsonObject:
                 "registry_sqlite_authority_move_failed",
                 error=str(exc),
             )
-        else:
-            if move_result.get("applied"):
-                root_mod.bridge_log(
-                    "info",
-                    "registry_sqlite_authority_moved",
-                    generation=move_result.get("generation"),
-                    activeCount=move_result.get("activeCount"),
-                    pendingCount=move_result.get("pendingCount"),
-                    tombstoneCount=move_result.get("tombstoneCount"),
-                    backupDir=move_result.get("backupDir"),
-                )
+            # Fail closed: do not run legacy JSON seed writes while authority
+            # could not move to SQLite.
+            return {
+                "ok": False,
+                "status": "failed",
+                "changed": False,
+                "changedCount": 0,
+                "addedActiveRows": [],
+                "updatedActiveRows": [],
+                "removedInactiveRows": [],
+                "retiredRows": [],
+                "tombstonedIds": [],
+                "backupPath": "",
+                "verification": None,
+                "errorCode": "startup_seed_sync_failed",
+                "error": f"source registry sqlite authority move failed: {exc}",
+            }
+        _log_startup_sqlite_authority_move(root_mod, move_result)
         result = run_seed_sync(data_dir, now_iso_fn=root_mod.now_iso)
         if move_result.get("applied") and isinstance(result, dict):
             result["sqliteAuthorityMove"] = move_result
@@ -615,6 +639,13 @@ def on_bridge_started(*, root_mod: Any) -> JsonObject:
             quarantined=len(runtime_journals.get("quarantined") or []),
             errors=len(runtime_journals.get("errors") or []),
         )
+    startup_data_dir = Path(root_mod.RUNTIME_CONFIG.data_dir).resolve()
+    sqlite_move = _run_startup_step(
+        root_mod,
+        "registry_sqlite_authority_move",
+        lambda: _run_startup_sqlite_authority_move(root_mod, startup_data_dir),
+    )
+    _log_startup_sqlite_authority_move(root_mod, sqlite_move)
     registry_journals = _run_startup_step(
         root_mod,
         "registry_journal_compaction",

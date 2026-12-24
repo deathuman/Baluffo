@@ -261,3 +261,28 @@ def test_a_corrupt_registry_that_cannot_be_quarantined_is_not_overwritten(
         _service(paths).ensure_active_registry()
 
     assert paths.active.read_text(encoding="utf-8") == "{not json"
+
+
+def test_authority_loader_returns_only_the_current_generation(tmp_path: Path) -> None:
+    from src.source_registry_publish import load_registry_state_from_authority
+    from src.storage.baluffo_store import BaluffoStore
+    from src.storage.source_registry_runtime import SourceRegistryRuntimeStore
+
+    with BaluffoStore(tmp_path, defer_maintenance=True) as store:
+        runtime = SourceRegistryRuntimeStore(store)
+        runtime.replace_state(
+            state={"active": [{"id": "old"}], "pending": [], "rejected": []},
+            tombstones={},
+            reason="old",
+        )
+        runtime.replace_state(
+            state={"active": [{"id": "current"}], "pending": [], "rejected": []},
+            tombstones={},
+            reason="new",
+        )
+        store.set_authority_mode("sourceRegistry", "sqlite", reason="test")
+
+    state, authority = load_registry_state_from_authority(tmp_path)
+
+    assert authority == "sqlite"
+    assert [row["id"] for row in state["active"]] == ["current"]

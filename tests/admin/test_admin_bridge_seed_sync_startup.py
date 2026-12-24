@@ -103,34 +103,35 @@ def test_startup_runs_seed_sync_before_sheet_cleanup_and_logs_it(
         result = admin_bridge.on_bridge_started()
 
     seed_result = result["seedSync"]
-    assert seed_result["status"] == "applied"
-    assert seed_result["changed"] is True
-    assert seed_result["addedActiveRows"] == [seed_sync.RIOT_GREENHOUSE_ID]
-    assert seed_result["updatedActiveRows"] == [seed_sync.BIT11_RECRUITEE_ID]
-    assert len(seed_result["retiredRows"]) == 3
-    assert result["sheetCleanup"]["status"] == "noop"
-    assert ("info", "registry_seed_sync_startup_applied") in events
+    # Startup moves legacy JSON authority to SQLite first, so the retired
+    # JSON-only seed sync is skipped on SQLite authority.
+    assert seed_result["status"] == "skipped"
+    assert result["sheetCleanup"]["status"] == "skipped"
+    assert ("info", "registry_sqlite_authority_moved") in events
+    assert (
+        get_storage_store(admin_bridge_entrypoint_root).get_authority_modes()["sourceRegistry"]
+        == "sqlite"
+    )
     metrics = admin_bridge.read_startup_metrics(limit=200)
     steps = [
         row["payload"]["step"]
         for row in metrics
         if row.get("event") == "desktop_bridge_startup_step_finished" and row.get("payload")
     ]
-    assert "registry_seed_sync" in steps
+    assert "registry_sqlite_authority_move" in steps
+    assert steps.index("registry_sqlite_authority_move") < steps.index("registry_seed_sync")
     assert steps.index("registry_seed_sync") < steps.index("registry_sheet_cleanup")
 
     active = load_json_array(admin_bridge_entrypoint_root / "source-registry-active.json", [])
     assert {row["id"] for row in active} == {
-        seed_sync.RIOT_GREENHOUSE_ID,
-        seed_sync.BIT11_RECRUITEE_ID,
-    }
-    assert load_json_array(admin_bridge_entrypoint_root / "source-registry-pending.json", []) == []
-    tombstones = load_tombstones(admin_bridge_entrypoint_root / seed_sync.TOMBSTONES_FILENAME)
-    assert set(tombstones) == {
         RIOT_STATIC_ID,
         BIT11_STATIC_ID,
-        "static:listing_url:https://careers.11bitstudios.com",
+        seed_sync.BIT11_RECRUITEE_ID,
     }
+    pending = load_json_array(admin_bridge_entrypoint_root / "source-registry-pending.json", [])
+    assert {row["id"] for row in pending} == {"static:listing_url:https://careers.11bitstudios.com"}
+    tombstones = load_tombstones(admin_bridge_entrypoint_root / seed_sync.TOMBSTONES_FILENAME)
+    assert tombstones == {}
 
 
 def test_startup_seed_sync_helper_contains_errors_and_logs_warning() -> None:
