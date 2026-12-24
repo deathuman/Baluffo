@@ -32,6 +32,7 @@ from src.source_registry_authority_apply import (
     load_registry_read_view,
 )
 from src.source_registry_identity import source_identity
+from src.source_registry_pending_pool import pending_pool_counts
 from src.source_registry_state import (
     REGISTRY_REASON_FETCH_FAILURE_RETIRE,
     is_hidden_from_default,
@@ -85,7 +86,7 @@ def fetch_failure_retirement_policy(
     }
 
 
-def registry_view_counts(view: Mapping[str, Any]) -> dict[str, int]:
+def registry_view_counts(view: Mapping[str, Any]) -> dict[str, Any]:
     pending = [row for row in view.get("pending") or [] if isinstance(row, Mapping)]
     hidden_pending = sum(
         1
@@ -93,12 +94,17 @@ def registry_view_counts(view: Mapping[str, Any]) -> dict[str, int]:
         if bool(row.get("hiddenFromDefault"))
         or clean_text(row.get("candidateState")).lower() == "hidden"
     )
+    pending_pool = pending_pool_counts(pending)
     return {
         "activeSourceCount": len(
             [row for row in view.get("active") or [] if isinstance(row, Mapping)]
         ),
         "pendingCount": len(pending),
         "hiddenPendingCount": hidden_pending,
+        "pendingParkedCount": int(pending_pool["pendingParkedCount"]),
+        "pendingReviewBacklogCount": int(pending_pool["pendingReviewBacklogCount"]),
+        "pendingParkedByReason": dict(pending_pool["pendingParkedByReason"]),
+        "pendingReviewBacklogByReason": dict(pending_pool["pendingReviewBacklogByReason"]),
         "rejectedCount": len(
             [row for row in view.get("rejected") or [] if isinstance(row, Mapping)]
         ),

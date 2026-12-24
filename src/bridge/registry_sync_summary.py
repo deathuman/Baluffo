@@ -7,6 +7,7 @@ from typing import Any
 from src.shared.coerce import as_text as _text
 from src.shared.json_shapes import as_json_object, json_object_rows
 from src.shared.utils import coerce_non_negative_int as _safe_int
+from src.source_registry_pending_pool import pending_pool_counts
 
 
 def _lower(value: Any) -> str:
@@ -143,6 +144,31 @@ def derive_registry_sync_summary(
     rejected_count = (
         _safe_int(summary_payload.get("rejectedCount")) if use_summary else len(rejected_rows)
     )
+    summary_has_pool_split = use_summary and all(
+        key in summary_payload
+        for key in (
+            "pendingParkedCount",
+            "pendingReviewBacklogCount",
+            "pendingParkedByReason",
+            "pendingReviewBacklogByReason",
+        )
+    )
+    pending_pool: dict[str, Any] = (
+        {
+            "pendingParkedCount": _safe_int(summary_payload.get("pendingParkedCount")),
+            "pendingReviewBacklogCount": _safe_int(
+                summary_payload.get("pendingReviewBacklogCount")
+            ),
+            "pendingParkedByReason": dict(
+                as_json_object(summary_payload.get("pendingParkedByReason"))
+            ),
+            "pendingReviewBacklogByReason": dict(
+                as_json_object(summary_payload.get("pendingReviewBacklogByReason"))
+            ),
+        }
+        if summary_has_pool_split
+        else pending_pool_counts(_bucket_rows(registry.get("pending"))[0])
+    )
 
     return {
         "summaryExact": (bool(summary_payload.get("summaryExact", True)) if use_summary else True),
@@ -158,6 +184,10 @@ def derive_registry_sync_summary(
         "pendingCount": (
             _safe_int(summary_payload.get("pendingCount")) if use_summary else len(pending_rows)
         ),
+        "pendingParkedCount": int(pending_pool["pendingParkedCount"]),
+        "pendingReviewBacklogCount": int(pending_pool["pendingReviewBacklogCount"]),
+        "pendingParkedByReason": dict(pending_pool["pendingParkedByReason"]),
+        "pendingReviewBacklogByReason": dict(pending_pool["pendingReviewBacklogByReason"]),
         "rejectedCount": rejected_count,
         "tombstoneCount": tombstone_count,
         "hiddenPendingCount": (

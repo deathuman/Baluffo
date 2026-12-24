@@ -44,6 +44,7 @@ from src.source_registry import (
 )
 from src.source_registry_authority_apply import registry_storage_signature
 from src.source_registry_pending_merge import merge_run_pending_rows
+from src.source_registry_pending_pool import pending_pool_counts
 from src.source_registry_write_lock import (
     SourceRegistryWriteLockTimeout,
     source_registry_write_lock,
@@ -217,16 +218,34 @@ class DiscoveryServiceRegistryMixin(DiscoveryServiceState):
         if any(key not in finalization for key in ("activeCount", "pendingCount", "rejectedCount")):
             return False
         counts = self._state_bucket_counts(state)
+        pool = pending_pool_counts(state.get("pending") or [])
+        pool_fields = {
+            "pendingParkedCount": int(pool["pendingParkedCount"]),
+            "pendingReviewBacklogCount": int(pool["pendingReviewBacklogCount"]),
+            "pendingParkedByReason": dict(pool["pendingParkedByReason"]),
+            "pendingReviewBacklogByReason": dict(pool["pendingReviewBacklogByReason"]),
+        }
         keys = (
             ("activeCount", counts["active"]),
             ("pendingCount", counts["pending"]),
             ("rejectedCount", counts["rejected"]),
         )
-        if all(finalization.get(key) == value for key, value in keys):
+        summary = as_json_object(report.get("summary"))
+        counts_match = all(finalization.get(key) == value for key, value in keys)
+        pool_match = all(finalization.get(key) == value for key, value in pool_fields.items())
+        summary_match = summary.get("pendingCount") == counts["pending"] and all(
+            summary.get(key) == value for key, value in pool_fields.items()
+        )
+        if counts_match and pool_match and summary_match:
             return False
         report["runtime"] = {
             **runtime,
-            "registryFinalization": {**finalization, **dict(keys)},
+            "registryFinalization": {**finalization, **dict(keys), **pool_fields},
+        }
+        report["summary"] = {
+            **summary,
+            "pendingCount": counts["pending"],
+            **pool_fields,
         }
         self._deps.bridge_log(
             "info",
@@ -236,8 +255,10 @@ class DiscoveryServiceRegistryMixin(DiscoveryServiceState):
                 "activeCount": finalization.get("activeCount"),
                 "pendingCount": finalization.get("pendingCount"),
                 "rejectedCount": finalization.get("rejectedCount"),
+                "pendingParkedCount": finalization.get("pendingParkedCount"),
+                "pendingReviewBacklogCount": finalization.get("pendingReviewBacklogCount"),
             },
-            readViewCounts=counts,
+            readViewCounts={**counts, **pool_fields},
         )
         return True
 

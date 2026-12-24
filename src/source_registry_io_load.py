@@ -35,6 +35,7 @@ from src.source_registry_io_paths import (
     _uses_json_journal,
     registry_seed_path_for,
 )
+from src.source_registry_pending_pool import pending_pool_counts
 from src.source_registry_state import is_deferred_pending, is_hidden_from_default
 
 _READ_STATUS_OK = "ok"
@@ -332,12 +333,17 @@ def summarize_json_array_storage(
             }
         )
     rows = [row for row in payload if isinstance(row, dict)]
+    pending_pool = pending_pool_counts(rows)
     return {
         "count": len(rows),
         "invalidCount": max(0, len(payload) - len(rows)),
         "hiddenCount": sum(1 for row in rows if is_hidden_from_default(row)),
         "deferredCount": sum(1 for row in rows if is_deferred_pending(row)),
         "duplicateCount": sum(1 for row in rows if _summary_pending_is_duplicate(row)),
+        "pendingParkedCount": int(pending_pool["pendingParkedCount"]),
+        "pendingReviewBacklogCount": int(pending_pool["pendingReviewBacklogCount"]),
+        "pendingParkedByReason": dict(pending_pool["pendingParkedByReason"]),
+        "pendingReviewBacklogByReason": dict(pending_pool["pendingReviewBacklogByReason"]),
         "status": status,
         "storage": signatures,
     }

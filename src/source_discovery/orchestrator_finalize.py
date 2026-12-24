@@ -23,6 +23,7 @@ from src.shared.profile_utils import run_profiled
 from src.shared.utils import now_iso
 from src.source_registry import hide_repeated_zero_job_pending, source_identity, unique_sources
 from src.source_registry_board_identity import filter_new_registry_rows
+from src.source_registry_pending_pool import pending_pool_counts
 from src.source_registry_state import transition_registry_to_pending
 
 from . import pending_reprobe
@@ -513,6 +514,8 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
         phase="completed",
         phase_label="Discovery completed",
     )
+    staged_pending_pool = pending_pool_counts(pending_rows)
+    summary.update(staged_pending_pool)
     summary["gamedevmapAudit"] = dict(state.gamedevmap_audit_summary)
     summary["pendingReprobe"] = dict(state.pending_reprobe)
     summary["directoryAudits"] = dict(state.directory_audit_summaries)
@@ -612,6 +615,10 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
         **_as_dict(runtime_payload.get("registryFinalization")),
         "status": "running",
         "pendingCount": len(pending_rows),
+        "pendingParkedCount": int(staged_pending_pool["pendingParkedCount"]),
+        "pendingReviewBacklogCount": int(staged_pending_pool["pendingReviewBacklogCount"]),
+        "pendingParkedByReason": dict(staged_pending_pool["pendingParkedByReason"]),
+        "pendingReviewBacklogByReason": dict(staged_pending_pool["pendingReviewBacklogByReason"]),
         "candidateCount": len(report_candidates),
         "activeCount": len(state.active),
         "rejectedCount": len(state.rejected),
@@ -705,6 +712,9 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
         "rejected": filter_tombstoned_rows(state.rejected, state.tombstones),
     }
     runtime_payload = _as_dict(report.get("runtime"))
+    final_pending_pool = pending_pool_counts(final_state.get("pending") or [])
+    summary.update(final_pending_pool)
+    report["summary"] = summary
     # A failed authority publish leaves the run's pending rows out of the
     # registry; carry the exact rows so the bridge's terminal reconciliation
     # can restage them instead of losing the candidates.
@@ -712,6 +722,10 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
         **_as_dict(runtime_payload.get("registryFinalization")),
         "status": "failed" if registry_publish_error else "completed",
         "pendingCount": len(final_state.get("pending") or []),
+        "pendingParkedCount": int(final_pending_pool["pendingParkedCount"]),
+        "pendingReviewBacklogCount": int(final_pending_pool["pendingReviewBacklogCount"]),
+        "pendingParkedByReason": dict(final_pending_pool["pendingParkedByReason"]),
+        "pendingReviewBacklogByReason": dict(final_pending_pool["pendingReviewBacklogByReason"]),
         "candidateCount": len(report_candidates),
         "activeCount": len(final_state.get("active") or []),
         "rejectedCount": len(final_state.get("rejected") or []),

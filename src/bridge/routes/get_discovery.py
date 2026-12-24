@@ -161,6 +161,10 @@ def _discovery_report_summary_payload(report: dict[str, Any]) -> dict[str, Any]:
                 "failureCount",
                 "failuresResolvedByBrowser",
                 "pendingCount",
+                "pendingParkedCount",
+                "pendingReviewBacklogCount",
+                "pendingParkedByReason",
+                "pendingReviewBacklogByReason",
                 "activeCount",
                 "rejectedCount",
             )
@@ -175,6 +179,12 @@ def _discovery_report_summary_payload(report: dict[str, Any]) -> dict[str, Any]:
                 "status": _clean_text(registry_finalization.get("status")),
                 "activeCount": registry_finalization.get("activeCount"),
                 "pendingCount": registry_finalization.get("pendingCount"),
+                "pendingParkedCount": registry_finalization.get("pendingParkedCount"),
+                "pendingReviewBacklogCount": registry_finalization.get("pendingReviewBacklogCount"),
+                "pendingParkedByReason": registry_finalization.get("pendingParkedByReason"),
+                "pendingReviewBacklogByReason": registry_finalization.get(
+                    "pendingReviewBacklogByReason"
+                ),
                 "rejectedCount": registry_finalization.get("rejectedCount"),
             },
             "autoApproval": {

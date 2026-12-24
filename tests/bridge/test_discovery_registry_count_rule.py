@@ -86,6 +86,19 @@ _DUPLICATE_PENDING = {
     "duplicateOfSourceId": _DUPLICATE_ACTIVE["id"],
 }
 
+_PARKED_PENDING = {
+    "id": "static:listing_url:https://parked.example/careers",
+    "name": "Parked Studio",
+    "studio": "Parked",
+    "adapter": "static",
+    "listing_url": "https://parked.example/careers",
+    "pages": ["https://parked.example/careers"],
+    "registryState": "pending",
+    "candidateState": "hidden",
+    "pendingReason": "fetch_failure_retire",
+    "hiddenFromDefault": True,
+    "jobsFound": 0,
+}
 _DEFERRED_PENDING = {
     "id": "static:listing_url:https://deferred.example/careers",
     "name": "Deferred Studio",
@@ -187,6 +200,7 @@ def _write_boundary_state(tmp_path: Path) -> None:
                 dict(_DEFERRED_PENDING),
                 dict(_HIDDEN_PENDING),
                 dict(_SETTLED_PENDING),
+                dict(_PARKED_PENDING),
             ],
             "rejected": [],
         },
@@ -248,6 +262,13 @@ def test_report_counts_match_the_summary_on_boundary_rows(tmp_path: Path) -> Non
         finalization["pendingCount"],
         finalization["rejectedCount"],
     ) == (exact["activeCount"], exact["pendingCount"], exact["rejectedCount"])
+
+    assert finalization["pendingParkedCount"] == exact["pendingParkedCount"]
+    assert finalization["pendingReviewBacklogCount"] == exact["pendingReviewBacklogCount"]
+    assert finalization["pendingParkedByReason"]["fetch_failure_retire"] == 1
+    assert report["summary"]["pendingParkedCount"] == exact["pendingParkedCount"]
+    assert report["summary"]["pendingReviewBacklogCount"] == exact["pendingReviewBacklogCount"]
+    assert report["summary"]["pendingCount"] == exact["pendingCount"]
 
     saved = json.loads(report_path.read_text(encoding="utf-8"))
     assert saved["runtime"]["registryFinalization"] == finalization
@@ -383,6 +404,7 @@ def test_finalize_refresh_writes_read_view_counts_without_a_report_read(
         dict(_DEFERRED_PENDING),
         dict(_HIDDEN_PENDING),
         dict(_SETTLED_PENDING),
+        dict(_PARKED_PENDING),
     ]
     paths = _paths(tmp_path)
     save_registry_state_atomic(
@@ -412,6 +434,8 @@ def test_finalize_refresh_writes_read_view_counts_without_a_report_read(
     live_exact = reader.get_exact_summary_payload()
     assert live_exact["activeCount"] == publish_exact["activeCount"] - 1
     assert live_exact["pendingCount"] == publish_exact["pendingCount"] + 1
+    assert live_exact["pendingParkedCount"] == publish_exact["pendingParkedCount"] + 1
+    assert live_exact["pendingReviewBacklogCount"] == publish_exact["pendingReviewBacklogCount"]
     stored = json.loads(report_path.read_text(encoding="utf-8"))
     assert stored["runtime"]["registryFinalization"]["activeCount"] != live_exact["activeCount"]
 
@@ -432,6 +456,10 @@ def test_finalize_refresh_writes_read_view_counts_without_a_report_read(
         live_exact["pendingCount"],
         live_exact["rejectedCount"],
     )
+    assert finalization["pendingParkedCount"] == live_exact["pendingParkedCount"]
+    assert finalization["pendingReviewBacklogCount"] == live_exact["pendingReviewBacklogCount"]
+    assert stored["summary"]["pendingParkedCount"] == live_exact["pendingParkedCount"]
+    assert stored["summary"]["pendingReviewBacklogCount"] == live_exact["pendingReviewBacklogCount"]
 
     # The report-read reconciliation is now a no-op: no persist, no extra sync.
     persisted: list[Any] = []

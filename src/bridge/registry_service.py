@@ -62,6 +62,7 @@ from src.source_registry import (
     unique_sources,
 )
 from src.source_registry_io_paths import _registry_metadata_path_for
+from src.source_registry_pending_pool import pending_pool_counts
 from src.source_registry_publish import (
     publish_state_and_export,
     repair_json_export_from_authority,
@@ -1027,6 +1028,7 @@ class RegistryService:
         tombstones = self.load_tombstones()
         return {
             **self.summarize_state(state),
+            **pending_pool_counts(pending_rows),
             "tombstoneCount": len(tombstones),
             "hiddenPendingCount": sum(1 for row in pending_rows if is_hidden_from_default(row)),
             "deferredPendingCount": sum(1 for row in pending_rows if is_deferred_pending(row)),
@@ -1077,6 +1079,12 @@ class RegistryService:
             "hiddenPendingCount": int(pending_summary.get("hiddenCount") or 0),
             "deferredPendingCount": int(pending_summary.get("deferredCount") or 0),
             "duplicatePendingCount": int(pending_summary.get("duplicateCount") or 0),
+            "pendingParkedCount": int(pending_summary.get("pendingParkedCount") or 0),
+            "pendingReviewBacklogCount": int(pending_summary.get("pendingReviewBacklogCount") or 0),
+            "pendingParkedByReason": dict(pending_summary.get("pendingParkedByReason") or {}),
+            "pendingReviewBacklogByReason": dict(
+                pending_summary.get("pendingReviewBacklogByReason") or {}
+            ),
             "invalidRowsCount": int(active_summary.get("invalidCount") or 0)
             + int(pending_summary.get("invalidCount") or 0)
             + int(rejected_summary.get("invalidCount") or 0),
@@ -1104,6 +1112,10 @@ class RegistryService:
             "reason": "",
             "activeCount": 0,
             "pendingCount": 0,
+            "pendingParkedCount": 0,
+            "pendingReviewBacklogCount": 0,
+            "pendingParkedByReason": {},
+            "pendingReviewBacklogByReason": {},
             "rejectedCount": 0,
             "tombstoneCount": 0,
             "stateHash": "",

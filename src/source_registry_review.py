@@ -16,6 +16,7 @@ from typing import Any
 
 from src.source_registry_board_identity import board_identity, chain_identity
 from src.source_registry_identity import source_identity
+from src.source_registry_pending_pool import pending_pool_counts
 from src.source_registry_state import is_deferred_pending, is_hidden_from_default
 
 _ATTEMPT_FIELDS = (
@@ -167,8 +168,12 @@ class PendingReviewIndex:
     without_evidence_count: int
     hidden_count: int
     deferred_count: int
+    parked_count: int
+    review_backlog_count: int
+    parked_by_reason: dict[str, int]
+    review_backlog_by_reason: dict[str, int]
 
-    def summary_counts(self) -> dict[str, int]:
+    def summary_counts(self) -> dict[str, Any]:
         return {
             "pendingCount": self.pending_count,
             "pendingChainCount": self.chain_count,
@@ -177,6 +182,10 @@ class PendingReviewIndex:
             "pendingWithoutFetchEvidenceCount": self.without_evidence_count,
             "hiddenPendingCount": self.hidden_count,
             "deferredPendingCount": self.deferred_count,
+            "pendingParkedCount": self.parked_count,
+            "pendingReviewBacklogCount": self.review_backlog_count,
+            "pendingParkedByReason": dict(self.parked_by_reason),
+            "pendingReviewBacklogByReason": dict(self.review_backlog_by_reason),
         }
 
 
@@ -303,6 +312,7 @@ def build_pending_review_index(
             identity, evidence, exact_matches, chains_by_row, chains
         )
 
+    pending_pool = pending_pool_counts(pending_rows)
     return PendingReviewIndex(
         annotations=annotations,
         chains=chains,
@@ -313,6 +323,10 @@ def build_pending_review_index(
         without_evidence_count=without_evidence,
         hidden_count=sum(1 for row in pending_rows if is_hidden_from_default(row)),
         deferred_count=sum(1 for row in pending_rows if is_deferred_pending(row)),
+        parked_count=int(pending_pool["pendingParkedCount"]),
+        review_backlog_count=int(pending_pool["pendingReviewBacklogCount"]),
+        parked_by_reason=dict(pending_pool["pendingParkedByReason"]),
+        review_backlog_by_reason=dict(pending_pool["pendingReviewBacklogByReason"]),
     )
 
 

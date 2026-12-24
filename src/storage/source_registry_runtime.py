@@ -20,6 +20,7 @@ from src.shared.text_utils import clean_text as _shared_clean_text
 from src.shared.utils import int_or_default
 from src.shared.utils import now_iso as _shared_now_iso
 from src.source_registry_identity import source_identity
+from src.source_registry_pending_pool import pending_pool_counts
 from src.storage.baluffo_store import DEFAULT_BATCH_SIZE, BaluffoStore
 
 SOURCE_REGISTRY_SCHEMA_VERSION = 1
@@ -299,6 +300,8 @@ class SourceRegistryRuntimeStore:
         if expected_tombstone_hash and tombstone_hash != expected_tombstone_hash:
             raise ValueError("source registry generation tombstone hash mismatch")
         now = self._now_iso()
+        pending_pool = pending_pool_counts(state["pending"])
+        summary_payload = {"generation": registry_generation, **pending_pool}
 
         def publish(conn: Any) -> None:
             conn.execute(
@@ -322,7 +325,7 @@ class SourceRegistryRuntimeStore:
                     SOURCE_REGISTRY_SCHEMA_VERSION,
                     now,
                     now,
-                    _json_dumps({"generation": registry_generation}),
+                    _json_dumps(summary_payload),
                 ),
             )
 
@@ -446,15 +449,36 @@ class SourceRegistryRuntimeStore:
                 "tombstoneHash": "",
                 "publishedAt": "",
                 "updatedAt": "",
+                "pendingParkedCount": 0,
+                "pendingReviewBacklogCount": 0,
+                "pendingParkedByReason": {},
+                "pendingReviewBacklogByReason": {},
             }
         row = rows[0]
+        generation = _clean_text(row.get("current_generation"))
+        payload = _json_loads_object(row.get("payload_json"))
+        if "pendingParkedCount" not in payload or "pendingReviewBacklogCount" not in payload:
+            if generation:
+                pending_pool = pending_pool_counts(
+                    self.state_for_generation(generation).get("pending") or []
+                )
+                payload = {**payload, **pending_pool}
+            else:
+                payload = {
+                    **payload,
+                    **pending_pool_counts([]),
+                }
         return {
-            "generation": _clean_text(row.get("current_generation")),
+            "generation": generation,
             "reason": _clean_text(row.get("reason")),
             "activeCount": int_or_default(row.get("active_count")),
             "pendingCount": int_or_default(row.get("pending_count")),
             "rejectedCount": int_or_default(row.get("rejected_count")),
             "tombstoneCount": int_or_default(row.get("tombstone_count")),
+            "pendingParkedCount": int_or_default(payload.get("pendingParkedCount")),
+            "pendingReviewBacklogCount": int_or_default(payload.get("pendingReviewBacklogCount")),
+            "pendingParkedByReason": dict(payload.get("pendingParkedByReason") or {}),
+            "pendingReviewBacklogByReason": dict(payload.get("pendingReviewBacklogByReason") or {}),
             "stateHash": _clean_text(row.get("state_hash")),
             "tombstoneHash": _clean_text(row.get("tombstone_hash")),
             "publishedAt": _clean_text(row.get("published_at")),
