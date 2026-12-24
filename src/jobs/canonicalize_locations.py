@@ -28,6 +28,7 @@ from src.jobs.common.heuristics import (
 )
 from src.jobs.common.non_job_rows import classify_non_job_row, repair_non_job_row
 from src.jobs.common.parsing import normalize_contract_type
+from src.jobs.common.smartrecruiters_identity import posting_evidence_fields
 from src.jobs.job_link_company import company_from_job_link
 from src.jobs.models import CanonicalJob, RawJob
 from src.jobs.normalizers import normalize_country, normalize_sector, normalize_work_type
@@ -206,7 +207,7 @@ def _normalize_source_bundle(value: Any) -> list[dict[str, Any]]:
     for item in entries:
         if not isinstance(item, dict):
             continue
-        normalized_item = {
+        normalized_item: dict[str, Any] = {
             "source": clean_text(item.get("source")),
             "sourceJobId": clean_text(item.get("sourceJobId")),
             "jobLink": normalize_url(item.get("jobLink")),
@@ -214,6 +215,7 @@ def _normalize_source_bundle(value: Any) -> list[dict[str, Any]]:
             "adapter": clean_text(item.get("adapter")),
             "studio": sanitize_public_text(item.get("studio")),
         }
+        normalized_item.update(posting_evidence_fields(item))
         token = "|".join(
             [
                 norm_text(normalized_item.get("source")),
@@ -235,16 +237,16 @@ def _default_source_bundle(
     adapter: str,
     studio: str,
 ) -> list[dict[str, Any]]:
-    return [
-        {
-            "source": source,
-            "sourceJobId": clean_text(raw.get("sourceJobId") or raw.get("id")),
-            "jobLink": normalize_url(raw.get("jobLink")),
-            "postedAt": to_iso(raw.get("postedAt")),
-            "adapter": adapter,
-            "studio": studio,
-        }
-    ]
+    item: dict[str, Any] = {
+        "source": source,
+        "sourceJobId": clean_text(raw.get("sourceJobId") or raw.get("id")),
+        "jobLink": normalize_url(raw.get("jobLink")),
+        "postedAt": to_iso(raw.get("postedAt")),
+        "adapter": adapter,
+        "studio": studio,
+    }
+    item.update(posting_evidence_fields(raw))
+    return [item]
 
 
 def _has_structured_location(details: dict[str, Any]) -> bool:

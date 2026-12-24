@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -44,6 +46,112 @@ def smartrecruiters_job_identity_from_url(url: Any) -> tuple[str, str]:
             company_slug, posting_id = match.groups()
             return norm_text(company_slug), posting_id
     return "", ""
+
+
+def smartrecruiters_active_flag(value: Any) -> bool | None:
+    """The API ``active`` flag carried by a SmartRecruiters payload row.
+
+    Only a real boolean from the API counts. A missing flag stays unknown; callers
+    must not infer liveness from the public page status, because expired postings
+    still answer HTTP 200.
+    """
+    if not isinstance(value, Mapping):
+        return None
+    active = value.get("active")
+    return active if isinstance(active, bool) else None
+
+
+def is_smartrecruiters_evidence_entry(item: Mapping[str, Any]) -> bool:
+    """Whether a source-bundle entry belongs to a SmartRecruiters posting."""
+    source = clean_text(item.get("source")).lower()
+    adapter = clean_text(item.get("adapter")).lower()
+    source_job_id = clean_text(item.get("sourceJobId")).lower()
+    job_link = clean_text(item.get("jobLink")).lower()
+    return (
+        source.startswith("smartrecruiters")
+        or adapter == "smartrecruiters"
+        or source_job_id.startswith("smartrecruiters:")
+        or "smartrecruiters.com/" in job_link
+    )
+
+
+def posting_evidence_fields(item: Mapping[str, Any]) -> dict[str, Any]:
+    """Optional posting evidence carried in a source-bundle entry."""
+    fields: dict[str, Any] = {}
+    if isinstance(item.get("active"), bool):
+        fields["active"] = item["active"]
+    posting_uuid = clean_text(item.get("uuid") or item.get("postingUuid"))
+    if posting_uuid:
+        fields["uuid"] = posting_uuid
+    body_hash = clean_text(item.get("bodyHash") or item.get("bodyFingerprint"))
+    if body_hash:
+        fields["bodyHash"] = body_hash.lower()
+    return fields
+
+
+def smartrecruiters_detail_evidence(value: Any) -> dict[str, Any]:
+    """Evidence fields from a SmartRecruiters posting detail payload."""
+    if not isinstance(value, Mapping):
+        return {"active": None, "uuid": "", "bodyHash": ""}
+    return {
+        "active": smartrecruiters_active_flag(value),
+        "uuid": clean_text(value.get("uuid") or value.get("postingUuid")),
+        "bodyHash": smartrecruiters_body_hash(value),
+    }
+
+
+def _smartrecruiters_section_text(section: Any) -> str:
+    if isinstance(section, str):
+        return section
+    if isinstance(section, Mapping):
+        for key in ("text", "content", "body"):
+            value = section.get(key)
+            if isinstance(value, str):
+                return value
+    return ""
+
+
+def _smartrecruiters_job_ad_sections(value: Mapping[str, Any]) -> Mapping[str, Any]:
+    job_ad = value.get("jobAd")
+    raw_sections: Any = None
+    if isinstance(job_ad, Mapping):
+        raw_sections = job_ad.get("sections")
+    if not isinstance(raw_sections, Mapping):
+        raw_sections = value.get("sections")
+    return raw_sections if isinstance(raw_sections, Mapping) else {}
+
+
+def smartrecruiters_body_hash(value: Any) -> str:
+    """A stable hash of the SmartRecruiters job body sections used for duplicate proof.
+
+    The API splits a posting into ``jobDescription``, ``qualifications``,
+    ``additionalInformation`` and ``companyDescription``. The first three are the job
+    body; ``companyDescription`` is company boilerplate and can differ between two
+    postings for the same job, so it is deliberately excluded. The raw section text
+    is hashed byte-for-byte (sorted by section key) so a repost with the same body
+    produces the same hash.
+    """
+    if not isinstance(value, Mapping):
+        return ""
+    explicit = clean_text(value.get("bodyHash") or value.get("bodyFingerprint"))
+    if explicit:
+        return explicit.lower()
+    job_ad = value.get("jobAd")
+    if isinstance(job_ad, str):
+        return hashlib.sha256(job_ad.encode("utf-8")).hexdigest() if job_ad.strip() else ""
+    eligible: dict[str, str] = {}
+    for key, section in _smartrecruiters_job_ad_sections(value).items():
+        section_text = _smartrecruiters_section_text(section)
+        if str(key) != "companyDescription" and section_text.strip():
+            eligible[str(key)] = section_text
+    if not eligible:
+        return ""
+    payload = json.dumps(
+        sorted(eligible.items()),
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def smartrecruiters_company_slug_from_source_job_id(value: Any) -> str:

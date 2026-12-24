@@ -27,6 +27,7 @@ from src.jobs.adapters import provider_parsers as _provider_parsers
 from src.jobs.adapters.plugins.types import AdapterPluginContext, SimpleAdapterPlugin
 from src.jobs.common.diagnostics import set_source_diagnostics
 from src.jobs.common.fetch import fetch_with_retries
+from src.jobs.common.smartrecruiters_identity import smartrecruiters_detail_evidence
 from src.jobs.models import RawJob
 from src.jobs.registry import registry_entries
 from src.jobs.text_utils import clean_text
@@ -63,6 +64,8 @@ FetchPayload = Callable[[str, dict[str, str] | None], Any]
 SourceSlug = Callable[[dict[str, object]], str]
 
 JSON_FEED_SOURCE_FETCH_CONCURRENCY = 6
+SMARTRECRUITERS_DETAIL_CONCURRENCY = 4
+SMARTRECRUITERS_DETAIL_PACING_S = 0.05
 WORKABLE_SOURCE_FETCH_CONCURRENCY = 1
 WORKABLE_REQUEST_MIN_INTERVAL_S = 1.0
 WORKABLE_429_COOLDOWN_MINUTES = 60
@@ -387,6 +390,125 @@ def _parse_json_feed_payload(
     source: dict[str, object], payload: Any, studio: str, spec: JsonFeedSpec
 ) -> tuple[list[RawJob], dict[str, Any]]:
     return spec.parser(payload, _source_value(source, spec), studio)
+
+
+_SMARTRECRUITERS_DETAIL_EXCEPTIONS = (
+    *EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS,
+    ValueError,
+    TypeError,
+)
+
+
+def _smartrecruiters_detail_target(
+    row: Mapping[str, Any], source: dict[str, object], spec: JsonFeedSpec
+) -> tuple[str, str]:
+    source_job_id = clean_text(row.get("sourceJobId"))
+    match = re.match(r"^smartrecruiters:[^:]+:(\d+)$", source_job_id)
+    posting_id = match.group(1) if match else ""
+    if not posting_id:
+        link = clean_text(row.get("jobLink"))
+        link_match = re.search(r"/(?:postings/)?(\d+)(?:-[^/?#]+)?/?$", link)
+        posting_id = link_match.group(1) if link_match else ""
+    if not posting_id:
+        return "", ""
+    endpoint = _build_json_feed_url(source, spec)
+    base = endpoint.split("?", 1)[0].rstrip("/")
+    if base.endswith("/postings"):
+        return f"{base}/{posting_id}", posting_id
+    endpoint_match = re.match(r"^(https?://[^/]+/v1/companies/[^/]+/postings)", base)
+    if endpoint_match:
+        return f"{endpoint_match.group(1)}/{posting_id}", posting_id
+    company_id = clean_text(source.get("company_id"))
+    if company_id:
+        return (
+            f"https://api.smartrecruiters.com/v1/companies/{company_id}/postings/{posting_id}",
+            posting_id,
+        )
+    return "", ""
+
+
+def _enrich_smartrecruiters_rows_with_detail(
+    rows: list[RawJob],
+    *,
+    source: dict[str, object],
+    spec: JsonFeedSpec,
+    fetch_text: Callable[[str, int], str],
+    timeout_s: int,
+    retries: int,
+    backoff_s: float,
+    pacer: _RequestPacer | None = None,
+) -> None:
+    """Attach API ``active``/uuid/body evidence from each posting detail.
+
+    The list endpoint only returns currently active postings and omits ``active``
+    and ``jobAd``. The detail endpoint is the only API source of the real
+    ``active`` flag (an expired posting answers ``active: false`` while its public
+    page still returns HTTP 200) and of the body sections. A failed detail fetch
+    leaves the list-row evidence in place; it must not discard the posting.
+    """
+    pairs = [(row, *_smartrecruiters_detail_target(row, source, spec)) for row in rows]
+    pairs = [(row, url, posting_id) for row, url, posting_id in pairs if url]
+    if not pairs:
+        return
+    deadline = time.monotonic() + max(1.0, float(timeout_s or 0)) if timeout_s else None
+
+    def enrich(pair: tuple[RawJob, str, str]) -> None:
+        row, url, posting_id = pair
+        if deadline is not None and time.monotonic() > deadline:
+            return
+        if pacer is not None:
+            pacer.wait()
+        detail_payload = _fetch_smartrecruiters_detail(
+            url, fetch_text, timeout_s, retries, backoff_s
+        )
+        if detail_payload is None:
+            return
+        _apply_smartrecruiters_detail_evidence(row, detail_payload, posting_id)
+
+    workers = min(SMARTRECRUITERS_DETAIL_CONCURRENCY, len(pairs))
+    if workers <= 1:
+        for pair in pairs:
+            enrich(pair)
+        return
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        list(executor.map(enrich, pairs))
+
+
+def _fetch_smartrecruiters_detail(
+    url: str,
+    fetch_text: Callable[[str, int], str],
+    timeout_s: int,
+    retries: int,
+    backoff_s: float,
+) -> dict[str, Any] | None:
+    try:
+        payload = json.loads(
+            _fetch_json_text(
+                url,
+                fetch_text,
+                timeout_s,
+                min(max(0, int(retries or 0)), 1),
+                backoff_s,
+            )
+        )
+    except _SMARTRECRUITERS_DETAIL_EXCEPTIONS:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _apply_smartrecruiters_detail_evidence(
+    row: RawJob, detail_payload: dict[str, Any], posting_id: str
+) -> None:
+    returned_id = clean_text(detail_payload.get("id") or detail_payload.get("postingId"))
+    if returned_id and returned_id != posting_id:
+        return
+    evidence = smartrecruiters_detail_evidence(detail_payload)
+    if evidence.get("active") is not None:
+        row["active"] = evidence["active"]
+    if evidence.get("uuid"):
+        row["uuid"] = evidence["uuid"]
+    if evidence.get("bodyHash"):
+        row["bodyHash"] = evidence["bodyHash"]
 
 
 JSON_FEED_SPECS: dict[str, JsonFeedSpec] = {
@@ -970,13 +1092,34 @@ def _json_feed_plugin(adapter_name: str) -> SimpleAdapterPlugin:
         retries = kwargs["retries"]
         backoff_s = kwargs["backoff_s"]
         retry_after = _retry_after_seconds if spec.honor_retry_after else None
+        detail_pacer = (
+            _RequestPacer(SMARTRECRUITERS_DETAIL_PACING_S)
+            if adapter_name == "smartrecruiters"
+            else None
+        )
+
+        def parse_and_enrich(
+            source: dict[str, object], payload: Any, studio: str
+        ) -> tuple[list[RawJob], dict[str, Any]]:
+            rows, stats = _parse_json_feed_payload(source, payload, studio, spec)
+            if adapter_name == "smartrecruiters" and rows:
+                _enrich_smartrecruiters_rows_with_detail(
+                    rows,
+                    source=source,
+                    spec=spec,
+                    fetch_text=fetch_text,
+                    timeout_s=timeout_s,
+                    retries=retries,
+                    backoff_s=backoff_s,
+                    pacer=detail_pacer,
+                )
+            return rows, stats
+
         return _run_json_feed_sources(
             adapter_name=adapter_name,
             registry_adapter=registry_adapter,
             default_error=spec.default_error,
-            parse_payload_with_stats=lambda source, payload, studio: _parse_json_feed_payload(
-                source, payload, studio, spec
-            ),
+            parse_payload_with_stats=parse_and_enrich,
             build_url=lambda source: _build_json_feed_url(source, spec),
             source_slug=lambda source: _json_feed_board_slug(source, spec),
             fetch_payload=lambda endpoint, capture: _fetch_json_feed_payload(

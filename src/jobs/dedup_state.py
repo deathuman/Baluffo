@@ -17,6 +17,7 @@ from src.jobs.canonicalize import (
     normalize_url,
     to_iso,
 )
+from src.jobs.common.smartrecruiters_identity import posting_evidence_fields
 from src.jobs.dedup_identity import (
     _LOCATION_DEDUP_WORKING_SAMPLE_LIMIT,
     _SOURCE_BUNDLE_OUTPUT_SAMPLE_LIMIT,
@@ -33,7 +34,7 @@ from src.jobs.text_utils import (
 
 
 def _normalized_bundle_item(item: dict[str, Any]) -> dict[str, Any]:
-    return {
+    normalized: dict[str, Any] = {
         "source": clean_text(item.get("source")),
         "sourceJobId": clean_text(item.get("sourceJobId")),
         "jobLink": normalize_url(item.get("jobLink")),
@@ -41,6 +42,8 @@ def _normalized_bundle_item(item: dict[str, Any]) -> dict[str, Any]:
         "adapter": clean_text(item.get("adapter")),
         "studio": clean_text(item.get("studio")),
     }
+    normalized.update(posting_evidence_fields(item))
+    return normalized
 
 
 def _bundle_key(item: dict[str, Any]) -> str:
@@ -53,9 +56,17 @@ def _bundle_key(item: dict[str, Any]) -> str:
     )
 
 
+def _merge_bundle_entry_evidence(existing: dict[str, Any], incoming: dict[str, Any]) -> None:
+    if isinstance(incoming.get("active"), bool):
+        existing["active"] = incoming["active"]
+    for field in ("uuid", "bodyHash"):
+        if clean_text(incoming.get(field)):
+            existing[field] = incoming[field]
+
+
 def _merge_source_bundle(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     bundle: list[dict[str, Any]] = []
-    seen = set()
+    by_key: dict[str, dict[str, Any]] = {}
     for row in rows:
         entries = row.get("sourceBundle")
         if not isinstance(entries, list):
@@ -65,9 +76,10 @@ def _merge_source_bundle(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 continue
             normalized_item = _normalized_bundle_item(item)
             key = _bundle_key(normalized_item)
-            if key in seen:
+            if key in by_key:
+                _merge_bundle_entry_evidence(by_key[key], normalized_item)
                 continue
-            seen.add(key)
+            by_key[key] = normalized_item
             bundle.append(normalized_item)
     return bundle
 
@@ -125,13 +137,24 @@ def _extend_source_bundle_state(
     incoming_bundle = _merge_source_bundle([incoming])
     incoming_count = _source_bundle_count_from_row(incoming, incoming_bundle)
     added = 0
+    evidence_incoming = False
     for item in incoming_bundle:
         key = _bundle_key(item)
         if key in keys:
+            if not evidence_incoming:
+                evidence_incoming = any(
+                    clean_text(item.get(field)) for field in ("uuid", "bodyHash")
+                ) or isinstance(item.get("active"), bool)
             continue
         keys.add(key)
         bundle.append(item)
         added += 1
+    if evidence_incoming:
+        by_key = {_bundle_key(existing): existing for existing in bundle}
+        for item in incoming_bundle:
+            existing = by_key.get(_bundle_key(item))
+            if existing is not None:
+                _merge_bundle_entry_evidence(existing, item)
     hidden_incoming_count = max(0, incoming_count - len(incoming_bundle))
     return max(count + added + hidden_incoming_count, len(keys), count)
 

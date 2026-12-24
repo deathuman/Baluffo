@@ -14,6 +14,10 @@ from typing import Any
 from urllib.parse import urljoin, urlparse, urlunparse
 
 from src.dover_board_urls import dover_board_slug
+from src.jobs.common.smartrecruiters_identity import (
+    smartrecruiters_active_flag,
+    smartrecruiters_body_hash,
+)
 from src.jobs.game_detection import looks_like_game_job
 from src.jobs.models import RawJob
 from src.jobs.normalizers import normalize_country
@@ -549,7 +553,11 @@ def parse_lever_jobs_payload(
 def parse_smartrecruiters_jobs_payload_with_stats(
     payload: Any, company_id: str, fallback_company: str = ""
 ) -> tuple[list[RawJob], dict[str, Any]]:
-    raw_rows = _as_list(_as_dict(payload).get("content"))
+    payload_dict = _as_dict(payload)
+    raw_rows = _as_list(payload_dict.get("content"))
+    if not raw_rows and clean_text(payload_dict.get("id")) and clean_text(payload_dict.get("name")):
+        # The posting detail endpoint returns one posting object, not a content list.
+        raw_rows = [payload_dict]
     drop_counts = _drop_counts(*DROP_REASONS)
     jobs: list[RawJob] = []
     company = clean_text(fallback_company) or company_id
@@ -590,6 +598,12 @@ def parse_smartrecruiters_jobs_payload_with_stats(
         if not looks_like_game_job(title, company, tags, url=link):
             drop_counts["non_game_job"] += 1
             continue
+        active_flag = smartrecruiters_active_flag(row)
+        # The SmartRecruiters list endpoint returns only active postings. If the
+        # API omits the flag on a listed row, the listing itself is the API's live
+        # signal; an explicit API false/true always wins. Never infer this from
+        # the public page, which returns HTTP 200 for expired postings too.
+        active = active_flag if active_flag is not None else True
         jobs.append(
             {
                 "sourceJobId": f"smartrecruiters:{company_id}:{posting_id or hashlib.sha1(title.encode('utf-8')).hexdigest()[:10]}",
@@ -604,6 +618,9 @@ def parse_smartrecruiters_jobs_payload_with_stats(
                 "postedAt": row.get("releasedDate") or row.get("createdOn"),
                 "locations": location_details.get("locations") or [],
                 "locationSummary": clean_text(location_details.get("locationSummary")),
+                "active": active,
+                "uuid": clean_text(row.get("uuid")),
+                "bodyHash": smartrecruiters_body_hash(row),
             }
         )
     return jobs, _parse_stats(len(raw_rows), jobs, drop_counts)

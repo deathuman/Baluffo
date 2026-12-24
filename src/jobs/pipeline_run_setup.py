@@ -37,6 +37,7 @@ from src.jobs.common.contracts_static_suppression_policy import (
     read_prior_static_suppression_evidence,
 )
 from src.jobs.common.contracts_task_state import normalize_task_state_payload
+from src.jobs.common.smartrecruiters_identity import is_smartrecruiters_evidence_entry
 from src.jobs.fetch_failure_retirement import (
     build_fetch_failure_retirement_summary,
     retire_stuck_static_sources,
@@ -181,6 +182,12 @@ def canonicalize_existing_output_row(
     source_bundle = row.get("sourceBundle")
     if isinstance(source_bundle, list):
         bundle_rows = [dict(item) for item in source_bundle if isinstance(item, dict)]
+        for item in bundle_rows:
+            # ``active`` is current-fetch evidence. A carried row was not checked
+            # in this run, so its previous SmartRecruiters live flag must not beat
+            # a fresh row.
+            if is_smartrecruiters_evidence_entry(item):
+                item.pop("active", None)
         if bundle_rows:
             updates["sourceBundle"] = bundle_rows
             updates["sourceBundleCount"] = max(
