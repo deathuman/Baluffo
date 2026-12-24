@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -43,7 +44,7 @@ def test_seed_unarmed_bloated_data_root_leaves_freelist_and_no_journal() -> None
         assert seeded["journalPresent"] is False
         assert not Path(seeded["journalPath"]).exists()
         assert seeded["freelistBytes"] >= 1024 * 1024
-        with sqlite3.connect(data_dir / "baluffo-runtime.db") as conn:
+        with closing(sqlite3.connect(data_dir / "baluffo-runtime.db")) as conn:
             freelist_count = int(conn.execute("PRAGMA freelist_count").fetchone()[0])
         assert freelist_count > 0
 
