@@ -299,4 +299,8 @@ def test_standard_static_plugin_empty_listing_sets_parser_stale_meta(
         "extractorHint": empty_hint,
         "detailFetchRequired": False,
         "detailTraversalMode": "listing_only",
+        "pagesFetched": 1,
+        "totalReported": 0,
+        "paginationPagesNotFetched": 0,
+        "paginationTruncated": False,
     }
