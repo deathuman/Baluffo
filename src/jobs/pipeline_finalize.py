@@ -48,7 +48,6 @@ from src.jobs.availability_schedule import (
 from src.jobs.availability_tombstones import (
     TOMBSTONE_ARTIFACT_NAME,
     read_availability_tombstones,
-    reconcile_availability_tombstones,
     write_availability_tombstones,
 )
 from src.jobs.common.browser_fallback_policy import (
@@ -86,6 +85,10 @@ from src.jobs.fetch_failure_retirement import (
     select_fetch_failure_retirement_candidates,
 )
 from src.jobs.finalize_row_sanitize import sanitize_finalize_rows_with_stats
+from src.jobs.lifecycle_removal_owner import (
+    commit_lifecycle_and_tombstones,
+    sync_tombstones_with_lifecycle,
+)
 from src.jobs.models import CanonicalJob
 from src.jobs.pipeline_runtime_summary import (
     record_setup_progress_count,
@@ -159,6 +162,12 @@ from .finalize_availability import (
 )
 from .finalize_availability import (
     apply_closed_missing_feed_counts as apply_closed_missing_feed_counts,
+)
+from .finalize_availability import (
+    capture_removed_dedupe_rows as capture_removed_dedupe_rows,
+)
+from .finalize_availability import (
+    capture_sector_removed_rows as capture_sector_removed_rows,
 )
 from .finalize_availability import (
     close_available_lifecycle_rows_missing_from_feed as close_available_lifecycle_rows_missing_from_feed,
@@ -896,6 +905,9 @@ def finalize_pipeline_run(
             non_job_rows_removed,
             non_job_rows_removed_by_group,
         )
+    removed_canonical_rows_by_id = capture_removed_dedupe_rows(
+        canonical_rows, dedupe_input_ids, deduped_rows
+    )
     # Setup captured the previous terminal report's identity before its first
     # progress write replaced it; only a preserved feed needs that identity.
     preserved_run_identity = dict(preserved_run_identity or {}) if preserved_previous else {}
@@ -994,6 +1006,12 @@ def finalize_pipeline_run(
         timings=finalization_timings,
     ):
         gated_rows, _sector_gate_dropped = _apply_sector_gate(row_views, source_reports)
+        sector_removed_ids = capture_sector_removed_rows(
+            row_views,
+            gated_rows,
+            removed_canonical_rows_by_id,
+            dropped=_sector_gate_dropped,
+        )
         deduped_payload_rows: list[dict[str, Any]] = [mutable_payload(row) for row in gated_rows]
         dedup_stats["outputCount"] = len(deduped_payload_rows)
         if _sector_gate_dropped:
@@ -1054,11 +1072,15 @@ def finalize_pipeline_run(
                 payload_rows=deduped_payload_rows,
                 lifecycle_fingerprint_at_setup=lifecycle_state_fingerprint,
             )
+            existing_tombstones = read_availability_tombstones(tombstone_path)
             closed_missing_from_feed = close_available_lifecycle_rows_missing_from_feed(
                 lifecycle_rows,
                 deduped_payload_rows,
                 observed_availability_ids=observed_availability_ids,
                 dedupe_input_availability_ids=dedupe_input_ids,
+                extra_removed_availability_ids=sector_removed_ids,
+                tombstones=existing_tombstones,
+                canonical_rows_by_id=removed_canonical_rows_by_id,
                 finished_at=lifecycle_finished_at,
             )
             apply_closed_missing_feed_counts(lifecycle_counts_map, closed_missing_from_feed)
@@ -1066,14 +1088,12 @@ def finalize_pipeline_run(
                 deduped_payload_rows, location_quality_audit
             )
             dedup_stats["outputCount"] = len(deduped_payload_rows)
-            tombstones = reconcile_availability_tombstones(
-                read_availability_tombstones(tombstone_path),
+            tombstones = sync_tombstones_with_lifecycle(
+                existing_tombstones,
                 before_rows=pre_lifecycle_rows,
                 after_rows=deduped_payload_rows,
                 lifecycle_rows=lifecycle_rows,
-            )
-            write_availability_tombstones(
-                tombstone_path, tombstones, updated_at=lifecycle_finished_at
+                canonical_rows_by_id=removed_canonical_rows_by_id,
             )
             write_identity_quarantine(
                 quarantine_path,
@@ -1092,12 +1112,22 @@ def finalize_pipeline_run(
             )
             written_outputs["availabilityHistory"] = bool(availability["wroteHistory"])
             written_outputs["availabilitySweepPlan"] = bool(availability["wroteSweep"])
-            write_job_lifecycle_state(paths.lifecycle_state_path, lifecycle_rows)
-            _write_lifecycle_archive_rows(
-                lifecycle_state_path=paths.lifecycle_state_path,
+            commit_lifecycle_and_tombstones(
+                lifecycle_path=paths.lifecycle_state_path,
+                lifecycle_rows=lifecycle_rows,
+                tombstones=tombstones,
+                tombstone_path=tombstone_path,
+                previous_tombstones=existing_tombstones,
+                updated_at=lifecycle_finished_at,
+                lifecycle_writer=lambda path, rows: write_job_lifecycle_state(path, rows),
+                tombstone_writer=lambda path, rows, **kwargs: write_availability_tombstones(
+                    path, rows, **kwargs
+                ),
+                archive_writer=lambda **kwargs: _write_lifecycle_archive_rows(**kwargs),
                 archive_rows_by_year=lifecycle_archive_rows_by_year,
             )
         del pre_lifecycle_rows
+        del removed_canonical_rows_by_id
         _log_rss("after output rows")
         availability_sweep_plan = availability["sweep"]
         source_direct_conflicts = availability["conflicts"]

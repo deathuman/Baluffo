@@ -18,6 +18,7 @@ import src.bridge.task_launch_jobs_feed as jobs_feed_module
 from src.bridge.job_availability_service import JobAvailabilityService
 from src.jobs.state_lifecycle import read_job_lifecycle_state
 from src.shared.json_io import read_json
+from tests.helpers.lifecycle_owner_checks import assert_no_tombstone_points_at_archived_row
 from tests.helpers.pipeline_store_shapes import (
     CHECKPOINT_NAME,
     HISTORY_NAME,
@@ -162,7 +163,7 @@ def test_fetch_that_dedupes_duplicates_leaves_no_orphan_and_sweep_stays_clean(
     post_mirror = store_agreement(data_dir, expected_sqlite=True, check_plan=True)
     assert post_mirror["ok"], post_mirror["checks"]
     assert post_mirror["counts"]["sqlite"] == 6
-    assert post_mirror["counts"]["tombstones"] == len(closed_ids)
+    assert post_mirror["counts"]["tombstones"] == len(closed_ids) + len(closed_merged_away)
 
     links = _links_by_availability_id(data_dir)
     diagnostics = _capture_diagnostics(monkeypatch)
@@ -264,11 +265,17 @@ def test_mixed_store_pipeline_and_sweep_agree_after_each_stage(
     assert len(plan_ids) == 12
 
     raw_after_pipeline = _raw_tombstone_rows(data_dir)
-    assert set(raw_after_pipeline) == {
-        *overdue_ids,
-        *closed_ids,
-        *archived_ids,
+    expected_after_pipeline = {
+        availability_id
+        for availability_id, entry in by_id.items()
+        if entry.get("status") == "likely_removed"
     }
+    assert expected_after_pipeline == {
+        *closed_ids,
+        *observed_merged_away,
+    }
+    assert set(raw_after_pipeline) == expected_after_pipeline | set(overdue_ids)
+    assert not (set(raw_after_pipeline) & set(archived_ids))
     assert not (set(raw_after_pipeline) & set(bad_tombstone_ids))
     assert all(
         isinstance(entry.get("canonicalRow"), dict) and entry["canonicalRow"]
@@ -295,7 +302,8 @@ def test_mixed_store_pipeline_and_sweep_agree_after_each_stage(
         check_plan=True,
     )
     assert post_mirror["ok"], post_mirror["checks"]
-    assert post_mirror["counts"]["tombstones"] == 3
+    assert_no_tombstone_points_at_archived_row(data_dir)
+    assert post_mirror["counts"]["tombstones"] == len(expected_after_pipeline | set(overdue_ids))
 
     links = _links_by_availability_id(data_dir)
     closed_feed_ids = set(sorted(feed_ids)[:3])
@@ -372,11 +380,19 @@ def test_mixed_store_pipeline_and_sweep_agree_after_each_stage(
         assert after_by_id[availability_id]["availabilityCheckedAt"] == "2026-12-20T09:00:00+00:00"
 
     raw_tombstones = _raw_tombstone_rows(data_dir)
-    assert set(raw_tombstones) == {
+    expected_after_sweep = {
+        availability_id
+        for availability_id, entry in after_by_id.items()
+        if entry.get("status") == "likely_removed"
+    }
+    assert expected_after_sweep == {
         *closed_feed_ids,
         *closed_ids,
-        *archived_ids,
+        *observed_merged_away,
+        closed_merged_away,
     }
+    assert set(raw_tombstones) == expected_after_sweep
+    assert not (set(raw_tombstones) & set(archived_ids))
     assert all(
         isinstance(entry.get("canonicalRow"), dict) and entry["canonicalRow"]
         for entry in raw_tombstones.values()
@@ -490,7 +506,13 @@ def test_pipeline_store_sweep_failure_rolls_back_and_resume_completes(
     assert agreement["counts"]["feed"] == len(overdue_ids)
     feed_after = read_json(data_dir / "jobs-unified.json", [])
     assert {str(row.get("availabilityId") or "") for row in feed_after} == set(overdue_ids)
-    assert set(_raw_tombstone_rows(data_dir)) == feed_before_sweep
+    after_by_id = _lifecycle_by_id(data_dir)
+    assert set(_raw_tombstone_rows(data_dir)) == {
+        availability_id
+        for availability_id, entry in after_by_id.items()
+        if entry.get("status") == "likely_removed"
+    }
+    assert feed_before_sweep <= set(_raw_tombstone_rows(data_dir)) | set(overdue_ids)
 
 
 def test_seeded_rows_merged_away_by_dedupe_are_closed(tmp_path: Path) -> None:

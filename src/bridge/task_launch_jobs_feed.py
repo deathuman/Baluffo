@@ -99,6 +99,9 @@ class JobsFeedReconciliationSnapshot:
     # Backup of affected rows when an incremental in-place SQLite update must be
     # rolled back.
     feed_backup: Any = None
+    # Tombstone rows staged for this feed transition; the lifecycle owner
+    # writes them with the matching lifecycle rows.
+    tombstones: dict[str, dict[str, Any]] | None = None
 
 
 _EXPORT_STATE_LOCK = threading.Lock()
@@ -672,10 +675,7 @@ def _publish_sqlite_batch_availability(
     *,
     defer_export: bool,
 ) -> JobsFeedReconciliationSnapshot | None:
-    from src.jobs.availability_tombstones import (
-        read_availability_tombstones,
-        write_availability_tombstones,
-    )
+    from src.jobs.availability_tombstones import read_availability_tombstones
 
     try:
         previous_generation = snapshot.generation
@@ -716,14 +716,8 @@ def _publish_sqlite_batch_availability(
         record_operation_duration(
             "availability_sweep.feed_export", (time.perf_counter() - export_started) * 1000.0
         )
-        tombstone_started = time.perf_counter()
-        write_availability_tombstones(tombstone_path, tombstones, updated_at=ctx.now_iso())
-        record_operation_duration(
-            "availability_sweep.tombstone_write",
-            (time.perf_counter() - tombstone_started) * 1000.0,
-        )
         _record_skipped_feed_transitions(ctx, skipped)
-        return replace(snapshot, skipped=skipped, feed_backup=backup)
+        return replace(snapshot, skipped=skipped, feed_backup=backup, tombstones=tombstones)
     except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
         rollback_jobs_feed_reconciliation(ctx, snapshot)
         _record_jobs_feed_diagnostic(
@@ -743,10 +737,7 @@ def _reconcile_jobs_feed_availability_batch_locked(
     ctx: JobsFeedContext, *, entries: dict[str, dict[str, Any]], defer_export: bool = False
 ) -> JobsFeedReconciliationSnapshot | None:
     """Publish availability transitions in one feed rewrite while holding the lock."""
-    from src.jobs.availability_tombstones import (
-        read_availability_tombstones,
-        write_availability_tombstones,
-    )
+    from src.jobs.availability_tombstones import read_availability_tombstones
 
     safe_entries = {
         str(availability_id or "").strip(): entry
@@ -817,9 +808,8 @@ def _reconcile_jobs_feed_availability_batch_locked(
             )
             _write_json_feed_exports(ctx, next_rows)
             _assert_jobs_feed_publish_integrity(ctx, runtime_store)
-            write_availability_tombstones(tombstone_path, tombstones, updated_at=ctx.now_iso())
             _record_skipped_feed_transitions(ctx, skipped)
-            return replace(snapshot, skipped=skipped)
+            return replace(snapshot, skipped=skipped, tombstones=tombstones)
         except (RuntimeError, OSError, TypeError, ValueError) as exc:
             _record_jobs_feed_diagnostic(
                 ctx,
@@ -1096,93 +1086,65 @@ def _stage_removed_non_game_closures(
     tombstones: dict[str, dict[str, Any]],
     targets: list[tuple[str, str, dict[str, Any]]],
     checked_at: str,
-) -> tuple[dict[str, dict[str, Any] | None], str]:
-    from src.jobs.availability_tombstones import capture_availability_tombstone
-    from src.jobs.state_lifecycle import apply_direct_availability_evidence
+) -> str:
+    from src.jobs.lifecycle_removal_owner import apply_direct_removal
 
-    previous_tombstones: dict[str, dict[str, Any] | None] = {}
     for lifecycle_key, availability_id, row in targets:
-        previous_tombstones.setdefault(availability_id, tombstones.get(availability_id))
         evidence = {
             "kind": "direct_closed",
             "confidence": "definitive",
             "checkedAt": checked_at,
             "source": "non_game_cleanup",
         }
-        base_entry = dict(lifecycle.get(lifecycle_key) or {})
-        if not base_entry:
-            base_entry = {
-                "availabilityId": availability_id,
-                "title": str(row.get("title") or "").strip(),
-                "company": str(row.get("company") or "").strip(),
-                "jobLink": str(row.get("jobLink") or "").strip(),
-                "source": str(row.get("source") or "").strip(),
-                "sourceJobId": str(row.get("sourceJobId") or "").strip(),
-                "firstSeenAt": str(row.get("firstSeenAt") or checked_at),
-                "lastSeenAt": str(row.get("lastSeenAt") or checked_at),
-                "dedupKey": str(row.get("dedupKey") or "").strip(),
-            }
-        next_entry = apply_direct_availability_evidence(base_entry, evidence)
-        tombstone_row = row
-        if str(row.get("availabilityId") or "").strip() != availability_id:
-            tombstone_row = {**row, "availabilityId": availability_id}
         try:
-            capture_availability_tombstone(tombstones, tombstone_row, next_entry)
+            apply_direct_removal(
+                lifecycle,
+                tombstones,
+                lifecycle_key=lifecycle_key,
+                availability_id=availability_id,
+                canonical_row=row,
+                evidence=evidence,
+                checked_at=checked_at,
+            )
         except (TypeError, ValueError) as exc:
-            return previous_tombstones, str(exc) or "availability tombstone capture failed"
-        lifecycle[lifecycle_key] = next_entry
-    return previous_tombstones, ""
-
-
-def _restore_non_game_tombstones(
-    tombstone_path: Path,
-    tombstones: dict[str, dict[str, Any]],
-    previous_tombstones: dict[str, dict[str, Any] | None],
-    checked_at: str,
-) -> None:
-    from src.jobs.availability_tombstones import write_availability_tombstones
-
-    for availability_id, prior in previous_tombstones.items():
-        if prior is None:
-            tombstones.pop(availability_id, None)
-        else:
-            tombstones[availability_id] = prior
-    try:
-        write_availability_tombstones(tombstone_path, tombstones, updated_at=checked_at)
-    except Exception:
-        pass
+            return str(exc) or "availability tombstone capture failed"
+    return ""
 
 
 def _close_removed_non_game_rows(ctx: JobsFeedContext, removed_rows: list[dict[str, Any]]) -> str:
     """Close lifecycle rows and record tombstones for rows cleanup removed."""
-    from src.jobs.availability_tombstones import (
-        read_availability_tombstones,
-        write_availability_tombstones,
+    from src.jobs.availability_tombstones import read_availability_tombstones
+    from src.jobs.lifecycle_removal_owner import (
+        commit_lifecycle_and_tombstones,
+        sync_tombstones_with_lifecycle,
     )
-    from src.jobs.state_lifecycle import read_job_lifecycle_state, write_job_lifecycle_state
+    from src.jobs.state_lifecycle import read_job_lifecycle_state
 
     lifecycle_path = ctx.data_dir / "jobs-lifecycle-state.json"
     lifecycle = read_job_lifecycle_state(lifecycle_path)
     targets = _removed_non_game_targets(lifecycle, removed_rows)
-    if not targets:
-        return ""
     tombstone_path = _jobs_feed_tombstone_path(ctx.jobs_fetch_report)
-    tombstones = read_availability_tombstones(tombstone_path)
+    existing_tombstones = read_availability_tombstones(tombstone_path)
+    tombstones = dict(existing_tombstones)
     checked_at = ctx.now_iso()
-    previous_tombstones, error = _stage_removed_non_game_closures(
-        lifecycle, tombstones, targets, checked_at
-    )
-    if error:
-        return error
+    if targets:
+        error = _stage_removed_non_game_closures(lifecycle, tombstones, targets, checked_at)
+        if error:
+            return error
+    tombstones = sync_tombstones_with_lifecycle(tombstones, lifecycle_rows=lifecycle)
+    if not targets and tombstones == existing_tombstones:
+        return ""
     try:
-        write_availability_tombstones(tombstone_path, tombstones, updated_at=checked_at)
+        commit_lifecycle_and_tombstones(
+            lifecycle_path=lifecycle_path,
+            lifecycle_rows=lifecycle,
+            tombstones=tombstones,
+            tombstone_path=tombstone_path,
+            previous_tombstones=existing_tombstones,
+            updated_at=checked_at,
+        )
     except (OSError, TypeError, ValueError) as exc:
-        return str(exc) or "availability tombstone write failed"
-    try:
-        write_job_lifecycle_state(lifecycle_path, lifecycle)
-    except (OSError, TypeError, ValueError) as exc:
-        _restore_non_game_tombstones(tombstone_path, tombstones, previous_tombstones, checked_at)
-        return str(exc) or "lifecycle state write failed"
+        return str(exc) or "lifecycle and tombstone commit failed"
     return ""
 
 

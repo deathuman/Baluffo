@@ -2,10 +2,10 @@ import pytest
 
 from src.jobs.availability_tombstones import (
     capture_availability_tombstone,
-    reconcile_availability_tombstones,
     restore_availability_tombstone,
     write_availability_tombstones,
 )
+from src.jobs.lifecycle_removal_owner import sync_tombstones_with_lifecycle
 from src.shared.json_io import read_json
 
 
@@ -111,7 +111,7 @@ def test_source_reappearance_prunes_tombstone_and_lifecycle_pruning_bounds_it() 
     }
 
     assert (
-        reconcile_availability_tombstones(
+        sync_tombstones_with_lifecycle(
             existing,
             before_rows=[],
             after_rows=[canonical],
@@ -120,7 +120,7 @@ def test_source_reappearance_prunes_tombstone_and_lifecycle_pruning_bounds_it() 
         == {}
     )
     assert (
-        reconcile_availability_tombstones(
+        sync_tombstones_with_lifecycle(
             existing,
             before_rows=[],
             after_rows=[],
@@ -128,6 +128,25 @@ def test_source_reappearance_prunes_tombstone_and_lifecycle_pruning_bounds_it() 
         )
         == {}
     )
+
+
+def test_archived_audit_row_drops_its_tombstone_and_keeps_history() -> None:
+    canonical = _canonical_row()
+    archived_entry = {
+        "status": "archived",
+        "availabilityId": "availability_1",
+        "availabilityStatus": "unavailable",
+        "title": "Engine Programmer",
+        "availabilityUnavailableAt": "2026-07-01T10:00:00+00:00",
+    }
+    lifecycle = {"job-1": archived_entry}
+
+    tombstones = sync_tombstones_with_lifecycle(
+        {}, before_rows=[canonical], after_rows=[], lifecycle_rows=lifecycle
+    )
+
+    assert tombstones == {}
+    assert lifecycle["job-1"] == archived_entry
 
 
 def test_source_closure_captures_complete_canonical_tombstone() -> None:
@@ -141,7 +160,7 @@ def test_source_closure_captures_complete_canonical_tombstone() -> None:
         }
     }
 
-    tombstones = reconcile_availability_tombstones(
+    tombstones = sync_tombstones_with_lifecycle(
         {}, before_rows=[canonical], after_rows=[], lifecycle_rows=lifecycle
     )
 

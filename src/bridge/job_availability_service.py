@@ -194,9 +194,9 @@ if TYPE_CHECKING:
 def apply_direct_availability_evidence(
     entry: dict[str, Any], evidence: dict[str, Any]
 ) -> dict[str, Any]:
-    from src.jobs.state_lifecycle import apply_direct_availability_evidence as implementation
+    from src.jobs.lifecycle_removal_owner import apply_direct_transition
 
-    return implementation(entry, evidence)
+    return apply_direct_transition(entry, evidence)
 
 
 def build_availability_history_payload(
@@ -428,7 +428,29 @@ class JobAvailabilityService:
             self._lifecycle_cache_rows = rows
         return dict(rows)
 
-    def _write_lifecycle_rows(self, state_path: Path, rows: dict[str, dict[str, Any]]) -> None:
+    def _write_lifecycle_rows(
+        self,
+        state_path: Path,
+        rows: dict[str, dict[str, Any]],
+        *,
+        tombstones: dict[str, dict[str, Any]] | None = None,
+        tombstone_path: Path | None = None,
+        previous_tombstones: dict[str, dict[str, Any]] | None = None,
+        updated_at: str = "",
+    ) -> None:
+        from src.jobs.lifecycle_removal_owner import commit_lifecycle_and_tombstones
+
+        commit_lifecycle_and_tombstones(
+            lifecycle_path=state_path,
+            lifecycle_rows=rows,
+            tombstones=tombstones,
+            tombstone_path=tombstone_path,
+            previous_tombstones=previous_tombstones,
+            updated_at=updated_at or now_iso(),
+            lifecycle_writer=self._persist_lifecycle_rows,
+        )
+
+    def _persist_lifecycle_rows(self, state_path: Path, rows: dict[str, dict[str, Any]]) -> None:
         write_job_lifecycle_state(state_path, rows)
         stamp = lifecycle_state_fingerprint(state_path)
         with self._lifecycle_cache_lock:
@@ -2551,7 +2573,14 @@ class JobAvailabilityService:
                         str(next_entry.get("availabilityId") or ""), next_entry
                     )
                 latest[lifecycle_key] = next_entry
-                self._write_lifecycle_rows(state_path, latest)
+                self._commit_staged_lifecycle(
+                    state_path=state_path,
+                    rows=latest,
+                    scope=scope,
+                    availability_ids={str(next_entry.get("availabilityId") or "")} - {""},
+                    feed_reconciliation=feed_reconciliation,
+                    updated_at=completed_at,
+                )
             except (OSError, RuntimeError, TypeError, ValueError):
                 if feed_reconciliation is not None:
                     try:
@@ -2577,6 +2606,43 @@ class JobAvailabilityService:
 
             cleanup_jobs_feed_generations(feed_reconciliation[0], keep_generations=2)
         return next_entry, True
+
+    def _commit_staged_lifecycle(
+        self,
+        *,
+        state_path: Path,
+        rows: dict[str, dict[str, Any]],
+        scope: str,
+        availability_ids: set[str],
+        feed_reconciliation: tuple[JobsFeedContext, JobsFeedReconciliationSnapshot] | None,
+        updated_at: str,
+    ) -> None:
+        from src.jobs.availability_tombstones import read_availability_tombstones
+        from src.jobs.lifecycle_removal_owner import sync_tombstones_with_lifecycle
+
+        tombstone_path: Path | None = None
+        tombstones: dict[str, dict[str, Any]] | None = None
+        if scope == "canonical":
+            tombstone_path = self.data_dir / "jobs-availability-tombstones.json"
+            snapshot = feed_reconciliation[1] if feed_reconciliation is not None else None
+            staged = getattr(snapshot, "tombstones", None)
+            tombstones = (
+                dict(staged)
+                if isinstance(staged, dict)
+                else read_availability_tombstones(tombstone_path)
+            )
+            tombstones = sync_tombstones_with_lifecycle(
+                tombstones,
+                lifecycle_rows=rows,
+                availability_ids=availability_ids,
+            )
+        self._write_lifecycle_rows(
+            state_path,
+            rows,
+            tombstones=tombstones,
+            tombstone_path=tombstone_path,
+            updated_at=updated_at,
+        )
 
     def _apply_checked_evidence(
         self,
@@ -2740,8 +2806,19 @@ class JobAvailabilityService:
                 )
             lifecycle_started = time.perf_counter()
             try:
-                for state_path in dirty_paths:
-                    self._write_lifecycle_rows(state_path, latest_by_path[state_path])
+                ordered_paths = sorted(
+                    dirty_paths, key=lambda path: (path != self.lifecycle_path, str(path))
+                )
+                for state_path in ordered_paths:
+                    scope = "canonical" if state_path == self.lifecycle_path else "custom_saved"
+                    self._commit_staged_lifecycle(
+                        state_path=state_path,
+                        rows=latest_by_path[state_path],
+                        scope=scope,
+                        availability_ids=set(canonical_entries),
+                        feed_reconciliation=feed_reconciliation,
+                        updated_at=now_iso(),
+                    )
             except (OSError, RuntimeError, TypeError, ValueError):
                 self._rollback_sweep_feed(feed_reconciliation)
                 raise

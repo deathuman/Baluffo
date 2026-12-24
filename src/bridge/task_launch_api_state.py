@@ -38,6 +38,7 @@ BOOTSTRAP_PROMOTED_ARTIFACTS = (
 BOOTSTRAP_TRANSACTION_ARTIFACTS = BOOTSTRAP_PROMOTED_ARTIFACTS + (
     "jobs-source-state.json",
     "jobs-lifecycle-state.json",
+    "jobs-availability-tombstones.json",
     "jobs-fetch-report.json",
 )
 

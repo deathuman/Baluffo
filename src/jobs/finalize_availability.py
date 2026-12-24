@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
@@ -23,6 +23,10 @@ from src.bridge.fetch_report_summary import load_fetch_report_summary_artifact
 from src.jobs.availability_schedule import build_availability_sweep_plan
 from src.jobs.common.config import LIFECYCLE_REMOVE_TO_ARCHIVE_DAYS
 from src.jobs.common.datetime_utils import parse_datetime
+from src.jobs.lifecycle_removal_owner import (
+    apply_missing_lifecycle_transition,
+    record_closed_lifecycle_entry,
+)
 from src.jobs.models import CanonicalJob
 from src.jobs.pipeline_run_setup import canonicalize_existing_output_row
 from src.jobs.row_payload import row_payload
@@ -31,7 +35,6 @@ from src.jobs.state_lifecycle import (
     lifecycle_state_fingerprint,
 )
 from src.jobs.state_lifecycle_availability import _normalize_availability_status
-from src.jobs.state_lifecycle_transitions import _apply_missing_lifecycle_entry
 from src.jobs.text_utils import clean_text
 from src.pipeline_io import read_existing_output
 from src.shared.json_io import existing_json_candidate
@@ -47,12 +50,57 @@ def dedupe_input_availability_ids(rows: list[Any]) -> set[str]:
     return availability_ids
 
 
+def capture_removed_dedupe_rows(
+    canonical_rows: list[Any],
+    dedupe_input_ids: set[str],
+    kept_rows: list[Any],
+) -> dict[str, dict[str, Any]]:
+    """Capture complete canonical payloads for rows dedupe removed."""
+    kept_ids = {clean_text(row_payload(row).get("availabilityId")) for row in kept_rows} - {""}
+    removed_ids = dedupe_input_ids - kept_ids
+    captured: dict[str, dict[str, Any]] = {}
+    if not removed_ids:
+        return captured
+    for row in canonical_rows:
+        payload = row_payload(row)
+        availability_id = clean_text(payload.get("availabilityId"))
+        if availability_id in removed_ids and availability_id not in captured:
+            captured[availability_id] = dict(payload)
+    return captured
+
+
+def capture_sector_removed_rows(
+    row_views: list[Mapping[str, Any]],
+    gated_rows: list[Any],
+    captured: dict[str, dict[str, Any]],
+    *,
+    dropped: Any,
+) -> set[str]:
+    """Capture canonical payloads and ids for rows removed by the sector gate."""
+    if not dropped:
+        return set()
+    gated_ids = {clean_text(row_payload(row).get("availabilityId")) for row in gated_rows} - {""}
+    removed_ids = {
+        availability_id
+        for availability_id in (clean_text(row.get("availabilityId")) for row in row_views)
+        if availability_id and availability_id not in gated_ids
+    }
+    for row in row_views:
+        availability_id = clean_text(row.get("availabilityId"))
+        if availability_id in removed_ids and availability_id not in captured:
+            captured[availability_id] = dict(row)
+    return removed_ids
+
+
 def close_available_lifecycle_rows_missing_from_feed(
     lifecycle_rows: dict[str, dict[str, Any]],
     payload_rows: list[dict[str, Any]],
     *,
     observed_availability_ids: set[str],
     dedupe_input_availability_ids: set[str] | None = None,
+    extra_removed_availability_ids: set[str] | None = None,
+    tombstones: dict[str, dict[str, Any]] | None = None,
+    canonical_rows_by_id: dict[str, Any] | None = None,
     finished_at: str,
 ) -> int:
     """Close available lifecycle rows whose job did not survive into the feed.
@@ -62,13 +110,18 @@ def close_available_lifecycle_rows_missing_from_feed(
     lifecycle entry must not stay available: the sweep would otherwise try to
     restore it against a feed/tombstone pair that has no row.
     """
-    removed_availability_ids = observed_availability_ids | set(dedupe_input_availability_ids or ())
+    removed_availability_ids = (
+        observed_availability_ids
+        | set(dedupe_input_availability_ids or ())
+        | set(extra_removed_availability_ids or ())
+    )
     feed_ids = {
         clean_text(row.get("availabilityId"))
         for row in payload_rows
         if isinstance(row, dict) and clean_text(row.get("availabilityId"))
     }
     now_dt = parse_datetime(finished_at) or datetime.now(UTC)
+    canonical_lookup = canonical_rows_by_id or {}
     closed = 0
     for key, entry in list(lifecycle_rows.items()):
         if not isinstance(entry, dict):
@@ -80,14 +133,19 @@ def close_available_lifecycle_rows_missing_from_feed(
             continue
         if _normalize_availability_status(entry) != "available":
             continue
-        next_entry = dict(entry)
-        _apply_missing_lifecycle_entry(
-            next_entry,
+        next_entry = apply_missing_lifecycle_transition(
+            entry,
             now_dt=now_dt,
             finished_at=finished_at,
             remove_to_archive_days=LIFECYCLE_REMOVE_TO_ARCHIVE_DAYS,
         )
-        lifecycle_rows[key] = next_entry
+        record_closed_lifecycle_entry(
+            lifecycle_rows,
+            tombstones,
+            lifecycle_key=key,
+            next_entry=next_entry,
+            canonical_row=canonical_lookup.get(availability_id),
+        )
         closed += 1
     return closed
 

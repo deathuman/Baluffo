@@ -212,18 +212,19 @@ def test_live_shape_cleanup_closes_903_lifecycle_rows_and_writes_tombstones(
         assert all(entry["availabilityStatus"] == "available" for entry in kept_entries.values())
 
         tombstones = read_availability_tombstones(data_dir / TOMBSTONE_NAME)
-        historic_ids = set(tombstones) - safe_ids
-        assert len(historic_ids) == historic_count
-        assert set(tombstones) == safe_ids | historic_ids
-        assert len(tombstones) == LIVE_SAFE_ROWS + historic_count
+        assert set(tombstones) == safe_ids
+        assert len(tombstones) == LIVE_SAFE_ROWS
         for availability_id in safe_ids:
             tombstone = tombstones[availability_id]
             assert tombstone["canonicalRow"]["availabilityId"] == availability_id
             assert tombstone["reason"] == "direct_closed"
-        for availability_id in historic_ids:
-            tombstone = tombstones[availability_id]
-            assert tombstone["canonicalRow"]["availabilityId"] == availability_id
-            assert tombstone["reason"] == "source_absent"
+        historic_keys = {
+            f"availability:{row['availabilityId']}" for row in _historic_rows(historic_count)
+        }
+        assert historic_keys <= set(lifecycle)
+        for key in historic_keys:
+            assert lifecycle[key]["status"] == "archived"
+            assert lifecycle[key]["availabilityId"] not in tombstones
 
         before_second = store_snapshot(data_dir)
         generation = runtime.current_generation()
@@ -237,10 +238,7 @@ def test_live_shape_cleanup_closes_903_lifecycle_rows_and_writes_tombstones(
         assert second["leftovers"] == 0
         assert runtime.current_generation() == generation
         assert snapshot_changes(before_second, store_snapshot(data_dir)) == []
-        assert (
-            len(read_availability_tombstones(data_dir / TOMBSTONE_NAME))
-            == LIVE_SAFE_ROWS + historic_count
-        )
+        assert len(read_availability_tombstones(data_dir / TOMBSTONE_NAME)) == LIVE_SAFE_ROWS
     finally:
         runtime.store.close()
 

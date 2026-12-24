@@ -21,6 +21,7 @@ from src.bridge.job_availability_service import JobAvailabilityService
 from src.bridge.task_launch_jobs_feed import run_non_game_feed_cleanup
 from src.jobs.state_lifecycle import read_job_lifecycle_state
 from src.shared.json_io import read_json
+from tests.helpers.lifecycle_owner_checks import assert_no_tombstone_points_at_archived_row
 from tests.helpers.pipeline_store_shapes import (
     CHECKPOINT_NAME,
     HISTORY_NAME,
@@ -169,6 +170,7 @@ def test_live_shape_sweep_finishes_clean_and_agrees(
         expected_sqlite=sqlite,
     )
     assert agreement["ok"], agreement["checks"]
+    assert_no_tombstone_points_at_archived_row(data_dir)
     assert agreement["counts"]["feed"] == len(live_feed_ids) + len(overdue_ids)
     assert agreement["counts"]["availableOutsideFeed"] == len(skipped_expected)
     if sqlite:
@@ -206,8 +208,9 @@ def test_live_shape_sweep_finishes_clean_and_agrees(
     assert set(raw_tombstones) == {
         *closed_feed_ids,
         *closed_ids,
-        *archived_ids,
+        closed_merged_away,
     }
+    assert not (set(raw_tombstones) & set(archived_ids))
     assert all(
         isinstance(entry.get("canonicalRow"), dict) and entry["canonicalRow"]
         for entry in raw_tombstones.values()
@@ -301,7 +304,7 @@ def test_closure_heavy_sweep_commits_in_batches_and_skips_bad_restores(
     if sqlite:
         assert agreement["counts"]["sqlite"] == agreement["counts"]["feed"]
     raw_tombstones = _raw_tombstone_rows(data_dir)
-    assert set(raw_tombstones) == closed_feed_ids
+    assert set(raw_tombstones) == closed_feed_ids | set(merged_away_ids)
 
 
 @pytest.mark.parametrize(
@@ -442,7 +445,7 @@ def test_failed_batch_rolls_back_store_and_resume_completes(
     agreement = store_agreement(data_dir, expected_sqlite=sqlite)
     assert agreement["ok"], agreement["checks"]
     assert agreement["counts"]["feed"] == len(overdue_ids)
-    assert set(_raw_tombstone_rows(data_dir)) == set(feed_ids)
+    assert set(_raw_tombstone_rows(data_dir)) == set(feed_ids) | set(shape.merged_away_ids)
 
 
 @pytest.mark.parametrize("sqlite", [False, True], ids=["json", "sqlite"])

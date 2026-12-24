@@ -513,12 +513,39 @@ class TaskLaunchApiBootstrapMixin(TaskLaunchApiState):
 
         staged_lifecycle = read_job_lifecycle_state(staging_dir / "jobs-lifecycle-state.json")
         if staged_lifecycle:
-            current_lifecycle = read_job_lifecycle_state(
-                self._runtime.data_dir / "jobs-lifecycle-state.json"
+            from src.jobs.availability_tombstones import (
+                read_availability_tombstones,
+                write_availability_tombstones,
             )
-            write_job_lifecycle_state(
-                self._runtime.data_dir / "jobs-lifecycle-state.json",
-                {**current_lifecycle, **staged_lifecycle},
+            from src.jobs.lifecycle_removal_owner import (
+                commit_lifecycle_and_tombstones,
+                sync_tombstones_with_lifecycle,
+            )
+
+            lifecycle_path = self._runtime.data_dir / "jobs-lifecycle-state.json"
+            tombstone_path = self._runtime.data_dir / "jobs-availability-tombstones.json"
+            current_lifecycle = read_job_lifecycle_state(lifecycle_path)
+            merged_lifecycle = {**current_lifecycle, **staged_lifecycle}
+            current_tombstones = read_availability_tombstones(tombstone_path)
+            staged_tombstones = read_availability_tombstones(
+                staging_dir / "jobs-availability-tombstones.json"
+            )
+            tombstones = sync_tombstones_with_lifecycle(
+                {**current_tombstones, **staged_tombstones},
+                lifecycle_rows=merged_lifecycle,
+            )
+            has_tombstones = bool(current_tombstones or staged_tombstones or tombstones)
+            commit_lifecycle_and_tombstones(
+                lifecycle_path=lifecycle_path,
+                lifecycle_rows=merged_lifecycle,
+                tombstones=tombstones if has_tombstones else None,
+                tombstone_path=tombstone_path if has_tombstones else None,
+                previous_tombstones=current_tombstones if has_tombstones else None,
+                updated_at=str(self._deps.now_iso() or ""),
+                lifecycle_writer=lambda path, rows: write_job_lifecycle_state(path, rows),
+                tombstone_writer=lambda path, rows, **kwargs: write_availability_tombstones(
+                    path, rows, **kwargs
+                ),
             )
 
     def _promote_bootstrap_output(
