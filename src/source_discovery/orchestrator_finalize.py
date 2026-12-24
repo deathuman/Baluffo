@@ -23,6 +23,7 @@ from src.shared.profile_utils import run_profiled
 from src.shared.utils import now_iso
 from src.source_registry import hide_repeated_zero_job_pending, source_identity, unique_sources
 from src.source_registry_board_identity import filter_new_registry_rows
+from src.source_registry_pending_merge import mark_run_probe_evidence
 from src.source_registry_pending_pool import pending_pool_counts
 from src.source_registry_state import transition_registry_to_pending
 
@@ -439,6 +440,7 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
     )
 
     _reprobe_stale_pending_rows(deps=deps, state=state)
+    queued_candidates = [mark_run_probe_evidence(row) for row in queued_candidates]
     pending_rows = [
         hide_repeated_zero_job_pending(
             _pending_registry_row(row, at=review_timestamp),

@@ -135,6 +135,21 @@ def _run_jobs_count(run: Mapping[str, Any]) -> int:
     return 0
 
 
+def mark_run_probe_evidence(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Mark a queued candidate that this run probed with a positive result."""
+    updated = dict(row)
+    if _run_reports_probe_failure(updated):
+        return updated
+    if str(updated.get("probeEvidenceSource") or "").strip():
+        return updated
+    last_probed_at = str(updated.get("lastProbedAt") or "").strip()
+    if not last_probed_at or _run_jobs_count(updated) <= 0:
+        return updated
+    updated["probeEvidenceSource"] = REGISTRY_EVIDENCE_SOURCE_DISCOVERY_PROBE
+    updated["reprobeEvidenceAt"] = last_probed_at
+    return updated
+
+
 def _stamp_discovery_probe_evidence(
     current: dict[str, Any], run: Mapping[str, Any], *, failed_probe: bool
 ) -> None:
@@ -146,11 +161,21 @@ def _stamp_discovery_probe_evidence(
     """
     if failed_probe or str(run.get("probeEvidenceSource") or "").strip():
         return
-    last_probed_at = str(run.get("lastProbedAt") or "").strip()
-    if not last_probed_at or _run_jobs_count(run) <= 0:
+    marked = mark_run_probe_evidence(run)
+    if str(marked.get("probeEvidenceSource") or "").strip():
+        current["probeEvidenceSource"] = str(marked["probeEvidenceSource"])
+        current["reprobeEvidenceAt"] = str(marked.get("reprobeEvidenceAt") or "")
+
+
+def _carry_marked_probe_evidence(row: dict[str, Any], run: Mapping[str, Any]) -> None:
+    """Copy an explicit evidence marker when the run timestamp equals the row's."""
+    source = str(run.get("probeEvidenceSource") or "").strip()
+    if not source or _run_reports_probe_failure(run):
         return
-    current["probeEvidenceSource"] = REGISTRY_EVIDENCE_SOURCE_DISCOVERY_PROBE
-    current["reprobeEvidenceAt"] = last_probed_at
+    row["probeEvidenceSource"] = source
+    evidence_at = str(run.get("reprobeEvidenceAt") or run.get("lastProbedAt") or "").strip()
+    if evidence_at:
+        row["reprobeEvidenceAt"] = evidence_at
 
 
 def _carry_observations(current: dict[str, Any], run: Mapping[str, Any]) -> None:
@@ -382,12 +407,9 @@ def _merge_existing_pending_row(
         _carry_observations(row, run_row)
         return
     if _run_is_same_probe(row, run_row):
-        # The same probe timestamp means this row already holds this run's
-        # observations (for example a replayed export); mark the fresh
-        # healthy evidence so the stored veto can be lifted.
-        _stamp_discovery_probe_evidence(
-            row, run_row, failed_probe=_run_reports_probe_failure(run_row)
-        )
+        # Same timestamp only carries an explicit probe marker (a queued or
+        # re-probed row); an unchanged run snapshot must not look probed.
+        _carry_marked_probe_evidence(row, run_row)
     if any(field in run_row for field in RUN_OBSERVATION_FIELDS):
         # The authority probed later, so its values stay. Count only run rows
         # that actually carried observations to skip.
@@ -514,6 +536,7 @@ def merge_run_pending_rows(
 
 __all__ = [
     "MERGE_CONFLICT_LIMIT",
+    "mark_run_probe_evidence",
     "RUN_FILL_ONLY_FIELDS",
     "RUN_OBSERVATION_FIELDS",
     "RUN_ROUTING_FIELDS",
