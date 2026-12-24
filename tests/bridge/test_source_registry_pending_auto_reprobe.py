@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -10,6 +11,7 @@ from typing import Any
 from src.bridge import admin_task_runtime
 from src.bridge import source_registry_pending_auto_reprobe as auto_reprobe
 from src.bridge import source_registry_seed_sync as seed_sync
+from src.bridge.registry_service import RegistryPaths, RegistryService
 from src.bridge.registry_tombstones import load_tombstones
 from src.bridge.storage_health import get_storage_store
 from src.source_registry import load_json_array, save_json_atomic
@@ -499,32 +501,61 @@ def test_startup_seed_sync_runs_auto_reprobe_logs_and_records_metrics(
 ) -> None:
     _write_state(tmp_path, pending=[_row(TARGET_A_ID, TARGET_A_URL, "Thinking Ape")])
     _write_applied_markers(tmp_path)
-    monkeypatch.setattr(
-        "src.source_discovery.web_search_fetch.fetch_text",
-        lambda _url, _timeout: _JOB_CARDS_HTML,
-    )
+    fetched: list[str] = []
+
+    def fake_fetch(url: str, _timeout: int) -> str:
+        fetched.append(url)
+        return _JOB_CARDS_HTML
+
+    monkeypatch.setattr("src.source_discovery.web_search_fetch.fetch_text", fake_fetch)
     events: list[tuple[str, str, dict[str, Any]]] = []
+    services = SimpleNamespace(
+        registry_service=None,
+        registry_service_paths=None,
+        registry_service_lock=threading.Lock(),
+    )
     root_mod = SimpleNamespace(
         RUNTIME_CONFIG=SimpleNamespace(data_dir=tmp_path),
         now_iso=lambda: NOW,
         bridge_log=lambda level, message, **fields: events.append((level, message, fields)),
+        ACTIVE_PATH=tmp_path / "source-registry-active.json",
+        PENDING_PATH=tmp_path / "source-registry-pending.json",
+        REJECTED_PATH=tmp_path / "source-registry-rejected.json",
+        BRIDGE_SERVICES=services,
+        RegistryService=RegistryService,
+        RegistryPaths=RegistryPaths,
+        DEFAULT_STUDIO_SOURCE_REGISTRY=[],
+        normalize_manual_static_studio_fields=lambda row: row,
     )
 
     result = admin_task_runtime._run_startup_seed_sync(root_mod)  # noqa: SLF001
 
-    assert result["autoReprobe"]["approvedCount"] == 1
-    assert result["status"] == "applied"
+    # P8 moves JSON authority to SQLite before startup seed sync, so the retired
+    # JSON-only seed sync (and its auto-reprobe phase) is skipped.
+    assert result["status"] == "skipped"
+    assert result["errorCode"] == "unsupported_authority"
+    assert "autoReprobe" not in result
+    assert fetched == []
     assert any(
-        level == "info" and message == "registry_pending_reprobe_startup_recorded"
+        level == "info" and message == "registry_sqlite_authority_moved"
         for level, message, _fields in events
     )
+    assert any(
+        level == "info" and message == "registry_seed_sync_startup_skipped"
+        for level, message, _fields in events
+    )
+    assert not any(
+        message == "registry_pending_reprobe_startup_recorded"
+        for _level, message, _fields in events
+    )
     fields = admin_task_runtime._startup_seed_sync_metric_fields(result)  # noqa: SLF001
-    assert fields["reprobeProbed"] == 1
-    results = fields["reprobeResults"]
-    assert isinstance(results, list)
-    assert results[0]["id"] == TARGET_A_ID
-    assert results[0]["action"] == "approved"
-    assert results[0]["reason"] == "fresh_jobs"
+    assert fields["reprobeProbed"] == 0
+    assert fields["reprobeApproved"] == 0
+    assert fields["reprobeRetired"] == 0
+    assert fields["reprobeResults"] == []
+    pending = load_json_array(tmp_path / "source-registry-pending.json", [])
+    assert [row["id"] for row in pending] == [TARGET_A_ID]
+    assert get_storage_store(tmp_path).get_authority_modes()["sourceRegistry"] == "sqlite"
 
 
 def test_auto_reprobe_lock_failure_leaves_row_unchanged_and_reports_no_action(
