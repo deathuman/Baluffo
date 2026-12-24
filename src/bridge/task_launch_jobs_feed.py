@@ -1077,10 +1077,13 @@ def _removed_non_game_targets(
             if availability_id:
                 keys_by_id.setdefault(availability_id, str(key))
     targets: list[tuple[str, str, dict[str, Any]]] = []
+    from src.jobs.state_lifecycle_identity import availability_id_for_job
+
     for row in removed_rows:
         if not isinstance(row, dict):
             continue
         availability_id = str(row.get("availabilityId") or "").strip()
+        availability_id = availability_id or availability_id_for_job(row)
         if not availability_id:
             continue
         lifecycle_key = keys_by_id.get(availability_id) or f"availability:{availability_id}"
@@ -1120,8 +1123,11 @@ def _stage_removed_non_game_closures(
                 "dedupKey": str(row.get("dedupKey") or "").strip(),
             }
         next_entry = apply_direct_availability_evidence(base_entry, evidence)
+        tombstone_row = row
+        if str(row.get("availabilityId") or "").strip() != availability_id:
+            tombstone_row = {**row, "availabilityId": availability_id}
         try:
-            capture_availability_tombstone(tombstones, row, next_entry)
+            capture_availability_tombstone(tombstones, tombstone_row, next_entry)
         except (TypeError, ValueError) as exc:
             return previous_tombstones, str(exc) or "availability tombstone capture failed"
         lifecycle[lifecycle_key] = next_entry

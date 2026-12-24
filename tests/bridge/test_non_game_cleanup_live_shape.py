@@ -15,9 +15,13 @@ from src.bridge.task_launch_jobs_feed import (
     JobsFeedContext,
     run_non_game_feed_cleanup,
 )
-from src.jobs.availability_tombstones import read_availability_tombstones
+from src.jobs.availability_tombstones import (
+    read_availability_tombstones,
+    write_availability_tombstones,
+)
 from src.jobs.common.config import OUTPUT_FIELDS
 from src.jobs.state_lifecycle import read_job_lifecycle_state, write_job_lifecycle_state
+from src.jobs.state_lifecycle_identity import availability_id_for_job
 from src.pipeline_io import write_atomic_if_changed
 from src.storage import BaluffoStore, JobRuntimeStore
 from tests.helpers.pipeline_store_shapes import (
@@ -97,15 +101,51 @@ def _write_json_feed(data_dir: Path, rows: list[dict[str, Any]]) -> None:
     )
 
 
+def _historic_rows(count: int) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for offset in range(count):
+        row = _live_row(LIVE_DB_ROWS + offset + 1, safe=False)
+        row["availabilityStatus"] = "unavailable"
+        rows.append(row)
+    return rows
+
+
 def _seed_live_shape(
-    data_dir: Path, rows: list[dict[str, Any]]
+    data_dir: Path,
+    rows: list[dict[str, Any]],
+    *,
+    historic_tombstones: int = 0,
 ) -> tuple[JobRuntimeStore, JobsFeedContext]:
     data_dir.mkdir(parents=True, exist_ok=True)
     _write_json_feed(data_dir, rows)
     lifecycle = {
         f"availability:{row['availabilityId']}": lifecycle_entry_for_row(row) for row in rows
     }
+    historic = _historic_rows(historic_tombstones)
+    for row in historic:
+        availability_id = row["availabilityId"]
+        lifecycle[f"availability:{availability_id}"] = lifecycle_entry_for_row(
+            row,
+            status="archived",
+            availability_status="unavailable",
+            unavailable_at=CHECK_TIME,
+            closure_origin="source_absent",
+            evidence_kind="source_absent",
+        )
     write_job_lifecycle_state(data_dir / LIFECYCLE_NAME, lifecycle)
+    if historic:
+        write_availability_tombstones(
+            data_dir / TOMBSTONE_NAME,
+            {
+                row["availabilityId"]: {
+                    "canonicalRow": row,
+                    "retiredAt": CHECK_TIME,
+                    "reason": "source_absent",
+                }
+                for row in historic
+            },
+            updated_at=CHECK_TIME,
+        )
     store = BaluffoStore(data_dir)
     store.set_authority_mode("jobsFeed", "sqlite", reason="live-shape")
     runtime = JobRuntimeStore(store)
@@ -127,7 +167,8 @@ def test_live_shape_cleanup_closes_903_lifecycle_rows_and_writes_tombstones(
     data_dir = tmp_path / "data"
     safe_rows, kept_rows = _live_rows()
     rows = [*safe_rows, *kept_rows]
-    runtime, ctx = _seed_live_shape(data_dir, rows)
+    historic_count = 2
+    runtime, ctx = _seed_live_shape(data_dir, rows, historic_tombstones=historic_count)
     try:
         safe_ids = {row["availabilityId"] for row in safe_rows}
         kept_ids = {row["availabilityId"] for row in kept_rows}
@@ -159,7 +200,7 @@ def test_live_shape_cleanup_closes_903_lifecycle_rows_and_writes_tombstones(
         assert {row["availabilityId"] for row in runtime.current_rows()} == kept_ids
 
         lifecycle = read_job_lifecycle_state(data_dir / LIFECYCLE_NAME)
-        assert len(lifecycle) == LIVE_DB_ROWS
+        assert len(lifecycle) == LIVE_DB_ROWS + historic_count
         closed_entries = {key: entry for key, entry in lifecycle.items() if key in closed_keys}
         assert len(closed_entries) == LIVE_SAFE_ROWS
         for entry in closed_entries.values():
@@ -171,11 +212,18 @@ def test_live_shape_cleanup_closes_903_lifecycle_rows_and_writes_tombstones(
         assert all(entry["availabilityStatus"] == "available" for entry in kept_entries.values())
 
         tombstones = read_availability_tombstones(data_dir / TOMBSTONE_NAME)
-        assert set(tombstones) == safe_ids
-        assert len(tombstones) == LIVE_SAFE_ROWS
-        for availability_id, tombstone in tombstones.items():
+        historic_ids = set(tombstones) - safe_ids
+        assert len(historic_ids) == historic_count
+        assert set(tombstones) == safe_ids | historic_ids
+        assert len(tombstones) == LIVE_SAFE_ROWS + historic_count
+        for availability_id in safe_ids:
+            tombstone = tombstones[availability_id]
             assert tombstone["canonicalRow"]["availabilityId"] == availability_id
             assert tombstone["reason"] == "direct_closed"
+        for availability_id in historic_ids:
+            tombstone = tombstones[availability_id]
+            assert tombstone["canonicalRow"]["availabilityId"] == availability_id
+            assert tombstone["reason"] == "source_absent"
 
         before_second = store_snapshot(data_dir)
         generation = runtime.current_generation()
@@ -189,7 +237,10 @@ def test_live_shape_cleanup_closes_903_lifecycle_rows_and_writes_tombstones(
         assert second["leftovers"] == 0
         assert runtime.current_generation() == generation
         assert snapshot_changes(before_second, store_snapshot(data_dir)) == []
-        assert len(read_availability_tombstones(data_dir / TOMBSTONE_NAME)) == LIVE_SAFE_ROWS
+        assert (
+            len(read_availability_tombstones(data_dir / TOMBSTONE_NAME))
+            == LIVE_SAFE_ROWS + historic_count
+        )
     finally:
         runtime.store.close()
 
@@ -222,6 +273,40 @@ def test_cleanup_closes_and_tombstones_removed_row_without_lifecycle_entry(
         tombstones = read_availability_tombstones(data_dir / TOMBSTONE_NAME)
         assert set(tombstones) == {availability_id}
         assert tombstones[availability_id]["canonicalRow"]["title"] == row["title"]
+        agreement = store_agreement(data_dir, expected_sqlite=True)
+        assert agreement["ok"], agreement["checks"]
+    finally:
+        runtime.store.close()
+
+
+def test_cleanup_derives_identity_and_tombstones_row_without_availability_id(
+    tmp_path: Path,
+) -> None:
+    data_dir = tmp_path / "data"
+    row = _live_row(1, safe=True)
+    row["availabilityId"] = ""
+    derived_id = availability_id_for_job(row)
+    assert derived_id
+    runtime, ctx = _seed_live_shape(data_dir, [row])
+    try:
+        write_job_lifecycle_state(data_dir / LIFECYCLE_NAME, {})
+
+        result = run_non_game_feed_cleanup(ctx, dry_run=False, trigger="missing-id")
+
+        assert result["ok"] is True
+        assert result["removed"] == 1
+        assert result["leftovers"] == 0
+        lifecycle = read_job_lifecycle_state(data_dir / LIFECYCLE_NAME)
+        entry = lifecycle[f"availability:{derived_id}"]
+        assert entry["availabilityId"] == derived_id
+        assert entry["availabilityStatus"] == "unavailable"
+        assert entry["availabilityClosureOrigin"] == "direct"
+        assert entry["status"] == "likely_removed"
+        tombstones = read_availability_tombstones(data_dir / TOMBSTONE_NAME)
+        assert set(tombstones) == {derived_id}
+        tombstone_row = tombstones[derived_id]["canonicalRow"]
+        assert tombstone_row["availabilityId"] == derived_id
+        assert tombstone_row["title"] == row["title"]
         agreement = store_agreement(data_dir, expected_sqlite=True)
         assert agreement["ok"], agreement["checks"]
     finally:
