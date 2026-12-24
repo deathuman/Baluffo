@@ -15,6 +15,10 @@ from src.jobs.canonicalize import (
     clean_text,
     normalize_url,
 )
+from src.jobs.common.smartrecruiters_identity import (
+    is_smartrecruiters_title_location_alias_match,
+    smartrecruiters_same_body_duplicate_match,
+)
 from src.jobs.dedup_identity import (
     _is_provider_gracklehq_redirect_alias,
     _merge_source_class,
@@ -58,8 +62,18 @@ def _merge_gate_tier(
         return "monitor", "known_gracklehq_gamesjobsdirect_mirror_pair"
     if reason == "social_key":
         return "blocking", "trusted_social_identity"
-    existing_class = _merge_source_class(row_payload(existing))
+    existing_payload = row_payload(existing)
+    existing_class = _merge_source_class(existing_payload)
     incoming_class = _merge_source_class(payload)
+    if reason in {"secondary_key", "sparse_identity"} and (
+        smartrecruiters_same_body_duplicate_match(existing_payload, payload)
+    ):
+        return "monitor", "smartrecruiters_same_body_duplicate"
+    if reason in {
+        "secondary_key",
+        "sparse_identity",
+    } and is_smartrecruiters_title_location_alias_match(existing_payload, payload):
+        return "monitor", "smartrecruiters_title_location_alias"
     if reason in {"secondary_key", "sparse_identity"} and _is_provider_gracklehq_redirect_alias(
         existing=existing,
         payload=payload,
@@ -98,6 +112,12 @@ def _merge_gate_tier_payload(counts: dict[str, int]) -> dict[str, int]:
         "monitorProviderGracklehqRedirectAlias": int(
             counts.get("monitorProviderGracklehqRedirectAlias") or 0
         ),
+        "monitorSmartrecruitersSameBodyDuplicate": int(
+            counts.get("monitorSmartrecruitersSameBodyDuplicate") or 0
+        ),
+        "monitorSmartrecruitersTitleLocationAlias": int(
+            counts.get("monitorSmartrecruitersTitleLocationAlias") or 0
+        ),
     }
 
 
@@ -112,6 +132,14 @@ def _merge_gate_tier_reason_count_key(gate_tier: str, gate_tier_reason: str) -> 
             "known_gracklehq_gamesjobsdirect_mirror_pair",
         ): "monitorKnownMirrorPair",
         ("monitor", "provider_gracklehq_redirect_alias"): ("monitorProviderGracklehqRedirectAlias"),
+        (
+            "monitor",
+            "smartrecruiters_same_body_duplicate",
+        ): "monitorSmartrecruitersSameBodyDuplicate",
+        (
+            "monitor",
+            "smartrecruiters_title_location_alias",
+        ): "monitorSmartrecruitersTitleLocationAlias",
     }.get((clean_text(gate_tier), clean_text(gate_tier_reason)), "")
 
 

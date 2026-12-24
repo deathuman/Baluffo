@@ -445,6 +445,8 @@ def build_dedup_evidence(
                 "monitorPrimaryUrl",
                 "monitorKnownMirrorPair",
                 "monitorProviderGracklehqRedirectAlias",
+                "monitorSmartrecruitersSameBodyDuplicate",
+                "monitorSmartrecruitersTitleLocationAlias",
             )
         },
         "currentRunBlockingNonPrimaryMergeReasonCounts": {

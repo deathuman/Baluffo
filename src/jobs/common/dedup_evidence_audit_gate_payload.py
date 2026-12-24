@@ -253,6 +253,8 @@ def build_dedup_audit_gate(dedup_evidence: Mapping[str, Any]) -> DedupAuditGateP
                 "monitorPrimaryUrl",
                 "monitorKnownMirrorPair",
                 "monitorProviderGracklehqRedirectAlias",
+                "monitorSmartrecruitersSameBodyDuplicate",
+                "monitorSmartrecruitersTitleLocationAlias",
             )
         },
         "sourceBundleCollisionCount": source_bundle_collision_count,

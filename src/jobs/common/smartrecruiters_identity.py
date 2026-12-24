@@ -348,6 +348,58 @@ def smartrecruiters_profession_compatible(
     return not left_profession or not right_profession or left_profession == right_profession
 
 
+def smartrecruiters_body_hashes(job: Mapping[str, Any]) -> frozenset[str]:
+    """Non-empty SmartRecruiters body hashes carried by a declared SR row or bundle."""
+    if not _job_declares_smartrecruiters_adapter(job):
+        return frozenset()
+    hashes: set[str] = set()
+    explicit = clean_text(job.get("bodyHash") or job.get("bodyFingerprint"))
+    if explicit:
+        hashes.add(explicit.lower())
+    bundle = job.get("sourceBundle")
+    if isinstance(bundle, list):
+        for entry in bundle:
+            if not isinstance(entry, Mapping):
+                continue
+            declared = clean_text(
+                entry.get("source") or entry.get("adapter") or entry.get("sourceJobId")
+            )
+            if declared and not is_smartrecruiters_evidence_entry(entry):
+                continue
+            body_hash = clean_text(entry.get("bodyHash") or entry.get("bodyFingerprint"))
+            if body_hash:
+                hashes.add(body_hash.lower())
+    return frozenset(hashes)
+
+
+def _same_title_and_company(left: Mapping[str, Any], right: Mapping[str, Any]) -> bool:
+    left_title, right_title = norm_text(left.get("title")), norm_text(right.get("title"))
+    left_company, right_company = norm_text(left.get("company")), norm_text(right.get("company"))
+    return bool(
+        left_title
+        and right_title
+        and left_title == right_title
+        and left_company
+        and right_company
+        and left_company == right_company
+    )
+
+
+def smartrecruiters_same_body_duplicate_match(
+    left: Mapping[str, Any], right: Mapping[str, Any]
+) -> bool:
+    """Proof that two SmartRecruiters rows are the same job: shared body plus identity."""
+    if not (
+        _job_declares_smartrecruiters_adapter(left) and _job_declares_smartrecruiters_adapter(right)
+    ):
+        return False
+    if not (smartrecruiters_body_hashes(left) & smartrecruiters_body_hashes(right)):
+        return False
+    if is_smartrecruiters_title_location_alias_match(left, right):
+        return True
+    return _same_title_and_company(left, right)
+
+
 def is_smartrecruiters_title_location_alias_match(
     left: Mapping[str, Any], right: Mapping[str, Any]
 ) -> bool:
