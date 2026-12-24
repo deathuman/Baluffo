@@ -431,15 +431,17 @@ def test_finalize_records_dead_listing_quarantine_and_reports_counts(
 
     monkeypatch.setattr(pfm, "now_iso", lambda: "2026-06-21T10:00:00+00:00")
     monkeypatch.setattr(pfm, "_retention_cutoff_s", lambda _days: 0.0)
+    dead_id = "static:listing_url:https://d.example"
     report, _calls, _paths, _phase = _run_finalize(
         tmp_path,
         monkeypatch,
+        source_reports=[{"sourceId": dead_id, "failureClass": "dead_listing_page"}],
         updated_source_state_rows={
             "Dead Board (GameDevMap)": {
                 "lastAdapter": "static",
                 "lastError": "dead listing page",
                 "lastKeptCount": 0,
-                "sourceId": "static:listing_url:https://dead.example/careers",
+                "sourceId": dead_id,
             },
         },
     )
@@ -453,7 +455,7 @@ def test_finalize_records_dead_listing_quarantine_and_reports_counts(
     store = json.loads(
         (tmp_path / "source-discovery-probe-failures.json").read_text(encoding="utf-8")
     )
-    dead = store["static:listing_url:https://dead.example/careers"]
+    dead = store[dead_id]
     assert dead["failureClass"] == "dead_listing_page"
     assert dead["consecutiveCount"] == 1
     assert dead.get("quarantinedUntil")

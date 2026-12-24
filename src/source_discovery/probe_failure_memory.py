@@ -144,11 +144,90 @@ def dead_listing_identities(source_state_rows: Any) -> list[str]:
     return identities
 
 
+def _report_entry_is_dead_listing(row: Mapping[str, Any]) -> bool:
+    if dead_listing_kept_count(dict(row)) > 0:
+        return False
+    failure_class = (
+        str(row.get("failureClass") or row.get("failureBucket") or row.get("classification") or "")
+        .strip()
+        .lower()
+    )
+    if failure_class == DEAD_LISTING_CLASS:
+        return True
+    for key in ("error", "lastError"):
+        if str(row.get(key) or "").strip().lower().endswith(DEAD_LISTING_ERROR):
+            return True
+    return is_dead_listing_page(dict(row))
+
+
+def _report_dead_entries(report: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    entries = [report]
+    details = report.get("details")
+    if isinstance(details, list):
+        entries.extend(detail for detail in details if isinstance(detail, Mapping))
+    return [entry for entry in entries if _report_entry_is_dead_listing(entry)]
+
+
+def _report_dead_identity(
+    report: Mapping[str, Any],
+    entry: Mapping[str, Any],
+    *,
+    state_by_name: Mapping[str, Mapping[str, Any]],
+) -> str:
+    for source in (entry, report):
+        for key in ("sourceId", "sourceIdentity", "id"):
+            value = str(source.get(key) or "").strip().lower()
+            if value:
+                return value
+    for source in (entry, report):
+        name = str(source.get("name") or "").strip()
+        if not name:
+            continue
+        if name.startswith("static_source::"):
+            return name.removeprefix("static_source::").strip().lower()
+        state_row = state_by_name.get(name)
+        if state_row is not None:
+            identity = _state_row_source_identity(state_row)
+            if identity:
+                return identity
+    return ""
+
+
+def dead_listing_identities_from_reports(source_reports: Any, source_state_rows: Any) -> list[str]:
+    """Collect dead-listing identities from this fetch run's source reports only."""
+    state_by_name: dict[str, Mapping[str, Any]] = {}
+    state_items: list[tuple[Any, Any]] = (
+        list(source_state_rows.items()) if isinstance(source_state_rows, Mapping) else []
+    )
+    for name, raw in state_items:
+        if isinstance(raw, Mapping):
+            state_by_name[str(name).strip()] = raw
+    identities: list[str] = []
+    seen: set[str] = set()
+    for raw_report in source_reports or ():
+        if not isinstance(raw_report, Mapping):
+            continue
+        for entry in _report_dead_entries(raw_report):
+            identity = _report_dead_identity(raw_report, entry, state_by_name=state_by_name)
+            if identity and identity not in seen:
+                seen.add(identity)
+                identities.append(identity)
+    return identities
+
+
 def quarantine_dead_listing_state_rows(
-    source_state_rows: Any, *, data_dir: Path, at: str | None = None
+    source_state_rows: Any,
+    *,
+    source_reports: Any = None,
+    data_dir: Path,
+    at: str | None = None,
 ) -> dict[str, int]:
     """Record dead-listing fetcher outcomes into the discovery probe quarantine store."""
-    identities = dead_listing_identities(source_state_rows)
+    identities = (
+        dead_listing_identities_from_reports(source_reports, source_state_rows)
+        if source_reports is not None
+        else dead_listing_identities(source_state_rows)
+    )
     if not identities:
         return {
             "deadListingRows": 0,
@@ -170,6 +249,12 @@ def quarantine_dead_listing_state_rows(
         ),
         "storeEntries": int(flush_stats.get("entries") or 0),
     }
+
+
+def _retention_sort_key(record: Mapping[str, Any], *, at: str) -> tuple[int, str]:
+    failure_class = str(record.get("failureClass") or "")
+    quarantined = is_quarantine_class(failure_class) and _quarantine_active(dict(record), at=at)
+    return (1 if quarantined else 0, str(record.get("lastFailureAt") or ""))
 
 
 def is_quarantine_class(failure_class: str) -> bool:
@@ -345,9 +430,10 @@ class ProbeFailureMemory:
         from src.source_registry import save_json_atomic
 
         pruned = prune_store(self._records, retention_days=self._retention_days)
+        now = now_iso()
         bounded_items = sorted(
             pruned.items(),
-            key=lambda item: str(item[1].get("lastFailureAt") or ""),
+            key=lambda item: _retention_sort_key(item[1], at=now),
             reverse=True,
         )[:_STORE_MAX_ENTRIES]
         payload = dict(bounded_items)

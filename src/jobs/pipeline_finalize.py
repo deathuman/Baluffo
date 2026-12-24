@@ -562,12 +562,18 @@ def _runtime_written_outputs(task_runtime: Any) -> dict[str, bool]:
 def _record_dead_listing_quarantine(
     source_state_rows: Mapping[str, Any],
     *,
+    source_reports: Sequence[Mapping[str, Any]],
     data_dir: Path,
     finished_at: str,
 ) -> dict[str, int]:
     from src.source_discovery.probe_failure_memory import quarantine_dead_listing_state_rows
 
-    return quarantine_dead_listing_state_rows(source_state_rows, data_dir=data_dir, at=finished_at)
+    return quarantine_dead_listing_state_rows(
+        source_state_rows,
+        source_reports=source_reports,
+        data_dir=data_dir,
+        at=finished_at,
+    )
 
 
 def _record_lifecycle_row_count(
@@ -1387,6 +1393,7 @@ def finalize_pipeline_run(
     write_source_state(paths.source_state_path, source_state_rows)
     report_payload["deadListingQuarantine"] = _record_dead_listing_quarantine(
         source_state_rows,
+        source_reports=source_reports,
         data_dir=Path(paths.source_state_path).parent,
         finished_at=finished_at,
     )

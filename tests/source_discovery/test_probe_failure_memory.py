@@ -190,6 +190,60 @@ def test_dead_listing_state_rows_are_quarantined_and_persisted() -> None:
         assert pfm.quarantine_dead_listing_state_rows({}, data_dir=root)["deadListingRows"] == 0
 
 
+def test_dead_listing_scan_with_reports_records_only_current_outcomes() -> None:
+    with workspace_tmpdir("pfm-dead-current") as root:
+        state_rows = {
+            "Current Dead": {
+                "sourceId": "static:listing_url:https://current.example/jobs",
+                "lastError": DEAD_LISTING_ERROR,
+                "lastKeptCount": 0,
+            },
+            "Historical Dead": {
+                "sourceId": "static:listing_url:https://old.example/jobs",
+                "lastError": DEAD_LISTING_ERROR,
+                "lastKeptCount": 0,
+            },
+        }
+        reports = [
+            {
+                "name": "static_source::static:listing_url:https://current.example/jobs",
+                "status": "error",
+                "error": "static_source::static:listing_url:https://current.example/jobs: dead listing page",
+                "failureClass": "dead_listing_page",
+                "keptCount": 0,
+            }
+        ]
+        stats = pfm.quarantine_dead_listing_state_rows(
+            state_rows, source_reports=reports, data_dir=root
+        )
+        assert stats["deadListingRows"] == 1
+        index = pfm.ProbeFailureMemory(pfm.store_path(root)).quarantine_index()
+        assert set(index) == {"static:listing_url:https://current.example/jobs"}
+
+
+def test_flush_prefers_active_quarantines_over_newer_plain_records() -> None:
+    with workspace_tmpdir("pfm-quarantine-quota") as root:
+        memory = pfm.ProbeFailureMemory(root / "store.json")
+        for _ in range(pfm.quarantine_threshold()):
+            memory.record_failure(
+                identity="quarantined",
+                error="Name or service not known",
+                at="2027-01-01T00:00:00+00:00",
+            )
+        for index in range(4):
+            memory.record_failure(
+                identity=f"plain-{index}",
+                error="Connection reset",
+                at=f"2027-01-02T00:00:0{index}+00:00",
+            )
+        with mock.patch.object(pfm, "_STORE_MAX_ENTRIES", 2):
+            memory.flush()
+        store = json.loads((root / "store.json").read_text(encoding="utf-8"))
+        assert "quarantined" in store
+        assert "plain-3" in store
+        assert "plain-0" not in store
+
+
 def test_config_backed_threshold_and_retention_are_positive() -> None:
     assert pfm.quarantine_threshold() >= 1
     assert pfm.memory_retention_days() >= 1
