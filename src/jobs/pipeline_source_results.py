@@ -569,8 +569,12 @@ def _static_detail_stats(detail_rows: list[dict[str, Any]]) -> dict[str, int]:
         "domain_gate_wait_ms": 0,
         "domain_gate_wait_count": 0,
         "listing_batch_count": 0,
+        "listing_pages_fetched": 0,
+        "pagination_pages_not_fetched": 0,
         "detail_batch_count": 0,
         "detail_pages_skipped_by_adaptive_stop": 0,
+        "detail_pages_deferred_by_time_slice": 0,
+        "external_detail_links_capped": 0,
     }
     for detail in detail_rows:
         stats = as_json_object(detail.get("stats"))
@@ -601,10 +605,16 @@ def _apply_static_stage_timings(
         stats["domain_gate_wait_ms"] = int(totals["domain_gate_wait_ms"])
         stats["domain_gate_wait_count"] = int(totals["domain_gate_wait_count"])
         stats["listing_batch_count"] = int(totals["listing_batch_count"])
+        stats["listing_pages_fetched"] = int(totals["listing_pages_fetched"])
+        stats["pagination_pages_not_fetched"] = int(totals["pagination_pages_not_fetched"])
         stats["detail_batch_count"] = int(totals["detail_batch_count"])
         stats["detail_pages_skipped_by_adaptive_stop"] = int(
             totals["detail_pages_skipped_by_adaptive_stop"]
         )
+        stats["detail_pages_deferred_by_time_slice"] = int(
+            totals["detail_pages_deferred_by_time_slice"]
+        )
+        stats["external_detail_links_capped"] = int(totals["external_detail_links_capped"])
     with task_lock:
         row = task_rows.get(name)
         if isinstance(row, dict):
@@ -618,10 +628,16 @@ def _apply_static_stage_timings(
         first_stats["domain_gate_wait_ms"] = int(gate_wait_ms)
         first_stats["domain_gate_wait_count"] = int(gate_wait_count)
         first_stats["listing_batch_count"] = int(totals["listing_batch_count"])
+        first_stats["listing_pages_fetched"] = int(totals["listing_pages_fetched"])
+        first_stats["pagination_pages_not_fetched"] = int(totals["pagination_pages_not_fetched"])
         first_stats["detail_batch_count"] = int(totals["detail_batch_count"])
         first_stats["detail_pages_skipped_by_adaptive_stop"] = int(
             totals["detail_pages_skipped_by_adaptive_stop"]
         )
+        first_stats["detail_pages_deferred_by_time_slice"] = int(
+            totals["detail_pages_deferred_by_time_slice"]
+        )
+        first_stats["external_detail_links_capped"] = int(totals["external_detail_links_capped"])
 
 
 def _apply_csv_stage_timings(
@@ -823,6 +839,11 @@ def _apply_static_detail_evidence_to_report(
         ("detailPagesVisited", stats.get("detail_pages_visited")),
         ("detailFetchFailedCount", stats.get("detail_fetch_failed")),
         ("listingJobsFound", detail.get("listingJobsFound")),
+        ("externalDetailLinksCapped", stats.get("external_detail_links_capped")),
+        (
+            "detailPagesDeferredByTimeSlice",
+            stats.get("detail_pages_deferred_by_time_slice"),
+        ),
         (
             "junkProvenanceRowsDropped",
             int(stats.get("junk_provenance_rows_dropped") or 0)
@@ -836,6 +857,73 @@ def _apply_static_detail_evidence_to_report(
         report[key] = int(value or 0)
     if has_details_broken_signal(classification_context_from_source_detail(report)):
         report["failureBucket"] = FailureBucket.DETAILS_BROKEN.value
+
+
+def _static_truncation_totals(
+    report: dict[str, Any], detail_rows: list[dict[str, Any]]
+) -> dict[str, int]:
+    pages_fetched = 0
+    total_reported = 0
+    pages_not_fetched = 0
+    external_capped = 0
+    detail_deferred = 0
+    for detail in detail_rows:
+        stats = as_json_object(detail.get("stats"))
+        pages_fetched += _non_negative_int(stats.get("listing_pages_fetched"))
+        pages_not_fetched += _non_negative_int(stats.get("pagination_pages_not_fetched"))
+        external_capped += _non_negative_int(stats.get("external_detail_links_capped"))
+        detail_deferred += _non_negative_int(stats.get("detail_pages_deferred_by_time_slice"))
+        total_reported += max(
+            _non_negative_int(detail.get("listingJobsFound")),
+            _non_negative_int(stats.get("candidate_links_found")),
+            _non_negative_int(stats.get("jobs_emitted")),
+            _non_negative_int(detail.get("keptCount")),
+        )
+    return {
+        "pagesFetched": max(pages_fetched, _non_negative_int(report.get("pagesFetched"))),
+        "totalReported": max(
+            total_reported,
+            _non_negative_int(report.get("totalReported")),
+            _non_negative_int(report.get("keptCount")),
+        ),
+        "collected": _non_negative_int(report.get("keptCount")),
+        "paginationTruncated": bool(pages_not_fetched > 0 or report.get("paginationTruncated")),
+        "paginationPagesNotFetched": max(
+            pages_not_fetched, _non_negative_int(report.get("paginationPagesNotFetched"))
+        ),
+        "externalDetailLinksCapped": max(
+            external_capped, _non_negative_int(report.get("externalDetailLinksCapped"))
+        ),
+        "detailPagesDeferredByTimeSlice": max(
+            detail_deferred, _non_negative_int(report.get("detailPagesDeferredByTimeSlice"))
+        ),
+    }
+
+
+def _apply_truncation_report_fields(
+    *, report: dict[str, Any], detail_rows: list[dict[str, Any]]
+) -> None:
+    """Project truncation counts onto every source row in the fetch report."""
+    if norm_text(report.get("adapter")) == "static":
+        report.update(_static_truncation_totals(report, detail_rows))
+        return
+    response_pages = 0
+    for detail in detail_rows:
+        stats = as_json_object(detail.get("stats"))
+        response_pages += _non_negative_int(stats.get("downloader/response_count"))
+    report["pagesFetched"] = max(response_pages, _non_negative_int(report.get("pagesFetched")))
+    report["totalReported"] = max(
+        _non_negative_int(report.get("totalReported")),
+        _non_negative_int(report.get("fetchedCount")),
+        _non_negative_int(report.get("rawCount")),
+    )
+    report["collected"] = _non_negative_int(report.get("keptCount"))
+    report["paginationTruncated"] = bool(report.get("paginationTruncated"))
+    report["paginationPagesNotFetched"] = _non_negative_int(report.get("paginationPagesNotFetched"))
+    report["externalDetailLinksCapped"] = _non_negative_int(report.get("externalDetailLinksCapped"))
+    report["detailPagesDeferredByTimeSlice"] = _non_negative_int(
+        report.get("detailPagesDeferredByTimeSlice")
+    )
 
 
 def _report_has_empty_confirmation(report: dict[str, Any]) -> bool:
@@ -1105,6 +1193,7 @@ def execute_loader(
             report=report,
             detail_rows=detail_rows,
         )
+        _apply_truncation_report_fields(report=report, detail_rows=detail_rows)
     except _SourceExecutionFailure as exc:
         report["status"] = "error"
         report["error"] = format_source_error(name, exc)
@@ -1125,6 +1214,7 @@ def execute_loader(
             report=report,
             detail_rows=detail_rows,
         )
+        _apply_truncation_report_fields(report=report, detail_rows=detail_rows)
     finally:
         thread_local.source_name = ""
 

@@ -45,7 +45,7 @@ from src.jobs.adapters.static_listing_flow import (
     record_listing_read_validators,
 )
 from src.jobs.adapters.static_listing_pagination import (
-    STATIC_PAGINATION_MAX_FOLLOWED_PAGES,
+    STATIC_PAGINATION_FOLLOW_TIME_BUDGET_S,
     card_lane_render_skip_enabled,
     pagination_anchors_for_html,
 )
@@ -59,6 +59,7 @@ from src.jobs.adapters.static_listing_traversal import (
 from src.jobs.adapters.static_runtime_support import (
     _MAX_STATIC_REDIRECT_HOPS,
     effective_timeout_for_remaining_budget,
+    is_fetchable_http_url,
     is_terminal_static_redirect,
     static_source_budget_exhausted,
 )
@@ -92,6 +93,20 @@ def _rendered_visible_text_len(html: str) -> int:
     from src.jobs.adapters.html_parsers import strip_html_text
 
     return len(clean_text(strip_html_text(html or "")))
+
+
+def _stored_detail_tail(state_entry: dict[str, Any] | None) -> list[str]:
+    raw = (state_entry or {}).get("lastDetailTail") if isinstance(state_entry, dict) else None
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        url = clean_text(item)
+        if url and url not in seen:
+            seen.add(url)
+            out.append(url)
+    return out
 
 
 def _accepts_request_keyword(fetch: Callable[..., Any]) -> bool:
@@ -156,6 +171,11 @@ class StaticFetchRunner:
         # above must not assign this earlier or mypy flags a no-redef.
         self.seen_listing_pages: set[str] = set(self.cleaned_pages)
         self.pagination_discovered_count = 0
+        # Measured time slice for discovered pagination pages; replaces the
+        # former fixed 6-page cap. Tests can lower the budget or patch
+        # _pagination_now to exercise the cut-off.
+        self.pagination_time_budget_s = float(STATIC_PAGINATION_FOLLOW_TIME_BUDGET_S)
+        self.pagination_follow_started: float | None = None
         # A static board's own listing read is the same observation a probe makes:
         # the response says which copy of the page is being served. Capturing it
         # here seeds the validators on the first read, so the first expired window
@@ -184,6 +204,8 @@ class StaticFetchRunner:
                 target_url = clean_text(self.cleaned_pages[batch_start]) or self.source_name
                 listing_batch_jobs = self._build_listing_batch(batch_start)
             elif self.pending_listing_pages:
+                if self._pagination_time_budget_exhausted():
+                    break
                 target_url = self.pending_listing_pages[0]
                 listing_batch_jobs = self._build_discovered_listing_batch()
             else:
@@ -197,14 +219,18 @@ class StaticFetchRunner:
             self._run_listing_batch(listing_batch_jobs)
             if self._failure_budget_exhausted(target_url):
                 break
+        self._record_pagination_tail()
         drop_non_game_rows(self.ctx)
         drop_non_job_rows(self.ctx)
         _finish_generic_source(self.ctx, self.stage_state)
 
     # pure helper
     def _build_discovered_listing_batch(self) -> list[dict[str, Any]]:
-        page_url = clean_text(self.pending_listing_pages.pop(0))
+        if not self.pending_listing_pages:
+            return []
+        page_url = clean_text(self.pending_listing_pages[0])
         if not page_url:
+            self.pending_listing_pages.pop(0)
             return []
         domain_profile = domain_profile_for_url(page_url)
         source_budget_s = int(
@@ -213,8 +239,10 @@ class StaticFetchRunner:
         )
         self.ctx.sync_source_deadline(source_budget_s)
         if self._page_budget_exhausted(page_url, source_budget_s, 1.0):
+            # Leave the page queued so _record_pagination_tail counts it.
             self.stop_source = True
             return []
+        self.pending_listing_pages.pop(0)
         return [
             {
                 "url": page_url,
@@ -699,6 +727,9 @@ class StaticFetchRunner:
                 self._note_listing_failure(page_url, result.get("error"))
                 self.ctx.emit_heartbeat()
                 return
+            self.stats["listing_pages_fetched"] = (
+                int(self.stats.get("listing_pages_fetched") or 0) + 1
+            )
             if self._page_budget_exhausted(page_url, source_budget_s, 0.0):
                 self.stop_source = True
                 return
@@ -717,7 +748,7 @@ class StaticFetchRunner:
                 listing_htmls,
                 provisional_rows_found=provisional_rows_found,
             )
-            if not detail_links:
+            if not detail_links and not _stored_detail_tail(self.ctx.state_entry):
                 self.ctx.emit_heartbeat()
                 return
             if self._page_budget_exhausted(page_url, source_budget_s, 1.0):
@@ -753,12 +784,9 @@ class StaticFetchRunner:
 
     # mutation — modifies in-place state
     def _queue_discovered_pagination_pages(self, page_url: str, listing_htmls: list[str]) -> None:
-        remaining = STATIC_PAGINATION_MAX_FOLLOWED_PAGES - self.pagination_discovered_count
         discovered_before = self.pagination_discovered_count
         for listing_html in listing_htmls:
-            for next_page in pagination_anchors_for_html(
-                listing_html, page_url, max_pages=max(0, remaining)
-            ):
+            for next_page in pagination_anchors_for_html(listing_html, page_url):
                 if next_page in self.seen_listing_pages:
                     continue
                 # Anchors are trusted as pagination, but an asset URL here is
@@ -768,9 +796,6 @@ class StaticFetchRunner:
                 self.seen_listing_pages.add(next_page)
                 self.pending_listing_pages.append(next_page)
                 self.pagination_discovered_count += 1
-                remaining -= 1
-                if remaining <= 0:
-                    break
         # Adaptive budget (2026-09-15): every newly discovered continuation
         # page earns bounded extra budget seconds so a multi-page board fits
         # its per-source budget instead of truncating mid-universe.
@@ -778,6 +803,32 @@ class StaticFetchRunner:
             self.ctx.extend_source_deadline_for_pagination(
                 pages_discovered=self.pagination_discovered_count
             )
+        if self.pending_listing_pages and self.pagination_follow_started is None:
+            self.pagination_follow_started = self._pagination_now()
+
+    # pure helper — clock seam for the measured pagination time budget
+    def _pagination_now(self) -> float:
+        return time.perf_counter()
+
+    # pure helper
+    def _pagination_time_budget_exhausted(self) -> bool:
+        if self.pagination_follow_started is None:
+            return False
+        elapsed = self._pagination_now() - self.pagination_follow_started
+        return elapsed >= max(0.0, float(self.pagination_time_budget_s))
+
+    # mutation — records queued pagination pages the slice did not fetch
+    def _record_pagination_tail(self) -> None:
+        remaining = [clean_text(url) for url in self.pending_listing_pages if clean_text(url)]
+        self.stats["pagination_pages_discovered"] = max(0, int(self.pagination_discovered_count))
+        self.stats["pagination_pages_not_fetched"] = int(
+            self.stats.get("pagination_pages_not_fetched") or 0
+        ) + len(remaining)
+        if remaining:
+            self.entry_report["paginationTruncated"] = True
+        self.entry_report["paginationPagesNotFetched"] = int(
+            self.stats.get("pagination_pages_not_fetched") or 0
+        )
 
     # mutation — modifies in-place state
     def _try_playwright_fallback(
@@ -1072,6 +1123,12 @@ class StaticFetchRunner:
         provisional_rows_found,
     ):
         source_key = _source_detail_key(self.ctx)
+        known_urls = {candidate.url for candidate in detail_links}
+        tail_candidates = [
+            StaticDetailCandidate(url=url, depth=0, parent_url=page_url)
+            for url in _stored_detail_tail(self.ctx.state_entry)
+            if url not in known_urls and is_fetchable_http_url(url)
+        ]
         probable_detail_links = [
             candidate
             for candidate in detail_links
@@ -1091,8 +1148,8 @@ class StaticFetchRunner:
             profile=domain_profile,
             plugin_meta=plugin_meta,
             listing_jobs_found=listing_jobs_found,
-            discovered_links=len(detail_links),
-            probable_detail_candidates=len(probable_detail_links),
+            discovered_links=len(detail_links) + len(tail_candidates),
+            probable_detail_candidates=len(probable_detail_links) + len(tail_candidates),
             source_key=source_key,
             source_state_rows=self.deps.source_state_rows,
         )
@@ -1103,6 +1160,9 @@ class StaticFetchRunner:
             and (source_has_listing_rows or self.config.uncapped_deep_static)
         ):
             detail_links = probable_detail_links
+        if tail_candidates:
+            # Previous run's tail goes first so the backlog drains.
+            detail_links = tail_candidates + detail_links
         if not detail_links:
             return None
         profile_external_cap = max(0, int(domain_profile.get("max_external_detail_links") or 0))
@@ -1137,7 +1197,9 @@ class StaticFetchRunner:
         self.entry_report["detailTraversalMode"] = mode
         if mode == "listing_only":
             return None
+        deferred_links: list[str] = []
         if detail_limit and detail_limit < len(detail_links):
+            deferred_links = [candidate.url for candidate in detail_links[detail_limit:]]
             detail_links = detail_links[:detail_limit]
         return StaticDetailTraversalPlan(
             page_url=page_url,
@@ -1155,6 +1217,7 @@ class StaticFetchRunner:
                 uncapped_deep_static=self.config.uncapped_deep_static,
             ),
             source_budget_s=source_budget_s,
+            deferred_links=deferred_links,
         )
 
     # mutation — modifies in-place state

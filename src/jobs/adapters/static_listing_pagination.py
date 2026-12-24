@@ -38,12 +38,13 @@ from src.jobs.adapters.static_runtime_support import safe_page_urljoin
 from src.jobs.text_utils import clean_text
 from src.shared.utils import env_flag
 
-# How many pagination pages a source run may discover beyond its registry
-# pages, across all chained discoveries (page 2's anchors do not restart the
-# budget). Sized from production: careers.playstation.com advertises 7 pages
-# (1 seeded + 6 discovered), the largest server-paged board the 2026-09-14
-# coverage sweep measured; the source time budget still bounds each run.
-STATIC_PAGINATION_MAX_FOLLOWED_PAGES = 6
+# Measured pagination-follow time budget, replacing the fixed 6-page cap.
+# Basis: the 2026-12-23 live dump (`_out/live-dump-2026-12-23`) recorded
+# PlayStation's 7-page board (1 seed + 6 discovered) spending 9,454 ms in
+# `listingFetch` across 6 batches, and 8,495 ms at p95 over 523 static sources.
+# 10 s is the measured listing-fetch window that completed that 7-page board;
+# larger boards stop on the clock and report `paginationPagesNotFetched`.
+STATIC_PAGINATION_FOLLOW_TIME_BUDGET_S = 10.0
 
 _PAGE_PARAM = "page"
 _PAGE_DIGITS_RE = re.compile(r"\d+")
@@ -300,7 +301,7 @@ def pagination_anchors_for_html(
     html_text: str,
     page_url: str,
     *,
-    max_pages: int = STATIC_PAGINATION_MAX_FOLLOWED_PAGES,
+    max_pages: int | None = None,
 ) -> list[str]:
     """Same-listing pagination anchors found in listing HTML, in anchor order.
 
@@ -308,14 +309,15 @@ def pagination_anchors_for_html(
     ``<base href>``/``rel=canonical``/``og:url`` evidence when same-site, else
     ``page_url`` — the redirected-window shape); duplicates collapse; the
     result never contains the base URL itself. Empty when the kill switch is
-    off.
+    off. No page-count cap by default: callers bound follow work by the
+    measured time budget instead of a fixed page count.
     """
     if not static_pagination_follow_enabled():
         return []
     pages: list[str] = []
     seen: set[str] = set()
     base_url = _anchor_base_url(page_url, html_text or "")
-    if not base_url or max_pages <= 0:
+    if not base_url or (max_pages is not None and max_pages <= 0):
         return pages
     try:
         anchors: list[dict[str, str]] = list(iter_anchor_fragments(html_text or ""))
@@ -331,6 +333,6 @@ def pagination_anchors_for_html(
             continue
         seen.add(normalized)
         pages.append(normalized)
-        if len(pages) >= max_pages:
+        if max_pages is not None and len(pages) >= max_pages:
             break
     return pages

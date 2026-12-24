@@ -15,7 +15,7 @@ from src.jobs.adapters.plugins.static._runner import run_simple_static_plugin
 from src.jobs.adapters.plugins.static.hrmos import _SPEC as _HRMOS_SPEC
 from src.jobs.adapters.static_listing import StaticFetchRunner
 from src.jobs.adapters.static_listing_pagination import (
-    STATIC_PAGINATION_MAX_FOLLOWED_PAGES,
+    STATIC_PAGINATION_FOLLOW_TIME_BUDGET_S,
     pagination_anchors_for_html,
     static_pagination_follow_enabled,
 )
@@ -150,11 +150,15 @@ def test_pagination_anchors_never_follow_backwards_to_page_one() -> None:
     assert pagination_anchors_for_html(html, _BASE) == []
 
 
-def test_pagination_anchors_cap() -> None:
+def test_pagination_anchors_default_has_no_fixed_page_cap() -> None:
     html = _pagination_pages_html(2, 3, 4, 5, 6, 7, 8)
-    assert STATIC_PAGINATION_MAX_FOLLOWED_PAGES == 6  # documented bound
+    assert STATIC_PAGINATION_FOLLOW_TIME_BUDGET_S == 10.0  # measured listing-fetch window
     assert pagination_anchors_for_html(html, _BASE) == [
-        f"{_BASE}?page={n}" for n in (2, 3, 4, 5, 6, 7)
+        f"{_BASE}?page={n}" for n in (2, 3, 4, 5, 6, 7, 8)
+    ]
+    assert pagination_anchors_for_html(html, _BASE, max_pages=2) == [
+        f"{_BASE}?page=2",
+        f"{_BASE}?page=3",
     ]
 
 
@@ -201,7 +205,7 @@ def test_runner_pagination_respects_kill_switch(monkeypatch) -> None:
     assert not any("page=" in url for url in fetch_log)
 
 
-def test_runner_pagination_cap_limits_followed_pages() -> None:
+def test_runner_pagination_time_budget_limits_followed_pages_and_counts_unfetched() -> None:
     extra_pages = [2, 3, 4, 5, 6, 7, 8]
     page_one = _listing_html(1, job_ids=["1001"], extra_pages=[1, *extra_pages])
     pages_by_url = {_BASE: page_one}
@@ -209,13 +213,19 @@ def test_runner_pagination_cap_limits_followed_pages() -> None:
         pages_by_url[f"{_BASE}?page={n}"] = _listing_html(
             n, job_ids=[f"{n}001"], extra_pages=[1, *extra_pages]
         )
-    runner, _ctx, fetch_log = _make_runner(pages_by_url)
+    runner, ctx, fetch_log = _make_runner(pages_by_url)
+    ticks = iter([0.0, 4.0, 11.0])
+    runner._pagination_now = lambda: next(ticks)  # type: ignore[method-assign]
 
     runner.run()
 
     followed = {url for url in fetch_log if "page=" in url}
-    assert followed == {f"{_BASE}?page={n}" for n in (2, 3, 4, 5, 6, 7)}
-    assert f"{_BASE}?page=8" not in fetch_log
+    assert followed == {f"{_BASE}?page=2"}
+    assert ctx.stats["pagination_pages_discovered"] == 7
+    assert ctx.stats["pagination_pages_not_fetched"] == 6
+    assert ctx.entry_report["paginationTruncated"] is True
+    assert ctx.entry_report["paginationPagesNotFetched"] == 6
+    assert ctx.stats["listing_pages_fetched"] == 2
 
 
 def test_a_multi_page_registry_window_fetches_each_page_once() -> None:
@@ -553,7 +563,7 @@ def test_path_dialect_base_page_number_gates() -> None:
 def test_playstation_redirect_window_resolves_via_document_evidence() -> None:
     html = _PS_CANONICAL + _path_pages_html(2, 3, 4, 5, 6, 7, 8)
     anchors = pagination_anchors_for_html(html, _PS_BASE)
-    assert anchors == [f"https://careers.playstation.com/page/{n}" for n in (2, 3, 4, 5, 6, 7)]
+    assert anchors == [f"https://careers.playstation.com/page/{n}" for n in (2, 3, 4, 5, 6, 7, 8)]
 
 
 def test_document_base_evidence_priority_and_fallbacks() -> None:

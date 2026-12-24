@@ -199,6 +199,21 @@ def _capturing_fetch_html_cached(
     return _wrapped
 
 
+# mutation — copies measured fetch/pagination counts from plugin meta
+def _apply_static_plugin_fetch_stats(ctx: StaticSourceContext, plugin_meta: dict[str, Any]) -> None:
+    if "pagesFetched" in plugin_meta:
+        ctx.stats["listing_pages_fetched"] = max(0, int(plugin_meta.get("pagesFetched") or 0))
+    pages_not_fetched = max(0, int(plugin_meta.get("paginationPagesNotFetched") or 0))
+    if "paginationPagesNotFetched" in plugin_meta:
+        ctx.stats["pagination_pages_not_fetched"] = pages_not_fetched
+    if pages_not_fetched > 0 or bool(plugin_meta.get("paginationTruncated")):
+        ctx.entry_report["paginationTruncated"] = True
+        if pages_not_fetched > 0:
+            ctx.entry_report["paginationPagesNotFetched"] = pages_not_fetched
+    if "totalReported" in plugin_meta:
+        ctx.entry_report["totalReported"] = max(0, int(plugin_meta.get("totalReported") or 0))
+
+
 # mutation — sets ctx.entry_report meta fields
 def _apply_static_plugin_meta(ctx: StaticSourceContext, plugin_meta: dict[str, Any]) -> None:
     ctx.entry_report["classification"] = clean_text(plugin_meta.get("classification"))
@@ -222,6 +237,7 @@ def _apply_static_plugin_meta(ctx: StaticSourceContext, plugin_meta: dict[str, A
     meta_error = clean_text(plugin_meta.get("error"))
     if meta_error and not ctx.entry_report.get("error"):
         ctx.entry_report["error"] = meta_error
+    _apply_static_plugin_fetch_stats(ctx, plugin_meta)
 
 
 # network + mutation — reclassifies empty listings

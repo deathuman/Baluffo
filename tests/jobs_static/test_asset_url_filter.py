@@ -170,11 +170,14 @@ def test_pagination_discovered_queue_skips_asset_urls(
     ctx = _make_static_context(pages=["https://example.com/careers"])
     runner = StaticFetchRunner(ctx)
 
-    def fake_pagination_anchors_for_html(_html: str, page_url: str, *, max_pages: int) -> list[str]:
-        return [
+    def fake_pagination_anchors_for_html(
+        _html: str, page_url: str, *, max_pages: int | None = None
+    ) -> list[str]:
+        anchors = [
             "https://example.com/js/chunk.abc123.js",
             "https://example.com/careers?page=2",
-        ][:max_pages]
+        ]
+        return anchors if max_pages is None else anchors[:max_pages]
 
     monkeypatch.setattr(
         static_listing_runner,

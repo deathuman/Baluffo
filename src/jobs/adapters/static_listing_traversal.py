@@ -52,6 +52,8 @@ class StaticDetailTraversalPlan:
     detail_concurrency: int
     detail_retries: int
     source_budget_s: int
+    # Links cut by the count-based detail limit, kept as tail for the next run.
+    deferred_links: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -59,6 +61,7 @@ class _StaticDetailTraversalState:
     index: int = 0
     stop: bool = False
     stop_source: bool = False
+    time_slice_exhausted: bool = False
     off_domain_failure_count: int = 0
     redirect_loop_count: int = 0
     scheduled_urls: set[str] = field(default_factory=set)
@@ -512,11 +515,15 @@ def _run_detail_batch(
         deadline_monotonic=float(ctx.source_deadline),
     )
     _note_detail_batch_outcome(ctx, detail_results, batch_started)
+    processed = 0
     for detail_result_row in detail_results:
         if _detail_budget_exhausted(ctx, plan, reserve_s=0.0):
+            state.time_slice_exhausted = True
             state.stop_source = True
             break
         _process_detail_result_row(ctx, plan, state, detail_batch_meta, detail_result_row)
+        processed += 1
+        state.index = detail_batch_start + processed
     if not state.stop_source:
         state.index = detail_batch_start + len(detail_batch)
 
@@ -569,6 +576,7 @@ def _run_static_detail_traversal(
         if state.stop or state.stop_source:
             break
         if _detail_budget_exhausted(ctx, plan, reserve_s=1.0):
+            state.time_slice_exhausted = True
             state.stop_source = True
             break
         if ctx.failure_budget_exhausted():
@@ -576,9 +584,36 @@ def _run_static_detail_traversal(
             state.stop_source = True
             break
         _run_detail_batch(ctx, plan, state)
+    _record_detail_tail(ctx, plan, state)
     _finish_detail_traversal(
         ctx,
         detail_fetch_started=detail_fetch_started,
         detail_fetch_base_ms=detail_fetch_base_ms,
     )
     return state.stop_source
+
+
+def _record_detail_tail(
+    ctx: StaticSourceContext,
+    plan: StaticDetailTraversalPlan,
+    state: _StaticDetailTraversalState,
+) -> None:
+    """Count what the time slice cut off and keep the unprocessed tail queued."""
+    start = max(0, min(len(plan.detail_links), int(state.index or 0)))
+    unprocessed_urls = [
+        clean_text(candidate.url) for candidate in plan.detail_links[start:] if candidate.url
+    ]
+    if state.time_slice_exhausted and unprocessed_urls:
+        ctx.stats["detail_pages_deferred_by_time_slice"] = int(
+            ctx.stats.get("detail_pages_deferred_by_time_slice") or 0
+        ) + len(unprocessed_urls)
+        ctx.entry_report["detailPagesDeferredByTimeSlice"] = int(
+            ctx.stats.get("detail_pages_deferred_by_time_slice") or 0
+        )
+    if state.stop and not state.stop_source and not state.time_slice_exhausted:
+        # An adaptive stop skipped links because the host kept failing; do not
+        # carry those bad links into the next run's tail.
+        tail_urls = list(plan.deferred_links)
+    else:
+        tail_urls = unprocessed_urls + list(plan.deferred_links)
+    ctx.entry_report["detailTail"] = [url for url in tail_urls if clean_text(url)]

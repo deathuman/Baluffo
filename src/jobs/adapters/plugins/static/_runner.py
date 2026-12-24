@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from html import unescape
@@ -20,7 +21,7 @@ from src.jobs.adapters.html_parsers import strip_html_text
 from src.jobs.adapters.plugins.static import _heuristics
 from src.jobs.adapters.plugins.types import AdapterPluginContext
 from src.jobs.adapters.static_listing_pagination import (
-    STATIC_PAGINATION_MAX_FOLLOWED_PAGES,
+    STATIC_PAGINATION_FOLLOW_TIME_BUDGET_S,
     pagination_anchors_for_html,
 )
 from src.jobs.adapters.static_runtime_support import (
@@ -494,7 +495,47 @@ def _blocked_by_page_gate(
     return True
 
 
-def _fetch_plugin_listing_pages(
+def _pagination_now() -> float:
+    """Clock seam for the measured pagination-follow time budget."""
+    return time.perf_counter()
+
+
+def _merge_plugin_fetch_stats(
+    source_row: dict[str, Any],
+    *,
+    pages_fetched: int,
+    total_reported: int,
+    pagination_pages_not_fetched: int,
+) -> None:
+    meta = source_row.get("_staticPluginMeta")
+    if not isinstance(meta, dict):
+        meta = {}
+    meta.update(
+        {
+            "pagesFetched": max(0, int(pages_fetched or 0)),
+            "totalReported": max(0, int(total_reported or 0)),
+            "paginationPagesNotFetched": max(0, int(pagination_pages_not_fetched or 0)),
+            "paginationTruncated": int(pagination_pages_not_fetched or 0) > 0,
+        }
+    )
+    source_row["_staticPluginMeta"] = meta
+
+
+def _append_plugin_pagination_anchors(
+    html: str,
+    page_url: str,
+    *,
+    seen_pages: set[str],
+    pending: list[str],
+    queued_pagination: set[str],
+) -> None:
+    for url in pagination_anchors_for_html(html, page_url):
+        if url not in seen_pages and url not in pending:
+            pending.append(url)
+            queued_pagination.add(url)
+
+
+def _collect_plugin_seed_pages(
     *,
     fetch_text: Callable[[str, int], str],
     seed_pages: list[str],
@@ -502,22 +543,12 @@ def _fetch_plugin_listing_pages(
     source_row: dict[str, Any],
     spec: SimpleStaticPlugin,
     try_playwright: Callable[[str, int], tuple[str, str]] | None,
-) -> list[tuple[str, str]]:
-    """Every registry window page plus same-listing ``?page=N`` continuations.
-
-    Registry windows are honored in full: every operator-configured ``pages``
-    entry is fetched as a seed (first-seed failure aborts as before; later
-    seed failures skip best-effort so one dead page never zeroes the
-    harvest). Server-paginated boards advertise the rest of their universe
-    via same-path ``?page=N`` anchors (hrmos 2026-09-14); up to
-    ``STATIC_PAGINATION_MAX_FOLLOWED_PAGES`` continuations are discovered per
-    run across all seeds, so a multi-page registry window stays capped
-    overall. The kill switch gates only anchor *discovery* — configured seed
-    windows always run.
-    """
+) -> tuple[list[tuple[str, str]], set[str], set[str], list[str], set[str]] | None:
     fetched: list[tuple[str, str]] = []
+    fetched_urls: set[str] = set()
     seen_pages: set[str] = set()
     pending: list[str] = []
+    queued_pagination: set[str] = set()
     for index, seed_url in enumerate(seed_pages):
         try:
             html = _fetch_html(fetch_text, seed_url, timeout_s, source_row, spec, try_playwright)
@@ -527,21 +558,45 @@ def _fetch_plugin_listing_pages(
             break  # later seeds are best-effort
         if not html:
             if index == 0:
-                return []
+                return None
             break
         seen_pages.add(seed_url)
         fetched.append((seed_url, html))
-        pending.extend(
-            url
-            for url in pagination_anchors_for_html(html, seed_url)
-            if url not in seen_pages and url not in pending
+        fetched_urls.add(seed_url)
+        _append_plugin_pagination_anchors(
+            html,
+            seed_url,
+            seen_pages=seen_pages,
+            pending=pending,
+            queued_pagination=queued_pagination,
         )
+    return fetched, fetched_urls, seen_pages, pending, queued_pagination
 
-    discovered = 0
-    while pending and discovered < STATIC_PAGINATION_MAX_FOLLOWED_PAGES:
+
+def _follow_plugin_pagination_pages(
+    *,
+    fetch_text: Callable[[str, int], str],
+    timeout_s: int,
+    source_row: dict[str, Any],
+    spec: SimpleStaticPlugin,
+    try_playwright: Callable[[str, int], tuple[str, str]] | None,
+    fetched: list[tuple[str, str]],
+    fetched_urls: set[str],
+    seen_pages: set[str],
+    pending: list[str],
+    queued_pagination: set[str],
+) -> None:
+    follow_started: float | None = None
+    while pending:
         next_url = clean_text(pending.pop(0))
         if not next_url or next_url in seen_pages:
             continue
+        if follow_started is None:
+            follow_started = _pagination_now()
+        if _pagination_now() - follow_started >= max(
+            0.0, float(STATIC_PAGINATION_FOLLOW_TIME_BUDGET_S)
+        ):
+            break
         seen_pages.add(next_url)
         try:
             next_html = _fetch_html(
@@ -551,12 +606,63 @@ def _fetch_plugin_listing_pages(
             break
         if not next_html:
             break
-        discovered += 1
         fetched.append((next_url, next_html))
-        pending.extend(
-            url for url in pagination_anchors_for_html(next_html, next_url) if url not in seen_pages
+        fetched_urls.add(next_url)
+        _append_plugin_pagination_anchors(
+            next_html,
+            next_url,
+            seen_pages=seen_pages,
+            pending=pending,
+            queued_pagination=queued_pagination,
         )
-    return fetched
+
+
+def _fetch_plugin_listing_pages(
+    *,
+    fetch_text: Callable[[str, int], str],
+    seed_pages: list[str],
+    timeout_s: int,
+    source_row: dict[str, Any],
+    spec: SimpleStaticPlugin,
+    try_playwright: Callable[[str, int], tuple[str, str]] | None,
+) -> tuple[list[tuple[str, str]], int]:
+    """Every registry window page plus same-listing ``?page=N`` continuations.
+
+    Registry windows are honored in full: every operator-configured ``pages``
+    entry is fetched as a seed (first-seed failure aborts as before; later
+    seed failures skip best-effort so one dead page never zeroes the
+    harvest). Server-paginated boards advertise the rest of their universe
+    via same-path ``?page=N`` anchors; continuation follows are bounded by the
+    measured ``STATIC_PAGINATION_FOLLOW_TIME_BUDGET_S`` slice instead of the
+    former fixed 6-page cap. Any discovered page the slice leaves unfetched is
+    returned as a count, so pagination truncation is never silent. The kill
+    switch gates only anchor *discovery* — configured seed windows always run.
+    """
+    seeded = _collect_plugin_seed_pages(
+        fetch_text=fetch_text,
+        seed_pages=seed_pages,
+        timeout_s=timeout_s,
+        source_row=source_row,
+        spec=spec,
+        try_playwright=try_playwright,
+    )
+    if seeded is None:
+        return [], 0
+    fetched, fetched_urls, seen_pages, pending, queued_pagination = seeded
+    _follow_plugin_pagination_pages(
+        fetch_text=fetch_text,
+        timeout_s=timeout_s,
+        source_row=source_row,
+        spec=spec,
+        try_playwright=try_playwright,
+        fetched=fetched,
+        fetched_urls=fetched_urls,
+        seen_pages=seen_pages,
+        pending=pending,
+        queued_pagination=queued_pagination,
+    )
+    not_fetched = len([url for url in queued_pagination if url not in fetched_urls])
+    return fetched, not_fetched
 
 
 def run_simple_static_plugin(
@@ -603,7 +709,7 @@ def run_simple_static_plugin(
         or spec.default_company
     )
     source_id = source_id_override or clean_text(source_row.get("id")) or spec.source_id
-    fetched_pages = _fetch_plugin_listing_pages(
+    fetched_pages, pagination_pages_not_fetched = _fetch_plugin_listing_pages(
         fetch_text=fetch_text,
         seed_pages=seed_pages,
         timeout_s=timeout_s,
@@ -641,6 +747,12 @@ def run_simple_static_plugin(
                 detail_fetch_required=False,
                 detail_traversal_mode=spec.empty_detail_traversal_mode,
             )
+        _merge_plugin_fetch_stats(
+            source_row,
+            pages_fetched=len(fetched_pages),
+            total_reported=len(rows),
+            pagination_pages_not_fetched=pagination_pages_not_fetched,
+        )
         source_name = clean_text(source_row.get("name")) or spec.fallback_source or company
         for row in rows:
             row["adapter"] = "static"
@@ -656,6 +768,12 @@ def run_simple_static_plugin(
             detail_fetch_required=spec.empty_detail_fetch_required,
             detail_traversal_mode=spec.empty_detail_traversal_mode,
         )
+    _merge_plugin_fetch_stats(
+        source_row,
+        pages_fetched=len(fetched_pages),
+        total_reported=0,
+        pagination_pages_not_fetched=pagination_pages_not_fetched,
+    )
     return []
 
 

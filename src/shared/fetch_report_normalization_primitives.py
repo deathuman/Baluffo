@@ -141,6 +141,26 @@ def _board_timing_fields(source: dict[str, Any]) -> dict[str, Any]:
     return fields
 
 
+def _truncation_report_fields(source: dict[str, Any]) -> dict[str, Any]:
+    """Truncation counters every source row carries, so dropped work is visible.
+
+    ``externalDetailLinksCapped`` was booked in static stats but never reached the
+    fetch report; the per-source page/row counts make each cap's cut-off explicit.
+    Values default to 0/false for rows whose adapter does not measure them.
+    """
+    return {
+        "pagesFetched": _clamped_int(source.get("pagesFetched"), 0, 0),
+        "totalReported": _clamped_int(source.get("totalReported"), 0, 0),
+        "collected": _clamped_int(source.get("collected"), 0, 0),
+        "paginationTruncated": bool(source.get("paginationTruncated")),
+        "paginationPagesNotFetched": _clamped_int(source.get("paginationPagesNotFetched"), 0, 0),
+        "externalDetailLinksCapped": _clamped_int(source.get("externalDetailLinksCapped"), 0, 0),
+        "detailPagesDeferredByTimeSlice": _clamped_int(
+            source.get("detailPagesDeferredByTimeSlice"), 0, 0
+        ),
+    }
+
+
 def _partial_failure_fields(source: dict[str, Any]) -> dict[str, Any]:
     """Carry provider-family partial failure evidence without dropping it on normalize."""
     fields: dict[str, Any] = {}
@@ -365,6 +385,7 @@ def normalize_fetch_report_source_row_base(
     payload.update(_parser_accounting_fields(src, clean_text_func=clean_text_func))
     payload.update(_partial_failure_fields(src))
     payload.update(_board_timing_fields(src))
+    payload.update(_truncation_report_fields(src))
     # Additive: a stored report written before this key backfills from the same row
     # fields, so Retry classifies old reports too instead of treating every source as
     # unclassified and re-queuing the dead ones.

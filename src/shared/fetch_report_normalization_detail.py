@@ -85,11 +85,22 @@ def normalize_fetch_report_detail_stats(
         "listing_browser_fallbacks": _clamped_int(stats.get("listing_browser_fallbacks"), 0, 0),
         "listing_terminal_reason": clean_text_func(stats.get("listing_terminal_reason")),
         "listing_batch_count": _clamped_int(stats.get("listing_batch_count"), 0, 0),
+        "listing_pages_fetched": _clamped_int(stats.get("listing_pages_fetched"), 0, 0),
+        "pagination_pages_discovered": _clamped_int(stats.get("pagination_pages_discovered"), 0, 0),
+        "pagination_pages_not_fetched": _clamped_int(
+            stats.get("pagination_pages_not_fetched"), 0, 0
+        ),
         "candidate_extraction_ms": _clamped_int(stats.get("candidate_extraction_ms"), 0, 0),
         "detail_fetch_ms": _clamped_int(stats.get("detail_fetch_ms"), 0, 0),
         "detail_batch_count": _clamped_int(stats.get("detail_batch_count"), 0, 0),
         "detail_pages_skipped_by_adaptive_stop": _clamped_int(
             stats.get("detail_pages_skipped_by_adaptive_stop"), 0, 0
+        ),
+        "detail_pages_deferred_by_time_slice": _clamped_int(
+            stats.get("detail_pages_deferred_by_time_slice"), 0, 0
+        ),
+        "external_detail_links_capped": _clamped_int(
+            stats.get("external_detail_links_capped"), 0, 0
         ),
         "detail_skipped_by_listing_fingerprint": _clamped_int(
             stats.get("detail_skipped_by_listing_fingerprint"), 0, 0

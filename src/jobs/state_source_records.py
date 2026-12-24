@@ -104,6 +104,20 @@ def normalized_rendered_empty_confirmations(value: Any) -> list[str]:
 _MAX_HTTP_PAGE_VALIDATORS = 24
 
 
+def normalized_detail_tail(value: Any) -> list[str]:
+    """Unfetched static detail URLs persisted for the next run (bounded by discovery)."""
+    if not isinstance(value, list):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        url = clean_text(item)
+        if url and url not in seen:
+            seen.add(url)
+            out.append(url)
+    return out
+
+
 def normalized_http_page_validators(value: Any) -> dict[str, dict[str, str]]:
     """Keep only listing pages that still publish a validator."""
     if not isinstance(value, dict):
@@ -470,6 +484,7 @@ def normalize_source_state_payload(
             "lastHttpPageValidators": normalized_http_page_validators(
                 entry_src.get("lastHttpPageValidators")
             ),
+            "lastDetailTail": normalized_detail_tail(entry_src.get("lastDetailTail")),
             "lastHttpPageSeedAt": clean_text(entry_src.get("lastHttpPageSeedAt")),
             "lastHttpProbeEchoAt": clean_text(entry_src.get("lastHttpProbeEchoAt")),
             "lastHttpProbeIgnoredAt": clean_text(entry_src.get("lastHttpProbeIgnoredAt")),
@@ -597,6 +612,8 @@ def normalize_source_state_payload(
             "detectedProviderUrl": clean_text(entry_src.get("detectedProviderUrl")),
             "detectedProviderId": clean_text(entry_src.get("detectedProviderId")),
         }
+        if not entry.get("lastDetailTail"):
+            entry.pop("lastDetailTail", None)
         entry.update(derive_source_health_fields(entry))
         raw_latencies = as_json_list(entry_src.get("recentLatencies"))
         clean_latencies = [
@@ -786,6 +803,12 @@ def apply_static_detail_stats(
     entry["lastRedirectCandidates"] = int(static_stats.get("redirect_candidates") or 0)
     entry["lastRedirectResolved"] = int(static_stats.get("redirect_resolved") or 0)
     entry["lastRedirectCacheHits"] = int(static_stats.get("redirect_cache_hits") or 0)
+    if "detailTail" in static_detail:
+        tail = normalized_detail_tail(static_detail.get("detailTail"))
+        if tail:
+            entry["lastDetailTail"] = tail
+        else:
+            entry.pop("lastDetailTail", None)
     return details
 
 

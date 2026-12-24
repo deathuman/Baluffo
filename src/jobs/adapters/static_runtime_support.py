@@ -549,9 +549,9 @@ STATIC_SOURCE_TIME_BUDGET_DEFAULT_S = 90
 # The 2026-10-29 counterbalanced block measured the slow regime's cost as failure time: the
 # same 522-532 sources failed in every arm, but 56-76 of them stalled past 60 s in the slow
 # arms against 12 in the fast one, and error seconds ran 5.8-16.2 ks. The per-source budget
-# above does not bound that: pagination earns up to ``6 x base`` on discovery and is never
-# revoked, so a multi-page board that stops making progress can sit at ~540 s -- exactly the
-# 526 s / 409 s / 345 s stalls in the capture.
+# above does not bound that: pagination earns up to the measured 120 s extension ceiling on
+# discovery and is never revoked, so a multi-page board that stops making progress can sit
+# past its base clock -- exactly the 526 s / 409 s / 345 s stalls in the capture.
 #
 # 60 s is the replayed best point: it removes 14-17% of a slow arm's wall and 0.7% of a fast
 # arm's, and touches only rows whose ``fetchedCount`` was 0 in 4/4 arms. Applied only while
@@ -643,7 +643,11 @@ def build_static_source_deadline(*, source_started: float, source_budget_s: int)
     return float(source_started) + max(1.0, float(int(source_budget_s or 0)))
 
 
-STATIC_PAGINATION_BUDGET_EXTENSION_MAX_PAGES = 6
+# Measured cap for pagination budget extension, replacing the fixed 6-page cap.
+# Basis: the 2026-09-15 calibration measured PlayStation (7 pages, 441 details)
+# needing ~141 s; at the then-default 25 s base budget that is 141 - 25 = 116 s
+# of extra time, rounded up to a 120 s ceiling. nexon (3 pages) needed ~27 s.
+STATIC_PAGINATION_BUDGET_EXTENSION_MAX_S = 120
 
 
 def static_pagination_budget_extension_enabled() -> bool:
@@ -657,13 +661,11 @@ def pagination_budget_extension_s(*, pages_discovered: int, base_budget_s: int) 
     The per-source time budget predates pagination-follow (2026-09-15
     full-pass finding): a 7-page board cannot finish inside the pre-pagination
     25s budget, so the run truncates and its un-fetched tail relies on the
-    lifecycle preserve shield. Each discovered continuation page instead earns
-    one extra ``base_budget_s`` unit — self-scaling with the operator's own
-    budget choice — capped by the same page count the pagination follow cap
-    allows, so the worst-case source duration is deterministically
-    ``(1 + STATIC_PAGINATION_MAX_FOLLOWED_PAGES) × base``. Live calibration:
-    PlayStation (7 pages, 441 details) needs ~141s → 25 + 6×25 = 175s suffices;
-    nexon (3 pages) needs ~27s → 25 + 2×25 = 75s.
+    lifecycle preserve shield. Each discovered continuation page earns one
+    ``base_budget_s`` unit, bounded by the measured 120 s ceiling rather than a
+    fixed page count. Live calibration: PlayStation (7 pages, 441 details)
+    needs ~141 s -> 25 + 116 = 141 s fits the ceiling; nexon (3 pages) needs
+    ~27 s -> 25 + 2x25 = 75 s.
     """
 
     pages = max(0, int(pages_discovered))
@@ -672,7 +674,7 @@ def pagination_budget_extension_s(*, pages_discovered: int, base_budget_s: int) 
         return 0
     if not static_pagination_budget_extension_enabled():
         return 0
-    return min(STATIC_PAGINATION_BUDGET_EXTENSION_MAX_PAGES * base, pages * base)
+    return min(STATIC_PAGINATION_BUDGET_EXTENSION_MAX_S, pages * base)
 
 
 def remaining_static_source_budget_s(*, deadline_monotonic: float) -> float:
@@ -810,6 +812,13 @@ def build_static_entry_report(
         "browserFallbackAttemptError": "",
         "browserFallbackSkippedReason": "",
         "deadListingPageCount": 0,
+        "pagesFetched": 0,
+        "totalReported": 0,
+        "collected": 0,
+        "paginationTruncated": False,
+        "paginationPagesNotFetched": 0,
+        "externalDetailLinksCapped": 0,
+        "detailPagesDeferredByTimeSlice": 0,
         "loss": {
             "staticNonJobUrlRejected": 0,
             "staticDuplicateLinkRejected": 0,
@@ -828,6 +837,9 @@ def build_static_entry_report(
             "listing_fetch_ms": 0,
             "listing_browser_fallbacks": 0,
             "listing_batch_count": 0,
+            "listing_pages_fetched": 0,
+            "pagination_pages_discovered": 0,
+            "pagination_pages_not_fetched": 0,
             "listing_terminal_reason": "",
             # ponytail: pre-extraction listing work (three playwright-fallback passes
             # plus the zero-kept guard's re-read). Booked so it stops being the
@@ -838,6 +850,7 @@ def build_static_entry_report(
             "detail_fetch_ms": 0,
             "detail_batch_count": 0,
             "detail_pages_skipped_by_adaptive_stop": 0,
+            "detail_pages_deferred_by_time_slice": 0,
             "external_detail_links_capped": 0,
             "detail_skipped_by_listing_fingerprint": 0,
             "dead_listing_pages_rejected": 0,

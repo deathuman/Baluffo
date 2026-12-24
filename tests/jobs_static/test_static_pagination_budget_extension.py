@@ -14,7 +14,7 @@ import time
 import pytest
 
 from src.jobs.adapters.static_runtime_support import (
-    STATIC_PAGINATION_BUDGET_EXTENSION_MAX_PAGES,
+    STATIC_PAGINATION_BUDGET_EXTENSION_MAX_S,
     pagination_budget_extension_s,
     static_pagination_budget_extension_enabled,
 )
@@ -28,17 +28,16 @@ from tests.jobs_static.test_static_pagination_follow import (
 # --- extension math ---------------------------------------------------------
 
 
-def test_extension_math_per_page_and_cap() -> None:
-    assert STATIC_PAGINATION_BUDGET_EXTENSION_MAX_PAGES == 6  # documented bound
+def test_extension_math_per_page_and_measured_cap() -> None:
+    assert STATIC_PAGINATION_BUDGET_EXTENSION_MAX_S == 120  # measured PS 141s - 25s base
     assert pagination_budget_extension_s(pages_discovered=0, base_budget_s=25) == 0
     assert pagination_budget_extension_s(pages_discovered=2, base_budget_s=25) == 50
-    assert pagination_budget_extension_s(pages_discovered=6, base_budget_s=25) == 150
-    # capped by the follow cap's page count, not by page count alone
-    assert pagination_budget_extension_s(pages_discovered=9, base_budget_s=25) == 150
+    assert pagination_budget_extension_s(pages_discovered=5, base_budget_s=25) == 120
+    assert pagination_budget_extension_s(pages_discovered=9, base_budget_s=25) == 120
 
 
 def test_extension_scales_with_operator_budget() -> None:
-    assert pagination_budget_extension_s(pages_discovered=6, base_budget_s=300) == 1800
+    assert pagination_budget_extension_s(pages_discovered=6, base_budget_s=300) == 120
     assert pagination_budget_extension_s(pages_discovered=3, base_budget_s=10) == 30
 
 
@@ -131,9 +130,9 @@ def test_runner_extension_capped_at_follow_cap() -> None:
 
     runner.run()
 
-    assert runner.pagination_discovered_count == 6
-    assert ctx.pagination_budget_extension_s == 180  # 6 pages x base 30 (the cap)
-    assert ctx.effective_source_budget_s() == 210
+    assert runner.pagination_discovered_count == 7
+    assert ctx.pagination_budget_extension_s == 120  # measured time ceiling
+    assert ctx.effective_source_budget_s() == 150
 
 
 def test_runner_no_extension_without_pagination() -> None:
@@ -175,7 +174,7 @@ def test_extension_keeps_deadline_monotonic_relative_to_wall_clock() -> None:
     ctx = _make_ctx()
     time.sleep(0.01)
     ctx.extend_source_deadline_for_pagination(pages_discovered=6)
-    assert ctx.source_deadline == pytest.approx(ctx.source_started + 210, abs=1e-6)
+    assert ctx.source_deadline == pytest.approx(ctx.source_started + 150, abs=1e-6)
 
 
 def test_detail_flow_receives_effective_budget_not_base() -> None:
