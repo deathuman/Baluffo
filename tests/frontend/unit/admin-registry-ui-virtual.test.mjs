@@ -194,6 +194,27 @@ test("admin registry UI select-all applies to the full filtered bucket, not only
   assert.equal(ui.selectedSourcesAcrossDiscoveryBuckets().length, 120);
 });
 
+test("admin registry UI preserveView keeps selection and scroll position when rows are appended", () => {
+  const { refs, ui } = createUiFixture();
+  const rows = sourceRows(120);
+  ui.renderSourcesTable(refs.adminPendingSourcesEl, rows, "pending");
+  refs.adminPendingSourcesEl._body.dispatch("change", {
+    target: {
+      checked: true,
+      dataset: { ui: "source-checkbox", sourceId: "source-2", sourceUrl: "https://example.test/source-2" }
+    }
+  });
+  refs.adminPendingSourcesEl._body.scrollTop = 120 * 80;
+  refs.adminPendingSourcesEl._body.dispatch("scroll");
+
+  const appended = rows.concat(sourceRows(121).map((row, index) => ({ ...row, id: `extra-${index}`, name: `Extra ${index}` })));
+  ui.renderSourcesTable(refs.adminPendingSourcesEl, appended, "pending", { preserveView: true });
+
+  assert.deepEqual(ui.selectedIds(refs.adminPendingSourcesEl, ".pending-source-checkbox"), ["source-2"]);
+  assert.equal(refs.adminPendingSourcesEl._body.scrollTop, 120 * 80);
+  assert.match(refs.adminPendingSourcesEl.innerHTML, /Source 80/);
+});
+
 test("admin registry UI keeps individual selection across virtual scroll windows", () => {
   const { refs, ui } = createUiFixture();
   ui.renderSourcesTable(refs.adminPendingSourcesEl, sourceRows(120), "pending");

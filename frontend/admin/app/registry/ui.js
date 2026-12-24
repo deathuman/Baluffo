@@ -347,14 +347,17 @@ export function createRegistryUi({
     syncSelectAllCheckbox(mode);
   }
 
-  function renderSourcesTable(container, rows, mode = "pending") {
+  function renderSourcesTable(container, rows, mode = "pending", options = {}) {
     if (!container) return;
     const state = bucketStates[mode];
     if (!state) return;
+    const preserveView = Boolean(options?.preserveView);
     state.rows = Array.isArray(rows) ? rows : [];
-    state.selected.clear();
-    state.scrollTop = 0;
-    state.renderStart = 0;
+    if (!preserveView) {
+      state.selected.clear();
+      state.scrollTop = 0;
+      state.renderStart = 0;
+    }
     renderBucketWindow(container, mode);
   }
 

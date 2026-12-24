@@ -479,6 +479,7 @@ export function registrySourcesPayload({
   rejected = [],
   summary = {}
 } = {}) {
+  const totals = { pending: pending.length, active: active.length, rejected: rejected.length };
   return {
     ok: true,
     sources: { pending, active, rejected },
@@ -487,6 +488,10 @@ export function registrySourcesPayload({
       pendingCount: pending.length,
       rejectedCount: rejected.length,
       hiddenPendingCount: 0,
+      deferredPendingCount: 0,
+      tableBucketTotals: { ...totals },
+      tablePageRows: { ...totals },
+      tableNextCursors: { pending: "", active: "", rejected: "" },
       ...summary
     }
   };

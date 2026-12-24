@@ -79,6 +79,7 @@ export function createAdminRegistryController({
   return {
     setManualSourceFeedback: ui.setManualSourceFeedback,
     loadDiscoveryData: loadController.loadDiscoveryData,
+    loadMoreSources: loadController.loadMoreSources,
     syncSourceTablesAfterTaskCompletion: loadController.syncSourceTablesAfterTaskCompletion,
     refreshSourceTablesAfterActiveRunIdle: loadController.refreshSourceTablesAfterActiveRunIdle,
     renderSourceTablesDelayed: loadController.renderSourceTablesDelayed,

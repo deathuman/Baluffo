@@ -23,6 +23,16 @@ test("admin registry controller can refresh source tables without full discovery
     adminPendingSourcesEl: createElement(),
     adminActiveSourcesEl: createElement(),
     adminRejectedSourcesEl: createElement(),
+    adminPendingSourcesCountEl: createElement(),
+    adminPendingSourcesMetaEl: createElement(),
+    adminPendingSourcesLoadMoreBtnEl: createElement(),
+    adminActiveSourcesCountEl: createElement(),
+    adminActiveSourcesMetaEl: createElement(),
+    adminActiveSourcesLoadMoreBtnEl: createElement(),
+    adminRejectedSourcesCountEl: createElement(),
+    adminRejectedSourcesMetaEl: createElement(),
+    adminRejectedSourcesLoadMoreBtnEl: createElement(),
+    discoveryPendingBadgeEl: createElement(),
     adminDiscoveryReviewEl: createElement({ innerHTML: "keep review" }),
     adminManualSourceFeedbackEl: createElement()
   };
@@ -90,6 +100,17 @@ test("admin registry controller can refresh source tables without full discovery
   ]);
   assert.equal(refs.adminPendingSourcesEl.innerHTML, "Pending");
   assert.equal(refs.adminActiveSourcesEl.innerHTML, "Active");
+  assert.equal(refs.adminPendingSourcesCountEl.textContent, "(1)");
+  assert.equal(refs.adminActiveSourcesCountEl.textContent, "(1)");
+  assert.equal(refs.adminRejectedSourcesCountEl.textContent, "(0)");
+  assert.equal(
+    refs.adminPendingSourcesMetaEl.textContent,
+    "Showing 1 of 1 pending · 0 hidden from default view · 0 deferred"
+  );
+  assert.equal(refs.adminActiveSourcesMetaEl.textContent, "Showing 1 of 1 active");
+  assert.equal(refs.adminRejectedSourcesMetaEl.textContent, "Showing 0 of 0 rejected");
+  assert.equal(refs.adminPendingSourcesLoadMoreBtnEl.classList.contains("hidden"), true);
+  assert.equal(refs.discoveryPendingBadgeEl.textContent, "1");
   assert.equal(refs.adminDiscoveryReviewEl.innerHTML, "keep review");
   assert.equal(refs.adminDiscoverySummaryEl.textContent, "Discovery report not loaded yet.");
 

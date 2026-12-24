@@ -13,6 +13,7 @@
 
 import { deriveDiscoveryLifecycleCounts, deriveDiscoveryQueuedCount } from "../../domain.js";
 import { renderDiscoveryCandidateReviewHtml } from "../../render/discovery-review.js";
+import { renderSourceTableChrome } from "./source-table-chrome.js";
 
 const FULL_REGISTRY_LOAD_TIMEOUT_MS = 60000;
 const ACTIVE_REGISTRY_LOAD_TIMEOUT_MS = 10000;
@@ -20,6 +21,70 @@ const ADMIN_REGISTRY_TABLE_LIMIT_PER_BUCKET = 250;
 const ACTIVE_ADMIN_REGISTRY_TABLE_LIMIT_PER_BUCKET = 25;
 
 const CAP_DEFER_REASONS = new Set(["adapter_cap", "domain_cap", "top_n_cap"]);
+const SOURCE_TABLE_BUCKETS = ["pending", "active", "rejected"];
+
+function sourceTablePageTotal(summary, bucket, fallback = 0) {
+  const countKey = bucket === "pending" ? "pendingCount" : bucket === "active" ? "activeCount" : "rejectedCount";
+  const raw = summary?.[countKey] ?? summary?.tableBucketTotals?.[bucket];
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? Math.trunc(value) : Math.max(0, Number(fallback) || 0);
+}
+
+function buildSourceTablePage({ bucket, rows, summary, fallbackTotal = 0 }) {
+  const summaryObject = summary && typeof summary === "object" && !Array.isArray(summary) ? summary : {};
+  return {
+    rows: Array.isArray(rows) ? rows : [],
+    summary: summaryObject,
+    nextCursor: String(summaryObject?.tableNextCursors?.[bucket] || ""),
+    total: sourceTablePageTotal(summaryObject, bucket, fallbackTotal),
+    hidden: bucket === "pending" ? Math.max(0, Number(summaryObject?.hiddenPendingCount || 0) || 0) : 0,
+    deferred: bucket === "pending" ? Math.max(0, Number(summaryObject?.deferredPendingCount || 0) || 0) : 0
+  };
+}
+
+function syncSourceTableChrome(state, refs, bucket) {
+  const page = state?.sourceTablePages?.[bucket] || {};
+  renderSourceTableChrome(refs, bucket, {
+    shownCount: Array.isArray(page.rows) ? page.rows.length : 0,
+    total: page.total,
+    hidden: page.hidden,
+    deferred: page.deferred,
+    nextCursor: page.nextCursor
+  });
+}
+
+function sourceRowDedupeKey(row) {
+  const sourceId = String(row?.sourceId || "").trim().toLowerCase();
+  if (sourceId) return `sourceId:${sourceId}`;
+  const id = String(row?.id || "").trim().toLowerCase();
+  if (id) return `id:${id}`;
+  const url = String(
+    row?.url
+    || row?.sourceUrl
+    || row?.listing_url
+    || row?.listingUrl
+    || row?.api_url
+    || row?.feed_url
+    || row?.board_url
+    || ""
+  ).trim().replace(/\/+$/, "").toLowerCase();
+  return url ? `url:${url}` : "";
+}
+
+function encodeCursorParam(bucket, nextCursor) {
+  const raw = String(nextCursor || "").trim();
+  if (!raw) return "";
+  const prefix = `${bucket}:`;
+  const rowId = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw;
+  return `${bucket}:${encodeURIComponent(rowId)}`;
+}
+
+function getSourceTableContainer(refs, bucket) {
+  if (bucket === "pending") return refs?.adminPendingSourcesEl;
+  if (bucket === "active") return refs?.adminActiveSourcesEl;
+  if (bucket === "rejected") return refs?.adminRejectedSourcesEl;
+  return null;
+}
 
 function getDiscoveryCandidatesRows(payload) {
   return Array.isArray(payload?.candidates) ? payload.candidates : [];
@@ -364,6 +429,41 @@ try {
       rejected: rejectedRows
     });
     const hiddenZeroJobsCount = pendingResult.hiddenZeroJobsCount;
+    const nextSourceTablePages = partialLoadFailed
+      ? null
+      : {
+          pending: buildSourceTablePage({
+            bucket: "pending",
+            rows: pendingResult.visibleRows || [],
+            summary: pending?.summary || {},
+            fallbackTotal: pendingRows.length
+          }),
+          active: buildSourceTablePage({
+            bucket: "active",
+            rows: activeResult.visibleRows || [],
+            summary: active?.summary || {},
+            fallbackTotal: activeRows.length
+          }),
+          rejected: buildSourceTablePage({
+            bucket: "rejected",
+            rows: rejectedResult.visibleRows || [],
+            summary: rejected?.summary || {},
+            fallbackTotal: rejectedRows.length
+          })
+        };
+    const previousSourceTablePages = state.sourceTablePages && typeof state.sourceTablePages === "object"
+      ? state.sourceTablePages
+      : null;
+    const resetLoadMoreView = Boolean(
+      nextSourceTablePages
+      && previousSourceTablePages
+      && SOURCE_TABLE_BUCKETS.some(bucket => (
+        (Number(previousSourceTablePages[bucket]?.rows?.length) || 0) > nextSourceTablePages[bucket].rows.length
+      ))
+    );
+    if (nextSourceTablePages) {
+      state.sourceTablePages = nextSourceTablePages;
+    }
 
     if (!sourceTablesOnly && refs.adminDiscoverySummaryEl) {
       const pendingApprovalBreakdown = formatPendingApprovalBreakdown(pending?.summary);
@@ -381,7 +481,7 @@ try {
     if (refs.discoveryPendingBadgeEl) {
       const pendingCount = Number(pending?.summary?.pendingCount || 0);
       if (pendingCount > 0) {
-        refs.discoveryPendingBadgeEl.textContent = pendingCount > 999 ? "999+" : pendingCount.toLocaleString();
+        refs.discoveryPendingBadgeEl.textContent = pendingCount.toLocaleString();
         refs.discoveryPendingBadgeEl.classList.remove("hidden");
       } else {
         refs.discoveryPendingBadgeEl.classList.add("hidden");
@@ -403,6 +503,7 @@ try {
         options?.forceRender
         || registryChanged
         || !state.discoveryTablesRendered
+        || resetLoadMoreView
       )
     );
     if (background && shouldRenderTables) {
@@ -423,6 +524,12 @@ try {
       });
     } else if (!background) {
       state.discoveryTablesRendered = true;
+    }
+    if (nextSourceTablePages) {
+      scheduleDeferredRender(() => {
+        if (renderToken !== registryRenderToken) return;
+        SOURCE_TABLE_BUCKETS.forEach(bucket => syncSourceTableChrome(state, refs, bucket));
+      });
     }
     if (!partialLoadFailed && registryChanged && options?.logChanges !== false) {
       if (sourceTablesOnly) {
@@ -485,4 +592,78 @@ try {
   }
 }
 
-export { runDiscoveryLoad };
+async function loadMoreSourceRows(ctx) {
+  const {
+    state,
+    refs,
+    bucket,
+    getBridge,
+    toAdminFilterState,
+    renderSourcesTable,
+    applySourceFilter,
+    getSourceDiscoveryJobsCount,
+    appendDiscoveryLog,
+    getErrorMessage
+  } = ctx;
+  const page = state?.sourceTablePages?.[bucket];
+  if (!page) return null;
+  const nextCursor = String(page.nextCursor || "").trim();
+  if (!nextCursor) return null;
+  const filterState = toAdminFilterState();
+  const cursorParam = encodeCursorParam(bucket, nextCursor);
+  const path = `/registry/sources?view=table&buckets=${bucket}&includeHiddenPending=${filterState.showZeroJobs ? "1" : "0"}&limitPerBucket=${ADMIN_REGISTRY_TABLE_LIMIT_PER_BUCKET}&cursor=${cursorParam}`;
+  let payload;
+  try {
+    payload = await getBridge(path);
+  } catch (err) {
+    appendDiscoveryLog(`Could not load more ${bucket} sources: ${getErrorMessage(err)}`, "error");
+    syncSourceTableChrome(state, refs, bucket);
+    return null;
+  }
+  if (!payload || payload.__loadFailed) {
+    syncSourceTableChrome(state, refs, bucket);
+    return null;
+  }
+  const responseSummary = payload?.summary && typeof payload.summary === "object" && !Array.isArray(payload.summary)
+    ? payload.summary
+    : {};
+  const mergedSummary = {
+    ...(page.summary || {}),
+    ...responseSummary,
+    tableNextCursors: {
+      ...(page.summary?.tableNextCursors || {}),
+      ...(responseSummary?.tableNextCursors || {}),
+      [bucket]: String(responseSummary?.tableNextCursors?.[bucket] || "")
+    }
+  };
+  const incomingRows = Array.isArray(payload?.sources?.[bucket]) ? payload.sources[bucket] : [];
+  const existingRows = Array.isArray(page.rows) ? page.rows : [];
+  const seenKeys = new Set(existingRows.map(sourceRowDedupeKey).filter(Boolean));
+  const zeroFiltered = bucket === "pending" && !filterState.showZeroJobs
+    ? incomingRows.filter(row => getSourceDiscoveryJobsCount(row) !== 0)
+    : incomingRows;
+  const filteredIncoming = applySourceFilter(zeroFiltered);
+  const appendedRows = [];
+  filteredIncoming.forEach(row => {
+    const key = sourceRowDedupeKey(row);
+    if (key && seenKeys.has(key)) return;
+    if (key) seenKeys.add(key);
+    appendedRows.push(row);
+  });
+  const nextRows = existingRows.concat(appendedRows);
+  const nextPage = buildSourceTablePage({
+    bucket,
+    rows: nextRows,
+    summary: mergedSummary,
+    fallbackTotal: page.total
+  });
+  state.sourceTablePages = {
+    ...(state.sourceTablePages || {}),
+    [bucket]: nextPage
+  };
+  renderSourcesTable(getSourceTableContainer(refs, bucket), nextRows, bucket, { preserveView: true });
+  syncSourceTableChrome(state, refs, bucket);
+  return { bucket, rows: nextRows, appendedCount: appendedRows.length, summary: mergedSummary };
+}
+
+export { runDiscoveryLoad, loadMoreSourceRows };

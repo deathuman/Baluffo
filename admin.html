@@ -385,25 +385,31 @@
                 </label>
               </details>
             </div>
-            <h4 class="admin-section-title">Pending Sources</h4>
+            <h4 class="admin-section-title">Pending Sources <span id="admin-pending-sources-count" data-ui="admin-pending-sources-count" class="admin-source-bucket-count"></span></h4>
+            <div id="admin-pending-sources-meta" data-ui="admin-pending-sources-meta" class="results-summary admin-source-table-meta"></div>
             <label class="admin-select-all-label">
               <input id="admin-pending-sources-select-all" data-ui="admin-pending-sources-select-all" type="checkbox" class="admin-select-all-checkbox">
               Select All
             </label>
             <div id="admin-pending-sources" data-ui="admin-pending-sources" class="jobs-list"></div>
-            <h4 class="admin-section-title">Active Sources</h4>
+            <button id="admin-pending-sources-load-more" data-ui="admin-pending-sources-load-more" class="btn clear-filters-btn admin-source-load-more hidden" type="button">Load more</button>
+            <h4 class="admin-section-title">Active Sources <span id="admin-active-sources-count" data-ui="admin-active-sources-count" class="admin-source-bucket-count"></span></h4>
+            <div id="admin-active-sources-meta" data-ui="admin-active-sources-meta" class="results-summary admin-source-table-meta"></div>
             <label class="admin-select-all-label">
               <input id="admin-active-sources-select-all" data-ui="admin-active-sources-select-all" type="checkbox" class="admin-select-all-checkbox">
               Select All
             </label>
             <div id="admin-active-sources" data-ui="admin-active-sources" class="jobs-list"></div>
+            <button id="admin-active-sources-load-more" data-ui="admin-active-sources-load-more" class="btn clear-filters-btn admin-source-load-more hidden" type="button">Load more</button>
             <details class="admin-rejected-section">
-              <summary class="admin-rejected-summary">Rejected Sources</summary>
+              <summary class="admin-rejected-summary">Rejected Sources <span id="admin-rejected-sources-count" data-ui="admin-rejected-sources-count" class="admin-source-bucket-count"></span></summary>
+              <div id="admin-rejected-sources-meta" data-ui="admin-rejected-sources-meta" class="results-summary admin-source-table-meta"></div>
               <label class="admin-select-all-label">
                 <input id="admin-rejected-sources-select-all" data-ui="admin-rejected-sources-select-all" type="checkbox" class="admin-select-all-checkbox">
                 Select All
               </label>
               <div id="admin-rejected-sources" data-ui="admin-rejected-sources" class="jobs-list"></div>
+              <button id="admin-rejected-sources-load-more" data-ui="admin-rejected-sources-load-more" class="btn clear-filters-btn admin-source-load-more hidden" type="button">Load more</button>
             </details>
           </div>
         </div>
