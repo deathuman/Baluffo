@@ -9,7 +9,7 @@ warning, and data-quality detail surfaces.
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -20,18 +20,19 @@ FEED_PUBLISH_MISMATCH_CODE = "jobs_feed_publish_mismatch"
 FEED_PUBLISH_MISMATCH_EVENT = "jobs_feed_publish_integrity_mismatch"
 FEED_PUBLISH_MISMATCH_KIND = "feed_publish_mismatch"
 DEFAULT_DB_NAME = "baluffo-runtime.db"
+LIFECYCLE_ARTIFACT_NAME = "jobs-lifecycle-state.json"
+TOMBSTONE_ARTIFACT_NAME = "jobs-availability-tombstones.json"
 
 
 @dataclass(frozen=True)
-class FeedPublishIntegrity:
-    """Snapshot of the three publish row counts."""
+class LifecycleTombstoneReconciliation:
+    """Counts for lifecycle, tombstone, and published-DB disagreement."""
 
-    checked: bool
-    ok: bool
-    feed_count: int = 0
-    db_count: int = 0
-    state_count: int = 0
-    generation: str = ""
+    checked: bool = True
+    ok: bool = True
+    likely_removed_without_tombstone: int = 0
+    active_missing_from_db: int = 0
+    archived_with_tombstone: int = 0
     reason: str = ""
 
     @property
@@ -43,12 +44,69 @@ class FeedPublishIntegrity:
             return ""
         if self.checked:
             text = (
-                "Jobs feed publish count mismatch: "
-                f"feed rows={self.feed_count}, "
-                f"DB published rows={self.db_count}, "
-                f"feed state rows={self.state_count}"
+                "Jobs lifecycle/tombstone reconciliation mismatch: "
+                f"likely_removed without tombstone={self.likely_removed_without_tombstone}, "
+                f"active missing from DB={self.active_missing_from_db}, "
+                f"archived with tombstone={self.archived_with_tombstone}"
             )
             return f"{text} ({self.reason})" if self.reason else text
+        return f"Jobs lifecycle/tombstone reconciliation could not be checked: {self.reason or 'unavailable'}"
+
+    def details(self) -> dict[str, Any]:
+        return {
+            "likelyRemovedWithoutTombstone": self.likely_removed_without_tombstone,
+            "activeMissingFromDb": self.active_missing_from_db,
+            "archivedWithTombstone": self.archived_with_tombstone,
+            "reason": self.reason,
+        }
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "checked": self.checked,
+            "ok": self.ok,
+            "message": self.message() if not self.ok else "",
+            **self.details(),
+        }
+
+
+@dataclass(frozen=True)
+class FeedPublishIntegrity:
+    """Snapshot of the three publish row counts plus lifecycle agreement."""
+
+    checked: bool
+    ok: bool
+    feed_count: int = 0
+    db_count: int = 0
+    state_count: int = 0
+    generation: str = ""
+    reason: str = ""
+    lifecycle_reconciliation: LifecycleTombstoneReconciliation = field(
+        default_factory=LifecycleTombstoneReconciliation
+    )
+
+    @property
+    def mismatch(self) -> bool:
+        return self.checked and not self.ok
+
+    def message(self) -> str:
+        if self.ok:
+            return ""
+        parts: list[str] = []
+        if self.checked:
+            if self.feed_count != self.db_count or self.feed_count != self.state_count:
+                text = (
+                    "Jobs feed publish count mismatch: "
+                    f"feed rows={self.feed_count}, "
+                    f"DB published rows={self.db_count}, "
+                    f"feed state rows={self.state_count}"
+                )
+                parts.append(f"{text} ({self.reason})" if self.reason else text)
+        elif self.reason:
+            parts.append(f"Jobs feed publish count could not be checked: {self.reason}")
+        if self.lifecycle_reconciliation.mismatch:
+            parts.append(self.lifecycle_reconciliation.message())
+        if parts:
+            return "; ".join(parts)
         return f"Jobs feed publish count could not be checked: {self.reason or 'unavailable'}"
 
     def details(self) -> dict[str, Any]:
@@ -58,6 +116,7 @@ class FeedPublishIntegrity:
             "feedStateRowCount": self.state_count,
             "generation": self.generation,
             "reason": self.reason,
+            "lifecycleReconciliation": self.lifecycle_reconciliation.summary(),
         }
 
     def summary(self) -> dict[str, Any]:
@@ -142,13 +201,75 @@ def _read_db_counts(data_dir: Path, runtime_store: Any | None) -> tuple[str, int
         connection.close()
 
 
+def _read_db_availability_ids(
+    data_dir: Path,
+    runtime_store: Any | None,
+    generation: str,
+) -> set[str]:
+    """Read published feed availability ids without loading full row payloads."""
+    if runtime_store is not None:
+        rows = runtime_store.store.execute_read(
+            "SELECT json_extract(payload_json, '$.availabilityId') AS availability_id "
+            "FROM jobs WHERE feed_generation = ?",
+            (generation,),
+        )
+        return {
+            str(row.get("availability_id") or "").strip()
+            for row in rows
+            if str(row.get("availability_id") or "").strip()
+        }
+    connection = sqlite3.connect(str(data_dir / DEFAULT_DB_NAME), timeout=5.0)
+    try:
+        connection.execute("PRAGMA query_only = ON")
+        rows = connection.execute(
+            "SELECT json_extract(payload_json, '$.availabilityId') "
+            "FROM jobs WHERE feed_generation = ?",
+            (generation,),
+        ).fetchall()
+        return {str(row[0] or "").strip() for row in rows if str(row[0] or "").strip()}
+    finally:
+        connection.close()
+
+
+def check_lifecycle_tombstone_reconciliation(
+    *,
+    data_dir: Path | str,
+    db_availability_ids: set[str] | frozenset[str],
+) -> LifecycleTombstoneReconciliation:
+    """Compare lifecycle statuses, tombstone ids, and published DB ids."""
+    from src.jobs.availability_tombstones import read_availability_tombstone_ids
+    from src.jobs.lifecycle_removal_owner import reconcile_lifecycle_tombstone_counts
+    from src.jobs.state_lifecycle import read_job_lifecycle_state
+
+    resolved = Path(data_dir)
+    try:
+        lifecycle_rows = read_job_lifecycle_state(resolved / LIFECYCLE_ARTIFACT_NAME)
+        tombstone_ids = read_availability_tombstone_ids(resolved / TOMBSTONE_ARTIFACT_NAME)
+        counts = reconcile_lifecycle_tombstone_counts(
+            lifecycle_rows, tombstone_ids, db_availability_ids
+        )
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return LifecycleTombstoneReconciliation(
+            checked=True,
+            ok=False,
+            reason=str(exc) or type(exc).__name__,
+        )
+    return LifecycleTombstoneReconciliation(
+        checked=True,
+        ok=counts.ok,
+        likely_removed_without_tombstone=counts.likely_removed_without_tombstone,
+        active_missing_from_db=counts.active_missing_from_db,
+        archived_with_tombstone=counts.archived_with_tombstone,
+    )
+
+
 def check_jobs_feed_publish_integrity(
     *,
     data_dir: Path | str,
     feed_path: Path | str,
     runtime_store: Any | None = None,
 ) -> FeedPublishIntegrity:
-    """Compare feed rows, DB published rows, and the feed-state row count."""
+    """Compare feed rows, DB published rows, feed-state rows, and lifecycle."""
     feed_count = count_jobs_feed_rows(feed_path)
     feed_missing = feed_count is None
     feed_rows = 0 if feed_count is None else feed_count
@@ -164,6 +285,11 @@ def check_jobs_feed_publish_integrity(
             reason=str(exc) or type(exc).__name__,
         )
     if not generation:
+        skipped_reconciliation = LifecycleTombstoneReconciliation(
+            checked=False,
+            ok=True,
+            reason=read_note or "no published generation",
+        )
         if authority_mode in {"sqlite", "shadow"} and not feed_missing:
             return FeedPublishIntegrity(
                 checked=True,
@@ -172,6 +298,7 @@ def check_jobs_feed_publish_integrity(
                 db_count=0,
                 state_count=state_count,
                 reason=read_note or "no published generation",
+                lifecycle_reconciliation=skipped_reconciliation,
             )
         return FeedPublishIntegrity(
             checked=False,
@@ -179,20 +306,33 @@ def check_jobs_feed_publish_integrity(
             feed_count=feed_rows,
             state_count=state_count,
             reason=read_note or "no published generation",
+            lifecycle_reconciliation=skipped_reconciliation,
         )
     reason = ""
     if feed_missing:
         reason = "feed rows unavailable"
     elif not (feed_rows == db_count == state_count):
         reason = "row counts differ"
+    try:
+        db_availability_ids = _read_db_availability_ids(Path(data_dir), runtime_store, generation)
+        reconciliation = check_lifecycle_tombstone_reconciliation(
+            data_dir=data_dir, db_availability_ids=db_availability_ids
+        )
+    except (sqlite3.Error, AttributeError, OSError, RuntimeError, TypeError, ValueError) as exc:
+        reconciliation = LifecycleTombstoneReconciliation(
+            checked=True,
+            ok=False,
+            reason=str(exc) or type(exc).__name__,
+        )
     return FeedPublishIntegrity(
         checked=True,
-        ok=not reason,
+        ok=not reason and reconciliation.ok,
         feed_count=feed_rows,
         db_count=db_count,
         state_count=state_count,
         generation=generation,
         reason=reason,
+        lifecycle_reconciliation=reconciliation,
     )
 
 
@@ -201,6 +341,8 @@ __all__ = [
     "FEED_PUBLISH_MISMATCH_EVENT",
     "FEED_PUBLISH_MISMATCH_KIND",
     "FeedPublishIntegrity",
+    "LifecycleTombstoneReconciliation",
     "check_jobs_feed_publish_integrity",
+    "check_lifecycle_tombstone_reconciliation",
     "count_jobs_feed_rows",
 ]

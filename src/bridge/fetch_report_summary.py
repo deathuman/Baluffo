@@ -541,6 +541,7 @@ def compact_fetch_report_summary_payload(
         result["sourceHealth"] = source_health_summary
     for key in (
         "lifecycleSummary",
+        "lifecycleReconciliation",
         "availabilitySummary",
         "availabilityHealth",
         "sweepCoverage",
@@ -575,6 +576,42 @@ def compact_fetch_report_summary_payload(
 
 def load_fetch_report_summary_artifact(report_path: Path | str) -> dict[str, Any]:
     return _as_dict(load_runtime_evidence(fetch_report_summary_path(report_path), {}))
+
+
+def persist_fetch_report_lifecycle_reconciliation(
+    report_path: Path | str,
+    *,
+    fetch_run_id: str,
+    result: Any,
+) -> bool:
+    """Add lifecycle/tombstone reconciliation counts to the existing fetch report."""
+    path = Path(report_path)
+    try:
+        payload = load_runtime_evidence(path, {})
+        if not isinstance(payload, dict) or not payload:
+            return False
+        run_id = _clean_text(payload.get("runId"))
+        if fetch_run_id and run_id and run_id != fetch_run_id:
+            return False
+        publish_integrity = _as_dict(_as_dict(result).get("publishIntegrity"))
+        raw = _as_dict(publish_integrity.get("lifecycleReconciliation"))
+        if not raw:
+            return False
+        payload["lifecycleReconciliation"] = {
+            "checked": bool(raw.get("checked")),
+            "ok": bool(raw.get("ok")),
+            "likelyRemovedWithoutTombstone": max(
+                0, _safe_int(raw.get("likelyRemovedWithoutTombstone"), 0)
+            ),
+            "activeMissingFromDb": max(0, _safe_int(raw.get("activeMissingFromDb"), 0)),
+            "archivedWithTombstone": max(0, _safe_int(raw.get("archivedWithTombstone"), 0)),
+            "reason": _clean_text(raw.get("reason")),
+        }
+        save_json_atomic(path, payload)
+        write_fetch_report_summary_artifact(path, payload, include_sources=True)
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
 
 
 def load_fetch_report_prefix_summary(report_path: Path | str) -> dict[str, Any]:

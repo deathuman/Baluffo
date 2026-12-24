@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 import src.bridge.task_launch_jobs_feed as feed_module
+from src.bridge.fetch_report_summary import (
+    load_fetch_report_summary_artifact,
+    persist_fetch_report_lifecycle_reconciliation,
+)
 from src.bridge.task_launch_jobs_feed import (
     JobsFeedContext,
     _assert_jobs_feed_publish_integrity,
@@ -125,6 +130,202 @@ def test_integrity_check_reports_feed_db_and_state_counts(tmp_path: Path, reques
         assert result.db_count == 2
         assert result.state_count == 2
         assert "feed rows=1, DB published rows=2, feed state rows=2" in result.message()
+
+
+def _write_lifecycle_and_tombstones(
+    data_dir: Path,
+    lifecycle_rows: dict[str, dict[str, Any]],
+    tombstone_rows: dict[str, dict[str, Any]],
+) -> None:
+    write_atomic_if_changed(
+        data_dir / "jobs-lifecycle-state.json",
+        '{"schemaVersion":"3","updatedAt":"2026-12-24T00:00:00Z","jobs":'
+        + json.dumps(lifecycle_rows)
+        + "}",
+    )
+    write_atomic_if_changed(
+        data_dir / "jobs-availability-tombstones.json",
+        '{"schemaVersion":1,"updatedAt":"2026-12-24T00:00:00Z","rows":'
+        + json.dumps(tombstone_rows)
+        + "}",
+    )
+
+
+def test_publish_integrity_reports_lifecycle_tombstone_counts(tmp_path: Path, request: Any) -> None:
+    data_dir = tmp_path / "data"
+    runtime = _seed_runtime(data_dir, 2, request)
+    feed_path = data_dir / "jobs-unified.json"
+    write_atomic_if_changed(
+        feed_path,
+        '[{"availabilityId":"availability_integrity_0001"},'
+        '{"availabilityId":"availability_integrity_0002"}]',
+    )
+    archived_row = make_store_row("availability_archived", index=99)
+    _write_lifecycle_and_tombstones(
+        data_dir,
+        {
+            "availability:availability_missing": {
+                "status": "likely_removed",
+                "availabilityId": "availability_missing",
+            },
+            "availability:availability_archived": {
+                "status": "archived",
+                "availabilityId": "availability_archived",
+            },
+        },
+        {
+            "availability_archived": {
+                "canonicalRow": archived_row,
+                "retiredAt": "2026-12-24T00:00:00Z",
+                "reason": "direct_unavailable",
+            }
+        },
+    )
+
+    integrity = check_jobs_feed_publish_integrity(
+        data_dir=data_dir, feed_path=feed_path, runtime_store=runtime
+    )
+
+    assert integrity.ok is False
+    assert integrity.feed_count == integrity.db_count == integrity.state_count == 2
+    reconciliation = integrity.lifecycle_reconciliation
+    assert reconciliation.likely_removed_without_tombstone == 1
+    assert reconciliation.active_missing_from_db == 0
+    assert reconciliation.archived_with_tombstone == 1
+    assert "likely_removed without tombstone=1" in integrity.message()
+    summary = integrity.summary()
+    assert summary["lifecycleReconciliation"]["likelyRemovedWithoutTombstone"] == 1
+    assert summary["lifecycleReconciliation"]["activeMissingFromDb"] == 0
+    assert summary["lifecycleReconciliation"]["archivedWithTombstone"] == 1
+
+
+def test_publish_integrity_reconciliation_counts_zero_when_repaired(
+    tmp_path: Path, request: Any
+) -> None:
+    data_dir = tmp_path / "data"
+    runtime = _seed_runtime(data_dir, 2, request)
+    feed_path = data_dir / "jobs-unified.json"
+    write_atomic_if_changed(
+        feed_path,
+        '[{"availabilityId":"availability_integrity_0001"},'
+        '{"availabilityId":"availability_integrity_0002"}]',
+    )
+    closed_row = make_store_row("availability_closed", index=98)
+    _write_lifecycle_and_tombstones(
+        data_dir,
+        {
+            "availability:availability_integrity_0001": {
+                "status": "active",
+                "availabilityId": "availability_integrity_0001",
+            },
+            "availability:availability_integrity_0002": {
+                "status": "active",
+                "availabilityId": "availability_integrity_0002",
+            },
+            "availability:availability_closed": {
+                "status": "likely_removed",
+                "availabilityId": "availability_closed",
+            },
+            "availability:availability_archived": {
+                "status": "archived",
+                "availabilityId": "availability_archived",
+            },
+        },
+        {
+            "availability_closed": {
+                "canonicalRow": closed_row,
+                "retiredAt": "2026-12-24T00:00:00Z",
+                "reason": "source_absent",
+            }
+        },
+    )
+
+    integrity = check_jobs_feed_publish_integrity(
+        data_dir=data_dir, feed_path=feed_path, runtime_store=runtime
+    )
+
+    assert integrity.ok is True
+    assert integrity.summary()["lifecycleReconciliation"] == {
+        "checked": True,
+        "ok": True,
+        "message": "",
+        "likelyRemovedWithoutTombstone": 0,
+        "activeMissingFromDb": 0,
+        "archivedWithTombstone": 0,
+        "reason": "",
+    }
+
+
+def test_persist_fetch_report_lifecycle_reconciliation_updates_report_and_summary(
+    tmp_path: Path,
+) -> None:
+    report_path = tmp_path / "jobs-fetch-report.json"
+    write_atomic_if_changed(
+        report_path,
+        '{"runId":"fetch_1","finishedAt":"2026-12-24T00:00:00Z",'
+        '"summary":{"outputCount":1},"sources":[]}',
+    )
+    result = {
+        "publishIntegrity": {
+            "checked": True,
+            "ok": True,
+            "lifecycleReconciliation": {
+                "checked": True,
+                "ok": True,
+                "likelyRemovedWithoutTombstone": 0,
+                "activeMissingFromDb": 0,
+                "archivedWithTombstone": 0,
+                "reason": "",
+            },
+        }
+    }
+
+    persisted = persist_fetch_report_lifecycle_reconciliation(
+        report_path, fetch_run_id="fetch_1", result=result
+    )
+    wrong_run = persist_fetch_report_lifecycle_reconciliation(
+        report_path, fetch_run_id="fetch_other", result=result
+    )
+
+    assert persisted is True
+    assert wrong_run is False
+    report = read_json(report_path, {})
+    assert report["lifecycleReconciliation"] == {
+        "checked": True,
+        "ok": True,
+        "likelyRemovedWithoutTombstone": 0,
+        "activeMissingFromDb": 0,
+        "archivedWithTombstone": 0,
+        "reason": "",
+    }
+    summary = load_fetch_report_summary_artifact(report_path)
+    assert summary["lifecycleReconciliation"] == report["lifecycleReconciliation"]
+
+
+def test_fetch_report_normalizer_preserves_lifecycle_reconciliation() -> None:
+    from src.jobs.common.contracts_fetch_report import normalize_fetch_report_payload
+
+    normalized = normalize_fetch_report_payload(
+        {
+            "runId": "fetch_norm",
+            "lifecycleReconciliation": {
+                "checked": True,
+                "ok": True,
+                "likelyRemovedWithoutTombstone": 0,
+                "activeMissingFromDb": 0,
+                "archivedWithTombstone": 0,
+            },
+        }
+    )
+    assert normalized["lifecycleReconciliation"] == {
+        "checked": True,
+        "ok": True,
+        "likelyRemovedWithoutTombstone": 0,
+        "activeMissingFromDb": 0,
+        "archivedWithTombstone": 0,
+        "reason": "",
+    }
+    assert "lifecycleReconciliation" not in normalize_fetch_report_payload({"runId": "fetch_plain"})
 
 
 def test_unchanged_publish_path_still_asserts_counts(tmp_path: Path, request: Any) -> None:

@@ -16,6 +16,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+from src.bridge.fetch_report_summary import persist_fetch_report_lifecycle_reconciliation
 from src.bridge.lifecycle_cleanup import DISCOVERY_STALL_CAP_SECONDS
 from src.bridge.performance_profile import record_operation_duration
 from src.jobs.feed_publish_integrity import FEED_PUBLISH_MISMATCH_KIND
@@ -368,6 +369,8 @@ class _PipelineServiceStageMixin(PipelineServiceState):
             f"feed rows={feed_count}, DB published rows={db_count}, "
             f"feed state rows={state_count}"
         )
+        raw_lifecycle = integrity.get("lifecycleReconciliation")
+        lifecycle_reconciliation = raw_lifecycle if isinstance(raw_lifecycle, dict) else {}
         return {
             "kind": FEED_PUBLISH_MISMATCH_KIND,
             "stage": "feed_projection",
@@ -375,6 +378,7 @@ class _PipelineServiceStageMixin(PipelineServiceState):
             "feedRowCount": feed_count,
             "dbRowCount": db_count,
             "feedStateRowCount": state_count,
+            "lifecycleReconciliation": lifecycle_reconciliation,
             "generation": str(integrity.get("generation") or ""),
             "blocking": False,
             "recommendedAction": (
@@ -792,6 +796,9 @@ class _PipelineServiceStageMixin(PipelineServiceState):
                 error=message,
             )
             raise RuntimeError(message)
+        persist_fetch_report_lifecycle_reconciliation(
+            self._fetch_report_path, fetch_run_id=fetch_run_id, result=result
+        )
         evidence = self._record_feed_projection_evidence(result, fetch_run_id=fetch_run_id)
         final_phase = "skipped" if bool(result.get("skipped")) else "complete"
         final_label = (

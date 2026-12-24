@@ -71,6 +71,27 @@ def read_availability_tombstones(path: Path) -> dict[str, dict[str, Any]]:
     return normalize_availability_tombstones(read_json(path, {}))
 
 
+def read_availability_tombstone_ids(path: Path) -> set[str]:
+    """Return identity ids from a tombstone artifact without full schema parsing."""
+    payload = read_json(path, {})
+    source = payload if isinstance(payload, dict) else {}
+    rows = source.get("rows")
+    raw_rows = rows if isinstance(rows, dict) else {}
+    ids: set[str] = set()
+    for raw_id, raw_entry in raw_rows.items():
+        availability_id = _clean_text(raw_id)
+        if not availability_id or not isinstance(raw_entry, dict):
+            continue
+        canonical = raw_entry.get("canonicalRow")
+        if not isinstance(canonical, dict) or not canonical:
+            continue
+        if not all(field in canonical for field in REQUIRED_FIELDS):
+            continue
+        if _clean_text(canonical.get("availabilityId")) == availability_id:
+            ids.add(availability_id)
+    return ids
+
+
 def _tombstone_entry_for_write(availability_id: str, raw_entry: Any) -> dict[str, Any] | None:
     if not isinstance(raw_entry, Mapping):
         return None
@@ -157,6 +178,7 @@ __all__ = [
     "TOMBSTONE_ARTIFACT_NAME",
     "capture_availability_tombstone",
     "normalize_availability_tombstones",
+    "read_availability_tombstone_ids",
     "read_availability_tombstones",
     "restore_availability_tombstone",
     "write_availability_tombstones",

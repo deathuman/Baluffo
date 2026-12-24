@@ -580,6 +580,9 @@ def test_data_quality_detail_reports_feed_publish_count_mismatch(tmp_path: Path)
     assert integrity["feedRowCount"] == 1
     assert integrity["dbRowCount"] == 2
     assert integrity["feedStateRowCount"] == 2
+    assert integrity["lifecycleReconciliation"]["likelyRemovedWithoutTombstone"] == 0
+    assert integrity["lifecycleReconciliation"]["activeMissingFromDb"] == 0
+    assert integrity["lifecycleReconciliation"]["archivedWithTombstone"] == 0
     assert _latest(tmp_path)["feedPublishIntegrity"]["ok"] is False
     row = lifecycle.rows()[0]
     assert row["status"] == "succeeded"

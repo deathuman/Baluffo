@@ -407,7 +407,7 @@ def commit_lifecycle_and_tombstones(
 
 def reconcile_lifecycle_tombstone_counts(
     lifecycle_rows: Mapping[str, Mapping[str, Any]],
-    tombstones: Mapping[str, Mapping[str, Any]],
+    tombstones: Mapping[str, Any] | set[str] | frozenset[str],
     db_availability_ids: set[str] | frozenset[str],
 ) -> LifecycleTombstoneCounts:
     """Report the three lifecycle/tombstone/DB disagreement counts."""

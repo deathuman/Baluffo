@@ -222,6 +222,22 @@ def _normalize_source_policy_recommendation_export(payload: Any) -> dict[str, An
     }
 
 
+def _normalize_lifecycle_reconciliation(payload: Any) -> dict[str, Any]:
+    src = as_json_object(payload)
+    if not src:
+        return {}
+    return {
+        "checked": bool(src.get("checked")),
+        "ok": bool(src.get("ok")),
+        "likelyRemovedWithoutTombstone": _clamped_int(
+            src.get("likelyRemovedWithoutTombstone"), 0, 0
+        ),
+        "activeMissingFromDb": _clamped_int(src.get("activeMissingFromDb"), 0, 0),
+        "archivedWithTombstone": _clamped_int(src.get("archivedWithTombstone"), 0, 0),
+        "reason": clean_text(src.get("reason")),
+    }
+
+
 def _normalize_lifecycle_summary(payload: Any, summary: dict[str, Any]) -> dict[str, int]:
     src = as_json_object(payload)
     return {
@@ -411,4 +427,9 @@ def normalize_fetch_report_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "healthSummary": copy_json_object(src.get("healthSummary")),
         "outputs": _normalize_outputs(src.get("outputs")),
     }
+    lifecycle_reconciliation = _normalize_lifecycle_reconciliation(
+        src.get("lifecycleReconciliation")
+    )
+    if lifecycle_reconciliation:
+        normalized_payload["lifecycleReconciliation"] = lifecycle_reconciliation
     return _apply_completed_fetch_report_truth(normalized_payload)
