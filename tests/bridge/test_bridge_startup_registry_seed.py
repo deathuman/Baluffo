@@ -152,7 +152,19 @@ def test_bridge_starts_on_json_export_without_sqlite_file(tmp_path: Path) -> Non
         encoding="utf-8",
     )
     (data_dir / "source-registry-rejected.json").write_text("[]", encoding="utf-8")
-    (data_dir / "source-registry-tombstones.json").write_text("{}", encoding="utf-8")
+    (data_dir / "source-registry-tombstones.json").write_text(
+        json.dumps(
+            {
+                "greenhouse:slug:deleted-studio": {
+                    "sourceId": "greenhouse:slug:deleted-studio",
+                    "reason": "registry_delete",
+                    "deletedAt": "2026-12-20T10:00:00Z",
+                    "deletedBy": "registry_manual_delete",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
     assert not (data_dir / "baluffo-runtime.db").exists()
 
     with _running_bridge(data_dir, log_dir) as base_url:
@@ -165,7 +177,7 @@ def test_bridge_starts_on_json_export_without_sqlite_file(tmp_path: Path) -> Non
     assert summary["activeCount"] == 1
     assert summary["pendingCount"] == 1
     assert summary["rejectedCount"] == 0
-    assert summary["tombstoneCount"] == 0
+    assert summary["tombstoneCount"] == 1
     assert summary["summaryStatus"] == "ready"
     assert (data_dir / "baluffo-runtime.db").exists()
     active_export = data_dir / "source-registry-active.json.gz"
