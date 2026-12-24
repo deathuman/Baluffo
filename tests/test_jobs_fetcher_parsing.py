@@ -502,7 +502,7 @@ def test_deduplicate_jobs_covers_redirect_and_identity_rules() -> None:
             "mergedByPrimaryUrl": 1,
             "company": "Ubisoft",
             "jobLink": redirect_target,
-            "sourceBundleCount": 2,
+            "sourceBundleCount": 1,
         },
         {
             "name": "unresolved redirect separation",

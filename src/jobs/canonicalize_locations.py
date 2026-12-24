@@ -37,6 +37,7 @@ from src.jobs.row_payload import row_payload
 from src.jobs.text_utils import (
     REMOTEISH_TOKENS,
     clean_text,
+    distinct_source_count,
     norm_text,
     normalize_title_slash_spacing,
     normalize_url,
@@ -498,7 +499,7 @@ def _build_canonical_job(
             "dedupKey": "",
             "qualityScore": 0,
             "focusScore": 0,
-            "sourceBundleCount": len(source_bundle),
+            "sourceBundleCount": distinct_source_count(source_bundle),
             "sourceBundle": source_bundle,
             "locations": normalized_locations,
             "locationSummary": _location_summary(normalized_locations),

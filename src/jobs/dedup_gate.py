@@ -306,11 +306,7 @@ def _attach_source_bundle_state(
         if idx < len(source_bundles_by_idx):
             source_bundle = source_bundles_by_idx[idx]
             payload["sourceBundle"] = _source_bundle_working_sample(source_bundle, primary=payload)
-            payload["sourceBundleCount"] = max(
-                int(row.sourceBundleCount or 0),
-                source_bundle_counts_by_idx[idx],
-                len(source_bundle),
-            )
+            payload["sourceBundleCount"] = source_bundle_counts_by_idx[idx]
         if idx < len(location_entries_by_idx):
             _apply_location_state(
                 merged=payload,

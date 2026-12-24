@@ -53,7 +53,7 @@ def test_deduplicate_jobs_merges_smartrecruiters_same_board_title_location_alias
     assert len(rows) == 1
     assert stats["mergedCount"] == 1
     assert stats["mergedBySecondaryKey"] == 1
-    assert rows[0].sourceBundleCount == 2
+    assert rows[0].sourceBundleCount == 1
 
 
 def test_deduplicate_jobs_merges_static_greenhouse_apply_target_with_provider_row() -> None:

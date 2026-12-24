@@ -88,7 +88,7 @@ def test_deduplicate_jobs_keeps_large_source_bundle_merge_linear() -> None:
 
     assert stats["mergedCount"] == _ROWS - 1
     assert len(merged) == 1
-    assert merged[0].sourceBundleCount == _ROWS
+    assert merged[0].sourceBundleCount == 1
     assert len(merged[0].sourceBundle) == 128
 
 

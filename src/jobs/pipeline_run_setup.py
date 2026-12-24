@@ -84,7 +84,7 @@ from src.jobs.state_source_state import (
     apply_circuit_breaker_exclusions,
     read_source_state,
 )
-from src.jobs.text_utils import clean_text
+from src.jobs.text_utils import clean_text, distinct_source_count
 from src.jobs.transport import (
     async_fetch_text_httpx,
     default_fetch_text,
@@ -190,10 +190,7 @@ def canonicalize_existing_output_row(
                 item.pop("active", None)
         if bundle_rows:
             updates["sourceBundle"] = bundle_rows
-            updates["sourceBundleCount"] = max(
-                len(bundle_rows),
-                int(row.get("sourceBundleCount") or normalized.sourceBundleCount or 0),
-            )
+            updates["sourceBundleCount"] = distinct_source_count(bundle_rows)
     if updates:
         normalized = _dc_replace(normalized, **updates)
     return normalized

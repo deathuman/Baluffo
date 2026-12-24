@@ -26,6 +26,7 @@ from src.jobs.dedup_identity import (
     _is_meaningful_location_value,
 )
 from src.jobs.text_utils import (
+    distinct_source_count,
     get_city_filter_option_values,
 )
 from src.jobs.text_utils import (
@@ -84,12 +85,16 @@ def _merge_source_bundle(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return bundle
 
 
-def _source_bundle_count_from_row(row: dict[str, Any], bundle: list[dict[str, Any]]) -> int:
-    try:
-        count = int(row.get("sourceBundleCount") or 0)
-    except (TypeError, ValueError):
-        count = 0
-    return max(0, count, len(bundle))
+def _source_bundle_sources(bundle: list[dict[str, Any]]) -> set[str]:
+    return {norm_text(item.get("source")) for item in bundle if clean_text(item.get("source"))}
+
+
+def _source_bundle_count(bundle: list[dict[str, Any]]) -> int:
+    return distinct_source_count(bundle)
+
+
+def _source_marker(source: str) -> str:
+    return f"\x00source:{norm_text(source)}"
 
 
 def _should_hide_stale_elevato_bundle_item(
@@ -124,7 +129,9 @@ def _source_bundle_state_from_payload(
 ) -> tuple[list[dict[str, Any]], set[str], int]:
     bundle = _merge_source_bundle([payload])
     keys = {_bundle_key(item) for item in bundle}
-    return bundle, keys, _source_bundle_count_from_row(payload, bundle)
+    sources = _source_bundle_sources(bundle)
+    keys.update(_source_marker(source) for source in sources)
+    return bundle, keys, _source_bundle_count(bundle)
 
 
 def _extend_source_bundle_state(
@@ -135,8 +142,11 @@ def _extend_source_bundle_state(
     incoming: dict[str, Any],
 ) -> int:
     incoming_bundle = _merge_source_bundle([incoming])
-    incoming_count = _source_bundle_count_from_row(incoming, incoming_bundle)
-    added = 0
+    for source in _source_bundle_sources(incoming_bundle):
+        marker = _source_marker(source)
+        if marker not in keys:
+            keys.add(marker)
+            count += 1
     evidence_incoming = False
     for item in incoming_bundle:
         key = _bundle_key(item)
@@ -148,15 +158,13 @@ def _extend_source_bundle_state(
             continue
         keys.add(key)
         bundle.append(item)
-        added += 1
     if evidence_incoming:
         by_key = {_bundle_key(existing): existing for existing in bundle}
         for item in incoming_bundle:
             existing = by_key.get(_bundle_key(item))
             if existing is not None:
                 _merge_bundle_entry_evidence(existing, item)
-    hidden_incoming_count = max(0, incoming_count - len(incoming_bundle))
-    return max(count + added + hidden_incoming_count, len(keys), count)
+    return count
 
 
 def _normalized_location_item(item: dict[str, Any]) -> dict[str, Any]:

@@ -271,6 +271,17 @@ def norm_text(value: Any) -> str:
     return _collapse_whitespace(clean_text(value)).lower()
 
 
+def distinct_source_count(entries: Sequence[Mapping[str, Any]]) -> int:
+    """Count unique non-empty normalized ``source`` values in bundle entries."""
+    return len(
+        {
+            norm_text(item.get("source"))
+            for item in entries
+            if isinstance(item, Mapping) and clean_text(item.get("source"))
+        }
+    )
+
+
 def title_identity_tokens(value: Any) -> list[str]:
     """Tokenize a title/slug into lowercased alphanumeric words for identity matching.
 

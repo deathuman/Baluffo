@@ -282,7 +282,7 @@ def test_deduplicate_jobs_still_merges_google_sheets_generic_role_bucket_same_ur
     assert int(stats["mergedCount"]) == 1
     assert int(stats["mergedByPrimaryUrl"]) == 1
     assert int(stats["googleSheetsGenericRoleGuardBlockedCount"]) == 0
-    assert rows[0].sourceBundleCount == 2
+    assert rows[0].sourceBundleCount == 1
 
     evidence = build_dedup_evidence(stats, rows)
     audit = evidence["googleSheetsRoleBucketAudit"]

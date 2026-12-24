@@ -29,10 +29,10 @@ def test_seeded_existing_output_marks_dedup_bundle_collisions_as_carried() -> No
                     "adapter": "greenhouse",
                 },
                 {
-                    "source": "greenhouse:slug:studio-one",
-                    "sourceJobId": "gh-1",
+                    "source": "google_sheets",
+                    "sourceJobId": "sheet-gh-1",
                     "jobLink": "https://example.com/jobs/1",
-                    "adapter": "greenhouse",
+                    "adapter": "sheets",
                 },
             ],
         }

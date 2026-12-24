@@ -187,7 +187,7 @@ def test_epic_same_requisition_variants_still_merge() -> None:
     assert len(rows) == 1
     assert stats["mergedCount"] == 1
     assert stats["mergedBySparseIdentity"] == 1
-    assert rows[0].sourceBundleCount == 2
+    assert rows[0].sourceBundleCount == 1
     assert {item["sourceJobId"] for item in rows[0].sourceBundle} == {
         cary.sourceJobId,
         multiple_locations.sourceJobId,
