@@ -82,9 +82,18 @@ def _tombstone_key(value: Mapping[str, Any], fallback: str, ordinal: int) -> str
     return _clean_text(fallback) or f"tombstone:{ordinal}"
 
 
+def _canonical_state_row_sort_key(row: Mapping[str, Any]) -> tuple[str, str]:
+    identity = _clean_text(source_identity(dict(row))).lower()
+    return (identity, _json_dumps(row))
+
+
 def source_registry_state_hash(state: Mapping[str, Any]) -> str:
     normalized = _normalize_state(state)
-    return _sha256_json({bucket: normalized[bucket] for bucket in SOURCE_REGISTRY_BUCKETS})
+    canonical = {
+        bucket: sorted(normalized[bucket], key=_canonical_state_row_sort_key)
+        for bucket in SOURCE_REGISTRY_BUCKETS
+    }
+    return _sha256_json(canonical)
 
 
 def source_registry_tombstone_hash(tombstones: Mapping[str, Any] | None) -> str:

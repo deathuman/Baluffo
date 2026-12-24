@@ -165,10 +165,10 @@ def test_discovery_approval_and_concurrent_admin_demotion_both_survive(
 
     real_publish = authority_apply._publish_authority_state
 
-    def blocked_publish(*, runtime: Any, state: Any, tombstones: Any) -> None:
+    def blocked_publish(*, runtime: Any, state: Any, tombstones: Any, **kwargs: Any) -> None:
         publish_entered.set()
         assert release_publish.wait(10.0)
-        real_publish(runtime=runtime, state=state, tombstones=tombstones)
+        real_publish(runtime=runtime, state=state, tombstones=tombstones, **kwargs)
 
     monkeypatch.setattr(authority_apply, "_publish_authority_state", blocked_publish)
 

@@ -27,7 +27,7 @@
     "tests/bridge/test_job_availability_sweep.py": 1257,
     "tests/bridge/test_registry_conflicts.py": 935,
     "tests/bridge/test_registry_conflicts_provider_replacement.py": 878,
-    "tests/bridge/test_registry_service.py": 886,
+    "tests/bridge/test_registry_service.py": 892,
     "tests/bridge/test_routes_get.py": 676,
     "tests/bridge/test_routes_post.py": 768,
     "tests/bridge/test_routes_smoke.py": 340,

@@ -40,13 +40,13 @@ def test_sqlite_summary_reuses_payload_until_generation_moves(tmp_path: Path) ->
     try:
         with mock.patch.object(
             service,
-            "_has_registry_json_exports",
-            wraps=service._has_registry_json_exports,
+            "_cheap_json_summary_payload",
+            wraps=service._cheap_json_summary_payload,
         ) as exports_probe:
             first = service.get_summary_payload()
             second = service.get_summary_payload()
 
-            assert exports_probe.call_count == 1
+            assert exports_probe.call_count == 0
 
         assert first["generation"]
         assert second == first
@@ -64,14 +64,14 @@ def test_sqlite_summary_refreshes_after_a_registry_write(tmp_path: Path) -> None
     try:
         with mock.patch.object(
             service,
-            "_has_registry_json_exports",
-            wraps=service._has_registry_json_exports,
+            "_cheap_json_summary_payload",
+            wraps=service._cheap_json_summary_payload,
         ) as exports_probe:
             first = service.get_summary_payload()
-            assert exports_probe.call_count == 1
+            assert exports_probe.call_count == 0
 
             service.get_summary_payload()
-            assert exports_probe.call_count == 1
+            assert exports_probe.call_count == 0
 
             service.save_tombstones(
                 {"a": {"sourceId": "a", "reason": "manual", "bucket": "active"}}

@@ -586,7 +586,9 @@ def test_sync_pull_summarizes_without_second_registry_load(tmp_path: Path) -> No
     assert [row["listing_url"] for row in summarized[-1]["active"]] == ["https://a.com/jobs"]
 
 
-def test_sqlite_mismatch_loads_json_registry_once(tmp_path: Path, monkeypatch: Any) -> None:
+def test_sqlite_mismatch_repairs_export_without_loading_json_content(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
     active_path = tmp_path / "source-registry-active.json"
     pending_path = tmp_path / "source-registry-pending.json"
     rejected_path = tmp_path / "source-registry-rejected.json"
@@ -616,9 +618,10 @@ def test_sqlite_mismatch_loads_json_registry_once(tmp_path: Path, monkeypatch: A
         monkeypatch.setattr(service, "_load_json_state_normalized", counting_json_load)
         state = service.load_state()
 
-        assert store.get_authority_modes()["sourceRegistry"] == "json"
-        assert [row["id"] for row in state["active"]] == ["json-only"]
-        assert len(json_loads) == 1
+        assert store.get_authority_modes()["sourceRegistry"] == "sqlite"
+        assert [row["id"] for row in state["active"]] == ["a"]
+        assert [row["id"] for row in load_json_array(active_path, [])] == ["a"]
+        assert json_loads == []
     finally:
         close_storage_stores()
 

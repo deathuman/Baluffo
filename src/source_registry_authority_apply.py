@@ -27,6 +27,7 @@ from src.source_registry_io_paths import (
     callable_accepts_kwarg,
 )
 from src.source_registry_pending_merge import merge_run_pending_rows
+from src.source_registry_publish import publish_state_and_export
 from src.source_registry_read_view import apply_registry_read_view, load_source_state_payload
 from src.source_registry_state import transition_fetch_failure_retire
 from src.source_registry_write_lock import source_registry_write_lock
@@ -40,8 +41,6 @@ from src.storage.baluffo_store import (
 )
 from src.storage.source_registry_runtime import (
     SourceRegistryRuntimeStore,
-    source_registry_state_hash,
-    source_registry_tombstone_hash,
 )
 
 _AUTHORITY_ERRORS = (BaluffoStoreError, OSError, RuntimeError, TypeError, ValueError)
@@ -186,23 +185,57 @@ def _open_store(data_dir: Path) -> BaluffoStore | None:
     return BaluffoStore(data_dir, defer_maintenance=True)
 
 
+def _record_authority_publish_error(
+    data_dir: Path,
+    code: str,
+    message: str,
+    details: dict[str, Any] | None = None,
+) -> None:
+    try:
+        from src.bridge.storage_health import record_storage_diagnostic
+
+        record_storage_diagnostic(
+            data_dir,
+            surface="sourceRegistry",
+            code=code,
+            ok=False,
+            message=message,
+            details=details or {},
+        )
+    except Exception:
+        return
+
+
 def _publish_authority_state(
     *,
     runtime: SourceRegistryRuntimeStore,
     state: JsonState,
     tombstones: dict[str, dict[str, Any]],
     reason: str = "discovery_auto_approval",
+    active_path: Path | None = None,
+    pending_path: Path | None = None,
+    rejected_path: Path | None = None,
+    save_registry_state_atomic: Callable[..., Any] | None = None,
+    save_json_atomic: Callable[..., Any] | None = None,
+    storage_snapshot: Mapping[str, Mapping[str, Any]] | None = None,
+    metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
 ) -> None:
-    runtime.replace_state(
-        state=state,
-        tombstones=tombstones,
+    data_dir = Path(getattr(runtime.store, "data_dir", Path(active_path or ".").parent)).resolve()
+    publish_state_and_export(
+        data_dir,
+        state,
+        tombstones,
         reason=reason,
+        active_path=active_path,
+        pending_path=pending_path,
+        rejected_path=rejected_path,
+        runtime_store=runtime,
+        save_state_atomic=save_registry_state_atomic,
+        save_json_atomic_fn=save_json_atomic,
+        storage_snapshot=storage_snapshot,
+        metadata_cache=metadata_cache,
+        record_diagnostic=_record_authority_publish_error,
     )
-    hashes = runtime.parity_hash()
-    if hashes["stateHash"] != source_registry_state_hash(state) or hashes[
-        "tombstoneHash"
-    ] != source_registry_tombstone_hash(tombstones):
-        raise ValueError("source registry projection mismatch")
 
 
 def _merge_pending_rows(
@@ -413,40 +446,48 @@ def apply_discovery_approval_to_authority(
             next_state = apply_registry_read_view(
                 next_state, load_source_state_payload(active_path)
             )
-            publish_error: Exception | None = None
             if runtime is not None:
-                try:
-                    _publish_authority_state(
-                        runtime=runtime,
-                        state=next_state,
-                        tombstones=merged_tombstones,
-                    )
-                    # Also covers the first publish from JSON when no generation existed.
-                    authority = "sqlite"
-                except _AUTHORITY_ERRORS as exc:
-                    publish_error = exc
-            if publish_error is not None and store is not None:
-                # Same rollback contract as RegistryService._save_state: a failed
-                # authoritative publish returns the surface to JSON instead of
-                # leaving the exports disagreeing with it. The store check only
-                # narrows the type: a publish error implies the store exists.
-                store.set_authority_mode(
-                    "sourceRegistry",
-                    "json",
-                    reason="discovery_auto_approval_write_failed",
+                publish_error: Exception | None = None
+                for attempt in range(2):
+                    try:
+                        _publish_authority_state(
+                            runtime=runtime,
+                            state=next_state,
+                            tombstones=merged_tombstones,
+                            reason="discovery_auto_approval",
+                            active_path=active_path,
+                            pending_path=pending_path,
+                            rejected_path=rejected_path,
+                            save_registry_state_atomic=save_registry_state_atomic,
+                            save_json_atomic=save_json_atomic,
+                            storage_snapshot=publish_storage_snapshot,
+                            metadata_cache=publish_metadata_cache,
+                        )
+                        authority = "sqlite"
+                        publish_error = None
+                        break
+                    except _AUTHORITY_ERRORS as exc:
+                        publish_error = exc
+                        _record_authority_publish_error(
+                            data_dir,
+                            "discovery_auto_approval_write_failed",
+                            str(exc),
+                            {"attempt": attempt + 1, "authorityMode": "sqlite"},
+                        )
+                if publish_error is not None:
+                    raise publish_error
+            else:
+                _write_json_exports(
+                    active_path=active_path,
+                    pending_path=pending_path,
+                    rejected_path=rejected_path,
+                    state=next_state,
+                    tombstones=merged_tombstones,
+                    save_registry_state_atomic=save_registry_state_atomic,
+                    save_json_atomic=save_json_atomic,
+                    storage_snapshot=publish_storage_snapshot,
+                    metadata_cache=publish_metadata_cache,
                 )
-                authority = "json"
-            _write_json_exports(
-                active_path=active_path,
-                pending_path=pending_path,
-                rejected_path=rejected_path,
-                state=next_state,
-                tombstones=merged_tombstones,
-                save_registry_state_atomic=save_registry_state_atomic,
-                save_json_atomic=save_json_atomic,
-                storage_snapshot=publish_storage_snapshot,
-                metadata_cache=publish_metadata_cache,
-            )
             return next_state, approved, authority
         finally:
             if store is not None:
@@ -741,37 +782,49 @@ def apply_registry_retirement_delta_to_authority(
                 )
             )
             next_state = apply_registry_read_view(raw_state, payload)
-            publish_error: Exception | None = None
             publish_authority = "json"
             if runtime is not None:
-                try:
-                    _publish_authority_state(
-                        runtime=runtime,
-                        state=next_state,
-                        tombstones=tombstones,
-                        reason=reason,
-                    )
-                    publish_authority = "sqlite"
-                except _AUTHORITY_ERRORS as exc:
-                    publish_error = exc
-            if publish_error is not None and store is not None:
-                store.set_authority_mode(
-                    "sourceRegistry",
-                    "json",
-                    reason=f"{reason}_write_failed",
+                publish_error: Exception | None = None
+                for attempt in range(2):
+                    try:
+                        _publish_authority_state(
+                            runtime=runtime,
+                            state=next_state,
+                            tombstones=tombstones,
+                            reason=reason,
+                            active_path=active_path,
+                            pending_path=pending_path,
+                            rejected_path=rejected_path,
+                            save_registry_state_atomic=save_state,
+                            save_json_atomic=save_json,
+                            storage_snapshot=publish_storage_snapshot,
+                            metadata_cache=publish_metadata_cache,
+                        )
+                        publish_authority = "sqlite"
+                        publish_error = None
+                        break
+                    except _AUTHORITY_ERRORS as exc:
+                        publish_error = exc
+                        _record_authority_publish_error(
+                            data_dir,
+                            f"{reason}_write_failed",
+                            str(exc),
+                            {"attempt": attempt + 1, "authorityMode": "sqlite"},
+                        )
+                if publish_error is not None:
+                    raise publish_error
+            else:
+                _write_json_exports(
+                    active_path=active_path,
+                    pending_path=pending_path,
+                    rejected_path=rejected_path,
+                    state=next_state,
+                    tombstones=tombstones,
+                    save_registry_state_atomic=save_state,
+                    save_json_atomic=save_json,
+                    storage_snapshot=publish_storage_snapshot,
+                    metadata_cache=publish_metadata_cache,
                 )
-                publish_authority = "json"
-            _write_json_exports(
-                active_path=active_path,
-                pending_path=pending_path,
-                rejected_path=rejected_path,
-                state=next_state,
-                tombstones=tombstones,
-                save_registry_state_atomic=save_state,
-                save_json_atomic=save_json,
-                storage_snapshot=publish_storage_snapshot,
-                metadata_cache=publish_metadata_cache,
-            )
             missing_active_ids = sorted(
                 source_id
                 for source_id, row in ((str(row.get("id") or ""), row) for row in requested)

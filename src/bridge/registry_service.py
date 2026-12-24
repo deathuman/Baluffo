@@ -62,6 +62,10 @@ from src.source_registry import (
     unique_sources,
 )
 from src.source_registry_io_paths import _registry_metadata_path_for
+from src.source_registry_publish import (
+    publish_state_and_export,
+    repair_json_export_from_authority,
+)
 from src.source_registry_read_view import time_safe_demotion_protected_ids
 from src.source_registry_review import (
     PendingReviewIndex,
@@ -310,6 +314,19 @@ class RegistryService:
             details=details or {},
         )
 
+    def _record_export_diagnostic(
+        self,
+        data_dir: Any = None,
+        *,
+        surface: str = "sourceRegistry",
+        code: str = "",
+        ok: bool = False,
+        message: str = "",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        del data_dir, surface
+        self._record_registry_diagnostic(code, ok=ok, message=message, details=details)
+
     def _authority_mode(self) -> str:
         try:
             mode = self._runtime_store().store.get_authority_modes().get("sourceRegistry")
@@ -319,18 +336,8 @@ class RegistryService:
                 ok=False,
                 message=str(exc),
             )
-            return "json"
-        return str(mode or "json").strip().lower()
-
-    def _force_json_authority(self, reason: str) -> None:
-        try:
-            self._runtime_store().store.set_authority_mode(
-                "sourceRegistry",
-                "json",
-                reason=reason,
-            )
-        except _STORAGE_OPERATION_ERRORS:
-            return
+            return "sqlite"
+        return str(mode or "sqlite").strip().lower()
 
     def _tombstones_path(self) -> Path:
         service_path = Path(self._paths.active).with_name("source-registry-tombstones.json")
@@ -363,14 +370,41 @@ class RegistryService:
     ) -> dict[str, dict[str, Any]]:
         return save_registry_tombstones(tombstones, path=self._tombstones_path())
 
-    def _save_state_json(self, state: dict[str, list[dict[str, Any]]]) -> None:
+    def _save_state_json(
+        self,
+        state: dict[str, list[dict[str, Any]]],
+        *,
+        storage_snapshot: dict[str, dict[str, Any]] | None = None,
+        metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
+    ) -> None:
         save_registry_state_atomic(
             self._paths.active,
             self._paths.pending,
             self._paths.rejected,
             state,
-            storage_snapshot=self._storage_snapshot(),
-            metadata_cache=self._metadata_cache(),
+            storage_snapshot=(
+                storage_snapshot if storage_snapshot is not None else self._storage_snapshot()
+            ),
+            metadata_cache=(
+                metadata_cache if metadata_cache is not None else self._metadata_cache()
+            ),
+        )
+
+    def _save_state_exports(
+        self,
+        active: Any,
+        pending: Any,
+        rejected: Any,
+        state: dict[str, list[dict[str, Any]]],
+        **kwargs: Any,
+    ) -> None:
+        save_registry_state_atomic(
+            active,
+            pending,
+            rejected,
+            state,
+            storage_snapshot=kwargs.get("storage_snapshot", self._storage_snapshot()),
+            metadata_cache=kwargs.get("metadata_cache", self._metadata_cache()),
         )
 
     def _json_review_index_for(
@@ -384,16 +418,6 @@ class RegistryService:
         index = build_pending_review_index(state)
         self._json_review_index_cache = (signature, index)
         return index
-
-    def _json_file_exists(self, path: Any) -> bool:
-        raw_path = Path(path)
-        return raw_path.exists() or raw_path.with_name(raw_path.name + ".gz").exists()
-
-    def _has_registry_json_exports(self) -> bool:
-        return any(
-            self._json_file_exists(path)
-            for path in (self._paths.active, self._paths.pending, self._paths.rejected)
-        )
 
     def _json_state_signature(self) -> tuple[tuple[str, int, int], ...]:
         """Mtime/size identity of every file the JSON table state depends on.
@@ -451,17 +475,6 @@ class RegistryService:
         state = self._load_json_state_normalized()
         self._table_state_cache = (signature, time.monotonic(), state)
         return {bucket: list(rows) for bucket, rows in state.items()}
-
-    def _rollback_to_json(
-        self, code: str, message: str, details: dict[str, Any] | None = None
-    ) -> None:
-        self._force_json_authority(code)
-        self._record_registry_diagnostic(
-            code,
-            ok=False,
-            message=message,
-            details=details or {},
-        )
 
     @staticmethod
     def _value_is_missing(value: Any) -> bool:
@@ -645,28 +658,35 @@ class RegistryService:
         if self._authority_mode() == "sqlite":
             try:
                 runtime_store = self._runtime_store()
-                if runtime_store.current_generation():
-                    tombstones = runtime_store.current_tombstones()
-                    if self._json_file_exists(self._tombstones_path()):
-                        json_tombstones = self._load_tombstones_json()
-                        sqlite_hash = source_registry_tombstone_hash(tombstones)
-                        json_hash = source_registry_tombstone_hash(json_tombstones)
-                        if sqlite_hash != json_hash:
-                            self._rollback_to_json(
-                                "source_registry_tombstone_json_sqlite_mismatch",
-                                "JSON source-registry tombstones diverged from SQLite authority",
-                                details={
-                                    "sqliteTombstoneHash": sqlite_hash,
-                                    "jsonTombstoneHash": json_hash,
-                                },
-                            )
-                            return json_tombstones
-                    return tombstones
+                if not runtime_store.current_generation():
+                    self._seed_sqlite_registry_from_json(runtime_store)
+                tombstones = runtime_store.current_tombstones()
+                try:
+                    repair_json_export_from_authority(
+                        self._data_dir,
+                        active_path=self._paths.active,
+                        pending_path=self._paths.pending,
+                        rejected_path=self._paths.rejected,
+                        runtime_store=runtime_store,
+                        save_state_atomic=self._save_state_exports,
+                        save_json_atomic_fn=save_json_atomic,
+                        record_diagnostic=self._record_export_diagnostic,
+                        reason="source_registry_tombstone_read",
+                    )
+                except _STORAGE_OPERATION_ERRORS as exc:
+                    self._record_registry_diagnostic(
+                        "source_registry_tombstone_export_repair_failed",
+                        ok=False,
+                        message=str(exc),
+                    )
+                return tombstones
             except _STORAGE_OPERATION_ERRORS as exc:
-                self._rollback_to_json(
+                self._record_registry_diagnostic(
                     "source_registry_tombstone_read_failed",
-                    str(exc),
+                    ok=False,
+                    message=str(exc),
                 )
+                return {}
         return self._load_tombstones_json()
 
     def save_tombstones(self, tombstones: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -687,19 +707,27 @@ class RegistryService:
         if mode == "sqlite":
             state = self.load_state()
             try:
-                self._publish_state_to_sqlite(
+                publish_state_and_export(
+                    self._data_dir,
                     state,
-                    tombstones=normalized,
+                    normalized,
                     reason="source_registry_tombstones_sqlite",
+                    active_path=self._paths.active,
+                    pending_path=self._paths.pending,
+                    rejected_path=self._paths.rejected,
+                    runtime_store=self._runtime_store(),
+                    save_state_atomic=self._save_state_exports,
+                    save_json_atomic_fn=save_json_atomic,
+                    record_diagnostic=self._record_export_diagnostic,
                 )
-                self._save_state_json(state)
-                return self._save_tombstones_json(normalized)
+                return normalized
             except _STORAGE_OPERATION_ERRORS as exc:
-                self._rollback_to_json(
+                self._record_registry_diagnostic(
                     "source_registry_tombstone_write_failed",
-                    str(exc),
+                    ok=False,
+                    message=str(exc),
                 )
-                return self._save_tombstones_json(normalized)
+                raise
         saved = self._save_tombstones_json(normalized)
         if mode == "shadow":
             self._mirror_state_to_sqlite(
@@ -768,12 +796,23 @@ class RegistryService:
         """Ids an explicit approve owns, unless that host is already active."""
         return time_safe_demotion_protected_ids(state)
 
+    def _read_view_now(self) -> str:
+        """Fixed timestamp for load-time safe demotions: generation publish time."""
+        if self._authority_mode() != "sqlite":
+            return ""
+        try:
+            summary = self._runtime_store().current_summary()
+        except _STORAGE_OPERATION_ERRORS:
+            return ""
+        return str(summary.get("publishedAt") or summary.get("updatedAt") or "")
+
     def _apply_safe_conflict_demotions(
         self, state: dict[str, list[dict[str, Any]]]
     ) -> dict[str, list[dict[str, Any]]]:
         result = apply_registry_conflict_safe_demotions(
             state,
             self._load_source_state_payload(),
+            now=self._read_view_now(),
             protected_ids=self._load_time_safe_demotion_protected_ids(state),
         )
         safe_automation_report = {
@@ -852,12 +891,19 @@ class RegistryService:
                 # Another process published while this one waited; read its state.
                 return self._load_state_from_sqlite()
             state = self._load_json_state_normalized()
-            self._publish_state_to_sqlite(
+            publish_state_and_export(
+                self._data_dir,
                 state,
-                tombstones=self._load_tombstones_json(),
+                self._load_tombstones_json(),
                 reason="source_registry_seed_from_json",
+                active_path=self._paths.active,
+                pending_path=self._paths.pending,
+                rejected_path=self._paths.rejected,
+                runtime_store=runtime_store,
+                save_state_atomic=self._save_state_exports,
+                save_json_atomic_fn=save_json_atomic,
+                record_diagnostic=self._record_export_diagnostic,
             )
-            self._save_state_json(state)
             self._record_registry_diagnostic(
                 "source_registry_seeded_from_json",
                 ok=True,
@@ -871,32 +917,40 @@ class RegistryService:
             runtime_store = self._runtime_store()
             generation = runtime_store.current_generation()
             if not generation:
-                return self._seed_sqlite_registry_from_json(runtime_store)
+                state = self._seed_sqlite_registry_from_json(runtime_store)
+                return state
             state = runtime_store.current_state()
             normalized = self.normalize_state(state)
             normalized = self._apply_safe_conflict_demotions(normalized)
-            if self._has_registry_json_exports():
-                json_state = self._load_json_state_normalized()
-                sqlite_hash = source_registry_state_hash(normalized)
-                json_hash = source_registry_state_hash(json_state)
-                if sqlite_hash != json_hash:
-                    self._rollback_to_json(
-                        "source_registry_json_sqlite_mismatch",
-                        "JSON source-registry exports diverged from SQLite authority",
-                        details={
-                            "generation": generation,
-                            "sqliteStateHash": sqlite_hash,
-                            "jsonStateHash": json_hash,
-                        },
-                    )
-                    return json_state
+            try:
+                repair_json_export_from_authority(
+                    self._data_dir,
+                    active_path=self._paths.active,
+                    pending_path=self._paths.pending,
+                    rejected_path=self._paths.rejected,
+                    runtime_store=runtime_store,
+                    save_state_atomic=self._save_state_exports,
+                    save_json_atomic_fn=save_json_atomic,
+                    record_diagnostic=self._record_export_diagnostic,
+                    reason="source_registry_sqlite_read",
+                )
+            except _STORAGE_OPERATION_ERRORS as exc:
+                self._record_registry_diagnostic(
+                    "source_registry_export_repair_failed",
+                    ok=False,
+                    message=str(exc),
+                )
             # A read returns the normalized view; persisting it belongs to the next
             # explicit mutation. Saving here was the same unguarded read-modify-write
             # the JSON path no longer performs.
             return normalized
         except _STORAGE_OPERATION_ERRORS as exc:
-            self._rollback_to_json("source_registry_sqlite_read_failed", str(exc))
-            return self._load_json_state_normalized()
+            self._record_registry_diagnostic(
+                "source_registry_sqlite_read_failed",
+                ok=False,
+                message=str(exc),
+            )
+            return {"active": [], "pending": [], "rejected": []}
 
     @staticmethod
     def summarize_state(state: dict[str, list[dict[str, Any]]]) -> dict[str, int]:
@@ -960,26 +1014,8 @@ class RegistryService:
         self, mode: str
     ) -> tuple[dict[str, list[dict[str, Any]]], str]:
         if mode == "sqlite":
-            try:
-                runtime_store = self._runtime_store()
-                if runtime_store.current_generation():
-                    state = runtime_store.current_state()
-                    normalized = self.normalize_state(state)
-                    normalized = self._apply_safe_conflict_demotions(normalized)
-                    if self._has_registry_json_exports():
-                        json_state = self._load_json_state_for_summary_exact()
-                        if source_registry_state_hash(normalized) != source_registry_state_hash(
-                            json_state
-                        ):
-                            return json_state, "json"
-                    return normalized, mode
-            except _STORAGE_OPERATION_ERRORS as exc:
-                self._record_registry_diagnostic(
-                    "source_registry_exact_summary_sqlite_read_failed",
-                    ok=False,
-                    message=str(exc),
-                )
-        return self._load_json_state_for_summary_exact(), "json" if mode == "sqlite" else mode
+            return self._load_state_from_sqlite(), mode
+        return self._load_json_state_for_summary_exact(), mode
 
     def get_exact_summary_payload(self) -> dict[str, Any]:
         if self._current_operation() is None:
@@ -1061,17 +1097,50 @@ class RegistryService:
             },
         }
 
+    @staticmethod
+    def _empty_sqlite_summary() -> dict[str, Any]:
+        return {
+            "generation": "",
+            "reason": "",
+            "activeCount": 0,
+            "pendingCount": 0,
+            "rejectedCount": 0,
+            "tombstoneCount": 0,
+            "stateHash": "",
+            "tombstoneHash": "",
+            "publishedAt": "",
+            "updatedAt": "",
+        }
+
     def get_summary_payload(self) -> dict[str, Any]:
         if self._current_operation() is None:
             with self.operation():
                 return self.get_summary_payload()
         mode = self._authority_mode()
         if mode == "sqlite":
+            runtime_store = None
+            summary: dict[str, Any] = {}
             try:
-                summary = self._runtime_store().current_summary()
-            except _STORAGE_OPERATION_ERRORS:
-                summary = {}
+                runtime_store = self._runtime_store()
+                summary = runtime_store.current_summary()
+                if not str(summary.get("generation") or "").strip():
+                    self._load_state_from_sqlite()
+                    summary = runtime_store.current_summary()
+            except _STORAGE_OPERATION_ERRORS as exc:
+                self._record_registry_diagnostic(
+                    "source_registry_summary_sqlite_read_failed",
+                    ok=False,
+                    message=str(exc),
+                )
+                summary = self._empty_sqlite_summary()
             generation = str(summary.get("generation") or "").strip()
+            payload = {
+                **(summary if summary else self._empty_sqlite_summary()),
+                "authorityMode": mode,
+                "summaryExact": False,
+                "countBasis": "storage",
+                "summaryStatus": "ready" if generation else "unavailable",
+            }
             if generation:
                 cache_key = str(self._paths.active)
                 cache_signature = (
@@ -1085,29 +1154,11 @@ class RegistryService:
                     cached = _SQLITE_SUMMARY_CACHE.get(cache_key)
                 if cached is not None and cached[0] == cache_signature:
                     return dict(cached[1])
-                if self._has_registry_json_exports():
-                    json_summary = self._cheap_json_summary_payload(reason="sqlite_export_summary")
-                    payload = {
-                        **json_summary,
-                        "authorityMode": mode,
-                        "generation": generation,
-                        "publishedAt": str(summary.get("publishedAt") or ""),
-                        "updatedAt": str(summary.get("updatedAt") or ""),
-                        "sqliteStateHash": str(summary.get("stateHash") or ""),
-                        "sqliteTombstoneHash": str(summary.get("tombstoneHash") or ""),
-                    }
-                else:
-                    payload = {
-                        **summary,
-                        "authorityMode": mode,
-                        "summaryExact": False,
-                        "countBasis": "storage",
-                    }
                 with _SQLITE_SUMMARY_CACHE_LOCK:
                     if len(_SQLITE_SUMMARY_CACHE) >= _SQLITE_SUMMARY_CACHE_LIMIT:
                         _SQLITE_SUMMARY_CACHE.pop(next(iter(_SQLITE_SUMMARY_CACHE)))
                     _SQLITE_SUMMARY_CACHE[cache_key] = (cache_signature, dict(payload))
-                return payload
+            return payload
         return {
             **self._cheap_json_summary_payload(reason=f"{mode}_summary"),
             "authorityMode": mode,
@@ -1144,9 +1195,14 @@ class RegistryService:
                 "summaryExact": True,
                 "countBasis": "storage",
             }
-        except _STORAGE_OPERATION_ERRORS:
+        except _STORAGE_OPERATION_ERRORS as exc:
+            self._record_registry_diagnostic(
+                "source_registry_compact_sqlite_read_failed",
+                ok=False,
+                message=str(exc),
+            )
             summary = {
-                **self._cheap_json_summary_payload(reason="sqlite_compact_summary_failed"),
+                **self._empty_sqlite_summary(),
                 "authorityMode": mode,
             }
             return {
@@ -1495,16 +1551,29 @@ class RegistryService:
         if mode == "sqlite":
             tombstones = self.load_tombstones()
             try:
-                self._publish_state_to_sqlite(
+                publish_state_and_export(
+                    self._data_dir,
                     state,
-                    tombstones=tombstones,
+                    tombstones,
                     reason="source_registry_sqlite_publish",
+                    active_path=self._paths.active,
+                    pending_path=self._paths.pending,
+                    rejected_path=self._paths.rejected,
+                    runtime_store=self._runtime_store(),
+                    save_state_atomic=self._save_state_exports,
+                    save_json_atomic_fn=save_json_atomic,
+                    storage_snapshot=self._storage_snapshot(),
+                    metadata_cache=self._metadata_cache(),
+                    record_diagnostic=self._record_export_diagnostic,
                 )
-                self._save_state_json(state)
-                self._save_tombstones_json(tombstones)
                 return
             except _STORAGE_OPERATION_ERRORS as exc:
-                self._rollback_to_json("source_registry_sqlite_write_failed", str(exc))
+                self._record_registry_diagnostic(
+                    "source_registry_sqlite_write_failed",
+                    ok=False,
+                    message=str(exc),
+                )
+                raise
         self._save_state_json(state)
         if mode == "shadow":
             self._mirror_state_to_sqlite(state, reason="source_registry_shadow_mirror")
@@ -1531,19 +1600,11 @@ class RegistryService:
                     "deletedOldGenerations": deleted_generations,
                 },
             )
-        except ValueError as exc:
-            if "source registry projection mismatch" in str(exc):
-                return
-            self._force_json_authority("source_registry_shadow_write_failed")
-            self._record_registry_diagnostic(
-                "source_registry_shadow_write_failed",
-                ok=False,
-                message=str(exc),
-            )
         except _STORAGE_OPERATION_ERRORS as exc:
-            self._force_json_authority("source_registry_shadow_write_failed")
             self._record_registry_diagnostic(
-                "source_registry_shadow_write_failed",
+                "source_registry_projection_mismatch"
+                if "projection mismatch" in str(exc)
+                else "source_registry_shadow_write_failed",
                 ok=False,
                 message=str(exc),
             )
@@ -1568,15 +1629,10 @@ class RegistryService:
             sqlite_hashes["stateHash"] != json_state_hash
             or sqlite_hashes["tombstoneHash"] != json_tombstone_hash
         ):
-            runtime_store.store.set_authority_mode(
-                "sourceRegistry",
-                "json",
-                reason="source_registry_projection_mismatch",
-            )
             self._record_registry_diagnostic(
                 "source_registry_projection_mismatch",
                 ok=False,
-                message="SQLite source-registry projection did not match JSON authority",
+                message="SQLite source-registry projection did not match published state",
                 details={
                     "generation": summary.generation,
                     "jsonStateHash": json_state_hash,

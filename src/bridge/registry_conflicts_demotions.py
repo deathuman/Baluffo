@@ -263,7 +263,7 @@ def _apply_state_transition_targets(
                     row,
                     reason=SAFE_AUTO_DEMOTE_REASON,
                     actor=str(actor or SAFE_AUTO_DEMOTE_REASON),
-                    at=now or None,
+                    at=now or str(row.get("stateChangedAt") or "") or None,
                 ),
                 card,
             )
@@ -322,13 +322,13 @@ def _apply_pending_provider_replacement_targets(
             pending_row,
             reason=SAFE_AUTO_DEMOTE_REASON,
             actor=str(actor or SAFE_AUTO_DEMOTE_REASON),
-            at=now or None,
+            at=now or str(pending_row.get("stateChangedAt") or "") or None,
         )
         demoted = transition_registry_to_pending(
             active_row,
             reason=SAFE_AUTO_DEMOTE_REASON,
             actor=str(actor or SAFE_AUTO_DEMOTE_REASON),
-            at=now or None,
+            at=now or str(active_row.get("stateChangedAt") or "") or None,
         )
         next_active.append(promoted)
         next_pending.append(demoted)
@@ -374,7 +374,7 @@ def _apply_pending_static_fragment_alias_targets(
             pending_row,
             reason=SAFE_AUTO_DEMOTE_REASON,
             actor=str(actor or SAFE_AUTO_DEMOTE_REASON),
-            at=now or None,
+            at=now or str(pending_row.get("stateChangedAt") or "") or None,
         )
         next_active.append(promoted)
         for active_row in active_rows:
@@ -383,7 +383,7 @@ def _apply_pending_static_fragment_alias_targets(
                     active_row,
                     reason=SAFE_AUTO_DEMOTE_REASON,
                     actor=str(actor or SAFE_AUTO_DEMOTE_REASON),
-                    at=now or None,
+                    at=now or str(active_row.get("stateChangedAt") or "") or None,
                 )
             )
         applied.append(_safe_demotion_applied_entry(target_id, eligible_by_id.get(target_id) or {}))
@@ -482,7 +482,7 @@ def _restore_families_left_without_active_rows(
             dict(winner),
             reason=SAFE_AUTO_DEMOTE_RESTORE_REASON,
             actor=str(actor or SAFE_AUTO_DEMOTE_REASON),
-            at=now or None,
+            at=now or str(winner.get("stateChangedAt") or "") or None,
         )
         # The row is the family's survivor again, so the pointer recorded when it was demoted is
         # stale and would misreport an active row as a loser.

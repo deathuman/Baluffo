@@ -542,17 +542,19 @@ def test_registry_service_shadow_writes_sqlite_projection(tmp_path: Path) -> Non
         close_storage_stores()
 
 
-def test_registry_service_shadow_projection_mismatch_rolls_back_to_json(tmp_path: Path) -> None:
+def test_registry_service_shadow_projection_mismatch_keeps_mode_and_records_diagnostic(
+    tmp_path: Path,
+) -> None:
     class _FakeAuthorityStore:
         def __init__(self) -> None:
             self.mode = "shadow"
+            self.mode_calls: list[str] = []
 
         def get_authority_modes(self) -> dict[str, str]:
             return {"sourceRegistry": self.mode}
 
         def set_authority_mode(self, surface: str, mode: str, *, reason: str = "") -> None:
-            assert surface == "sourceRegistry"
-            assert reason == "source_registry_projection_mismatch"
+            self.mode_calls.append(f"{surface}:{mode}:{reason}")
             self.mode = mode
 
     class _FakeRuntimeStore:
@@ -598,7 +600,8 @@ def test_registry_service_shadow_projection_mismatch_rolls_back_to_json(tmp_path
 
     service.persist_state({"active": [{"id": "a", "name": "A"}], "pending": [], "rejected": []})
 
-    assert fake_runtime.store.mode == "json"
+    assert fake_runtime.store.mode == "shadow"
+    assert fake_runtime.store.mode_calls == []
     assert diagnostics[-1]["code"] == "source_registry_projection_mismatch"
     assert diagnostics[-1]["ok"] is False
 
@@ -666,7 +669,9 @@ def test_registry_service_sqlite_tombstones_update_generation_and_export_json(
         close_storage_stores()
 
 
-def test_registry_service_sqlite_json_drift_rolls_back_to_json(tmp_path: Path) -> None:
+def test_registry_service_sqlite_json_drift_repairs_export_and_keeps_sqlite(
+    tmp_path: Path,
+) -> None:
     active_path = tmp_path / "source-registry-active.json"
     pending_path = tmp_path / "source-registry-pending.json"
     rejected_path = tmp_path / "source-registry-rejected.json"
@@ -689,10 +694,11 @@ def test_registry_service_sqlite_json_drift_rolls_back_to_json(tmp_path: Path) -
 
         state = service.load_state()
 
-        assert store.get_authority_modes()["sourceRegistry"] == "json"
-        assert [row["id"] for row in state["active"]] == ["json-only"]
+        assert store.get_authority_modes()["sourceRegistry"] == "sqlite"
+        assert [row["id"] for row in state["active"]] == ["a"]
+        assert [row["id"] for row in sr.load_json_array(active_path, [])] == ["a"]
         assert any(
-            row["code"] == "source_registry_json_sqlite_mismatch"
+            row["code"] == "source_registry_export_repaired"
             for row in get_storage_health_payload(tmp_path)["storage"]["diagnostics"]
         )
     finally:

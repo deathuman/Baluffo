@@ -244,12 +244,15 @@ def _transition_state_metadata(
 def _transition_registry_state(
     row: dict[str, Any], *, registry_state: str, reason: str, actor: str, at: str | None
 ) -> dict[str, Any]:
+    fixed_at = str(
+        at or row.get("stateChangedAt") or row.get("lastDemotedAt") or row.get("updatedAt") or ""
+    )
     return _transition_state_metadata(
         row,
         registry_state=registry_state,
         reason=reason,
         actor=actor,
-        at=str(at or now_iso()),
+        at=fixed_at,
     )
 
 
