@@ -23,6 +23,7 @@ from src.source_registry_io import (
     compact_registry_journals,
     load_runtime_evidence,
 )
+from src.source_registry_publish import move_json_authority_to_sqlite
 
 JsonObject = dict[str, Any]
 
@@ -443,11 +444,46 @@ def _log_startup_auto_reprobe(root_mod: Any, payload: dict[str, Any]) -> None:
         )
 
 
+def _run_startup_sqlite_authority_move(root_mod: Any, data_dir: Path) -> JsonObject:
+    """One-time move from legacy JSON registry authority to SQLite authority."""
+    from src.bridge.admin_entrypoint_services import get_registry_service
+
+    service = get_registry_service(root_mod=root_mod)
+    return move_json_authority_to_sqlite(
+        data_dir,
+        load_state=service.load_state,
+        load_tombstones=service.load_tombstones,
+        now_iso=str(root_mod.now_iso() or ""),
+    )
+
+
 def _run_startup_seed_sync(root_mod: Any) -> JsonObject:
-    """Run the one-time provider cutover seed sync; never block startup on failure."""
+    """Run the one-time SQLite authority move and seed sync; never block startup."""
     try:
         data_dir = Path(root_mod.RUNTIME_CONFIG.data_dir).resolve()
+        move_result: JsonObject = {}
+        try:
+            move_result = _run_startup_sqlite_authority_move(root_mod, data_dir)
+        except Exception as exc:
+            root_mod.bridge_log(
+                "warn",
+                "registry_sqlite_authority_move_failed",
+                error=str(exc),
+            )
+        else:
+            if move_result.get("applied"):
+                root_mod.bridge_log(
+                    "info",
+                    "registry_sqlite_authority_moved",
+                    generation=move_result.get("generation"),
+                    activeCount=move_result.get("activeCount"),
+                    pendingCount=move_result.get("pendingCount"),
+                    tombstoneCount=move_result.get("tombstoneCount"),
+                    backupDir=move_result.get("backupDir"),
+                )
         result = run_seed_sync(data_dir, now_iso_fn=root_mod.now_iso)
+        if move_result.get("applied") and isinstance(result, dict):
+            result["sqliteAuthorityMove"] = move_result
     except Exception as exc:
         result = {
             "ok": False,
