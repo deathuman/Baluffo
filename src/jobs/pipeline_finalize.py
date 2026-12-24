@@ -1109,7 +1109,7 @@ def finalize_pipeline_run(
                 if bool(row.get("enabledByDefault", True))
             ]
         ),
-        len(common_sources.load_registry_from_file(paths.pending_registry_path, [])),
+        len(common_sources.load_pending_registry_rows(paths.pending_registry_path)),
         common_sources.read_approved_since_last_run(paths.approval_state_path),
         json_bytes=json_bytes,
         light_json_bytes=light_json_bytes,

@@ -282,6 +282,11 @@ def test_apply_publishes_a_generation_through_the_sqlite_authority() -> None:
         finally:
             conn.close()
         assert rows == 1, "the backup holds the registry as it was before the write"
+        from src.storage.baluffo_store import read_authority_mode_readonly
+
+        assert read_authority_mode_readonly(db_path.parent, "sourceRegistry") == "sqlite", (
+            "publishing must keep sqlite authority"
+        )
 
 
 def test_dry_run_shows_the_sqlite_plan_and_writes_nothing(

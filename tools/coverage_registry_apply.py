@@ -499,14 +499,10 @@ def apply_rows_sqlite(
     exports. Reading back before the cleanup is load-bearing: a failed read-back must
     not have already deleted the generation it would fall back to.
     """
-    from src.source_registry import save_json_atomic, save_registry_state_atomic
+    from src.source_registry_publish import publish_state_and_export
     from src.source_registry_write_lock import source_registry_write_lock
     from src.storage.baluffo_store import BaluffoStore
-    from src.storage.source_registry_runtime import (
-        SourceRegistryRuntimeStore,
-        source_registry_state_hash,
-        source_registry_tombstone_hash,
-    )
+    from src.storage.source_registry_runtime import SourceRegistryRuntimeStore
 
     resolved = Path(db_path).expanduser().resolve()
     data_dir = resolved.parent
@@ -545,24 +541,19 @@ def apply_rows_sqlite(
             # One storage edge: `replace_state`, its parity hash and the JSON export
             # writer all take a plain bucket dict, so the typed state becomes one here.
             buckets = published.buckets()
-            summary = runtime.replace_state(
-                state=buckets,
-                tombstones=plan.tombstones,
-                reason=REGISTRY_REASON_SQLITE_APPLY,
-            )
-            hashes = runtime.parity_hash()
-            if hashes["stateHash"] != source_registry_state_hash(buckets) or hashes[
-                "tombstoneHash"
-            ] != source_registry_tombstone_hash(plan.tombstones):
-                store.set_authority_mode(
-                    "sourceRegistry",
-                    "json",
-                    reason="coverage_register_projection_mismatch",
+            try:
+                summary = publish_state_and_export(
+                    data_dir,
+                    buckets,
+                    plan.tombstones,
+                    reason=REGISTRY_REASON_SQLITE_APPLY,
+                    active_path=plan.exports["active"],
+                    pending_path=plan.exports["pending"],
+                    rejected_path=plan.exports["rejected"],
+                    runtime_store=runtime,
                 )
-                raise SystemExit(
-                    "the published generation does not match the planned state; the "
-                    "authority is back on json and the exports were not touched"
-                )
+            except ValueError as exc:
+                raise SystemExit(str(exc)) from exc
             readback = RegistryState.from_buckets(runtime.state_for_generation(summary.generation))
             present = {str(row.get("id") or "").strip().lower() for row in readback.active}
             wanted = {
@@ -574,14 +565,6 @@ def apply_rows_sqlite(
                     f"read-back found {len(missing)} rows absent after publish: "
                     f"{sorted(missing)[:5]}"
                 )
-            runtime.cleanup_old_generations()
-            save_registry_state_atomic(
-                plan.exports["active"],
-                plan.exports["pending"],
-                plan.exports["rejected"],
-                buckets,
-            )
-            save_json_atomic(plan.exports["tombstones"], plan.tombstones)
         finally:
             store.close()
 

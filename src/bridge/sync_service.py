@@ -257,6 +257,14 @@ class SyncService:
     def _rollback_storage_surface(
         self, runtime_store: TaskRuntimeStore, surface: str, code: str
     ) -> None:
+        if surface == "sourceRegistry":
+            self._record_storage_diagnostic(
+                surface=surface,
+                code=f"{code}_rollback_refused",
+                ok=False,
+                message="sourceRegistry rollback to json refused",
+            )
+            return
         try:
             runtime_store.store.set_authority_mode(surface, "json", reason=code)
         except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:

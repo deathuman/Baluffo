@@ -45,7 +45,7 @@ def _service(tmp_path: Path) -> RegistryService:
 
 def test_no_live_source_path_sets_source_registry_authority_to_json() -> None:
     offenders: list[str] = []
-    for folder in ("src",):
+    for folder in ("src", "tools", "scripts"):
         for path in sorted((_ROOT / folder).rglob("*.py")):
             if "__pycache__" in path.parts:
                 continue

@@ -46,23 +46,53 @@ def load_registry_from_file(path: Path, fallback: Sequence[dict[str, Any]]) -> l
     return _registry_io.load_json_array(Path(path), [dict(row) for row in fallback])
 
 
-def _load_registry_from_sqlite_authority(path: Path) -> list[dict[str, Any]]:
+def _load_registry_bucket_from_sqlite_authority(
+    path: Path, bucket: str
+) -> list[dict[str, Any]] | None:
+    """Rows from SQLite when it is authority; None means the JSON lane owns this path."""
     data_dir = Path(path).expanduser().resolve().parent
     if not (data_dir / DEFAULT_DB_NAME).exists():
-        return []
+        return None
     try:
         # A transient read must not schedule maintenance: its write path starts a
         # compaction here, and ``close()`` would join it while the caller holds the
         # import lock, stalling every bridge route (including /ops/health).
         with BaluffoStore(data_dir, defer_maintenance=True) as store:
             if store.get_authority_modes().get("sourceRegistry") != "sqlite":
-                return []
+                return None
             runtime = SourceRegistryRuntimeStore(store)
+            if not runtime.current_generation():
+                return []
             state = runtime.current_state()
     except (BaluffoStoreError, OSError, RuntimeError, sqlite3.Error, ValueError):
+        # SQLite is the authority: a failed read is an empty view, never a JSON fallback.
         return []
-    active_rows = state.get("active") if isinstance(state, dict) else []
-    return [dict(row) for row in active_rows or [] if isinstance(row, dict)]
+    rows = state.get(bucket) if isinstance(state, dict) else []
+    return [dict(row) for row in rows or [] if isinstance(row, dict)]
+
+
+def _load_registry_from_sqlite_authority(path: Path) -> list[dict[str, Any]] | None:
+    return _load_registry_bucket_from_sqlite_authority(path, "active")
+
+
+def registry_authority_is_sqlite(path: Path) -> bool:
+    """True when the runtime store beside ``path`` records SQLite authority."""
+    data_dir = Path(path).expanduser().resolve().parent
+    if not (data_dir / DEFAULT_DB_NAME).exists():
+        return False
+    try:
+        with BaluffoStore(data_dir, defer_maintenance=True) as store:
+            return store.get_authority_modes().get("sourceRegistry") == "sqlite"
+    except (BaluffoStoreError, OSError, RuntimeError, sqlite3.Error, ValueError):
+        return True
+
+
+def load_pending_registry_rows(path: Path) -> list[dict[str, Any]]:
+    """Pending rows from the SQLite authority, or the JSON export on JSON authority."""
+    rows = _load_registry_bucket_from_sqlite_authority(path, "pending")
+    if rows is not None:
+        return rows
+    return load_registry_from_file(path, [])
 
 
 def read_approved_since_last_run(path: Path) -> int:
@@ -89,7 +119,7 @@ def filter_runtime_registry_rows(rows: Sequence[Any]) -> list[dict[str, Any]]:
 def load_runtime_studio_source_registry(active_path: Path) -> list[dict[str, Any]]:
     path = Path(active_path)
     rows = _load_registry_from_sqlite_authority(path)
-    if not rows:
+    if rows is None:
         rows = load_registry_from_file(path, [])
     return filter_runtime_registry_rows(rows)
 
@@ -101,7 +131,8 @@ def load_studio_source_registry(
 ) -> list[dict[str, Any]]:
     path = Path(active_path) if active_path is not None else SOURCE_REGISTRY_ACTIVE_PATH
     rows = _load_registry_from_sqlite_authority(path)
-    if not rows:
-        rows = load_registry_from_file(path, default_registry)
+    if rows is not None:
+        return filter_runtime_registry_rows(rows)
+    rows = load_registry_from_file(path, default_registry)
     filtered = filter_runtime_registry_rows(rows)
     return filtered if filtered else [dict(row) for row in default_registry]

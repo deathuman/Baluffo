@@ -835,6 +835,37 @@ def run_pending_auto_reprobe(
 ) -> dict[str, Any]:
     """Re-probe pending weak static targets once, bounded, and record every result."""
     data_dir_path = Path(data_dir).expanduser().resolve()
+    state_path = auto_reprobe_state_path(data_dir_path)
+    try:
+        authority = str(seed_sync._read_authority_mode(data_dir_path) or "").lower()
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return _summary_payload(
+            results=[],
+            counts=_count_results([]),
+            changed=False,
+            applied={},
+            ok=False,
+            error_code="authority_read_failed",
+            error=f"cannot read storage authority: {exc}",
+            state_path=state_path,
+            backup_path="",
+            verification=None,
+        )
+    if authority != "json":
+        summary = _summary_payload(
+            results=[],
+            counts=_count_results([]),
+            changed=False,
+            applied={},
+            ok=True,
+            error_code="unsupported_authority",
+            error=f"pending auto-reprobe is retired on {authority!r} sourceRegistry authority",
+            state_path=state_path,
+            backup_path="",
+            verification=None,
+        )
+        summary["status"] = "skipped"
+        return summary
     now_iso = str(now_iso_fn() or "")
     now_dt = _parse_dt(now_iso)
     resolved_max, resolved_budget, resolved_timeout, resolved_recent = _resolve_limits(
@@ -850,7 +881,6 @@ def run_pending_auto_reprobe(
         "timeoutSeconds": resolved_timeout,
         "recentHours": resolved_recent,
     }
-    state_path = auto_reprobe_state_path(data_dir_path)
     previous = load_auto_reprobe_state(data_dir_path)
     runtime_targets = _runtime_targets(previous)
     try:

@@ -46,24 +46,45 @@ def load_registry_rows(*, json_path: Path | None, db_path: Path | None) -> list[
             conn = None
         if conn is not None:
             try:
-                has_table = conn.execute(
-                    "select 1 from sqlite_master where type='table' and name='source_registry_rows'"
-                ).fetchone()
-                if has_table:
-                    for (payload,) in conn.execute(
-                        "select payload_json from source_registry_rows where bucket = 'active'"
-                    ):
+                tables = {
+                    str(row[0])
+                    for row in conn.execute("select name from sqlite_master where type='table'")
+                }
+                authority_mode = ""
+                if "storage_authority_modes" in tables:
+                    mode_row = conn.execute(
+                        "select mode from storage_authority_modes where surface='sourceRegistry'"
+                    ).fetchone()
+                    authority_mode = str(mode_row[0] or "").strip().lower() if mode_row else ""
+                current_generation = ""
+                if "source_registry_state" in tables:
+                    state_row = conn.execute(
+                        "select current_generation from source_registry_state where id = 1"
+                    ).fetchone()
+                    current_generation = str(state_row[0] or "").strip() if state_row else ""
+                if authority_mode != "json" and "source_registry_rows" in tables:
+                    if current_generation:
+                        query = (
+                            "select payload_json from source_registry_rows "
+                            "where bucket = 'active' and registry_generation = ?"
+                        )
+                        params: tuple[Any, ...] = (current_generation,)
+                    else:
+                        query = (
+                            "select payload_json from source_registry_rows where bucket = 'active'"
+                        )
+                        params = ()
+                    for (payload,) in conn.execute(query, params):
                         try:
                             row = json.loads(payload or "{}")
                         except (TypeError, ValueError):
                             continue
                         if isinstance(row, Mapping):
                             rows.append(dict(row))
-                    if rows:
+                    if rows or current_generation:
                         return rows
-                    # An empty table is not evidence that the registry is empty:
-                    # a JSON-authority checkout keeps its rows in the export. Fall
-                    # through to that file when one was passed.
+                    # An empty legacy table is not evidence that the registry is
+                    # empty: fall through to the export when one was passed.
             except sqlite3.Error:
                 pass
             finally:

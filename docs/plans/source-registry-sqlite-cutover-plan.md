@@ -394,6 +394,19 @@ Gate 11 must pass before any seed.
 Steps 6 to 12 are the only ones that need the deployed data directory. They are the
 operator's. The plan does not wait on them, and no local work depends on their result.
 
+## Invariant: SQLite is the only authority
+
+SQLite is the only place the source registry lives. The JSON files
+(`source-registry-active.json`, `source-registry-pending.json`,
+`source-registry-rejected.json`, `source-registry-tombstones.json`) are a one-way
+export written by the app after each SQLite publish. A difference between an
+export and the stored generation repairs the export and never changes authority.
+No live code path may set `storage_authority_modes.sourceRegistry` to `json`.
+When the app starts with legacy JSON authority and an export newer than the stored
+generation, it performs one logged move: back up the JSON files, publish the JSON
+state as a new SQLite generation with the stale SQLite tombstones unioned in,
+switch authority to `sqlite`, and verify digest parity. A second start is a no-op.
+
 ## Risks and controls
 
 | Risk | Control |

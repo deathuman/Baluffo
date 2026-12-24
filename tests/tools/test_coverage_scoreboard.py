@@ -119,6 +119,62 @@ def test_an_empty_sqlite_table_falls_back_to_the_json_export(tmp_path: Path) -> 
     assert rows == [{"id": "lever:account:acme", "adapter": "lever"}]
 
 
+def test_sqlite_rows_are_filtered_to_the_current_generation(tmp_path: Path) -> None:
+    db_path = tmp_path / "registry.db"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("create table storage_authority_modes (surface text, mode text)")
+        conn.execute("insert into storage_authority_modes values ('sourceRegistry', 'sqlite')")
+        conn.execute("create table source_registry_state (id integer, current_generation text)")
+        conn.execute("insert into source_registry_state values (1, 'gen-current')")
+        conn.execute(
+            "create table source_registry_rows "
+            "(registry_generation text, bucket text, payload_json text)"
+        )
+        conn.executemany(
+            "insert into source_registry_rows values (?, 'active', ?)",
+            [
+                ("gen-old", json.dumps({"id": "old:1", "adapter": "lever"})),
+                ("gen-current", json.dumps({"id": "new:1", "adapter": "lever"})),
+                ("gen-current", json.dumps({"id": "new:2", "adapter": "static"})),
+            ],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    rows = load_registry_rows(json_path=None, db_path=db_path)
+
+    assert sorted(row["id"] for row in rows) == ["new:1", "new:2"]
+
+
+def test_json_authority_uses_the_export_not_stale_sqlite_rows(tmp_path: Path) -> None:
+    db_path = tmp_path / "registry.db"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("create table storage_authority_modes (surface text, mode text)")
+        conn.execute("insert into storage_authority_modes values ('sourceRegistry', 'json')")
+        conn.execute("create table source_registry_state (id integer, current_generation text)")
+        conn.execute("insert into source_registry_state values (1, 'gen-old')")
+        conn.execute(
+            "create table source_registry_rows "
+            "(registry_generation text, bucket text, payload_json text)"
+        )
+        conn.execute(
+            "insert into source_registry_rows values ('gen-old', 'active', ?)",
+            (json.dumps({"id": "old:1", "adapter": "lever"}),),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    json_path = tmp_path / "active.json"
+    json_path.write_text(json.dumps([{"id": "export:1", "adapter": "lever"}]), encoding="utf-8")
+
+    rows = load_registry_rows(json_path=json_path, db_path=db_path)
+
+    assert rows == [{"id": "export:1", "adapter": "lever"}]
+
+
 def test_an_empty_registry_refuses_to_print_a_zero_scoreboard(tmp_path: Path) -> None:
     db_path = tmp_path / "registry.db"
     conn = sqlite3.connect(db_path)

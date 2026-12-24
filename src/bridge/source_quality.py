@@ -51,6 +51,7 @@ from src.shared.text_utils import clean_text
 from src.shared.utils import parse_iso
 from src.source_registry_identity import source_identity
 from src.source_registry_pending_cleanup import WEAK_STATIC_REPROBE_IDS
+from src.source_registry_publish import load_registry_state_from_authority
 
 SOURCE_QUALITY_SCHEMA_VERSION = 1
 SOURCE_QUALITY_FORMULA_VERSION = "source-quality-v1"
@@ -572,22 +573,11 @@ def _load_state_rows(data_dir: Path) -> dict[str, dict[str, Any]]:
 
 
 def _load_registry_state_from_files(data_dir: Path) -> dict[str, list[dict[str, Any]]]:
-    state: dict[str, list[dict[str, Any]]] = {}
-    for bucket, filename in (
-        ("active", "source-registry-active.json"),
-        ("pending", "source-registry-pending.json"),
-        ("rejected", "source-registry-rejected.json"),
-    ):
-        path = data_dir / filename
-        payload = read_json(path, [])
-        if not isinstance(payload, list) or not payload:
-            payload = read_json(path.with_name(path.name + ".gz"), [])
-        state[bucket] = (
-            [dict(row) for row in payload if isinstance(row, Mapping)]
-            if isinstance(payload, list)
-            else []
-        )
-    return state
+    try:
+        state, _authority = load_registry_state_from_authority(data_dir)
+        return state
+    except (OSError, RuntimeError, sqlite3.Error, TypeError, ValueError):
+        return {"active": [], "pending": [], "rejected": []}
 
 
 def _load_report(data_dir: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:

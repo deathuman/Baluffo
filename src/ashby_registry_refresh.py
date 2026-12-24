@@ -374,6 +374,19 @@ def refresh_active_ashby_registry(
             }
         )
 
+    from src.source_registry_publish import load_registry_state_from_authority
+
+    try:
+        _state, authority = load_registry_state_from_authority(
+            Path(active_path).resolve().parent, active_path=Path(active_path)
+        )
+    except (OSError, RuntimeError, TypeError, ValueError):
+        authority = "sqlite"
+    if authority == "sqlite":
+        raise RuntimeError(
+            "ashby registry refresh refuses to write the JSON export while "
+            "sourceRegistry authority is sqlite"
+        )
     next_rows = [
         ensure_source_id(row)
         for row in filter_tombstoned_rows([*non_ashby_rows, *kept_rows], tombstones)

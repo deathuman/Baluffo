@@ -114,6 +114,14 @@ class AdminTaskLifecycle:
         """
         code = f"{surface}_sqlite_read_failed"
         detail = message.strip() or f"{surface} SQLite read failed"
+        if surface == "sourceRegistry":
+            self._record_diagnostic(
+                surface=surface,
+                code=code,
+                ok=False,
+                message=f"{detail}; sourceRegistry rollback to json refused",
+            )
+            return
         try:
             runtime_store.store.set_authority_mode(surface, "json", reason=code)
         except (AttributeError, RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:

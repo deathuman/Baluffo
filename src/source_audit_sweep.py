@@ -27,6 +27,7 @@ from typing import Any
 
 from src.pipeline_audit import now_iso, read_json, safe_int, safe_text
 from src.shared.json_shapes import as_json_object, json_object_rows
+from src.source_registry_publish import load_registry_state_from_authority
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MANIFEST_PATH = ROOT / "_out" / "LATEST_MANIFEST.json"
@@ -779,7 +780,11 @@ def main(argv: list[str] | None = None) -> int:
     manifest = _load_manifest(Path(args.manifest_path).resolve())
     fetch_report = _load_json(data_dir / "jobs-fetch-report.json", {})
     source_state_payload = _load_json(data_dir / "jobs-source-state.json", {})
-    registry_active = _load_json(data_dir / "source-registry-active.json", [])
+    try:
+        registry_state, _authority = load_registry_state_from_authority(data_dir)
+        registry_active = registry_state.get("active") or []
+    except (OSError, RuntimeError, TypeError, ValueError):
+        registry_active = []
     unified_light = _load_json(data_dir / "jobs-unified-light.json", [])
     fetch_report = as_json_object(fetch_report)
     fetch_report, report_coverage = _hydrate_report_source_families(fetch_report, data_dir)

@@ -64,8 +64,14 @@ def normalize_manual_promotion_rows(row_ids: set[str]) -> int:
 
     Reads/writes the current persisted active registry in place. Returns the
     number of rows normalized. Idempotent: already-normalized rows are skipped.
+    Refuses the legacy JSON write when SQLite is the registry authority.
     """
     active_path = SOURCE_REGISTRY_ACTIVE_PATH
+    if common_sources.registry_authority_is_sqlite(active_path):
+        raise RuntimeError(
+            "normalize_manual_promotion_rows refuses to write JSON while "
+            "sourceRegistry authority is sqlite"
+        )
     active_rows = _registry_io.load_json_array(active_path, [])
     normalized = 0
     for row in active_rows:
@@ -231,7 +237,7 @@ def _pending_provider_migration_rows(adapter: str) -> list[dict[str, Any]]:
     active_tokens = _active_provider_tokens(clean_adapter)
     rows: list[dict[str, Any]] = []
     seen_tokens: set[str] = set()
-    for row in load_registry_from_file(SOURCE_REGISTRY_PENDING_PATH, []):
+    for row in common_sources.load_pending_registry_rows(SOURCE_REGISTRY_PENDING_PATH):
         if not _is_fetchable_pending_provider_migration_row(row, adapter=clean_adapter):
             continue
         tokens = _provider_identity_tokens(row)

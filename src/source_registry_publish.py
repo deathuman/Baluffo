@@ -21,7 +21,12 @@ from src.source_registry_io_load import load_json_array_with_status
 from src.source_registry_io_paths import _json_storage_candidates
 from src.source_registry_io_save import save_json_atomic, save_registry_state_atomic
 from src.source_registry_write_lock import source_registry_write_lock
-from src.storage.baluffo_store import DEFAULT_DB_NAME, BaluffoStore, BaluffoStoreError
+from src.storage.baluffo_store import (
+    DEFAULT_DB_NAME,
+    BaluffoStore,
+    BaluffoStoreError,
+    read_authority_mode_readonly,
+)
 from src.storage.source_registry_runtime import (
     SourceRegistryRuntimeStore,
     SourceRegistryWriteSummary,
@@ -114,6 +119,41 @@ def _normalized_state(state: Mapping[str, Any]) -> RegistryState:
         bucket: [dict(row) for row in (state.get(bucket) or []) if isinstance(row, Mapping)]
         for bucket in ("active", "pending", "rejected")
     }
+
+
+def load_registry_state_from_authority(
+    data_dir: Path | str,
+    *,
+    active_path: Path | None = None,
+    pending_path: Path | None = None,
+    rejected_path: Path | None = None,
+) -> tuple[RegistryState, str]:
+    """Load the registry from SQLite when it is authority, else from JSON exports."""
+    resolved = Path(data_dir).expanduser().resolve()
+    mode = str(read_authority_mode_readonly(resolved, "sourceRegistry") or "json").lower()
+    if mode == "sqlite":
+        db_path = resolved / DEFAULT_DB_NAME
+        if not db_path.is_file():
+            raise BaluffoStoreError(f"source registry SQLite store is missing: {db_path}")
+        store = BaluffoStore(resolved, defer_maintenance=True)
+        try:
+            runtime = SourceRegistryRuntimeStore(store)
+            if not runtime.current_generation():
+                return {"active": [], "pending": [], "rejected": []}, mode
+            return _normalized_state(runtime.current_state()), mode
+        finally:
+            store.close()
+    paths = _export_paths(
+        resolved,
+        active_path=active_path,
+        pending_path=pending_path,
+        rejected_path=rejected_path,
+    )
+    state: RegistryState = {}
+    for bucket in ("active", "pending", "rejected"):
+        rows, _status = _read_export_bucket(paths[bucket])
+        state[bucket] = rows or []
+    return state, mode
 
 
 def _normalized_tombstones(tombstones: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:
@@ -602,6 +642,7 @@ def move_json_authority_to_sqlite(
 
 __all__ = [
     "STALE_SQLITE_TOMBSTONE_IDS",
+    "load_registry_state_from_authority",
     "move_json_authority_to_sqlite",
     "publish_state_and_export",
     "repair_json_export_from_authority",
