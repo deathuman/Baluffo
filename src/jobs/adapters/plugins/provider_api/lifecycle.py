@@ -174,7 +174,7 @@ def run_registry_entries_source(
 
     Every per-entry runner shares this shape: run one registry source, collect
     its report, accumulate rows and error text, remember the first provider URL
-    for diagnostics, then either return the jobs or raise the collected errors.
+    for diagnostics, then return the jobs with per-board diagnostics for failures.
     """
     jobs: list[Any] = []
     errors: list[str] = []
