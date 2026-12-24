@@ -11,11 +11,8 @@ import json
 import sys
 import urllib.error
 
-import pytest
-
 sys.path.insert(0, ".")
 
-from src.exceptions import AdapterValidationError  # noqa: E402
 from src.jobs.adapters.plugins.provider_api import dayforce as dayforce_runner  # noqa: E402
 from tests.helpers.dayforce_fixtures import (  # noqa: E402
     FakeResponse,
@@ -180,7 +177,7 @@ def test_runner_drops_a_posting_that_is_not_a_game_role(monkeypatch) -> None:
 
 
 def test_runner_search_403_surfaces_expected_source_error(monkeypatch) -> None:
-    bind_runner(monkeypatch, registry_rows([_REF_ROW]))
+    captured = bind_runner(monkeypatch, registry_rows([_REF_ROW]))
     csrf_body = json.dumps({"csrfToken": "t" * 64}).encode()
 
     class _403Opener(ScriptedOpener):
@@ -198,27 +195,42 @@ def test_runner_search_403_surfaces_expected_source_error(monkeypatch) -> None:
     monkeypatch.setattr(
         dayforce_runner.urllib.request, "build_opener", lambda *_a, **_k: _403Opener({})
     )
-    with pytest.raises(AdapterValidationError) as excinfo:
-        dayforce_runner.run_dayforce_sources_source(
-            fetch_text=lambda _u, _t: "",
-            timeout_s=10,
-            retries=2,
-            backoff_s=0.0,
-        )
-    # the error text is classified (HTTP 4xx shape), not a bare raise
-    assert "403" in str(excinfo.value)
+    jobs = dayforce_runner.run_dayforce_sources_source(
+        fetch_text=lambda _u, _t: "",
+        timeout_s=10,
+        retries=2,
+        backoff_s=0.0,
+    )
+
+    assert jobs == []
+    diagnostic = captured[0]
+    assert diagnostic["adapter"] == "dayforce"
+    detail = diagnostic["details"][0]
+    assert detail["status"] == "error"
+    assert "403" in detail["error"]
+    assert "csrf token pair rejected" in detail["error"]
+    assert detail["keptCount"] == 0
+    assert any("403" in item for item in diagnostic["partial_errors"])
 
 
 def test_runner_missing_namespace_is_source_error_not_crash(monkeypatch) -> None:
     broken = dict(_REF_ROW, id="dayforce:listing_url:broken", client_namespace="", listing_url="")
-    bind_runner(monkeypatch, registry_rows([broken]))
-    with pytest.raises(AdapterValidationError, match="missing client_namespace"):
-        dayforce_runner.run_dayforce_sources_source(
-            fetch_text=lambda _u, _t: "",
-            timeout_s=10,
-            retries=2,
-            backoff_s=0.0,
-        )
+    captured = bind_runner(monkeypatch, registry_rows([broken]))
+    jobs = dayforce_runner.run_dayforce_sources_source(
+        fetch_text=lambda _u, _t: "",
+        timeout_s=10,
+        retries=2,
+        backoff_s=0.0,
+    )
+
+    assert jobs == []
+    diagnostic = captured[0]
+    assert diagnostic["adapter"] == "dayforce"
+    detail = diagnostic["details"][0]
+    assert detail["status"] == "error"
+    assert detail["error"] == "missing client_namespace"
+    assert detail["keptCount"] == 0
+    assert any("missing client_namespace" in item for item in diagnostic["partial_errors"])
 
 
 # ── Registration ──────────────────────────────────────────────────────────────

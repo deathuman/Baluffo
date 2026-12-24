@@ -37,7 +37,16 @@ class _FakeDeps:
         return fetch_text(url, timeout_s)
 
     def set_source_diagnostics(
-        self, name, *, adapter, studio, provider_url="", details=None, partial_errors=None
+        self,
+        name,
+        *,
+        adapter,
+        studio,
+        provider_url="",
+        details=None,
+        partial_errors=None,
+        partial_failure=None,
+        family_status="",
     ):
         self.SOURCE_DIAGNOSTICS[name] = {
             "adapter": adapter,
@@ -45,6 +54,8 @@ class _FakeDeps:
             "providerUrl": provider_url,
             "details": details or [],
             "partialErrors": partial_errors or [],
+            "partialFailure": partial_failure,
+            "familyStatus": family_status,
         }
 
 
@@ -211,8 +222,6 @@ def test_phenom_runner_empty_board_is_legit_empty(_bind) -> None:
 
 
 def test_phenom_runner_missing_listing_url_reports_error(_bind) -> None:
-    from src.exceptions import AdapterValidationError
-
     deps = _FakeDeps(
         {
             "phenom": [
@@ -227,11 +236,19 @@ def test_phenom_runner_missing_listing_url_reports_error(_bind) -> None:
         }
     )
     _bind(deps)
-    with pytest.raises(AdapterValidationError) as excinfo:
-        phenom_runner.run_phenom_sources_source(
-            fetch_text=lambda url, t: "", timeout_s=5, retries=0, backoff_s=0
-        )
-    assert "missing listing_url" in str(excinfo.value)
+    rows = phenom_runner.run_phenom_sources_source(
+        fetch_text=lambda url, t: "", timeout_s=5, retries=0, backoff_s=0
+    )
+
+    assert rows == []
+    diag = deps.SOURCE_DIAGNOSTICS["phenom_sources"]
+    detail = diag["details"][0]
+    assert detail["status"] == "error"
+    assert "missing listing_url" in detail["error"]
+    assert detail["keptCount"] == 0
+    assert diag["partialErrors"] == ["phenom:Broken (Phenom): missing listing_url"]
+    assert diag["partialFailure"]["failedBoards"] == 1
+    assert diag["partialFailure"]["summary"] == "1/1 boards failed"
 
 
 def test_phenom_plugin_registered_and_dispatchable() -> None:

@@ -1,17 +1,10 @@
 """The Dover provider adapter: slug resolution, payload parsing, and the two-step runner.
 
-Dover boards are client-rendered and serve no job anchors, so the listing only exists
-behind two API requests -- a slug endpoint that yields the ``client_id`` the jobs
-endpoint is keyed on. Two things are pinned here:
+Every Dover URL form resolves to one slug; the listing exists only behind the slug
+endpoint that yields ``client_id`` and the jobs endpoint keyed on it.
 
-**The slug shapes agree with the API.** Every URL form Dover appears in (board, apply
-link, both API URLs, the bare slug) resolves to one slug, and the bare root resolves to
-nothing rather than to a slug invented from an empty path.
-
-**A board that cannot be read is an error, never a zero.** A slug the API does not know,
-or a response that is the SPA shell instead of JSON, must raise. A silent zero there is
-indistinguishable from a board with no openings, which is exactly how a dead adapter
-stays hidden for months.
+A board that cannot be read is reported as a per-board error diagnostic with an empty
+result, never as a silent zero that hides a dead adapter.
 """
 
 from __future__ import annotations
@@ -311,6 +304,14 @@ def _run(fetch_payload, **kwargs: Any):
     )
 
 
+def _assert_error_diagnostic(diagnostic: dict[str, Any], expected: str) -> None:
+    detail = diagnostic["details"][0]
+    assert detail["status"] == "error"
+    assert expected in str(detail["error"])
+    assert detail["keptCount"] == 0
+    assert any(expected in item for item in diagnostic["partial_errors"])
+
+
 def test_the_runner_makes_two_requests_and_keeps_the_published_rows(dover_board) -> None:
     calls: list[str] = []
 
@@ -356,26 +357,25 @@ def test_the_entry_report_names_the_jobs_url_and_counts_both_sides(dover_board) 
 
 def test_a_slug_response_without_a_client_id_is_an_error_not_a_zero(dover_board) -> None:
     """The failure mode this adapter exists to avoid: a live board read as empty."""
-    with pytest.raises(AdapterValidationError):
-        _run(lambda _url: {"slug": _SLUG, "name": "No Client Id Here"})
+    rows = _run(lambda _url: {"slug": _SLUG, "name": "No Client Id Here"})
+    assert rows == []
+    _assert_error_diagnostic(dover_board["dover_sources"], "slug response carried no client id")
 
 
 def test_an_html_response_is_an_error_not_a_zero(dover_board) -> None:
     """``.../jobs/`` with a trailing slash serves the SPA shell instead of JSON."""
     html = "<!DOCTYPE html><html><head><title>Hatsu Labs</title></head></html>"
-
-    with pytest.raises(AdapterValidationError):
-        _run(lambda _url: html)
+    rows = dover_runner._run_dover_sources(
+        fetch_text=lambda _url, _timeout: html, timeout_s=5, retries=1, backoff_s=0.0
+    )
+    assert rows == []
+    _assert_error_diagnostic(dover_board["dover_sources"], "response is HTML, not JSON")
 
 
 def test_an_unreadable_board_reports_the_reason_in_its_diagnostics(dover_board) -> None:
-    with pytest.raises(AdapterValidationError):
-        _run(lambda _url: {"slug": _SLUG})
-
-    detail = dover_board["dover_sources"]["details"][0]
-    assert detail["status"] == "error"
-    assert detail["error"]
-    assert detail["keptCount"] == 0
+    rows = _run(lambda _url: {"slug": _SLUG})
+    assert rows == []
+    _assert_error_diagnostic(dover_board["dover_sources"], "slug response carried no client id")
 
 
 def test_a_board_with_no_slug_is_reported_rather_than_skipped(
@@ -394,10 +394,9 @@ def test_a_board_with_no_slug_is_reported_rather_than_skipped(
         lambda name, **kwargs: diagnostics.setdefault(name, kwargs),
     )
 
-    with pytest.raises(AdapterValidationError):
-        _run(lambda _url: {})
-
-    assert "missing board_url/slug" in str(diagnostics["dover_sources"]["details"][0]["error"])
+    rows = _run(lambda _url: {})
+    assert rows == []
+    _assert_error_diagnostic(diagnostics["dover_sources"], "missing board_url/slug")
 
 
 def test_a_json_body_that_is_not_json_is_decoded_as_an_error() -> None:
