@@ -179,6 +179,7 @@ async function runDiscoveryLoad(ctx) {
   } = ctx;
 
 try {
+    state.sourceTablePagesGeneration = Number(state.sourceTablePagesGeneration || 0) + 1;
     const filterState = toAdminFilterState();
     const sourceTablesOnly = Boolean(options?.sourceTablesOnly || activeCompactSourceTables);
     const reportPromise = sourceTablesOnly
@@ -256,10 +257,9 @@ try {
           latestFetchReport,
           "pending"
         );
-        const hiddenZeroJobsCount = Math.max(
-          Number(pending?.summary?.hiddenPendingCount || 0),
-          rows.filter(row => getSourceDiscoveryJobsCount(row) === 0).length
-        );
+        // hiddenPendingCount covers every hidden pending row, not only zero-job
+        // rows, so the zero-jobs copy counts the loaded rows directly.
+        const hiddenZeroJobsCount = rows.filter(row => getSourceDiscoveryJobsCount(row) === 0).length;
         const visibleRows = applySourceFilter(
           filterState.showZeroJobs ? rows : rows.filter(row => getSourceDiscoveryJobsCount(row) !== 0)
         );
@@ -610,16 +610,27 @@ async function loadMoreSourceRows(ctx) {
   const nextCursor = String(page.nextCursor || "").trim();
   if (!nextCursor) return null;
   const filterState = toAdminFilterState();
+  const pageGeneration = Number(state?.sourceTablePagesGeneration || 0);
+  const filterKey = `${filterState.activeSourceFilter}|${filterState.showZeroJobs ? "1" : "0"}`;
+  const isCurrent = () => {
+    const currentFilterState = toAdminFilterState();
+    const currentFilterKey = `${currentFilterState.activeSourceFilter}|${currentFilterState.showZeroJobs ? "1" : "0"}`;
+    return state?.sourceTablePages?.[bucket] === page
+      && Number(state?.sourceTablePagesGeneration || 0) === pageGeneration
+      && currentFilterKey === filterKey;
+  };
   const cursorParam = encodeCursorParam(bucket, nextCursor);
   const path = `/registry/sources?view=table&buckets=${bucket}&includeHiddenPending=${filterState.showZeroJobs ? "1" : "0"}&limitPerBucket=${ADMIN_REGISTRY_TABLE_LIMIT_PER_BUCKET}&cursor=${cursorParam}`;
   let payload;
   try {
     payload = await getBridge(path);
   } catch (err) {
+    if (!isCurrent()) return null;
     appendDiscoveryLog(`Could not load more ${bucket} sources: ${getErrorMessage(err)}`, "error");
     syncSourceTableChrome(state, refs, bucket);
     return null;
   }
+  if (!isCurrent()) return null;
   if (!payload || payload.__loadFailed) {
     syncSourceTableChrome(state, refs, bucket);
     return null;

@@ -10,6 +10,7 @@ import {
 import {
   createDeferredRenderScheduler,
   createElement,
+  createRegistryControllerFixture,
   registrySourcesPayload
 } from "./helpers/admin-controller-test-helpers.mjs";
 
@@ -28,7 +29,7 @@ function pendingRow(index) {
   };
 }
 
-function createHarness() {
+function createHarness({ cursorPageCount = 60 } = {}) {
   const state = {
     activeSourceFilter: "all",
     adminBusyState: { discoveryLoad: false }
@@ -51,7 +52,7 @@ function createHarness() {
     discoveryPendingBadgeEl: createElement()
   };
   const pendingPage1 = range(0, 250, pendingRow);
-  const pendingPage2 = [...range(250, 60, pendingRow), { ...pendingPage1[10] }];
+  const pendingPage2 = [...range(250, cursorPageCount, pendingRow), { ...pendingPage1[10] }];
   const activeRows = range(0, 30, index => ({
     id: `a${index}`,
     name: `Active ${index}`,
@@ -73,15 +74,22 @@ function createHarness() {
     hiddenPendingCount: 40,
     deferredPendingCount: 100,
     tableBucketTotals: { pending: 350, active: 30, rejected: 2 },
-    tableNextCursors: { pending: "pending:p249", active: "", rejected: "" },
+    tableNextCursors: { pending: "pending:greenhouse:slug:studio-p249", active: "", rejected: "" },
     tablePageRows: { pending: 250, active: 30, rejected: 2 }
   };
   const calls = [];
+  const cursorGate = { promise: null, resolve: null };
   const getBridge = async path => {
     calls.push(String(path));
     if (path === "/tasks/run-jobs-pipeline-status") return { active: false, stage: "idle" };
     if (String(path).startsWith("/registry/sources")) {
       if (String(path).includes("cursor=")) {
+        if (cursorGate.promise) {
+          const gate = cursorGate.promise;
+          cursorGate.promise = null;
+          await gate;
+          cursorGate.resolve = null;
+        }
         return registrySourcesPayload({
           pending: pendingPage2,
           summary: {
@@ -134,12 +142,28 @@ function createHarness() {
     await controller.loadDiscoveryData({ sourceTablesOnly: true, logChanges: false, ...options });
     renderScheduler.flush();
   };
+  const holdCursorResponse = () => {
+    cursorGate.promise = new Promise(resolve => {
+      cursorGate.resolve = resolve;
+    });
+    return () => cursorGate.resolve?.();
+  };
+  const waitForCursorCall = async (alreadySeen = 0) => {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const count = calls.filter(path => path.startsWith("/registry/sources") && path.includes("cursor=")).length;
+      if (count > alreadySeen) return;
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    throw new Error("cursor request did not start");
+  };
   return {
     state,
     refs,
     controller,
     calls,
     loadInitial,
+    holdCursorResponse,
+    waitForCursorCall,
     setShowZeroJobs(value) {
       showZeroJobs = Boolean(value);
     }
@@ -181,7 +205,7 @@ test("load more appends one filtered page without duplicates and hides the butto
   assert.match(moreCalls[0], /buckets=pending/);
   assert.match(moreCalls[0], /includeHiddenPending=0/);
   assert.match(moreCalls[0], /limitPerBucket=250/);
-  assert.match(moreCalls[0], /cursor=pending:p249/);
+  assert.match(moreCalls[0], /cursor=pending:greenhouse%3Aslug%3Astudio-p249/);
   assert.equal(result.appendedCount, 60);
   assert.equal(h.state.sourceTablePages.pending.rows.length, 310);
   assert.equal(
@@ -217,14 +241,82 @@ test("a refresh resets source table pages to the first page", async () => {
 });
 
 test("show zero-jobs load more requests hidden pending rows and reaches all 350", async () => {
-  const h = createHarness();
+  const h = createHarness({ cursorPageCount: 100 });
   h.setShowZeroJobs(true);
   await h.loadInitial();
   const callsBefore = h.calls.length;
 
-  await h.controller.loadMoreSources("pending");
+  const result = await h.controller.loadMoreSources("pending");
 
   const moreCalls = h.calls.slice(callsBefore).filter(path => path.startsWith("/registry/sources"));
   assert.equal(moreCalls.length, 1);
   assert.match(moreCalls[0], /includeHiddenPending=1/);
+  assert.equal(result.appendedCount, 100);
+  assert.equal(h.state.sourceTablePages.pending.rows.length, 350);
+  assert.equal(
+    h.refs.adminPendingSourcesMetaEl.textContent,
+    "Showing 350 of 350 pending · 40 hidden from default view · 100 deferred"
+  );
+  assert.equal(h.refs.adminPendingSourcesLoadMoreBtnEl.classList.contains("hidden"), true);
+  assert.equal(h.refs.adminPendingSourcesLoadMoreBtnEl.disabled, true);
+});
+
+test("a stale load more response does not overwrite a newer filter reload", async () => {
+  const h = createHarness();
+  await h.loadInitial();
+  const releaseCursor = h.holdCursorResponse();
+  const loadMorePromise = h.controller.loadMoreSources("pending");
+  await h.waitForCursorCall();
+
+  h.state.activeSourceFilter = "healthy";
+  await h.loadInitial();
+  assert.equal(h.state.sourceTablePages.pending.rows.length, 250);
+  assert.equal(
+    h.refs.adminPendingSourcesMetaEl.textContent,
+    "Showing 250 of 350 pending · 40 hidden from default view · 100 deferred"
+  );
+
+  releaseCursor();
+  assert.equal(await loadMorePromise, null);
+  assert.equal(h.state.sourceTablePages.pending.rows.length, 250);
+  assert.equal(
+    h.refs.adminPendingSourcesMetaEl.textContent,
+    "Showing 250 of 350 pending · 40 hidden from default view · 100 deferred"
+  );
+  assert.equal(h.refs.adminPendingSourcesEl.innerHTML.split("|").length, 250);
+  assert.equal(h.refs.adminPendingSourcesLoadMoreBtnEl.classList.contains("hidden"), false);
+
+  const retry = await h.controller.loadMoreSources("pending");
+  assert.equal(retry.appendedCount, 60);
+  assert.equal(h.state.sourceTablePages.pending.rows.length, 310);
+});
+
+test("hidden pending rows with jobs do not inflate the hidden zero-jobs copy", async () => {
+  const fixture = createRegistryControllerFixture({
+    options: {
+      getBridge: async path => {
+        if (path === "/discovery/report") return { summary: { queuedCandidateCount: 0 } };
+        if (path === "/discovery/candidates") return { candidates: [] };
+        if (String(path).startsWith("/registry/sources")) {
+          return registrySourcesPayload({
+            pending: [{ id: "p1", name: "Has jobs", jobsFound: 3, status: "ok" }],
+            summary: { pendingCount: 40, hiddenPendingCount: 40 }
+          });
+        }
+        throw new Error(`unexpected path ${path}`);
+      },
+      readShowZeroJobs: () => false,
+      getSourceJobsFoundCount: row => Number(row?.jobsFound || 0),
+      getSourceDiscoveryJobsCount: row => Number(row?.jobsFound || 0),
+      renderSourcesTableHtml: rows => rows.map(row => row.name).join("|")
+    }
+  });
+  const controller = createAdminRegistryController(fixture.options);
+
+  await controller.loadDiscoveryData();
+  fixture.renderScheduler.flush();
+
+  assert.match(fixture.refs.adminDiscoverySummaryEl.textContent, /Hidden zero-jobs 0/);
+  assert.doesNotMatch(fixture.refs.adminPendingSourcesEl.innerHTML, /0 discovery jobs/);
+  assert.equal(fixture.refs.adminPendingSourcesEl.innerHTML, "Has jobs");
 });
