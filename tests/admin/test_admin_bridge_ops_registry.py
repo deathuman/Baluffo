@@ -131,7 +131,7 @@ def test_add_manual_source_respects_local_tombstones(admin_bridge_entrypoint_roo
     assert added["status"] == "added"
     assert source_id
 
-    registry_tombstones.save_tombstones(
+    api.save_tombstones(
         {
             source_id: {
                 "sourceId": source_id,
