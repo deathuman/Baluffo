@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from unittest import mock
 
+from src.shared.dead_listing import DEAD_LISTING_ERROR
 from src.source_discovery import probe_failure_memory as pfm
 
 from ._helpers import workspace_tmpdir
@@ -29,6 +30,20 @@ def test_is_quarantine_class_only_allows_dns_and_ssl() -> None:
     assert not pfm.is_quarantine_class("4xx")
     assert not pfm.is_quarantine_class("other")
     assert not pfm.is_quarantine_class("")
+
+
+def test_dead_listing_quarantines_on_the_first_outcome() -> None:
+    with workspace_tmpdir("pfm-dead-listing") as root:
+        memory = pfm.ProbeFailureMemory(root / "store.json")
+        assert pfm.classify_probe_failure_class(DEAD_LISTING_ERROR) == pfm.DEAD_LISTING_CLASS
+        assert pfm.is_quarantine_class(pfm.DEAD_LISTING_CLASS)
+        record = pfm.record_dead_listing(memory, "static:listing_url:https://dead.example")
+        assert record is not None
+        assert record["failureClass"] == pfm.DEAD_LISTING_CLASS
+        assert record["consecutiveCount"] == 1
+        assert record.get("quarantinedUntil")
+        assert "static:listing_url:https://dead.example" in memory.quarantine_index()
+        assert pfm.record_dead_listing(None, "x") is None
 
 
 def test_record_failure_counts_consecutive_and_resets_on_class_change() -> None:
@@ -139,6 +154,40 @@ def test_success_clears_failure_record() -> None:
         store = json.loads((root / "store.json").read_text(encoding="utf-8"))
         assert "a" not in store
         assert "b" in store
+
+
+def test_dead_listing_state_rows_are_quarantined_and_persisted() -> None:
+    with workspace_tmpdir("pfm-dead-state") as root:
+        rows = {
+            "Dead": {
+                "sourceId": "static:listing_url:https://dead.example/careers",
+                "lastError": DEAD_LISTING_ERROR,
+                "lastKeptCount": 0,
+            },
+            "Kept": {
+                "sourceId": "static:listing_url:https://kept.example/careers",
+                "lastError": DEAD_LISTING_ERROR,
+                "lastKeptCount": 2,
+            },
+            "Healthy": {
+                "sourceId": "static:listing_url:https://ok.example/careers",
+                "lastKeptCount": 5,
+            },
+        }
+        stats = pfm.quarantine_dead_listing_state_rows(rows, data_dir=root)
+        assert stats == {
+            "deadListingRows": 1,
+            "quarantined": 1,
+            "newlyQuarantined": 1,
+            "storeEntries": 1,
+        }
+        next_run = pfm.ProbeFailureMemory(pfm.store_path(root))
+        index = next_run.quarantine_index()
+        assert set(index) == {"static:listing_url:https://dead.example/careers"}
+        assert index["static:listing_url:https://dead.example/careers"]["failureClass"] == (
+            pfm.DEAD_LISTING_CLASS
+        )
+        assert pfm.quarantine_dead_listing_state_rows({}, data_dir=root)["deadListingRows"] == 0
 
 
 def test_config_backed_threshold_and_retention_are_positive() -> None:

@@ -424,6 +424,41 @@ def test_finalize_carries_preserved_run_identity_into_summary_and_sidecar(
     assert sidecar["summary"]["preservedPreviousOutput"] is True
 
 
+def test_finalize_records_dead_listing_quarantine_and_reports_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.source_discovery import probe_failure_memory as pfm
+
+    monkeypatch.setattr(pfm, "now_iso", lambda: "2026-06-21T10:00:00+00:00")
+    monkeypatch.setattr(pfm, "_retention_cutoff_s", lambda _days: 0.0)
+    report, _calls, _paths, _phase = _run_finalize(
+        tmp_path,
+        monkeypatch,
+        updated_source_state_rows={
+            "Dead Board (GameDevMap)": {
+                "lastAdapter": "static",
+                "lastError": "dead listing page",
+                "lastKeptCount": 0,
+                "sourceId": "static:listing_url:https://dead.example/careers",
+            },
+        },
+    )
+
+    assert report["deadListingQuarantine"] == {
+        "deadListingRows": 1,
+        "quarantined": 1,
+        "newlyQuarantined": 1,
+        "storeEntries": 1,
+    }
+    store = json.loads(
+        (tmp_path / "source-discovery-probe-failures.json").read_text(encoding="utf-8")
+    )
+    dead = store["static:listing_url:https://dead.example/careers"]
+    assert dead["failureClass"] == "dead_listing_page"
+    assert dead["consecutiveCount"] == 1
+    assert dead.get("quarantinedUntil")
+
+
 def test_finalize_publishes_lifecycle_row_count_in_setup_timing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

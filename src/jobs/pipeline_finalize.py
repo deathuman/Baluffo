@@ -559,6 +559,17 @@ def _runtime_written_outputs(task_runtime: Any) -> dict[str, bool]:
     return written_outputs
 
 
+def _record_dead_listing_quarantine(
+    source_state_rows: Mapping[str, Any],
+    *,
+    data_dir: Path,
+    finished_at: str,
+) -> dict[str, int]:
+    from src.source_discovery.probe_failure_memory import quarantine_dead_listing_state_rows
+
+    return quarantine_dead_listing_state_rows(source_state_rows, data_dir=data_dir, at=finished_at)
+
+
 def _record_lifecycle_row_count(
     runtime_payload: dict[str, Any], task_runtime: Any, row_count: int
 ) -> None:
@@ -1374,6 +1385,11 @@ def finalize_pipeline_run(
     # report turning terminal (the pipeline refreshes the discovery report's
     # read-view counts there), so the source state must already be final.
     write_source_state(paths.source_state_path, source_state_rows)
+    report_payload["deadListingQuarantine"] = _record_dead_listing_quarantine(
+        source_state_rows,
+        data_dir=Path(paths.source_state_path).parent,
+        finished_at=finished_at,
+    )
     _log_rss("before report write")
     write_hot_text_if_changed(
         paths.report_path, json.dumps(report_payload, indent=2, ensure_ascii=False)

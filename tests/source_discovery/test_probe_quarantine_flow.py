@@ -91,6 +91,40 @@ def test_repeated_dns_failure_quarantines_candidate_on_next_run() -> None:
         assert fourth["summary"].get("probedCandidateCount") == 0
 
 
+def test_dead_listing_fetch_outcome_skips_the_board_on_next_discovery_run() -> None:
+    from src.source_discovery import probe_failure_memory as pfm
+
+    def unexpected_fetch(_url: str, _timeout: int) -> str:
+        raise AssertionError("quarantined dead board must not be probed")
+
+    with workspace_tmpdir("pfm-dead-listing-e2e") as root:
+        candidates = [_static_candidate("Dead Board", "https://careers.dead.example/jobs")]
+        stats = pfm.quarantine_dead_listing_state_rows(
+            {
+                "Dead Board": {
+                    "sourceId": "static:listing_url:https://careers.dead.example/jobs",
+                    "lastError": "dead listing page",
+                    "lastKeptCount": 0,
+                }
+            },
+            data_dir=root,
+        )
+        assert stats["quarantined"] == 1
+
+        report = _run_discovery(root, unexpected_fetch, candidates=candidates)
+
+        assert report["summary"].get("probedCandidateCount") == 0
+        assert int((report.get("suppressionSummary") or {}).get("probeQuarantinedCount") or 0) == 1
+        assert (report.get("suppressionSummary") or {}).get("probeQuarantinedByClass") == {
+            "dead_listing_page": 1
+        }
+        rows = [
+            row for row in report.get("failures") or [] if row.get("stage") == "probe_quarantined"
+        ]
+        assert len(rows) == 1
+        assert rows[0]["dropReason"] == "dead_listing_page"
+
+
 def test_quarantine_expires_and_probe_resumes() -> None:
     from unittest import mock
 

@@ -14,10 +14,17 @@ AI boundary verify: ``npm run lint:repo-guardrails`` plus
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from src.shared.dead_listing import (
+    DEAD_LISTING_CLASSIFICATION,
+    DEAD_LISTING_ERROR,
+    dead_listing_kept_count,
+    is_dead_listing_page,
+)
 from src.shared.utils import now_iso
 
 from . import config as discovery_config_module
@@ -36,11 +43,16 @@ _SSL_ERROR_RE = re.compile(r"certificate verify failed|sslv3[-_ ]?alert|ssl:", r
 ZERO_JOBS_CLASS = "zero_jobs"
 ZERO_JOBS_ERROR = "probe reached the board but found no jobs"
 
+# A fetcher outcome that explicitly says the listing page is dead. One such outcome is
+# proof enough: the board gets one quarantine window, not a three-strike wait.
+DEAD_LISTING_CLASS = DEAD_LISTING_CLASSIFICATION
+
 # Only deterministic outcome classes may quarantine a candidate. Timeouts, 5xx and
 # resets are transient by nature and keep probing every run. ``zero_jobs`` is
 # deterministic in the same sense: a board that repeatedly yields nothing to a probe
 # that *did* reach it is not going to yield something next round.
-_QUARANTINE_CLASSES = frozenset({"dns", "ssl", ZERO_JOBS_CLASS})
+_QUARANTINE_CLASSES = frozenset({"dns", "ssl", ZERO_JOBS_CLASS, DEAD_LISTING_CLASS})
+_IMMEDIATE_QUARANTINE_CLASSES = frozenset({DEAD_LISTING_CLASS})
 
 _STORE_MAX_ENTRIES = 5000
 
@@ -54,6 +66,8 @@ def classify_probe_failure_class(error: str) -> str:
     transport-level classes used for quarantine decisions.
     """
     text = str(error or "")
+    if text.strip().lower() in {DEAD_LISTING_ERROR, DEAD_LISTING_CLASS}:
+        return DEAD_LISTING_CLASS
     if text == ZERO_JOBS_ERROR:
         return ZERO_JOBS_CLASS
     if _DNS_ERROR_RE.search(text):
@@ -85,6 +99,77 @@ def record_zero_jobs(
     if memory is None:
         return None
     return memory.record_failure(identity=identity, error=ZERO_JOBS_ERROR, at=at or now_iso())
+
+
+def record_dead_listing(
+    memory: ProbeFailureMemory | None, identity: str, *, at: str | None = None
+) -> dict[str, Any] | None:
+    """Quarantine a board on its first dead-listing fetch outcome."""
+    if memory is None:
+        return None
+    return memory.record_failure(identity=identity, error=DEAD_LISTING_ERROR, at=at or now_iso())
+
+
+def _state_row_source_identity(row: Mapping[str, Any]) -> str:
+    for key in ("sourceId", "sourceIdentity", "id"):
+        value = str(row.get(key) or "").strip()
+        if value:
+            return value.lower()
+    adapter = str(row.get("lastAdapter") or row.get("adapter") or "").strip().lower()
+    for key in ("listingUrl", "sourceUrl", "listing_url", "board_url"):
+        value = str(row.get(key) or "").strip()
+        if adapter and value:
+            return f"{adapter}:listing_url:{value}".lower()
+    return ""
+
+
+def dead_listing_identities(source_state_rows: Any) -> list[str]:
+    """Collect source identities whose latest fetch left a dead listing with no jobs."""
+    if isinstance(source_state_rows, Mapping):
+        rows: Any = source_state_rows.values()
+    else:
+        rows = source_state_rows or ()
+    identities: list[str] = []
+    seen: set[str] = set()
+    for raw in rows:
+        if not isinstance(raw, Mapping):
+            continue
+        row = dict(raw)
+        if not is_dead_listing_page(row) or dead_listing_kept_count(row) > 0:
+            continue
+        identity = _state_row_source_identity(row)
+        if identity and identity not in seen:
+            seen.add(identity)
+            identities.append(identity)
+    return identities
+
+
+def quarantine_dead_listing_state_rows(
+    source_state_rows: Any, *, data_dir: Path, at: str | None = None
+) -> dict[str, int]:
+    """Record dead-listing fetcher outcomes into the discovery probe quarantine store."""
+    identities = dead_listing_identities(source_state_rows)
+    if not identities:
+        return {
+            "deadListingRows": 0,
+            "quarantined": 0,
+            "newlyQuarantined": 0,
+            "storeEntries": 0,
+        }
+    memory = ProbeFailureMemory(store_path(Path(data_dir)))
+    before = set(memory.quarantine_index())
+    for identity in identities:
+        record_dead_listing(memory, identity, at=at)
+    after = memory.quarantine_index()
+    flush_stats = memory.flush()
+    return {
+        "deadListingRows": len(identities),
+        "quarantined": sum(1 for identity in identities if identity in after),
+        "newlyQuarantined": sum(
+            1 for identity in identities if identity in after and identity not in before
+        ),
+        "storeEntries": int(flush_stats.get("entries") or 0),
+    }
 
 
 def is_quarantine_class(failure_class: str) -> bool:
@@ -243,7 +328,8 @@ class ProbeFailureMemory:
             "lastError": str(error or "")[:300],
             "lastFailureAt": at or now_iso(),
         }
-        if count >= quarantine_threshold() and is_quarantine_class(failure_class):
+        threshold = 1 if failure_class in _IMMEDIATE_QUARANTINE_CLASSES else quarantine_threshold()
+        if count >= threshold and is_quarantine_class(failure_class):
             record["quarantinedUntil"] = _quarantine_until_ts(
                 record["lastFailureAt"], self._retention_days
             )
