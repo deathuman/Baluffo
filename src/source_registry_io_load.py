@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any
 
 from src.shared.coerce import as_text as _summary_text
-from src.shared.utils import coerce_non_negative_int as _summary_int
 from src.source_registry_io_journal import (
     _json_journal_path_for,
     _json_journal_payload_hash,
@@ -36,6 +35,7 @@ from src.source_registry_io_paths import (
     _uses_json_journal,
     registry_seed_path_for,
 )
+from src.source_registry_state import is_deferred_pending, is_hidden_from_default
 
 _READ_STATUS_OK = "ok"
 _READ_STATUS_JOURNAL = "journal"
@@ -244,22 +244,6 @@ def _summary_lower(value: Any) -> str:
     return _summary_text(value).lower()
 
 
-def _summary_pending_is_hidden(row: dict[str, Any]) -> bool:
-    return (
-        bool(row.get("hiddenFromDefault")) or _summary_lower(row.get("candidateState")) == "hidden"
-    )
-
-
-def _summary_pending_is_deferred(row: dict[str, Any]) -> bool:
-    return (
-        bool(row.get("deferred"))
-        or bool(_summary_text(row.get("deferReason")))
-        or bool(_summary_text(row.get("firstDeferredAt")))
-        or bool(_summary_text(row.get("lastDeferredAt")))
-        or _summary_int(row.get("deferCount")) > 0
-    )
-
-
 def _summary_pending_is_duplicate(row: dict[str, Any]) -> bool:
     return bool(_summary_text(row.get("duplicateOfSourceId"))) or "duplicate" in _summary_lower(
         row.get("pendingReason")
@@ -351,8 +335,8 @@ def summarize_json_array_storage(
     return {
         "count": len(rows),
         "invalidCount": max(0, len(payload) - len(rows)),
-        "hiddenCount": sum(1 for row in rows if _summary_pending_is_hidden(row)),
-        "deferredCount": sum(1 for row in rows if _summary_pending_is_deferred(row)),
+        "hiddenCount": sum(1 for row in rows if is_hidden_from_default(row)),
+        "deferredCount": sum(1 for row in rows if is_deferred_pending(row)),
         "duplicateCount": sum(1 for row in rows if _summary_pending_is_duplicate(row)),
         "status": status,
         "storage": signatures,

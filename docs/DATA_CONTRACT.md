@@ -741,8 +741,9 @@ members remain separate rows, exact-board duplicates carry
 `approvalBlocked=true` / `approvalBlockReason="exact_duplicate"`, and chain
 approve/reject use `/registry/approve-chain` and `/registry/reject-chain` with
 the derived `chainId`. The same summary carries `pendingChainCount`,
-`pendingChainRowCount`, `pendingExactDuplicateCount` and
-`pendingWithoutFetchEvidenceCount`. `probeEvidence` reports the last probe/fetch
+`pendingChainRowCount`, `pendingExactDuplicateCount`,
+`pendingWithoutFetchEvidenceCount`, `hiddenPendingCount` and
+`deferredPendingCount`. `probeEvidence` reports the last probe/fetch
 time, status, error, posting count and row provenance (`discovery`, `migration`,
 `admin` or `unknown`); the posting count is from the last recorded evidence,
 not a lifetime high-water mark. `neverFetched=true` means no attempt was

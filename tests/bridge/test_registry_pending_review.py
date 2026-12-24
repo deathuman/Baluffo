@@ -70,6 +70,17 @@ WORKDAY_API = {
     "adapter": "workday",
     "api_url": "https://meowwolf.wd1.myworkdayjobs.com/wday/cxs/meowwolf/MeowWolf/jobs",
 }
+HIDDEN_DEFERRED = {
+    "id": "static:listing_url:https://hidden.example/jobs",
+    "name": "Hidden Deferred",
+    "adapter": "static",
+    "listing_url": "https://hidden.example/jobs",
+    "hiddenFromDefault": True,
+    "deferred": True,
+    "lastProbedAt": "2026-01-02T10:00:00+00:00",
+    "lastProbeStatus": "ok",
+    "jobsFound": 0,
+}
 
 
 def _index(rows: list[dict[str, Any]]):
@@ -226,6 +237,35 @@ def test_annotations_do_not_drop_existing_payload_fields() -> None:
     assert "approvalBlocked" in rows[1]
 
 
+def test_review_index_counts_hidden_and_deferred_pending_rows() -> None:
+    def pending_row(name: str, **extra: Any) -> dict[str, Any]:
+        return {
+            "id": f"static:listing_url:https://{name}.example/jobs",
+            "name": name,
+            "adapter": "static",
+            "listing_url": f"https://{name}.example/jobs",
+            **extra,
+        }
+
+    rows = [
+        pending_row("visible"),
+        pending_row("hidden-flag", hiddenFromDefault=True),
+        pending_row("hidden-state", candidateState="hidden"),
+        pending_row("deferred-flag", deferred=True),
+        pending_row("defer-reason", deferReason="adapter_cap"),
+        pending_row("defer-first", firstDeferredAt="2026-01-02T10:00:00+00:00"),
+        pending_row("defer-last", lastDeferredAt="2026-01-02T10:00:00+00:00"),
+        pending_row("defer-count", deferCount=1),
+        pending_row("hidden-deferred", hiddenFromDefault=True, deferred=True),
+    ]
+    index = _index(rows)
+
+    assert index.hidden_count == 3
+    assert index.deferred_count == 6
+    assert index.summary_counts()["hiddenPendingCount"] == 3
+    assert index.summary_counts()["deferredPendingCount"] == 6
+
+
 def test_compact_table_payload_adds_chain_and_evidence_fields(tmp_path: Path) -> None:
     service = RegistryService(
         paths=RegistryPaths(
@@ -238,7 +278,11 @@ def test_compact_table_payload_adds_chain_and_evidence_fields(tmp_path: Path) ->
     )
     state = {
         "active": [],
-        "pending": [dict(DIGITAL_LEGENDS_APEX), dict(DIGITAL_LEGENDS_CAREERS)],
+        "pending": [
+            dict(DIGITAL_LEGENDS_APEX),
+            dict(DIGITAL_LEGENDS_CAREERS),
+            dict(HIDDEN_DEFERRED),
+        ],
         "rejected": [],
     }
     with (
@@ -250,11 +294,13 @@ def test_compact_table_payload_adds_chain_and_evidence_fields(tmp_path: Path) ->
         )
 
     summary = payload["summary"]
-    assert summary["pendingCount"] == 2
+    assert summary["pendingCount"] == 3
     assert summary["pendingChainCount"] == 1
     assert summary["pendingChainRowCount"] == 2
     assert summary["pendingExactDuplicateCount"] == 0
     assert summary["pendingWithoutFetchEvidenceCount"] == 1
+    assert summary["hiddenPendingCount"] == 1
+    assert summary["deferredPendingCount"] == 1
     rows = {row["id"]: row for row in payload["sources"]["pending"]}
     assert rows[DIGITAL_LEGENDS_APEX["id"]]["probeEvidence"]["jobsFound"] == 4
     assert rows[DIGITAL_LEGENDS_CAREERS["id"]]["probeEvidence"]["neverFetched"] is True

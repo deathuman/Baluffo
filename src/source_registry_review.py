@@ -16,6 +16,7 @@ from typing import Any
 
 from src.source_registry_board_identity import board_identity, chain_identity
 from src.source_registry_identity import source_identity
+from src.source_registry_state import is_deferred_pending, is_hidden_from_default
 
 _ATTEMPT_FIELDS = (
     ("probe", "lastProbedAt"),
@@ -164,6 +165,8 @@ class PendingReviewIndex:
     chain_row_count: int
     exact_duplicate_count: int
     without_evidence_count: int
+    hidden_count: int
+    deferred_count: int
 
     def summary_counts(self) -> dict[str, int]:
         return {
@@ -172,6 +175,8 @@ class PendingReviewIndex:
             "pendingChainRowCount": self.chain_row_count,
             "pendingExactDuplicateCount": self.exact_duplicate_count,
             "pendingWithoutFetchEvidenceCount": self.without_evidence_count,
+            "hiddenPendingCount": self.hidden_count,
+            "deferredPendingCount": self.deferred_count,
         }
 
 
@@ -306,6 +311,8 @@ def build_pending_review_index(
         chain_row_count=sum(len(chain["rows"]) for chain in chains.values()),
         exact_duplicate_count=len(exact_matches),
         without_evidence_count=without_evidence,
+        hidden_count=sum(1 for row in pending_rows if is_hidden_from_default(row)),
+        deferred_count=sum(1 for row in pending_rows if is_deferred_pending(row)),
     )
 
 

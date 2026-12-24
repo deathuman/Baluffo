@@ -50,7 +50,6 @@ from src.source_registry import (
     demote_duplicate_active_variants,
     ensure_source_id,
     hide_repeated_zero_job_pending,
-    is_hidden_from_default,
     load_json_array_with_status,
     load_json_object,
     normalize_source_url,
@@ -69,6 +68,7 @@ from src.source_registry_review import (
     apply_pending_review_annotations,
     build_pending_review_index,
 )
+from src.source_registry_state import is_deferred_pending, is_hidden_from_default
 from src.source_registry_write_lock import source_registry_write_lock
 from src.storage.baluffo_store import BaluffoStoreError
 from src.storage.source_registry_runtime import (
@@ -920,23 +920,6 @@ class RegistryService:
             return 0
 
     @classmethod
-    def _pending_is_hidden_for_summary(cls, row: dict[str, Any]) -> bool:
-        return (
-            bool(row.get("hiddenFromDefault"))
-            or cls._summary_lower(row.get("candidateState")) == "hidden"
-        )
-
-    @classmethod
-    def _pending_is_deferred_for_summary(cls, row: dict[str, Any]) -> bool:
-        return (
-            bool(row.get("deferred"))
-            or bool(cls._summary_text(row.get("deferReason")))
-            or bool(cls._summary_text(row.get("firstDeferredAt")))
-            or bool(cls._summary_text(row.get("lastDeferredAt")))
-            or cls._summary_int(row.get("deferCount")) > 0
-        )
-
-    @classmethod
     def _pending_is_duplicate_for_summary(cls, row: dict[str, Any]) -> bool:
         return bool(cls._summary_text(row.get("duplicateOfSourceId"))) or (
             "duplicate" in cls._summary_lower(row.get("pendingReason"))
@@ -1009,12 +992,8 @@ class RegistryService:
         return {
             **self.summarize_state(state),
             "tombstoneCount": len(tombstones),
-            "hiddenPendingCount": sum(
-                1 for row in pending_rows if self._pending_is_hidden_for_summary(row)
-            ),
-            "deferredPendingCount": sum(
-                1 for row in pending_rows if self._pending_is_deferred_for_summary(row)
-            ),
+            "hiddenPendingCount": sum(1 for row in pending_rows if is_hidden_from_default(row)),
+            "deferredPendingCount": sum(1 for row in pending_rows if is_deferred_pending(row)),
             "duplicatePendingCount": sum(
                 1 for row in pending_rows if self._pending_is_duplicate_for_summary(row)
             ),
@@ -1304,7 +1283,7 @@ class RegistryService:
             if not page:
                 break
             for row in page:
-                if filtered and self._pending_is_hidden_for_summary(row):
+                if filtered and is_hidden_from_default(row):
                     continue
                 rows.append(row)
                 if len(rows) >= want:

@@ -369,10 +369,20 @@ def transition_registry_to_retired(
 REGISTRY_REASON_PENDING_DEFAULT = REGISTRY_REASON_MANUAL_SOURCE
 
 
-def is_hidden_from_default(row: dict[str, Any]) -> bool:
+def is_hidden_from_default(row: Mapping[str, Any]) -> bool:
     return (
         bool(row.get("hiddenFromDefault"))
         or str(row.get("candidateState") or "").strip().lower() == "hidden"
+    )
+
+
+def is_deferred_pending(row: Mapping[str, Any]) -> bool:
+    return (
+        bool(row.get("deferred"))
+        or bool(_first_text(row.get("deferReason")))
+        or bool(_first_text(row.get("firstDeferredAt")))
+        or bool(_first_text(row.get("lastDeferredAt")))
+        or _coerce_int(row.get("deferCount"), 0) > 0
     )
 
 

@@ -39,6 +39,15 @@ class _SqliteRuntime:
     def current_generation(self) -> str:
         return "registry-page-test"
 
+    def current_state(self) -> dict[str, list[dict[str, Any]]]:
+        return {
+            bucket: [dict(row) for row in self._rows.get(bucket) or []]
+            for bucket in ("active", "pending", "rejected")
+        }
+
+    def current_tombstones(self) -> dict[str, dict[str, Any]]:
+        return {}
+
     def current_summary(self) -> dict[str, Any]:
         return {
             "generation": "registry-page-test",
@@ -104,14 +113,24 @@ def _json_service(
     return service, paths
 
 
-def _sqlite_service(tmp_path: Path, rows: dict[str, list[dict[str, Any]]]) -> RegistryService:
+def _sqlite_service(
+    tmp_path: Path,
+    rows: dict[str, list[dict[str, Any]]],
+    *,
+    export_rows: dict[str, list[dict[str, Any]]] | None = None,
+) -> RegistryService:
     paths = RegistryPaths(
         active=tmp_path / "source-registry-active.json",
         pending=tmp_path / "source-registry-pending.json",
         rejected=tmp_path / "source-registry-rejected.json",
     )
-    for path in (paths.active, paths.pending, paths.rejected):
-        path.write_text("[]", encoding="utf-8")
+    exports = export_rows or {}
+    for bucket, path in (
+        ("active", paths.active),
+        ("pending", paths.pending),
+        ("rejected", paths.rejected),
+    ):
+        path.write_text(json.dumps(exports.get(bucket, [])), encoding="utf-8")
     (tmp_path / "source-registry-tombstones.json").write_text("{}", encoding="utf-8")
     (tmp_path / "jobs-source-state.json").write_text("{}", encoding="utf-8")
     runtime = _SqliteRuntime(rows)
@@ -229,6 +248,89 @@ def test_sqlite_page_fills_past_hidden_pending_rows(tmp_path: Path) -> None:
         )["summary"]["tablePageRows"]["pending"]
         == 5
     )
+
+
+def test_json_compact_summary_counts_hidden_and_deferred_like_exact(tmp_path: Path) -> None:
+    rows = [
+        _pending_row(0),
+        _pending_row(1, hiddenFromDefault=True),
+        _pending_row(2, deferReason="adapter_cap"),
+        _pending_row(3, candidateState="hidden"),
+        _pending_row(4, deferred=True),
+        _pending_row(5, deferCount=2),
+    ]
+    service, _ = _json_service(tmp_path, rows)
+
+    payload = service.get_compact_table_payload(
+        buckets=["pending"], limit_per_bucket=2, include_hidden_pending=False
+    )
+    exact = service.get_exact_summary_payload()
+    summary = payload["summary"]
+
+    assert _ids(payload) == ["p0", "p2"]
+    assert summary["pendingCount"] == 6
+    assert summary["hiddenPendingCount"] == 2
+    assert summary["deferredPendingCount"] == 3
+    assert summary["hiddenPendingCount"] == exact["hiddenPendingCount"]
+    assert summary["deferredPendingCount"] == exact["deferredPendingCount"]
+    assert summary["tableBucketTotals"]["pending"] == exact["pendingCount"]
+
+    second = service.get_compact_table_payload(
+        buckets=["pending"],
+        limit_per_bucket=2,
+        include_hidden_pending=False,
+        cursors={"pending": _after_id(summary["tableNextCursors"]["pending"])},
+    )
+    assert _ids(second) == ["p4", "p5"]
+    assert second["summary"]["tableNextCursors"]["pending"] == ""
+    assert _ids(payload) + _ids(second) == ["p0", "p2", "p4", "p5"]
+
+
+def test_sqlite_compact_summary_counts_hidden_and_deferred_like_exact(
+    tmp_path: Path,
+) -> None:
+    rows = {
+        "active": [],
+        "pending": [
+            _pending_row(0),
+            _pending_row(1, hiddenFromDefault=True),
+            _pending_row(2, deferReason="adapter_cap"),
+            _pending_row(3, candidateState="hidden"),
+            _pending_row(4, deferred=True),
+            _pending_row(5, deferCount=2),
+        ],
+        "rejected": [],
+    }
+    service = _sqlite_service(tmp_path, rows, export_rows=rows)
+
+    payload = service.get_compact_table_payload(
+        buckets=["pending"], limit_per_bucket=2, include_hidden_pending=False
+    )
+    exact = service.get_exact_summary_payload()
+    summary = payload["summary"]
+
+    assert _ids(payload) == ["p0", "p2"]
+    assert summary["pendingCount"] == 6
+    assert summary["hiddenPendingCount"] == 2
+    assert summary["deferredPendingCount"] == 3
+    assert summary["hiddenPendingCount"] == exact["hiddenPendingCount"]
+    assert summary["deferredPendingCount"] == exact["deferredPendingCount"]
+    assert summary["tableBucketTotals"]["pending"] == exact["pendingCount"]
+
+    second = service.get_compact_table_payload(
+        buckets=["pending"],
+        limit_per_bucket=2,
+        include_hidden_pending=False,
+        cursors={"pending": _after_id(summary["tableNextCursors"]["pending"])},
+    )
+    assert _ids(second) == ["p4", "p5"]
+    assert second["summary"]["tableNextCursors"]["pending"] == ""
+    assert _ids(payload) + _ids(second) == ["p0", "p2", "p4", "p5"]
+    hidden = service.get_compact_table_payload(
+        buckets=["pending"], limit_per_bucket=10, include_hidden_pending=True
+    )
+    assert len(_ids(hidden)) == 6
+    assert hidden["summary"]["hiddenPendingCount"] == 2
 
 
 def test_route_can_follow_compact_table_next_cursor(tmp_path: Path) -> None:
