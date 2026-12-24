@@ -1,3 +1,12 @@
+// Lazy Action Center support: source-outcome evaluators, the renderer, and the
+// diagnostic/failed-source helpers live in this one deferred chunk so the admin
+// shell keeps only the controller and its immediate checking placeholder.
+export {
+  renderActionCenterBody,
+  renderCheckedAt,
+  renderStatusChip
+} from "../render/action-center.js";
+
 const STALE_FETCH_HOURS = 12;
 const HARD_FAILURE_WARN_PERCENT = 3;
 
@@ -269,6 +278,79 @@ export function evaluateFailedSources(healthData) {
       ? ["review", "retry_failed", "dismiss"]
       : ["review", "dismiss"]
   };
+}
+
+const DIAGNOSTIC_PLAIN_COPY = {
+  jobs_feed_availability_reconcile_failed:
+    "A job availability update could not find its saved row. The jobs feed was not changed."
+};
+const DIAGNOSTIC_DETAIL_LABELS = { availabilityId: "Availability ID", availabilityCount: "Rows in batch" };
+
+function plainDiagnosticMessage(diagnostic) {
+  const code = String(diagnostic?.code || "").trim();
+  if (DIAGNOSTIC_PLAIN_COPY[code]) return DIAGNOSTIC_PLAIN_COPY[code];
+  const message = String(diagnostic?.message || "").trim().replace(/\s+/g, " ").slice(0, 200);
+  return message ? `Storage check failed: ${message}` : "A storage check failed.";
+}
+
+function diagnosticSurfaceLabel(surface) {
+  const raw = String(surface || "").trim();
+  if (!raw) return "";
+  return raw === "jobsFeed" ? "Jobs feed (jobsFeed)" : raw;
+}
+
+function diagnosticDetailRows(details) {
+  if (!details || typeof details !== "object" || Array.isArray(details)) return [];
+  return Object.entries(details)
+    .filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== "")
+    .map(([key, value]) => ({
+      label: DIAGNOSTIC_DETAIL_LABELS[key]
+        || key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, ch => ch.toUpperCase()),
+      value: (typeof value === "object" ? JSON.stringify(value) : String(value)).slice(0, 400)
+    }));
+}
+
+export function buildStorageDiagnosticFailure(failedDiagnostics, diagFailures, totalChecks) {
+  const failed = Array.isArray(failedDiagnostics) ? failedDiagnostics : [];
+  return {
+    summary: `${plainDiagnosticMessage(failed[0])}\n${diagFailures} of ${totalChecks} storage check${totalChecks === 1 ? "" : "s"} failed.`,
+    errorDetails: {
+      totalDiagnostics: totalChecks,
+      failedDiagnostics: failed.map(diagnostic => ({
+        plainMessage: plainDiagnosticMessage(diagnostic),
+        message: String(diagnostic.message || "").trim(),
+        code: String(diagnostic.code || "").trim(),
+        surfaceLabel: diagnosticSurfaceLabel(diagnostic.surface),
+        details: diagnosticDetailRows(diagnostic.details)
+      }))
+    }
+  };
+}
+
+function failedSourceRowsFromReport(report) {
+  return (Array.isArray(report?.sources) ? report.sources : [])
+    .filter(isHardFailedSourceRow)
+    .map(row => ({
+      name: String(row?.name || row?.studio || "Unknown source").trim() || "Unknown source",
+      adapter: String(row?.adapter || "").trim(),
+      error: sourceFailureErrorText(row)
+    }));
+}
+
+export async function loadFailedSourceList({ sourceList, key, token, getBridge }) {
+  try {
+    const report = await getBridge("/ops/fetch-report", { timeoutMs: 30000, affectsReachability: false });
+    if (token !== sourceList.token || key !== sourceList.key) return;
+    sourceList.rows = failedSourceRowsFromReport(report);
+    sourceList.runId = String(report?.runId || "");
+    sourceList.status = "ready";
+  } catch (err) {
+    if (token !== sourceList.token || key !== sourceList.key) return;
+    sourceList.status = "error";
+    sourceList.error = String(err?.message || err || "unknown error");
+  } finally {
+    if (token === sourceList.token) sourceList.promise = null;
+  }
 }
 
 export function isHardFailedSourceRow(row) {

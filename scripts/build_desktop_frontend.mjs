@@ -131,6 +131,10 @@ export const PAGE_BUDGETS = {
       {
         name: "source outcome evaluators",
         module: "frontend/admin/app/action-center-source-outcomes.js"
+      },
+      {
+        name: "Action Center renderer",
+        module: "frontend/admin/render/action-center.js"
       }
     ]
   },

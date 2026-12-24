@@ -1,11 +1,6 @@
 import { formatBytes } from "../../shared/format-utils.js";
 import { createVisibilityPausedInterval } from "../../shared/visibility-poll.js";
 import { createFetchKpisSummaryFeed } from "./fetch-kpis-summary-feed.js";
-import {
-  renderActionCenterBody,
-  renderCheckedAt,
-  renderStatusChip
-} from "../render/action-center.js";
 
 const STALE_FETCH_HOURS = 12;
 const DISMISS_TTL_HOURS = 4;
@@ -38,6 +33,8 @@ const MAX_ITEMS = 5;
 // already polls this same path, and it is in the frontend in-flight dedupe set.
 const HEALTH_ROUTE = "/ops/fetch-kpis?view=summary";
 const CHECKING_SUMMARY = "Checking operational signals...";
+const CHECKING_BODY_HTML = `<div class="action-center-status action-center-status-neutral" data-state="checking"><svg class="action-center-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Zm1-13h-2v6l5 3 1-1.73-4-2.27V7Z" /></svg><span class="action-center-status-text">${CHECKING_SUMMARY}</span></div>`;
+const CHECKING_CHIP_HTML = `<span class="admin-status-chip action-center-status-chip " data-tooltip="Checking">Checking</span>`;
 const PARTIAL_SUMMARY = "No immediate action from core signals. Storage check pending.";
 const ACTIVE_WORK_SUMMARY = "Operational checks delayed while job update is running.";
 const UNAVAILABLE_SUMMARY = "Operational signals unavailable. Retry or copy diagnostics for details.";
@@ -185,36 +182,6 @@ function storageReasonMessage(storage) {
   return text.replace(/\s+/g, " ").slice(0, 240);
 }
 
-const DIAGNOSTIC_PLAIN_COPY = {
-  jobs_feed_availability_reconcile_failed:
-    "A job availability update could not find its saved row. The jobs feed was not changed."
-};
-const DIAGNOSTIC_DETAIL_LABELS = { availabilityId: "Availability ID", availabilityCount: "Rows in batch" };
-
-function plainDiagnosticMessage(diagnostic) {
-  const code = String(diagnostic?.code || "").trim();
-  if (DIAGNOSTIC_PLAIN_COPY[code]) return DIAGNOSTIC_PLAIN_COPY[code];
-  const message = String(diagnostic?.message || "").trim().replace(/\s+/g, " ").slice(0, 200);
-  return message ? `Storage check failed: ${message}` : "A storage check failed.";
-}
-
-function diagnosticSurfaceLabel(surface) {
-  const raw = String(surface || "").trim();
-  if (!raw) return "";
-  return raw === "jobsFeed" ? "Jobs feed (jobsFeed)" : raw;
-}
-
-function diagnosticDetailRows(details) {
-  if (!details || typeof details !== "object" || Array.isArray(details)) return [];
-  return Object.entries(details)
-    .filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== "")
-    .map(([key, value]) => ({
-      label: DIAGNOSTIC_DETAIL_LABELS[key]
-        || key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, ch => ch.toUpperCase()),
-      value: (typeof value === "object" ? JSON.stringify(value) : String(value)).slice(0, 400)
-    }));
-}
-
 // Mirrors the store's own rule: a check that was skipped for size is not a result.
 function quickCheckFailed(storage) {
   if (storage?.quickCheckDeferred === true || storage?.quickCheckDeferred === 1) return false;
@@ -352,22 +319,16 @@ function evaluateStorageHealth(storageData) {
       };
     }
     const failedDiagnostics = diagnostics.filter(d => d && d.ok === false);
-    const totalChecks = diagnostics.length;
+    const failure = sourceOutcomeEvaluators.buildStorageDiagnosticFailure(
+      failedDiagnostics,
+      diagFailures,
+      diagnostics.length
+    );
     return {
       id: "storage_health",
       severity: "critical",
-      summary: `${plainDiagnosticMessage(failedDiagnostics[0])}
-${diagFailures} of ${totalChecks} storage check${totalChecks === 1 ? "" : "s"} failed.`,
-      errorDetails: {
-        totalDiagnostics: totalChecks,
-        failedDiagnostics: failedDiagnostics.map(diagnostic => ({
-          plainMessage: plainDiagnosticMessage(diagnostic),
-          message: String(diagnostic.message || "").trim(),
-          code: String(diagnostic.code || "").trim(),
-          surfaceLabel: diagnosticSurfaceLabel(diagnostic.surface),
-          details: diagnosticDetailRows(diagnostic.details)
-        }))
-      },
+      summary: failure.summary,
+      errorDetails: failure.errorDetails,
       actions
     };
   }
@@ -567,6 +528,9 @@ function evaluateSyncStatus(syncData) {
   return null;
 }
 
+// The deferred chunk carries the source-outcome evaluators, the Action Center
+// renderer, and the diagnostic/failed-source helpers. The shell keeps only the
+// controller and its immediate checking placeholder.
 let sourceOutcomeEvaluators = null;
 async function ensureSourceOutcomeEvaluators() {
   sourceOutcomeEvaluators ??= await import("./action-center-source-outcomes.js");
@@ -684,29 +648,12 @@ export function createActionCenterController({
     sourceList.status = "loading";
     sourceList.error = "";
     rerenderSignals();
-    const promise = (async () => {
-      try {
-        const report = await getBridge("/ops/fetch-report", { timeoutMs: 30000, affectsReachability: false });
-        if (token !== sourceList.token || key !== sourceList.key) return;
-        const evaluators = await ensureSourceOutcomeEvaluators();
-        const rows = (Array.isArray(report?.sources) ? report.sources : [])
-          .filter(evaluators.isHardFailedSourceRow)
-          .map(row => ({
-            name: String(row?.name || row?.studio || "Unknown source").trim() || "Unknown source",
-            adapter: String(row?.adapter || "").trim(),
-            error: evaluators.sourceFailureErrorText(row)
-          }));
-        sourceList.rows = rows;
-        sourceList.runId = String(report?.runId || "");
-        sourceList.status = "ready";
-      } catch (err) {
-        if (token !== sourceList.token || key !== sourceList.key) return;
-        sourceList.status = "error";
-        sourceList.error = String(err?.message || err || "unknown error");
-      } finally {
-        if (token === sourceList.token) sourceList.promise = null;
-      }
-    })();
+    const promise = sourceOutcomeEvaluators.loadFailedSourceList({
+      sourceList,
+      key,
+      token,
+      getBridge
+    });
     sourceList.promise = promise;
     await promise;
     if (sourceList.open && token === sourceList.token) {
@@ -749,11 +696,21 @@ export function createActionCenterController({
     else run();
   }
 
+  function renderLazyUnavailable() {
+    if (refs.actionCenterItemsEl) refs.actionCenterItemsEl.textContent = UNAVAILABLE_SUMMARY;
+    if (refs.actionCenterStatusChipEl) refs.actionCenterStatusChipEl.textContent = "Unavailable";
+    if (refs.actionCenterCheckedAtEl) refs.actionCenterCheckedAtEl.textContent = "";
+  }
+
   function renderSignals(signals, pollMeta = {}) {
     const itemsContainer = refs.actionCenterItemsEl;
     lastSignals = signals || {};
     lastPollMeta = pollMeta || {};
     if (!itemsContainer) return;
+    if (!sourceOutcomeEvaluators) {
+      renderLazyUnavailable();
+      return;
+    }
 
     const nextSourceKey = String(signals?.failed_sources?.sourceListKey || "");
     if (nextSourceKey !== sourceList.key) resetSourceList(nextSourceKey);
@@ -771,14 +728,14 @@ export function createActionCenterController({
     const visible = allSignals.filter(s => !isDismissed(s.id, nowMs)).slice(0, MAX_ITEMS);
 
     const status = resolveStatusState(pollMeta, visible);
-    itemsContainer.innerHTML = renderActionCenterBody({
+    itemsContainer.innerHTML = sourceOutcomeEvaluators.renderActionCenterBody({
       state: status.state,
       summary: status.summary,
       signals: visible.map(signal => withSignalDetailState(withLabel(signal)))
     });
 
     if (refs.actionCenterStatusChipEl) {
-      refs.actionCenterStatusChipEl.innerHTML = renderStatusChip({
+      refs.actionCenterStatusChipEl.innerHTML = sourceOutcomeEvaluators.renderStatusChip({
         state: status.state,
         signals: visible
       });
@@ -789,7 +746,7 @@ export function createActionCenterController({
       // resetting to "just now" while showing stale signals.
       if (pollMeta.anyChecked) lastCheckedAtMs = nowMs;
       refs.actionCenterCheckedAtEl.innerHTML = lastCheckedAtMs
-        ? renderCheckedAt(lastCheckedAtMs, nowMs)
+        ? sourceOutcomeEvaluators.renderCheckedAt(lastCheckedAtMs, nowMs)
         : "";
     }
   }
@@ -1083,10 +1040,10 @@ export function createActionCenterController({
     stopPolling();
     const itemsEl = refs.actionCenterItemsEl;
     if (itemsEl) {
-      itemsEl.innerHTML = renderActionCenterBody({ state: "checking", summary: CHECKING_SUMMARY });
+      itemsEl.innerHTML = CHECKING_BODY_HTML;
     }
     if (refs.actionCenterStatusChipEl) {
-      refs.actionCenterStatusChipEl.innerHTML = renderStatusChip({ state: "checking" });
+      refs.actionCenterStatusChipEl.innerHTML = CHECKING_CHIP_HTML;
     }
     const runInitialPoll = () => pollActionCenter({ includeStorage: false }).then(() => {
       bindEvents(itemsEl);

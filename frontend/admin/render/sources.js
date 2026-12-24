@@ -1,12 +1,15 @@
 import { escapeHtml, tooltipAttrs } from "../../shared/ui/index.js";
-import { ACTION_CENTER_ICONS } from "./action-center.js";
+
+// Same monochrome info path as the Action Center renderer; kept local so this
+// shell renderer does not pull the deferred Action Center module back in.
+const INFO_ICON_PATH = "M11 7h2v2h-2V7Zm0 4h2v6h-2v-6Zm1-9a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Z";
 
 // The source-ID affordance used to render a literal ASCII `i` in a 14px circle —
 // the last ASCII glyph on the page, where every other icon is a monochrome inline
 // SVG. Same `viewBox`/`currentColor` contract as the Action Center's icons, so it
 // inherits the theme without per-theme overrides.
 function infoGlyphHtml() {
-  return `<svg class="admin-source-id-glyph" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="${ACTION_CENTER_ICONS.info}" /></svg>`;
+  return `<svg class="admin-source-id-glyph" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="${INFO_ICON_PATH}" /></svg>`;
 }
 
 function formatSourceEvidence(row) {
