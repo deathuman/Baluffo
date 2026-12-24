@@ -10,16 +10,22 @@ lifecycle removal or a tombstone on their own.
 
 from __future__ import annotations
 
+import shutil
+import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from src.jobs.availability_tombstones import (
     capture_availability_tombstone,
+    read_availability_tombstones,
     write_availability_tombstones,
 )
-from src.jobs.common.config import OUTPUT_FIELDS
+from src.jobs.common.config import LIFECYCLE_REMOVE_TO_ARCHIVE_DAYS, OUTPUT_FIELDS
+from src.jobs.common.datetime_utils import parse_datetime
+from src.jobs.feed_reconciliation_lock import jobs_feed_reconciliation_lock
 from src.jobs.state_lifecycle_transitions import (
     _apply_missing_lifecycle_entry,
     apply_direct_availability_evidence,
@@ -405,6 +411,179 @@ def commit_lifecycle_and_tombstones(
         raise
 
 
+def _backup_lifecycle_tombstone_files(data_dir: Path, *, now_iso: str) -> tuple[Path, int]:
+    stamp = "".join(ch for ch in clean_text(now_iso) if ch.isalnum())[:24] or datetime.now(
+        UTC
+    ).strftime("%Y%m%dT%H%M%SZ")
+    base = data_dir / f"lifecycle-tombstone-repair-backup-{stamp}"
+    backup_dir = base
+    suffix = 2
+    while backup_dir.exists():
+        backup_dir = base.with_name(f"{base.name}-{suffix}")
+        suffix += 1
+    backup_dir.mkdir(parents=True, exist_ok=False)
+    copied = 0
+    for name in (
+        "jobs-lifecycle-state.json",
+        "jobs-lifecycle-state.json.gz",
+        "jobs-availability-tombstones.json",
+        "jobs-availability-tombstones.json.gz",
+    ):
+        source = data_dir / name
+        if source.is_file():
+            shutil.copy2(source, backup_dir / name)
+            copied += 1
+    return backup_dir, copied
+
+
+def _published_db_availability_ids(data_dir: Path) -> tuple[str, set[str], str]:
+    db_path = data_dir / "baluffo-runtime.db"
+    if not db_path.is_file():
+        return "", set(), "no_sqlite_store"
+    try:
+        connection = sqlite3.connect(str(db_path), timeout=5.0)
+    except sqlite3.Error as exc:
+        return "", set(), str(exc) or "sqlite unavailable"
+    try:
+        connection.execute("PRAGMA query_only = ON")
+        has_state = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'job_feed_state'"
+        ).fetchone()
+        if has_state is None:
+            return "", set(), "no_published_generation"
+        row = connection.execute(
+            "SELECT current_generation FROM job_feed_state WHERE id = 1"
+        ).fetchone()
+        generation = clean_text(row[0]) if row else ""
+        if not generation:
+            return "", set(), "no_published_generation"
+        rows = connection.execute(
+            "SELECT json_extract(payload_json, '$.availabilityId') "
+            "FROM jobs WHERE feed_generation = ?",
+            (generation,),
+        ).fetchall()
+        availability_ids = {clean_text(item[0]) for item in rows if clean_text(item[0])}
+        return generation, availability_ids, ""
+    except sqlite3.Error as exc:
+        return "", set(), str(exc) or "sqlite error"
+    finally:
+        connection.close()
+
+
+def repair_lifecycle_tombstones_on_startup(
+    data_dir: Path | str,
+    *,
+    now_iso: str,
+) -> dict[str, Any]:
+    """One-time startup repair for lifecycle/tombstone/published-DB disagreement.
+
+    Active lifecycle rows absent from the published SQLite generation have no
+    live source row backing them; they close as source-absent and receive their
+    tombstone in the same commit. Missing likely_removed tombstones are
+    backfilled and tombstones pointing at archived audit rows are pruned while
+    the archived lifecycle rows stay in history. A backup of the pre-repair
+    lifecycle and tombstone artifacts is written before any change; a second
+    run sees zero counts and writes nothing.
+    """
+    from src.jobs.state_lifecycle import read_job_lifecycle_state
+
+    resolved = Path(data_dir).expanduser().resolve()
+    lifecycle_path = resolved / "jobs-lifecycle-state.json"
+    tombstone_path = resolved / "jobs-availability-tombstones.json"
+    empty_counts = LifecycleTombstoneCounts()
+    with jobs_feed_reconciliation_lock(resolved, operation="lifecycle_tombstone_repair"):
+        generation, db_ids, db_reason = _published_db_availability_ids(resolved)
+        if not generation:
+            return {
+                "applied": False,
+                "reason": db_reason or "no_published_generation",
+                "generation": "",
+                "countsBefore": empty_counts.as_dict(),
+                "countsAfter": empty_counts.as_dict(),
+                "closedCount": 0,
+                "tombstonesWritten": 0,
+                "tombstonesRemoved": 0,
+                "tombstoneCountBefore": 0,
+                "tombstoneCountAfter": 0,
+                "backupDir": "",
+                "backupFileCount": 0,
+            }
+        lifecycle_rows = read_job_lifecycle_state(lifecycle_path)
+        existing_tombstones = read_availability_tombstones(tombstone_path)
+        before_counts = reconcile_lifecycle_tombstone_counts(
+            lifecycle_rows, existing_tombstones, db_ids
+        )
+        if before_counts.ok:
+            return {
+                "applied": False,
+                "reason": "already_reconciled",
+                "generation": generation,
+                "countsBefore": before_counts.as_dict(),
+                "countsAfter": before_counts.as_dict(),
+                "closedCount": 0,
+                "tombstonesWritten": 0,
+                "tombstonesRemoved": 0,
+                "tombstoneCountBefore": len(existing_tombstones),
+                "tombstoneCountAfter": len(existing_tombstones),
+                "backupDir": "",
+                "backupFileCount": 0,
+            }
+        backup_dir, backup_file_count = _backup_lifecycle_tombstone_files(resolved, now_iso=now_iso)
+        now_dt = parse_datetime(now_iso) or datetime.now(UTC)
+        staged_tombstones = dict(existing_tombstones)
+        closed_count = 0
+        for key, entry in list(lifecycle_rows.items()):
+            if not isinstance(entry, Mapping) or _lifecycle_status(entry) != "active":
+                continue
+            availability_id = _availability_id(entry)
+            if not availability_id or availability_id in db_ids:
+                continue
+            next_entry = apply_missing_lifecycle_transition(
+                entry,
+                finished_at=now_iso,
+                now_dt=now_dt,
+                remove_to_archive_days=LIFECYCLE_REMOVE_TO_ARCHIVE_DAYS,
+            )
+            record_closed_lifecycle_entry(
+                lifecycle_rows,
+                staged_tombstones,
+                lifecycle_key=str(key),
+                next_entry=next_entry,
+            )
+            closed_count += 1
+        tombstones = sync_tombstones_with_lifecycle(
+            staged_tombstones, lifecycle_rows=lifecycle_rows
+        )
+        after_counts = reconcile_lifecycle_tombstone_counts(lifecycle_rows, tombstones, db_ids)
+        if not after_counts.ok:
+            raise RuntimeError("lifecycle tombstone repair did not reconcile")
+        tombstones_written = len(set(tombstones) - set(existing_tombstones))
+        tombstones_removed = len(set(existing_tombstones) - set(tombstones))
+        commit_lifecycle_and_tombstones(
+            lifecycle_path=lifecycle_path,
+            lifecycle_rows=lifecycle_rows,
+            tombstones=tombstones,
+            tombstone_path=tombstone_path,
+            previous_tombstones=existing_tombstones,
+            updated_at=now_iso,
+        )
+        return {
+            "applied": True,
+            "reason": "repaired",
+            "generation": generation,
+            "countsBefore": before_counts.as_dict(),
+            "countsAfter": after_counts.as_dict(),
+            "closedCount": closed_count,
+            "tombstonesWritten": tombstones_written,
+            "tombstonesRemoved": tombstones_removed,
+            "tombstoneCountBefore": len(existing_tombstones),
+            "tombstoneCountAfter": len(tombstones),
+            "lifecycleRowCount": len(lifecycle_rows),
+            "backupDir": str(backup_dir),
+            "backupFileCount": backup_file_count,
+        }
+
+
 def reconcile_lifecycle_tombstone_counts(
     lifecycle_rows: Mapping[str, Mapping[str, Any]],
     tombstones: Mapping[str, Any] | set[str] | frozenset[str],
@@ -442,5 +621,6 @@ __all__ = [
     "commit_lifecycle_and_tombstones",
     "reconcile_lifecycle_tombstone_counts",
     "record_closed_lifecycle_entry",
+    "repair_lifecycle_tombstones_on_startup",
     "sync_tombstones_with_lifecycle",
 ]

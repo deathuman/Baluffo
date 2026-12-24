@@ -119,6 +119,7 @@ def test_startup_runs_seed_sync_before_sheet_cleanup_and_logs_it(
         if row.get("event") == "desktop_bridge_startup_step_finished" and row.get("payload")
     ]
     assert "registry_sqlite_authority_move" in steps
+    assert "lifecycle_tombstone_repair" in steps
     assert steps.index("registry_sqlite_authority_move") < steps.index("registry_seed_sync")
     assert steps.index("registry_seed_sync") < steps.index("registry_sheet_cleanup")
 

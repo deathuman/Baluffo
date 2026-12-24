@@ -474,6 +474,57 @@ def _log_startup_sqlite_authority_move(root_mod: Any, move_result: JsonObject) -
         )
 
 
+def _startup_lifecycle_tombstone_repair_fields(result: Any) -> JsonObject:
+    payload = result if isinstance(result, dict) else {}
+    before = payload.get("countsBefore") if isinstance(payload.get("countsBefore"), dict) else {}
+    after = payload.get("countsAfter") if isinstance(payload.get("countsAfter"), dict) else {}
+    return {
+        "applied": bool(payload.get("applied")),
+        "reason": str(payload.get("reason") or ""),
+        "closedCount": _safe_startup_int(payload.get("closedCount")),
+        "tombstonesWritten": _safe_startup_int(payload.get("tombstonesWritten")),
+        "tombstonesRemoved": _safe_startup_int(payload.get("tombstonesRemoved")),
+        "likelyRemovedWithoutTombstoneBefore": _safe_startup_int(
+            (before or {}).get("likelyRemovedWithoutTombstone")
+        ),
+        "activeMissingFromDbBefore": _safe_startup_int((before or {}).get("activeMissingFromDb")),
+        "archivedWithTombstoneBefore": _safe_startup_int(
+            (before or {}).get("archivedWithTombstone")
+        ),
+        "likelyRemovedWithoutTombstoneAfter": _safe_startup_int(
+            (after or {}).get("likelyRemovedWithoutTombstone")
+        ),
+        "activeMissingFromDbAfter": _safe_startup_int((after or {}).get("activeMissingFromDb")),
+        "archivedWithTombstoneAfter": _safe_startup_int((after or {}).get("archivedWithTombstone")),
+        "backupDir": str(payload.get("backupDir") or ""),
+    }
+
+
+def _run_startup_lifecycle_tombstone_repair(root_mod: Any, data_dir: Path) -> JsonObject:
+    """Run the one-time lifecycle/tombstone repair without blocking startup."""
+    try:
+        from src.jobs.lifecycle_removal_owner import repair_lifecycle_tombstones_on_startup
+
+        result = repair_lifecycle_tombstones_on_startup(
+            data_dir, now_iso=str(root_mod.now_iso() or "")
+        )
+    except Exception as exc:  # A repair failure must not block bridge startup.
+        try:
+            root_mod.bridge_log(
+                "warn", "jobs_lifecycle_tombstone_repair_startup_failed", error=str(exc)
+            )
+        except Exception:
+            pass
+        return {"applied": False, "reason": "failed", "error": str(exc)}
+    fields = _startup_lifecycle_tombstone_repair_fields(result)
+    if result.get("applied"):
+        try:
+            root_mod.bridge_log("info", "jobs_lifecycle_tombstone_repair_startup_applied", **fields)
+        except Exception:
+            pass
+    return result
+
+
 def _run_startup_seed_sync(root_mod: Any) -> JsonObject:
     """Run the one-time SQLite authority move and seed sync; never block startup."""
     try:
@@ -673,6 +724,12 @@ def on_bridge_started(*, root_mod: Any) -> JsonObject:
     )
     cleanup = _run_startup_step(
         root_mod, "stale_task_cleanup", lambda: root_mod.cleanup_stale_startup_tasks()
+    )
+    _run_startup_step(
+        root_mod,
+        "lifecycle_tombstone_repair",
+        lambda: _run_startup_lifecycle_tombstone_repair(root_mod, startup_data_dir),
+        summarize=_startup_lifecycle_tombstone_repair_fields,
     )
     _resume_availability_sweep(root_mod)
     runtime_backup = _run_startup_step(
