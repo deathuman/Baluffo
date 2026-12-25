@@ -72,6 +72,7 @@ def _make_runner(
         timeout_s=5,
         retries=0,
         backoff_s=0,
+        static_detail_concurrency=detail_concurrency,
     )
     runtime_config = StaticSourceRuntimeConfig(
         static_profile="standard",

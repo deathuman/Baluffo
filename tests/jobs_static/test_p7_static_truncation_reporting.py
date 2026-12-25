@@ -169,8 +169,10 @@ def _tail_runner(monkeypatch, *, state_entry: dict[str, Any] | None = None):
     calls = {"count": 0}
 
     def fake_budget(ctx_arg, plan_arg, *, reserve_s):
+        # With detail_concurrency=1 each batch is one row: loop-start, row,
+        # loop-start, row, then loop-start again before the tail row.
         calls["count"] += 1
-        return calls["count"] >= 4
+        return calls["count"] >= 5
 
     monkeypatch.setattr(static_listing_traversal, "_detail_budget_exhausted", fake_budget)
     return runner, ctx, fetch_log

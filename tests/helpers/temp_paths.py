@@ -2,6 +2,7 @@ import gc
 import os
 import shutil
 import stat
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -32,9 +33,46 @@ def make_workspace_tmpdir(prefix: str, *, root: Path = TEST_TMP_ROOT) -> Path:
 
 def _make_writable(path: str | Path) -> None:
     try:
-        os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+        target = Path(path)
+        mode = target.stat().st_mode
+        if target.is_dir():
+            # Directories need execute on POSIX; stripping it makes every child
+            # unremovable and turns a transient race into a permanent failure.
+            os.chmod(target, mode | stat.S_IRWXU)
+        else:
+            os.chmod(target, mode | stat.S_IREAD | stat.S_IWRITE)
     except OSError:
         pass
+
+
+def _wait_for_test_background_workers(timeout_s: float = 5.0) -> None:
+    """Join short-lived bridge workers a test may have left running.
+
+    Availability checks, availability sweeps and feed cleanup write into the
+    test workspace. A teardown that deletes the folder while one is still in
+    flight races its writes on any OS, and on POSIX the retry loop used to
+    chmod the directory into an unremovable state.
+    """
+    prefixes = (
+        "baluffo-availability-",
+        "jobs-availability-priority-manifest",
+        "jobs-feed-cleanup-",
+    )
+    current = threading.current_thread()
+    deadline = time.monotonic() + max(0.0, float(timeout_s))
+    while True:
+        live = [
+            thread
+            for thread in threading.enumerate()
+            if thread is not current and thread.is_alive() and thread.name.startswith(prefixes)
+        ]
+        if not live:
+            return
+        for thread in live:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            thread.join(timeout=min(0.1, remaining))
 
 
 def release_workspace_handles() -> None:
@@ -50,6 +88,7 @@ def release_workspace_handles() -> None:
         pass
     else:
         stop_fetch_lifecycle_watchers(timeout_s=1.0)
+    _wait_for_test_background_workers()
     try:
         from src.bridge.storage_health import close_storage_stores
     except ImportError:
@@ -100,6 +139,7 @@ def remove_workspace_tmpdir(path: Path) -> None:
     target = Path(path)
     if not target.exists() and not target.is_symlink():
         return
+    release_workspace_handles()
     failures: list[str] = []
     for attempt in range(_REMOVAL_ATTEMPTS):
         failures = _remove_once(target)
