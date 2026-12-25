@@ -179,6 +179,96 @@ def test_track_c_guardrail_preserves_remote_country_from_city_text() -> None:
     assert _apply_final_location_quality_guardrail(rows)["invalidLocationFieldCount"] == 0
 
 
+def test_track_c_guardrail_prefers_country_bearing_primary_location() -> None:
+    rows = [
+        {
+            "title": "Environment Artist",
+            "company": "Example Studio",
+            "city": "Unity",
+            "country": "",
+            "locations": [
+                {"city": "Unity", "country": ""},
+                {"city": "Cebu", "country": "PH"},
+            ],
+            "locationSummary": "Unity | Cebu, PH",
+            "workType": "Onsite",
+            "source": "static_source::example",
+            "jobLink": "https://example.com/artist",
+        }
+    ]
+    _apply_final_location_quality_guardrail(rows)
+    assert (rows[0]["city"], rows[0]["country"]) == ("Cebu", "PH")
+    assert rows[0]["locationSummary"] == "Unity | Cebu, PH"
+    assert _apply_final_location_quality_guardrail(rows)["invalidLocationFieldCount"] == 0
+
+
+def test_track_c_guardrail_uses_explicit_title_location_when_fields_are_blank() -> None:
+    rows = [
+        {
+            "title": "Marketing Manager - China",
+            "company": "Yodo1",
+            "city": "",
+            "country": "",
+            "locations": [],
+            "locationSummary": "",
+            "workType": "Onsite",
+            "source": "static_source::example",
+            "jobLink": "https://example.com/china",
+        },
+        {
+            "title": "Junior Animator – UK",
+            "company": "Spline Studios",
+            "city": "",
+            "country": "",
+            "locations": [],
+            "locationSummary": "",
+            "workType": "Onsite",
+            "source": "static_source::example",
+            "jobLink": "https://example.com/uk",
+        },
+        {
+            "title": "Environment Artist - Singapore",
+            "company": "Example Studio",
+            "city": "",
+            "country": "",
+            "locations": [],
+            "locationSummary": "",
+            "workType": "Onsite",
+            "source": "static_source::example",
+            "jobLink": "https://example.com/singapore",
+        },
+        {
+            "title": "Sr. Manager, QA - Unpublished R&D Product",
+            "company": "Riot Games",
+            "city": "",
+            "country": "",
+            "locations": [],
+            "locationSummary": "",
+            "workType": "Onsite",
+            "source": "greenhouse_boards",
+            "jobLink": "https://example.com/qa",
+        },
+    ]
+    _apply_final_location_quality_guardrail(rows)
+    assert (rows[0]["city"], rows[0]["country"], rows[0]["locationSummary"]) == (
+        "",
+        "CN",
+        "CN",
+    )
+    assert (rows[1]["city"], rows[1]["country"], rows[1]["locationSummary"]) == (
+        "",
+        "GB",
+        "GB",
+    )
+    assert (rows[2]["city"], rows[2]["country"], rows[2]["locationSummary"]) == (
+        "Singapore",
+        "SG",
+        "Singapore, SG",
+    )
+    assert (rows[3]["city"], rows[3]["country"], rows[3]["locationSummary"]) == ("", "", "")
+    assert _apply_final_location_quality_guardrail(rows)["invalidLocationFieldCount"] == 0
+
+
 def test_track_c_guardrail_is_a_noop_on_clean_rows() -> None:
     rows = [
         {

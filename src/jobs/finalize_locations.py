@@ -61,6 +61,8 @@ _REMOTE_LOCATION_TOKENS = {
 }
 _REMOTE_PHRASE_RE = re.compile(r"\bremote(?:[- ]first)?\b", re.I)
 _LOCATION_SEPARATOR_RE = re.compile(r"\s*[,/|;]\s*|\s+[–—-]\s+")
+_TITLE_LOCATION_SEPARATOR_RE = re.compile(r"\s+[-–—|]\s+|\s*[,/／]\s*")
+_TITLE_LOCATION_ROLE_ACRONYMS = frozenset({"AI", "FX", "II", "IP", "QA", "TD", "UI", "UX"})
 
 
 @lru_cache(maxsize=1)
@@ -464,6 +466,27 @@ def _pipe_summary_is_duplicate_pair(raw_summary: str) -> bool:
     return len(city_keys) == 1
 
 
+def _title_location_candidate(title: Any) -> str:
+    text = clean_text(title)
+    if not text:
+        return ""
+    candidate = clean_text(_TITLE_LOCATION_SEPARATOR_RE.split(text)[-1])
+    if not candidate or len(candidate) > 40:
+        return ""
+    if any(char.isdigit() or char in "()[]{}&;|" for char in candidate):
+        return ""
+    if not all(char.isalpha() or char in " .'’-–—" for char in candidate):
+        return ""
+    if candidate.upper() in _TITLE_LOCATION_ROLE_ACRONYMS:
+        return ""
+    city, country, work = parse_generic_location_fields(candidate)
+    if work or (not city and not country):
+        return ""
+    if city and not lookup_city_country(city):
+        return ""
+    return candidate
+
+
 def _rebuild_row_locations(
     row: dict[str, Any],
 ) -> tuple[list[dict[str, str]], str, str, str, str]:
@@ -487,10 +510,17 @@ def _rebuild_row_locations(
         entries = _entries_from_pairs([(raw_city, raw_country)], row, work_state)
     if not entries and raw_summary:
         entries = _entries_from_pairs([(raw_summary, "")], row, work_state)
+    if not entries and not pairs and not raw_city and not raw_country and not raw_summary:
+        title_candidate = _title_location_candidate(row.get("title"))
+        if title_candidate:
+            entries = _entries_from_pairs([(title_candidate, "")], row, work_state)
     remote_marker = _has_remote_location_marker(row)
     pure_remote = _is_pure_remote(entries, work_state, remote_marker)
     summary = _target_summary(entries, pure_remote)
-    primary = entries[0] if entries else {"city": "", "country": ""}
+    primary = next(
+        (item for item in entries if clean_text(item.get("country"))),
+        entries[0] if entries else {"city": "", "country": ""},
+    )
     return entries, primary["city"], primary["country"], summary, "Remote" if pure_remote else ""
 
 
