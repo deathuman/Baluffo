@@ -23,6 +23,7 @@ import traceback
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -833,6 +834,54 @@ def _merge_non_job_cleanup_stats(
     return removed + int(cleanup_stats.get("nonJobRowsRemoved") or 0), merged
 
 
+def _replace_canonical_location_fields(
+    row: CanonicalJob, payload: Mapping[str, Any]
+) -> CanonicalJob:
+    fields = {
+        name: payload.get(name, getattr(row, name))
+        for name in ("city", "country", "workType", "locations", "locationSummary")
+    }
+    if all(getattr(row, name) == value for name, value in fields.items()):
+        return row
+    return replace(row, **fields)
+
+
+def _apply_location_guardrail_to_canonical_rows(
+    rows: list[CanonicalJob],
+) -> tuple[list[CanonicalJob], dict[str, Any]]:
+    payloads = [row.to_dict() for row in rows]
+    audit = _apply_final_location_quality_guardrail(payloads)
+    if not int(audit.get("invalidLocationFieldCount") or 0):
+        return rows, audit
+    return [
+        _replace_canonical_location_fields(row, payload)
+        for row, payload in zip(rows, payloads, strict=True)
+    ], audit
+
+
+def _apply_pre_dedupe_location_guardrail(
+    canonical_rows: list[CanonicalJob],
+    observed_rows: list[CanonicalJob] | None,
+) -> tuple[list[CanonicalJob], list[CanonicalJob] | None, dict[str, Any]]:
+    cleaned_canonical, audit = _apply_location_guardrail_to_canonical_rows(canonical_rows)
+    if observed_rows is None:
+        return cleaned_canonical, None, audit
+    cleaned_observed, _ = _apply_location_guardrail_to_canonical_rows(observed_rows)
+    return cleaned_canonical, cleaned_observed, audit
+
+
+def _merge_pre_dedupe_location_audit(
+    pre_dedupe_audit: Mapping[str, Any], post_dedupe_audit: dict[str, Any]
+) -> dict[str, Any]:
+    if not int(pre_dedupe_audit.get("invalidLocationFieldCount") or 0):
+        return post_dedupe_audit
+    final_total_rows = int(post_dedupe_audit.get("totalRows") or 0)
+    merged = _merge_location_quality_audits(dict(pre_dedupe_audit), post_dedupe_audit)
+    if final_total_rows:
+        merged["totalRows"] = final_total_rows
+    return merged
+
+
 @_serialize_jobs_feed_reconciliation
 def finalize_pipeline_run(
     *,
@@ -879,6 +928,9 @@ def finalize_pipeline_run(
     dedupe_input_ids = dedupe_input_availability_ids(canonical_rows)
     canonical_rows, observed_rows, finalize_cleanup_stats = sanitize_finalize_rows_with_stats(
         canonical_rows, observed_rows=observed_rows
+    )
+    canonical_rows, observed_rows, pre_dedupe_location_audit = _apply_pre_dedupe_location_guardrail(
+        canonical_rows, observed_rows
     )
     non_job_rows_removed = int(finalize_cleanup_stats.get("nonJobRowsRemoved") or 0)
     non_job_rows_removed_by_group = dict(
@@ -1025,6 +1077,9 @@ def finalize_pipeline_run(
             contamination_report,
             city_garbage_audit,
         ) = _quality_reports(deduped_payload_rows)
+        location_quality_audit = _merge_pre_dedupe_location_audit(
+            pre_dedupe_location_audit, location_quality_audit
+        )
         _apply_final_output_loss_counts(source_reports, deduped_payload_rows)
         validate_published_availability_rows(deduped_payload_rows)
 

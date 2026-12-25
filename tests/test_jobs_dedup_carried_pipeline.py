@@ -4,6 +4,7 @@ from unittest import mock
 
 from src import jobs_fetcher as jf
 from src.pipeline_io import write_pipeline_rows_sidecar
+from src.shared.json_io import read_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -122,6 +123,62 @@ def test_seeded_existing_output_reports_carried_source_bundle_provenance_mismatc
         gate = evidence["dedupAuditGate"]
         assert gate["carriedSourceBundleProvenanceMismatchCount"] == 1
         assert "carried_source_bundle_provenance_mismatch_present" in gate["warnings"]
+
+
+def test_location_guardrail_runs_before_dedupe_for_seeded_rows() -> None:
+    existing = [
+        {
+            "title": "Senior Gameplay Programmer",
+            "company": "Example Studio",
+            "city": "Unity",
+            "country": "",
+            "locations": [
+                {"city": "Unity", "country": ""},
+                {"city": "Cebu", "country": "PH"},
+            ],
+            "locationSummary": "Unity | Cebu, PH",
+            "workType": "Onsite",
+            "contractType": "Full-time",
+            "jobLink": "https://example.com/jobs/a",
+            "sector": "Game",
+            "source": "static_source::example",
+            "sourceJobId": "s1",
+        },
+        {
+            "title": "Senior Gameplay Programmer",
+            "company": "Example Studio",
+            "city": "Cebu",
+            "country": "PH",
+            "locations": [{"city": "Cebu", "country": "PH"}],
+            "locationSummary": "Cebu, PH",
+            "workType": "Onsite",
+            "contractType": "Full-time",
+            "jobLink": "https://example.com/jobs/b",
+            "sector": "Game",
+            "source": "static_source::example",
+            "sourceJobId": "s2",
+        },
+    ]
+
+    with workspace_tmpdir("jobs-fetcher-location-before-dedupe") as tmp:
+        out = Path(tmp)
+        (out / "jobs-unified.json").write_text(json.dumps(existing), encoding="utf-8")
+        write_pipeline_rows_sidecar(out / "jobs-unified.json", existing)
+        with mock.patch.dict(
+            "os.environ", {"BALUFFO_FETCH_SEED_EXISTING_OUTPUT": "1"}, clear=False
+        ):
+            report = jf.run_pipeline(
+                output_dir=out,
+                source_loaders=[("refresh_source", lambda **_: [])],
+                show_progress=False,
+                preserve_previous_on_empty=False,
+                force_refresh_all=True,
+            )
+
+        published = read_json(out / "jobs-unified.json", [])
+        assert len(published) == 1
+        assert (published[0]["city"], published[0]["country"]) == ("Cebu", "PH")
+        assert report["locationQualityAudit"]["invalidLocationFieldCount"] > 0
 
 
 def test_empty_run_names_the_run_that_published_the_preserved_feed() -> None:
