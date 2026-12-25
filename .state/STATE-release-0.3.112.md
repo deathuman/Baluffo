@@ -1,0 +1,19 @@
+# Release 0.3.112 state
+
+- **Release:** `0.3.112`; release commit `8e8d302eed27e39ea7591c80794cd7ca03435a0a`; annotated tag `v0.3.112` (tag object `d575dbb7fc6ba2995469924d973415e8fa493870`).
+- **Release URL:** https://github.com/deathuman/Baluffo/releases/tag/v0.3.112 (published 2026-12-25T10:38:31Z; latest, not draft, not prerelease; 5 assets; body matches `release-notes.md`; no stale draft).
+- **Release workflows:** original tag push run `51756985754` failed in Linux `Run Linux Python tests` (P7 detail order + teardown cleanup); `publish` skipped. Recovery run `51763074458` passed Linux tests (10,666 passed, 5 skipped, 332 deselected in 2734.30s) and built the AppImage, then the GitHub runner was shut down during AppImage smoke. Final recovery run `51769486507` from `main` `6a56f171` succeeded (validate, Linux, Windows, publish; container skipped) and published the release.
+- **Test-only main follow-ups after tag:** `bc7c74b6` (detail concurrency helper, POSIX directory chmod, stop watchers before removal), `530efbcc` (no clock reads when no workers), `00f81b37` (fast teardown path), `6a56f171` (wait once for persistent lingering worker); shipped tree remains equal to `8e8d302e`.
+- **Main checks on `8e8d302e`:** `Lint` `51756712846`, `Build Container` `51756712777`, `Jobs Container Boot Perf` `51756712844`, `validate-source-sync` `51756712707`, `source-sync-checkpoints` `51756749730` success; `Tests` `51756712785` failed (Python Tests).
+- **Main checks on final head `6a56f171`:** `Tests` `51769343723` success after one rerun of a Playwright tooltip flake in `Frontend Tests`; Python Tests 10,849 passed, 8 skipped in 498.60s, coverage 87%; `Lint` `51769343823`, `Jobs Container Boot Perf` `51769343874`, `validate-source-sync` `51769343788`, `source-sync-checkpoints` `51769376526`, `Push on main` `51769342976` all success; no `Build Container` run for test-only commits.
+- **Preflight/tests on `8e8d302e`:** full `npm run release:preflight` exit 0; `test:py:extended` 10,986 passed, 17 skipped in 226.50s; frontend unit 1,592 passed; Playwright 17 passed; packaged lanes and cold Jobs startup probe passed. Final local full Python on `00f81b37`: 10,986 passed, 17 skipped in 223.67s; focused suite on `6a56f171`: 41 passed.
+- **Recovery Linux lane:** 10,666 passed, 5 skipped, 332 deselected in 551.35s; Lint, typecheck, AppImage build, smoke, startup report, and self-update rehearsal passed. Windows lane passed release gates, portable build, ship bundle, and manifest.
+- **Pre-push gate:** `main` test-fix and `.state` pushes passed pre-commit gate, knip, and static ratchets (`104 passed`).
+- **Verification:** `GITHUB_TOKEN="$(gh auth token)" python tools/verify_release.py --tag v0.3.112` exit 0, all `41/41` checks passed, including both signed manifests (key id `desktop-ed25519-2026-04`) and both artifact hashes/sizes.
+- **GHCR index:** `sha256:577b6c38c25eb1fc392510df7bb558455d96a762b60b8842e220a9d72d4ea93e`; tags `0.3.112`, `v0.3.112`, and `sha-8e8d302` resolve to it; 2 build attestations.
+- **GHCR linux/amd64:** `sha256:cf7f7bf6b774be0f01d93ef691ac0baf60008015451f583147239445b20b099a`.
+- **GHCR linux/arm64:** `sha256:f2fa87ab4b74aeb696b37338c4bad937fd90befa19288bdf827dc6f00367ead6`.
+- **Release assets (5, uploaded):** `Baluffo-0.3.112-x86_64.AppImage` (142010872), `baluffo-desktop-update-manifest-linux.json` (777), `baluffo-desktop-update-manifest.json` (1044), `baluffo-portable-0.3.112.zip` (241298448), `baluffo-ship-0.3.112.zip` (9223875).
+- **Changelog note:** the startup registry move to SQLite runs on first start with a backup.
+- **Host/cleanup:** Umbrel host and container untouched; live host checks not run. `tools/coverage_pool_audit.py`, the two stray frontend test status entries, and `data/` untouched. Local temp logs and temporary build output cleaned.
+- **Next action:** None; release complete.
