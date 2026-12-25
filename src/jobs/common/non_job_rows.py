@@ -184,8 +184,10 @@ _NON_JOB_SECTION_PATH_RE = re.compile(
     r")(?:/|$)"
 )
 _ALWAYS_NON_JOB_CONTENT_PATH_RE = re.compile(
-    r"(?i)(?:^|/)(?:tags?|editorials?|forums?|wiki|videos?|top-content|magazine)(?:/|$)"
+    r"(?i)(?:^|/)(?:tags?|editorials?|forums?|wiki|videos?|top-content|magazine"
+    r"|interviews?|offerRss\.ashx|all-rss-feeds\.aspx)(?:/|$)"
 )
+_FACET_NAVIGATION_QUERY_RE = re.compile(r"(?i)(?:^|&)(?:changefacet|facet_[^=&]*)(?:=|&|$)")
 _ARTICLE_SLUG_PREFIX_RE = re.compile(
     r"(?i)(?:^|/)(?:"
     r"how-to|how-we|tips?(?:-for)?|why|spotlight-on|team-member-spotlight"
@@ -1256,6 +1258,8 @@ def _looks_like_non_job_link_core(
     if extension_group:
         return True, extension_group
     if _content_path_is_non_job(path) or _numeric_page_is_non_job(path, title):
+        return True, "static_cruft"
+    if _FACET_NAVIGATION_QUERY_RE.search(query):
         return True, "static_cruft"
     if _root_path_is_non_job(path, query, title) or _blocked_host_is_non_job(
         host, path, query, title

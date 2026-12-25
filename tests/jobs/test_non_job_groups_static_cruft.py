@@ -6,11 +6,36 @@ from typing import Any
 
 import pytest
 
-from src.jobs.common.non_job_rows import classify_non_job_row, is_non_job_provider_row
+from src.jobs.common.non_job_rows import (
+    classify_non_job_row,
+    is_non_job_provider_row,
+    looks_like_non_job_link,
+)
 
 
 def _payload(title: str, link: str, source: str, **extra: Any) -> dict[str, Any]:
     return {"title": title, "jobLink": link, "source": source, **extra}
+
+
+def test_static_rss_facet_and_interview_pages_are_non_jobs_but_detail_links_stay() -> None:
+    source = "static:listing_url:https://wildbrain-career.talent-soft.com/job/list-of-jobs.aspx"
+    for link in (
+        "https://wildbrain-career.talent-soft.com/handlers/offerRss.ashx?LCID=1033&Rss_Profile=3350",
+        "https://wildbrain-career.talent-soft.com/job/list-of-jobs.aspx?changefacet=1&facet_JobFamily=3239",
+        "https://wildbrain-career.talent-soft.com/job/list-of-jobs.aspx?facet_JobCountry=2526",
+        "https://wildbrain-career.talent-soft.com/job/all-rss-feeds.aspx",
+        "https://www.marv.jp/career/interview/8195",
+    ):
+        assert looks_like_non_job_link(link), link
+        assert classify_non_job_row(_payload("Senior Artist", link, source)), link
+
+    for link in (
+        "https://wildbrain-career.talent-soft.com/job/job-vancouver-technical-artist.aspx",
+        "https://www.marv.jp/career/recruit/engineer/",
+        "https://example.com/jobs/interview-coordinator",
+    ):
+        assert not looks_like_non_job_link(link), link
+        assert not classify_non_job_row(_payload("Senior Artist", link, source)), link
 
 
 # --- Static site cruft -----------------------------------------------------
