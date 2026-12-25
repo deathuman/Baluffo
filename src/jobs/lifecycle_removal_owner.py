@@ -39,11 +39,17 @@ _CanonicalLookup = Mapping[str, Any]
 
 @dataclass(frozen=True)
 class LifecycleTombstoneCounts:
-    """The three reconciliation counts for lifecycle/tombstone/DB agreement."""
+    """Reconciliation counts for lifecycle/tombstone/DB agreement.
+
+    The first three counts are disagreement failures;
+    ``overdue_outside_db_with_tombstone`` records restorable active
+    verification_overdue rows intentionally outside the published DB.
+    """
 
     likely_removed_without_tombstone: int = 0
     active_missing_from_db: int = 0
     archived_with_tombstone: int = 0
+    overdue_outside_db_with_tombstone: int = 0
 
     @property
     def ok(self) -> bool:
@@ -58,6 +64,7 @@ class LifecycleTombstoneCounts:
             "likelyRemovedWithoutTombstone": self.likely_removed_without_tombstone,
             "activeMissingFromDb": self.active_missing_from_db,
             "archivedWithTombstone": self.archived_with_tombstone,
+            "overdueOutsideDbWithTombstone": self.overdue_outside_db_with_tombstone,
         }
 
 
@@ -518,12 +525,14 @@ def repair_lifecycle_tombstones_on_startup(
     """One-time startup repair for lifecycle/tombstone/published-DB disagreement.
 
     Active lifecycle rows absent from the published SQLite generation have no
-    live source row backing them; they close as source-absent and receive their
-    tombstone in the same commit. Missing likely_removed tombstones are
-    backfilled and tombstones pointing at archived audit rows are pruned while
-    the archived lifecycle rows stay in history. A backup of the pre-repair
-    lifecycle and tombstone artifacts is written before any change; a second
-    run sees zero counts and writes nothing.
+    live source row backing them and close as source-absent with their tombstone
+    in the same commit. Verification_overdue rows are intentionally projected
+    out of the published feed while staying active and restorable from their
+    tombstone, so repair keeps them active and only backfills a missing
+    tombstone. Missing likely_removed tombstones are backfilled and tombstones
+    pointing at archived audit rows are pruned while the archived lifecycle rows
+    stay in history. A backup of the pre-repair lifecycle and tombstone artifacts
+    is written before any change; a second run sees zero counts and writes nothing.
     """
     from src.jobs.state_lifecycle import read_job_lifecycle_state
 
@@ -580,6 +589,8 @@ def repair_lifecycle_tombstones_on_startup(
             availability_id = _availability_id(entry)
             if not availability_id or availability_id in db_ids:
                 continue
+            if _availability_status(entry) == "verification_overdue":
+                continue
             next_entry = apply_missing_lifecycle_transition(
                 entry,
                 finished_at=now_iso,
@@ -635,10 +646,11 @@ def reconcile_lifecycle_tombstone_counts(
     tombstones: Mapping[str, Any] | set[str] | frozenset[str],
     db_availability_ids: set[str] | frozenset[str],
 ) -> LifecycleTombstoneCounts:
-    """Report the three lifecycle/tombstone/DB disagreement counts."""
+    """Report lifecycle/tombstone/DB disagreement counts and ignored overdue rows."""
     likely_missing = 0
     active_missing = 0
     archived_with = 0
+    overdue_outside = 0
     for entry in lifecycle_rows.values():
         if not isinstance(entry, Mapping):
             continue
@@ -649,13 +661,20 @@ def reconcile_lifecycle_tombstone_counts(
         if status == "likely_removed" and availability_id not in tombstones:
             likely_missing += 1
         elif status == "active" and availability_id not in db_availability_ids:
-            active_missing += 1
+            if (
+                _availability_status(entry) == "verification_overdue"
+                and availability_id in tombstones
+            ):
+                overdue_outside += 1
+            else:
+                active_missing += 1
         elif status == "archived" and availability_id in tombstones:
             archived_with += 1
     return LifecycleTombstoneCounts(
         likely_removed_without_tombstone=likely_missing,
         active_missing_from_db=active_missing,
         archived_with_tombstone=archived_with,
+        overdue_outside_db_with_tombstone=overdue_outside,
     )
 
 

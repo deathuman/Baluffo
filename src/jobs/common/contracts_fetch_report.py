@@ -234,6 +234,9 @@ def _normalize_lifecycle_reconciliation(payload: Any) -> dict[str, Any]:
         ),
         "activeMissingFromDb": _clamped_int(src.get("activeMissingFromDb"), 0, 0),
         "archivedWithTombstone": _clamped_int(src.get("archivedWithTombstone"), 0, 0),
+        "overdueOutsideDbWithTombstone": _clamped_int(
+            src.get("overdueOutsideDbWithTombstone"), 0, 0
+        ),
         "reason": clean_text(src.get("reason")),
     }
 

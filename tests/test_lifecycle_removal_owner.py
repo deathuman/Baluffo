@@ -112,6 +112,7 @@ def test_reconciliation_counts_report_the_three_disagreements() -> None:
         "likelyRemovedWithoutTombstone": 1,
         "activeMissingFromDb": 1,
         "archivedWithTombstone": 1,
+        "overdueOutsideDbWithTombstone": 0,
     }
 
 
@@ -283,11 +284,13 @@ def test_startup_repair_closes_missing_db_rows_and_fixes_tombstones_once(
         "likelyRemovedWithoutTombstone": 1,
         "activeMissingFromDb": 1,
         "archivedWithTombstone": 2,
+        "overdueOutsideDbWithTombstone": 0,
     }
     assert result["countsAfter"] == {
         "likelyRemovedWithoutTombstone": 0,
         "activeMissingFromDb": 0,
         "archivedWithTombstone": 0,
+        "overdueOutsideDbWithTombstone": 0,
     }
     assert result["closedCount"] == 1
     assert result["tombstonesWritten"] == 2
@@ -334,6 +337,7 @@ def test_startup_repair_closes_missing_db_rows_and_fixes_tombstones_once(
         "likelyRemovedWithoutTombstone": 0,
         "activeMissingFromDb": 0,
         "archivedWithTombstone": 0,
+        "overdueOutsideDbWithTombstone": 0,
     }
     assert {path: path.read_bytes() for path in repaired_bytes} == repaired_bytes
     assert len(list(data_dir.glob("lifecycle-tombstone-repair-backup-*"))) == 1

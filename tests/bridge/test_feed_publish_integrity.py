@@ -252,6 +252,7 @@ def test_publish_integrity_reconciliation_counts_zero_when_repaired(
         "likelyRemovedWithoutTombstone": 0,
         "activeMissingFromDb": 0,
         "archivedWithTombstone": 0,
+        "overdueOutsideDbWithTombstone": 0,
         "reason": "",
     }
 
@@ -296,6 +297,7 @@ def test_persist_fetch_report_lifecycle_reconciliation_updates_report_and_summar
         "likelyRemovedWithoutTombstone": 0,
         "activeMissingFromDb": 0,
         "archivedWithTombstone": 0,
+        "overdueOutsideDbWithTombstone": 0,
         "reason": "",
     }
     summary = load_fetch_report_summary_artifact(report_path)
@@ -323,6 +325,7 @@ def test_fetch_report_normalizer_preserves_lifecycle_reconciliation() -> None:
         "likelyRemovedWithoutTombstone": 0,
         "activeMissingFromDb": 0,
         "archivedWithTombstone": 0,
+        "overdueOutsideDbWithTombstone": 0,
         "reason": "",
     }
     assert "lifecycleReconciliation" not in normalize_fetch_report_payload({"runId": "fetch_plain"})

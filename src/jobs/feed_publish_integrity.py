@@ -33,6 +33,7 @@ class LifecycleTombstoneReconciliation:
     likely_removed_without_tombstone: int = 0
     active_missing_from_db: int = 0
     archived_with_tombstone: int = 0
+    overdue_outside_db_with_tombstone: int = 0
     reason: str = ""
 
     @property
@@ -57,6 +58,7 @@ class LifecycleTombstoneReconciliation:
             "likelyRemovedWithoutTombstone": self.likely_removed_without_tombstone,
             "activeMissingFromDb": self.active_missing_from_db,
             "archivedWithTombstone": self.archived_with_tombstone,
+            "overdueOutsideDbWithTombstone": self.overdue_outside_db_with_tombstone,
             "reason": self.reason,
         }
 
@@ -258,12 +260,22 @@ def check_lifecycle_tombstone_reconciliation(
             ok=False,
             reason=str(exc) or type(exc).__name__,
         )
+    overdue_ignored = counts.overdue_outside_db_with_tombstone
+    ignored_reason = (
+        f"ignored {overdue_ignored} active verification_overdue "
+        f"{'row' if overdue_ignored == 1 else 'rows'} outside published DB "
+        "with valid tombstones"
+        if overdue_ignored
+        else ""
+    )
     return LifecycleTombstoneReconciliation(
         checked=True,
         ok=counts.ok,
         likely_removed_without_tombstone=counts.likely_removed_without_tombstone,
         active_missing_from_db=counts.active_missing_from_db,
         archived_with_tombstone=counts.archived_with_tombstone,
+        overdue_outside_db_with_tombstone=overdue_ignored,
+        reason=ignored_reason,
     )
 
 

@@ -605,6 +605,9 @@ def persist_fetch_report_lifecycle_reconciliation(
             ),
             "activeMissingFromDb": max(0, _safe_int(raw.get("activeMissingFromDb"), 0)),
             "archivedWithTombstone": max(0, _safe_int(raw.get("archivedWithTombstone"), 0)),
+            "overdueOutsideDbWithTombstone": max(
+                0, _safe_int(raw.get("overdueOutsideDbWithTombstone"), 0)
+            ),
             "reason": _clean_text(raw.get("reason")),
         }
         save_json_atomic(path, payload)
