@@ -30,6 +30,22 @@ LOCATION_CITY_COUNTRY_CONTRACT_NAME = "location_city_country.json"
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 _COMBINING_RE = re.compile(r"[\u0300-\u036f]")
+_LOOKUP_TRANSLITERATION = str.maketrans(
+    {
+        "ł": "l",
+        "ø": "o",
+        "đ": "d",
+        "ð": "d",
+        "æ": "ae",
+        "œ": "oe",
+        "ß": "ss",
+        "þ": "th",
+        "ı": "i",
+        "ħ": "h",
+        "ŋ": "ng",
+        "ŧ": "t",
+    }
+)
 
 
 def normalize_location_lookup_key(value: Any) -> str:
@@ -39,7 +55,7 @@ def normalize_location_lookup_key(value: Any) -> str:
     if not text:
         return ""
     folded = unicodedata.normalize("NFKD", text)
-    folded = _COMBINING_RE.sub("", folded).lower()
+    folded = _COMBINING_RE.sub("", folded).lower().translate(_LOOKUP_TRANSLITERATION)
     return _NON_ALNUM_RE.sub(" ", folded).strip()
 
 

@@ -51,10 +51,17 @@ def test_tracked_city_lookup_returns_blank_for_unknown_locations(city: object) -
 
 def test_tracked_city_lookup_normalizes_accents_and_aliases() -> None:
     assert normalize_location_lookup_key("São Paulo") == "sao paulo"
+    assert normalize_location_lookup_key("Wrocław") == "wroclaw"
     assert lookup_city_country("Montréal") == "CA"
     assert lookup_city_country("Kraków") == "PL"
+    assert lookup_city_country("Wrocław") == "PL"
     assert lookup_city_country("NYC") == "US"
     assert lookup_city_country("Warszawa") == "PL"
+    assert lookup_city_country("Reykjavík") == "IS"
+    assert lookup_city_country("České Budějovice") == "CZ"
+    assert lookup_city_country("Stoke Trent") == "GB"
+    assert lookup_city_country("Stoke-on-Trent") == "GB"
+    assert lookup_city_country("Saga") == "JP"
 
 
 def test_tracked_region_lookup_resolves_us_and_canadian_regions() -> None:
