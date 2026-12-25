@@ -25,6 +25,7 @@ from src.jobs.transport import apply_full_read_response_headers
 from .lifecycle import (
     apply_provider_cache_decision,
     build_provider_entry_report,
+    emit_provider_board_progress,
     provider_revalidate_not_modified,
     skip_provider_for_cache,
 )
@@ -259,6 +260,18 @@ def _record_html_board_parse_result(
         row["studio"] = studio
 
 
+def _html_board_entry_outcome(entry_report: dict[str, object]) -> str:
+    reported = clean_text(entry_report.get("outcome"))
+    if reported:
+        return reported
+    status = clean_text(entry_report.get("status")).lower()
+    if status == "ok":
+        return "ok"
+    if status == "excluded":
+        return "skipped"
+    return "failed"
+
+
 def _run_html_board_sources(
     *,
     adapter_name: str,
@@ -273,12 +286,38 @@ def _run_html_board_sources(
     source_state_rows: dict[str, dict[str, object]] | None = None,
     force_refresh_all: bool = False,
     try_playwright: TryPlaywright | None = None,
+    progress_callback: Callable[..., Any] | None = None,
 ) -> list[RawJob]:
     jobs: list[RawJob] = []
     errors: list[str] = []
     details: list[dict[str, object]] = []
     provider_url = ""
-    for source in registry_entries(registry_adapter):
+    sources = list(registry_entries(registry_adapter))
+    progress_state = {"completed": 0, "failed": 0, "timedOut": 0}
+
+    def emit_progress(
+        *, source_name: str, board_url: str, board_index: int, outcome: str = ""
+    ) -> None:
+        if outcome:
+            progress_state["completed"] += 1
+            if outcome in {"failed", "timed_out"}:
+                progress_state["failed"] += 1
+            if outcome == "timed_out":
+                progress_state["timedOut"] += 1
+        emit_provider_board_progress(
+            progress_callback,
+            adapter_name=adapter_name,
+            board_name=source_name,
+            board_url=board_url,
+            board_index=board_index,
+            board_total=len(sources),
+            completed=progress_state["completed"],
+            failed=progress_state["failed"],
+            timed_out=progress_state["timedOut"],
+            outcome=outcome,
+        )
+
+    for board_index, source in enumerate(sources, start=1):
         source_name = clean_text(source.get("name")) or f"{registry_adapter}_source"
         studio = clean_text(source.get("studio")) or source_name
         board_url = build_url(source)
@@ -297,6 +336,7 @@ def _run_html_board_sources(
             force_refresh_all=force_refresh_all,
             url=board_url,
         )
+        emit_progress(source_name=source_name, board_url=board_url, board_index=board_index)
         if _skip_html_board_before_fetch(
             entry_report=entry_report,
             board_url=board_url,
@@ -306,6 +346,12 @@ def _run_html_board_sources(
             source_state_rows=source_state_rows,
         ):
             details.append(entry_report)
+            emit_progress(
+                source_name=source_name,
+                board_url=board_url,
+                board_index=board_index,
+                outcome=_html_board_entry_outcome(entry_report),
+            )
             continue
         try:
             parsed, last_text, browser_retry_used, browser_retry_error = (
@@ -343,6 +389,12 @@ def _run_html_board_sources(
                 provider_url = board_url
             errors.append(f"{registry_adapter}:{source_name}: {exc}")
         details.append(entry_report)
+        emit_progress(
+            source_name=source_name,
+            board_url=board_url,
+            board_index=board_index,
+            outcome=_html_board_entry_outcome(entry_report),
+        )
 
     set_source_diagnostics(
         f"{registry_adapter}_sources",
@@ -451,23 +503,40 @@ def _html_board_plugin(adapter_name: str) -> SimpleAdapterPlugin:
     def can_handle(ctx: AdapterPluginContext) -> bool:
         return ctx.family == "provider_api" and ctx.adapter_key == adapter_key
 
-    def run_plugin(**kwargs: Any) -> list[RawJob]:
+    def run_plugin(
+        *,
+        fetch_text: Callable[[str, int], str],
+        timeout_s: int,
+        retries: int,
+        backoff_s: float,
+        source_state_rows: dict[str, dict[str, object]] | None = None,
+        force_refresh_all: bool = False,
+        try_playwright: TryPlaywright | None = None,
+        progress_callback: Callable[..., Any] | None = None,
+    ) -> list[RawJob]:
         jobs = _run_html_board_sources(
             adapter_name=adapter_name,
             registry_adapter=registry_adapter,
             default_error=default_error,
             parse_html=parse_html,
             build_url=build_url,
-            **kwargs,
+            fetch_text=fetch_text,
+            timeout_s=timeout_s,
+            retries=retries,
+            backoff_s=backoff_s,
+            source_state_rows=source_state_rows,
+            force_refresh_all=force_refresh_all,
+            try_playwright=try_playwright,
+            progress_callback=progress_callback,
         )
         if adapter_name == "breezy":
             jobs = _enrich_breezy_published_dates(
                 jobs,
                 source_rows=registry_entries(registry_adapter),
-                fetch_text=kwargs["fetch_text"],
-                timeout_s=kwargs["timeout_s"],
-                retries=kwargs["retries"],
-                backoff_s=kwargs["backoff_s"],
+                fetch_text=fetch_text,
+                timeout_s=timeout_s,
+                retries=retries,
+                backoff_s=backoff_s,
             )
         return jobs
 
