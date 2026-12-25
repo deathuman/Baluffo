@@ -3,6 +3,7 @@ from pathlib import Path
 from unittest import mock
 
 from src import jobs_fetcher as jf
+from src.jobs.dedup import deduplicate_jobs
 from src.pipeline_io import write_pipeline_rows_sidecar
 from src.shared.json_io import read_json
 from tests.helpers.temp_paths import workspace_tmpdir
@@ -179,6 +180,28 @@ def test_location_guardrail_runs_before_dedupe_for_seeded_rows() -> None:
         assert len(published) == 1
         assert (published[0]["city"], published[0]["country"]) == ("Cebu", "PH")
         assert report["locationQualityAudit"]["invalidLocationFieldCount"] > 0
+
+
+def test_deduplicate_jobs_preserves_remote_summary_with_country_only_location() -> None:
+    row = {
+        "title": "Senior Gameplay Programmer",
+        "company": "Example Studio",
+        "city": "",
+        "country": "FR",
+        "locations": [{"city": "", "country": "FR"}],
+        "locationSummary": "Remote, FR",
+        "workType": "Remote",
+        "contractType": "Full-time",
+        "jobLink": "https://example.com/jobs/remote-fr",
+        "sector": "Game",
+        "source": "static_source::example",
+        "sourceJobId": "remote-fr",
+    }
+
+    deduped, _stats = deduplicate_jobs([row])
+
+    assert len(deduped) == 1
+    assert deduped[0].to_dict()["locationSummary"] == "Remote, FR"
 
 
 def test_empty_run_names_the_run_that_published_the_preserved_feed() -> None:

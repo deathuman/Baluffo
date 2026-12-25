@@ -261,6 +261,22 @@ def _extend_location_state(
         placeholder_location_entries.extend(incoming_placeholders[:1])
 
 
+def _preserve_remote_summary(
+    *,
+    existing_summary: str,
+    computed_summary: str,
+    location_entries: list[dict[str, Any]],
+) -> str:
+    has_city = any(clean_text(item.get("city")) for item in location_entries)
+    if (
+        computed_summary
+        and not has_city
+        and (existing_summary == "Remote" or existing_summary.startswith("Remote, "))
+    ):
+        return existing_summary
+    return computed_summary
+
+
 def _apply_location_state_sample(
     *,
     merged: dict[str, Any],
@@ -273,7 +289,11 @@ def _apply_location_state_sample(
             for item in location_entries[: max(0, int(_LOCATION_DEDUP_WORKING_SAMPLE_LIMIT))]
         ]
         merged["locations"] = sample
-        merged["locationSummary"] = _location_summary_from_entries(sample)
+        merged["locationSummary"] = _preserve_remote_summary(
+            existing_summary=clean_text(merged.get("locationSummary")),
+            computed_summary=_location_summary_from_entries(sample),
+            location_entries=sample,
+        )
     elif placeholder_location_entries:
         merged["locations"] = [dict(item) for item in placeholder_location_entries[:1]]
 
@@ -292,8 +312,13 @@ def _apply_location_state(
             merged_locations=merged_locations,
         )
         merged["locations"] = merged_locations
-        merged["locationSummary"] = clean_text(normalized_locations.get("locationSummary"))
-        if not merged["locationSummary"] and merged_locations:
-            merged["locationSummary"] = _location_summary_from_entries(merged_locations)
+        computed_summary = clean_text(normalized_locations.get("locationSummary"))
+        if not computed_summary and merged_locations:
+            computed_summary = _location_summary_from_entries(merged_locations)
+        merged["locationSummary"] = _preserve_remote_summary(
+            existing_summary=clean_text(merged.get("locationSummary")),
+            computed_summary=computed_summary,
+            location_entries=merged_locations,
+        )
     elif placeholder_location_entries:
         merged["locations"] = [dict(item) for item in placeholder_location_entries[:1]]
