@@ -61,3 +61,29 @@ Always-loaded rules only. Keep detailed workflow in the owning docs.
 
 - The repo `.venv` is a Linux/WSL venv whose `bin/python` symlink is broken on Windows; run Python tests with the global `python -m pytest`, not `.venv/bin/python`. Verification commands, fixture layout, and test routing live in `docs/testing.md`.
 - Test runs must never leave discovery audit artifacts (`gameprog-*`/`gamesmap-*`/`*-discovery-audit.json`) in repo `data/`; if they do, an unpinned caller ran the real stages — see `docs/testing.md` (Discovery audit artifact hygiene).
+
+## Compatibility decision gate (overrides default preservation language above)
+
+Never make a backward-compatibility decision silently.
+
+Stop and ask before adding, keeping, restoring, or removing any compatibility
+behavior for an older version, file format, CLI flag, JSON schema, report string,
+worker, plugin contract, or test. This includes any failing test that would pass
+only by restoring old behavior, any shim/fallback/alias for an older consumer,
+any legacy branch encountered during a refactor, or any cross-repo contract
+change that could affect already-installed versions.
+
+When asking, state the exact surface, affected old version/caller, keep-vs-remove
+cost, and a recommendation: **Remove** by default for non-safety product/protocol
+surfaces, **Keep** only if explicitly confirmed. Offer `Remove (recommended)`,
+`Keep temporarily`, or `Keep as safety exception`.
+
+Do not add shims, fallbacks, or legacy tests just to preserve old behavior.
+Do not remove safety-critical migrations, rollback pins, or active-Task protection
+without explicit confirmation. If breaking changes are approved, delete the old
+code and obsolete tests in the same change.
+
+The Code Boundaries rules for compatibility-only seams, bridge/route signature
+checks, and public/persisted data contracts remain explicit candidates for this
+gate: ask before expanding, keeping, removing, or bypassing them. Do not
+generalize them into a blanket ban on breaking changes.
