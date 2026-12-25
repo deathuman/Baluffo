@@ -45,6 +45,9 @@ def _make_writable(path: str | Path) -> None:
         pass
 
 
+_ABANDONED_TEST_WORKERS: set[threading.Thread] = set()
+
+
 def _wait_for_test_background_workers(timeout_s: float = 5.0) -> None:
     """Join short-lived bridge workers a test may have left running.
 
@@ -64,7 +67,10 @@ def _wait_for_test_background_workers(timeout_s: float = 5.0) -> None:
         return [
             thread
             for thread in threading.enumerate()
-            if thread is not current and thread.is_alive() and thread.name.startswith(prefixes)
+            if thread is not current
+            and thread.is_alive()
+            and thread not in _ABANDONED_TEST_WORKERS
+            and thread.name.startswith(prefixes)
         ]
 
     live = _live()
@@ -77,6 +83,9 @@ def _wait_for_test_background_workers(timeout_s: float = 5.0) -> None:
         for thread in live:
             remaining = deadline - time.perf_counter()
             if remaining <= 0:
+                # A worker that outlives the wait is a persistent leak; pay for
+                # it once instead of on every later workspace teardown.
+                _ABANDONED_TEST_WORKERS.update(live)
                 return
             thread.join(timeout=min(0.1, remaining))
         live = _live()
