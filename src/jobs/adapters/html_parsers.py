@@ -167,6 +167,51 @@ def parse_jobposting_locations(job_location: Any) -> tuple[str, str]:
     return clean_text(details.get("city")), clean_text(details.get("country"))
 
 
+def _jsonld_requirement_names(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [clean_text(value)] if clean_text(value) else []
+    if isinstance(value, (list, tuple)):
+        parts: list[str] = []
+        for item in value:
+            parts.extend(_jsonld_requirement_names(item))
+        return parts
+    if isinstance(value, dict):
+        for key in ("name", "addressCountry", "addressLocality", "addressRegion"):
+            part = clean_text(value.get(key))
+            if part:
+                return [part]
+    return []
+
+
+def _is_jsonld_remote(job_location_type: Any) -> bool:
+    lowered = clean_text(job_location_type).casefold()
+    return "telecommute" in lowered or "remote" in lowered
+
+
+def _jsonld_job_location_details(row: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    location_details = parse_jobposting_location_details(row.get("jobLocation"))
+    if not (
+        clean_text(location_details.get("city"))
+        or clean_text(location_details.get("country"))
+        or clean_text(location_details.get("locationSummary"))
+    ):
+        requirement_parts = _jsonld_requirement_names(row.get("applicantLocationRequirements"))
+        if requirement_parts:
+            location_details = normalize_location_details(requirement_parts)
+    remote = _is_jsonld_remote(row.get("jobLocationType"))
+    if remote:
+        country = clean_text(location_details.get("country"))
+        if country and not clean_text(location_details.get("city")):
+            location_details = normalize_location_details(f"Remote, {country}")
+        elif not (
+            clean_text(location_details.get("city"))
+            or clean_text(location_details.get("locationSummary"))
+        ):
+            location_details = normalize_location_details("Remote")
+    work_type = "Remote" if remote else clean_text(row.get("jobLocationType") or "")
+    return location_details, work_type
+
+
 def parse_jobposting_company(hiring_org: Any, fallback_company: str = "") -> str:
     if isinstance(hiring_org, dict):
         name = clean_text(hiring_org.get("name"))
@@ -252,7 +297,7 @@ def parse_jobpostings_from_html(
             company = parse_jobposting_company(
                 row.get("hiringOrganization"), fallback_company=fallback_company
             )
-            location_details = parse_jobposting_location_details(row.get("jobLocation"))
+            location_details, work_type = _jsonld_job_location_details(row)
             source_id = parse_jobposting_source_id(
                 row.get("identifier"),
                 fallback=f"{fallback_source_id_prefix}-{counter}"
@@ -269,7 +314,7 @@ def parse_jobpostings_from_html(
                     "country": location_details["country"],
                     "locations": location_details["locations"],
                     "locationSummary": location_details["locationSummary"],
-                    "workType": clean_text(row.get("jobLocationType") or ""),
+                    "workType": work_type,
                     "contractType": clean_text(row.get("employmentType") or ""),
                     "jobLink": job_link,
                     "sector": "Game",
@@ -380,7 +425,7 @@ def _gamesindustry_jsonld_rows(html_text: str, base_url: str) -> list[RawJob]:
             link = clean_text(row.get("url"))
             if not title or not company:
                 continue
-            location_details = parse_jobposting_location_details(row.get("jobLocation"))
+            location_details, work_type = _jsonld_job_location_details(row)
             identifier = _as_dict(row.get("identifier"))
             rows.append(
                 {
@@ -391,7 +436,7 @@ def _gamesindustry_jsonld_rows(html_text: str, base_url: str) -> list[RawJob]:
                     "country": location_details["country"],
                     "locations": location_details["locations"],
                     "locationSummary": location_details["locationSummary"],
-                    "workType": clean_text(row.get("jobLocationType") or ""),
+                    "workType": work_type,
                     "contractType": clean_text(row.get("employmentType") or ""),
                     "jobLink": urljoin(base_url, link) if link else "",
                     "sector": "Game",

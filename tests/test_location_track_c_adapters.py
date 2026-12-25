@@ -22,6 +22,61 @@ def test_teamtailor_jsonld_keeps_delft_netherlands_location() -> None:
     assert row["locationSummary"] == "Delft, NL"
 
 
+def test_jsonld_remote_job_uses_applicant_country_requirement() -> None:
+    html = """
+    <html><head><script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "JobPosting",
+      "title": "Support Escalations Specialist",
+      "url": "https://findgamejobs.com/job/greenhouse-roblox-8496858",
+      "hiringOrganization": {"name": "Roblox"},
+      "jobLocationType": "TELECOMMUTE",
+      "applicantLocationRequirements": [{"@type": "Country", "name": "Canada"}]
+    }
+    </script></head><body></body></html>
+    """
+
+    rows = parse_jobpostings_from_html(
+        html,
+        base_url="https://findgamejobs.com/job/greenhouse-roblox-8496858",
+        fallback_company="FindGameJobs",
+    )
+
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["country"] == "CA"
+    assert row["locationSummary"] == "Remote, CA"
+    assert row["workType"] == "Remote"
+
+
+def test_jsonld_remote_job_without_applicant_location_keeps_country_blank() -> None:
+    html = """
+    <html><head><script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "JobPosting",
+      "title": "Support Escalations Specialist",
+      "url": "https://findgamejobs.com/job/remote-no-country",
+      "hiringOrganization": {"name": "Roblox"},
+      "jobLocationType": "TELECOMMUTE"
+    }
+    </script></head><body></body></html>
+    """
+
+    rows = parse_jobpostings_from_html(
+        html,
+        base_url="https://findgamejobs.com/job/remote-no-country",
+        fallback_company="FindGameJobs",
+    )
+
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["country"] == ""
+    assert row["locationSummary"] == "Remote"
+    assert row["workType"] == "Remote"
+
+
 def test_google_sheets_city_only_row_uses_lookup_without_unknown_country() -> None:
     from src import jobs_fetcher as jf
 
