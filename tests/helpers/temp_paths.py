@@ -59,20 +59,27 @@ def _wait_for_test_background_workers(timeout_s: float = 5.0) -> None:
         "jobs-feed-cleanup-",
     )
     current = threading.current_thread()
-    deadline = time.monotonic() + max(0.0, float(timeout_s))
-    while True:
-        live = [
+
+    def _live() -> list[threading.Thread]:
+        return [
             thread
             for thread in threading.enumerate()
             if thread is not current and thread.is_alive() and thread.name.startswith(prefixes)
         ]
-        if not live:
-            return
+
+    live = _live()
+    if not live:
+        return
+    # Do not read a clock unless a worker exists: tests that patch global
+    # time.monotonic with a finite iterator still run workspace teardown.
+    deadline = time.perf_counter() + max(0.0, float(timeout_s))
+    while live:
         for thread in live:
-            remaining = deadline - time.monotonic()
+            remaining = deadline - time.perf_counter()
             if remaining <= 0:
                 return
             thread.join(timeout=min(0.1, remaining))
+        live = _live()
 
 
 def release_workspace_handles() -> None:
@@ -87,7 +94,13 @@ def release_workspace_handles() -> None:
     except ImportError:
         pass
     else:
-        stop_fetch_lifecycle_watchers(timeout_s=1.0)
+        # The stop helper reads time.monotonic even when there is nothing to
+        # stop, which breaks tests that replace it with a finite iterator.
+        if any(
+            thread.is_alive() and thread.name.startswith("fetch-lifecycle-watch-")
+            for thread in threading.enumerate()
+        ):
+            stop_fetch_lifecycle_watchers(timeout_s=1.0)
     _wait_for_test_background_workers()
     try:
         from src.bridge.storage_health import close_storage_stores
