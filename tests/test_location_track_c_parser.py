@@ -119,6 +119,26 @@ def test_track_c_normalized_details_keep_public_contract(
     assert details["locationSummary"] == summary
 
 
+def test_track_c_parser_decodes_iso3_and_country_only_compact_slugs() -> None:
+    cases = {
+        "GBR-London": ("London", "GB"),
+        "IRL-Dublin-Charlemont": ("Dublin", "IE"),
+        "AUS-Adelaide-Hindmarsh": ("Adelaide", "AU"),
+        "FIN-Helsinki-Ruoholahdenkatu": ("Helsinki", "FI"),
+        "JPN-Tokyo": ("Tokyo", "JP"),
+        "TWN-Taipei": ("Taipei", "TW"),
+        "NLD-Utrecht-Stadsplateau": ("Utrecht", "NL"),
+        "BEL-Zaventem-Da Vincilaan": ("Zaventem", "BE"),
+        "KOR-Seoul-SungRyung": ("Seoul", "KR"),
+        "S.Korea-Seoul": ("Seoul", "KR"),
+        "GBR-Bristol-Hartwell House": ("Bristol", "GB"),
+        "USA-SC": ("", "US"),
+        "New-Hampshire-US": ("", "US"),
+    }
+    for value, (city, country) in cases.items():
+        assert parse_generic_location_fields(value) == (city, country, ""), value
+
+
 def test_track_c_blank_unknown_remote_rules_never_invent_country() -> None:
     for value in ("", "   ", "Unknown", "N/A", "Remote"):
         details = normalize_location_details(value)

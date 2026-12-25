@@ -457,13 +457,56 @@ def _is_placeholder_location_value(value: Any) -> bool:
     return norm_text(text) in _PLACEHOLDER_TOKENS
 
 
+_ISO3_COUNTRY_CODES = dict(
+    entry.split(":")
+    for entry in (
+        "AFG:AF ALB:AL DZA:DZ AND:AD AGO:AO ARG:AR ARM:AM AUS:AU AUT:AT AZE:AZ "
+        "BHS:BS BHR:BH BGD:BD BRB:BB BLR:BY BEL:BE BLZ:BZ BEN:BJ BTN:BT BOL:BO "
+        "BIH:BA BWA:BW BRA:BR BRN:BN BGR:BG BFA:BF BDI:BI KHM:KH CMR:CM CAN:CA "
+        "CPV:CV CAF:CF TCD:TD CHL:CL CHN:CN COL:CO COM:KM COG:CG COD:CD CRI:CR "
+        "CIV:CI HRV:HR CUB:CU CYP:CY CZE:CZ DNK:DK DJI:DJ DMA:DM DOM:DO ECU:EC "
+        "EGY:EG SLV:SV GNQ:GQ ERI:ER EST:EE SWZ:SZ ETH:ET FJI:FJ FIN:FI FRA:FR "
+        "GAB:GA GMB:GM GEO:GE DEU:DE GHA:GH GRC:GR GRD:GD GTM:GT GIN:GN GNB:GW "
+        "GUY:GY HTI:HT HND:HN HUN:HU ISL:IS IND:IN IDN:ID IRN:IR IRQ:IQ IRL:IE "
+        "ISR:IL ITA:IT JAM:JM JPN:JP JOR:JO KAZ:KZ KEN:KE KIR:KI PRK:KP KOR:KR "
+        "KWT:KW KGZ:KG LAO:LA LVA:LV LBN:LB LSO:LS LBR:LR LBY:LY LIE:LI LTU:LT "
+        "LUX:LU MDG:MG MWI:MW MYS:MY MDV:MV MLI:ML MLT:MT MHL:MH MRT:MR MUS:MU "
+        "MEX:MX FSM:FM MDA:MD MCO:MC MNG:MN MNE:ME MAR:MA MOZ:MZ MMR:MM NAM:NA "
+        "NRU:NR NPL:NP NLD:NL NZL:NZ NIC:NI NER:NE NGA:NG MKD:MK NOR:NO OMN:OM "
+        "PAK:PK PLW:PW PSE:PS PAN:PA PNG:PG PRY:PY PER:PE PHL:PH POL:PL PRT:PT "
+        "QAT:QA ROU:RO RUS:RU RWA:RW KNA:KN LCA:LC VCT:VC WSM:WS SMR:SM STP:ST "
+        "SAU:SA SEN:SN SRB:RS SYC:SC SLE:SL SGP:SG SVK:SK SVN:SI SLB:SB SOM:SO "
+        "ZAF:ZA SSD:SS ESP:ES LKA:LK SDN:SD SUR:SR SWE:SE CHE:CH SYR:SY TWN:TW "
+        "TJK:TJ TZA:TZ THA:TH TLS:TL TGO:TG TON:TO TTO:TT TUN:TN TUR:TR TKM:TM "
+        "TUV:TV UGA:UG UKR:UA ARE:AE GBR:GB USA:US URY:UY UZB:UZ VUT:VU VAT:VA "
+        "VEN:VE VNM:VN YEM:YE ZMB:ZM ZWE:ZW HKG:HK MAC:MO GGY:GG JEY:JE IMN:IM "
+        "GIB:GI GRL:GL BMU:BM PRI:PR CYM:KY TCA:TC ABW:AW CUW:CW SXM:SX NCL:NC "
+        "PYF:PF GLP:GP MTQ:MQ REU:RE GUF:GF MAF:MF BES:BQ XKX:XK"
+    ).split()
+)
+_COUNTRY_TEXT_ALIASES = {"skorea": "KR", "nkorea": "KP"}
+
+
+def _explicit_text_country_code(text: str) -> str | None:
+    code = _uppercase_country_code(text)
+    if code is not None:
+        return code
+    upper = text.upper()
+    if upper in _ISO3_COUNTRY_CODES:
+        return _ISO3_COUNTRY_CODES[upper]
+    alias_key = re.sub(r"[^a-z]", "", text.lower())
+    if alias_key in _COUNTRY_TEXT_ALIASES:
+        return _COUNTRY_TEXT_ALIASES[alias_key]
+    return None
+
+
 def _normalize_country_fragment(value: Any) -> str:
     text = clean_text(value)
     if not text:
         return ""
-    code = _uppercase_country_code(text)
-    if code is not None:
-        return code
+    explicit_code = _explicit_text_country_code(text)
+    if explicit_code is not None:
+        return explicit_code
     if norm_text(text) in _PLACEHOLDER_TOKENS | {
         "remote",
         "worldwide",
@@ -1251,6 +1294,16 @@ def _compact_known_cities(parts: list[str]) -> list[tuple[int, int, int, str, st
 def _compact_structural_location(parts: list[str], prefix_country: str) -> tuple[str, str] | None:
     explicit = _compact_country_spans(parts, set())
     regions = _compact_region_spans(parts, set())
+    region_indexes = {index for _country, start, end, _ in regions for index in range(start, end)}
+    explicit = [
+        span
+        for span in explicit
+        if not (
+            span[2] - span[1] == 1
+            and span[1] in region_indexes
+            and parts[span[1]].lower() in _REGION_COUNTRY_CODE_COLLISIONS
+        )
+    ]
     country = normalize_country(prefix_country) if prefix_country else ""
     consumed: set[int] = set()
     if not country and explicit:
@@ -1267,9 +1320,10 @@ def _compact_structural_location(parts: list[str], prefix_country: str) -> tuple
         if span_country == country:
             consumed.update(range(start, end))
     city = clean_text(" ".join(part for index, part in enumerate(parts) if index not in consumed))
+    if not city:
+        return "", normalize_country(country)
     if (
-        not city
-        or _explicit_country_code(city)
+        _explicit_country_code(city)
         or not _is_plausibly_location_candidate(city)
         or not get_city_filter_option_values(city, country)
     ):
@@ -1280,6 +1334,7 @@ def _compact_structural_location(parts: list[str], prefix_country: str) -> tuple
 def _compact_location_from_token(token: str) -> tuple[str, str] | None:
     """Decode compact Workday-like location slugs using the lookup contracts."""
 
+    token = re.sub(r"(?i)^s\.korea(?=[-_])", "KOR", clean_text(token))
     parsed = _compact_slug_parts(token)
     if parsed is None:
         return None
