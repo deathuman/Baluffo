@@ -1100,11 +1100,25 @@ def _site_text_prose_reason(text: str, normalized: str, tokens: list[str]) -> st
     return ""
 
 
+def _is_canonical_city_country_summary(text: str) -> bool:
+    if text.count(",") != 1:
+        return False
+    city_part, country_part = (clean_text(part) for part in text.split(",", 1))
+    if not city_part or not re.fullmatch(r"[A-Z]{2}", country_part):
+        return False
+    from src.jobs.location_lookup import is_valid_country_code, lookup_city_country
+
+    if not is_valid_country_code(country_part):
+        return False
+    looked_up = lookup_city_country(city_part)
+    return bool(looked_up) and looked_up.upper() == country_part
+
+
 def _site_text_location_reason_impl(value: Any) -> str:
     text = clean_text(value)
     if not text:
         return ""
-    if is_city_noise_fragment(text):
+    if is_city_noise_fragment(text) or _is_canonical_city_country_summary(text):
         return ""
     normalized = _normalized_location_name(text)
     tokens = [token.casefold() for token in re.findall(r"[^\W_]+", normalized, flags=re.UNICODE)]

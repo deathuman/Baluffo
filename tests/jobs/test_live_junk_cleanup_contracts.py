@@ -241,6 +241,7 @@ def test_site_text_location_guard_rejects_live_junk_locations(value: str) -> Non
         "Querétaro",
         "San Francisco, US",
         "London, GB",
+        "Reykjavík, IS",
         "Toronto, ON, Canada",
         "Tokyo",
         "Remote",
