@@ -105,6 +105,7 @@ def _apply_lifecycle_state(
     effective_seed_from_existing_output: bool,
     lifecycle_finished_at: str,
     lifecycle_rows_owned: bool = False,
+    observed_entry_ids_out: set[str] | None = None,
 ) -> tuple[
     list[CanonicalJob],
     dict[str, dict[str, Any]],
@@ -147,6 +148,7 @@ def _apply_lifecycle_state(
         source_evidence=source_evidence,
         known_missing_evidence_sources=known_missing_evidence_sources,
         lifecycle_rows_owned=lifecycle_rows_owned,
+        observed_entry_ids_out=observed_entry_ids_out,
     )
 
 

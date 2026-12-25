@@ -939,6 +939,7 @@ def finalize_pipeline_run(
         for row in observed_for_lifecycle
         if clean_text(row_payload(row).get("availabilityId"))
     }
+    observed_lifecycle_entry_ids: set[str] = set()
     lifecycle_finished_at = now_iso()
     # ponytail: keep the pre-lifecycle CanonicalJob list so tombstone
     # reconciliation can index it without a full 40k+ to_dict() snapshot.
@@ -963,8 +964,10 @@ def finalize_pipeline_run(
                 effective_seed_from_existing_output=effective_seed_from_existing_output,
                 lifecycle_finished_at=lifecycle_finished_at,
                 lifecycle_rows_owned=lifecycle_rows_owned,
+                observed_entry_ids_out=observed_lifecycle_entry_ids,
             )
         )
+    observed_availability_ids |= observed_lifecycle_entry_ids
 
     # ponytail: ~500-700 MiB of dead references die here so the write-heavy
     # phases stay under the pi4-tight cap: identity_preparation's row and

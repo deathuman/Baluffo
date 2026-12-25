@@ -55,6 +55,7 @@ def _apply_active_lifecycle_rows(
     next_rows: dict[str, dict[str, Any]],
     finished_at: str,
     summary: dict[str, int],
+    observed_entry_ids_out: set[str] | None = None,
 ) -> set[str]:
     seen_keys: set[str] = set()
     if not payload_rows:
@@ -72,6 +73,10 @@ def _apply_active_lifecycle_rows(
         elif previous_status in {"likely_removed", "archived"}:
             summary["reappeared"] += 1
         next_rows[key] = _lifecycle_entry_from_active_job(row, previous, finished_at)
+        if observed_entry_ids_out is not None:
+            entry_id = clean_text(next_rows[key].get("availabilityId"))
+            if entry_id:
+                observed_entry_ids_out.add(entry_id)
         for alias in _normalize_availability_aliases(next_rows[key].get("availabilityAliases")):
             alias_index.setdefault(alias, key)
     return seen_keys
@@ -363,6 +368,7 @@ def apply_job_lifecycle_state(
     archive_retention_days: int = LIFECYCLE_ARCHIVE_RETENTION_DAYS,
     observed_rows: list[CanonicalJob] | None = None,
     lifecycle_rows_owned: bool = False,
+    observed_entry_ids_out: set[str] | None = None,
 ) -> tuple[
     list[CanonicalJob],
     dict[str, dict[str, Any]],
@@ -390,7 +396,13 @@ def apply_job_lifecycle_state(
         if LEGACY_ROW_COPY_ON_WRITE
         else [row_payload(row) for row in observed_source_rows]
     )
-    seen_keys = _apply_active_lifecycle_rows(observed_payload_rows, next_rows, finished_at, summary)
+    seen_keys = _apply_active_lifecycle_rows(
+        observed_payload_rows,
+        next_rows,
+        finished_at,
+        summary,
+        observed_entry_ids_out=observed_entry_ids_out,
+    )
     summary["carriedInitialized"] = _initialize_carried_lifecycle_rows(
         deduped_rows,
         next_rows,
