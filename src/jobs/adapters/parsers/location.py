@@ -546,7 +546,7 @@ def _explicit_text_country_code(text: str) -> str | None:
     if code is not None:
         return code
     upper = text.upper()
-    if upper in _ISO3_COUNTRY_CODES:
+    if text.isupper() and upper in _ISO3_COUNTRY_CODES:
         return _ISO3_COUNTRY_CODES[upper]
     alias_key = re.sub(r"[^a-z]", "", text.lower())
     if alias_key in _COUNTRY_TEXT_ALIASES:
