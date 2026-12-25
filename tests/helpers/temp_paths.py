@@ -82,13 +82,8 @@ def _wait_for_test_background_workers(timeout_s: float = 5.0) -> None:
         live = _live()
 
 
-def release_workspace_handles() -> None:
-    """Stop background test workers and close SQLite stores before deleting a folder.
-
-    A leaked fetch lifecycle watcher or storage store kept ``baluffo-runtime.db`` open
-    after a test, so Windows refused the delete and the old ``ignore_errors=True``
-    left the folder behind for good.
-    """
+def stop_active_test_workers() -> None:
+    """Stop fetch lifecycle watchers and join bridge workers that are still alive."""
     try:
         from src.bridge.task_launch_fetch_lifecycle import stop_fetch_lifecycle_watchers
     except ImportError:
@@ -102,6 +97,16 @@ def release_workspace_handles() -> None:
         ):
             stop_fetch_lifecycle_watchers(timeout_s=1.0)
     _wait_for_test_background_workers()
+
+
+def release_workspace_handles() -> None:
+    """Stop background test workers and close SQLite stores before deleting a folder.
+
+    A leaked fetch lifecycle watcher or storage store kept ``baluffo-runtime.db`` open
+    after a test, so Windows refused the delete and the old ``ignore_errors=True``
+    left the folder behind for good.
+    """
+    stop_active_test_workers()
     try:
         from src.bridge.storage_health import close_storage_stores
     except ImportError:
@@ -152,7 +157,7 @@ def remove_workspace_tmpdir(path: Path) -> None:
     target = Path(path)
     if not target.exists() and not target.is_symlink():
         return
-    release_workspace_handles()
+    stop_active_test_workers()
     failures: list[str] = []
     for attempt in range(_REMOVAL_ATTEMPTS):
         failures = _remove_once(target)
