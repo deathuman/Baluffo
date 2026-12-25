@@ -248,6 +248,17 @@ def test_track_c_guardrail_uses_explicit_title_location_when_fields_are_blank() 
             "source": "greenhouse_boards",
             "jobLink": "https://example.com/qa",
         },
+        {
+            "title": "音楽制作ディレクター／歌唱曲／東京",
+            "company": "Cygames",
+            "city": "",
+            "country": "",
+            "locations": [],
+            "locationSummary": "",
+            "workType": "Onsite",
+            "source": "hrmos",
+            "jobLink": "https://hrmos.co/pages/cygames/jobs/0000297",
+        },
     ]
     _apply_final_location_quality_guardrail(rows)
     assert (rows[0]["city"], rows[0]["country"], rows[0]["locationSummary"]) == (
@@ -266,6 +277,11 @@ def test_track_c_guardrail_uses_explicit_title_location_when_fields_are_blank() 
         "Singapore, SG",
     )
     assert (rows[3]["city"], rows[3]["country"], rows[3]["locationSummary"]) == ("", "", "")
+    assert (rows[4]["city"], rows[4]["country"], rows[4]["locationSummary"]) == (
+        "Tokyo",
+        "JP",
+        "Tokyo, JP",
+    )
     assert _apply_final_location_quality_guardrail(rows)["invalidLocationFieldCount"] == 0
 
 

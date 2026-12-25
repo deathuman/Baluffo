@@ -38,6 +38,42 @@ def test_hrmos_plugin_extracts_listing_rows_without_detail_fetch() -> None:
     assert rows[0]["country"] == "JP"
 
 
+def test_hrmos_plugin_reads_japanese_title_and_meta_locations() -> None:
+    from src.jobs.adapters.plugins.static import hrmos
+
+    html = """
+        <div>
+          <a href="/pages/cygames/jobs/0001">
+            <h2>3DCGアーティスト／東京</h2>
+            <span>正社員</span>
+          </a>
+          <a href="/pages/cygames/jobs/0002">
+            <h2>3DCGアーティスト／大阪</h2>
+            <span>正社員</span>
+          </a>
+          <a href="/pages/cygames/jobs/0003">
+            <h2>総務スタッフ</h2>
+            <span>東京都渋谷区</span>
+            <span>正社員</span>
+          </a>
+        </div>
+        """
+
+    rows = hrmos.run(
+        fetch_text=lambda _url, _timeout: html,
+        timeout_s=10,
+        retries=0,
+        backoff_s=0.0,
+        pages=["https://hrmos.co/pages/cygames/jobs"],
+        source_row={"id": "cygames", "name": "Cygames"},
+    )
+
+    assert len(rows) == 3
+    assert (rows[0]["city"], rows[0]["country"]) == ("Tokyo", "JP")
+    assert (rows[1]["city"], rows[1]["country"]) == ("Osaka", "JP")
+    assert (rows[2]["city"], rows[2]["country"]) == ("Tokyo", "JP")
+
+
 def test_hrmos_plugin_does_not_emit_full_prose_blob_as_location() -> None:
     from src.jobs.adapters.plugins.static import hrmos
 

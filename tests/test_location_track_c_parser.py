@@ -139,6 +139,25 @@ def test_track_c_parser_decodes_iso3_and_country_only_compact_slugs() -> None:
         assert parse_generic_location_fields(value) == (city, country, ""), value
 
 
+def test_track_c_japanese_locations_resolve_to_city_and_japan() -> None:
+    cases = {
+        "東京": ("Tokyo", "JP", "Tokyo, JP"),
+        "大阪": ("Osaka", "JP", "Osaka, JP"),
+        "佐賀": ("Saga", "JP", "Saga, JP"),
+        "東京都渋谷区": ("Tokyo", "JP", "Tokyo, JP"),
+        "大阪市": ("Osaka", "JP", "Osaka, JP"),
+        "福岡県福岡市": ("Fukuoka", "JP", "Fukuoka, JP"),
+        "佐賀県佐賀市": ("Saga", "JP", "Saga, JP"),
+    }
+    for value, (city, country, summary) in cases.items():
+        details = normalize_location_details(value)
+        assert (details["city"], details["country"], details["locationSummary"]) == (
+            city,
+            country,
+            summary,
+        ), value
+
+
 def test_track_c_blank_unknown_remote_rules_never_invent_country() -> None:
     for value in ("", "   ", "Unknown", "N/A", "Remote"):
         details = normalize_location_details(value)

@@ -485,6 +485,60 @@ _ISO3_COUNTRY_CODES = dict(
     ).split()
 )
 _COUNTRY_TEXT_ALIASES = {"skorea": "KR", "nkorea": "KP"}
+_JAPANESE_CITY_ALIASES = (
+    ("福岡県福岡市", "Fukuoka"),
+    ("佐賀県佐賀市", "Saga"),
+    ("東京都", "Tokyo"),
+    ("東京", "Tokyo"),
+    ("大阪府", "Osaka"),
+    ("大阪市", "Osaka"),
+    ("大阪", "Osaka"),
+    ("京都府", "Kyoto"),
+    ("京都市", "Kyoto"),
+    ("京都", "Kyoto"),
+    ("佐賀県", "Saga"),
+    ("佐賀市", "Saga"),
+    ("佐賀", "Saga"),
+    ("福岡市", "Fukuoka"),
+    ("福岡", "Fukuoka"),
+    ("札幌市", "Sapporo"),
+    ("札幌", "Sapporo"),
+    ("名古屋市", "Nagoya"),
+    ("名古屋", "Nagoya"),
+    ("横浜市", "Yokohama"),
+    ("横浜", "Yokohama"),
+    ("神戸市", "Kobe"),
+    ("神戸", "Kobe"),
+    ("仙台市", "Sendai"),
+    ("仙台", "Sendai"),
+    ("広島市", "Hiroshima"),
+    ("広島", "Hiroshima"),
+    ("那覇市", "Naha"),
+    ("那覇", "Naha"),
+    ("千葉市", "Chiba"),
+    ("千葉", "Chiba"),
+    ("さいたま市", "Saitama"),
+    ("川崎市", "Kawasaki"),
+    ("北九州市", "Kitakyushu"),
+)
+
+
+def _parse_japanese_location(value: Any) -> tuple[str, str, str] | None:
+    raw = clean_text(value)
+    if not raw or not any("\u3040" <= char <= "\u9fff" or char == "ー" for char in raw):
+        return None
+    text = re.sub(r"(?i)(?:\s*,\s*|\s+)(?:japan|日本|jp)$", "", raw).strip()
+    for token, city in _JAPANESE_CITY_ALIASES:
+        if text == token:
+            return city, "JP", ""
+        if not text.startswith(token):
+            continue
+        remainder = text[len(token) :].strip()
+        if not remainder or len(remainder) > 40:
+            continue
+        if re.fullmatch(r"[一-龯々0-9０-９\s　丁目番地号\-]+", remainder):
+            return city, "JP", ""
+    return None
 
 
 def _explicit_text_country_code(text: str) -> str | None:
@@ -695,7 +749,11 @@ def _iter_location_fragments(location_value: Any) -> list[str]:
             fragments.extend(_list_item_location_fragments(item))
         return fragments
     text = clean_text(location_value)
-    if not text or (site_text_location_reason(text) and _compact_location_from_token(text) is None):
+    if not text or (
+        site_text_location_reason(text)
+        and _compact_location_from_token(text) is None
+        and _parse_japanese_location(text) is None
+    ):
         return []
     return _split_pipe_fragments(text)
 
@@ -715,6 +773,8 @@ def _fragment_words(text: str, normalized: str) -> list[str]:
 
 
 def _fragment_matches_known_location(text: str, normalized: str) -> bool:
+    if _parse_japanese_location(text) is not None:
+        return True
     if normalized in _REMOTEISH_LOCATION_TOKENS or bool(lookup_city_country(text)):
         return True
     if _compact_location_from_token(text) is not None:
@@ -733,6 +793,8 @@ def _fragment_looks_like_location_value(fragment: Any) -> bool:
     text = clean_text(fragment)
     if not text:
         return False
+    if _parse_japanese_location(text) is not None:
+        return True
     normalized = _normalize_location_key(text)
     if normalized in {"unknown", "n/a", "na", "none"} and not _uppercase_country_code(text):
         return False
@@ -750,6 +812,8 @@ def _fragment_looks_like_location_value(fragment: Any) -> bool:
 
 
 def _fragment_is_rejected(fragment: str, normalized: str) -> bool:
+    if _parse_japanese_location(fragment) is not None:
+        return False
     if (
         normalized not in _REMOTEISH_LOCATION_TOKENS
         and is_city_noise_fragment(fragment)
@@ -909,6 +973,7 @@ def normalize_location_details(location_value: Any) -> dict[str, Any]:
         isinstance(location_value, str)
         and site_text_location_reason(location_value)
         and _compact_location_from_token(location_value) is None
+        and _parse_japanese_location(location_value) is None
     ):
         return {"city": "", "country": "", "locations": [], "locationSummary": ""}
     return _normalize_location_details_impl(location_value)
@@ -1488,6 +1553,9 @@ def _parse_plain_location_text(text: str) -> tuple[str, str, str]:
 
 def _parse_generic_location_fields_impl(location_value: Any) -> tuple[str, str, str]:
     text = clean_text(location_value)
+    japanese_location = _parse_japanese_location(text)
+    if japanese_location is not None:
+        return japanese_location
     if _is_placeholder_location_value(text):
         return "", "", ""
     normalized = _LOCATION_KEY_SEPARATOR_RE.sub(" ", norm_text(text)).strip()

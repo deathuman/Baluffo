@@ -25,7 +25,26 @@ _SPEC = SimpleStaticPlugin(
     default_company="HRMOS",
     parser_stale_hint="hrmos_listing_present_but_plugin_empty",
 )
-_LOCATION_TOKENS = ("remote", "tokyo", "japan", "osaka", "fukuoka", "kyoto", "sapporo", "nagoya")
+_LOCATION_TOKENS = (
+    "remote",
+    "tokyo",
+    "japan",
+    "osaka",
+    "fukuoka",
+    "kyoto",
+    "sapporo",
+    "nagoya",
+    "東京",
+    "大阪",
+    "佐賀",
+    "京都",
+    "福岡",
+    "札幌",
+    "名古屋",
+    "横浜",
+    "神戸",
+    "日本",
+)
 _CONTRACT_TOKENS = ("full", "contract", "intern", "temporary", "part-time")
 
 
@@ -58,6 +77,8 @@ def _parse_html(ctx: SimpleStaticContext) -> list[RawJob]:
         seen.add(absolute)
         meta = [segment for segment in segments if segment and segment != title]
         location, contract_type = _location_and_contract(meta)
+        if not location:
+            location = _location_from_title(title)
         location_details = normalize_location_details(location)
         jobs.append(
             static_job_row(
@@ -75,12 +96,29 @@ def _parse_html(ctx: SimpleStaticContext) -> list[RawJob]:
     return jobs
 
 
+def _location_from_title(title: str) -> str:
+    normalized = clean_text(title).replace("／", "/")
+    if "/" not in normalized:
+        return ""
+    tail = clean_text(normalized.rsplit("/", 1)[-1])
+    if not tail:
+        return ""
+    details = normalize_location_details(tail)
+    if clean_text(details.get("city")) or clean_text(details.get("country")):
+        return tail
+    return ""
+
+
 def _location_and_contract(meta: list[str]) -> tuple[str, str]:
     location = ""
     contract_type = ""
     for line in meta:
         lowered = line.lower()
-        if not location and len(line) <= 80 and any(token in lowered for token in _LOCATION_TOKENS):
+        if (
+            not location
+            and len(line) <= 80
+            and any(token in lowered or token in line for token in _LOCATION_TOKENS)
+        ):
             location = line
         if not contract_type and any(token in lowered for token in _CONTRACT_TOKENS):
             contract_type = line
