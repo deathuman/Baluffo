@@ -83,7 +83,7 @@ def test_bad_shape_policy_is_none_and_guardrail_empty(tmp_path, monkeypatch) -> 
 
 
 def test_the_loader_reads_the_rebound_storage_root_at_call_time(tmp_path, monkeypatch) -> None:
-    """`_sync_io_paths` rebinds `_io.DEFAULTS_DIR`; a by-value import ignored it."""
+    """Entrypoint path binding rebinds `_io.DEFAULTS_DIR`; a by-value import ignored it."""
     defaults = tmp_path / "data" / "defaults"
     defaults.mkdir(parents=True)
     (defaults / registry_data.KNOWN_TWIN_URLS_FILENAME).write_text(

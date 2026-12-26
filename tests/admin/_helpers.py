@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from src import admin_bridge
+from src import admin_bridge, source_registry_io
 from src.bridge import ACTIVE_SYNC_RUNS, ACTIVE_SYNC_THREADS, SYNC_STATE_LOCK
 from src.bridge.storage_health import close_storage_stores
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
@@ -47,7 +47,9 @@ _SOURCE_REGISTRY_RUNTIME_ATTRS = (
     "TOMBSTONES_PATH",
     "DISCOVERY_REPORT_PATH",
     "DISCOVERY_CANDIDATES_PATH",
+    "M5_STRATEGIC_BACKLOG_PATH",
     "APPROVAL_STATE_PATH",
+    "URL_PATCH_MANIFEST_PATH",
 )
 
 
@@ -121,13 +123,9 @@ def _runtime_config_for_test_root(root: Path) -> admin_bridge.RuntimeConfig:
 def _preserve_admin_bridge_runtime_attrs(monkeypatch: Any) -> None:
     for attr in _ADMIN_BRIDGE_RUNTIME_ATTRS:
         monkeypatch.setattr(admin_bridge, attr, getattr(admin_bridge, attr, None), raising=False)
-    for attr in _SOURCE_REGISTRY_RUNTIME_ATTRS:
-        monkeypatch.setattr(
-            admin_bridge.source_registry_module,
-            attr,
-            getattr(admin_bridge.source_registry_module, attr),
-            raising=False,
-        )
+    for module in (admin_bridge.source_registry_module, source_registry_io):
+        for attr in _SOURCE_REGISTRY_RUNTIME_ATTRS:
+            monkeypatch.setattr(module, attr, getattr(module, attr), raising=False)
 
 
 def patch_admin_bridge_paths(monkeypatch: Any, paths: AdminBridgeTestPaths) -> None:

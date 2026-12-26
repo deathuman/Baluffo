@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
+from src import source_registry_io
 from src.bridge import startup_work_budget, storage_health, storage_reclaim_triggers
 from src.bridge.server import runtime_state as bridge_runtime_state
 from src.bridge.stale_temp_cleanup import cleanup_stale_data_temps
@@ -23,6 +24,7 @@ from src.bridge.storage_task_rows import STORAGE_TASK_TYPES
 from src.jobs.pipeline_bootstrap import ensure_review_state_files
 from src.local_data_store import LocalDataPaths, LocalDataStore
 from src.shared.utils import parse_iso as _shared_parse_iso_from_utils
+from src.source_registry_io_paths import bind_source_registry_paths, source_registry_paths
 
 _PROC_ROOT = Path("/proc")
 BRIDGE_LAUNCH_MONO = 0.0
@@ -244,6 +246,7 @@ def configure_runtime_paths(config: Any, *, root_mod: Any) -> None:
     root_mod.RUNTIME_CONFIG = config
     data_dir = Path(config.data_dir).resolve()
     data_dir.mkdir(parents=True, exist_ok=True)
+    registry_paths = source_registry_paths(data_dir)
 
     root_mod.OPS_HISTORY_PATH = data_dir / "admin-run-history.json"
     root_mod.TASK_LIFECYCLE_PATH = data_dir / "admin-task-lifecycle.json"
@@ -266,30 +269,21 @@ def configure_runtime_paths(config: Any, *, root_mod: Any) -> None:
     root_mod.SYNC_RUNTIME_PATH = data_dir / root_mod.SYNC_RUNTIME_PATH_DEFAULT.name
     root_mod.STARTUP_METRICS_PATH = data_dir / "desktop-startup-metrics.jsonl"
     root_mod.DESKTOP_UPDATE_STATE_PATH = data_dir / "updater" / "install-state.json"
-    root_mod.ACTIVE_PATH = data_dir / "source-registry-active.json"
-    root_mod.PENDING_PATH = data_dir / "source-registry-pending.json"
-    root_mod.DEFAULTS_DIR = data_dir / "defaults"
-    root_mod.ACTIVE_SEED_PATH = root_mod.DEFAULTS_DIR / "source-registry-active.seed.json"
-    root_mod.PENDING_SEED_PATH = root_mod.DEFAULTS_DIR / "source-registry-pending.seed.json"
-    root_mod.REJECTED_PATH = data_dir / "source-registry-rejected.json"
-    root_mod.DISCOVERY_CANDIDATES_PATH = data_dir / "source-discovery-candidates.json"
-    root_mod.TOMBSTONES_PATH = data_dir / "source-registry-tombstones.json"
-    root_mod.DISCOVERY_REPORT_PATH = data_dir / "source-discovery-report.json"
-    root_mod.APPROVAL_STATE_PATH = data_dir / "source-approval-state.json"
+    root_mod.ACTIVE_PATH = registry_paths.active_path
+    root_mod.PENDING_PATH = registry_paths.pending_path
+    root_mod.DEFAULTS_DIR = registry_paths.defaults_dir
+    root_mod.ACTIVE_SEED_PATH = registry_paths.active_seed_path
+    root_mod.PENDING_SEED_PATH = registry_paths.pending_seed_path
+    root_mod.REJECTED_PATH = registry_paths.rejected_path
+    root_mod.DISCOVERY_CANDIDATES_PATH = registry_paths.discovery_candidates_path
+    root_mod.TOMBSTONES_PATH = registry_paths.tombstones_path
+    root_mod.DISCOVERY_REPORT_PATH = registry_paths.discovery_report_path
+    root_mod.APPROVAL_STATE_PATH = registry_paths.approval_state_path
     root_mod.TASKS_CONFIG_PATH = Path(config.root) / ".vscode" / "tasks.json"
     ensure_review_state_files(data_dir)
 
-    root_mod.source_registry_module.DATA_DIR = data_dir
-    root_mod.source_registry_module.DEFAULTS_DIR = root_mod.DEFAULTS_DIR
-    root_mod.source_registry_module.ACTIVE_PATH = root_mod.ACTIVE_PATH
-    root_mod.source_registry_module.PENDING_PATH = root_mod.PENDING_PATH
-    root_mod.source_registry_module.ACTIVE_SEED_PATH = root_mod.ACTIVE_SEED_PATH
-    root_mod.source_registry_module.PENDING_SEED_PATH = root_mod.PENDING_SEED_PATH
-    root_mod.source_registry_module.REJECTED_PATH = root_mod.REJECTED_PATH
-    root_mod.source_registry_module.TOMBSTONES_PATH = root_mod.TOMBSTONES_PATH
-    root_mod.source_registry_module.DISCOVERY_REPORT_PATH = root_mod.DISCOVERY_REPORT_PATH
-    root_mod.source_registry_module.DISCOVERY_CANDIDATES_PATH = root_mod.DISCOVERY_CANDIDATES_PATH
-    root_mod.source_registry_module.APPROVAL_STATE_PATH = root_mod.APPROVAL_STATE_PATH
+    bind_source_registry_paths(root_mod.source_registry_module, data_dir)
+    bind_source_registry_paths(source_registry_io, data_dir)
     bridge_runtime_state.configure_runtime_paths(
         startup_metrics_path=root_mod.STARTUP_METRICS_PATH,
         desktop_local_data_store=LocalDataStore(LocalDataPaths.from_data_dir(data_dir)),

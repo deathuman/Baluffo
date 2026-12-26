@@ -7,8 +7,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 from src import source_registry_io as registry_io
 from src.bridge.discovery_registry_retry_queue import retry_report_snapshot
 from tests.bridge.test_discovery_service_hardening import _make_service
@@ -107,12 +105,8 @@ def _assert_queue_cleared(compressed_path: Path, retry_path: Path) -> None:
         assert json.load(handle)["retries"] == {}
 
 
-def test_drain_reads_and_clears_the_gzip_only_retry_file(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_drain_reads_and_clears_the_gzip_only_retry_file(tmp_path: Path) -> None:
     """The queue tests stub the writer; this one drains what production writes."""
-    monkeypatch.setattr(registry_io, "DATA_DIR", tmp_path)
     retry_path = tmp_path / _RETRY_NAME
     compressed_path = tmp_path / f"{_RETRY_NAME}.gz"
     registry_io.save_json_atomic(retry_path, _queued_payload("run-gzip"))
@@ -129,12 +123,8 @@ def test_drain_reads_and_clears_the_gzip_only_retry_file(
     _assert_queue_cleared(compressed_path, retry_path)
 
 
-def test_drain_migrates_a_legacy_plain_retry_file_to_gzip(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_drain_migrates_a_legacy_plain_retry_file_to_gzip(tmp_path: Path) -> None:
     """A queue written before the gzip allowlist is read, drained and migrated."""
-    monkeypatch.setattr(registry_io, "DATA_DIR", tmp_path)
     retry_path = tmp_path / _RETRY_NAME
     compressed_path = tmp_path / f"{_RETRY_NAME}.gz"
     retry_path.write_text(json.dumps(_queued_payload("run-legacy")), encoding="utf-8")

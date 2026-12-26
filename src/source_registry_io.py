@@ -1,10 +1,9 @@
 """JSON IO and path defaults for source registry files (thin coordinator).
 
 AI boundary owns: source registry file locations, JSON/JSONL persistence, backups, and storage
-metric recording; the public re-export surface and the DATA_DIR root-injection seam stay here.
+metric recording; the public re-export surface stays here.
 AI boundary implement in: this coordinator re-exports the implementation leaves (paths, load,
-journal, save); `source_registry._sync_io_paths` rebinds DATA_DIR on this module at runtime and
-the leaves read it back through this coordinator at call time.
+journal, save); path construction lives in ``source_registry_io_paths``.
 AI boundary search before contracts: source registry policy, source sync modules, bridge registry routes, and registry IO tests.
 AI boundary verify: `npm run lint:repo-guardrails` plus focused source registry IO tests.
 """
@@ -12,16 +11,10 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused source registry 
 from __future__ import annotations
 
 import os as os
-from importlib import reload as _reload
 from pathlib import Path
+from typing import Any
 
 from src import source_registry_io_paths as _paths_mod
-
-# source_registry._reload(_io) re-executes this coordinator on import so BALUFFO_DATA_DIR
-# overrides are honored; re-derive the env-sensitive path constants by reloading the
-# paths leaf (the single source of truth) before re-importing them.
-_reload(_paths_mod)
-
 from src.source_registry_io_journal import (
     _append_json_journal_record as _append_json_journal_record,
 )
@@ -44,10 +37,10 @@ from src.source_registry_io_journal import (
     _write_text_atomic as _write_text_atomic,
 )
 from src.source_registry_io_journal import (
-    cleanup_runtime_evidence_journals as cleanup_runtime_evidence_journals,
+    cleanup_runtime_evidence_journals as _cleanup_runtime_evidence_journals,
 )
 from src.source_registry_io_journal import (
-    compact_registry_journals as compact_registry_journals,
+    compact_registry_journals as _compact_registry_journals,
 )
 from src.source_registry_io_load import (
     REGISTRY_ABSENT_READ_STATUS as REGISTRY_ABSENT_READ_STATUS,
@@ -104,45 +97,6 @@ from src.source_registry_io_paths import (
     _WRITE_RETRY_BACKOFF_BASE_S as _WRITE_RETRY_BACKOFF_BASE_S,
 )
 from src.source_registry_io_paths import (
-    ACTIVE_PATH as ACTIVE_PATH,
-)
-from src.source_registry_io_paths import (
-    ACTIVE_SEED_PATH as ACTIVE_SEED_PATH,
-)
-from src.source_registry_io_paths import (
-    APPROVAL_STATE_PATH as APPROVAL_STATE_PATH,
-)
-from src.source_registry_io_paths import (
-    DATA_DIR as DATA_DIR,
-)
-from src.source_registry_io_paths import (
-    DEFAULTS_DIR as DEFAULTS_DIR,
-)
-from src.source_registry_io_paths import (
-    DISCOVERY_CANDIDATES_PATH as DISCOVERY_CANDIDATES_PATH,
-)
-from src.source_registry_io_paths import (
-    DISCOVERY_REPORT_PATH as DISCOVERY_REPORT_PATH,
-)
-from src.source_registry_io_paths import (
-    M5_STRATEGIC_BACKLOG_PATH as M5_STRATEGIC_BACKLOG_PATH,
-)
-from src.source_registry_io_paths import (
-    PENDING_PATH as PENDING_PATH,
-)
-from src.source_registry_io_paths import (
-    PENDING_SEED_PATH as PENDING_SEED_PATH,
-)
-from src.source_registry_io_paths import (
-    REJECTED_PATH as REJECTED_PATH,
-)
-from src.source_registry_io_paths import (
-    TOMBSTONES_PATH as TOMBSTONES_PATH,
-)
-from src.source_registry_io_paths import (
-    URL_PATCH_MANIFEST_PATH as URL_PATCH_MANIFEST_PATH,
-)
-from src.source_registry_io_paths import (
     _finish_write_failure as _finish_write_failure,
 )
 from src.source_registry_io_paths import (
@@ -155,7 +109,7 @@ from src.source_registry_io_paths import (
     _replace_path_with_retry as _replace_path_with_retry,
 )
 from src.source_registry_io_paths import (
-    ensure_data_dir as ensure_data_dir,
+    ensure_data_dir as _ensure_data_dir,
 )
 from src.source_registry_io_paths import (
     registry_seed_path_for as registry_seed_path_for,
@@ -175,6 +129,33 @@ from src.source_registry_io_save import (
 from src.source_registry_io_save import (
     save_registry_state_atomic as save_registry_state_atomic,
 )
+
+_PATHS = _paths_mod.source_registry_paths()
+ACTIVE_PATH = _PATHS.active_path
+ACTIVE_SEED_PATH = _PATHS.active_seed_path
+APPROVAL_STATE_PATH = _PATHS.approval_state_path
+DATA_DIR = _PATHS.data_dir
+DEFAULTS_DIR = _PATHS.defaults_dir
+DISCOVERY_CANDIDATES_PATH = _PATHS.discovery_candidates_path
+DISCOVERY_REPORT_PATH = _PATHS.discovery_report_path
+M5_STRATEGIC_BACKLOG_PATH = _PATHS.m5_strategic_backlog_path
+PENDING_PATH = _PATHS.pending_path
+PENDING_SEED_PATH = _PATHS.pending_seed_path
+REJECTED_PATH = _PATHS.rejected_path
+TOMBSTONES_PATH = _PATHS.tombstones_path
+URL_PATCH_MANIFEST_PATH = _PATHS.url_patch_manifest_path
+
+
+def ensure_data_dir(data_dir: Path | str | None = None) -> None:
+    _ensure_data_dir(DATA_DIR if data_dir is None else data_dir)
+
+
+def cleanup_runtime_evidence_journals(data_dir: Path | None = None) -> dict[str, Any]:
+    return _cleanup_runtime_evidence_journals(DATA_DIR if data_dir is None else data_dir)
+
+
+def compact_registry_journals(data_dir: Path | None = None) -> dict[str, Any]:
+    return _compact_registry_journals(DATA_DIR if data_dir is None else data_dir)
 
 
 def registry_storage_files(data_dir: Path | str) -> list[Path]:

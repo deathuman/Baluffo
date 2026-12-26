@@ -69,10 +69,9 @@ def known_twin_career_urls() -> set[str] | None:
     payload returns its URL set.
 
     The path resolves through the storage layer at call time (``DEFAULTS_DIR`` is
-    rebound at runtime by ``source_registry._sync_io_paths``), so this works in dev
+    configured by the path builder and entrypoint binding), so this works in dev
     and in the bundled app where the baseline ships under ``data/``. Importing the
-    module (rather than the value) is what makes that true: a `from ... import
-    DEFAULTS_DIR` snapshots the import-time path and ignores the rebinding.
+    module (rather than the value) keeps that separate lookup on the current path.
     """
     path = _io.DEFAULTS_DIR / KNOWN_TWIN_URLS_FILENAME
     if not path.exists():

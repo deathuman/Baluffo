@@ -5,7 +5,7 @@ builders (image/hash/delta), and append/compact writes.
 AI boundary implement in: this leaf for the journal; path helpers come from
 ``source_registry_io_paths.py``. Seam: loaders are resolved from
 ``source_registry_io_load.py`` inside functions to keep the module-level DAG acyclic,
-and DATA_DIR resolves through the coordinator so the runtime rebind is observed.
+and directory defaults resolve from the effective data root at the paths leaf.
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ from src.source_registry_io_paths import (
     _storage_base_name,
     _storage_metrics_data_dir_for,
     _uses_json_journal,
+    effective_data_dir,
     ensure_data_dir,
 )
 from src.storage_metrics import duration_ms, record_jsonl_write
@@ -67,9 +68,7 @@ def _unique_quarantine_path(quarantine_dir: Path, journal_path: Path) -> Path:
 def cleanup_runtime_evidence_journals(data_dir: Path | None = None) -> dict[str, Any]:
     """Quarantine stale journals that must not participate in runtime evidence reads."""
 
-    from src import source_registry_io as _srio
-
-    root = Path(data_dir) if data_dir is not None else _srio.DATA_DIR
+    root = effective_data_dir(data_dir)
     result: dict[str, Any] = {
         "checked": 0,
         "quarantined": [],
@@ -116,9 +115,7 @@ def _registry_journal_repair_payload(path: Path) -> Any:
 
 
 def compact_registry_journals(data_dir: Path | None = None) -> dict[str, Any]:
-    from src import source_registry_io as _srio
-
-    root = Path(data_dir or _srio.DATA_DIR)
+    root = effective_data_dir(data_dir)
     result: dict[str, Any] = {
         "ok": True,
         "checked": 0,
@@ -379,7 +376,7 @@ def _write_text_atomic(
 ) -> bool:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    ensure_data_dir()
+    ensure_data_dir(path.parent)
     tmp = path.with_suffix(path.suffix + f".{os.getpid()}.{time.time_ns()}.tmp")
     try:
         write_started_at = time.perf_counter()
@@ -428,7 +425,7 @@ def _append_json_journal_record(
         )
     journal_path = _json_journal_path_for(path)
     journal_path.parent.mkdir(parents=True, exist_ok=True)
-    ensure_data_dir()
+    ensure_data_dir(journal_path.parent)
     record_text = _registry_journal_record_text(
         path,
         payload,

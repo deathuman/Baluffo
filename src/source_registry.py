@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from importlib import reload as _reload
 from pathlib import Path
 from typing import Any
 
@@ -13,27 +12,27 @@ from src import source_registry_auto_approval as _auto
 from src import source_registry_canonicalize as _canonicalize
 from src import source_registry_identity as _identity
 from src import source_registry_io as _io
+from src import source_registry_io_paths as _paths
 from src import source_registry_policy as _policy
 from src import source_registry_state as _state
 from src.shared.utils import now_iso
 
-_io = _reload(_io)
-
-ACTIVE_PATH = _io.ACTIVE_PATH
-ACTIVE_SEED_PATH = _io.ACTIVE_SEED_PATH
+_PATHS = _paths.source_registry_paths()
+ACTIVE_PATH = _PATHS.active_path
+ACTIVE_SEED_PATH = _PATHS.active_seed_path
 sync_report_approval_counts = _auto.sync_report_approval_counts
 
-APPROVAL_STATE_PATH = _io.APPROVAL_STATE_PATH
-DATA_DIR = _io.DATA_DIR
-DEFAULTS_DIR = _io.DEFAULTS_DIR
-DISCOVERY_CANDIDATES_PATH = _io.DISCOVERY_CANDIDATES_PATH
-DISCOVERY_REPORT_PATH = _io.DISCOVERY_REPORT_PATH
-M5_STRATEGIC_BACKLOG_PATH = _io.M5_STRATEGIC_BACKLOG_PATH
-PENDING_PATH = _io.PENDING_PATH
-PENDING_SEED_PATH = _io.PENDING_SEED_PATH
-REJECTED_PATH = _io.REJECTED_PATH
-TOMBSTONES_PATH = _io.TOMBSTONES_PATH
-URL_PATCH_MANIFEST_PATH = _io.URL_PATCH_MANIFEST_PATH
+APPROVAL_STATE_PATH = _PATHS.approval_state_path
+DATA_DIR = _PATHS.data_dir
+DEFAULTS_DIR = _PATHS.defaults_dir
+DISCOVERY_CANDIDATES_PATH = _PATHS.discovery_candidates_path
+DISCOVERY_REPORT_PATH = _PATHS.discovery_report_path
+M5_STRATEGIC_BACKLOG_PATH = _PATHS.m5_strategic_backlog_path
+PENDING_PATH = _PATHS.pending_path
+PENDING_SEED_PATH = _PATHS.pending_seed_path
+REJECTED_PATH = _PATHS.rejected_path
+TOMBSTONES_PATH = _PATHS.tombstones_path
+URL_PATCH_MANIFEST_PATH = _PATHS.url_patch_manifest_path
 REGISTRY_ABSENT_READ_STATUS = _io.REGISTRY_ABSENT_READ_STATUS
 REGISTRY_CORRUPT_READ_STATUSES = _io.REGISTRY_CORRUPT_READ_STATUSES
 SourceRegistryCorruptError = _io.SourceRegistryCorruptError
@@ -122,25 +121,15 @@ transition_registry_to_pending = _state.transition_registry_to_pending
 transition_registry_to_rejected = _state.transition_registry_to_rejected
 
 
-def _sync_io_paths() -> None:
-    _io.DATA_DIR = DATA_DIR
-    _io.DEFAULTS_DIR = DATA_DIR / "defaults"
-    _io.ACTIVE_SEED_PATH = _io.DEFAULTS_DIR / "source-registry-active.seed.json"
-    _io.PENDING_SEED_PATH = _io.DEFAULTS_DIR / "source-registry-pending.seed.json"
-
-
 def ensure_data_dir() -> None:
-    _sync_io_paths()
-    _io.ensure_data_dir()
+    _io.ensure_data_dir(DATA_DIR)
 
 
 def cleanup_runtime_evidence_journals(data_dir: Path | None = None) -> dict[str, Any]:
-    _sync_io_paths()
     return _io.cleanup_runtime_evidence_journals(DATA_DIR if data_dir is None else data_dir)
 
 
 def save_json_atomic(path: Path, payload: Any, **kwargs: Any) -> None:
-    _sync_io_paths()
     _io.save_json_atomic(path, payload, **kwargs)
 
 
@@ -151,7 +140,6 @@ def save_registry_state_atomic(
     state: dict[str, list[dict[str, Any]]],
     **kwargs: Any,
 ) -> None:
-    _sync_io_paths()
     _io.save_registry_state_atomic(active_path, pending_path, rejected_path, state, **kwargs)
 
 
@@ -194,7 +182,6 @@ def apply_discovery_approval_to_authority(
     current_state: dict[str, Any] | None = None,
     current_state_signature: Any | None = None,
 ) -> tuple[dict[str, list[dict[str, Any]]], int, str]:
-    _sync_io_paths()
     return _authority_apply.apply_discovery_approval_to_authority(
         active_path=active_path,
         pending_path=pending_path,
@@ -228,8 +215,9 @@ __all__ = [
         "_canonicalize",
         "_identity",
         "_io",
+        "_PATHS",
+        "_paths",
         "_policy",
-        "_reload",
         "_state",
     }
 ]

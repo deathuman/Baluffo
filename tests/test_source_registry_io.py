@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ from typing import Any
 
 import pytest
 
+import src.source_registry as source_registry_mod
 import src.source_registry_io as registry_io
 import src.source_registry_io_journal as registry_io_journal
 import src.source_registry_io_paths as registry_io_paths
@@ -58,20 +60,11 @@ def test_lean_registry_metadata_write_lock_does_not_fail_required_registry_write
 
 def test_load_json_object_ignores_stale_non_registry_journal(tmp_path: Path) -> None:
     path = tmp_path / "source-approval-state.json"
-    stale_journal_payload = {
-        "runId": "fetch_1",
-        "finishedAt": "",
-        "summary": {"outputCount": 0},
-    }
-    current_payload = {
-        "runId": "fetch_1",
-        "finishedAt": "2026-05-08T09:56:02+02:00",
-        "summary": {"outputCount": 34879},
-    }
+    stale_journal_payload = {"runId": "fetch_1", "finishedAt": "", "summary": {"outputCount": 0}}
+    current_payload = {"runId": "fetch_1", "finishedAt": "done", "summary": {"outputCount": 34879}}
 
     path.with_name("source-approval-state.jsonl").write_text(
-        registry_io._json_journal_record_text(stale_journal_payload),
-        encoding="utf-8",
+        registry_io._json_journal_record_text(stale_journal_payload), encoding="utf-8"
     )
     path.write_text(json.dumps(current_payload), encoding="utf-8")
     journal_path = path.with_name("source-approval-state.jsonl")
@@ -83,21 +76,12 @@ def test_load_json_object_ignores_stale_non_registry_journal(tmp_path: Path) -> 
 
 def test_load_json_object_ignores_newer_non_registry_journal(tmp_path: Path) -> None:
     path = tmp_path / "source-approval-state.json"
-    stale_base_payload = {
-        "runId": "fetch_1",
-        "finishedAt": "",
-        "summary": {"outputCount": 0},
-    }
-    current_journal_payload = {
-        "runId": "fetch_1",
-        "finishedAt": "2026-05-08T09:56:02+02:00",
-        "summary": {"outputCount": 34879},
-    }
+    stale_base_payload = {"runId": "fetch_1", "finishedAt": "", "summary": {"outputCount": 0}}
+    current_payload = {"runId": "fetch_1", "finishedAt": "done", "summary": {"outputCount": 34879}}
 
     path.write_text(json.dumps(stale_base_payload), encoding="utf-8")
     path.with_name("source-approval-state.jsonl").write_text(
-        registry_io._json_journal_record_text(current_journal_payload),
-        encoding="utf-8",
+        registry_io._json_journal_record_text(current_payload), encoding="utf-8"
     )
     journal_path = path.with_name("source-approval-state.jsonl")
     os.utime(path, (1000, 1000))
@@ -136,19 +120,12 @@ def test_load_json_array_uses_newer_journal_when_canonical_is_stale(tmp_path: Pa
 
 def test_load_runtime_evidence_reads_canonical_only_ignores_journal(tmp_path: Path) -> None:
     path = tmp_path / "jobs-fetch-report.json"
-    journal_payload = {
-        "runId": "fetch_1",
-        "finishedAt": "",
-    }
-    canonical_payload = {
-        "runId": "fetch_1",
-        "finishedAt": "2026-05-08T09:56:02+02:00",
-    }
+    journal_payload = {"runId": "fetch_1", "finishedAt": ""}
+    canonical_payload = {"runId": "fetch_1", "finishedAt": "2026-05-08T09:56:02+02:00"}
 
     path.write_text(json.dumps(canonical_payload), encoding="utf-8")
     path.with_name("jobs-fetch-report.jsonl").write_text(
-        registry_io._json_journal_record_text(journal_payload),
-        encoding="utf-8",
+        registry_io._json_journal_record_text(journal_payload), encoding="utf-8"
     )
     # Make journal newer than canonical
     journal_path = path.with_name("jobs-fetch-report.jsonl")
@@ -182,9 +159,7 @@ def test_save_json_atomic_does_not_journal_runtime_evidence(
     assert registry_io.load_runtime_evidence(path, {}) == payload
 
 
-def test_save_json_atomic_does_not_journal_runtime_evidence_array(
-    tmp_path: Path,
-) -> None:
+def test_save_json_atomic_does_not_journal_runtime_evidence_array(tmp_path: Path) -> None:
     path = tmp_path / "source-discovery-candidates.json"
     payload = [{"id": "candidate-1", "name": "Candidate"}, "ignored"]
 
@@ -192,14 +167,10 @@ def test_save_json_atomic_does_not_journal_runtime_evidence_array(
 
     assert path.exists()
     assert not path.with_suffix(".jsonl").exists()
-    assert registry_io.load_runtime_evidence_array(path, []) == [
-        {"id": "candidate-1", "name": "Candidate"}
-    ]
+    assert registry_io.load_runtime_evidence_array(path, []) == payload[:1]
 
 
-def test_load_json_array_rejects_discovery_candidates_runtime_evidence(
-    tmp_path: Path,
-) -> None:
+def test_load_json_array_rejects_discovery_candidates_runtime_evidence(tmp_path: Path) -> None:
     path = tmp_path / "source-discovery-candidates.json"
     path.write_text(json.dumps([{"id": "candidate-1"}]), encoding="utf-8")
 
@@ -216,8 +187,7 @@ def test_save_json_atomic_runtime_evidence_noop_ignores_stale_journal(
     stale_journal_payload = {"runId": "fetch_1", "finishedAt": ""}
     path.write_text(json.dumps(canonical_payload), encoding="utf-8")
     path.with_name("jobs-fetch-report.jsonl").write_text(
-        registry_io._json_journal_record_text(stale_journal_payload),
-        encoding="utf-8",
+        registry_io._json_journal_record_text(stale_journal_payload), encoding="utf-8"
     )
     os.utime(path, (1000, 1000))
     os.utime(path.with_name("jobs-fetch-report.jsonl"), (2000, 2000))
@@ -257,8 +227,7 @@ def test_append_json_journal_record_rewrites_before_hard_cap(
     current_payload = [{"id": "current", "name": "Current"}]
     monkeypatch.setattr(registry_io_journal, "_JSON_JOURNAL_HARD_MAX_BYTES", 128)
     journal_path.write_text(
-        registry_io._json_journal_record_text(stale_payload) * 2,
-        encoding="utf-8",
+        registry_io._json_journal_record_text(stale_payload) * 2, encoding="utf-8"
     )
 
     registry_io._append_json_journal_record(path, current_payload)
@@ -273,9 +242,8 @@ def test_append_json_journal_record_hard_cap_failure_does_not_append(
 ) -> None:
     path = tmp_path / "source-registry-active.json"
     journal_path = tmp_path / "source-registry-active.jsonl"
-    original_journal = registry_io._json_journal_record_text(
-        [{"id": "stale", "name": "Stale" * 20}]
-    )
+    stale = [{"id": "stale", "name": "Stale" * 20}]
+    original_journal = registry_io._json_journal_record_text(stale)
     journal_path.write_text(original_journal, encoding="utf-8")
     monkeypatch.setattr(registry_io_journal, "_JSON_JOURNAL_HARD_MAX_BYTES", 128)
     monkeypatch.setattr(registry_io_paths, "_WRITE_RETRY_ATTEMPTS", 1)
@@ -287,10 +255,7 @@ def test_append_json_journal_record_hard_cap_failure_does_not_append(
     )
 
     with pytest.raises(PermissionError, match="journal locked"):
-        registry_io._append_json_journal_record(
-            path,
-            [{"id": "current", "name": "Current"}],
-        )
+        registry_io._append_json_journal_record(path, [{"id": "current", "name": "Current"}])
 
     assert journal_path.read_text(encoding="utf-8") == original_journal
 
@@ -302,8 +267,7 @@ def test_compact_json_journal_if_needed_uses_required_policy(
     path = tmp_path / "source-registry-tombstones.json"
     journal_path = tmp_path / "source-registry-tombstones.jsonl"
     journal_path.write_text(
-        registry_io._json_journal_record_text({"source-1": {"deletedAt": "old"}}),
-        encoding="utf-8",
+        registry_io._json_journal_record_text({"source-1": {"deletedAt": "old"}}), encoding="utf-8"
     )
     calls: list[str] = []
 
@@ -319,10 +283,7 @@ def test_compact_json_journal_if_needed_uses_required_policy(
     monkeypatch.setattr(registry_io_journal, "_JSON_JOURNAL_COMPACT_MAX_BYTES", 1)
     monkeypatch.setattr(registry_io_journal, "_write_text_atomic", write_text_atomic)
 
-    registry_io._compact_json_journal_if_needed(
-        path,
-        {"source-1": {"deletedAt": "current"}},
-    )
+    registry_io._compact_json_journal_if_needed(path, {"source-1": {"deletedAt": "current"}})
 
     assert calls == [registry_io._WRITE_POLICY_REQUIRED]
 
@@ -350,9 +311,7 @@ def test_compact_registry_journals_rewrites_oversized_registry_journal(
     assert registry_io._load_json_journal_latest_payload(path) == payload_two
 
 
-def test_cleanup_runtime_evidence_journals_quarantines_known_stale_journals(
-    tmp_path: Path,
-) -> None:
+def test_cleanup_runtime_evidence_journals_quarantines_known_stale_journals(tmp_path: Path) -> None:
     stale_report_journal = tmp_path / "jobs-fetch-report.jsonl"
     stale_candidates_journal = tmp_path / "source-discovery-candidates.jsonl"
     stale_sync_journal = tmp_path / "sync-live-task.jsonl"
@@ -380,3 +339,62 @@ def test_cleanup_runtime_evidence_journals_quarantines_known_stale_journals(
         "sync-live-task",
     }
     assert all(Path(row["quarantinePath"]).exists() for row in result["quarantined"])
+
+
+def test_two_root_paths_follow_sequential_imports(tmp_path, monkeypatch):
+    a, b = ((tmp_path / name).resolve() for name in ("a", "b"))
+    monkeypatch.setenv("BALUFFO_DATA_DIR", str(a))
+    registry = importlib.reload(source_registry_mod)
+    io_mod = importlib.reload(registry_io)
+    assert (registry.DATA_DIR, io_mod.DATA_DIR) == (a, a)
+    assert registry.ACTIVE_SEED_PATH == a / "defaults" / "source-registry-active.seed.json"
+    monkeypatch.setenv("BALUFFO_DATA_DIR", str(b))
+    registry = importlib.reload(source_registry_mod)
+    io_mod = importlib.reload(registry_io)
+    assert (registry.DATA_DIR, io_mod.DATA_DIR) == (b, b)
+    assert io_mod.URL_PATCH_MANIFEST_PATH == b / "url-patch-manifest.json"
+    monkeypatch.undo()
+    importlib.reload(source_registry_mod)
+    importlib.reload(registry_io)
+
+
+def test_two_root_entrypoint_and_explicit_paths_stay_isolated(tmp_path, monkeypatch):
+    from tests.admin._helpers import admin_bridge_test_paths, patch_admin_bridge_paths
+
+    a, b = ((tmp_path / name).resolve() for name in ("a", "b"))
+    monkeypatch.setenv("BALUFFO_DATA_DIR", str(a))
+    patch_admin_bridge_paths(monkeypatch, admin_bridge_test_paths(b))
+    assert (source_registry_mod.DATA_DIR, registry_io.DATA_DIR) == (b, b)
+    assert source_registry_mod.DEFAULTS_DIR == b / "defaults"
+    assert registry_io.URL_PATCH_MANIFEST_PATH == b / "url-patch-manifest.json"
+    registry_io.ensure_data_dir()
+    assert b.is_dir() and not a.exists()
+    seed = a / "defaults" / "source-registry-active.seed.json"
+    seed.parent.mkdir(parents=True)
+    seed.write_text(json.dumps([{"id": "seed-a", "adapter": "static"}]), encoding="utf-8")
+    runtime = a / "source-registry-active.json"
+    assert registry_io.load_json_array(runtime, [])[0]["id"] == "seed-a"
+    registry_io.save_json_atomic(runtime, [{"id": "runtime-a", "adapter": "static"}])
+    assert registry_io.load_json_array(runtime, [])[0]["id"] == "runtime-a"
+    assert (a / "storage-metrics.jsonl").exists()
+    assert not (b / "storage-metrics.jsonl").exists()
+    stored = a / "source-registry-active.json.gz"
+    original = stored.read_bytes()
+
+    def locked(*_args, **_kwargs):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(registry_io_paths, "_replace_path_with_retry", locked)
+    with pytest.raises(PermissionError):
+        registry_io_save._write_json_payload_atomic(runtime, [{"id": "failed"}])
+    assert stored.read_bytes() == original
+    assert not (b / "source-registry-active.json.gz").exists()
+    assert not (b / "source-registry-active.json").exists()
+    for root in (a, b):
+        (root / "jobs-fetch-report.jsonl").write_text("{}\n", encoding="utf-8")
+    cleanup = registry_io.cleanup_runtime_evidence_journals()
+    assert cleanup["ok"] is True and not (b / "jobs-fetch-report.jsonl").exists()
+    assert (a / "jobs-fetch-report.jsonl").exists()
+    compact = registry_io.compact_registry_journals()
+    assert compact["ok"] is True
+    assert all(row["path"].startswith(str(b)) for row in compact["skipped"])

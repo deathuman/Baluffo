@@ -119,7 +119,7 @@ def _write_json_payload_atomic(
     path = Path(path)
     target = _gzip_path_for(path) if _uses_gzip_storage(path) else path
     path.parent.mkdir(parents=True, exist_ok=True)
-    ensure_data_dir()
+    ensure_data_dir(path.parent)
     # Use a unique temp file per write to avoid collisions across threads/processes.
     tmp = target.with_suffix(target.suffix + f".{os.getpid()}.{time.time_ns()}.tmp")
     try:

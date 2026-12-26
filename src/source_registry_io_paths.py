@@ -1,11 +1,11 @@
 """Source registry paths, lean row shaping, and write-retry foundations.
 
-AI boundary owns: DATA_DIR-derived path constants, storage-format classification (gzip /
-journal / lean registry), lean-registry row shaping, and the atomic-write retry engine.
+AI boundary owns: paths derived from the effective data root, storage-format classification
+(gzip / journal / lean registry), lean-registry row shaping, and the atomic-write retry engine.
 AI boundary implement in: this base leaf for storage foundations; loaders live in
 ``source_registry_io_load.py`` and the journal subsystem in ``source_registry_io_journal.py``.
-AI boundary seam: DATA_DIR is rebound at runtime by ``source_registry._sync_io_paths`` — this
-leaf resolves it through the coordinator at call time.
+AI boundary seam: ``source_registry_paths`` is the single path construction rule; environment
+overrides resolve from the effective root at import, configured roots are passed explicitly.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import inspect
 import os
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -21,19 +22,92 @@ from src.baluffo_config import get_storage_defaults
 
 _STORAGE_DEFAULTS = get_storage_defaults()
 _DEFAULT_DATA_DIR = _STORAGE_DEFAULTS["data_dir"]
-DATA_DIR = Path(os.getenv("BALUFFO_DATA_DIR") or _DEFAULT_DATA_DIR).expanduser().resolve()
-DEFAULTS_DIR = DATA_DIR / "defaults"
-ACTIVE_PATH = DATA_DIR / "source-registry-active.json"
-PENDING_PATH = DATA_DIR / "source-registry-pending.json"
-ACTIVE_SEED_PATH = DEFAULTS_DIR / "source-registry-active.seed.json"
-PENDING_SEED_PATH = DEFAULTS_DIR / "source-registry-pending.seed.json"
-REJECTED_PATH = DATA_DIR / "source-registry-rejected.json"
-DISCOVERY_REPORT_PATH = DATA_DIR / "source-discovery-report.json"
-DISCOVERY_CANDIDATES_PATH = DATA_DIR / "source-discovery-candidates.json"
-M5_STRATEGIC_BACKLOG_PATH = DATA_DIR / "m5-strategic-backlog.json"
-URL_PATCH_MANIFEST_PATH = DATA_DIR / "url-patch-manifest.json"
-APPROVAL_STATE_PATH = DATA_DIR / "source-approval-state.json"
-TOMBSTONES_PATH = DATA_DIR / "source-registry-tombstones.json"
+
+
+@dataclass(frozen=True)
+class SourceRegistryPaths:
+    data_dir: Path
+    defaults_dir: Path
+    active_path: Path
+    pending_path: Path
+    active_seed_path: Path
+    pending_seed_path: Path
+    rejected_path: Path
+    discovery_report_path: Path
+    discovery_candidates_path: Path
+    m5_strategic_backlog_path: Path
+    url_patch_manifest_path: Path
+    approval_state_path: Path
+    tombstones_path: Path
+
+
+def effective_data_dir(data_dir: Path | str | None = None) -> Path:
+    raw = data_dir if data_dir is not None else os.getenv("BALUFFO_DATA_DIR") or _DEFAULT_DATA_DIR
+    return Path(raw).expanduser().resolve()
+
+
+def source_registry_paths(data_dir: Path | str | None = None) -> SourceRegistryPaths:
+    """Build every registry path from one effective data root."""
+    root = effective_data_dir(data_dir)
+    defaults = root / "defaults"
+    return SourceRegistryPaths(
+        data_dir=root,
+        defaults_dir=defaults,
+        active_path=root / "source-registry-active.json",
+        pending_path=root / "source-registry-pending.json",
+        active_seed_path=defaults / "source-registry-active.seed.json",
+        pending_seed_path=defaults / "source-registry-pending.seed.json",
+        rejected_path=root / "source-registry-rejected.json",
+        discovery_report_path=root / "source-discovery-report.json",
+        discovery_candidates_path=root / "source-discovery-candidates.json",
+        m5_strategic_backlog_path=root / "m5-strategic-backlog.json",
+        url_patch_manifest_path=root / "url-patch-manifest.json",
+        approval_state_path=root / "source-approval-state.json",
+        tombstones_path=root / "source-registry-tombstones.json",
+    )
+
+
+_PATH_ATTRS = (
+    ("DATA_DIR", "data_dir"),
+    ("DEFAULTS_DIR", "defaults_dir"),
+    ("ACTIVE_PATH", "active_path"),
+    ("PENDING_PATH", "pending_path"),
+    ("ACTIVE_SEED_PATH", "active_seed_path"),
+    ("PENDING_SEED_PATH", "pending_seed_path"),
+    ("REJECTED_PATH", "rejected_path"),
+    ("DISCOVERY_REPORT_PATH", "discovery_report_path"),
+    ("DISCOVERY_CANDIDATES_PATH", "discovery_candidates_path"),
+    ("M5_STRATEGIC_BACKLOG_PATH", "m5_strategic_backlog_path"),
+    ("URL_PATCH_MANIFEST_PATH", "url_patch_manifest_path"),
+    ("APPROVAL_STATE_PATH", "approval_state_path"),
+    ("TOMBSTONES_PATH", "tombstones_path"),
+)
+
+
+def bind_source_registry_paths(
+    module: Any, data_dir: Path | str | None = None
+) -> SourceRegistryPaths:
+    """Bind one module's registry path attributes from the shared builder."""
+    paths = source_registry_paths(data_dir)
+    for attr_name, field_name in _PATH_ATTRS:
+        setattr(module, attr_name, getattr(paths, field_name))
+    return paths
+
+
+_PATHS = source_registry_paths()
+DATA_DIR = _PATHS.data_dir
+DEFAULTS_DIR = _PATHS.defaults_dir
+ACTIVE_PATH = _PATHS.active_path
+PENDING_PATH = _PATHS.pending_path
+ACTIVE_SEED_PATH = _PATHS.active_seed_path
+PENDING_SEED_PATH = _PATHS.pending_seed_path
+REJECTED_PATH = _PATHS.rejected_path
+DISCOVERY_REPORT_PATH = _PATHS.discovery_report_path
+DISCOVERY_CANDIDATES_PATH = _PATHS.discovery_candidates_path
+M5_STRATEGIC_BACKLOG_PATH = _PATHS.m5_strategic_backlog_path
+URL_PATCH_MANIFEST_PATH = _PATHS.url_patch_manifest_path
+APPROVAL_STATE_PATH = _PATHS.approval_state_path
+TOMBSTONES_PATH = _PATHS.tombstones_path
 
 _REGISTRY_SEED_NAMES = {
     "source-registry-active.json": "source-registry-active.seed.json",
@@ -97,10 +171,8 @@ _REGISTRY_JOURNAL_FILE_NAMES = {
 _RUNTIME_EVIDENCE_JOURNAL_QUARANTINE_DIR = "runtime-evidence-journal-quarantine"
 
 
-def ensure_data_dir() -> None:
-    from src import source_registry_io as _srio
-
-    _srio.DATA_DIR.mkdir(parents=True, exist_ok=True)
+def ensure_data_dir(data_dir: Path | str | None = None) -> None:
+    effective_data_dir(data_dir).mkdir(parents=True, exist_ok=True)
 
 
 def _storage_base_name(path: Path) -> str:
@@ -177,12 +249,8 @@ def source_registry_bucket_paths(
     data_dir: Path | str,
 ) -> tuple[Path, Path, Path]:
     """Active, pending, and rejected registry entrypoints under ``data_dir``."""
-    root = Path(data_dir).expanduser().resolve()
-    return (
-        root / Path(ACTIVE_PATH).name,
-        root / Path(PENDING_PATH).name,
-        root / Path(REJECTED_PATH).name,
-    )
+    paths = source_registry_paths(data_dir)
+    return paths.active_path, paths.pending_path, paths.rejected_path
 
 
 def _load_runtime_json_array(
@@ -397,12 +465,4 @@ def _replace_path_with_retry(
 
 
 def _storage_metrics_data_dir_for(path: Path) -> Path:
-    from src import source_registry_io as _srio
-
-    candidate = Path(path).expanduser().resolve()
-    data_dir = Path(_srio.DATA_DIR).expanduser().resolve()
-    try:
-        candidate.relative_to(data_dir)
-        return data_dir
-    except ValueError:
-        return candidate.parent
+    return Path(path).expanduser().resolve().parent
