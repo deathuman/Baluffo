@@ -960,7 +960,7 @@ class StaticFetchRunner:
             )
 
     def _prepare_listing_htmls_timed(self, page_url: str, result: dict[str, Any]) -> list[str]:
-        from src.jobs.adapters import static_listing as _sl
+        from src.jobs.adapters import html_parsers
 
         listing_meta = self.stage_state.batch_meta.get(page_url) or {}
         self.stats["listing_fetch_ms"] += int(listing_meta.get("durationMs") or 0)
@@ -1022,7 +1022,7 @@ class StaticFetchRunner:
                 remaining_budget_s=self.ctx.remaining_budget_s(),
             )
             if dynamic_listing_timeout_s > 0:
-                dynamic_listing_html = _sl.maybe_fetch_kojima_job_listing_html(
+                dynamic_listing_html = html_parsers.maybe_fetch_kojima_job_listing_html(
                     page_url=page_url,
                     page_html=html,
                     timeout_s=dynamic_listing_timeout_s,

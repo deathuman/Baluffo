@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from src.jobs.adapters import static_listing
+from src.jobs.adapters import html_parsers, static_listing, static_listing_plugin
 from src.jobs.adapters.static_runtime import StaticRunDeps, StaticSourceContext
 from src.jobs.adapters.static_runtime_support import (
     StaticHtmlFetcher,
@@ -151,6 +151,22 @@ def test_plugin_artifact_repair_does_not_swallow_unexpected_runtime_bug(
         )
 
 
+def test_invoke_static_plugin_passes_owner_kojima_listing_helper() -> None:
+    ctx = _make_static_context()
+    captured: dict[str, Any] = {}
+
+    class _Plugin:
+        def run(self, **kwargs: Any) -> list[dict[str, Any]]:
+            captured.update(kwargs)
+            return []
+
+    static_listing_plugin._invoke_static_plugin(ctx, _Plugin())
+
+    assert captured["maybe_fetch_kojima_job_listing_html"] is (
+        html_parsers.maybe_fetch_kojima_job_listing_html
+    )
+
+
 def test_dynamic_listing_fetch_swallows_expected_fetch_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -161,7 +177,7 @@ def test_dynamic_listing_fetch_swallows_expected_fetch_failure(
         raise RuntimeError("HTTP 500")
 
     monkeypatch.setattr(
-        static_listing,
+        html_parsers,
         "maybe_fetch_kojima_job_listing_html",
         maybe_fetch_kojima_job_listing_html,
     )
@@ -188,7 +204,7 @@ def test_dynamic_listing_fetch_does_not_swallow_unexpected_runtime_bug(
         raise RuntimeError("unexpected dynamic listing bug")
 
     monkeypatch.setattr(
-        static_listing,
+        html_parsers,
         "maybe_fetch_kojima_job_listing_html",
         maybe_fetch_kojima_job_listing_html,
     )

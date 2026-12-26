@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from src.jobs.adapters import static_listing
+from src.jobs.adapters import html_parsers
 from src.jobs.adapters.ats_signature_routing import (
     adapter_from_warning,
     detect_ats_signature,
@@ -237,7 +237,7 @@ def test_static_runner_stores_the_route_alongside_the_existing_warning(
     ctx = _context()
     runner = StaticFetchRunner(ctx)
     monkeypatch.setattr(
-        static_listing,
+        html_parsers,
         "maybe_fetch_kojima_job_listing_html",
         lambda **_kwargs: "",
     )

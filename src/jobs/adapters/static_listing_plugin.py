@@ -91,6 +91,7 @@ def _invoke_static_plugin(
     attributes yields an honest split without touching any plugin: network time reaches
     `listing_fetch_ms`, and the remainder of the invocation is the plugin's parsing.
     """
+    from src.jobs.adapters import html_parsers
     from src.jobs.adapters import static_listing as _sl
     from src.jobs.adapters.static_listing_flow import record_listing_read_validators
 
@@ -113,7 +114,7 @@ def _invoke_static_plugin(
             source_row=ctx.source,
             parse_jobpostings_from_html=_sl.parse_jobpostings_from_html,
             fetch_html_cached=fetch_html_cached,
-            maybe_fetch_kojima_job_listing_html=_sl.maybe_fetch_kojima_job_listing_html,
+            maybe_fetch_kojima_job_listing_html=html_parsers.maybe_fetch_kojima_job_listing_html,
             try_playwright=ctx.guarded_try_playwright(),
         )
     )
