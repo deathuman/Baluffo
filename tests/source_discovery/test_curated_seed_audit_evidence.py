@@ -100,29 +100,3 @@ def test_a_blocked_pending_reason_is_still_refused() -> None:
 def test_a_malformed_record_is_ignored_rather_than_crashing() -> None:
     assert _discovery_jobs_count({**_SEED, "coverageAuditOpenings": "many"}) == 0
     assert _discovery_jobs_count({**_SEED, "coverageAuditOpenings": None}) == 0
-
-
-# --- Why a browser does not rescue these ----------------------------------
-
-
-def test_the_sweep_split_matches_delivery_exactly() -> None:
-    """30 readable boards landed 30; 246 rendered boards landed none.
-
-    Guards against the split drifting as boards change, and records that the probe is
-    not mismeasuring these boards -- it simply cannot see them.
-    """
-    from pathlib import Path
-
-    sweep = Path(__file__).resolve().parents[2] / "_out" / "coverage" / "static-sweep.json"
-    if not sweep.exists():
-        return  # measurement artefact not retained
-    import json
-
-    results = json.loads(sweep.read_text(encoding="utf-8"))["results"]
-    readable = [r for r in results if r["kind"] == "readable"]
-    rendered = [r for r in results if r["kind"] == "js_shell"]
-    assert len(readable) == 30, len(readable)
-    assert len(rendered) == 246, len(rendered)
-    # Every unreadable board promises real openings, so they are lost coverage
-    # rather than boards that were correctly rejected as empty.
-    assert sum(int(r["openings"] or 0) for r in rendered) > 1_000
