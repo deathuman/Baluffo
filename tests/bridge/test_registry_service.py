@@ -276,8 +276,8 @@ def test_overlay_auto_demote_compacts_journal_to_single_record(
     pending_journal = pending_path.with_suffix(".jsonl")
     active_image = len(_registry_journal_record_text(active_path, [winner]).encode("utf-8"))
     pending_image = len(_registry_journal_record_text(pending_path, [twin]).encode("utf-8"))
-    compact_threshold = max(active_image, pending_image) + 1
-    monkeypatch.setattr("src.source_registry_io._JSON_JOURNAL_COMPACT_MAX_BYTES", compact_threshold)
+    limit = max(active_image, pending_image) + 1
+    monkeypatch.setattr("src.source_registry_io_journal._JSON_JOURNAL_COMPACT_MAX_BYTES", limit)
     converged = {"active": [winner], "pending": [twin], "rejected": []}
     for _ in range(5):
         sr.save_registry_state_atomic(active_path, pending_path, rejected_path, converged)
@@ -287,7 +287,7 @@ def test_overlay_auto_demote_compacts_journal_to_single_record(
         assert len(lines) == 1, f"journal accumulated {len(lines)} records"
         record = json.loads(lines[0])
         assert record["kind"] == "array_delta"  # single folded snapshot record
-        assert journal.stat().st_size <= compact_threshold
+        assert journal.stat().st_size <= limit
 
     # The compacted journal + folded base still load the converged state, and
     # the folded base file itself parses as a valid row array.

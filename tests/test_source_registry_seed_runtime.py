@@ -8,6 +8,8 @@ import pytest
 
 from src import source_registry as sr
 from src import source_registry_io as srio
+from src import source_registry_io_journal as srio_journal
+from src import source_registry_io_paths as srio_paths
 from src.jobs.common.sources import load_registry_from_file
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -274,7 +276,7 @@ def test_save_json_atomic_compacts_json_journal_for_object_payload(
     with workspace_tmpdir("source-registry") as tmp:
         root = Path(tmp)
         path = root / "source-registry-tombstones.json"
-        monkeypatch.setattr(srio, "_JSON_JOURNAL_COMPACT_MAX_BYTES", 1)
+        monkeypatch.setattr(srio_journal, "_JSON_JOURNAL_COMPACT_MAX_BYTES", 1)
 
         payload_one = {
             "source-1": {"deletedAt": "2026-04-01T00:00:00+00:00"},
@@ -312,8 +314,8 @@ def test_required_json_snapshot_replace_retries_and_succeeds(
         real_replace = srio.os.replace
         calls = 0
 
-        monkeypatch.setattr(srio, "_WRITE_RETRY_ATTEMPTS", 3)
-        monkeypatch.setattr(srio, "_WRITE_RETRY_BACKOFF_BASE_S", 0)
+        monkeypatch.setattr(srio_paths, "_WRITE_RETRY_ATTEMPTS", 3)
+        monkeypatch.setattr(srio_paths, "_WRITE_RETRY_BACKOFF_BASE_S", 0)
 
         def flaky_replace(src: Any, dst: Any) -> None:
             nonlocal calls
@@ -341,8 +343,8 @@ def test_required_json_snapshot_replace_persistent_failure_raises(
             "updatedAt": "2026-04-01T00:00:00+00:00",
         }
 
-        monkeypatch.setattr(srio, "_WRITE_RETRY_ATTEMPTS", 1)
-        monkeypatch.setattr(srio, "_WRITE_RETRY_BACKOFF_BASE_S", 0)
+        monkeypatch.setattr(srio_paths, "_WRITE_RETRY_ATTEMPTS", 1)
+        monkeypatch.setattr(srio_paths, "_WRITE_RETRY_BACKOFF_BASE_S", 0)
         monkeypatch.setattr(
             srio.os,
             "replace",
@@ -374,9 +376,9 @@ def test_required_journal_compaction_failure_raises_after_latest_payload_written
                 raise PermissionError("journal locked")
             real_replace(src, dst)
 
-        monkeypatch.setattr(srio, "_JSON_JOURNAL_COMPACT_MAX_BYTES", 1)
-        monkeypatch.setattr(srio, "_WRITE_RETRY_ATTEMPTS", 1)
-        monkeypatch.setattr(srio, "_WRITE_RETRY_BACKOFF_BASE_S", 0)
+        monkeypatch.setattr(srio_journal, "_JSON_JOURNAL_COMPACT_MAX_BYTES", 1)
+        monkeypatch.setattr(srio_paths, "_WRITE_RETRY_ATTEMPTS", 1)
+        monkeypatch.setattr(srio_paths, "_WRITE_RETRY_BACKOFF_BASE_S", 0)
         monkeypatch.setattr(srio.os, "replace", fail_journal_compaction_replace)
 
         with pytest.raises(PermissionError, match="journal locked"):
@@ -399,8 +401,8 @@ def test_required_journal_append_retries_and_succeeds(
         real_open = Path.open
         calls = 0
 
-        monkeypatch.setattr(srio, "_WRITE_RETRY_ATTEMPTS", 2)
-        monkeypatch.setattr(srio, "_WRITE_RETRY_BACKOFF_BASE_S", 0)
+        monkeypatch.setattr(srio_paths, "_WRITE_RETRY_ATTEMPTS", 2)
+        monkeypatch.setattr(srio_paths, "_WRITE_RETRY_BACKOFF_BASE_S", 0)
 
         def flaky_open(self: Path, *args: Any, **kwargs: Any):
             nonlocal calls
@@ -429,8 +431,8 @@ def test_required_journal_append_persistent_failure_raises(
         }
         real_open = Path.open
 
-        monkeypatch.setattr(srio, "_WRITE_RETRY_ATTEMPTS", 1)
-        monkeypatch.setattr(srio, "_WRITE_RETRY_BACKOFF_BASE_S", 0)
+        monkeypatch.setattr(srio_paths, "_WRITE_RETRY_ATTEMPTS", 1)
+        monkeypatch.setattr(srio_paths, "_WRITE_RETRY_BACKOFF_BASE_S", 0)
 
         def locked_journal_open(self: Path, *args: Any, **kwargs: Any):
             if self == journal_path:

@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 import src.source_registry_io as registry_io
+import src.source_registry_io_journal as registry_io_journal
 
 
 def _oversized_tombstone_journal(tmp_path: Path) -> Path:
@@ -21,9 +22,9 @@ def test_compact_registry_journals_reports_expected_write_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     journal_path = _oversized_tombstone_journal(tmp_path)
-    monkeypatch.setattr(registry_io, "_JSON_JOURNAL_COMPACT_MAX_BYTES", 1)
+    monkeypatch.setattr(registry_io_journal, "_JSON_JOURNAL_COMPACT_MAX_BYTES", 1)
     monkeypatch.setattr(
-        registry_io,
+        registry_io_journal,
         "_write_text_atomic",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(PermissionError("locked")),
     )
@@ -45,9 +46,9 @@ def test_compact_registry_journals_propagates_unexpected_runtime_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _oversized_tombstone_journal(tmp_path)
-    monkeypatch.setattr(registry_io, "_JSON_JOURNAL_COMPACT_MAX_BYTES", 1)
+    monkeypatch.setattr(registry_io_journal, "_JSON_JOURNAL_COMPACT_MAX_BYTES", 1)
     monkeypatch.setattr(
-        registry_io,
+        registry_io_journal,
         "_registry_journal_repair_payload",
         lambda _path: (_ for _ in ()).throw(RuntimeError("unexpected compaction bug")),
     )

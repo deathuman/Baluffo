@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 import src.source_registry_io as registry_io
+import src.source_registry_io_paths as registry_io_paths
 import src.source_registry_io_save as save_mod
 from src.source_registry_io_save import quarantine_registry_storage
 
@@ -33,8 +34,8 @@ def test_failed_replace_restores_the_existing_target(tmp_path: Path, monkeypatch
             raise PermissionError("target locked")
         real_replace(src, dst)
 
-    monkeypatch.setattr(registry_io, "_WRITE_RETRY_ATTEMPTS", 1)
-    monkeypatch.setattr(registry_io, "_WRITE_RETRY_BACKOFF_BASE_S", 0)
+    monkeypatch.setattr(registry_io_paths, "_WRITE_RETRY_ATTEMPTS", 1)
+    monkeypatch.setattr(registry_io_paths, "_WRITE_RETRY_BACKOFF_BASE_S", 0)
     monkeypatch.setattr(os, "replace", replace_that_rejects_the_candidate)
 
     with pytest.raises(PermissionError, match="target locked"):

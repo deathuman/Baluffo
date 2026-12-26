@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 import src.source_registry_io as registry_io
+import src.source_registry_io_journal as registry_io_journal
 import src.source_registry_io_paths as registry_io_paths
 import src.source_registry_io_save as registry_io_save
 
@@ -254,7 +255,7 @@ def test_append_json_journal_record_rewrites_before_hard_cap(
     journal_path = tmp_path / "source-registry-active.jsonl"
     stale_payload = [{"id": "stale", "name": "Stale" * 20}]
     current_payload = [{"id": "current", "name": "Current"}]
-    monkeypatch.setattr(registry_io, "_JSON_JOURNAL_HARD_MAX_BYTES", 128)
+    monkeypatch.setattr(registry_io_journal, "_JSON_JOURNAL_HARD_MAX_BYTES", 128)
     journal_path.write_text(
         registry_io._json_journal_record_text(stale_payload) * 2,
         encoding="utf-8",
@@ -276,9 +277,9 @@ def test_append_json_journal_record_hard_cap_failure_does_not_append(
         [{"id": "stale", "name": "Stale" * 20}]
     )
     journal_path.write_text(original_journal, encoding="utf-8")
-    monkeypatch.setattr(registry_io, "_JSON_JOURNAL_HARD_MAX_BYTES", 128)
-    monkeypatch.setattr(registry_io, "_WRITE_RETRY_ATTEMPTS", 1)
-    monkeypatch.setattr(registry_io, "_WRITE_RETRY_BACKOFF_BASE_S", 0)
+    monkeypatch.setattr(registry_io_journal, "_JSON_JOURNAL_HARD_MAX_BYTES", 128)
+    monkeypatch.setattr(registry_io_paths, "_WRITE_RETRY_ATTEMPTS", 1)
+    monkeypatch.setattr(registry_io_paths, "_WRITE_RETRY_BACKOFF_BASE_S", 0)
     monkeypatch.setattr(
         registry_io.os,
         "replace",
@@ -315,8 +316,8 @@ def test_compact_json_journal_if_needed_uses_required_policy(
         calls.append(policy)
         return True
 
-    monkeypatch.setattr(registry_io, "_JSON_JOURNAL_COMPACT_MAX_BYTES", 1)
-    monkeypatch.setattr(registry_io, "_write_text_atomic", write_text_atomic)
+    monkeypatch.setattr(registry_io_journal, "_JSON_JOURNAL_COMPACT_MAX_BYTES", 1)
+    monkeypatch.setattr(registry_io_journal, "_write_text_atomic", write_text_atomic)
 
     registry_io._compact_json_journal_if_needed(
         path,
@@ -339,7 +340,7 @@ def test_compact_registry_journals_rewrites_oversized_registry_journal(
         + registry_io._json_journal_record_text(payload_two),
         encoding="utf-8",
     )
-    monkeypatch.setattr(registry_io, "_JSON_JOURNAL_COMPACT_MAX_BYTES", 1)
+    monkeypatch.setattr(registry_io_journal, "_JSON_JOURNAL_COMPACT_MAX_BYTES", 1)
 
     result = registry_io.compact_registry_journals(tmp_path)
 

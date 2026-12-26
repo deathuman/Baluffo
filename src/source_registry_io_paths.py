@@ -188,9 +188,9 @@ def source_registry_bucket_paths(
 def _load_runtime_json_array(
     path: Path, default: list[dict[str, Any]] | None = None
 ) -> list[dict[str, Any]]:
-    from src import source_registry_io as _srio
+    from src import source_registry_io_load
 
-    return _srio.load_json_array(path, default)
+    return source_registry_io_load.load_json_array(path, default)
 
 
 def _lean_registry_core_row(row: dict[str, Any]) -> dict[str, Any]:
@@ -287,9 +287,7 @@ def _prepare_lean_registry_rows_for_batch_write(
 
 
 def _sleep_after_write_failure(attempt: int) -> None:
-    from src import source_registry_io as _srio
-
-    time.sleep(_srio._WRITE_RETRY_BACKOFF_BASE_S * (attempt + 1))
+    time.sleep(_WRITE_RETRY_BACKOFF_BASE_S * (attempt + 1))
 
 
 def _finish_write_failure(error: OSError, policy: str) -> bool:
@@ -299,10 +297,8 @@ def _finish_write_failure(error: OSError, policy: str) -> bool:
 
 
 def _run_write_with_retries(operation, *, policy: str = _WRITE_POLICY_REQUIRED) -> bool:
-    from src import source_registry_io as _srio
-
     last_error: OSError | None = None
-    for attempt in range(_srio._WRITE_RETRY_ATTEMPTS):
+    for attempt in range(_WRITE_RETRY_ATTEMPTS):
         try:
             operation()
             return True

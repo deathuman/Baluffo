@@ -3,9 +3,9 @@
 AI boundary owns: journal maintenance (quarantine cleanup, compaction), journal record
 builders (image/hash/delta), and append/compact writes.
 AI boundary implement in: this leaf for the journal; path helpers come from
-``source_registry_io_paths.py``. Seam: loaders and raw readers are resolved through the
-coordinator at call time to keep the module-level DAG acyclic, and DATA_DIR resolves
-through the coordinator so the runtime rebind is observed.
+``source_registry_io_paths.py``. Seam: loaders are resolved from
+``source_registry_io_load.py`` inside functions to keep the module-level DAG acyclic,
+and DATA_DIR resolves through the coordinator so the runtime rebind is observed.
 """
 
 from __future__ import annotations
@@ -18,8 +18,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from src import source_registry_io_paths
 from src.source_registry_io_paths import (
+    _JSON_JOURNAL_COMPACT_MAX_BYTES,
     _JSON_JOURNAL_DELTA_SCHEMA_VERSION,
+    _JSON_JOURNAL_HARD_MAX_BYTES,
     _JSON_JOURNAL_SCHEMA_VERSION,
     _REGISTRY_JOURNAL_FILE_NAMES,
     _RUNTIME_EVIDENCE_FILE_NAMES,
@@ -100,16 +103,16 @@ def _registry_journal_expects_array(path: Path) -> bool:
 
 
 def _registry_journal_repair_payload(path: Path) -> Any:
-    from src import source_registry_io as _srio
+    from src import source_registry_io_load
 
-    latest_payload = _srio._load_json_journal_latest_payload(path)
+    latest_payload = source_registry_io_load._load_json_journal_latest_payload(path)
     if _registry_journal_expects_array(path):
         if isinstance(latest_payload, list):
             return [dict(row) for row in latest_payload if isinstance(row, dict)]
-        return _srio.load_json_array(path, [])
+        return source_registry_io_load.load_json_array(path, [])
     if isinstance(latest_payload, dict):
         return dict(latest_payload)
-    return _srio.load_json_object(path, {})
+    return source_registry_io_load.load_json_object(path, {})
 
 
 def compact_registry_journals(data_dir: Path | None = None) -> dict[str, Any]:
@@ -132,7 +135,7 @@ def compact_registry_journals(data_dir: Path | None = None) -> dict[str, Any]:
                 result["skipped"].append({"path": str(journal_path), "reason": "missing"})
                 continue
             byte_size = journal_path.stat().st_size
-            if byte_size <= _srio._JSON_JOURNAL_COMPACT_MAX_BYTES:
+            if byte_size <= _JSON_JOURNAL_COMPACT_MAX_BYTES:
                 result["skipped"].append(
                     {
                         "path": str(journal_path),
@@ -141,8 +144,8 @@ def compact_registry_journals(data_dir: Path | None = None) -> dict[str, Any]:
                     }
                 )
                 continue
-            payload = _srio._registry_journal_repair_payload(path)
-            _srio._write_text_atomic(
+            payload = _registry_journal_repair_payload(path)
+            _write_text_atomic(
                 journal_path,
                 _registry_journal_record_text(path, payload),
                 policy=_WRITE_POLICY_REQUIRED,
@@ -233,12 +236,14 @@ def _registry_journal_base_payload(
     *,
     metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
 ) -> Any:
-    from src import source_registry_io as _srio
+    from src import source_registry_io_load
 
     if _registry_journal_expects_array(path):
-        rows = _srio._load_json_array_from_storage(path, [], metadata_cache=metadata_cache)
+        rows = source_registry_io_load._load_json_array_from_storage(
+            path, [], metadata_cache=metadata_cache
+        )
         return rows if rows is not None else []
-    return _srio._load_json_object_from_storage(path, {})
+    return source_registry_io_load._load_json_object_from_storage(path, {})
 
 
 def _registry_rows_by_id(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]] | None:
@@ -372,8 +377,6 @@ def _write_text_atomic(
     *,
     policy: str = _WRITE_POLICY_REQUIRED,
 ) -> bool:
-    from src import source_registry_io as _srio
-
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     ensure_data_dir()
@@ -382,7 +385,7 @@ def _write_text_atomic(
         write_started_at = time.perf_counter()
         tmp.write_text(text, encoding="utf-8")
         _fsync_file(tmp)
-        replaced = _srio._replace_path_with_retry(
+        replaced = source_registry_io_paths._replace_path_with_retry(
             tmp,
             path,
             policy=policy,
@@ -415,8 +418,6 @@ def _append_json_journal_record(
     base_payload: Any | None = None,
     metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
 ) -> None:
-    from src import source_registry_io as _srio
-
     if _is_runtime_evidence_file(path):
         raise ValueError(
             f"Runtime evidence files must not be journaled: {_storage_base_name(path)}"
@@ -439,8 +440,8 @@ def _append_json_journal_record(
         journal_bytes = journal_path.stat().st_size if journal_path.exists() else 0
     except OSError:
         journal_bytes = 0
-    if journal_bytes + record_bytes > _srio._JSON_JOURNAL_HARD_MAX_BYTES:
-        _srio._write_text_atomic(
+    if journal_bytes + record_bytes > _JSON_JOURNAL_HARD_MAX_BYTES:
+        _write_text_atomic(
             journal_path,
             record_text,
             policy=_WRITE_POLICY_REQUIRED,
@@ -472,20 +473,18 @@ def _compact_json_journal_if_needed(
     base_payload: Any | None = None,
     metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
 ) -> None:
-    from src import source_registry_io as _srio
-
     if not _uses_json_journal(path):
         return
     journal_path = _json_journal_path_for(path)
     try:
         if (
             not journal_path.exists()
-            or journal_path.stat().st_size <= _srio._JSON_JOURNAL_COMPACT_MAX_BYTES
+            or journal_path.stat().st_size <= _JSON_JOURNAL_COMPACT_MAX_BYTES
         ):
             return
     except OSError:
         return
-    _srio._write_text_atomic(
+    _write_text_atomic(
         journal_path,
         _registry_journal_record_text(
             path,
