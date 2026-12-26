@@ -18,7 +18,6 @@ from src.bridge.task_lifecycle_core import (
     TERMINAL_STATUSES,
     TaskLifecycleCoreMixin,
 )
-from src.bridge.task_lifecycle_legacy import TaskLifecycleLegacyMixin
 from src.bridge.task_lifecycle_rows import TaskLifecycleRowsMixin
 from src.bridge.task_lifecycle_runs import TaskLifecycleRunsMixin
 
@@ -27,7 +26,6 @@ class TaskLifecycleService(
     TaskLifecycleCoreMixin,
     TaskLifecycleRowsMixin,
     TaskLifecycleRunsMixin,
-    TaskLifecycleLegacyMixin,
 ):
     """Owns canonical Admin task lifecycle rows."""
 

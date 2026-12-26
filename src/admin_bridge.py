@@ -469,7 +469,6 @@ attach_lifecycle_child = _TASK_LIFECYCLE.attach_child
 get_lifecycle_rows = _TASK_LIFECYCLE.rows
 get_lifecycle_current_runs = _TASK_LIFECYCLE.get_current_runs
 get_lifecycle_recent_runs = _TASK_LIFECYCLE.get_recent_runs
-reconcile_lifecycle_from_legacy = _TASK_LIFECYCLE.reconcile_from_legacy
 
 
 def append_run_history(row: dict[str, Any]) -> dict[str, Any]:
@@ -545,9 +544,6 @@ _mark_discovery_sync_finished = _bind_admin_root(
 )
 _maybe_trigger_auto_sync_push = _bind_admin_root(
     admin_task_runtime_mod.maybe_trigger_auto_sync_push
-)
-migrate_legacy_task_state_to_lifecycle = _bind_admin_root(
-    admin_task_runtime_mod.migrate_legacy_task_state_to_lifecycle
 )
 
 

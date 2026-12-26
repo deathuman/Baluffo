@@ -384,9 +384,6 @@ class AdminTaskLifecycle:
             self._rollback_surface(runtime_store, "taskEvents", message=str(exc))
             return []
 
-    def reconcile_from_legacy(self, **kwargs: Any) -> list[dict[str, Any]]:
-        return self._get_service().reconcile_from_legacy(**kwargs)
-
     def mirror_history_row(self, row: dict[str, Any]) -> None:
         run_id = str(row.get("runId") or row.get("id") or "").strip()
         task_type = str(row.get("type") or row.get("taskType") or "").strip().lower()

@@ -5,10 +5,6 @@ SYNC_RUNTIME_PATH  # unused variable (src\admin_bridge.py:452)
 cancel_lifecycle_run  # unused variable (src\admin_bridge.py:458)
 orphan_lifecycle_run  # unused variable (src\admin_bridge.py:459)
 get_lifecycle_rows  # unused variable (src\admin_bridge.py:461)
-reconcile_lifecycle_from_legacy  # unused variable (src\admin_bridge.py:464)
-reconcile_lifecycle_from_legacy  # unused variable (src\admin_bridge.py:464)
-migrate_legacy_task_state_to_lifecycle  # unused variable (src\admin_bridge.py:540)
-migrate_legacy_task_state_to_lifecycle  # unused function (src\bridge\admin_task_runtime.py:248)
 browserFallbackMaxWorkers  # unused variable (src\bridge\task_launch_fetcher_args.py:31)
 build_fetch_live_task_payload  # unused function (src\jobs\pipeline_runtime_summary.py) — direct tests
 sanitize_finalize_rows  # unused function (src\jobs\finalize_row_sanitize.py) — direct tests

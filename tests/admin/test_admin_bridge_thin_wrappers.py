@@ -80,9 +80,35 @@ def test_on_bridge_started_runs_lifecycle_cleanup_before_startup_sync_without_le
     admin_bridge_entrypoint_root,
 ) -> None:
     calls: list[str] = []
-
-    def reconcile() -> dict[str, object]:
-        raise AssertionError("startup must not import legacy lifecycle files")
+    legacy_history_path = admin_bridge_entrypoint_root / "admin-run-history.json"
+    legacy_history_path.write_text(
+        json.dumps(
+            [
+                {
+                    "runId": "legacy_history_only",
+                    "type": "fetch",
+                    "status": "ok",
+                    "startedAt": "2026-05-06T18:00:00+00:00",
+                    "finishedAt": "2026-05-06T18:01:00+00:00",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    legacy_task_state_path = admin_bridge_entrypoint_root / "admin-task-state.json"
+    legacy_task_state_path.write_text(
+        json.dumps(
+            {
+                "discovery": {
+                    "runId": "legacy_task_state_only",
+                    "startedAt": "2026-05-06T18:02:00+00:00",
+                    "heartbeatAt": "2026-05-06T18:03:00+00:00",
+                    "pid": 789,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
 
     def cleanup() -> dict[str, object]:
         calls.append("cleanup")
@@ -109,9 +135,6 @@ def test_on_bridge_started_runs_lifecycle_cleanup_before_startup_sync_without_le
     )
 
     with (
-        mock.patch.object(
-            admin_bridge, "migrate_legacy_task_state_to_lifecycle", side_effect=reconcile
-        ),
         mock.patch(
             "src.bridge.admin_task_runtime.cleanup_runtime_evidence_journals",
             side_effect=runtime_cleanup,
@@ -137,6 +160,16 @@ def test_on_bridge_started_runs_lifecycle_cleanup_before_startup_sync_without_le
         "startup_sync",
         "pipeline_schedule",
     ]
+    lifecycle_path = admin_bridge_entrypoint_root / "admin-task-lifecycle.json"
+    lifecycle_rows = (
+        json.loads(lifecycle_path.read_text(encoding="utf-8")).get("rows", [])
+        if lifecycle_path.exists()
+        else []
+    )
+    assert {str(row.get("runId") or "") for row in lifecycle_rows}.isdisjoint(
+        {"legacy_history_only", "legacy_task_state_only"}
+    )
+    assert legacy_history_path.exists() and legacy_task_state_path.exists()
     compaction_hold = result.pop("compactionHold")
     assert not compaction_hold["hasActiveTask"] and not compaction_hold["held"]
     assert result.pop("runtimeBackup")["ok"] is True

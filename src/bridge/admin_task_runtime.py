@@ -113,8 +113,6 @@ class _AdminTaskRuntimeRoot(Protocol):
     parse_iso: Callable[[Any], Any]
     now_iso: Callable[[], str]
     now_utc: Callable[[], datetime]
-    load_run_history: Callable[..., Any]
-    save_run_history: Callable[..., Any]
     save_json_atomic: Callable[..., Any]
     prune_started_rows_for_type: Callable[..., Any]
     clear_task_state: Callable[..., Any]
@@ -128,7 +126,6 @@ class _AdminTaskRuntimeRoot(Protocol):
     JOBS_FETCH_REPORT_PATH: Any
     JOBS_FETCH_TASKS_PATH: Any
     DISCOVERY_REPORT_PATH: Any
-    TASK_STATE_PATH: Any
     _sync_guard: Callable[[], JsonObject | None]
     sync_task_running: Callable[[], bool]
     start_sync_task: Callable[..., JsonObject]
@@ -707,29 +704,6 @@ def maybe_trigger_auto_sync_push(reason: str, *, root_mod: Any) -> bool:
             start_sync_task=root_mod.start_sync_task,
         )
     )
-
-
-def migrate_legacy_task_state_to_lifecycle(*, root_mod: Any) -> JsonObject:
-    """Migration function: import legacy task state/run-history into the lifecycle ledger.
-
-    This is an explicit migration function, not a normal lifecycle path.  Call
-    it once after upgrading from a version that used admin-task-state.json /
-    admin-run-history.json as lifecycle authority.
-    """
-    root_mod = cast(_AdminTaskRuntimeRoot, root_mod)
-    history_rows = root_mod.load_run_history()
-    task_state = root_mod.load_json_object(root_mod.TASK_STATE_PATH, {})
-    rows = root_mod.reconcile_lifecycle_from_legacy(
-        history_rows=history_rows,
-        task_state=task_state if isinstance(task_state, dict) else {},
-        pid_is_running=root_mod.pid_is_running,
-    )
-    return {
-        "ok": True,
-        "rowCount": len(rows),
-        "historyRows": len(history_rows),
-        "taskStateRows": len(task_state) if isinstance(task_state, dict) else 0,
-    }
 
 
 def run_sync_task_worker(
