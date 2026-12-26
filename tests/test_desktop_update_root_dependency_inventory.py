@@ -45,9 +45,6 @@ def test_current_desktop_update_root_dependency_inventory_is_complete() -> None:
     assert "root: Any | None" not in (
         repo_root / "src" / "ship" / "desktop_update_state.py"
     ).read_text(encoding="utf-8")
-    assert ".root = sys.modules[__name__]" not in (
-        repo_root / "src" / "ship" / "desktop_update.py"
-    ).read_text(encoding="utf-8")
 
 
 def test_inventory_collects_direct_deps_attribute_references(

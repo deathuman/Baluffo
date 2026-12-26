@@ -79,12 +79,11 @@ def test_bundle_contains_runtime_assets_and_seeded_runtime_data_only(
         assert (version_root / "src" / "local_data_store_saved_jobs.py").exists()
         assert (version_root / "src" / "local_data_store_shared.py").exists()
         assert (version_root / "src" / "local_data_store_tracking.py").exists()
-        assert (version_root / "src" / "source_sync.py").exists()
-        assert (version_root / "src" / "source_sync_config.py").exists()
-        assert (version_root / "src" / "source_sync_crypto.py").exists()
-        assert (version_root / "src" / "source_sync_runtime.py").exists()
-        assert (version_root / "src" / "source_sync_snapshot.py").exists()
-        assert (version_root / "src" / "ship" / "desktop_update.py").exists()
+        for suffix in ("", "_config", "_crypto", "_runtime", "_snapshot"):
+            assert (version_root / "src" / f"source_sync{suffix}.py").exists()
+        for leaf in ("shared", "state", "service"):
+            assert (version_root / "src" / "ship" / f"desktop_update_{leaf}.py").exists()
+        assert (output / "src" / "ship" / "desktop_updater.py").exists()
         assert (version_root / "src" / "ship" / "startup_telemetry.py").exists()
         assert (version_root / "src" / "jobs" / "common" / "contracts_fetch_report.py").exists()
         assert (version_root / "src" / "jobs" / "common" / "registry_defaults.py").exists()

@@ -796,16 +796,10 @@ def test_desktop_updater_root_stays_thin_compat_surface(repo_root: Path) -> None
 def test_python_leaf_modules_do_not_import_root_compatibility_surfaces(repo_root: Path) -> None:
     src_root = repo_root / "src"
     allowed_imports_by_path = {
-        (src_root / "admin_bridge.py").resolve(): {"src.admin_bridge", "src.ship.desktop_update"},
+        (src_root / "admin_bridge.py").resolve(): {"src.admin_bridge"},
         (src_root / "jobs_fetcher.py").resolve(): {"src.jobs_fetcher"},
         (src_root / "source_discovery.py").resolve(): {"src.source_discovery"},
-        (src_root / "packaged_desktop_smoke.py").resolve(): {
-            "src.packaged_desktop_smoke",
-            "src.ship.desktop_update",
-        },
-        (src_root / "ship" / "desktop_update.py").resolve(): {"src.ship.desktop_update"},
-        (src_root / "ship" / "desktop_app" / "__init__.py").resolve(): {"src.ship.desktop_update"},
-        (src_root / "ship" / "desktop_updater.py").resolve(): {"src.ship.desktop_update"},
+        (src_root / "packaged_desktop_smoke.py").resolve(): {"src.packaged_desktop_smoke"},
     }
     forbidden_imports = {
         "src.admin_bridge",

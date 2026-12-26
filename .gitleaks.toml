@@ -44,15 +44,3 @@ regexes = [
   '''api-secret''',
   '''shared-secret''',
 ]
-
-[[allowlists]]
-targetRules = ["generic-api-key"]
-description = "Ed25519 key class alias assignments are code references, not secret values"
-condition = "AND"
-paths = [
-  '''^src/ship/desktop_update\.py$''',
-]
-regexTarget = "line"
-regexes = [
-  '''Ed25519(Private|Public)Key = _Ed25519(Private|Public)Key''',
-]

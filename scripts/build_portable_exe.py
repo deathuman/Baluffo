@@ -192,7 +192,6 @@ MAIN_RUNTIME_HIDDEN_IMPORTS = (
     "src.shared.tls_https",
     "src.shared.utils",
     "src.ship.migrations",
-    "src.ship.desktop_update",
     "src.ship.desktop_updater",
     "src.ship.runtime_launcher",
     "src.ship.startup_profile",

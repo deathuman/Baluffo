@@ -63,8 +63,6 @@ src/packaged_desktop_smoke.py (stable packaged smoke entrypoint / monkeypatch su
   -> src/ship/packaged_smoke/{common,startup_metrics,orchestrator,build_env,runtime,rehearsals}.py
   -> src/ship/packaged_smoke/rehearsal_{sync,update,browser}.py
 
-src/ship/desktop_update.py (stable updater surface)
-  -> src/ship/desktop_update_{shared,state,service}.py
 src/ship/desktop_updater.py (stable updater helper executable / monkeypatch surface)
   -> src/ship/desktop_updater_{ui,release,install}.py
 ```
@@ -119,7 +117,7 @@ src/ship/desktop_updater.py (stable updater helper executable / monkeypatch surf
 | Local-data page wiring | `frontend/<page>/services.js` | `frontend/local-data/services.js` only when the shared local-data API changes |
 | Desktop runtime | `src/ship/desktop_app/{launcher_flow,launcher_diagnostics,launcher_recovery,startup_ready,startup_watchdog}.py` | `src/ship/desktop_app/{launcher,startup,browser,session,_windows,config}.py`, `src/ship/runtime_launcher.py` |
 | Desktop updater helper executable | `src/ship/desktop_updater_{ui,release,install}.py` | `src/ship/desktop_updater.py` only for helper CLI/root patch-surface compatibility work |
-| Packaged smoke / updater | `src/ship/packaged_smoke/{common,startup_metrics,orchestrator,build_env,runtime,rehearsals,rehearsal_*}.py`, `src/ship/desktop_update_{shared,state,service}.py` | `src/packaged_desktop_smoke.py` and `src/ship/desktop_update.py` only for CLI/public-surface compatibility work |
+| Packaged smoke / updater | `src/ship/packaged_smoke/{common,startup_metrics,orchestrator,build_env,runtime,rehearsals,rehearsal_*}.py`, `src/ship/desktop_update_{shared,state,service}.py` | `src/packaged_desktop_smoke.py` only for CLI/public-surface compatibility work |
 | UI selectors | `frontend/shared/ui/tokens/{global,jobs,saved,admin}.js` (aggregated by `selectors.js`) | - |
 
 ---
@@ -229,7 +227,7 @@ src/ship/desktop_updater.py (stable updater helper executable / monkeypatch surf
 - `desktop_updater_ui.py` - helper window, diagnostics, and native error-dialog helpers
 - `desktop_updater_release.py` - release lookup, manifest recovery, ZIP re-verification, and failure classification
 - `desktop_updater_install.py` - install handoff, rollback snapshot, relaunch verification, and success finalization
-- `desktop_update.py`, `desktop_updater.py`, and `update_manager.py` are import-compatible facades. Production runtime/build consumers use leaf modules directly; guardrail inventories block new runtime facade imports or root-dependency drift.
+- `desktop_updater.py` and `update_manager.py` are import-compatible facades. Production runtime/build consumers use leaf modules directly; guardrail inventories block new runtime facade imports or root-dependency drift.
 
 ---
 
@@ -288,7 +286,6 @@ See [`testing.md`](testing.md) for more commands.
 ## 9) Thin boundaries (don't move blindly)
 
 - `src/packaged_desktop_smoke.py` - stable packaged smoke entrypoint and test patch surface; keep implementation in `src/ship/packaged_smoke/{common,startup_metrics,orchestrator,build_env,runtime,rehearsals,rehearsal_*}.py`
-- `src/ship/desktop_update.py` - stable updater surface; keep implementation in `src/ship/desktop_update_{shared,state,service}.py`
 - `src/ship/desktop_updater.py` - stable updater helper executable and test patch surface; keep implementation in `src/ship/desktop_updater_{ui,release,install}.py`; helper root injection has been removed from the leaves
 - `src/admin_bridge.py` - stable thin entrypoint; add new bridge logic to `src/bridge/*.py` or `src/bridge/admin_entrypoint_{runtime,services,api,registry_api,task_runtime}.py`
 - `src/source_discovery.py` - stable thin CLI entrypoint; add discovery logic to `src/source_discovery/*.py`

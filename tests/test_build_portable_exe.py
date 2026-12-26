@@ -90,14 +90,12 @@ def test_portable_layout_wraps_ship_bundle_in_ship_folder() -> None:
                 "# runtime launcher\n",
                 encoding="utf-8",
             )
-            (version_root / "src" / "ship" / "desktop_update.py").write_text(
-                "# desktop update\n",
+            (version_root / "src" / "ship" / "desktop_update_shared.py").write_text(
+                "# desktop update shared\n",
                 encoding="utf-8",
             )
-            (tooling_root / "runtime_launcher.py").write_text(
-                "# runtime launcher\n", encoding="utf-8"
-            )
-            (tooling_root / "desktop_update.py").write_text("# desktop update\n", encoding="utf-8")
+            (tooling_root / "runtime_launcher.py").write_text("# rl\n", encoding="utf-8")
+            (tooling_root / "desktop_updater.py").write_text("# helper\n", encoding="utf-8")
             for rel_path in build_ship_bundle.APP_VERSION_CONTRACT_FILES:
                 (version_root / "data" / rel_path).write_text(
                     json.dumps({"fixture": rel_path}),
@@ -117,7 +115,9 @@ def test_portable_layout_wraps_ship_bundle_in_ship_folder() -> None:
         assert (output / "ship" / "app" / "current.txt").exists()
         assert (output / "ship" / "run-site.ps1").exists()
         assert (output / "ship" / "src" / "ship" / "runtime_launcher.py").exists()
-        assert (output / "ship" / "src" / "ship" / "desktop_update.py").exists()
+        output_version_root = output / "ship" / "app" / "versions" / "9.9.9"
+        assert (output_version_root / "src" / "ship" / "desktop_update_shared.py").exists()
+        assert (output / "ship" / "src" / "ship" / "desktop_updater.py").exists()
         for rel_path in build_ship_bundle.APP_VERSION_CONTRACT_FILES:
             assert (output / "ship" / "app" / "versions" / "9.9.9" / "data" / rel_path).exists()
 

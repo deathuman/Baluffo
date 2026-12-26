@@ -1,15 +1,16 @@
 import builtins
-import importlib
 
 import pytest
 
-
-def _desktop_update_module():
-    return importlib.import_module("src.ship.desktop_update")
+from src.ship import desktop_update_shared as du_shared
 
 
-def test_desktop_update_facade_optional_psutil_import_failure_falls_back(monkeypatch) -> None:
-    du = _desktop_update_module()
+@pytest.fixture(autouse=True)
+def _reset_psutil_resolution(monkeypatch) -> None:
+    monkeypatch.setattr(du_shared, "psutil", du_shared._UNSET)
+
+
+def test_desktop_update_optional_psutil_import_failure_falls_back(monkeypatch) -> None:
     real_import = builtins.__import__
 
     def fake_import(name, globals_=None, locals_=None, fromlist=(), level=0):  # noqa: ANN001
@@ -19,18 +20,13 @@ def test_desktop_update_facade_optional_psutil_import_failure_falls_back(monkeyp
 
     with monkeypatch.context() as context:
         context.setattr(builtins, "__import__", fake_import)
-        reloaded = importlib.reload(du)
-
-    try:
-        assert reloaded.psutil is None
-    finally:
-        importlib.reload(du)
+        assert du_shared._psutil_module() is None
+        assert du_shared.psutil is None
 
 
-def test_desktop_update_facade_optional_psutil_import_does_not_hide_unexpected_failures(
+def test_desktop_update_optional_psutil_import_does_not_hide_unexpected_failures(
     monkeypatch,
 ) -> None:
-    du = _desktop_update_module()
     real_import = builtins.__import__
 
     def fake_import(name, globals_=None, locals_=None, fromlist=(), level=0):  # noqa: ANN001
@@ -38,10 +34,8 @@ def test_desktop_update_facade_optional_psutil_import_does_not_hide_unexpected_f
             raise RuntimeError("unexpected psutil import bug")
         return real_import(name, globals_, locals_, fromlist, level)
 
-    try:
-        with monkeypatch.context() as context:
-            context.setattr(builtins, "__import__", fake_import)
-            with pytest.raises(RuntimeError, match="unexpected psutil import bug"):
-                importlib.reload(du)
-    finally:
-        importlib.reload(du)
+    with monkeypatch.context() as context:
+        context.setattr(builtins, "__import__", fake_import)
+        with pytest.raises(RuntimeError, match="unexpected psutil import bug"):
+            du_shared._psutil_module()
+        assert du_shared.psutil is du_shared._UNSET
