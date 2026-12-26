@@ -73,7 +73,7 @@ def test_run_static_studio_pages_source_repairs_exact_category_parsed_listing_ro
         return [_static_row("QA", detail_url)]
 
     with mock.patch(
-        "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+        "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
         side_effect=fake_listing_parse,
     ):
         rows = jf.run_static_studio_pages_source(
@@ -123,7 +123,7 @@ def test_run_static_studio_pages_source_follows_one_nested_category_hop() -> Non
         return [_static_row("VFX", category_url)]
 
     with mock.patch(
-        "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+        "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
         side_effect=fake_listing_parse,
     ):
         rows = jf.run_static_studio_pages_source(
@@ -164,7 +164,7 @@ def test_run_static_studio_pages_source_rejects_unresolved_exact_category_parent
 
     jf.SOURCE_DIAGNOSTICS.clear()
     with mock.patch(
-        "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+        "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
         side_effect=fake_listing_parse,
     ):
         rows = jf.run_static_studio_pages_source(
@@ -255,7 +255,7 @@ def test_run_static_studio_pages_source_repairs_generic_container_row_from_detai
         return [_static_row("Creative", detail_url)]
 
     with mock.patch(
-        "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+        "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
         side_effect=fake_listing_parse,
     ):
         rows = jf.run_static_studio_pages_source(
@@ -300,7 +300,7 @@ def test_run_static_studio_pages_source_follows_generic_container_nested_hop() -
         return [_static_row("3D", category_url)]
 
     with mock.patch(
-        "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+        "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
         side_effect=fake_listing_parse,
     ):
         rows = jf.run_static_studio_pages_source(
@@ -335,7 +335,7 @@ def test_run_static_studio_pages_source_rejects_unresolved_generic_container_pag
 
     jf.SOURCE_DIAGNOSTICS.clear()
     with mock.patch(
-        "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+        "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
         side_effect=fake_listing_parse,
     ):
         rows = jf.run_static_studio_pages_source(
@@ -369,7 +369,7 @@ def test_run_static_studio_pages_source_keeps_real_roles_with_container_words() 
         return [_static_row("Creative Producer", role_url)]
 
     with mock.patch(
-        "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+        "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
         side_effect=fake_listing_parse,
     ):
         rows = jf.run_static_studio_pages_source(
@@ -451,7 +451,7 @@ def test_run_static_studio_pages_source_unchanged_304_skips_fetch_and_parse() ->
             },
         ) as revalidate,
         mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             side_effect=fail_parse,
         ),
     ):
@@ -522,7 +522,7 @@ def test_run_static_studio_pages_source_304_on_a_multi_page_board_still_fetches(
             side_effect=fake_probe,
         ),
         mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_static_row("QA Analyst", "https://example.net/careers/qa")],
         ),
     ):
@@ -627,7 +627,7 @@ def test_run_static_studio_pages_source_zero_kept_board_takes_the_probe() -> Non
             },
         ) as revalidate,
         mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             side_effect=fail_parse,
         ),
     ):

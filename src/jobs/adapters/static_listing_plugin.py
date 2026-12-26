@@ -92,7 +92,6 @@ def _invoke_static_plugin(
     `listing_fetch_ms`, and the remainder of the invocation is the plugin's parsing.
     """
     from src.jobs.adapters import html_parsers
-    from src.jobs.adapters import static_listing as _sl
     from src.jobs.adapters.static_listing_flow import record_listing_read_validators
 
     fetch_text = ctx.run_deps.fetch_text
@@ -112,7 +111,7 @@ def _invoke_static_plugin(
             heartbeat_callback=ctx.run_deps.heartbeat_callback,
             pages=ctx.pages,
             source_row=ctx.source,
-            parse_jobpostings_from_html=_sl.parse_jobpostings_from_html,
+            parse_jobpostings_from_html=html_parsers.parse_jobpostings_from_html,
             fetch_html_cached=fetch_html_cached,
             maybe_fetch_kojima_job_listing_html=html_parsers.maybe_fetch_kojima_job_listing_html,
             try_playwright=ctx.guarded_try_playwright(),

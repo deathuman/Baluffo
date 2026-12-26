@@ -246,7 +246,7 @@ def test_a_full_read_stores_the_etag_so_the_first_window_already_revalidates() -
         listing_url = f"{base}/careers"
         rows: dict[str, Any] = {name: {}}
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(listing_url, name)],
         ):
             first = _run(name, listing_url, rows)
@@ -282,7 +282,7 @@ def test_a_read_stores_last_modified_when_the_board_publishes_no_etag() -> None:
         listing_url = f"{base}/careers"
         rows: dict[str, Any] = {name: {}}
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(listing_url, name)],
         ):
             first = _run(name, listing_url, rows)
@@ -307,7 +307,7 @@ def test_a_multi_page_read_seeds_every_pages_own_tag() -> None:
         pages = [f"{base}/one", f"{base}/two"]
         rows: dict[str, Any] = {name: {}}
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(pages[0], name)],
         ):
             first = _run(name, pages, rows)
@@ -342,7 +342,7 @@ def test_a_read_that_sees_no_tag_retires_the_stored_one_without_a_probe() -> Non
         listing_url = f"{base}/careers"
         rows = {name: _stored_row(listing_url, kept=3)}
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(listing_url, name)],
         ):
             report = _run(name, listing_url, rows, force_refresh=True)
@@ -359,7 +359,7 @@ def test_a_read_that_sees_no_tag_retires_the_stored_one_without_a_probe() -> Non
         _expire_listing_window(rows, name)
         requests.clear()
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(listing_url, name)],
         ):
             _run(name, listing_url, rows)
@@ -383,7 +383,7 @@ def test_a_page_that_did_not_answer_keeps_the_validator_it_had() -> None:
         }
 
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(pages[0], name)],
         ):
             report = _run(name, pages, rows, force_refresh=True)
@@ -680,7 +680,7 @@ def test_a_board_that_ignores_its_validator_is_read_without_a_probe() -> None:
         _expire_listing_window(rows, name)
 
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(listing_url, name)],
         ):
             first = _run(name, listing_url, rows)
@@ -696,7 +696,7 @@ def test_a_board_that_ignores_its_validator_is_read_without_a_probe() -> None:
         _expire_listing_window(rows, name)
         requests.clear()
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(listing_url, name)],
         ):
             second = _run(name, listing_url, rows)
@@ -713,7 +713,7 @@ def test_a_board_that_ignores_its_validator_is_read_without_a_probe() -> None:
         _expire_listing_window(rows, name)
         requests.clear()
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(listing_url, name)],
         ):
             third = _run(name, listing_url, rows)

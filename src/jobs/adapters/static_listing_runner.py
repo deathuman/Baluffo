@@ -3,8 +3,7 @@
 AI boundary owns: `StaticFetchRunner` — listing batch fetch, browser fallback, HTML preparation,
 listing-page extraction, and detail traversal kickoff.
 AI boundary implement in: this leaf for the runner; traversal/rows/flow/plugin helpers come from
-sibling leaves. Seam: parser/fetch helpers are resolved through the coordinator at call time so
-tests can patch them.
+sibling leaves. Seam: parser/fetch helpers are resolved at call time so tests can patch them.
 """
 
 from __future__ import annotations
@@ -851,7 +850,7 @@ class StaticFetchRunner:
         label: str,
         condition: bool,
     ) -> str:
-        from src.jobs.adapters import static_listing as _sl
+        from src.jobs.adapters import html_parsers
 
         try_playwright = self.deps.try_playwright
         if try_playwright is None or not condition or not html:
@@ -866,7 +865,7 @@ class StaticFetchRunner:
             timeout_s=max(1, timeout_s),
             remaining_budget_s=self.ctx.remaining_budget_s(),
         )
-        parsed_pre = _sl.parse_jobpostings_from_html(
+        parsed_pre = html_parsers.parse_jobpostings_from_html(
             html,
             base_url=page_url,
             fallback_company=self.ctx.company,

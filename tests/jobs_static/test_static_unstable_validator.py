@@ -33,7 +33,7 @@ def test_a_board_that_republishes_its_validator_is_read_without_a_probe() -> Non
         _expire_listing_window(rows, name)
 
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(listing_url, name)],
         ):
             first = _run(name, listing_url, rows)
@@ -50,7 +50,7 @@ def test_a_board_that_republishes_its_validator_is_read_without_a_probe() -> Non
         _expire_listing_window(rows, name)
         requests.clear()
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(listing_url, name)],
         ):
             second = _run(name, listing_url, rows)
@@ -67,7 +67,7 @@ def test_a_board_that_republishes_its_validator_is_read_without_a_probe() -> Non
         _expire_listing_window(rows, name)
         requests.clear()
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(listing_url, name)],
         ):
             third = _run(name, listing_url, rows)

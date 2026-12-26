@@ -151,7 +151,7 @@ def test_plugin_artifact_repair_does_not_swallow_unexpected_runtime_bug(
         )
 
 
-def test_invoke_static_plugin_passes_owner_kojima_listing_helper() -> None:
+def test_invoke_static_plugin_passes_owner_listing_helpers() -> None:
     ctx = _make_static_context()
     captured: dict[str, Any] = {}
 
@@ -165,6 +165,7 @@ def test_invoke_static_plugin_passes_owner_kojima_listing_helper() -> None:
     assert captured["maybe_fetch_kojima_job_listing_html"] is (
         html_parsers.maybe_fetch_kojima_job_listing_html
     )
+    assert captured["parse_jobpostings_from_html"] is html_parsers.parse_jobpostings_from_html
 
 
 def test_dynamic_listing_fetch_swallows_expected_fetch_failure(

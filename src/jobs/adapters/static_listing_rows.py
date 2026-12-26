@@ -3,8 +3,8 @@
 AI boundary owns: converting listing HTML into parsed rows and rendered card rows, adding detail
 links, collecting listing candidates, and emitting listing-only meta.
 AI boundary implement in: this leaf for row assembly; state helpers come from
-``static_listing_state.py``. Seam: parser/detail helpers are resolved through the coordinator at
-call time so tests can patch them.
+``static_listing_state.py``. Seam: parser/detail helpers are resolved at call time so tests can
+patch them.
 """
 
 from __future__ import annotations
@@ -165,9 +165,9 @@ def _append_parsed_listing_rows(
 ) -> tuple[int, int]:
     emitted_count = 0
     provisional_count = 0
-    from src.jobs.adapters import static_listing as _sl
+    from src.jobs.adapters import html_parsers
 
-    parsed = _sl.parse_jobpostings_from_html(
+    parsed = html_parsers.parse_jobpostings_from_html(
         listing_html,
         base_url=page_url,
         fallback_company=ctx.company,

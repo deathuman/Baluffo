@@ -312,7 +312,7 @@ def test_a_changed_listing_falls_through_to_the_full_read_and_stores_the_new_eta
         assert rows[name]["lastHttpEtag"] == ETAG
 
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(listing_url, name)],
         ) as parse:
             report = _run(name, listing_url, rows)
@@ -350,7 +350,7 @@ def test_a_200_probe_without_a_validator_drops_the_stored_etag() -> None:
         assert rows[name]["lastHttpEtag"] == ETAG
 
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(listing_url, name)],
         ):
             report = _run(name, listing_url, rows)
@@ -369,7 +369,7 @@ def test_a_200_probe_without_a_validator_drops_the_stored_etag() -> None:
         assert _decision(name, rows)["cacheDecision"] == "revalidate_only"
         requests.clear()
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(listing_url, name)],
         ):
             _run(name, listing_url, rows)
@@ -400,7 +400,7 @@ def test_a_multi_page_board_seeds_every_page_then_skips_only_when_all_are_unchan
         }
 
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(pages[0], name)],
         ):
             seeded = _run(name, pages, rows)
@@ -452,7 +452,7 @@ def test_one_changed_page_makes_the_whole_board_read_and_keeps_the_other_page_ta
         rows[name]["lastHttpPageValidators"] = _page_map(pages, [(ETAG, ""), (old_second, "")])
 
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(pages[0], name)],
         ):
             report = _run(name, pages, rows)
@@ -485,7 +485,7 @@ def test_a_page_that_stops_publishing_a_validator_drops_only_its_entry() -> None
         rows[name]["lastHttpPageValidators"] = _page_map(pages, [(ETAG, ""), ('"listing-v0"', "")])
 
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(pages[0], name)],
         ):
             report = _run(name, pages, rows)
@@ -501,7 +501,7 @@ def test_a_page_that_stops_publishing_a_validator_drops_only_its_entry() -> None
         _move_clock_back(rows, name, minutes=si.DEFAULT_INCREMENTAL_STATIC_LISTING_MINUTES + 10)
         requests.clear()
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(pages[0], name)],
         ):
             _run(name, pages, rows)
@@ -554,7 +554,7 @@ def test_a_tagless_multi_page_board_is_swept_once_a_week_not_every_run() -> None
         rows[name].pop("lastHttpEtag")
 
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(pages[0], name)],
         ):
             first = _run(name, pages, rows)
@@ -568,7 +568,7 @@ def test_a_tagless_multi_page_board_is_swept_once_a_week_not_every_run() -> None
         _move_clock_back(rows, name, minutes=si.DEFAULT_INCREMENTAL_STATIC_LISTING_MINUTES + 10)
         requests.clear()
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(pages[0], name)],
         ):
             second = _run(name, pages, rows)
@@ -583,7 +583,7 @@ def test_a_tagless_multi_page_board_is_swept_once_a_week_not_every_run() -> None
         _move_clock_back(rows, name, minutes=si.DEFAULT_INCREMENTAL_STATIC_LISTING_MINUTES + 10)
         requests.clear()
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(pages[0], name)],
         ):
             _run(name, pages, rows)
@@ -604,7 +604,7 @@ def test_a_skipped_first_page_never_borrows_another_page_validator() -> None:
         rows[name]["lastHttpPageValidators"] = _page_map([pages[1]], [(NEW_ETAG, "")])
 
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(pages[0], name)],
         ):
             report = _run(name, pages, rows)
@@ -632,7 +632,7 @@ def test_the_sweep_stops_at_the_first_page_it_knows_has_changed() -> None:
         )
 
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(pages[0], name)],
         ):
             report = _run(name, pages, rows)
@@ -761,7 +761,7 @@ def test_a_tagless_board_that_ignores_the_clock_reads_exactly_as_before() -> Non
         rows = {name: _tagless_stored_row(listing_url, streak=3)}
 
         with mock.patch(
-            "src.jobs.adapters.static_listing.parse_jobpostings_from_html",
+            "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
             return_value=[_parsed_row(listing_url, name)],
         ):
             report = _run(name, listing_url, rows)

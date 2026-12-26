@@ -10,9 +10,6 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused static listing t
 
 from __future__ import annotations
 
-from src.jobs.adapters.html_parsers import (
-    parse_jobpostings_from_html as parse_jobpostings_from_html,
-)
 from src.jobs.adapters.plugins.static._rendered_cards import (
     extract_rendered_card_jobs as extract_rendered_card_jobs,
 )

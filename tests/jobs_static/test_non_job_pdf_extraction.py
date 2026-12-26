@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from src.jobs.adapters import static_listing, static_listing_rows
+from src.jobs.adapters import html_parsers, static_listing_rows
 from src.jobs.adapters.static_runtime import (
     StaticRunDeps,
     StaticSourceContext,
@@ -99,7 +99,7 @@ def test_real_job_pdfs_pass_listing_prefilter_and_survive_boundary(
             },
         ]
 
-    monkeypatch.setattr(static_listing, "parse_jobpostings_from_html", parse_jobpostings_from_html)
+    monkeypatch.setattr(html_parsers, "parse_jobpostings_from_html", parse_jobpostings_from_html)
     emitted, _provisional = static_listing_rows._append_parsed_listing_rows(
         ctx,
         "<html></html>",

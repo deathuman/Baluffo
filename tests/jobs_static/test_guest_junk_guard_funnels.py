@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from src.jobs.adapters import static_listing, static_listing_rows
+from src.jobs.adapters import html_parsers, static_listing_rows
 from src.jobs.adapters.static_listing_state import _append_detail_candidate
 from src.jobs.adapters.static_runtime import StaticRunDeps, StaticSourceContext
 from src.jobs.adapters.static_runtime_support import (
@@ -105,7 +105,7 @@ def test_rows_flow_drops_guest_junk_row(monkeypatch: pytest.MonkeyPatch) -> None
             },
         ]
 
-    monkeypatch.setattr(static_listing, "parse_jobpostings_from_html", parse_jobpostings_from_html)
+    monkeypatch.setattr(html_parsers, "parse_jobpostings_from_html", parse_jobpostings_from_html)
     emitted, provisional = static_listing_rows._append_parsed_listing_rows(
         ctx,
         "<html></html>",
@@ -135,7 +135,7 @@ def test_rows_flow_keeps_sanctioned_linkedin_origin_rows(
             }
         ]
 
-    monkeypatch.setattr(static_listing, "parse_jobpostings_from_html", parse_jobpostings_from_html)
+    monkeypatch.setattr(html_parsers, "parse_jobpostings_from_html", parse_jobpostings_from_html)
     emitted, _provisional = static_listing_rows._append_parsed_listing_rows(
         ctx,
         "<html></html>",
@@ -348,7 +348,7 @@ def test_registry_form_source_id_guards_inbound_rows() -> None:
     monkeypatch = pytest.MonkeyPatch()
     try:
         monkeypatch.setattr(
-            static_listing, "parse_jobpostings_from_html", parse_jobpostings_from_html
+            html_parsers, "parse_jobpostings_from_html", parse_jobpostings_from_html
         )
         emitted, _provisional = static_listing_rows._append_parsed_listing_rows(
             ctx,
