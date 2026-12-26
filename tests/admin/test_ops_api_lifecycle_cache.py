@@ -454,12 +454,11 @@ def test_task_state_summary_propagates_unexpected_stale_repair_failures(tmp_path
 
 
 def test_ops_dashboard_health_summary_avoids_history_and_fetch_report(tmp_path) -> None:
-    api, _calls = _make_ops_api(tmp_path, current_rows=[], recent_rows=[])
+    api, calls = _make_ops_api(tmp_path, current_rows=[], recent_rows=[])
 
     api._deps = ops_api_module.OpsDeps(
         **{
             **api._deps.__dict__,
-            "load_run_history": mock.Mock(side_effect=AssertionError("history should not load")),
             "normalize_fetch_report_contract": mock.Mock(
                 side_effect=AssertionError("fetch report should not load")
             ),
@@ -483,6 +482,9 @@ def test_ops_dashboard_health_summary_avoids_history_and_fetch_report(tmp_path) 
 
     assert payload["summaryView"] is True
     assert payload["detailLevel"] == "summary"
+    assert calls["current"] == 1
+    assert calls["recent"] == 1
+    assert payload["historyCount"] == 0
     assert payload["kpis"]["pendingApprovalsCount"] == 7
     assert payload["kpis"]["registrySync"]["lastSyncAt"] == "2026-06-05T09:45:00+00:00"
     assert payload["kpis"]["registrySync"]["lastSyncStatus"] == "ok"
@@ -571,7 +573,7 @@ def test_ops_fetch_kpis_summary_registry_fallback_is_expected_failures_only(
 
 
 def test_ops_dashboard_health_summary_defers_during_active_pipeline(tmp_path) -> None:
-    api, _calls = _make_ops_api(tmp_path, current_rows=[], recent_rows=[])
+    api, calls = _make_ops_api(tmp_path, current_rows=[], recent_rows=[])
     api._deps = ops_api_module.OpsDeps(
         **{
             **api._deps.__dict__,
@@ -580,7 +582,6 @@ def test_ops_dashboard_health_summary_defers_during_active_pipeline(tmp_path) ->
                 "runId": "pipeline_live",
                 "stage": "fetch",
             },
-            "load_run_history": mock.Mock(side_effect=AssertionError("history should not load")),
             "get_registry_summary_payload": mock.Mock(
                 side_effect=AssertionError("registry should not load")
             ),
@@ -593,6 +594,8 @@ def test_ops_dashboard_health_summary_defers_during_active_pipeline(tmp_path) ->
     assert payload["deferredDuringActiveRun"] is True
     assert payload["fetchKpisDelayedDuringActiveRun"] is True
     assert payload["activePipeline"]["runId"] == "pipeline_live"
+    assert calls["current"] == 0
+    assert calls["recent"] == 0
     assert payload["historyCount"] == 0
 
 

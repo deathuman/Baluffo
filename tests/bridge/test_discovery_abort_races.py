@@ -58,10 +58,6 @@ def test_discovery_watch_abort_intent_repairs_finished_report_and_skips_sync(
             load_json_object=_load_json_object,
             save_json_atomic=_save_json_atomic,
             run_background_script=lambda *_args, **_kwargs: 123,
-            append_run_history=lambda payload: payload,
-            upsert_run_history=lambda payload, **_kwargs: payload,
-            prune_started_rows_for_type=lambda *_args, **_kwargs: None,
-            clear_task_state=lambda _task_type: None,
             normalize_discovery_report_contract=lambda payload: payload,
             load_state=lambda: {"active": [], "pending": [], "rejected": []},
             persist_state_and_auto_sync=lambda state, **_kwargs: append_and_return(

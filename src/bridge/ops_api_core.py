@@ -47,13 +47,6 @@ class OpsDeps:
     parse_iso: Callable[[Any], Any]
     read_tasks_config: Callable[[], dict[str, Any]]
     ops_state_lock: Any
-    load_run_history: Callable[[], list[dict[str, Any]]]
-    save_run_history: Callable[[list[dict[str, Any]]], None]
-    prune_started_rows_for_type: Callable[..., None]
-    clear_task_state: Callable[[str], None]
-    clear_task_state_locked: Callable[[str], None]
-    upsert_run_history: Callable[..., dict[str, Any]]
-    report_is_stale_in_progress: Callable[..., bool]
     get_active_sync_runs: Callable[[], set[str]]
     get_sync_status_payload: Callable[[], dict[str, Any]]
     get_jobs_pipeline_status_payload: Callable[[], dict[str, Any]]

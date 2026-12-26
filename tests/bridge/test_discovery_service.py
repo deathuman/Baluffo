@@ -47,10 +47,6 @@ def test_trigger_discovery_task_uncapped_uses_explicit_uncapped_args(tmp_path: P
                 Path(path).write_text("{}", encoding="utf-8") or None
             ),
             run_background_script=run_background_script,
-            append_run_history=lambda payload: payload,
-            upsert_run_history=lambda payload, **_kwargs: payload,
-            prune_started_rows_for_type=lambda *_args, **_kwargs: None,
-            clear_task_state=lambda _task_type: None,
             normalize_discovery_report_contract=lambda payload: payload,
             load_state=lambda: {"active": [], "pending": [], "rejected": []},
             persist_state_and_auto_sync=lambda state, **_kwargs: state,
@@ -111,10 +107,6 @@ def test_trigger_discovery_task_logs_launch_start_and_persists_shell(tmp_path: P
             load_json_object=lambda path, default: default,
             save_json_atomic=save_json_atomic,
             run_background_script=lambda script_name, args=None, **kwargs: 456,
-            append_run_history=lambda payload: payload,
-            upsert_run_history=lambda payload, **_kwargs: payload,
-            prune_started_rows_for_type=lambda *_args, **_kwargs: None,
-            clear_task_state=lambda _task_type: None,
             normalize_discovery_report_contract=lambda payload: payload,
             load_state=lambda: {"active": [], "pending": [], "rejected": []},
             persist_state_and_auto_sync=lambda state, **_kwargs: state,
@@ -143,7 +135,6 @@ def test_trigger_discovery_task_logs_launch_start_and_persists_shell(tmp_path: P
 def test_trigger_discovery_task_returns_conflict_for_active_discovery(tmp_path: Path) -> None:
     bridge_events: list[tuple[str, dict[str, Any]]] = []
     spawn_calls: list[tuple[str, list[str] | None]] = []
-    history_rows: list[dict[str, Any]] = []
 
     def bridge_log(level: str, message: str, **fields: object) -> None:
         bridge_events.append((message, {"level": level, **fields}))
@@ -181,10 +172,6 @@ def test_trigger_discovery_task_returns_conflict_for_active_discovery(tmp_path: 
                 Path(path).write_text(json.dumps(payload), encoding="utf-8") or None
             ),
             run_background_script=run_background_script,
-            append_run_history=lambda payload: append_and_return(history_rows, payload, payload),
-            upsert_run_history=lambda payload, **_kwargs: payload,
-            prune_started_rows_for_type=lambda *_args, **_kwargs: None,
-            clear_task_state=lambda _task_type: None,
             normalize_discovery_report_contract=lambda payload: payload,
             load_state=lambda: {"active": [], "pending": [], "rejected": []},
             persist_state_and_auto_sync=lambda state, **_kwargs: state,
@@ -223,7 +210,6 @@ def test_trigger_discovery_task_returns_conflict_for_active_discovery(tmp_path: 
         "status": "running",
     }
     assert not spawn_calls
-    assert not history_rows
     assert not (tmp_path / "source-discovery-report.json").exists()
     assert any(message == "task_start_attached_existing" for message, _fields in bridge_events)
 
@@ -259,15 +245,8 @@ def test_trigger_discovery_task_ignores_legacy_terminal_state_before_duplicate_c
         ),
         encoding="utf-8",
     )
-    cleared_tasks: list[str] = []
     finished_lifecycle: list[tuple[str, str, str]] = []
-    upserted_runs: list[dict[str, Any]] = []
-
-    def clear_task_state(task_type: str) -> None:
-        cleared_tasks.append(task_type)
-        state = json.loads(task_state_path.read_text(encoding="utf-8"))
-        state.pop(task_type, None)
-        task_state_path.write_text(json.dumps(state), encoding="utf-8")
+    legacy_task_state = json.loads(task_state_path.read_text(encoding="utf-8"))
 
     def load_json_object(path: Path, default: dict[str, Any]) -> dict[str, Any]:
         if path == report_path:
@@ -299,12 +278,6 @@ def test_trigger_discovery_task_ignores_legacy_terminal_state_before_duplicate_c
                 Path(path).write_text(json.dumps(payload), encoding="utf-8") or None
             ),
             run_background_script=lambda script_name, args=None, **kwargs: 987,
-            append_run_history=lambda payload: payload,
-            upsert_run_history=lambda payload, **_kwargs: append_and_return(
-                upserted_runs, dict(payload), payload
-            ),
-            prune_started_rows_for_type=lambda *_args, **_kwargs: None,
-            clear_task_state=clear_task_state,
             normalize_discovery_report_contract=lambda payload: payload,
             load_state=lambda: {"active": [], "pending": [], "rejected": []},
             persist_state_and_auto_sync=lambda state, **_kwargs: state,
@@ -328,9 +301,8 @@ def test_trigger_discovery_task_ignores_legacy_terminal_state_before_duplicate_c
     assert status_code == 200
     assert result["started"] is True
     assert str(result.get("runId") or "") != "discovery_done_1"
-    assert cleared_tasks == []
     assert finished_lifecycle == []
-    assert upserted_runs == []
+    assert json.loads(task_state_path.read_text(encoding="utf-8")) == legacy_task_state
 
 
 def test_discovery_heartbeat_mirrors_live_report_progress_to_lifecycle(tmp_path: Path) -> None:
@@ -405,10 +377,6 @@ def test_discovery_heartbeat_mirrors_live_report_progress_to_lifecycle(tmp_path:
                 Path(path).write_text(json.dumps(payload), encoding="utf-8") or None
             ),
             run_background_script=lambda script_name, args=None, **kwargs: 987,
-            append_run_history=lambda payload: payload,
-            upsert_run_history=lambda payload, **_kwargs: payload,
-            prune_started_rows_for_type=lambda *_args, **_kwargs: None,
-            clear_task_state=lambda _task_type: None,
             normalize_discovery_report_contract=lambda payload: payload,
             load_state=lambda: {"active": [], "pending": [], "rejected": []},
             persist_state_and_auto_sync=lambda state, **_kwargs: state,
@@ -554,10 +522,6 @@ def test_discovery_settings_default_to_auto_approve_enabled(tmp_path: Path) -> N
             load_json_object=lambda path, default: default,
             save_json_atomic=lambda path, payload: None,
             run_background_script=lambda script_name, args=None, **kwargs: 1,
-            append_run_history=lambda payload: payload,
-            upsert_run_history=lambda payload, **_kwargs: payload,
-            prune_started_rows_for_type=lambda *_args, **_kwargs: None,
-            clear_task_state=lambda _task_type: None,
             normalize_discovery_report_contract=lambda payload: payload,
             load_state=lambda: {"active": [], "pending": [], "rejected": []},
             persist_state_and_auto_sync=lambda state, **_kwargs: state,
@@ -603,10 +567,6 @@ def test_update_discovery_settings_persists_normalized_bool(tmp_path: Path) -> N
             load_json_object=load_json_object,
             save_json_atomic=save_json_atomic,
             run_background_script=lambda script_name, args=None, **kwargs: 1,
-            append_run_history=lambda payload: payload,
-            upsert_run_history=lambda payload, **_kwargs: payload,
-            prune_started_rows_for_type=lambda *_args, **_kwargs: None,
-            clear_task_state=lambda _task_type: None,
             normalize_discovery_report_contract=lambda payload: payload,
             load_state=lambda: {"active": [], "pending": [], "rejected": []},
             persist_state_and_auto_sync=lambda state, **_kwargs: state,
@@ -661,9 +621,6 @@ def test_watch_discovery_run_auto_approves_healthy_pending_before_sync(tmp_path:
     persisted_states: list[dict[str, Any]] = []
     bridge_events: list[str] = []
     marked: list[str] = []
-    cleared_tasks: list[str] = []
-    pruned_runs: list[dict[str, Any]] = []
-    upserted_runs: list[dict[str, Any]] = []
     sync_calls: list[str] = []
     state: dict[str, Any] = {
         "active": [{"id": "active-1", "adapter": "static", "name": "Already Active"}],
@@ -749,14 +706,6 @@ def test_watch_discovery_run_auto_approves_healthy_pending_before_sync(tmp_path:
             load_json_object=load_json_object,
             save_json_atomic=save_json_atomic,
             run_background_script=lambda script_name, args=None, **kwargs: 1,
-            append_run_history=lambda payload: payload,
-            upsert_run_history=lambda payload, **_kwargs: append_and_return(
-                upserted_runs, dict(payload), payload
-            ),
-            prune_started_rows_for_type=lambda run_type, **kwargs: pruned_runs.append(
-                {"runType": run_type, **kwargs}
-            ),
-            clear_task_state=lambda task_type: cleared_tasks.append(task_type),
             normalize_discovery_report_contract=lambda payload: payload,
             load_state=lambda: {
                 "active": list(state["active"]),
@@ -797,9 +746,6 @@ def test_watch_discovery_run_auto_approves_healthy_pending_before_sync(tmp_path:
     assert (saved_report.get("candidates") or [])[0]["promotionReason"] == "structured_batch_family"
     assert sync_calls == ["discovery_completed"]
     assert marked == ["2026-03-20T12:05:00Z"]
-    assert cleared_tasks == []
-    assert pruned_runs == []
-    assert upserted_runs == []
     assert "discovery_auto_approval_completed" in bridge_events
 
 
@@ -808,6 +754,7 @@ def test_watch_discovery_run_finalizes_when_report_is_terminal_even_if_pid_linge
 ) -> None:
     report_path = tmp_path / "source-discovery-report.json"
     settings_path = tmp_path / "source-discovery-config.json"
+    finished_lifecycle: list[dict[str, Any]] = []
     report_path.write_text(
         json.dumps(
             {
@@ -819,10 +766,6 @@ def test_watch_discovery_run_finalizes_when_report_is_terminal_even_if_pid_linge
         ),
         encoding="utf-8",
     )
-
-    cleared_tasks: list[str] = []
-    pruned_runs: list[dict[str, Any]] = []
-    upserted_runs: list[dict[str, Any]] = []
 
     def load_json_object(path: Path, default: dict[str, Any]) -> dict[str, Any]:
         if path == report_path:
@@ -853,28 +796,31 @@ def test_watch_discovery_run_finalizes_when_report_is_terminal_even_if_pid_linge
                 Path(path).write_text(json.dumps(payload), encoding="utf-8") or None
             ),
             run_background_script=lambda script_name, args=None, **kwargs: 1,
-            append_run_history=lambda payload: payload,
-            upsert_run_history=lambda payload, **_kwargs: append_and_return(
-                upserted_runs, dict(payload), payload
-            ),
-            prune_started_rows_for_type=lambda run_type, **kwargs: pruned_runs.append(
-                {"runType": run_type, **kwargs}
-            ),
-            clear_task_state=lambda task_type: cleared_tasks.append(task_type),
             normalize_discovery_report_contract=lambda payload: payload,
             load_state=lambda: {"active": [], "pending": [], "rejected": []},
             persist_state_and_auto_sync=lambda state, **_kwargs: state,
             load_sync_runtime_state=lambda: {},
             maybe_trigger_auto_sync_push=lambda reason: False,
             mark_discovery_sync_finished=lambda finished_at: None,
+            finish_lifecycle_run=lambda run_id, task_type, **kwargs: append_and_return(
+                finished_lifecycle,
+                {"runId": run_id, "taskType": task_type, **dict(kwargs)},
+                {},
+            ),
         ),
     )
 
     service.watch_discovery_run_for_auto_sync("discovery_1", 123, "2026-03-20T12:00:00Z")
 
-    assert cleared_tasks == []
-    assert pruned_runs == []
-    assert upserted_runs == []
+    assert finished_lifecycle == [
+        {
+            "runId": "discovery_1",
+            "taskType": "discovery",
+            "finished_at": "2026-03-20T12:05:00Z",
+            "summary": {"queuedCandidateCount": 0, "failedProbeCount": 0, "probeMissCount": 0},
+            "terminal_reason": "completed",
+        }
+    ]
 
 
 def test_watch_discovery_run_respects_disabled_auto_approval(tmp_path: Path) -> None:
@@ -897,9 +843,6 @@ def test_watch_discovery_run_respects_disabled_auto_approval(tmp_path: Path) -> 
     )
 
     persisted_states: list[dict[str, Any]] = []
-    cleared_tasks: list[str] = []
-    pruned_runs: list[dict[str, Any]] = []
-    upserted_runs: list[dict[str, Any]] = []
     sync_calls: list[str] = []
     state: dict[str, Any] = {
         "active": [],
@@ -944,14 +887,6 @@ def test_watch_discovery_run_respects_disabled_auto_approval(tmp_path: Path) -> 
                 Path(path).write_text(json.dumps(payload), encoding="utf-8") or None
             ),
             run_background_script=lambda script_name, args=None, **kwargs: 1,
-            append_run_history=lambda payload: payload,
-            upsert_run_history=lambda payload, **_kwargs: append_and_return(
-                upserted_runs, dict(payload), payload
-            ),
-            prune_started_rows_for_type=lambda run_type, **kwargs: pruned_runs.append(
-                {"runType": run_type, **kwargs}
-            ),
-            clear_task_state=lambda task_type: cleared_tasks.append(task_type),
             normalize_discovery_report_contract=lambda payload: payload,
             load_state=lambda: {
                 "active": list(state["active"]),
@@ -982,7 +917,4 @@ def test_watch_discovery_run_respects_disabled_auto_approval(tmp_path: Path) -> 
         )
         == 0
     )
-    assert cleared_tasks == []
-    assert pruned_runs == []
-    assert upserted_runs == []
     assert sync_calls == []

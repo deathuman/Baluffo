@@ -8,12 +8,7 @@ from src.bridge.run_history_api import ChildTaskSnapshot, LifecycleProjection
 
 
 def test_terminal_lifecycle_snapshot_wins_over_live_task_state() -> None:
-    cleared: list[str] = []
-    context = SimpleNamespace(
-        deps=SimpleNamespace(
-            clear_task_state=lambda task_type: cleared.append(task_type),
-        )
-    )
+    context = SimpleNamespace()
 
     resolved = resolve_projected_live_context(
         context,
@@ -45,7 +40,6 @@ def test_terminal_lifecycle_snapshot_wins_over_live_task_state() -> None:
         "startedAt": "2026-05-08T10:00:00Z",
         "finishedAt": "2026-05-08T10:30:00Z",
     }
-    assert cleared == []
 
 
 def test_task_live_payload_prefers_sqlite_events_when_available(tmp_path) -> None:

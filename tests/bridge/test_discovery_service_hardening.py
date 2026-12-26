@@ -42,10 +42,6 @@ def _make_service(
             json.dumps(payload), encoding="utf-8"
         ),
         "run_background_script": lambda script_name, args=None, **kwargs: 1,
-        "append_run_history": lambda payload: payload,
-        "upsert_run_history": lambda payload, **_kwargs: payload,
-        "prune_started_rows_for_type": lambda *_args, **_kwargs: None,
-        "clear_task_state": lambda _task_type: None,
         "normalize_discovery_report_contract": lambda payload: payload,
         "load_state": lambda: {"active": [], "pending": [], "rejected": []},
         "persist_state_and_auto_sync": lambda state, **_kwargs: state,

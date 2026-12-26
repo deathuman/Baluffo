@@ -572,10 +572,6 @@ def test_discovery_refreshes_source_quality_after_completion_sync_and_on_cancel(
                 Path(path).write_text(json.dumps(payload), encoding="utf-8") or None
             ),
             run_background_script=lambda *_args, **_kwargs: 0,
-            append_run_history=lambda payload: payload,
-            upsert_run_history=lambda payload, **_kwargs: payload,
-            prune_started_rows_for_type=lambda *_args, **_kwargs: None,
-            clear_task_state=lambda _task_type: None,
             normalize_discovery_report_contract=lambda payload: payload,
             load_state=lambda: {"active": [], "pending": [], "rejected": []},
             persist_state_and_auto_sync=lambda state, **_kwargs: state,
