@@ -1,6 +1,6 @@
 """Pure desktop update manifest helpers.
 
-This module is safe for build tooling: it does not depend on desktop_update root binding.
+This module is safe for build tooling: it imports only the standard library and optional cryptography, and callers import `src.ship.desktop_update_manifest` directly.
 """
 
 from __future__ import annotations
