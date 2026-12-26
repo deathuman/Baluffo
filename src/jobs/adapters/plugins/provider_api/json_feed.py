@@ -687,7 +687,18 @@ class _JsonFeedBoardRun:
     state_lock: Any
     progress_state: dict[str, int]
 
-    def _emit(self, source_name: str, endpoint: str, board_index: int, outcome: str = "") -> None:
+    def _family_deadline_exhausted(self) -> bool:
+        return self.family_deadline is not None and time.monotonic() >= self.family_deadline
+
+    def _emit(
+        self,
+        source_name: str,
+        endpoint: str,
+        board_index: int,
+        outcome: str = "",
+        *,
+        notify: bool = True,
+    ) -> None:
         with self.state_lock:
             if outcome:
                 self.progress_state["completed"] += 1
@@ -695,6 +706,12 @@ class _JsonFeedBoardRun:
                     self.progress_state["failed"] += 1
                 if outcome == "timed_out":
                     self.progress_state["timedOut"] += 1
+            if not notify or self._family_deadline_exhausted():
+                # The finish reserve is only ~1s. Once the family clock is spent,
+                # keep the per-board result rows in memory and stop writing task
+                # state from every remaining board; those writes are what pushed
+                # the outer source ceiling over the edge and discarded the family.
+                return
             # Callbacks may update one shared task file: emit under the lock so two
             # boards finishing together cannot race their progress writes.
             emit_provider_board_progress(
@@ -810,6 +827,7 @@ class _JsonFeedBoardRun:
         timeout_s: float,
         deadline_kind: str,
         detail: str,
+        notify: bool = True,
     ) -> tuple[list[RawJob], dict[str, object], str, str]:
         mark_provider_board_timeout(
             base_report,
@@ -821,7 +839,7 @@ class _JsonFeedBoardRun:
             started_monotonic=started_monotonic,
             detail=detail,
         )
-        self._emit(source_name, endpoint, board_index, "timed_out")
+        self._emit(source_name, endpoint, board_index, "timed_out", notify=notify)
         return [], base_report, str(base_report["error"]), endpoint
 
     def process_source(
@@ -851,6 +869,18 @@ class _JsonFeedBoardRun:
             force_refresh_all=self.force_refresh_all,
             url=endpoint,
         )
+        if self._family_deadline_exhausted():
+            return self._record_timeout(
+                base_report,
+                source_name=source_name,
+                endpoint=endpoint,
+                board_index=board_index,
+                started_monotonic=started_monotonic,
+                timeout_s=0.0,
+                deadline_kind="family_ceiling",
+                detail="family safety ceiling timeout: timed out before board start",
+                notify=False,
+            )
         self._emit(source_name, endpoint, board_index)
         timeout_to_use, deadline_kind, detail, exhausted = self._deadline()
         if exhausted:
@@ -863,6 +893,7 @@ class _JsonFeedBoardRun:
                 timeout_s=0.0,
                 deadline_kind=deadline_kind,
                 detail=detail,
+                notify=False,
             )
         try:
             source_jobs, entry_report, error, error_provider_url = run_provider_board_with_timeout(
@@ -893,6 +924,7 @@ class _JsonFeedBoardRun:
                 timeout_s=timeout_to_use,
                 deadline_kind=deadline_kind,
                 detail=detail,
+                notify=not self._family_deadline_exhausted(),
             )
         outcome = clean_text(entry_report.get("outcome")) or (
             "ok" if clean_text(entry_report.get("status")).lower() == "ok" else "failed"
