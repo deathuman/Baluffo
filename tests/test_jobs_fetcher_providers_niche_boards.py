@@ -228,6 +228,23 @@ def test_run_gracklehq_source_follows_next_pages() -> None:
     ]
 
 
+def test_run_gracklehq_source_uses_measured_request_timeout() -> None:
+    page = _fixture("gracklehq_jobs.html")
+    timeouts: list[int] = []
+
+    def fake_fetch_text(_url: str, timeout: int) -> str:
+        timeouts.append(timeout)
+        return page
+
+    rows = jf.run_gracklehq_source(fetch_text=fake_fetch_text, timeout_s=15, retries=0, backoff_s=0)
+    assert len(rows) == 2
+    assert timeouts == [30]
+
+    timeouts.clear()
+    jf.run_gracklehq_source(fetch_text=fake_fetch_text, timeout_s=60, retries=0, backoff_s=0)
+    assert timeouts == [60]
+
+
 def test_run_gracklehq_source_stops_on_repeated_next_page() -> None:
     page_one = (
         _fixture("gracklehq_jobs.html")

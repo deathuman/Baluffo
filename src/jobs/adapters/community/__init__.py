@@ -67,6 +67,11 @@ EIGHTBITPLAY_URLS = ["https://8bitplay.com/jobs/"]
 EIGHTBITPLAY_MAX_PAGES = 9
 GRACKLEHQ_URLS = ["https://gracklehq.com/jobs"]
 GRACKLEHQ_MAX_PAGES = 40
+# Measured 2026-12-25: full 40-page run 59.57s / 524 jobs, slowest page 2.48s,
+# first page 1.11s. Live 0.3.112 lost page 1 at the shared 15s request deadline.
+# 30s keeps 2x the measured slowest page; a measured 60s run leaves ~840s of
+# the 900s per-source ceiling for retries and remaining pages.
+GRACKLEHQ_REQUEST_TIMEOUT_S = 30
 
 
 def _run_google_sheets_candidate_url(
@@ -763,6 +768,7 @@ def run_gracklehq_source(
     seen_page_urls: set[str] = set()
     next_url = GRACKLEHQ_URLS[0]
     page_count = 0
+    request_timeout_s = max(int(timeout_s or 0), GRACKLEHQ_REQUEST_TIMEOUT_S)
     while next_url and page_count < GRACKLEHQ_MAX_PAGES:
         current_url = next_url
         if current_url in seen_page_urls:
@@ -770,7 +776,9 @@ def run_gracklehq_source(
         seen_page_urls.add(current_url)
 
         def _attempt(current_url: str = current_url) -> str:
-            text = fetch_with_retries(current_url, fetch_text, timeout_s, retries, backoff_s)
+            text = fetch_with_retries(
+                current_url, fetch_text, request_timeout_s, retries, backoff_s
+            )
             parsed = parse_gracklehq_html(text, base_url=current_url)
             new_rows = _append_unique_source_jobs(parsed, jobs, seen_source_ids)
             next_match = re.search(
