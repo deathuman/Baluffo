@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from src.jobs.adapters import static_listing, static_listing_rows
+from src.jobs.adapters import static_detail_heuristics_entry, static_listing, static_listing_rows
 from src.jobs.adapters.static_runtime import StaticRunDeps, StaticSourceContext
 from src.jobs.adapters.static_runtime_support import (
     StaticHtmlFetcher,
@@ -153,7 +153,7 @@ def _run_board(
     monkeypatch.setattr(
         static_listing, "extract_rendered_card_jobs", lambda *_a, **_k: _rendered_rows()
     )
-    monkeypatch.setattr(static_listing, "process_detail_link", process_detail_link)
+    monkeypatch.setattr(static_detail_heuristics_entry, "process_detail_link", process_detail_link)
 
     failure: BaseException | None = None
     try:
@@ -266,7 +266,7 @@ def test_lookahead_is_bounded_when_the_budget_dies_mid_page(
             "rejectedExample": kwargs["detail"],
         }
 
-    monkeypatch.setattr(static_listing, "process_detail_link", process_detail_link)
+    monkeypatch.setattr(static_detail_heuristics_entry, "process_detail_link", process_detail_link)
     monkeypatch.setattr(static_listing_rows, "STATIC_INLINE_DETAIL_FANOUT_ENABLED", True)
 
     static_listing_rows._append_rendered_card_rows(ctx, "<html></html>", LISTING_URL, 30, [], set())

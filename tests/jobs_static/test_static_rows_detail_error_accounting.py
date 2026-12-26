@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from src.jobs.adapters import (
+    static_detail_heuristics_entry,
     static_detail_heuristics_parse,
     static_listing,
     static_listing_rows,
@@ -102,7 +103,7 @@ def test_rows_flow_detail_failure_counts_attempt_before_reraise(
     def process_detail_link(**_kwargs: Any) -> dict[str, Any]:
         raise RuntimeError("HTTP 500 for https://mundfish.com/careers/technical-game-designer")
 
-    monkeypatch.setattr(static_listing, "process_detail_link", process_detail_link)
+    monkeypatch.setattr(static_detail_heuristics_entry, "process_detail_link", process_detail_link)
 
     with pytest.raises(RuntimeError, match="HTTP 500"):
         static_listing_rows._fetch_rendered_detail_rows(
@@ -143,7 +144,7 @@ def test_rows_flow_detail_failure_is_not_swallowed(
         raise RuntimeError("HTTP 500 for https://mundfish.com/careers/technical-game-designer")
 
     monkeypatch.setattr(static_listing, "extract_rendered_card_jobs", extract_rendered_card_jobs)
-    monkeypatch.setattr(static_listing, "process_detail_link", process_detail_link)
+    monkeypatch.setattr(static_detail_heuristics_entry, "process_detail_link", process_detail_link)
 
     with pytest.raises(RuntimeError, match="HTTP 500"):
         static_listing_rows._append_rendered_card_rows(
@@ -166,7 +167,7 @@ def test_rows_flow_non_fetch_detail_bug_does_not_count_as_detail_failure(
     def process_detail_link(**_kwargs: Any) -> dict[str, Any]:
         raise RuntimeError("unexpected rows-flow bug")
 
-    monkeypatch.setattr(static_listing, "process_detail_link", process_detail_link)
+    monkeypatch.setattr(static_detail_heuristics_entry, "process_detail_link", process_detail_link)
 
     with pytest.raises(RuntimeError, match="unexpected rows-flow bug"):
         static_listing_rows._fetch_rendered_detail_rows(
@@ -207,7 +208,7 @@ def test_rows_flow_stamps_listing_jobs_evidence_before_row_loop(
         raise RuntimeError(f"HTTP 500 for {kwargs.get('detail')}")
 
     monkeypatch.setattr(static_listing, "extract_rendered_card_jobs", extract_rendered_card_jobs)
-    monkeypatch.setattr(static_listing, "process_detail_link", process_detail_link)
+    monkeypatch.setattr(static_detail_heuristics_entry, "process_detail_link", process_detail_link)
 
     with pytest.raises(RuntimeError, match="HTTP 500"):
         static_listing_rows._append_rendered_card_rows(
@@ -343,7 +344,7 @@ def test_rows_flow_stops_verifying_once_the_source_budget_is_spent(
         raise AssertionError("verification ran after the budget was spent")
 
     monkeypatch.setattr(static_listing, "extract_rendered_card_jobs", extract_rendered_card_jobs)
-    monkeypatch.setattr(static_listing, "process_detail_link", process_detail_link)
+    monkeypatch.setattr(static_detail_heuristics_entry, "process_detail_link", process_detail_link)
 
     static_listing_rows._append_rendered_card_rows(
         ctx,
@@ -693,7 +694,7 @@ def test_rows_detail_flow_passes_the_live_source_deadline(
         seen.update(kwargs)
         return {"rows": [], "fetchMs": 0, "cacheHit": False}
 
-    monkeypatch.setattr(static_listing, "process_detail_link", _spy)
+    monkeypatch.setattr(static_detail_heuristics_entry, "process_detail_link", _spy)
 
     rows = static_listing_rows._fetch_rendered_detail_rows(
         ctx, "https://mundfish.com/careers/level-designer", "Level Designer", 30

@@ -262,7 +262,7 @@ def _fetch_rendered_detail_rows(
     source_budget_s: int,
     prefetched: _InlinePrefetch | None = None,
 ) -> list[Any]:
-    from src.jobs.adapters import static_listing as _sl
+    from src.jobs.adapters import static_detail_heuristics_entry
 
     if not is_fetchable_http_url(link):
         ctx.stats["non_fetchable_detail_url_errors_skipped"] = (
@@ -291,7 +291,7 @@ def _fetch_rendered_detail_rows(
             # The prefetch already paid this page's attempt. Re-raise the same exception at the
             # row's turn so the accounting below and the caller's abort see the serial shape.
             raise prefetched.error
-        detail_result = _sl.process_detail_link(
+        detail_result = static_detail_heuristics_entry.process_detail_link(
             detail=link,
             detail_title=title,
             static_source_time_budget_s=source_budget_s,

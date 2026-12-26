@@ -15,7 +15,12 @@ from typing import Any
 
 import pytest
 
-from src.jobs.adapters import html_parsers, static_listing, static_listing_rows
+from src.jobs.adapters import (
+    html_parsers,
+    static_detail_heuristics_entry,
+    static_listing,
+    static_listing_rows,
+)
 from src.jobs.adapters.plugins.static._heuristics import detect_js_shell
 from src.jobs.adapters.static_runtime import StaticRunDeps, StaticSourceContext
 from src.jobs.adapters.static_runtime_support import (
@@ -118,7 +123,7 @@ def _patch_process_detail_link(
         }
 
     monkeypatch.setattr(html_parsers, "parse_jobpostings_from_html", lambda *a, **k: [])
-    monkeypatch.setattr(static_listing, "process_detail_link", process_detail_link)
+    monkeypatch.setattr(static_detail_heuristics_entry, "process_detail_link", process_detail_link)
     # Prime the fetch cache with the URL-keyed responses (the real fetch path
     # stores by normalized URL; the strike classifier reads that cache).
     for url, html in html_by_url.items():

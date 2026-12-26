@@ -16,9 +16,6 @@ from src.jobs.adapters.plugins.static._rendered_cards import (
 from src.jobs.adapters.static_detail_heuristics import (
     process_detail_html as process_detail_html,
 )
-from src.jobs.adapters.static_detail_heuristics import (
-    process_detail_link as process_detail_link,
-)
 from src.jobs.adapters.static_listing_flow import (
     _handle_skip_and_revalidation as _handle_skip_and_revalidation,
 )

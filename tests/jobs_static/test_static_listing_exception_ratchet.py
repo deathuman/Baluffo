@@ -5,7 +5,12 @@ from typing import Any
 
 import pytest
 
-from src.jobs.adapters import html_parsers, static_listing, static_listing_plugin
+from src.jobs.adapters import (
+    html_parsers,
+    static_detail_heuristics_entry,
+    static_listing,
+    static_listing_plugin,
+)
 from src.jobs.adapters.static_runtime import StaticRunDeps, StaticSourceContext
 from src.jobs.adapters.static_runtime_support import (
     StaticHtmlFetcher,
@@ -117,7 +122,7 @@ def test_plugin_artifact_repair_swallows_expected_fetch_failure(
     def process_detail_link(**_kwargs: Any) -> dict[str, Any]:
         raise RuntimeError("HTTP 500")
 
-    monkeypatch.setattr(static_listing, "process_detail_link", process_detail_link)
+    monkeypatch.setattr(static_detail_heuristics_entry, "process_detail_link", process_detail_link)
 
     result = static_listing._plugin_static_artifact_detail_result(
         ctx,
@@ -140,7 +145,7 @@ def test_plugin_artifact_repair_does_not_swallow_unexpected_runtime_bug(
     def process_detail_link(**_kwargs: Any) -> dict[str, Any]:
         raise RuntimeError("unexpected artifact bug")
 
-    monkeypatch.setattr(static_listing, "process_detail_link", process_detail_link)
+    monkeypatch.setattr(static_detail_heuristics_entry, "process_detail_link", process_detail_link)
 
     with pytest.raises(RuntimeError, match="unexpected artifact bug"):
         static_listing._plugin_static_artifact_detail_result(

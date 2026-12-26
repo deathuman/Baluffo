@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from src.jobs.adapters import static_listing, static_listing_rows
+from src.jobs.adapters import static_detail_heuristics_entry, static_listing_rows
 from src.jobs.adapters.static_runtime import StaticRunDeps, StaticSourceContext
 from src.jobs.adapters.static_runtime_support import (
     StaticHtmlFetcher,
@@ -114,7 +114,7 @@ def _patch_detail_rows(
             "rejectedExample": detail,
         }
 
-    monkeypatch.setattr(static_listing, "process_detail_link", process_detail_link)
+    monkeypatch.setattr(static_detail_heuristics_entry, "process_detail_link", process_detail_link)
     return fetched
 
 
@@ -296,7 +296,7 @@ def test_provisional_fallback_fetch_failure_keeps_ratchet(
     def process_detail_link(**_kwargs: Any) -> dict[str, Any]:
         raise RuntimeError(f"HTTP 500 for {PROVISIONAL_LINK}")
 
-    monkeypatch.setattr(static_listing, "process_detail_link", process_detail_link)
+    monkeypatch.setattr(static_detail_heuristics_entry, "process_detail_link", process_detail_link)
 
     detail_links: list[Any] = []
     with pytest.raises(RuntimeError, match="HTTP 500"):

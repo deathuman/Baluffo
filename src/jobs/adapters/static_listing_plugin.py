@@ -4,7 +4,7 @@ AI boundary owns: plugin context/registry invocation, empty-listing probing, sta
 detail repair, plugin meta application, and the fast-path decision used by `process_static_source`.
 AI boundary implement in: this leaf for plugin handling; state helpers come from
 ``static_listing_state.py`` and source labels from ``static_listing_rows.py``. Seam: detail/parser
-helpers are resolved through the coordinator at call time so tests can patch them.
+helpers are resolved from their owner modules at call time so tests can patch them.
 """
 
 from __future__ import annotations
@@ -327,10 +327,10 @@ def _record_empty_plugin_result(ctx: StaticSourceContext) -> None:
 def _plugin_static_artifact_detail_result(
     ctx: StaticSourceContext, *, detail: str, title: str, source_budget_s: int
 ) -> dict[str, Any]:
-    from src.jobs.adapters import static_listing as _sl
+    from src.jobs.adapters import static_detail_heuristics_entry
 
     try:
-        result = _sl.process_detail_link(
+        result = static_detail_heuristics_entry.process_detail_link(
             detail=detail,
             detail_title=title,
             static_source_time_budget_s=source_budget_s,
