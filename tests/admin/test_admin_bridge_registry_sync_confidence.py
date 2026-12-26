@@ -97,17 +97,17 @@ def test_ops_health_exposes_registry_sync_confidence(admin_bridge_entrypoint_roo
         admin_bridge.TOMBSTONES_PATH,
         {"deleted-1": {"sourceId": "deleted-1", "reason": "registry_delete"}},
     )
-    admin_bridge.append_run_history(
-        {
-            "id": "sync-1",
-            "runId": "sync-1",
-            "type": "sync",
-            "status": "ok",
-            "startedAt": "2026-04-30T10:00:00+00:00",
-            "finishedAt": "2026-04-30T10:01:00+00:00",
-            "durationMs": 60000,
-            "summary": {"action": "push", "activeCount": 1, "pendingCount": 1},
-        }
+    admin_bridge.start_lifecycle_run(
+        run_id="sync-1",
+        task_type="sync",
+        started_at="2026-04-30T10:00:00+00:00",
+        owner_kind="process",
+    )
+    admin_bridge.finish_lifecycle_run(
+        "sync-1",
+        "sync",
+        finished_at="2026-04-30T10:01:00+00:00",
+        summary={"action": "push", "activeCount": 1, "pendingCount": 1},
     )
 
     health = admin_bridge.compute_ops_dashboard_health()

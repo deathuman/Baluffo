@@ -22,20 +22,22 @@ _GATEWAY_CONTROL_CUTOFF_S = 0.75
 
 def _seed_recent_runs() -> None:
     now = datetime.now(UTC)
+    started_at = (now - timedelta(minutes=10)).isoformat()
+    finished_at = (now - timedelta(minutes=5)).isoformat()
     for run_id, task_type in (
         ("fetch_dashboard_summary_1", "fetch"),
         ("pipeline_dashboard_summary_1", "pipeline"),
     ):
-        admin_bridge.append_run_history(
-            {
-                "id": run_id,
-                "runId": run_id,
-                "type": task_type,
-                "status": "ok",
-                "startedAt": (now - timedelta(minutes=10)).isoformat(),
-                "finishedAt": (now - timedelta(minutes=5)).isoformat(),
-                "durationMs": 300000,
-            }
+        admin_bridge.start_lifecycle_run(
+            run_id=run_id,
+            task_type=task_type,
+            started_at=started_at,
+            owner_kind="process",
+        )
+        admin_bridge.finish_lifecycle_run(
+            run_id,
+            task_type,
+            finished_at=finished_at,
         )
 
 

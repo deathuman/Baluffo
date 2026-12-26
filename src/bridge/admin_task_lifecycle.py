@@ -12,7 +12,7 @@ from typing import Any, cast
 from src.bridge import storage_health as storage_health_mod
 from src.bridge import storage_reclaim_triggers
 from src.bridge.storage_task_rows import STORAGE_TASK_TYPES
-from src.bridge.task_lifecycle import TERMINAL_STATUSES, TaskLifecycleService
+from src.bridge.task_lifecycle import TaskLifecycleService
 from src.storage.task_runtime import TaskRuntimeStore
 
 
@@ -383,60 +383,6 @@ class AdminTaskLifecycle:
         except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
             self._rollback_surface(runtime_store, "taskEvents", message=str(exc))
             return []
-
-    def mirror_history_row(self, row: dict[str, Any]) -> None:
-        run_id = str(row.get("runId") or row.get("id") or "").strip()
-        task_type = str(row.get("type") or row.get("taskType") or "").strip().lower()
-        if not run_id or not task_type:
-            return
-        started_at = str(row.get("startedAt") or "").strip()
-        finished_at = str(row.get("finishedAt") or "").strip()
-        summary_raw = row.get("summary")
-        summary = summary_raw if isinstance(summary_raw, dict) else {}
-        status = str(row.get("status") or "").strip().lower()
-        if finished_at:
-            kwargs = {
-                "finished_at": finished_at,
-                "summary": dict(summary),
-            }
-            if status in {"error", "failed"}:
-                self.fail_run(run_id, task_type, terminal_reason="failed", **kwargs)
-            elif status == "canceled":
-                self.cancel_run(run_id, task_type, terminal_reason="canceled", **kwargs)
-            else:
-                self.finish_run(run_id, task_type, terminal_reason="completed", **kwargs)
-            return
-        # Unfinished history entries mirror as ACTIVE rows, so they must carry
-        # owner fields: an owner-less running row can never be reaped by the
-        # pid/owner checks in lifecycle_cleanup and once its heartbeat goes cold
-        # it blocks task launches like any zombie (same failure shape as the
-        # append_task_event "event_only" stubs). History rows have no owner
-        # metadata of their own, so mark them as being watched in-process —
-        # lifecycle_cleanup reaps owner_kind="bridge_thread" rows on every
-        # restart, which is correct because a mirrored history entry without a
-        # finishedAt only represents a worker the current process spawned.
-        existing = next(
-            (
-                item
-                for item in self.rows()
-                if str(item.get("runId") or "").strip() == run_id
-                and str(item.get("taskType") or "").strip().lower() == task_type
-            ),
-            None,
-        )
-        if (
-            existing is not None
-            and str(existing.get("status") or "").strip().lower() in TERMINAL_STATUSES
-        ):
-            return
-        self.start_run(
-            run_id=run_id,
-            task_type=task_type,
-            started_at=started_at,
-            stage=str(summary.get("stage") or status or "running"),
-            owner_kind="bridge_thread",
-            summary=dict(summary),
-        )
 
 
 __all__ = ["AdminTaskLifecycle"]

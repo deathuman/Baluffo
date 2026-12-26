@@ -430,6 +430,8 @@ def test_run_background_script_sets_container_runtime_mode_env(admin_bridge_entr
 def test_start_fetcher_task_writes_report_shell_with_run_id(
     admin_bridge_entrypoint_root: Path,
 ) -> None:
+    history_path = admin_bridge.OPS_HISTORY_PATH
+    history_before = history_path.read_bytes() if history_path.exists() else None
     with (
         mock.patch.object(admin_bridge, "pid_is_running", return_value=True),
         mock.patch.object(admin_bridge, "run_background_script", return_value=24680),
@@ -450,7 +452,7 @@ def test_start_fetcher_task_writes_report_shell_with_run_id(
     assert len(matching) == 1
     assert str(matching[0].get("taskType") or "") == "fetch"
     assert str(matching[0].get("lifecycleStatus") or "") == "running"
-    assert admin_bridge.load_run_history() == []
+    assert (history_path.read_bytes() if history_path.exists() else None) == history_before
 
 
 def test_start_fetcher_task_does_not_overwrite_fast_terminal_report(
@@ -518,6 +520,8 @@ def test_fetch_lifecycle_terminal_report_with_failed_sources_still_succeeds():
 def test_start_fetcher_task_spawn_failure_preserves_last_good_report(
     admin_bridge_entrypoint_root: Path,
 ) -> None:
+    history_path = admin_bridge.OPS_HISTORY_PATH
+    history_before = history_path.read_bytes() if history_path.exists() else None
     previous = {
         "runId": "fetch_previous",
         "startedAt": "2026-03-27T13:00:00+00:00",
@@ -550,7 +554,7 @@ def test_start_fetcher_task_spawn_failure_preserves_last_good_report(
     assert str(matching[0].get("taskType") or "") == "fetch"
     assert str(matching[0].get("lifecycleStatus") or "") == "failed"
     assert str((matching[0].get("summary") or {}).get("error") or "") == "spawn denied"
-    assert admin_bridge.load_run_history() == []
+    assert (history_path.read_bytes() if history_path.exists() else None) == history_before
 
 
 def test_start_fetcher_task_spawn_failure_without_previous_report_writes_no_stub(
@@ -660,6 +664,8 @@ def test_start_fetcher_task_default_preset_omits_static_budget_env():
 def test_start_fetcher_task_returns_conflict_for_active_fetch(
     admin_bridge_entrypoint_root: Path,
 ) -> None:
+    history_path = admin_bridge.OPS_HISTORY_PATH
+    history_before = history_path.read_bytes() if history_path.exists() else None
     started_at = "2026-03-27T14:00:00+00:00"
     admin_bridge.start_lifecycle_run(
         run_id="fetch_live_1",
@@ -686,7 +692,7 @@ def test_start_fetcher_task_returns_conflict_for_active_fetch(
         "status": "running",
     }
     spawn.assert_not_called()
-    assert admin_bridge.load_run_history() == []
+    assert (history_path.read_bytes() if history_path.exists() else None) == history_before
     assert not _jobs_fetch_report_path(admin_bridge_entrypoint_root).exists()
 
 

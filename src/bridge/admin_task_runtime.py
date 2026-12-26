@@ -114,10 +114,6 @@ class _AdminTaskRuntimeRoot(Protocol):
     now_iso: Callable[[], str]
     now_utc: Callable[[], datetime]
     save_json_atomic: Callable[..., Any]
-    prune_started_rows_for_type: Callable[..., Any]
-    clear_task_state: Callable[..., Any]
-    _clear_task_state_locked: Callable[..., Any]
-    upsert_run_history: Callable[..., Any]
     report_is_stale_in_progress: Callable[..., bool]
     load_json_object: Callable[..., JsonObject]
     normalize_fetch_report_contract: Callable[[JsonObject], JsonObject]
@@ -134,7 +130,6 @@ class _AdminTaskRuntimeRoot(Protocol):
     cleanup_stale_startup_tasks: Callable[..., JsonObject]
     SYNC_LIVE_TASK_PATH: Any
     SCHEMA_VERSION: int
-    append_run_history: Callable[..., Any]
     run_background_script: Callable[..., Any]
     sync_pull_sources: Callable[[], JsonObject]
     sync_push_sources: Callable[..., JsonObject]

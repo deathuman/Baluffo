@@ -192,6 +192,8 @@ def test_on_bridge_started_runs_lifecycle_cleanup_before_startup_sync_without_le
 def test_sync_worker_writes_completed_row_with_summary(admin_bridge_entrypoint_root):
     admin_bridge.update_saved_sync_settings({"enabled": True})
     started_at = admin_bridge.now_iso()
+    history_path = admin_bridge.OPS_HISTORY_PATH
+    history_before = history_path.read_bytes() if history_path.exists() else None
     admin_bridge.start_lifecycle_run(
         run_id="sync_test_1",
         task_type="sync",
@@ -227,13 +229,15 @@ def test_sync_worker_writes_completed_row_with_summary(admin_bridge_entrypoint_r
         assert int(summary.get("activeCount") or 0) == 1
         assert int(summary.get("pendingCount") or 0) == 2
         assert int(summary.get("rejectedCount") or 0) == 3
-        assert admin_bridge.load_run_history() == []
+        assert (history_path.read_bytes() if history_path.exists() else None) == history_before
     finally:
         admin_bridge.sync_pull_sources = original_pull
 
 
 def test_sync_worker_failure_writes_error_row(admin_bridge_entrypoint_root):
     started_at = admin_bridge.now_iso()
+    history_path = admin_bridge.OPS_HISTORY_PATH
+    history_before = history_path.read_bytes() if history_path.exists() else None
     admin_bridge.start_lifecycle_run(
         run_id="sync_test_err",
         task_type="sync",
@@ -259,7 +263,7 @@ def test_sync_worker_failure_writes_error_row(admin_bridge_entrypoint_root):
         assert str(finished[0].get("lifecycleStatus") or "") == "failed"
         assert str(finished[0].get("status") or "") == "error"
         assert "network down" in str((finished[0].get("summary") or {}).get("error") or "")
-        assert admin_bridge.load_run_history() == []
+        assert (history_path.read_bytes() if history_path.exists() else None) == history_before
     finally:
         admin_bridge.sync_push_sources = original_push
 

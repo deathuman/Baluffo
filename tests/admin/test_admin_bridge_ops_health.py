@@ -272,17 +272,17 @@ def test_fetch_kpis_summary_omits_the_storage_alert_when_health_is_clean(
 
 
 def test_compute_ops_health_reframes_stale_fetch_as_guidance(admin_bridge_entrypoint_root):
-    admin_bridge.append_run_history(
-        {
-            "id": "fetch_stale_1",
-            "runId": "fetch_stale_1",
-            "type": "fetch",
-            "status": "ok",
-            "startedAt": "2026-03-01T00:00:00+00:00",
-            "finishedAt": "2026-03-01T00:10:00+00:00",
-            "durationMs": 600000,
-            "summary": {"outputCount": 40, "failedSources": 0, "sourceCount": 4},
-        }
+    admin_bridge.start_lifecycle_run(
+        run_id="fetch_stale_1",
+        task_type="fetch",
+        started_at="2026-03-01T00:00:00+00:00",
+        owner_kind="process",
+    )
+    admin_bridge.finish_lifecycle_run(
+        "fetch_stale_1",
+        "fetch",
+        finished_at="2026-03-01T00:10:00+00:00",
+        summary={"outputCount": 40, "failedSources": 0, "sourceCount": 4},
     )
 
     with mock.patch.object(

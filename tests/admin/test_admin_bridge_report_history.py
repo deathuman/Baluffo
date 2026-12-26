@@ -15,49 +15,6 @@ _setup_report_finished_while_owner_active = setup_report_finished_while_owner_ac
 pytestmark = pytest.mark.usefixtures("admin_bridge_entrypoint_root")
 
 
-def test_append_run_history_enforces_limit():
-    for idx in range(8):
-        admin_bridge.append_run_history(
-            {
-                "type": "fetch",
-                "status": "ok",
-                "startedAt": f"2026-03-01T0{idx}:00:00+00:00",
-                "finishedAt": f"2026-03-01T0{idx}:05:00+00:00",
-                "durationMs": 300000,
-                "summary": {"outputCount": idx + 1, "failedSources": 0, "sourceCount": 1},
-            }
-        )
-    rows = admin_bridge.load_run_history()
-    assert len(rows) == 5
-    assert rows[-1]["summary"]["outputCount"] == 8
-
-
-def test_append_run_history_orders_by_started_at():
-    admin_bridge.append_run_history(
-        {
-            "type": "fetch",
-            "status": "ok",
-            "startedAt": "2026-03-01T08:00:00+00:00",
-            "finishedAt": "2026-03-01T10:00:00+00:00",
-            "durationMs": 7200000,
-            "summary": {"outputCount": 1, "failedSources": 0, "sourceCount": 1},
-        }
-    )
-    admin_bridge.append_run_history(
-        {
-            "type": "sync",
-            "status": "ok",
-            "startedAt": "2026-03-01T09:00:00+00:00",
-            "finishedAt": "2026-03-01T09:05:00+00:00",
-            "durationMs": 300000,
-            "summary": {"action": "pull", "activeCount": 1, "pendingCount": 0, "rejectedCount": 0},
-        }
-    )
-
-    rows = admin_bridge.load_run_history()
-    assert [row["type"] for row in rows] == ["fetch", "sync"]
-
-
 @dataclass(frozen=True)
 class _FetchReportCase:
     name: str
@@ -337,6 +294,8 @@ def test_history_row_allows_explicit_missing_run_id() -> None:
 
 
 def test_start_fetcher_task_registers_lifecycle_without_legacy_history_write():
+    history_path = admin_bridge.OPS_HISTORY_PATH
+    history_before = history_path.read_bytes() if history_path.exists() else None
     with (
         mock.patch.object(admin_bridge, "pid_is_running", return_value=True),
         mock.patch.object(admin_bridge, "run_background_script", return_value=24680),
@@ -349,7 +308,7 @@ def test_start_fetcher_task_registers_lifecycle_without_legacy_history_write():
     assert len(matching) == 1
     assert str(matching[0].get("taskType") or "") == "fetch"
     assert str(matching[0].get("lifecycleStatus") or "") == "running"
-    assert admin_bridge.load_run_history() == []
+    assert (history_path.read_bytes() if history_path.exists() else None) == history_before
 
 
 def test_projected_run_history_keeps_live_fetch_started_when_report_finishes_early() -> None:

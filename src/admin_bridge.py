@@ -55,7 +55,6 @@ from src.bridge.admin_entrypoint_services import (
     _SyncStateLike,
     _TaskLaunchApiLike,
 )
-from src.bridge.admin_task_history import AdminTaskHistory
 from src.bridge.admin_task_lifecycle import AdminTaskLifecycle
 from src.bridge.discovery_service import DiscoveryDeps as _DiscoveryDeps
 from src.bridge.discovery_service import DiscoveryPaths as _DiscoveryPaths
@@ -209,18 +208,6 @@ OPS_SCHEMA_VERSION = 1
 OPS_STATE_LOCK = threading.RLock()
 parse_iso: Callable[[Any], datetime | None]
 pid_is_running: Callable[[int | None], bool]
-_TASK_HISTORY = AdminTaskHistory(
-    history_path=lambda: OPS_HISTORY_PATH,
-    task_state_path=lambda: TASK_STATE_PATH,
-    max_rows=lambda: MAX_HISTORY_ROWS,
-    lock=OPS_STATE_LOCK,
-    load_json_array=load_json_array,
-    save_json_atomic=save_json_atomic,
-    load_json_object=load_json_object,
-    parse_iso=lambda value: parse_iso(value),
-    now_utc=lambda: now_utc(),
-    pid_is_running=lambda pid: pid_is_running(pid),
-)
 _TASK_LIFECYCLE = AdminTaskLifecycle(
     lifecycle_path=lambda: TASK_LIFECYCLE_PATH,
     max_rows=lambda: MAX_HISTORY_ROWS,
@@ -453,12 +440,25 @@ owner_session_should_exit = _bind_admin_root(admin_entrypoint_runtime_mod.owner_
 pid_is_running = _bind_admin_root(admin_entrypoint_runtime_mod.pid_is_running)
 
 
-load_run_history = _TASK_HISTORY.load
-save_run_history = _TASK_HISTORY.save_run_history
-prune_started_rows_for_type = _TASK_HISTORY.prune_started_rows_for_type
-_clear_task_state_locked = _TASK_HISTORY.clear_task_state_locked
-clear_task_state = _TASK_HISTORY.clear_task_state
-report_is_stale_in_progress = _TASK_HISTORY.report_is_stale_in_progress
+def report_is_stale_in_progress(
+    task_type: str,
+    path: Path,
+    report: dict[str, Any],
+    *,
+    max_age_minutes: int = 5,
+    max_mtime_idle_minutes: float = 0.35,
+) -> bool:
+    return _run_history_api.report_is_stale_in_progress(
+        task_type,
+        path,
+        report,
+        parse_iso=parse_iso,
+        now_utc=now_utc,
+        max_age_minutes=max_age_minutes,
+        max_mtime_idle_minutes=max_mtime_idle_minutes,
+    )
+
+
 start_lifecycle_run = _TASK_LIFECYCLE.start_run
 heartbeat_lifecycle_run = _TASK_LIFECYCLE.heartbeat_run
 finish_lifecycle_run = _TASK_LIFECYCLE.finish_run
@@ -469,18 +469,6 @@ attach_lifecycle_child = _TASK_LIFECYCLE.attach_child
 get_lifecycle_rows = _TASK_LIFECYCLE.rows
 get_lifecycle_current_runs = _TASK_LIFECYCLE.get_current_runs
 get_lifecycle_recent_runs = _TASK_LIFECYCLE.get_recent_runs
-
-
-def append_run_history(row: dict[str, Any]) -> dict[str, Any]:
-    entry = _TASK_HISTORY.append(row)
-    _TASK_LIFECYCLE.mirror_history_row(entry)
-    return entry
-
-
-def upsert_run_history(entry: dict[str, Any], *, dedupe_fields: tuple[str, ...]) -> dict[str, Any]:
-    row = _TASK_HISTORY.upsert(entry, dedupe_fields=dedupe_fields)
-    _TASK_LIFECYCLE.mirror_history_row(row)
-    return row
 
 
 _read_tasks_config = _bind_admin_root(admin_task_runtime_mod.read_tasks_config)

@@ -1123,7 +1123,7 @@ Lifecycle invariants:
 - `succeeded`, `failed`, `canceled`, and `orphaned` rows must have non-empty `finishedAt`.
 - Reports may enrich `progress` and `summary`, but `admin-task-lifecycle.json` owns active-vs-terminal state. Lifecycle writes compact retained rows so historical hot payload collections do not remain in the ledger; read-only lifecycle access does not rewrite existing files.
 - Reaper cleanup compacts terminal history on every tick without an operator command. Terminal orphan rows (`status: "orphaned"` or `terminalReason: "owner_inactive_without_terminal_report"`) are kept for 24 hours as crash evidence, with inactive progress, then pruned. Terminal rows are capped at 240, and SQLite `task_runs` deletes terminal rows that are no longer in the retained ledger (event-only placeholders stay for their task events).
-- `admin-task-state.json` and `admin-run-history.json` are legacy compatibility/migration artifacts and must not be treated as lifecycle authority.
+- `admin-task-state.json` and `admin-run-history.json` are legacy artifacts and must not be treated as lifecycle authority. Remaining maintenance tooling may still touch them: startup cleanup, reset, runtime backup, the fetcher-metrics CLI and update-manager recovery. The legacy history manager and lifecycle importer were removed, so no runtime task path reads or writes them as lifecycle authority.
 - Production bridge startup must not import lifecycle rows from legacy history/state files. The legacy lifecycle importer was removed; rows that exist only in those legacy files are not imported into the lifecycle ledger.
 - Terminal report evidence with `finishedAt` wins over stale active progress, task-state heartbeat, or copied live metadata during lifecycle projection.
 - Live task projection must not use `admin-task-state.json` as liveness authority or progress evidence. Lifecycle rows decide active/terminal state; report/task evidence files supply display progress. As of 2026-08-24 the bridge no longer reads `admin-task-state.json` at runtime at all (stale-report classification and live-evidence checks use lifecycle/report signals only); cleanup and reset tooling may still touch it as a legacy artifact, but no lifecycle path imports rows from it.
@@ -1167,7 +1167,7 @@ Fetch `taskProgress.counts.runningSourceNames` is the only count value that may 
   - `data/jobs-fetch-tasks.json`
 - Discovery evidence surfaces:
   - `data/source-discovery-report.json`
-- `data/admin-run-history.json` is a legacy history surface keyed by `runId`. It is not read or written by normal lifecycle projection.
+- `data/admin-run-history.json` is a legacy history artifact keyed by `runId`. It is not read or written by normal lifecycle projection or task flows.
 - `data/jobs-fetch-tasks.json` now carries top-level `runId`, `startedAt`, `finishedAt`, and `heartbeatAt`.
 - Completed-fetch heartbeat ordering is owned by the fetch runtime contract: when a matching terminal `jobs-fetch-tasks.json` exists, `/ops/task-live/fetch` uses its final `heartbeatAt` even when report finalization writes a later `finishedAt` or `runtime.lifecycle.heartbeatAt`. The later report timestamp remains visible through `finishedAt`; see `docs/fetcher-runtime-contracts.md` for the matching rule.
 - Fetch report runtime may include `runtime.lifecycle.owner`, `runtime.lifecycle.ownerPid`, and `runtime.lifecycle.heartbeatAt`.

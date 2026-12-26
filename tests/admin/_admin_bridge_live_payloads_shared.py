@@ -179,17 +179,6 @@ def _setup_active_tasks_projection() -> Callable[[], None]:
         }
     )
     admin_bridge.SyncState.add_active_sync_run("sync_1")
-    admin_bridge.append_run_history(
-        {
-            "id": "sync_1",
-            "type": "sync",
-            "status": "started",
-            "startedAt": started_at,
-            "finishedAt": "",
-            "durationMs": 0,
-            "summary": {"action": "push"},
-        }
-    )
 
     def cleanup() -> None:
         admin_bridge.SyncState.remove_active_sync_run("sync_1")

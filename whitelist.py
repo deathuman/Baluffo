@@ -1,5 +1,9 @@
 SYNC_CONFIG_PATH  # unused variable (src\admin_bridge.py:97)
 SYNC_RUNTIME_PATH  # unused variable (src\admin_bridge.py:99)
+OPS_HISTORY_PATH  # unused variable (src\admin_bridge.py:176) - retained legacy history artifact path binding; tests and maintenance tooling read it
+_.OPS_HISTORY_PATH  # unused attribute (src\bridge\admin_entrypoint_runtime.py:251) - re-roots the retained legacy history artifact path binding
+entry_type  # unused variable (src\bridge\sync_service.py:1036) - no-op sync-worker prune callback keeps the shared callback signature
+entry_type  # unused variable (src\bridge\sync_task_flow.py:40) - PruneStartedRowsFunc protocol parameter name
 SYNC_CONFIG_PATH  # unused variable (src\admin_bridge.py:450)
 SYNC_RUNTIME_PATH  # unused variable (src\admin_bridge.py:452)
 cancel_lifecycle_run  # unused variable (src\admin_bridge.py:458)

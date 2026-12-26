@@ -1,7 +1,7 @@
 """Run-history helpers for admin task lifecycle state.
 
-AI boundary owns: admin history manager wrappers, stale-report classification,
-and the lifecycle projection value types shared by ops task leaves.
+AI boundary owns: stale-report classification and the lifecycle projection
+value types shared by ops task leaves.
 AI boundary implement in: this file for run-history views; task lifecycle persistence and route dispatch stay outside this module.
 AI boundary search before contracts: task lifecycle, lifecycle cleanup, admin ops callers, and run-history tests.
 AI boundary verify: `npm run lint:repo-guardrails` plus focused run-history tests.
@@ -20,45 +20,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-
-from src.bridge.task_history import TaskHistoryManager
-
-
-def load_run_history(manager: TaskHistoryManager) -> list[dict[str, Any]]:
-    return manager.load_run_history()
-
-
-def save_run_history(manager: TaskHistoryManager, rows: list[dict[str, Any]]) -> None:
-    manager.save_run_history(rows)
-
-
-def append_run_history(manager: TaskHistoryManager, row: dict[str, Any]) -> dict[str, Any]:
-    return manager.append_run_history(row)
-
-
-def upsert_run_history(
-    manager: TaskHistoryManager,
-    entry: dict[str, Any],
-    *,
-    dedupe_fields: tuple[str, ...],
-) -> dict[str, Any]:
-    return manager.upsert_run_history(entry, dedupe_fields=dedupe_fields)
-
-
-def prune_started_rows_for_type(
-    manager: TaskHistoryManager,
-    run_type: str,
-    *,
-    keep_started_at: str = "",
-    finished_at: str = "",
-) -> None:
-    manager.prune_started_rows_for_type(
-        run_type, keep_started_at=keep_started_at, finished_at=finished_at
-    )
-
-
-def clear_task_state(manager: TaskHistoryManager, task_type: str) -> None:
-    manager.clear_task_state(task_type)
 
 
 def _safe_parse_iso(
