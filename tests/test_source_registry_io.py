@@ -8,6 +8,8 @@ from typing import Any
 import pytest
 
 import src.source_registry_io as registry_io
+import src.source_registry_io_paths as registry_io_paths
+import src.source_registry_io_save as registry_io_save
 
 
 def test_lean_registry_metadata_write_lock_does_not_fail_required_registry_write(
@@ -16,7 +18,7 @@ def test_lean_registry_metadata_write_lock_does_not_fail_required_registry_write
 ) -> None:
     active_path = tmp_path / "source-registry-active.json"
     metadata_name = "source-registry-metadata.json.gz"
-    original_replace = registry_io._replace_path_with_retry
+    original_replace = registry_io_paths._replace_path_with_retry
 
     def replace_with_locked_metadata(
         tmp: Path,
@@ -28,8 +30,7 @@ def test_lean_registry_metadata_write_lock_does_not_fail_required_registry_write
             return registry_io._finish_write_failure(PermissionError("locked metadata"), policy)
         return original_replace(tmp, target, policy=policy)
 
-    monkeypatch.setattr(registry_io, "_replace_path_with_retry", replace_with_locked_metadata)
-    monkeypatch.setattr(registry_io, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(registry_io_paths, "_replace_path_with_retry", replace_with_locked_metadata)
 
     payload: list[dict[str, Any]] = [
         {
@@ -221,7 +222,7 @@ def test_save_json_atomic_runtime_evidence_noop_ignores_stale_journal(
     os.utime(path.with_name("jobs-fetch-report.jsonl"), (2000, 2000))
     writes: list[tuple[Path, object]] = []
     monkeypatch.setattr(
-        registry_io,
+        registry_io_save,
         "_write_json_payload_atomic",
         lambda write_path, write_payload: writes.append((Path(write_path), write_payload)),
     )

@@ -19,6 +19,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
+from src import source_registry_io_journal, source_registry_io_paths
 from src.report_history_slots import (
     DISCOVERY_REPORT_HISTORY_DIR_NAME,
     upsert_terminal_report_history_payloads,
@@ -115,8 +116,6 @@ def _write_json_payload_atomic(
     *,
     policy: str = _WRITE_POLICY_REQUIRED,
 ) -> bool:
-    from src import source_registry_io as _srio
-
     path = Path(path)
     target = _gzip_path_for(path) if _uses_gzip_storage(path) else path
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -145,7 +144,7 @@ def _write_json_payload_atomic(
         except OSError:
             compressed_size_bytes = uncompressed_size_bytes
         replace_started_at = time.perf_counter()
-        replaced = _srio._replace_path_with_retry(tmp, target, policy=policy)
+        replaced = source_registry_io_paths._replace_path_with_retry(tmp, target, policy=policy)
         if replaced:
             _fsync_parent_dir(target)
         record_json_write(
@@ -273,8 +272,6 @@ def save_json_atomic(
     existing_payload: Any = _UNSET,
     journal_base_payload: Any = _UNSET,
 ) -> None:
-    from src import source_registry_io as _srio
-
     path = Path(path)
     _capture_write(path, payload)
     if _is_runtime_evidence_file(path):
@@ -283,14 +280,14 @@ def save_json_atomic(
         ):
             return
         _snapshot_discovery_report_history(path, payload)
-        _srio._write_json_payload_atomic(path, _json_journal_image_payload(payload))
+        _write_json_payload_atomic(path, _json_journal_image_payload(payload))
         return
     if not _uses_json_journal(path):
         if _canonical_json_payload_matches_existing(
             path, payload, existing_payload=existing_payload
         ):
             return
-        _srio._write_json_payload_atomic(path, _json_journal_image_payload(payload))
+        _write_json_payload_atomic(path, _json_journal_image_payload(payload))
         return
     if _json_payload_matches_existing(path, payload, existing_payload=existing_payload):
         if _uses_gzip_storage(path) and _gzip_path_for(path).exists():
@@ -304,19 +301,23 @@ def save_json_atomic(
         and all(isinstance(row, dict) for row in journal_payload)
     ):
         core_rows, metadata_map = _prepare_lean_registry_rows_for_write(path, journal_payload)
-        _srio._append_json_journal_record(path, journal_payload, base_payload=base_payload)
-        _srio._write_json_payload_atomic(path, core_rows)
+        source_registry_io_journal._append_json_journal_record(
+            path, journal_payload, base_payload=base_payload
+        )
+        _write_json_payload_atomic(path, core_rows)
         metadata_path = _registry_metadata_path_for(path)
         if metadata_path is not None:
-            _srio._write_json_payload_atomic(
+            _write_json_payload_atomic(
                 metadata_path,
                 metadata_map,
                 policy=_WRITE_POLICY_BEST_EFFORT,
             )
         _compact_json_journal_if_needed(path, journal_payload)
         return
-    _srio._append_json_journal_record(path, journal_payload, base_payload=base_payload)
-    _srio._write_json_payload_atomic(path, journal_payload)
+    source_registry_io_journal._append_json_journal_record(
+        path, journal_payload, base_payload=base_payload
+    )
+    _write_json_payload_atomic(path, journal_payload)
     _compact_json_journal_if_needed(path, journal_payload)
 
 
@@ -332,12 +333,10 @@ def _replace_journal_for_metadata_change(
     path: Path,
     payload: list[dict[str, Any]],
 ) -> None:
-    from src import source_registry_io as _srio
-
     journal_path = _json_journal_path_for(path)
     if not journal_path.exists():
         return
-    _srio._write_text_atomic(
+    source_registry_io_journal._write_text_atomic(
         journal_path,
         _registry_journal_record_text(path, payload, base_payload=payload),
         policy=_WRITE_POLICY_REQUIRED,
@@ -391,8 +390,6 @@ def save_registry_state_atomic(
     storage_snapshot: Mapping[str, Mapping[str, Any]] | None = None,
     metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
 ) -> None:
-    from src import source_registry_io as _srio
-
     active_payload = _state_payload_rows(state.get("active"))
     pending_payload = _state_payload_rows(state.get("pending"))
     rejected_payload = _state_payload_rows(state.get("rejected"))
@@ -428,7 +425,7 @@ def save_registry_state_atomic(
         metadata_path = _registry_metadata_path_for(active_path)
         if metadata_path is not None:
             metadata_saved = bool(
-                _srio._write_json_payload_atomic(
+                _write_json_payload_atomic(
                     metadata_path,
                     metadata_map,
                     policy=_WRITE_POLICY_BEST_EFFORT,
@@ -441,25 +438,25 @@ def save_registry_state_atomic(
             save_json_atomic(rejected_path, rejected_payload, **rejected_kwargs)
             return
     shared_metadata_cache = metadata_cache if metadata_cache is not None else {}
-    _srio._append_json_journal_record(
+    source_registry_io_journal._append_json_journal_record(
         active_path,
         active_payload,
         base_payload=active_base if has_active_base else None,
         metadata_cache=shared_metadata_cache,
     )
-    _srio._append_json_journal_record(
+    source_registry_io_journal._append_json_journal_record(
         pending_path,
         pending_payload,
         base_payload=pending_base if has_pending_base else None,
         metadata_cache=shared_metadata_cache,
     )
-    _srio._write_json_payload_atomic(active_path, active_core)
-    _srio._write_json_payload_atomic(pending_path, pending_core)
+    _write_json_payload_atomic(active_path, active_core)
+    _write_json_payload_atomic(pending_path, pending_core)
     metadata_path = _registry_metadata_path_for(active_path)
     metadata_written = True
     if metadata_path is not None:
         metadata_written = bool(
-            _srio._write_json_payload_atomic(
+            _write_json_payload_atomic(
                 metadata_path,
                 metadata_map,
                 policy=_WRITE_POLICY_BEST_EFFORT,

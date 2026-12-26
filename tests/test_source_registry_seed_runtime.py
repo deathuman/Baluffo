@@ -195,15 +195,13 @@ def test_save_json_atomic_skips_unchanged_lean_registry_payload(
 
         writes: list[tuple[str, str, object]] = []
         monkeypatch.setattr(
-            srio,
-            "_append_json_journal_record",
+            "src.source_registry_io_journal._append_json_journal_record",
             lambda write_path, write_payload: writes.append(
                 ("journal", Path(write_path).name, write_payload)
             ),
         )
         monkeypatch.setattr(
-            srio,
-            "_write_json_payload_atomic",
+            "src.source_registry_io_save._write_json_payload_atomic",
             lambda write_path, write_payload: writes.append(
                 ("snapshot", Path(write_path).name, write_payload)
             ),
@@ -227,15 +225,13 @@ def test_save_json_atomic_skips_unchanged_plain_object_payload(
 
         writes: list[tuple[str, str, object]] = []
         monkeypatch.setattr(
-            srio,
-            "_append_json_journal_record",
+            "src.source_registry_io_journal._append_json_journal_record",
             lambda write_path, write_payload: writes.append(
                 ("journal", Path(write_path).name, write_payload)
             ),
         )
         monkeypatch.setattr(
-            srio,
-            "_write_json_payload_atomic",
+            "src.source_registry_io_save._write_json_payload_atomic",
             lambda write_path, write_payload: writes.append(
                 ("snapshot", Path(write_path).name, write_payload)
             ),

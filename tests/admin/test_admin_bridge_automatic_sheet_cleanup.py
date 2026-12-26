@@ -15,8 +15,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from src import admin_bridge
-from src import source_registry_io as source_registry_io_mod
+from src import admin_bridge, source_registry_io_save
 from src import source_registry_io_load as source_registry_io_load_mod
 from src.bridge import source_registry_sheet_cleanup as sheet_cleanup_mod
 from src.bridge import source_registry_sheet_cleanup_automatic as automatic_mod
@@ -683,7 +682,7 @@ def test_startup_cleanup_317_sheet_rows_with_repoint_index_meets_deadline(
             now[0] += 1.9
         return original_metadata_load(path, fallback)
 
-    original_write = source_registry_io_mod._write_json_payload_atomic  # noqa: SLF001
+    original_write = source_registry_io_save._write_json_payload_atomic  # noqa: SLF001
 
     def slow_metadata_write(path: Path, payload: Any, **kwargs: Any) -> bool:
         if Path(path).name in {
@@ -707,7 +706,7 @@ def test_startup_cleanup_317_sheet_rows_with_repoint_index_meets_deadline(
         "_load_json_object_from_storage_checked",
         slow_metadata_load,
     )
-    monkeypatch.setattr(source_registry_io_mod, "_write_json_payload_atomic", slow_metadata_write)
+    monkeypatch.setattr(source_registry_io_save, "_write_json_payload_atomic", slow_metadata_write)
     monkeypatch.setattr(sheet_cleanup_mod, "build_repoint_index", slow_repoint_build)
 
     started_virtual = now[0]

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 import src.source_registry_io as registry_io
+import src.source_registry_io_paths as registry_io_paths
 
 
 def test_delta_journal_records_reconstruct_latest_with_row_order(tmp_path: Path) -> None:
@@ -134,7 +135,7 @@ def test_metadata_only_registry_save_failure_preserves_old_state(
         rejected_path,
         {"active": [before], "pending": [], "rejected": []},
     )
-    original_replace = registry_io._replace_path_with_retry
+    original_replace = registry_io_paths._replace_path_with_retry
 
     def fail_metadata_replace(
         tmp: Path,
@@ -146,7 +147,7 @@ def test_metadata_only_registry_save_failure_preserves_old_state(
             return registry_io._finish_write_failure(PermissionError("locked metadata"), policy)
         return original_replace(tmp, target, policy=policy)
 
-    monkeypatch.setattr(registry_io, "_replace_path_with_retry", fail_metadata_replace)
+    monkeypatch.setattr(registry_io_paths, "_replace_path_with_retry", fail_metadata_replace)
     changed = {**before, "meta": "new"}
 
     with pytest.raises(OSError, match="metadata sidecar"):
