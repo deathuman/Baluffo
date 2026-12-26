@@ -107,14 +107,13 @@ row = {
 (root / "source-registry-pending.json").write_text("[]\n", encoding="utf-8")
 (root / "source-registry-rejected.json").write_text("[]\n", encoding="utf-8")
 PY
-python tools/source_registry_sheet_cleanup.py --data-dir _out/local-rehearsal/sheet-cleanup
 python src/admin_bridge.py --host 127.0.0.1 --port 8877 --data-dir _out/local-rehearsal/sheet-cleanup
 ```
 
-The offline tool prints the dry-run plan and writes nothing. The bridge startup runs the automatic cleanup. Stop the bridge after the `registry_sheet_cleanup` startup step finishes.
+The bridge startup runs the automatic cleanup. Stop the bridge after the `registry_sheet_cleanup` startup step finishes.
 
-- Output checks: dry-run exits 0 with `"ok": true`, `"sheetRows": {"active": 1, ...}`, and one entry in `perRowChanges` for the row; startup metrics have `payload.step == "registry_sheet_cleanup"` with `payload.status == "applied"`, `payload.changedCount == 1`, and an empty `errorCode`; `admin-bridge-events.jsonl` has no `registry_sheet_cleanup_startup_failed`; a `source-registry-sheet-cleanup-backup-*` folder exists; `/ops/history` or `admin-task-lifecycle.json` has one `registry_sheet_cleanup` run with succeeded status; the cleaned row has no `sourceDirectory`/`sourceDirectoryUrl`, `evidenceSource == "url"`, the target URLs are unchanged (no false `pages still carries the old URL` failure), and `keepMe == "unchanged"`. A second startup is a no-op with no new backup or history row.
-- Pass: cleanup applies and verifies on the isolated folder, the metadata and URL results match the plan, and startup stays healthy. To test the explicit apply CLI, stop the app and run `python tools/source_registry_sheet_cleanup.py --data-dir <isolated-dir> --apply --expect-active-sheet-rows <dry-run active> --expect-pending-sheet-rows <dry-run pending>`.
+- Output checks: startup metrics have `payload.step == "registry_sheet_cleanup"` with `payload.status == "applied"`, `payload.changedCount == 1`, and an empty `errorCode`; `admin-bridge-events.jsonl` has no `registry_sheet_cleanup_startup_failed`; a `source-registry-sheet-cleanup-backup-*` folder exists; `/ops/history` or `admin-task-lifecycle.json` has one `registry_sheet_cleanup` run with succeeded status; the cleaned row has no `sourceDirectory`/`sourceDirectoryUrl`, `evidenceSource == "url"`, the target URLs are unchanged (no false `pages still carries the old URL` failure), and `keepMe == "unchanged"`. A second startup is a no-op with no new backup or history row.
+- Pass: cleanup applies and verifies on the isolated folder and startup stays healthy.
 
 Remove the isolated folder after its pass checks so rehearsal data does not pile up under `_out/local-rehearsal/`. `scripts/rehearse_pipeline_flow.py` removes its own working copy (`_out/local-rehearsal/pipeline-flow`) at the end of every run, including a failed one; pass `--keep-work-dir` to keep the copy on purpose for inspection.
 

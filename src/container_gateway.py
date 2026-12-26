@@ -127,7 +127,6 @@ _HEAVY_POST_EXACT = frozenset(
         "/registry/approve",
         "/registry/reject",
         "/registry/delete",
-        "/registry/sheet-cleanup",
         "/registry/restore-rejected",
         "/registry/demote-active",
         "/sources/check",

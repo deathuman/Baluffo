@@ -1,8 +1,8 @@
 """Run the sheet cleanup once at bridge startup and record it in activity.
 
-The admin route stays the manual trigger. This startup path uses the shared
-cleanup core with expected counts read from the live rows, makes one bounded
-attempt, and never lets an error escape into the startup chain. It records one
+This startup path uses the shared cleanup core with expected counts read from
+the live rows, makes one bounded attempt, and never lets an error escape into
+the startup chain. It records one
 Operations Activity row when rows changed, and one failed row when the attempt
 fails or times out so the failure is visible in Operations. A no-op or a skipped
 non-JSON authority writes nothing.

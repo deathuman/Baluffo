@@ -1,14 +1,10 @@
-"""Shared dead-sheet metadata cleanup and verified URL repair.
+"""Dead-sheet metadata cleanup and verified URL repair for automatic startup.
 
-The offline CLI in ``tools/source_registry_sheet_cleanup.py``, the admin
-bridge route ``POST /registry/sheet-cleanup``, and the startup path all share
-this core so the plan, backup, write, read-back verification, and restore
-behavior cannot drift apart. The startup path computes live counts and can
-pass a monotonic deadline that blocks a late write.
+The startup path owns this core so the plan, backup, write, read-back
+verification, and restore behavior stay in one place. It computes live counts
+and can pass a monotonic deadline that blocks a late write.
 
 Safety contract:
-- Dry run by default; ``apply=True`` is required to write.
-- Apply requires exact expected active/pending sheet-row counts.
 - The write is backed up first and restored on any save or verification error.
 - Every row keeps its id, bucket, status and (unless a verified URL fix applies)
   its URLs. A URL fix that would duplicate an existing or shared board is
@@ -22,7 +18,6 @@ import shutil
 import sqlite3
 import time
 import uuid
-from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -685,40 +680,9 @@ def _error_receipt(
     }
 
 
-def _check_expected(
-    plan_sheet_rows: dict[str, int],
-    expect_active: int | None,
-    expect_pending: int | None,
-) -> tuple[bool, dict[str, Any]]:
-    expected = {
-        "active": expect_active,
-        "pending": expect_pending,
-        "total": (
-            expect_active + expect_pending
-            if expect_active is not None and expect_pending is not None
-            else None
-        ),
-    }
-    matched = (expect_active is None or expect_active == plan_sheet_rows["active"]) and (
-        expect_pending is None or expect_pending == plan_sheet_rows["pending"]
-    )
-    return matched, expected
-
-
-def _validate_cleanup_request(
-    data_dir: Path,
-    *,
-    apply: bool,
-    expect_active_sheet_rows: int | None,
-    expect_pending_sheet_rows: int | None,
-) -> tuple[int, dict[str, Any]] | None:
+def _validate_cleanup_request(data_dir: Path) -> tuple[int, dict[str, Any]] | None:
     if not data_dir.is_dir():
         return 2, _error_receipt("data_dir_missing", f"data dir does not exist: {data_dir}")
-    if apply and (expect_active_sheet_rows is None or expect_pending_sheet_rows is None):
-        return 2, _error_receipt(
-            "expected_counts_required",
-            "--apply requires --expect-active-sheet-rows and --expect-pending-sheet-rows",
-        )
     return None
 
 
@@ -889,90 +853,6 @@ def _apply_and_verify(
         backup_dir=backup_dir,
         verification={"ok": True},
     )
-
-
-def _run_cleanup(
-    data_dir: Path,
-    *,
-    apply: bool,
-    expect_active_sheet_rows: int | None,
-    expect_pending_sheet_rows: int | None,
-    deadline_monotonic: float | None = None,
-) -> tuple[int, dict[str, Any]]:
-    if _deadline_passed(deadline_monotonic):
-        return 1, _error_receipt("cleanup_timeout", "sheet cleanup deadline passed")
-    authority, authority_error = _authority_or_error(data_dir)
-    if authority_error is not None:
-        return 1, authority_error
-    metadata_cache: dict[str, tuple[dict[str, Any], str]] = {}
-    storage_caches: dict[str, dict[str, Any]] = {}
-    before_state, state_error = _state_or_error(
-        data_dir,
-        metadata_cache=metadata_cache,
-        storage_caches=storage_caches,
-    )
-    if state_error is not None:
-        return 1, state_error
-    planned_state, plan, plan_error = _plan_or_error(before_state)
-    if plan_error is not None:
-        return 1, plan_error
-    matched, expected = _check_expected(
-        plan["sheetRows"],
-        expect_active_sheet_rows,
-        expect_pending_sheet_rows,
-    )
-    if not matched:
-        return 2, _error_receipt(
-            "expected_counts_mismatch",
-            "sheet-row counts do not match the expected counts",
-            actualSheetRows=plan["sheetRows"],
-            expectedSheetRows=expected,
-        )
-    if not apply or not plan["perRowChanges"]:
-        return 0, _receipt(
-            data_dir=data_dir,
-            authority=authority,
-            applied=apply,
-            plan=plan,
-            backup_dir=None,
-            verification=None,
-        )
-    return _apply_and_verify(
-        data_dir=data_dir,
-        authority=authority,
-        before_state=before_state,
-        planned_state=planned_state,
-        plan=plan,
-        deadline_monotonic=deadline_monotonic,
-        metadata_cache=metadata_cache,
-        storage_snapshot=_storage_snapshot_for(data_dir, storage_caches),
-    )
-
-
-def cleanup_sheet_metadata(
-    data_dir: Path,
-    *,
-    apply: bool,
-    expect_active_sheet_rows: int | None = None,
-    expect_pending_sheet_rows: int | None = None,
-) -> tuple[int, dict[str, Any]]:
-    data_dir = Path(data_dir).expanduser().resolve()
-    request_error = _validate_cleanup_request(
-        data_dir,
-        apply=apply,
-        expect_active_sheet_rows=expect_active_sheet_rows,
-        expect_pending_sheet_rows=expect_pending_sheet_rows,
-    )
-    if request_error is not None:
-        return request_error
-    lock = source_registry_write_lock(data_dir) if apply else nullcontext()
-    with lock:
-        return _run_cleanup(
-            data_dir,
-            apply=apply,
-            expect_active_sheet_rows=expect_active_sheet_rows,
-            expect_pending_sheet_rows=expect_pending_sheet_rows,
-        )
 
 
 def _cleanup_timeout_receipt(
@@ -1178,12 +1058,7 @@ def cleanup_sheet_metadata_automatic(
     data_dir = Path(data_dir).expanduser().resolve()
     if _deadline_passed(deadline_monotonic):
         return _cleanup_timeout_receipt()
-    request_error = _validate_cleanup_request(
-        data_dir,
-        apply=False,
-        expect_active_sheet_rows=None,
-        expect_pending_sheet_rows=None,
-    )
+    request_error = _validate_cleanup_request(data_dir)
     if request_error is not None:
         return request_error
     authority, authority_error = _authority_or_error(data_dir)

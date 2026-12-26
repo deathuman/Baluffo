@@ -32,7 +32,6 @@ from src.bridge.routes.error_boundary import (
 from src.bridge.routes.response_writer import BridgeResponseWriter
 from src.bridge.runtime_backup import RuntimeBackupError
 from src.bridge.source_policy_migration_links import apply_source_policy_migration_link_action
-from src.bridge.source_registry_sheet_cleanup import cleanup_sheet_metadata
 from src.bridge.storage_health import storage_reclaim_hold_status
 from src.bridge.storage_rebuild import copy_status_running
 from src.jobs.common.contracts_dedup_review_state import (
@@ -222,23 +221,6 @@ def _transition_registry_row(
 
 def _json_error(exc: Exception) -> dict[str, Any]:
     return {"ok": False, "error": str(exc)}
-
-
-def _expected_sheet_count(data: dict[str, Any], key: str) -> int | None:
-    value = data.get(key)
-    if value is None:
-        return None
-    if isinstance(value, bool):
-        raise ValueError(f"{key} must be a non-negative integer")
-    if isinstance(value, int):
-        count = value
-    elif isinstance(value, str) and value.strip().lstrip("-").isdigit():
-        count = int(value.strip())
-    else:
-        raise ValueError(f"{key} must be a non-negative integer")
-    if count < 0:
-        raise ValueError(f"{key} must be a non-negative integer")
-    return count
 
 
 def _approve_pending_ids(
@@ -458,59 +440,6 @@ def _handle_registry_repair_post(
         error_payload=lambda exc: {"ok": False, "error": str(exc)},
     )
     return True
-
-
-def _handle_sheet_cleanup_post(
-    handler: BridgeResponseWriter, *, api: _AdminPostRouteApi, data: dict[str, Any]
-) -> None:
-    """Run the shared dead-sheet cleanup, dry-run by default."""
-    dry_run_value = data.get("dryRun", True)
-    if not isinstance(dry_run_value, bool):
-        handler.send_json(
-            {
-                "ok": False,
-                "error": "dryRun must be a boolean",
-                "errorCode": "invalid_dry_run",
-            },
-            status=400,
-        )
-        return
-    try:
-        expect_active = _expected_sheet_count(data, "expectActiveSheetRows")
-        expect_pending = _expected_sheet_count(data, "expectPendingSheetRows")
-    except ValueError as exc:
-        handler.send_json(
-            {
-                "ok": False,
-                "error": str(exc),
-                "errorCode": "invalid_expected_counts",
-            },
-            status=400,
-        )
-        return
-    data_dir = Path(api.APPROVAL_STATE_PATH).resolve().parent
-    status, result = cleanup_sheet_metadata(
-        data_dir,
-        apply=not dry_run_value,
-        expect_active_sheet_rows=expect_active,
-        expect_pending_sheet_rows=expect_pending,
-    )
-    if status == 0:
-        http_status = 200
-    elif status == 2:
-        http_status = 409 if result.get("errorCode") == "expected_counts_mismatch" else 400
-    else:
-        http_status = 409 if result.get("errorCode") == "unsupported_authority" else 500
-    api.bridge_log(
-        "info",
-        "registry_sheet_cleanup",
-        dryRun=dry_run_value,
-        status=http_status,
-        changedCount=result.get("changedCount"),
-        errorCode=result.get("errorCode"),
-        backupPath=result.get("backupPath"),
-    )
-    handler.send_json(result, status=http_status)
 
 
 def _handle_review_post(
@@ -1119,10 +1048,6 @@ def _dispatch_post(
         return True
 
     if _handle_review_post(handler, api=api, path=path, data=data):
-        return True
-
-    if path == "/registry/sheet-cleanup":
-        _handle_sheet_cleanup_post(handler, api=api, data=data)
         return True
 
     if _handle_ops_admin_post(handler, api=api, path=path, data=data):
