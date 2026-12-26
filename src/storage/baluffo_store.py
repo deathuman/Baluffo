@@ -149,12 +149,37 @@ DEFAULT_AUTHORITY_MODES = {
 _T = TypeVar("_T")
 
 
-def read_authority_mode_readonly(data_dir: Path | str, surface: str = "sourceRegistry") -> str:
-    """Read one storage authority mode without creating or mutating the store."""
+def _packaged_migration_versions() -> tuple[str, ...]:
+    from importlib import resources
+
+    migration_root = resources.files(MIGRATIONS_PACKAGE)
+    return tuple(
+        sorted(
+            entry.name.split("_", 1)[0]
+            for entry in migration_root.iterdir()
+            if entry.name.endswith(".sql")
+        )
+    )
+
+
+def read_authority_mode_readonly(
+    data_dir: Path | str,
+    surface: str = "sourceRegistry",
+    *,
+    require_initialized: bool = False,
+) -> str:
+    """Read one storage authority mode without creating or mutating the store.
+
+    With ``require_initialized=True``, a missing mode table or row, or any
+    unapplied packaged migration, returns an empty string instead of the
+    surface default so callers can confirm stored SQLite metadata for an
+    initialized store.
+    """
     db_path = Path(data_dir).expanduser().resolve() / DEFAULT_DB_NAME
     if not db_path.is_file():
         return "json"
     default_mode = str(DEFAULT_AUTHORITY_MODES.get(surface) or "json")
+    expected_migrations = set(_packaged_migration_versions()) if require_initialized else set()
     sidecars = (
         db_path.with_name(f"{db_path.name}-wal"),
         db_path.with_name(f"{db_path.name}-shm"),
@@ -170,14 +195,26 @@ def read_authority_mode_readonly(data_dir: Path | str, surface: str = "sourceReg
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'storage_authority_modes'"
         ).fetchone()
         if has_table is None:
-            return default_mode
+            return "" if require_initialized else default_mode
+        if require_initialized:
+            has_migrations = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'"
+            ).fetchone()
+            if has_migrations is None:
+                return ""
+            applied = {
+                str(row[0])
+                for row in conn.execute("SELECT version FROM schema_migrations").fetchall()
+            }
+            if not expected_migrations.issubset(applied):
+                return ""
         row = conn.execute(
             "SELECT mode FROM storage_authority_modes WHERE surface = ?", (surface,)
         ).fetchone()
     finally:
         conn.close()
     if row is None:
-        return default_mode
+        return "" if require_initialized else default_mode
     return str(row[0] or "json").strip().lower() or "json"
 
 

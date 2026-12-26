@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from src import source_registry_publish as publish_module
 from src.bridge import admin_task_runtime
 from src.bridge.admin_task_runtime import (
     SourceRegistryAuthorityMoveRefusedError,
@@ -26,7 +30,8 @@ from src.source_registry_write_lock import (
     SourceRegistryWriteRefusedError,
     clear_source_registry_write_refusal,
 )
-from src.storage.baluffo_store import BaluffoStore
+from src.storage import baluffo_store as baluffo_store_module
+from src.storage.baluffo_store import DEFAULT_DB_NAME, BaluffoStore
 from src.storage.source_registry_runtime import (
     SourceRegistryRuntimeStore,
     source_registry_state_hash,
@@ -214,6 +219,206 @@ def test_newer_stored_generation_does_not_trigger_the_move(tmp_path: Path) -> No
         assert store.get_authority_modes()["sourceRegistry"] == "json"
 
 
+def _forbid_lock(lock_calls: list[str]) -> Any:
+    def fail_lock(*_args: Any, **_kwargs: Any) -> Any:
+        lock_calls.append("lock")
+        raise AssertionError("warm SQLite move must not acquire the registry write lock")
+
+    return fail_lock
+
+
+def test_confirmed_sqlite_start_skips_registry_write_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = tmp_path / "data"
+    with BaluffoStore(data_dir, defer_maintenance=True):
+        pass
+    lock_calls: list[str] = []
+    monkeypatch.setattr(publish_module, "source_registry_write_lock", _forbid_lock(lock_calls))
+
+    def unexpected_load() -> dict[str, Any]:
+        raise AssertionError("warm SQLite no-op must not load legacy JSON")
+
+    result = move_json_authority_to_sqlite(
+        data_dir,
+        load_state=unexpected_load,
+        load_tombstones=unexpected_load,
+        now_iso="2026-12-24T10:00:00Z",
+    )
+
+    assert result == {"applied": False, "reason": "already_sqlite", "authorityMode": "sqlite"}
+    assert lock_calls == []
+
+
+def test_json_to_sqlite_race_before_lock_rechecks_mode_inside_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = _fixture(tmp_path)
+    data_dir = fixture["data_dir"]
+    real_lock = publish_module.source_registry_write_lock
+    lock_entries: list[str] = []
+
+    @contextmanager
+    def racing_lock(data_dir_arg: Path | str, *, timeout_s: float | None = None) -> Iterator[None]:
+        with BaluffoStore(Path(data_dir_arg), defer_maintenance=True) as store:
+            store.set_authority_mode("sourceRegistry", "sqlite", reason="raced switch")
+        lock_entries.append("entered")
+        with real_lock(data_dir_arg, timeout_s=timeout_s):
+            yield
+
+    monkeypatch.setattr(publish_module, "source_registry_write_lock", racing_lock)
+    files_before = _registry_files_snapshot(data_dir)
+    backups_before = sorted(data_dir.glob("source-registry-sqlite-move-backup-*"))
+
+    def unexpected_load() -> dict[str, Any]:
+        raise AssertionError("legacy JSON must not load after the raced SQLite switch")
+
+    result = move_json_authority_to_sqlite(
+        data_dir,
+        load_state=unexpected_load,
+        load_tombstones=unexpected_load,
+        now_iso="2026-12-24T10:00:00Z",
+    )
+
+    assert result["applied"] is False
+    assert result["reason"] == "already_sqlite"
+    assert result["authorityMode"] == "sqlite"
+    assert lock_entries == ["entered"]
+    assert _registry_files_snapshot(data_dir) == files_before
+    assert sorted(data_dir.glob("source-registry-sqlite-move-backup-*")) == backups_before
+    with BaluffoStore(data_dir, defer_maintenance=True) as store:
+        assert store.get_authority_modes()["sourceRegistry"] == "sqlite"
+        assert SourceRegistryRuntimeStore(store).current_generation() == fixture["old_generation"]
+
+
+def test_metadata_read_failure_does_not_verify_sqlite_noop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = tmp_path / "data"
+    with BaluffoStore(data_dir, defer_maintenance=True):
+        pass
+    lock_calls: list[str] = []
+
+    def failing_mode_read(*_args: Any, **_kwargs: Any) -> str:
+        raise sqlite3.OperationalError("authority metadata unavailable")
+
+    monkeypatch.setattr(publish_module, "source_registry_write_lock", _forbid_lock(lock_calls))
+    monkeypatch.setattr(publish_module, "read_authority_mode_readonly", failing_mode_read)
+
+    with pytest.raises(sqlite3.OperationalError, match="authority metadata unavailable"):
+        move_json_authority_to_sqlite(
+            data_dir,
+            load_state=lambda: {},
+            load_tombstones=lambda: {},
+            now_iso="2026-12-24T10:00:00Z",
+        )
+
+    assert lock_calls == []
+
+
+@pytest.mark.parametrize("missing", ["schema", "row", "partial"])
+def test_missing_authority_metadata_initializes_and_rechecks_under_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    db_path = data_dir / DEFAULT_DB_NAME
+    if missing == "schema":
+        sqlite3.connect(db_path).close()
+    elif missing == "row":
+        with BaluffoStore(data_dir, defer_maintenance=True):
+            pass
+        conn = sqlite3.connect(db_path)
+        try:
+            conn.execute("DELETE FROM storage_authority_modes WHERE surface = 'sourceRegistry'")
+            conn.commit()
+        finally:
+            conn.close()
+    else:
+        conn = sqlite3.connect(db_path)
+        try:
+            conn.execute(
+                "CREATE TABLE storage_authority_modes (surface TEXT PRIMARY KEY, "
+                "mode TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL)"
+            )
+            conn.execute(
+                "INSERT INTO storage_authority_modes(surface, mode, reason, updated_at) "
+                "VALUES ('sourceRegistry', 'sqlite', 'fixture', '2026-12-24T00:00:00Z')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    real_lock = publish_module.source_registry_write_lock
+    lock_entries: list[str] = []
+
+    @contextmanager
+    def recording_lock(
+        data_dir_arg: Path | str, *, timeout_s: float | None = None
+    ) -> Iterator[None]:
+        lock_entries.append(str(Path(data_dir_arg).resolve()))
+        with real_lock(data_dir_arg, timeout_s=timeout_s):
+            yield
+
+    monkeypatch.setattr(publish_module, "source_registry_write_lock", recording_lock)
+    result = move_json_authority_to_sqlite(
+        data_dir,
+        load_state=lambda: {"active": [], "pending": [], "rejected": []},
+        load_tombstones=lambda: {},
+        now_iso="2026-12-24T10:00:00Z",
+    )
+
+    assert result == {"applied": False, "reason": "already_sqlite", "authorityMode": "sqlite"}
+    assert lock_entries == [str(data_dir.resolve())]
+    conn = sqlite3.connect(db_path)
+    try:
+        migrations = {str(row[0]) for row in conn.execute("SELECT version FROM schema_migrations")}
+        tables = {
+            str(row[0])
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+        mode_row = conn.execute(
+            "SELECT mode FROM storage_authority_modes WHERE surface = 'sourceRegistry'"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert {"001", "008", "009"}.issubset(migrations)
+    assert {
+        "source_registry_state",
+        "source_registry_rows",
+        "source_registry_tombstones",
+    }.issubset(tables)
+    assert mode_row is not None and mode_row[0] == "sqlite"
+
+
+def test_absent_database_returns_before_mode_probe_or_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    calls: list[str] = []
+
+    def forbidden(name: str) -> Any:
+        def fail(*_args: Any, **_kwargs: Any) -> Any:
+            calls.append(name)
+            raise AssertionError(f"{name} must not run without a database")
+
+        return fail
+
+    monkeypatch.setattr(publish_module, "read_authority_mode_readonly", forbidden("probe"))
+    monkeypatch.setattr(publish_module, "source_registry_write_lock", forbidden("lock"))
+
+    result = move_json_authority_to_sqlite(
+        data_dir,
+        load_state=lambda: {},
+        load_tombstones=lambda: {},
+        now_iso="2026-12-24T10:00:00Z",
+    )
+
+    assert result == {"applied": False, "reason": "no_sqlite_store"}
+    assert calls == []
+    assert not (data_dir / DEFAULT_DB_NAME).exists()
+
+
 def _startup_root(
     fixture: dict[str, Any],
 ) -> tuple[Any, list[tuple[str, str, dict[str, Any]]]]:
@@ -396,3 +601,34 @@ def test_startup_authority_move_owner_distinguishes_exception_phases(
                 save_json_atomic(fixture["active"], [{"id": "blocked"}])
         finally:
             clear_source_registry_write_refusal(case_dir)
+
+
+def test_startup_authority_move_owner_refuses_metadata_read_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = _fixture(tmp_path)
+    data_dir = fixture["data_dir"]
+    root, logs = _startup_root(fixture)
+
+    def failing_mode_read(*_args: Any, **_kwargs: Any) -> str:
+        raise sqlite3.OperationalError("authority metadata unavailable")
+
+    monkeypatch.setattr(publish_module, "read_authority_mode_readonly", failing_mode_read)
+    monkeypatch.setattr(baluffo_store_module, "read_authority_mode_readonly", failing_mode_read)
+    before = _registry_files_snapshot(data_dir)
+    try:
+        with pytest.raises(
+            SourceRegistryAuthorityMoveRefusedError, match="authority metadata unavailable"
+        ):
+            _run_startup_sqlite_authority_move(root, data_dir)
+        assert _registry_files_snapshot(data_dir) == before
+        assert any(
+            entry[1] == "registry_sqlite_authority_move_failed"
+            and entry[2].get("phase") == "unknown_switch_state"
+            and entry[2].get("reason") == "exception_unknown_switch_state"
+            for entry in logs
+        )
+        with pytest.raises(SourceRegistryWriteRefusedError):
+            save_json_atomic(fixture["paths"]["active"], [{"id": "blocked"}])
+    finally:
+        clear_source_registry_write_refusal(data_dir)

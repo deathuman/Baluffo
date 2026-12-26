@@ -534,6 +534,18 @@ def move_json_authority_to_sqlite(
     db_path = resolved / DEFAULT_DB_NAME
     if not db_path.is_file():
         return {"applied": False, "reason": "no_sqlite_store"}
+    # Only stored SQLite metadata for a fully migrated store confirms a warm no-op.
+    # Missing schema or rows still initialize the store and recheck under the lock;
+    # read errors refuse.
+    precheck_mode = (
+        str(
+            read_authority_mode_readonly(resolved, "sourceRegistry", require_initialized=True) or ""
+        )
+        .strip()
+        .lower()
+    )
+    if precheck_mode == "sqlite":
+        return {"applied": False, "reason": "already_sqlite", "authorityMode": "sqlite"}
     store = BaluffoStore(resolved, defer_maintenance=True)
     runtime = SourceRegistryRuntimeStore(store)
     try:
