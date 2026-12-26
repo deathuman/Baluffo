@@ -53,6 +53,29 @@ def test_pipeline_fetch_child_clamps_container_profile_env(monkeypatch) -> None:
     assert payloads[1]["browserFallbackMaxWorkers"] == 4
 
 
+def test_pipeline_fetch_child_honors_container_profile_env_override(monkeypatch) -> None:
+    payloads: list[dict[str, Any]] = []
+    service = make_pipeline_service(
+        container_mode=True,
+        start_fetcher_task=lambda payload: append_and_return(
+            payloads, dict(payload), {"runId": "fetch_1"}
+        ),
+    )
+
+    monkeypatch.setenv("BALUFFO_CONTAINER_PIPELINE_FETCH_MAX_WORKERS", "4")
+    monkeypatch.setenv("BALUFFO_CONTAINER_PIPELINE_BROWSER_FALLBACK_MAX_WORKERS", "2")
+    service._start_fetch_child()
+
+    assert payloads[-1] == {
+        "preset": "default",
+        "maxWorkers": 4,
+        "maxPerDomain": 3,
+        "adapterHttpConcurrency": 16,
+        "staticDetailConcurrency": 6,
+        "browserFallbackMaxWorkers": 2,
+    }
+
+
 def test_pipeline_fetch_child_keeps_desktop_fetch_defaults_unmodified() -> None:
     payloads: list[dict[str, Any]] = []
     service = make_pipeline_service(
