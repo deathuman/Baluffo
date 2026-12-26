@@ -13,6 +13,7 @@ from src.source_sync_shard import (
 )
 from tests.helpers.git_data_sync_module import GitDataSyncModule
 from tests.helpers.report_state import simple_config
+from tests.source_sync_helpers import v2_monolith_writes
 
 _config = simple_config
 
@@ -172,6 +173,7 @@ def test_push_sharded_snapshot_emits_remote_write_progress() -> None:
     assert progress[1]["counts"]["verifiedShardCount"] == 1
     assert progress[-1]["counts"]["manifestCommitted"] is True
     assert progress[-1]["counts"]["gcDeletedCount"] == 0
+    assert v2_monolith_writes(module.calls) == []
 
 
 def test_push_sharded_snapshot_ignores_progress_callback_failure() -> None:
@@ -191,6 +193,7 @@ def test_push_sharded_snapshot_ignores_progress_callback_failure() -> None:
 
     assert result["pushed"] is True
     assert len(module.commits) == 1
+    assert v2_monolith_writes(module.calls) == []
 
 
 def test_push_sharded_snapshot_rejects_stale_committed_manifest_before_writing() -> None:
@@ -212,6 +215,7 @@ def test_push_sharded_snapshot_rejects_stale_committed_manifest_before_writing()
     assert module.commits == []
     assert module.head_commit == "parent-commit"
     assert not [call for call in module.calls if call["method"] in {"POST", "PATCH"}]
+    assert v2_monolith_writes(module.calls) == []
 
 
 def test_push_sharded_snapshot_maps_ref_conflict_without_moving_branch() -> None:
@@ -232,6 +236,7 @@ def test_push_sharded_snapshot_maps_ref_conflict_without_moving_branch() -> None
     assert module.runtime_state[0] == "remote_conflict"
     assert module.head_commit == "parent-commit"
     assert module.manifest_path not in module.branch_tree()
+    assert v2_monolith_writes(module.calls) == []
 
 
 def test_push_sharded_snapshot_rejects_remote_blob_sha_mismatch_without_commit() -> None:
@@ -250,6 +255,7 @@ def test_push_sharded_snapshot_rejects_remote_blob_sha_mismatch_without_commit()
     assert module.commits == []
     assert module.head_commit == "parent-commit"
     assert module.manifest_path not in module.branch_tree()
+    assert v2_monolith_writes(module.calls) == []
 
 
 def test_push_sharded_snapshot_refuses_a_truncated_tree_verification() -> None:
@@ -270,6 +276,7 @@ def test_push_sharded_snapshot_refuses_a_truncated_tree_verification() -> None:
     assert module.commits == []
     assert module.head_commit == "parent-commit"
     assert module.manifest_path not in module.branch_tree()
+    assert v2_monolith_writes(module.calls) == []
 
 
 def test_push_sharded_snapshot_noops_when_committed_manifest_matches() -> None:
@@ -315,6 +322,7 @@ def test_push_sharded_snapshot_prunes_unreferenced_shards_after_commit() -> None
     assert result["warnings"] == []
     assert module.deleted_paths == [old_path]
     assert module.head_commit == module.commits[0]["sha"]
+    assert v2_monolith_writes(module.calls) == []
 
 
 def test_push_sharded_snapshot_ignores_remote_gc_entries_without_paths() -> None:
@@ -341,6 +349,7 @@ def test_push_sharded_snapshot_ignores_remote_gc_entries_without_paths() -> None
     assert result["gc"]["deletedCount"] == 0
     assert result["warnings"] == []
     assert module.deleted_paths == []
+    assert v2_monolith_writes(module.calls) == []
 
 
 def test_push_sharded_snapshot_reports_gc_failure_without_rollback() -> None:
@@ -361,6 +370,7 @@ def test_push_sharded_snapshot_reports_gc_failure_without_rollback() -> None:
     assert result["gc"]["deletedCount"] == 0
     assert result["warnings"] == ["delete denied"]
     assert module.head_commit == module.commits[0]["sha"]
+    assert v2_monolith_writes(module.calls) == []
 
 
 def test_push_manifest_maps_conflict_to_sync_operation_error() -> None:

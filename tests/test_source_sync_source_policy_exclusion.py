@@ -1,7 +1,7 @@
 from urllib.error import HTTPError
 
 from src import source_sync as sync
-from tests.source_sync_helpers import source_sync_test_root  # noqa: F401
+from tests.source_sync_helpers import source_sync_test_root, v2_monolith_writes  # noqa: F401
 from tests.source_sync_http_fakes import FakeResponse as _FakeResponse
 from tests.source_sync_http_fakes import Recorder as _Recorder
 
@@ -99,3 +99,4 @@ def test_push_sources_snapshot_excludes_source_policy_payload(source_sync_test_r
     assert "sourcePolicy" not in decoded
     assert "reviewState" not in decoded
     assert "recommendations" not in decoded
+    assert v2_monolith_writes(opener.calls) == []

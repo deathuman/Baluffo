@@ -11,7 +11,7 @@ import pytest
 
 from src import source_sync as sync
 from src.source_sync_shard import build_sharded_snapshot_bundle, shard_key
-from tests.source_sync_helpers import source_sync_test_root  # noqa: F401
+from tests.source_sync_helpers import source_sync_test_root, v2_monolith_writes  # noqa: F401
 from tests.source_sync_http_fakes import FakeResponse, Recorder
 
 # The shard model groups rows by the first hex character of their identity, so
@@ -114,6 +114,7 @@ def test_dry_run_returns_diff_without_side_effects(source_sync_test_root):
     assert result["remoteSha"] == ""
     assert result["skipReason"] == "dryRun"
     assert len(opener.calls) == 3
+    assert v2_monolith_writes(opener.calls) == []
 
 
 def test_dry_run_unchanged_sharded_remote_preserves_dry_run_contract(
@@ -142,6 +143,7 @@ def test_dry_run_unchanged_sharded_remote_preserves_dry_run_contract(
     assert result["counters"]["totalPushes"] == 0
     assert result["counters"]["noOpSkips"] == 0
     assert len(opener.calls) == 3
+    assert v2_monolith_writes(opener.calls) == []
 
 
 def test_push_unchanged_sharded_remote_skips_writes(source_sync_test_root, monkeypatch):
@@ -167,6 +169,7 @@ def test_push_unchanged_sharded_remote_skips_writes(source_sync_test_root, monke
     assert result["counters"]["totalPushes"] == 1
     assert result["counters"]["noOpSkips"] == 1
     assert len(opener.calls) == 3
+    assert v2_monolith_writes(opener.calls) == []
 
 
 def test_daily_counters_reset_on_date_boundary(source_sync_test_root, monkeypatch):
@@ -243,6 +246,7 @@ def test_snapshot_size_warning_and_rejection(source_sync_test_root, monkeypatch)
     assert result["sizeBytes"] == snapshot_size_bytes
     assert result["maxSnapshotSizeBytes"] == snapshot_size_bytes + 1
     assert result["snapshotFormat"] == "sharded-v3"
+    assert v2_monolith_writes(opener.calls) == []
 
     with sync._AUTH_MANAGER_LOCK:  # noqa: SLF001
         sync._AUTH_MANAGER.clear()  # noqa: SLF001
@@ -261,6 +265,7 @@ def test_snapshot_size_warning_and_rejection(source_sync_test_root, monkeypatch)
     assert ctx.value.fields["maxSnapshotSizeBytes"] == snapshot_size_bytes - 1
     assert ctx.value.fields["sizeWarning"] is True
     assert len(rejection_opener.calls) == 3
+    assert v2_monolith_writes(rejection_opener.calls) == []
 
 
 def test_large_mostly_unchanged_generation_skips_snapshot_size_warning(
@@ -327,6 +332,7 @@ def test_large_mostly_unchanged_generation_skips_snapshot_size_warning(
     assert retried["sizeBytes"] > sync.SNAPSHOT_SIZE_WARN_BYTES
     assert retried["shardsPushedBytes"] < sync.SNAPSHOT_SIZE_WARN_BYTES
     assert retried["sizeWarning"] is False
+    assert v2_monolith_writes(opener.calls) == []
 
 
 def test_default_snapshot_limit_allows_large_runtime_snapshot(source_sync_test_root, monkeypatch):
@@ -366,3 +372,4 @@ def test_default_snapshot_limit_allows_large_runtime_snapshot(source_sync_test_r
     assert result["pushed"] is True
     assert result["sizeBytes"] == snapshot_size_bytes
     assert result["maxSnapshotSizeBytes"] == sync.DEFAULT_MAX_SNAPSHOT_SIZE_BYTES
+    assert v2_monolith_writes(opener.calls) == []

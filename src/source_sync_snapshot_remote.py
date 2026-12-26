@@ -1,6 +1,6 @@
 """Source-sync snapshot remote transport and payload validation.
 
-AI boundary owns: source-sync remote snapshot reads and writes, payload validation, and sharded-read adaptation.
+AI boundary owns: source-sync remote snapshot reads, payload validation, and sharded-read adaptation.
 AI boundary implement in: this leaf for remote snapshot IO; merge semantics stay in the source_sync_snapshot coordinator and push orchestration in source_sync_snapshot_push.
 AI boundary search before contracts: source sync facade, shard reader, snapshot payload tests, and transient retry tests.
 AI boundary verify: `python -m pytest tests/test_source_sync.py tests/test_source_sync_push_churn.py -q`.
@@ -19,21 +19,11 @@ from typing import Any
 from urllib.error import URLError
 
 from src.source_sync_shard import read_sharded_snapshot
+from src.source_sync_snapshot import normalize_snapshot
 
 logger = logging.getLogger(__name__)
 
 _HTTP_STATUS_RE = re.compile(r"\bHTTP\s+(\d{3})\b", re.IGNORECASE)
-
-
-class RemoteSyncHTTPError(RuntimeError):
-    """HTTP failure from the remote sync API, retaining the status for retry policy."""
-
-    def __init__(self, status: int, message: str):
-        super().__init__(message)
-        self.status = int(status)
-
-
-from src.source_sync_snapshot import normalize_snapshot
 
 _REMOTE_SNAPSHOT_TOP_LEVEL_KEYS = {
     "schemaVersion",
@@ -291,50 +281,6 @@ def read_remote_snapshot(
         return _read_monolithic_remote_snapshot(module, config, opener=opener)
 
     return _retry_transient_get(_read_once)
-
-
-def write_remote_snapshot(
-    module: Any,
-    config: Any,
-    snapshot: dict[str, Any],
-    *,
-    sha: str = "",
-    message: str = "Update Baluffo source sync snapshot",
-    opener: Callable[..., Any],
-) -> dict[str, Any]:
-    module.validate_sync_config(config)
-    encoded = base64.b64encode(
-        json.dumps(snapshot, ensure_ascii=False, indent=2).encode("utf-8")
-    ).decode("ascii")
-    payload: dict[str, Any] = {
-        "message": str(message or "Update Baluffo source sync snapshot"),
-        "content": encoded,
-        "branch": config.branch,
-    }
-    if sha:
-        payload["sha"] = sha
-    status, body, _headers = module._request_json(
-        method="PUT",
-        url=module._content_api_url(config, with_ref=False),
-        config=config,
-        timeout_s=config.timeout_s,
-        payload=payload,
-        opener=opener,
-    )
-    if status >= 400:
-        status_code = int(status or 0)
-        detail = str(body.get("message") or "").strip()
-        if status_code == 409:
-            conflict_message = detail or f"GitHub PUT failed with HTTP {status_code}"
-            module._set_runtime_state(module.RUNTIME_STATE_REMOTE_CONFLICT, conflict_message)
-            raise module.SyncOperationError(module.RUNTIME_STATE_REMOTE_CONFLICT, conflict_message)
-        msg = f"GitHub PUT failed with HTTP {status_code}"
-        if detail:
-            msg = f"{msg}: {detail}"
-        raise RemoteSyncHTTPError(status_code, msg)
-    content = body.get("content") if isinstance(body.get("content"), dict) else {}
-    module._clear_runtime_state(module.RUNTIME_STATE_REMOTE_CONFLICT)
-    return {"ok": True, "sha": str(content.get("sha") or "")}
 
 
 def _is_transient_request_error(exc: BaseException) -> bool:

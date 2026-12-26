@@ -9,7 +9,7 @@ import pytest
 
 from src import source_sync as sync
 from src import source_sync_snapshot_remote
-from tests.source_sync_helpers import source_sync_test_root  # noqa: F401
+from tests.source_sync_helpers import source_sync_test_root, v2_monolith_writes  # noqa: F401
 from tests.source_sync_http_fakes import FakeResponse, Recorder
 
 
@@ -52,6 +52,7 @@ def test_no_op_push_skips_write_when_content_unchanged(source_sync_test_root, mo
     assert result["counters"]["totalPushes"] == 1
     assert result["counters"]["noOpSkips"] == 0
     assert result["snapshotFormat"] == "sharded-v3"
+    assert v2_monolith_writes(opener.calls) == []
 
 
 def test_identity_collision_across_buckets_rejected(
@@ -100,6 +101,7 @@ def test_identity_collision_across_buckets_rejected(
     assert ctx.value.code == "duplicate_source_identity"
     assert "local active/pending snapshot" in str(ctx.value)
     assert len(opener.calls) == 3
+    assert v2_monolith_writes(opener.calls) == []
 
 
 def test_content_hash_stable_excluding_volatile_fields(source_sync_test_root, monkeypatch):
@@ -151,6 +153,7 @@ def test_content_hash_stable_excluding_volatile_fields(source_sync_test_root, mo
     assert result["remoteSha"] == opener.manifest_sha
     assert result["skipReason"] == ""
     assert result["snapshotFormat"] == "sharded-v3"
+    assert v2_monolith_writes(opener.calls) == []
 
 
 def test_idempotent_put_retry_re_reads_sha_on_transient_failure(source_sync_test_root):
@@ -197,6 +200,7 @@ def test_idempotent_put_retry_re_reads_sha_on_transient_failure(source_sync_test
     assert result["remoteSha"] == opener.manifest_sha
     assert result["snapshotFormat"] == "sharded-v3"
     assert result["sizeWarning"] is False
+    assert v2_monolith_writes(opener.calls) == []
 
 
 def test_put_retry_detects_concurrent_write_as_conflict(source_sync_test_root):
@@ -256,6 +260,7 @@ def test_put_retry_detects_concurrent_write_as_conflict(source_sync_test_root):
     assert result["pushed"] is True
     assert result["remoteSha"] == opener.manifest_sha
     assert result["sizeWarning"] is False
+    assert v2_monolith_writes(opener.calls) == []
     # A consumed 409 plus a successful push proves the conflict retry ran.
     assert opener.fail_next_ref_status == 0
 
@@ -364,5 +369,6 @@ def test_idempotent_put_retry_re_reads_sha_on_github_500(source_sync_test_root):
     assert result["remoteSha"] == opener.manifest_sha
     assert result["snapshotFormat"] == "sharded-v3"
     assert result["sizeWarning"] is False
+    assert v2_monolith_writes(opener.calls) == []
     # A consumed 500 plus a successful push proves the transient retry ran.
     assert opener.fail_next_blob_status == 0

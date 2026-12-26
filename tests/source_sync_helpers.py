@@ -1,10 +1,22 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 import pytest
 
 from src import source_sync as sync
+
+
+def v2_monolith_writes(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return fake-transport calls that write the legacy v2 monolith snapshot."""
+    monolith_suffix = "/contents/baluffo/source-sync.json"
+    return [
+        call
+        for call in calls
+        if str(call.get("method") or "").upper() in {"PUT", "POST", "PATCH", "DELETE"}
+        and str(call.get("url") or "").split("?", 1)[0].endswith(monolith_suffix)
+    ]
 
 
 @pytest.fixture()

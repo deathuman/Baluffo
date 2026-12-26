@@ -77,7 +77,6 @@ __all__ = [
     "source_identity",
     "ssl",
     "time",
-    "write_remote_snapshot",
 ]
 
 
@@ -343,29 +342,6 @@ def read_remote_snapshot(
         progress_callback=progress_callback,
         known_remote_sha=known_remote_sha,
         max_shard_read_workers=max_shard_read_workers,
-    )
-
-
-def write_remote_snapshot(
-    module: Any,
-    config: Any,
-    snapshot: dict[str, Any],
-    *,
-    sha: str = "",
-    message: str = "Update Baluffo source sync snapshot",
-    opener: Callable[..., Any],
-) -> dict[str, Any]:
-    # Lazy import: the coordinator holds no module-level leaf import, so it is
-    # always fully initialized before a leaf body runs, in either import order.
-    from src.source_sync_snapshot_remote import write_remote_snapshot as _remote_mod
-
-    return _remote_mod(
-        module,
-        config,
-        snapshot,
-        sha=sha,
-        message=message,
-        opener=opener,
     )
 
 

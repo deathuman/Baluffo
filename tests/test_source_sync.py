@@ -11,7 +11,7 @@ from src import source_sync as sync
 from src import source_sync_crypto
 from src.bridge.registry_tombstones import add_tombstone
 from src.shared import github_https, tls_https
-from tests.source_sync_helpers import source_sync_test_root  # noqa: F401
+from tests.source_sync_helpers import source_sync_test_root, v2_monolith_writes  # noqa: F401
 from tests.source_sync_http_fakes import FakeResponse as _FakeResponse
 from tests.source_sync_http_fakes import Recorder as _Recorder
 
@@ -703,6 +703,7 @@ def test_push_sources_snapshot_preserves_remote_active_and_pending(source_sync_t
     assert len(decoded["active"]) == 1
     assert len(decoded["pending"]) == 1
     assert decoded["schemaVersion"] == 2
+    assert v2_monolith_writes(opener.calls) == []
 
 
 def test_build_snapshot_is_idempotent_for_legacy_rows(monkeypatch):
@@ -773,6 +774,7 @@ def test_push_sources_snapshot_allows_local_rejected_to_remove_remote_source(sou
     decoded = result["snapshot"]
     assert len(decoded["active"]) == 0
     assert "rejected" not in decoded
+    assert v2_monolith_writes(opener.calls) == []
 
 
 def test_401_triggers_installation_token_refresh(source_sync_test_root):

@@ -500,24 +500,6 @@ def build_snapshot(
     )
 
 
-def write_remote_snapshot(
-    config: SyncConfig,
-    snapshot: dict[str, Any],
-    *,
-    sha: str = "",
-    message: str = "Update Baluffo source sync snapshot",
-    opener: Callable[..., Any] = urlopen,
-) -> dict[str, Any]:
-    return _source_sync_snapshot.write_remote_snapshot(
-        _self_module(),
-        config,
-        snapshot,
-        sha=sha,
-        message=message,
-        opener=opener,
-    )
-
-
 def pull_and_merge_sources(
     config: SyncConfig,
     local_state: dict[str, Any],

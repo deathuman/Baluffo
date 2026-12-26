@@ -5,7 +5,7 @@ import json
 
 from src import source_sync as sync
 from src.source_sync_shard import build_sharded_snapshot_bundle
-from tests.source_sync_helpers import source_sync_test_root  # noqa: F401
+from tests.source_sync_helpers import source_sync_test_root, v2_monolith_writes  # noqa: F401
 from tests.source_sync_http_fakes import FakeResponse, Recorder
 
 
@@ -75,6 +75,7 @@ def test_push_fast_path_reads_only_manifest_when_local_and_remote_unchanged(
     assert "/git/" not in fast_path_calls[0]["url"]
     assert third["pushed"] is True
     assert "remoteReadSkipped" not in third
+    assert v2_monolith_writes(opener.calls) == []
 
 
 def test_push_fast_path_reports_remote_counts_when_local_lacks_merged_rows(
@@ -129,3 +130,4 @@ def test_push_fast_path_reports_remote_counts_when_local_lacks_merged_rows(
     # remote, but the preview must still report the remote generation's counts.
     assert result["skipReason"] == "remote_and_local_unchanged"
     assert result["counts"] == {"active": 2, "pending": 0, "rejected": 0}
+    assert v2_monolith_writes(opener.calls) == []
