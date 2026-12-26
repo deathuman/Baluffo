@@ -1,4 +1,4 @@
-"""Bridge startup moves registry authority before sheet cleanup without JSON migrations."""
+"""Bridge startup moves registry authority without automatic sheet cleanup."""
 
 from __future__ import annotations
 
@@ -77,7 +77,7 @@ def _seed_legacy_registry(root: Path) -> None:
     get_storage_store(root).set_authority_mode("sourceRegistry", "json", reason="test fixture")
 
 
-def test_startup_moves_authority_before_sheet_cleanup_and_skips_retired_seed_sync(
+def test_startup_moves_authority_without_sheet_cleanup_and_skips_retired_seed_sync(
     admin_bridge_entrypoint_root: Path,
 ) -> None:
     _seed_legacy_registry(admin_bridge_entrypoint_root)
@@ -121,7 +121,7 @@ def test_startup_moves_authority_before_sheet_cleanup_and_skips_retired_seed_syn
 
     assert move_spy.call_count == 1
     assert "seedSync" not in result
-    assert result["sheetCleanup"]["status"] == "skipped"
+    assert "sheetCleanup" not in result
     assert events.count(("info", "registry_sqlite_authority_moved")) == 1
     assert not any(
         message.startswith("registry_pending_reprobe_startup") for _level, message in events
@@ -142,7 +142,7 @@ def test_startup_moves_authority_before_sheet_cleanup_and_skips_retired_seed_syn
     assert "registry_sqlite_authority_move" in steps
     assert "lifecycle_tombstone_repair" in steps
     assert "registry_seed_sync" not in steps
-    assert steps.index("registry_sqlite_authority_move") < steps.index("registry_sheet_cleanup")
+    assert "registry_sheet_cleanup" not in steps
 
     active = load_json_array(admin_bridge_entrypoint_root / "source-registry-active.json", [])
     assert {row["id"] for row in active} == {
@@ -172,10 +172,6 @@ def _refusal_startup_patches(
             side_effect=record(
                 "registry_journal_compaction", {"checked": 0, "compacted": [], "errors": []}
             ),
-        ),
-        mock.patch(
-            "src.bridge.admin_task_runtime.run_automatic_sheet_cleanup",
-            side_effect=record("registry_sheet_cleanup", {"ok": True}),
         ),
         mock.patch.object(
             admin_bridge,

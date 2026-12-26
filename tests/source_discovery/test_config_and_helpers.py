@@ -37,7 +37,7 @@ def test_removed_retired_sheet_entry_is_not_configured() -> None:
 
 
 def test_load_discovery_config_drops_retired_dead_sheet_directory() -> None:
-    from src.bridge.source_registry_sheet_cleanup import DEAD_SHEET_ID
+    from src.source_discovery.config import DEAD_SHEET_ID
 
     with workspace_tmpdir("source-discovery-dead-sheet") as root:
         config_path = root / "discovery.json"

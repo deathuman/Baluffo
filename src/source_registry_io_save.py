@@ -13,9 +13,7 @@ import gzip
 import json
 import os
 import time
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
-from contextvars import ContextVar
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -66,27 +64,6 @@ from src.storage_metrics import duration_ms, record_json_write
 _DISCOVERY_REPORT_HISTORY_NAMES = {"source-discovery-report.json"}
 _REGISTRY_QUARANTINE_DIR_NAME = "source-registry-quarantine"
 _UNSET = object()
-_WRITE_CAPTURE: ContextVar[dict[str, Any] | None] = ContextVar(
-    "baluffo_registry_write_capture", default=None
-)
-
-
-@contextmanager
-def capture_registry_writes() -> Iterator[dict[str, Any]]:
-    """Capture logical payloads written on this thread for in-memory verification."""
-    captured: dict[str, Any] = {}
-    token = _WRITE_CAPTURE.set(captured)
-    try:
-        yield captured
-    finally:
-        _WRITE_CAPTURE.reset(token)
-
-
-def _capture_write(path: Path, payload: Any) -> None:
-    captured = _WRITE_CAPTURE.get()
-    if captured is None:
-        return
-    captured[str(Path(path).resolve())] = _json_journal_image_payload(payload)
 
 
 def _snapshot_discovery_report_history(path: Path, payload: Any) -> None:
@@ -282,7 +259,6 @@ def save_json_atomic(
     path = Path(path)
     if is_source_registry_write_path(path):
         ensure_source_registry_writes_allowed(path.parent)
-    _capture_write(path, payload)
     if _is_runtime_evidence_file(path):
         if _canonical_json_payload_matches_existing(
             path, payload, existing_payload=existing_payload
@@ -404,9 +380,6 @@ def save_registry_state_atomic(
     active_payload = _state_payload_rows(state.get("active"))
     pending_payload = _state_payload_rows(state.get("pending"))
     rejected_payload = _state_payload_rows(state.get("rejected"))
-    _capture_write(active_path, active_payload)
-    _capture_write(pending_path, pending_payload)
-    _capture_write(rejected_path, rejected_payload)
     rejected_kwargs = _rejected_save_kwargs(storage_snapshot)
 
     if not (

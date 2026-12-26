@@ -70,7 +70,7 @@ python src/jobs_fetcher.py --output-dir _out/local-rehearsal/fetch-full --force-
 - Output checks: exit code 0; stdout prints `Jobs fetch completed. Final output: N deduplicated jobs ...`; `jobs-unified.json`, `jobs-fetch-report.json`, `jobs-source-state.json`, and `jobs-success-cache.json` are under the isolated output folder; for the targeted fetch, `N` is greater than zero for a source that collects jobs.
 - Pass: the real fetch writes only under `_out/local-rehearsal/...`, the feed contains the jobs (or the changed fetch path's expected rows), and the report reflects them. Never omit `--output-dir`: without it the run writes into repo `data/`.
 
-### Startup and sheet cleanup
+### Startup
 
 Run the real bridge startup on a fresh isolated folder and check the startup journal:
 
@@ -78,42 +78,10 @@ Run the real bridge startup on a fresh isolated folder and check the startup jou
 python src/admin_bridge.py --host 127.0.0.1 --port 8877 --data-dir _out/local-rehearsal/startup
 ```
 
-Wait until `_out/local-rehearsal/startup/desktop-startup-metrics.jsonl` has a `desktop_bridge_startup_step_finished` row with `payload.step == "registry_sheet_cleanup"` (and `/ops/health` answers 200), then stop the bridge with Ctrl+C.
+Wait until `_out/local-rehearsal/startup/desktop-startup-metrics.jsonl` has a `desktop_bridge_startup_step_finished` row with `payload.step == "pipeline_schedule_polling"` (and `/ops/health` answers 200), then stop the bridge with Ctrl+C.
 
-To exercise an actual cleanup instead of a no-op on the clean seed, seed a separate isolated folder with a dead-sheet row whose URL fields already hold the verified target while its id still carries the old URL (this exercises both metadata cleanup and URL-fix verification) before starting the bridge:
-
-```bash
-python - <<'PY'
-import json
-from pathlib import Path
-
-root = Path("_out/local-rehearsal/sheet-cleanup")
-root.mkdir(parents=True, exist_ok=True)
-row = {
-    "id": "static:listing_url:https://maglab.com.tr/career/",
-    "name": "MagicLab (Sheet)",
-    "adapter": "static",
-    "studio": "MagicLab",
-    "registryState": "active",
-    "careersUrl": "https://www.maglab.com.tr/careers",
-    "listing_url": "https://www.maglab.com.tr/careers",
-    "pages": ["https://www.maglab.com.tr/careers"],
-    "sourceDirectory": "game_studios_sheet",
-    "sourceDirectoryUrl": "https://docs.google.com/spreadsheets/d/1nHKWmwElNhap2It0jY7QHaRIdWojhaKt6Mll4UBOTT4/edit",
-    "evidenceSource": "game_studios_sheet",
-    "keepMe": "unchanged",
-}
-(root / "source-registry-active.json").write_text(json.dumps([row]), encoding="utf-8")
-(root / "source-registry-pending.json").write_text("[]\n", encoding="utf-8")
-(root / "source-registry-rejected.json").write_text("[]\n", encoding="utf-8")
-PY
-python src/admin_bridge.py --host 127.0.0.1 --port 8877 --data-dir _out/local-rehearsal/sheet-cleanup
-```
-
-The bridge startup runs the automatic cleanup. Stop the bridge after the `registry_sheet_cleanup` startup step finishes.
-
-- Output checks: startup metrics have `payload.step == "registry_sheet_cleanup"` with `payload.status == "applied"`, `payload.changedCount == 1`, and an empty `errorCode`; `admin-bridge-events.jsonl` has no `registry_sheet_cleanup_startup_failed`; a `source-registry-sheet-cleanup-backup-*` folder exists; `/ops/history` or `admin-task-lifecycle.json` has one `registry_sheet_cleanup` run with succeeded status; the cleaned row has no `sourceDirectory`/`sourceDirectoryUrl`, `evidenceSource == "url"`, the target URLs are unchanged (no false `pages still carries the old URL` failure), and `keepMe == "unchanged"`. A second startup is a no-op with no new backup or history row.
-- Pass: cleanup applies and verifies on the isolated folder and startup stays healthy.
+- Output checks: startup metrics have finished rows for `registry_sqlite_authority_move`, `registry_journal_compaction`, and the remaining startup steps; there is no `registry_sheet_cleanup` step and no sheet-cleanup startup activity or backup. `/ops/health` answers 200.
+- Pass: startup reaches the final step and stays healthy on the isolated folder.
 
 Remove the isolated folder after its pass checks so rehearsal data does not pile up under `_out/local-rehearsal/`. `scripts/rehearse_pipeline_flow.py` removes its own working copy (`_out/local-rehearsal/pipeline-flow`) at the end of every run, including a failed one; pass `--keep-work-dir` to keep the copy on purpose for inspection.
 

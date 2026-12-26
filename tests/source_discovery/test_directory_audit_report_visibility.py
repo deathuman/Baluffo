@@ -442,7 +442,7 @@ def test_run_discovery_configured_sheet_parse_failure_is_visible_with_reason() -
 
 
 def test_run_discovery_ignores_retired_dead_sheet_directory_config() -> None:
-    from src.bridge.source_registry_sheet_cleanup import DEAD_SHEET_ID
+    from src.source_discovery.config import DEAD_SHEET_ID
 
     with workspace_tmpdir("directory-audit-report-dead-sheet") as root:
         with override_discovery_runtime(root, studio_seeds=[], static_candidates=[]):

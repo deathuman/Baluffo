@@ -760,9 +760,12 @@ def studio_seeds_with_feed_recheck_priority() -> list[dict[str, Any]]:
     return [*recheck, *seeds]
 
 
-def _retired_sheet_directory_ids() -> frozenset[str]:
-    from src.bridge.source_registry_sheet_cleanup import DEAD_SHEET_ID
+# Retired Google Sheet directory id. Kept only so old saved discovery configs
+# that still name this sheet are stripped on load.
+DEAD_SHEET_ID = "1nHKWmwElNhap2It0jY7QHaRIdWojhaKt6Mll4UBOTT4"
 
+
+def _retired_sheet_directory_ids() -> frozenset[str]:
     token = str(DEAD_SHEET_ID or "").strip().lower()
     return frozenset({token}) if token else frozenset()
 

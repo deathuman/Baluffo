@@ -1,8 +1,8 @@
-"""Provider host conventions shared by board identity and cleanup dedupe.
+"""Provider host conventions used by board identity.
 
 Board identity uses these tables to extract a tenant from a provider URL, and
-sheet-cleanup duplicate checks use them to decide which adapters own a target
-host and whether a host can be shared by unrelated tenants.
+to decide which adapters own a target host and whether a host can be shared by
+unrelated tenants.
 """
 
 from __future__ import annotations
@@ -77,11 +77,3 @@ def provider_adapters_for_host(host: str, segments: Sequence[str] = ()) -> set[s
     if host_has_suffix(host, "oraclecloud.com") and ORACLE_SITE_RE.search("/" + "/".join(segments)):
         adapters.add("oracle_hcm")
     return adapters
-
-
-def provider_adapters_for_url(url: str) -> set[str]:
-    try:
-        host, segments = host_and_segments(url)
-    except ValueError:
-        return set()
-    return provider_adapters_for_host(host, segments)

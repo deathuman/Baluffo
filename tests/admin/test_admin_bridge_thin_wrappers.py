@@ -100,18 +100,6 @@ def test_on_bridge_started_runs_lifecycle_cleanup_before_startup_sync_without_le
         calls.append("startup_sync")
         return {"ok": True, "scheduled": True}
 
-    def startup_sheet_cleanup(*_args, **_kwargs) -> dict[str, object]:
-        calls.append("sheet_cleanup")
-        return {
-            "ok": True,
-            "status": "noop",
-            "changed": False,
-            "changedCount": 0,
-            "activeSheetRows": 0,
-            "pendingSheetRows": 0,
-            "activityRecorded": False,
-        }
-
     def startup_pipeline_schedule() -> dict[str, object]:
         calls.append("pipeline_schedule")
         return {"started": False, "enabled": False}
@@ -132,10 +120,6 @@ def test_on_bridge_started_runs_lifecycle_cleanup_before_startup_sync_without_le
             "src.bridge.admin_task_runtime.compact_registry_journals",
             side_effect=registry_compact,
         ),
-        mock.patch(
-            "src.bridge.admin_task_runtime.run_automatic_sheet_cleanup",
-            side_effect=startup_sheet_cleanup,
-        ),
         mock.patch.object(admin_bridge, "cleanup_stale_startup_tasks", side_effect=cleanup),
         mock.patch.object(admin_bridge, "schedule_startup_sync_pull", side_effect=startup_sync),
         mock.patch.object(
@@ -149,7 +133,6 @@ def test_on_bridge_started_runs_lifecycle_cleanup_before_startup_sync_without_le
     assert calls == [
         "runtime_cleanup",
         "registry_compact",
-        "sheet_cleanup",
         "cleanup",
         "startup_sync",
         "pipeline_schedule",
@@ -165,15 +148,6 @@ def test_on_bridge_started_runs_lifecycle_cleanup_before_startup_sync_without_le
             "compacted": [],
             "skipped": [],
             "errors": [],
-        },
-        "sheetCleanup": {
-            "ok": True,
-            "status": "noop",
-            "changed": False,
-            "changedCount": 0,
-            "activeSheetRows": 0,
-            "pendingSheetRows": 0,
-            "activityRecorded": False,
         },
         "cleanup": {"ok": True, "orphaned": 2},
         "discoveryReconciliation": 0,
@@ -422,7 +396,6 @@ def test_on_bridge_started_records_each_startup_step_metric(
         "runtime_evidence_journal_cleanup",
         "registry_sqlite_authority_move",
         "registry_journal_compaction",
-        "registry_sheet_cleanup",
         "stale_task_cleanup",
         "lifecycle_tombstone_repair",
         "runtime_backup",
