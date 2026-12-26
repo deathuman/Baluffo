@@ -11,6 +11,7 @@ from src.source_registry_io import load_json_array
 from src.source_registry_state import REGISTRY_REASON_FETCH_FAILURE_RETIRE
 from tests.helpers.startup_retirement import (
     _NOW,
+    _dead_static_probe,
     _provider_active,
     _state_row,
     _static_active,
@@ -53,6 +54,7 @@ def test_start_of_run_retires_prefiltered_covered_static_source(tmp_path: Path) 
             (f"static_source::{covered['id']}", covered_loader),
             ("greenhouse_boards", provider_loader),
         ],
+        fetch_text=_dead_static_probe,
         show_progress=False,
         force_refresh_all=True,
         circuit_breaker_failures=6,

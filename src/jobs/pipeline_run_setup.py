@@ -307,6 +307,8 @@ def _retire_stuck_static_at_startup(
     circuit_breaker_cooldown_minutes: int,
     started_at: str,
     refresh_runtime_registry: Callable[..., Any] | None,
+    probe_fetch_text: Callable[[str, int], str] | None = None,
+    probe_timeout_s: int = common_config.DEFAULT_TIMEOUT_S,
 ) -> dict[str, Any]:
     applied_state: dict[str, Any] = {}
     try:
@@ -323,6 +325,8 @@ def _retire_stuck_static_at_startup(
             retired_by="jobs_pipeline_startup",
             backup_dir=active_path.parent / "backups",
             applied_state_out=applied_state,
+            probe_fetch_text=probe_fetch_text,
+            probe_timeout_s=probe_timeout_s,
         )
         startup_retirement = dict(retirement_result.get("summary") or {})
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
@@ -531,6 +535,8 @@ def prepare_pipeline_run(
         circuit_breaker_cooldown_minutes=circuit_breaker_cooldown_minutes,
         started_at=started_at,
         refresh_runtime_registry=refresh_runtime_registry,
+        probe_fetch_text=fetch_text_impl,
+        probe_timeout_s=timeout_s,
     )
     _record_startup_retirement(startup_retirement_sink, startup_retirement)
     prep_progress.emit(

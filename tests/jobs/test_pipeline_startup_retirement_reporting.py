@@ -17,6 +17,7 @@ from src.source_registry_io import load_json_array
 from src.source_registry_state import REGISTRY_REASON_FETCH_FAILURE_RETIRE
 from tests.helpers.startup_retirement import (
     _NOW,
+    _dead_static_probe,
     _state_row,
     _static_active,
     _write_registry,
@@ -101,6 +102,7 @@ def test_failed_run_report_keeps_startup_retirement_visible(
             run_id="fetch_startup_retirement_failed",
             started_at_override=_NOW,
             source_loaders=[],
+            fetch_text=_dead_static_probe,
             show_progress=False,
             preserve_previous_on_empty=False,
             circuit_breaker_failures=6,
@@ -150,6 +152,7 @@ def test_setup_failure_after_startup_retirement_keeps_retirement_visible(
             run_id="fetch_startup_retirement_setup_failed",
             started_at_override=_NOW,
             source_loaders=[],
+            fetch_text=_dead_static_probe,
             show_progress=False,
             preserve_previous_on_empty=False,
             circuit_breaker_failures=6,
@@ -187,6 +190,7 @@ def test_live_shaped_557_stuck_static_rows_are_retired_by_next_run(tmp_path: Pat
         run_id="fetch_live_557_retirement",
         started_at_override=_NOW,
         source_loaders=[],
+        fetch_text=_dead_static_probe,
         show_progress=False,
         preserve_previous_on_empty=False,
         circuit_breaker_failures=6,

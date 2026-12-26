@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from src.jobs.common.datetime_utils import parse_datetime
+from src.jobs.common.http import HttpStatusError
 from src.jobs.common.registry import redundant_static_source_ids
 from src.jobs.common.registry_defaults import REDUNDANT_STATIC_IF_PROVIDER
 from src.jobs.provider_board_probe import probe_provider_board
@@ -35,6 +36,7 @@ from src.source_registry_identity import source_identity
 from src.source_registry_pending_pool import pending_pool_counts
 from src.source_registry_state import (
     REGISTRY_REASON_FETCH_FAILURE_RETIRE,
+    RETIRE_TERMINAL_HTTP_STATUSES,
     is_hidden_from_default,
     transition_fetch_failure_retire,
 )
@@ -43,6 +45,7 @@ from src.storage.sqlite_backup import copy_sqlite_database
 
 __all__ = [
     "FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES",
+    "STATIC_RETIRE_CONTROL_URL",
     "ZERO_KEPT_RETIREMENT_THRESHOLD",
     "apply_retirement_candidates",
     "backup_registry_retirement_files",
@@ -51,6 +54,7 @@ __all__ = [
     "fetch_failure_retirement_policy",
     "filter_retirement_candidates_by_final_probe",
     "merge_registry_retirement_summaries",
+    "probe_static_listing",
     "registry_view_counts",
     "retire_stuck_static_sources",
     "select_fetch_failure_retirement_candidates",
@@ -67,6 +71,10 @@ FETCH_FAILURE_RETIREMENT_MIN_QUARANTINE_MINUTES = 24 * 60
 # A source that never kept a job and has returned zero jobs for 24 consecutive runs
 # (the live audit population) retires without waiting for the normal 7-failure path.
 ZERO_KEPT_RETIREMENT_THRESHOLD = 24
+# A known-good board fetched before any static final-probe decision. If it fails,
+# the probe transport is down and no static page may be called dead this run.
+STATIC_RETIRE_CONTROL_URL = "https://job-boards.greenhouse.io/2k"
+_STATIC_PROBE_URL_FIELDS = ("listing_url", "careersUrl", "currentUrl", "board_url", "url")
 
 
 def fetch_failure_retirement_policy(
@@ -453,6 +461,113 @@ def select_fetch_failure_retirement_candidates(
     return candidates, skipped
 
 
+def _static_probe_url(row: Mapping[str, Any]) -> str:
+    for field in _STATIC_PROBE_URL_FIELDS:
+        value = clean_text(row.get(field))
+        if value.startswith(("http://", "https://")):
+            return value
+    pages = row.get("pages")
+    if isinstance(pages, Sequence):
+        for page in pages:
+            value = clean_text(page)
+            if value.startswith(("http://", "https://")):
+                return value
+    return ""
+
+
+def _probe_static_target(
+    fetch_text: Callable[[str, int], str], url: str, timeout_s: int
+) -> dict[str, Any]:
+    try:
+        fetch_text(url, int(timeout_s))
+        return {
+            "kind": "listing",
+            "url": url,
+            "ok": True,
+            "terminalFailure": False,
+            "status": 0,
+            "error": "",
+        }
+    except HttpStatusError as exc:
+        status = int(getattr(exc, "code", 0) or 0)
+        return {
+            "kind": "listing",
+            "url": url,
+            "ok": False,
+            "terminalFailure": status in RETIRE_TERMINAL_HTTP_STATUSES,
+            "status": status,
+            "error": clean_text(str(exc))[:300],
+        }
+    except Exception as exc:
+        return {
+            "kind": "listing",
+            "url": url,
+            "ok": False,
+            "terminalFailure": False,
+            "status": 0,
+            "error": clean_text(str(exc))[:300],
+        }
+
+
+def probe_static_listing(
+    row: Mapping[str, Any],
+    fetch_text: Callable[[str, int], str],
+    *,
+    timeout_s: int,
+    control: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Fetch one static listing once; only an answered 404/410 is terminal."""
+    url = _static_probe_url(row)
+    if not url:
+        return {
+            "mode": "static",
+            "complete": False,
+            "answered": False,
+            "terminal": False,
+            "probedAt": utc_now_iso(),
+            "control": dict(control or {}),
+            "targets": [],
+            "error": "static source has no listing URL",
+        }
+    target = _probe_static_target(fetch_text, url, int(timeout_s))
+    return {
+        "mode": "static",
+        "complete": True,
+        "answered": bool(target["ok"]),
+        "terminal": bool(target["terminalFailure"]),
+        "probedAt": utc_now_iso(),
+        "control": dict(control or {}),
+        "targets": [target],
+        "error": clean_text(target.get("error"))[:800],
+    }
+
+
+def _static_control_probe(fetch_text: Callable[[str, int], str], timeout_s: int) -> dict[str, Any]:
+    try:
+        fetch_text(STATIC_RETIRE_CONTROL_URL, int(timeout_s))
+        return {"url": STATIC_RETIRE_CONTROL_URL, "ok": True, "error": ""}
+    except Exception as exc:
+        return {
+            "url": STATIC_RETIRE_CONTROL_URL,
+            "ok": False,
+            "error": clean_text(str(exc))[:300],
+        }
+
+
+def _retirement_evidence(
+    candidate: Mapping[str, Any], probe: dict[str, Any], *, is_static: bool
+) -> dict[str, Any]:
+    evidence = dict(candidate.get("evidence") or {})
+    if not clean_text(evidence.get("retirementCause")):
+        evidence["retirementCause"] = (
+            clean_text(evidence.get("retirementSignal")) or "consecutive_failures"
+        )
+    if not is_static:
+        evidence["retirementCause"] = "consecutive_failures"
+    evidence["finalProbe"] = probe
+    return evidence
+
+
 def filter_retirement_candidates_by_final_probe(
     candidates: Sequence[Mapping[str, Any]],
     skipped: Mapping[str, str],
@@ -460,23 +575,35 @@ def filter_retirement_candidates_by_final_probe(
     probe_fetch_text: Callable[[str, int], str] | None,
     probe_timeout_s: int,
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
-    """Keep static candidates and probe provider candidates once before retiring."""
+    """Probe each candidate once before retiring; static probes need a live control."""
     kept: list[dict[str, Any]] = []
     next_skipped = dict(skipped)
+    static_control: dict[str, Any] | None = None
+    control_checked = False
     for candidate in candidates:
         adapter = clean_text(candidate.get("adapter")).lower()
         source_id = clean_text(candidate.get("sourceId"))
         is_static = adapter == "static" or source_id.startswith("static:")
-        if is_static:
-            kept.append(dict(candidate))
-            continue
         if probe_fetch_text is None:
             next_skipped[source_id] = "final_probe_unavailable"
             continue
         row = candidate.get("row")
-        probe = probe_provider_board(
-            row if isinstance(row, Mapping) else {}, probe_fetch_text, timeout_s=probe_timeout_s
-        )
+        row_map = row if isinstance(row, Mapping) else {}
+        if is_static:
+            if not control_checked:
+                control_checked = True
+                static_control = _static_control_probe(probe_fetch_text, probe_timeout_s)
+            if not static_control or not static_control.get("ok"):
+                next_skipped[source_id] = "final_probe_control_failed"
+                continue
+            probe = probe_static_listing(
+                row_map,
+                probe_fetch_text,
+                timeout_s=probe_timeout_s,
+                control=static_control,
+            )
+        else:
+            probe = probe_provider_board(row_map, probe_fetch_text, timeout_s=probe_timeout_s)
         if not probe.get("complete"):
             next_skipped[source_id] = "final_probe_no_url"
             continue
@@ -486,9 +613,7 @@ def filter_retirement_candidates_by_final_probe(
         if not probe.get("terminal"):
             next_skipped[source_id] = "final_probe_transient"
             continue
-        evidence = dict(candidate.get("evidence") or {})
-        evidence["retirementCause"] = "consecutive_failures"
-        evidence["finalProbe"] = probe
+        evidence = _retirement_evidence(candidate, probe, is_static=is_static)
         kept.append({**candidate, "evidence": evidence})
     return kept, next_skipped
 
@@ -801,12 +926,16 @@ def retire_stuck_static_sources(
     reason: str = REGISTRY_REASON_FETCH_FAILURE_RETIRE,
     backup_dir: Path | None = None,
     applied_state_out: dict[str, Any] | None = None,
+    probe_fetch_text: Callable[[str, int], str] | None = None,
+    probe_timeout_s: int = 15,
 ) -> dict[str, Any]:
     """Shared start-of-run/tool entrypoint for stuck static-source retirement.
 
     With ``apply=False`` it only plans. With ``apply=True`` it backs up the
     retirement inputs when ``backup_dir`` is set, transitions active rows to
     hidden pending through the registry authority, and verifies the read-back.
+    When the pipeline supplies ``probe_fetch_text``, every candidate first passes
+    a live control probe and a target probe; a page that still answers is kept.
     """
     if source_state_rows is None:
         raise ValueError("source_state_rows is required")
@@ -831,6 +960,13 @@ def retire_stuck_static_sources(
         cooldown_minutes=cooldown_minutes,
         now_iso=retired_at,
     )
+    if probe_fetch_text is not None:
+        candidates, skipped = filter_retirement_candidates_by_final_probe(
+            candidates,
+            skipped,
+            probe_fetch_text=probe_fetch_text,
+            probe_timeout_s=probe_timeout_s,
+        )
     before = registry_view_counts(view_before)
     summary = build_fetch_failure_retirement_summary(
         candidates=candidates,

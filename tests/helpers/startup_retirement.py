@@ -6,7 +6,17 @@ import json
 from pathlib import Path
 from typing import Any
 
+from src.jobs.common.http import HttpStatusError
+
 _NOW = "2026-12-16T02:00:00+00:00"
+STATIC_CONTROL_PROBE_URL = "https://job-boards.greenhouse.io/2k"
+
+
+def _dead_static_probe(url: str, _timeout_s: int) -> str:
+    """Fake pipeline transport: live control page, 404 for every static target."""
+    if url == STATIC_CONTROL_PROBE_URL:
+        return "<html>control</html>"
+    raise HttpStatusError(404, url)
 
 
 def _static_id(url: str) -> str:

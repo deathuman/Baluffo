@@ -16,6 +16,7 @@ from src.source_registry_state import (
 )
 from tests.helpers.startup_retirement import (
     _NOW,
+    _dead_static_probe,
     _provider_active,
     _state_row,
     _static_active,
@@ -241,6 +242,7 @@ def test_start_of_run_retires_stuck_static_before_fetching_and_shows_in_report(
         run_id="fetch_startup_retirement",
         started_at_override=_NOW,
         source_loaders=[(dead_name, dead_loader), (healthy_name, healthy_loader)],
+        fetch_text=_dead_static_probe,
         show_progress=False,
         force_refresh_all=True,
         circuit_breaker_failures=6,
@@ -304,6 +306,7 @@ def test_start_of_run_retires_stuck_static_before_fetching_and_shows_in_report(
         run_id="fetch_startup_retirement_second",
         started_at_override="2026-12-16T04:00:00+00:00",
         source_loaders=[(healthy_name, healthy_loader)],
+        fetch_text=_dead_static_probe,
         show_progress=False,
         force_refresh_all=True,
         circuit_breaker_failures=6,

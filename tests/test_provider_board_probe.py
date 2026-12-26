@@ -6,7 +6,10 @@ from pathlib import Path
 from typing import Any
 
 from src.jobs.common.http import HttpStatusError
-from src.jobs.fetch_failure_retirement import filter_retirement_candidates_by_final_probe
+from src.jobs.fetch_failure_retirement import (
+    STATIC_RETIRE_CONTROL_URL,
+    filter_retirement_candidates_by_final_probe,
+)
 from src.jobs.provider_board_probe import probe_provider_board, provider_board_probe_urls
 
 
@@ -259,31 +262,102 @@ def test_transient_probe_failure_skips_retirement() -> None:
     assert kept[0]["evidence"]["retirementCause"] == "consecutive_failures"
 
 
-def test_static_candidates_skip_the_provider_probe() -> None:
+def _static_candidate(
+    url: str = "https://dead.example/careers", source_id: str = "static:listing_url:dead"
+) -> dict[str, Any]:
     static_row = {
-        "id": "static:listing_url:https://dead.example/careers",
+        "id": source_id,
         "name": "Dead (GameDevMap)",
         "adapter": "static",
-        "listing_url": "https://dead.example/careers",
+        "listing_url": url,
     }
-    candidate = {
+    return {
         "row": static_row,
-        "sourceId": static_row["id"],
+        "sourceId": source_id,
         "adapter": "static",
-        "evidence": {"lastError": "HTTP 404"},
+        "evidence": {"lastError": "HTTP 404", "retirementSignal": "consecutive_failures"},
     }
+
+
+def test_static_candidate_is_retired_only_after_control_and_target_return_404() -> None:
+    candidate = _static_candidate()
     calls: list[str] = []
 
-    def record(url: str, _timeout_s: int) -> str:
+    def fetch(url: str, _timeout_s: int) -> str:
         calls.append(url)
-        return ""
+        if url == STATIC_RETIRE_CONTROL_URL:
+            return "<html>control</html>"
+        raise HttpStatusError(404, url)
 
     kept, skipped = filter_retirement_candidates_by_final_probe(
-        [candidate],
-        {},
-        probe_fetch_text=record,
-        probe_timeout_s=5,
+        [candidate], {}, probe_fetch_text=fetch, probe_timeout_s=5
     )
-    assert kept == [candidate]
+
+    assert calls == [STATIC_RETIRE_CONTROL_URL, "https://dead.example/careers"]
     assert skipped == {}
-    assert calls == []
+    assert len(kept) == 1
+    probe = kept[0]["evidence"]["finalProbe"]
+    assert probe["mode"] == "static"
+    assert probe["terminal"] is True
+    assert probe["answered"] is False
+    assert probe["control"]["ok"] is True
+    assert kept[0]["evidence"]["retirementCause"] == "consecutive_failures"
+
+
+def test_static_candidate_that_answers_is_not_retired() -> None:
+    candidate = _static_candidate()
+
+    def fetch(url: str, _timeout_s: int) -> str:
+        if url == STATIC_RETIRE_CONTROL_URL:
+            return "<html>control</html>"
+        return "<html>live careers page</html>"
+
+    kept, skipped = filter_retirement_candidates_by_final_probe(
+        [candidate], {}, probe_fetch_text=fetch, probe_timeout_s=5
+    )
+    assert kept == []
+    assert skipped == {candidate["sourceId"]: "final_probe_answered"}
+
+
+def test_static_candidate_transient_failure_is_not_retired() -> None:
+    candidate = _static_candidate()
+
+    def fetch(url: str, _timeout_s: int) -> str:
+        if url == STATIC_RETIRE_CONTROL_URL:
+            return "<html>control</html>"
+        raise TimeoutError("timed out")
+
+    kept, skipped = filter_retirement_candidates_by_final_probe(
+        [candidate], {}, probe_fetch_text=fetch, probe_timeout_s=5
+    )
+    assert kept == []
+    assert skipped == {candidate["sourceId"]: "final_probe_transient"}
+
+
+def test_static_candidate_control_failure_skips_every_static_candidate() -> None:
+    first = _static_candidate("https://dead.example/a", "static:listing_url:a")
+    second = _static_candidate("https://dead.example/b", "static:listing_url:b")
+    calls: list[str] = []
+
+    def fetch(url: str, _timeout_s: int) -> str:
+        calls.append(url)
+        raise TimeoutError("control unavailable")
+
+    kept, skipped = filter_retirement_candidates_by_final_probe(
+        [first, second], {}, probe_fetch_text=fetch, probe_timeout_s=5
+    )
+    assert kept == []
+    assert calls == [STATIC_RETIRE_CONTROL_URL]
+    assert skipped == {
+        first["sourceId"]: "final_probe_control_failed",
+        second["sourceId"]: "final_probe_control_failed",
+    }
+
+
+def test_static_candidate_without_probe_transport_is_not_retired() -> None:
+    candidate = _static_candidate()
+    kept, skipped = filter_retirement_candidates_by_final_probe(
+        [candidate], {}, probe_fetch_text=None, probe_timeout_s=5
+    )
+    assert kept == []
+    assert skipped == {candidate["sourceId"]: "final_probe_unavailable"}

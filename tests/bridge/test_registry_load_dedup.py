@@ -35,6 +35,7 @@ from tests.helpers.startup_retirement import (
     _NOW as _RETIREMENT_NOW,
 )
 from tests.helpers.startup_retirement import (
+    _dead_static_probe,
     _provider_active,
     _state_row,
     _static_active,
@@ -420,6 +421,7 @@ def test_retirement_reuses_read_view_snapshot_and_refreshes_from_applied_state(
         retired_by="jobs_pipeline_startup",
         backup_dir=tmp_path / "backups",
         applied_state_out=applied,
+        probe_fetch_text=_dead_static_probe,
     )
 
     assert result["summary"]["retired"] == 1
@@ -451,6 +453,7 @@ def test_retirement_reuses_read_view_snapshot_and_refreshes_from_applied_state(
         circuit_breaker_cooldown_minutes=7 * 24 * 60,
         started_at=_RETIREMENT_NOW,
         refresh_runtime_registry=lambda rows: refreshed.append(list(rows)),
+        probe_fetch_text=_dead_static_probe,
     )
     assert startup["retired"] == 1
     assert len(refreshed) == 1

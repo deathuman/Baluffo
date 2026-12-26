@@ -9,6 +9,7 @@ from typing import Any
 from src import source_registry_io_load as load_module
 from src.source_registry_io import load_json_array
 from src.source_registry_state import REGISTRY_REASON_FETCH_FAILURE_RETIRE
+from tests.helpers.startup_retirement import _dead_static_probe
 from tests.test_pipeline_finalize_terminal_harness import _run_finalize
 
 _DEAD_ID = "static:listing_url:https://dead.example/careers"
@@ -58,6 +59,7 @@ def test_finalize_reports_coverage_then_retires_a_failed_quarantined_row(
         detailed_source_rows=[dict(error_row)],
         source_state_rows={},
         updated_source_state_rows=updated_state,
+        provider_probe_fetch_text=_dead_static_probe,
     )
     coverage = report["sourceCoverage"]
     assert coverage["scope"] == "active_registry_read_view"
@@ -146,6 +148,7 @@ def test_finalize_retirement_reads_each_registry_bucket_once(
         detailed_source_rows=[dict(error_row)],
         source_state_rows={},
         updated_source_state_rows=updated_state,
+        provider_probe_fetch_text=_dead_static_probe,
     )
 
     assert report["registryRetirement"]["retired"] == 1
@@ -211,6 +214,7 @@ def test_finalize_reports_retired_ids_with_the_active_row_case(
         circuit_breaker_failures=6,
         circuit_breaker_cooldown_minutes=7 * 24 * 60,
         finished_at="2026-12-15T20:18:24+00:00",
+        probe_fetch_text=_dead_static_probe,
     )
     assert result["retired"] == 1
     assert result["retiredSourceIds"] == [upper_id]
@@ -277,6 +281,7 @@ def test_finalize_retires_a_provider_derived_static_row_from_its_name_state_row(
         detailed_source_rows=[dict(family_row)],
         source_state_rows=prior_state,
         updated_source_state_rows=updated_state,
+        provider_probe_fetch_text=_dead_static_probe,
     )
     coverage = report["sourceCoverage"]
     assert coverage["activeSourceCount"] == 1
