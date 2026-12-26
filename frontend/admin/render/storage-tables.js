@@ -1,4 +1,14 @@
 import { escapeHtml } from "../../shared/ui/index.js";
+import {
+  formatCount,
+  formatShare,
+  formatTime,
+  renderFact,
+  renderShareBar,
+  renderStat,
+  tableLabel,
+  toNumber
+} from "./storage-format.js";
 
 const TABLE_LABELS = Object.freeze({
   job_feed_state: "Current feed state",
@@ -13,37 +23,6 @@ const TABLE_LABELS = Object.freeze({
   source_registry_tombstones: "Deleted source records",
   source_registry_state: "Source registry state"
 });
-
-function toNumber(value) {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function formatCount(value) {
-  return toNumber(value).toLocaleString("en-US");
-}
-
-function formatPercent(fraction, fallback = "—") {
-  const number = Number(fraction);
-  if (!Number.isFinite(number) || number < 0) return fallback;
-  if (number === 0) return "0%";
-  if (number < 0.001) return "<0.1%";
-  return `${(number * 100).toFixed(1)}%`;
-}
-
-function formatShare(row, allocatedBytes) {
-  const share = Number(row?.share);
-  if (Number.isFinite(share)) return share;
-  const bytes = toNumber(row?.bytes);
-  return allocatedBytes > 0 ? bytes / allocatedBytes : null;
-}
-
-function formatTime(value) {
-  const text = String(value || "").trim();
-  if (!text) return "Not recorded";
-  const date = new Date(text);
-  return Number.isNaN(date.getTime()) ? text : date.toLocaleString();
-}
 
 function formatDuration(value) {
   const totalSeconds = Math.max(0, Math.floor(toNumber(value) / 1000));
@@ -424,42 +403,15 @@ export function renderStorageMaintenanceHtml(
   </div>`;
 }
 
-function tableLabel(name) {
-  return TABLE_LABELS[name] || name || "Unknown table";
-}
-
 function renderRawName(name, label) {
   return label === name || !name
     ? ""
     : ` <code class="admin-storage-table-code">${escapeHtml(name)}</code>`;
 }
 
-function renderStat(label, value, note = "") {
-  return `<div class="admin-storage-stat">
-    <span class="admin-storage-stat-label">${escapeHtml(label)}</span>
-    <strong class="admin-storage-stat-value">${escapeHtml(value)}</strong>
-    ${note ? `<span class="admin-storage-stat-note">${escapeHtml(note)}</span>` : ""}
-  </div>`;
-}
-
-function renderFact(label, value) {
-  return `<div class="admin-storage-fact">
-    <dt>${escapeHtml(label)}</dt>
-    <dd>${escapeHtml(String(value))}</dd>
-  </div>`;
-}
-
-function renderShareBar(fraction) {
-  const width = fraction === null ? 0 : Math.min(100, Math.max(0, fraction * 100));
-  return `<span class="admin-storage-table-share-cell">
-    <span class="admin-storage-share-track" aria-hidden="true"><span class="admin-storage-share-fill" style="width:${width}%"></span></span>
-    <span>${escapeHtml(formatPercent(fraction))}</span>
-  </span>`;
-}
-
 function renderTableRow(table, estimated, allocatedBytes, formatBytes) {
   const name = String(table?.name || "unknown");
-  const label = tableLabel(name);
+  const label = tableLabel(name, TABLE_LABELS);
   const bytes = toNumber(table?.bytes);
   const rowCount = table?.rowCount;
   const rowCountText = rowCount === null || rowCount === undefined

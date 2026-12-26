@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import {
@@ -693,4 +694,45 @@ test("the storage panel states check cost once and keeps the empty state short",
     renderStorageDiagnosticHtml({ status: "idle" }, formatBytes),
     /Run Full storage audit for exact table and index allocation/
   );
+});
+
+test("shared storage formatting keeps both renderers at their pre-change output", () => {
+  const rows = [
+    { name: "source_registry_rows", bytes: 0, tableBytes: 0, indexBytes: 0, share: 0, rowCount: 0, sampledRows: 0 },
+    { name: "task_events", bytes: 1, tableBytes: 1, indexBytes: 0, share: 0.0005, rowCount: 1, sampledRows: 0 },
+    { name: "<unsafe&table>", bytes: 12, tableBytes: 12, indexBytes: 0, share: -0.2, rowCount: 12, sampledRows: 0 },
+    { name: "source_runs", bytes: 100, tableBytes: 100, indexBytes: 0, share: "not-a-share", rowCount: 100, sampledRows: 0 }
+  ];
+  const tableSizes = {
+    status: "ok", method: "dbstat", estimated: false, complete: true,
+    capturedAt: "", durationMs: 0, budgetMs: null,
+    databaseBytes: 1_000, allocatedBytes: 800, freelistBytes: 0,
+    tables: rows, otherBytes: 0, truncated: false
+  };
+  const diagnostic = {
+    status: "complete", databaseBytes: 1_000, walBytes: 0, capturedAt: "", durationMs: 0,
+    tableSizes: {
+      status: "ok", method: "dbstat", allocatedBytes: 800, freelistBytes: 0,
+      tables: rows, otherBytes: 0
+    }
+  };
+  const tablesHtml = renderStorageTablesHtml(tableSizes, formatBytes);
+  const diagnosticHtml = renderStorageDiagnosticHtml(diagnostic, formatBytes);
+  const sha256 = value => createHash("sha256").update(value).digest("hex");
+
+  // Full-output SHA-256 recorded from both renderers before the shared helpers moved.
+  assert.equal(sha256(tablesHtml), "c96aed91003db74735da8d864e56e77e0fba0de148ed99c3d1a84ada5cdd4544");
+  assert.equal(sha256(diagnosticHtml), "4b4cad2fcc72e094890a211589b4c1290443f1aa6af64d391179492791b204f9");
+  assert.match(tablesHtml, /Source registry <code class="admin-storage-table-code">source_registry_rows<\/code>/);
+  assert.match(diagnosticHtml, /<span class="admin-storage-table-label" role="cell">source_registry_rows<\/span>/);
+  assert.doesNotMatch(diagnosticHtml, /Source registry/);
+  assert.match(tablesHtml, /Last checked<\/span>\s*<strong class="admin-storage-stat-value">Not recorded<\/strong>/);
+  assert.match(diagnosticHtml, /Captured<\/dt>\s*<dd>Not recorded<\/dd>/);
+  for (const html of [tablesHtml, diagnosticHtml]) {
+    assert.match(html, /data-table-name="source_registry_rows"[\s\S]*?style="width:0%"[\s\S]*?<span>0%<\/span>/);
+    assert.match(html, /data-table-name="task_events"[\s\S]*?style="width:0\.05%"[\s\S]*?<span>&lt;0\.1%<\/span>/);
+    assert.match(html, /data-table-name="&lt;unsafe&amp;table&gt;"[\s\S]*?style="width:0%"[\s\S]*?<span>—<\/span>/);
+    assert.match(html, /data-table-name="source_runs"[\s\S]*?style="width:12\.5%"[\s\S]*?<span>12\.5%<\/span>/);
+    assert.doesNotMatch(html, /<unsafe&table>/);
+  }
 });
