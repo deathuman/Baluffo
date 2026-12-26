@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from html import unescape
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -83,10 +84,11 @@ class GenericCareersSpider(scrapy.Spider):
                 continue
             self._detail_seen.add(href)
             self._container["extraction_stats"]["candidate_links_found"] += 1
-            req = scrapy.Request(url=href, callback=self.parse_job_detail)
-            if self._use_browser:
-                req.meta["playwright"] = True
-            yield req
+            # Detail pages are plain HTML on the measured boards; attaching the
+            # browser here multiplied Disney's requests (1294 vs 129) and blew
+            # the child window. Retry a detail in the browser only if plain HTML
+            # produced no title (see parse_job_detail).
+            yield scrapy.Request(url=href, callback=self.parse_job_detail)
 
     def parse_job_detail(self, response: scrapy.http.Response) -> Any:
         self._container["extraction_stats"]["detail_pages_visited"] += 1
@@ -104,7 +106,7 @@ class GenericCareersSpider(scrapy.Spider):
         loaded = self._build_detail_item(response)
         title = clean_text(loaded.get("title"))
         if not title:
-            self._container["reject_reasons"]["missing_title"] += 1
+            yield from self._missing_title_response(response)
             return
         job_link = clean_text(response.url)
         job_like, gate_reason = classify_job_page(
@@ -131,6 +133,25 @@ class GenericCareersSpider(scrapy.Spider):
         job_dict["jobLink"] = job_link
         job_dict["sourceJobId"] = job_dict.get("sourceJobId") or safe_id(job_link)
         self._append_job(job_dict)
+
+    def _detail_browser_retry_request(
+        self, response: scrapy.http.Response
+    ) -> scrapy.Request | None:
+        if not self._use_browser or bool(response.meta.get("detail_browser_retry")):
+            return None
+        return scrapy.Request(
+            url=response.url,
+            callback=self.parse_job_detail,
+            dont_filter=True,
+            meta={"playwright": True, "detail_browser_retry": True},
+        )
+
+    def _missing_title_response(self, response: scrapy.http.Response) -> Iterator[scrapy.Request]:
+        retry_request = self._detail_browser_retry_request(response)
+        if retry_request is None:
+            self._container["reject_reasons"]["missing_title"] += 1
+            return
+        yield retry_request
 
     def _flatten_jobposting_items(self, payload: Any) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
