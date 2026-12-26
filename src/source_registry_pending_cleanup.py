@@ -84,8 +84,8 @@ WEAK_STATIC_DEAD_IDS = frozenset(
         "static:listing_url:https://www.paradoxinteractive.com/careers",
     }
 )
-# The audit's 41 past-jobs weak static pages (HTTP 200 with jobs > 0).  Startup
-# auto-reprobe re-probes these rows with the card extractor or browser fallback.
+# The audit's 41 past-jobs weak static pages (HTTP 200 with jobs > 0), used to
+# classify weak static coverage in source-quality checks.
 WEAK_STATIC_REPROBE_IDS = frozenset(
     {
         "static:listing_url:http://www.ekosystem.com",

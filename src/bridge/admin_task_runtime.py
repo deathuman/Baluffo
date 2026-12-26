@@ -14,7 +14,6 @@ from src.bridge.job_availability_service import refresh_priority_manifest_in_bac
 from src.bridge.lifecycle_reaper import start_lifecycle_reaper
 from src.bridge.report_normalizer import safe_int
 from src.bridge.runtime_backup import maybe_run_automatic_backup
-from src.bridge.source_registry_seed_sync import run_seed_sync
 from src.bridge.source_registry_sheet_cleanup_automatic import run_automatic_sheet_cleanup
 from src.shared.fetch_report_identity import fetch_report_identity
 from src.shared.fetch_report_progress import FINAL_OUTPUT_KEYS, resolve_final_output_count
@@ -396,62 +395,6 @@ def _run_startup_sheet_cleanup(root_mod: Any) -> JsonObject:
     return payload
 
 
-def _startup_seed_sync_metric_fields(result: Any) -> JsonObject:
-    payload = result if isinstance(result, dict) else {}
-    auto = payload.get("autoReprobe")
-    auto_reprobe = auto if isinstance(auto, dict) else {}
-    return {
-        "status": str(payload.get("status") or ""),
-        "changed": bool(payload.get("changed")),
-        "changedCount": _safe_startup_int(payload.get("changedCount")),
-        "addedCount": len(payload.get("addedActiveRows") or []),
-        "retiredCount": len(payload.get("retiredRows") or []),
-        "reprobeStatus": str(auto_reprobe.get("status") or ""),
-        "reprobeProbed": _safe_startup_int(auto_reprobe.get("probedCount")),
-        "reprobeApproved": _safe_startup_int(auto_reprobe.get("approvedCount")),
-        "reprobeRetired": _safe_startup_int(auto_reprobe.get("retiredCount")),
-        "reprobeKeptPending": _safe_startup_int(auto_reprobe.get("keptPendingCount")),
-        "reprobeFailed": _safe_startup_int(auto_reprobe.get("failedCount")),
-        "reprobeSkippedRecent": _safe_startup_int(auto_reprobe.get("skippedRecentCount")),
-        "reprobeSkippedLimit": _safe_startup_int(auto_reprobe.get("skippedLimitCount")),
-        "reprobeSkippedTime": _safe_startup_int(auto_reprobe.get("skippedTimeCount")),
-        "reprobeErrorCode": str(auto_reprobe.get("errorCode") or ""),
-        "reprobeError": str(auto_reprobe.get("error") or ""),
-        "reprobeResults": list(auto_reprobe.get("results") or []),
-        "reprobeStatePath": str(auto_reprobe.get("statePath") or ""),
-        "errorCode": str(payload.get("errorCode") or ""),
-    }
-
-
-def _log_startup_auto_reprobe(root_mod: Any, payload: dict[str, Any]) -> None:
-    auto = payload.get("autoReprobe")
-    auto_reprobe = auto if isinstance(auto, dict) else {}
-    if not auto_reprobe:
-        return
-    if auto_reprobe.get("ok") is False:
-        root_mod.bridge_log(
-            "warn",
-            "registry_pending_reprobe_startup_failed",
-            errorCode=auto_reprobe.get("errorCode"),
-            error=auto_reprobe.get("error"),
-            statePath=auto_reprobe.get("statePath"),
-        )
-    elif _safe_startup_int(auto_reprobe.get("targetCount")) > 0:
-        root_mod.bridge_log(
-            "info",
-            "registry_pending_reprobe_startup_recorded",
-            probedCount=auto_reprobe.get("probedCount"),
-            approvedCount=auto_reprobe.get("approvedCount"),
-            retiredCount=auto_reprobe.get("retiredCount"),
-            keptPendingCount=auto_reprobe.get("keptPendingCount"),
-            failedCount=auto_reprobe.get("failedCount"),
-            skippedRecentCount=auto_reprobe.get("skippedRecentCount"),
-            skippedLimitCount=auto_reprobe.get("skippedLimitCount"),
-            skippedTimeCount=auto_reprobe.get("skippedTimeCount"),
-            statePath=auto_reprobe.get("statePath"),
-        )
-
-
 def _startup_authority_move_refusal_reason(move_result: Any) -> str:
     payload = move_result if isinstance(move_result, dict) else {}
     if payload.get("applied"):
@@ -649,70 +592,6 @@ def _run_startup_lifecycle_tombstone_repair(root_mod: Any, data_dir: Path) -> Js
     return result
 
 
-def _run_startup_seed_sync(root_mod: Any, move_result: JsonObject | None = None) -> JsonObject:
-    """Run startup seed sync after the early authority move owner has returned."""
-    try:
-        data_dir = Path(root_mod.RUNTIME_CONFIG.data_dir).resolve()
-        authority_move = move_result if isinstance(move_result, dict) else {}
-        result = run_seed_sync(data_dir, now_iso_fn=root_mod.now_iso)
-        if authority_move.get("applied") and isinstance(result, dict):
-            result["sqliteAuthorityMove"] = authority_move
-    except Exception as exc:
-        result = {
-            "ok": False,
-            "status": "failed",
-            "changed": False,
-            "changedCount": 0,
-            "addedActiveRows": [],
-            "updatedActiveRows": [],
-            "removedInactiveRows": [],
-            "retiredRows": [],
-            "tombstonedIds": [],
-            "backupPath": "",
-            "verification": None,
-            "errorCode": "startup_seed_sync_failed",
-            "error": str(exc),
-        }
-    payload = result if isinstance(result, dict) else {}
-    status = str(payload.get("status") or "")
-    try:
-        if status in {"failed", "timeout"}:
-            root_mod.bridge_log(
-                "warn",
-                "registry_seed_sync_startup_failed",
-                status=status,
-                errorCode=payload.get("errorCode"),
-                error=payload.get("error"),
-            )
-        elif status == "skipped":
-            root_mod.bridge_log(
-                "info",
-                "registry_seed_sync_startup_skipped",
-                errorCode=payload.get("errorCode"),
-                error=payload.get("error"),
-            )
-        elif status == "applied":
-            auto = payload.get("autoReprobe")
-            auto_reprobe = auto if isinstance(auto, dict) else {}
-            root_mod.bridge_log(
-                "info",
-                "registry_seed_sync_startup_applied",
-                migrationId=payload.get("migrationId"),
-                changedCount=payload.get("changedCount"),
-                addedCount=len(payload.get("addedActiveRows") or []),
-                retiredCount=len(payload.get("retiredRows") or []),
-                backupPath=payload.get("backupPath"),
-                reprobeProbed=auto_reprobe.get("probedCount", 0),
-                reprobeApproved=auto_reprobe.get("approvedCount", 0),
-                reprobeRetired=auto_reprobe.get("retiredCount", 0),
-                reprobeStatePath=auto_reprobe.get("statePath", ""),
-            )
-        _log_startup_auto_reprobe(root_mod, payload)
-    except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
-        pass
-    return payload
-
-
 def _defer_startup_sync_pull(root_mod: Any) -> JsonObject:
     """Queue the startup pull behind the first-paint barrier.
 
@@ -789,7 +668,7 @@ def on_bridge_started(*, root_mod: Any) -> JsonObject:
             errors=len(runtime_journals.get("errors") or []),
         )
     startup_data_dir = Path(root_mod.RUNTIME_CONFIG.data_dir).resolve()
-    sqlite_move = _run_startup_step(
+    _run_startup_step(
         root_mod,
         "registry_sqlite_authority_move",
         lambda: _run_startup_sqlite_authority_move(root_mod, startup_data_dir),
@@ -807,12 +686,6 @@ def on_bridge_started(*, root_mod: Any) -> JsonObject:
             compacted=len(registry_journals.get("compacted") or []),
             errors=len(registry_journals.get("errors") or []),
         )
-    seed_sync = _run_startup_step(
-        root_mod,
-        "registry_seed_sync",
-        lambda: _run_startup_seed_sync(root_mod, sqlite_move),
-        summarize=_startup_seed_sync_metric_fields,
-    )
     sheet_cleanup = _run_startup_step(
         root_mod,
         "registry_sheet_cleanup",
@@ -867,7 +740,6 @@ def on_bridge_started(*, root_mod: Any) -> JsonObject:
         "compactionHold": compaction_hold,
         "runtimeEvidenceJournals": runtime_journals,
         "registryJournals": registry_journals,
-        "seedSync": seed_sync,
         "sheetCleanup": sheet_cleanup,
         "cleanup": cleanup,
         "runtimeBackup": runtime_backup,

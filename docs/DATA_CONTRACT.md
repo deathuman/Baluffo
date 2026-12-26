@@ -840,36 +840,20 @@ Pending-row field ownership:
 | `enabledByDefault`, `remoteFriendly`, `nlPriority` | Authority/policy | Current wins |
 | `migrationSourceIdentity`, `migrationSourceName`, `migrationConfidence`, `migrationReasons`, `migrationLinkedAt`, `migrationLinkedBy`, `selectedStaticSourceId`, `selectedStaticSourceName`, `staticSourceId`, `providerSourceId`, `adminBackfillOwned`, `providerCoverage*` | Admin link metadata | Current wins |
 
-### One-time provider cutover seed sync
+### Provider cutover seeds
 
-At bridge startup, after registry journal compaction and before sheet cleanup,
-the `registry_seed_sync` step applies migration
-`riot_games_greenhouse_and_11bit_recruitee_v1` when `sourceRegistry=json`.
-It adds `greenhouse:slug:riotgames` (Riot Games, board `riotgames`) as the
-canonical Riot row, ensures the active
-`recruitee:api_url:https://11bitstudios.recruitee.com/api/offers/` row exists and
-repairs its legacy hostname-shaped display/careers fields, and retires the
-legacy static rows for both studios:
-`static:listing_url:https://www.riotgames.com/en/work-with-us`,
-`static:listing_url:https://www.riotgames.com/en/work-with-us/jobs`,
-`static:listing_url:https://www.riotgames.com/work-with-us`,
-`static:listing_url:https://11bitstudios.com/jobs/`, and
-`static:listing_url:https://careers.11bitstudios.com`. Retired rows are removed
-from active/pending/rejected and written to `source-registry-tombstones.json`
-with a `coveredBySourceId` pointer to their canonical provider row.
+The tracked active seed contains the canonical `greenhouse:slug:riotgames` row
+for Riot Games (board `riotgames`), the canonical active
+`recruitee:api_url:https://11bitstudios.recruitee.com/api/offers/` row for 11 Bit
+Studios, and no legacy static Riot or 11 Bit rows. It also includes the single
+canonical astragon `www` row and the Critical Reflex BambooHR row. The tracked
+seeds are first-install defaults; runtime active/pending registry files override
+them locally.
 
-The migration backs up registry and tombstone storage to
-`source-registry-seed-sync-backup-*` before writing, verifies the read-back,
-and restores the backup on failure. After a verified apply it records
-`source-registry-seed-sync.json` with the applied migration id; later startups
-skip the migration, so later operator edits, demotions, deletions, or canonical
-tombstones remain in force. Before that marker exists it leaves canonical rows
-already in `pending` or `rejected` and canonical tombstones untouched, repairs
-only legacy hostname-shaped or identity-incomplete 11 Bit rows, and ignores
-seed fallback for absent runtime buckets. It refuses corrupt tombstone storage
-and unexpected conflicting Riot or 11 Bit rows. Non-JSON authority (SQLite) is
-skipped and logged. The tracked active seed already contains the canonical rows
-and no legacy static rows, so a rebuild from seed needs no migration.
+Bridge startup does not run JSON-only seed migrations, data-fix imports or
+automatic pending reprobe. The start-up SQLite authority move owns registry
+authority changes; its refusal, backup and verification safeguards remain in
+force.
 
 ### Canonical registry row
 

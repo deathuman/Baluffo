@@ -10,6 +10,7 @@ import pytest
 
 from src.source_registry_pending_cleanup import (
     WEAK_STATIC_DEAD_IDS,
+    WEAK_STATIC_REPROBE_IDS,
     build_pending_cleanup_plan,
     build_same_studio_chains,
     classify_weak_probe,
@@ -56,6 +57,20 @@ def test_weak_probe_classification_distinguishes_healthy_from_dead_and_reprobe()
         assert classify_weak_probe(status, 0) == "retire", status
     assert classify_weak_probe("404", 1, control_ok=False) == "review"
     assert classify_weak_probe("200", 0, control_ok=False) == "empty_healthy"
+
+
+def test_weak_static_reprobe_ids_match_the_audit_snapshot() -> None:
+    assert len(WEAK_STATIC_REPROBE_IDS) == 41
+    audit = Path(".state/audit-2026-12-18/retire_candidates.csv")
+    if not audit.exists():
+        return
+    probes = load_weak_probes_csv(audit)
+    expected = frozenset(
+        row_id
+        for row_id, probe in probes.items()
+        if classify_weak_probe(probe["http"], probe["jobs"]) == "reprobe"
+    )
+    assert WEAK_STATIC_REPROBE_IDS == expected
 
 
 def test_chain_merge_prefers_live_non_weak_page_and_keeps_one_url() -> None:

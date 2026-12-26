@@ -1,4 +1,4 @@
-"""Bridge startup applies the Riot/11 Bit seed sync without blocking startup."""
+"""Bridge startup moves registry authority before sheet cleanup without JSON migrations."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import os
 import time
 from contextlib import ExitStack
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
@@ -15,7 +14,6 @@ import pytest
 
 from src import admin_bridge
 from src.bridge import admin_task_runtime
-from src.bridge import source_registry_seed_sync as seed_sync
 from src.bridge.admin_task_runtime import SourceRegistryAuthorityMoveRefusedError
 from src.bridge.registry_tombstones import load_tombstones
 from src.bridge.storage_health import close_storage_stores, get_storage_store
@@ -28,6 +26,8 @@ from src.storage.source_registry_runtime import SourceRegistryRuntimeStore
 
 RIOT_STATIC_ID = "static:listing_url:https://www.riotgames.com/en/work-with-us"
 BIT11_STATIC_ID = "static:listing_url:https://11bitstudios.com/jobs/"
+BIT11_RECRUITEE_ID = "recruitee:api_url:https://11bitstudios.recruitee.com/api/offers/"
+TOMBSTONES_FILENAME = "source-registry-tombstones.json"
 
 
 def _seed_legacy_registry(root: Path) -> None:
@@ -41,7 +41,7 @@ def _seed_legacy_registry(root: Path) -> None:
             "listing_url": "https://www.riotgames.com/en/work-with-us",
         },
         {
-            "id": seed_sync.BIT11_RECRUITEE_ID,
+            "id": BIT11_RECRUITEE_ID,
             "name": "11bitstudios.recruitee.com (recruitee)",
             "adapter": "recruitee",
             "studio": "11bitstudios.recruitee.com",
@@ -77,7 +77,7 @@ def _seed_legacy_registry(root: Path) -> None:
     get_storage_store(root).set_authority_mode("sourceRegistry", "json", reason="test fixture")
 
 
-def test_startup_runs_seed_sync_before_sheet_cleanup_and_logs_it(
+def test_startup_moves_authority_before_sheet_cleanup_and_skips_retired_seed_sync(
     admin_bridge_entrypoint_root: Path,
 ) -> None:
     _seed_legacy_registry(admin_bridge_entrypoint_root)
@@ -120,13 +120,15 @@ def test_startup_runs_seed_sync_before_sheet_cleanup_and_logs_it(
         result = admin_bridge.on_bridge_started()
 
     assert move_spy.call_count == 1
-    seed_result = result["seedSync"]
-    # Startup moves legacy JSON authority to SQLite first, so the retired
-    # JSON-only seed sync is skipped on SQLite authority.
-    assert seed_result["status"] == "skipped"
-    assert seed_result["sqliteAuthorityMove"]["applied"] is True
+    assert "seedSync" not in result
     assert result["sheetCleanup"]["status"] == "skipped"
     assert events.count(("info", "registry_sqlite_authority_moved")) == 1
+    assert not any(
+        message.startswith("registry_pending_reprobe_startup") for _level, message in events
+    )
+    assert not (
+        admin_bridge_entrypoint_root / "source-registry-pending-reprobe-state.json"
+    ).exists()
     assert (
         get_storage_store(admin_bridge_entrypoint_root).get_authority_modes()["sourceRegistry"]
         == "sqlite"
@@ -139,53 +141,19 @@ def test_startup_runs_seed_sync_before_sheet_cleanup_and_logs_it(
     ]
     assert "registry_sqlite_authority_move" in steps
     assert "lifecycle_tombstone_repair" in steps
-    assert steps.index("registry_sqlite_authority_move") < steps.index("registry_seed_sync")
-    assert steps.index("registry_seed_sync") < steps.index("registry_sheet_cleanup")
+    assert "registry_seed_sync" not in steps
+    assert steps.index("registry_sqlite_authority_move") < steps.index("registry_sheet_cleanup")
 
     active = load_json_array(admin_bridge_entrypoint_root / "source-registry-active.json", [])
     assert {row["id"] for row in active} == {
         RIOT_STATIC_ID,
         BIT11_STATIC_ID,
-        seed_sync.BIT11_RECRUITEE_ID,
+        BIT11_RECRUITEE_ID,
     }
     pending = load_json_array(admin_bridge_entrypoint_root / "source-registry-pending.json", [])
     assert {row["id"] for row in pending} == {"static:listing_url:https://careers.11bitstudios.com"}
-    tombstones = load_tombstones(admin_bridge_entrypoint_root / seed_sync.TOMBSTONES_FILENAME)
+    tombstones = load_tombstones(admin_bridge_entrypoint_root / TOMBSTONES_FILENAME)
     assert tombstones == {}
-
-
-def test_startup_seed_sync_helper_contains_errors_and_logs_warning() -> None:
-    events: list[tuple[str, str]] = []
-    root_mod = SimpleNamespace(
-        RUNTIME_CONFIG=SimpleNamespace(data_dir=Path("unused")),
-        now_iso=lambda: "2026-12-18T12:00:00+00:00",
-        bridge_log=lambda level, message, **_fields: events.append((level, message)),
-    )
-    with mock.patch.object(admin_task_runtime, "run_seed_sync", side_effect=OSError("disk down")):
-        result = admin_task_runtime._run_startup_seed_sync(root_mod, {})  # noqa: SLF001
-    assert result["ok"] is False
-    assert result["status"] == "failed"
-    assert result["errorCode"] == "startup_seed_sync_failed"
-    assert ("warn", "registry_seed_sync_startup_failed") in events
-
-
-def test_startup_seed_sync_helper_logs_skipped_authority() -> None:
-    events: list[tuple[str, str]] = []
-    root_mod = SimpleNamespace(
-        RUNTIME_CONFIG=SimpleNamespace(data_dir=Path("unused")),
-        now_iso=lambda: "2026-12-18T12:00:00+00:00",
-        bridge_log=lambda level, message, **_fields: events.append((level, message)),
-    )
-    skipped = {
-        "ok": True,
-        "status": "skipped",
-        "errorCode": "unsupported_authority",
-        "error": "sqlite authority",
-    }
-    with mock.patch.object(admin_task_runtime, "run_seed_sync", return_value=skipped):
-        result = admin_task_runtime._run_startup_seed_sync(root_mod, {})  # noqa: SLF001
-    assert result["status"] == "skipped"
-    assert ("info", "registry_seed_sync_startup_skipped") in events
 
 
 def _refusal_startup_patches(
@@ -204,10 +172,6 @@ def _refusal_startup_patches(
             side_effect=record(
                 "registry_journal_compaction", {"checked": 0, "compacted": [], "errors": []}
             ),
-        ),
-        mock.patch(
-            "src.bridge.admin_task_runtime.run_seed_sync",
-            side_effect=record("registry_seed_sync", {"ok": True}),
         ),
         mock.patch(
             "src.bridge.admin_task_runtime.run_automatic_sheet_cleanup",
