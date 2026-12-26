@@ -65,6 +65,60 @@ def test_static_html_fetcher_allows_http_to_https_same_site_upgrade() -> None:
     assert calls == ["http://www.example.com/careers", "https://example.com/careers"]
 
 
+@pytest.mark.parametrize(
+    ("source", "location"),
+    [
+        ("https://portal.pixelfederation.com/en/career", "https://career.pixelfederation.com"),
+        ("https://arte.tv/jobs", "https://jobs.arte.tv/Jobs"),
+        (
+            "https://jobs.upjers.com/career/jobs",
+            "https://company.upjers.com/karriere/jobscareer/jobs",
+        ),
+        ("https://jobs.example.co.uk/careers", "https://careers.example.co.uk/jobs"),
+    ],
+)
+def test_static_html_fetcher_follows_same_registrable_subdomain_redirect(
+    source: str, location: str
+) -> None:
+    calls: list[str] = []
+
+    def fetch_text(url: str, _: int) -> str:
+        calls.append(url)
+        if url == source:
+            raise HttpStatusError(302, url, location=location)
+        if url == location:
+            return "<html>jobs</html>"
+        raise AssertionError(f"unexpected url: {url}")
+
+    fetcher = StaticHtmlFetcher(fetch_text=fetch_text, timeout_s=5, retries=0, backoff_s=0)
+
+    html, cache_hit = fetcher.fetch_html_cached(source)
+
+    assert html == "<html>jobs</html>"
+    assert cache_hit is False
+    assert calls == [source, location]
+
+
+def test_static_html_fetcher_rejects_same_registrable_https_downgrade() -> None:
+    def fetch_text(url: str, _: int) -> str:
+        raise HttpStatusError(302, url, location="http://career.example.com/jobs")
+
+    fetcher = StaticHtmlFetcher(fetch_text=fetch_text, timeout_s=5, retries=0, backoff_s=0)
+
+    with pytest.raises(RuntimeError, match="Unsafe static redirect"):
+        fetcher.fetch_html_cached("https://portal.example.com/careers")
+
+
+def test_static_html_fetcher_rejects_different_registrable_domain_with_shared_suffix() -> None:
+    def fetch_text(url: str, _: int) -> str:
+        raise HttpStatusError(302, url, location="https://careers.other.co.uk/jobs")
+
+    fetcher = StaticHtmlFetcher(fetch_text=fetch_text, timeout_s=5, retries=0, backoff_s=0)
+
+    with pytest.raises(RuntimeError, match="Unsafe static redirect"):
+        fetcher.fetch_html_cached("https://jobs.example.co.uk/careers")
+
+
 def test_static_html_fetcher_rejects_unsafe_cross_host_redirect() -> None:
     def fetch_text(url: str, _: int) -> str:
         raise HttpStatusError(302, url, location="https://jobs.example.net/careers")

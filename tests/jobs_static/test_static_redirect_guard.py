@@ -92,11 +92,16 @@ def test_a_migration_target_is_still_refused():
             "https://careers.acme.com/jobs/",
             "https://careers.acme.com/jobs/",
         ),
-        # A different subdomain is a different site as far as this comparison is concerned.
+        # A subdomain of the same registrable domain is the same site and is followed.
         (
             "https://careers.acme.com/jobs",
             "https://www.careers.acme.com/jobs",
             "https://www.careers.acme.com/jobs",
+        ),
+        (
+            "https://portal.pixelfederation.com/en/career",
+            "https://career.pixelfederation.com",
+            "https://career.pixelfederation.com",
         ),
     ],
 )

@@ -371,8 +371,8 @@ class StaticHtmlFetcher:
         source = urlparse(normalize_url(source_url) or source_url)
         source_host = (source.hostname or "").lower()
         target_host = (parsed.hostname or "").lower()
-        source_site = source_host[4:] if source_host.startswith("www.") else source_host
-        target_site = target_host[4:] if target_host.startswith("www.") else target_host
+        source_site = self._registrable_site(source_host)
+        target_site = self._registrable_site(target_host)
 
         if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password:
             raise RuntimeError(_static_redirect_error(raw_source, raw_target))
@@ -383,6 +383,27 @@ class StaticHtmlFetcher:
         if raw_target == raw_source:
             raise RuntimeError(f"Static redirect loop for {source_url}")
         return raw_target
+
+    @staticmethod
+    def _registrable_site(host: str) -> str:
+        """Registrable domain (eTLD+1) so same-owner subdomains compare equal."""
+        clean = (host or "").strip().lower().rstrip(".")
+        if not clean:
+            return ""
+        try:
+            from src.source_discovery.rebrand_detection import _registered_domain
+
+            registered = _registered_domain(clean)
+            if registered:
+                return registered
+        except Exception:
+            pass
+        try:
+            from src.jobs.adapters.static_listing_pagination import _registrable_domain
+
+            return _registrable_domain(clean)
+        except Exception:
+            return clean[4:] if clean.startswith("www.") else clean
 
     def _fetch_hop_chain(
         self,
