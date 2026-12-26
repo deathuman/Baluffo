@@ -61,6 +61,7 @@ from src.source_registry import (
     summarize_json_array_storage,
     unique_sources,
 )
+from src.source_registry_io_load import _load_json_object_from_storage_checked
 from src.source_registry_io_paths import _registry_metadata_path_for
 from src.source_registry_pending_pool import pending_pool_counts
 from src.source_registry_publish import (
@@ -145,7 +146,9 @@ class _RegistryOperation:
     bucket_rows: dict[str, tuple[list[dict[str, Any]], str]] = field(default_factory=dict)
     tombstones: dict[str, dict[str, Any]] | None = None
     tombstones_loaded: bool = False
+    tombstones_read_failed: bool = False
     seeding_sqlite_from_json: bool = False
+    seeding_tombstones_strict: bool = False
     json_tombstones: dict[str, dict[str, Any]] | None = None
     json_tombstones_loaded: bool = False
     source_state_payload: dict[str, Any] | None = None
@@ -249,6 +252,7 @@ class RegistryService:
             operation.bucket_rows.clear()
             operation.tombstones = None
             operation.tombstones_loaded = False
+            operation.tombstones_read_failed = False
             operation.json_tombstones = None
             operation.json_tombstones_loaded = False
             operation.source_state_payload = None
@@ -353,15 +357,27 @@ class RegistryService:
             return module_path
         return service_path
 
-    def _load_tombstones_json(self) -> dict[str, dict[str, Any]]:
+    def _load_tombstones_json(self, *, raise_on_error: bool = False) -> dict[str, dict[str, Any]]:
         operation = self._current_operation()
         if (
-            operation is not None
+            not raise_on_error
+            and operation is not None
             and operation.json_tombstones_loaded
             and operation.json_tombstones is not None
         ):
             return operation.json_tombstones
-        tombstones = load_registry_tombstones(self._tombstones_path())
+        path = self._tombstones_path()
+        try:
+            _payload, status = _load_json_object_from_storage_checked(path, {})
+            if status in REGISTRY_CORRUPT_READ_STATUSES:
+                raise ValueError(f"{path.name} is {status}")
+            tombstones = load_registry_tombstones(path)
+        except _STORAGE_OPERATION_ERRORS:
+            if operation is not None:
+                operation.tombstones_read_failed = True
+            if raise_on_error:
+                raise
+            return {}
         if operation is not None:
             operation.json_tombstones = tombstones
             operation.json_tombstones_loaded = True
@@ -642,33 +658,47 @@ class RegistryService:
             details={"status": status, **result},
         )
 
-    def load_tombstones(self) -> dict[str, dict[str, Any]]:
+    def load_tombstones(self, *, raise_on_error: bool = False) -> dict[str, dict[str, Any]]:
         operation = self._current_operation()
+        if operation is None and raise_on_error:
+            with self.operation():
+                return self.load_tombstones(raise_on_error=True)
         if operation is not None and operation.seeding_sqlite_from_json:
             # Seeding reads JSON exports only; a tombstone read here must never
             # re-enter the SQLite seed path.
-            return self._load_tombstones_json()
+            return self._load_tombstones_json(
+                raise_on_error=raise_on_error or operation.seeding_tombstones_strict
+            )
         if (
             operation is not None
             and operation.tombstones_loaded
             and operation.tombstones is not None
+            and not (raise_on_error and operation.tombstones_read_failed)
         ):
             return operation.tombstones
-        tombstones = self._load_tombstones_uncached()
+        tombstones = self._load_tombstones_uncached(raise_on_error=raise_on_error)
         if operation is not None:
             operation.tombstones = tombstones
             operation.tombstones_loaded = True
         return tombstones
 
-    def _load_tombstones_uncached(self) -> dict[str, dict[str, Any]]:
+    def _load_tombstones_uncached(
+        self, *, raise_on_error: bool = False
+    ) -> dict[str, dict[str, Any]]:
         operation = self._current_operation()
+        if operation is not None:
+            operation.tombstones_read_failed = False
         if operation is not None and operation.seeding_sqlite_from_json:
-            return self._load_tombstones_json()
+            return self._load_tombstones_json(
+                raise_on_error=raise_on_error or operation.seeding_tombstones_strict
+            )
         if self._authority_mode() == "sqlite":
             try:
                 runtime_store = self._runtime_store()
                 if not runtime_store.current_generation():
-                    self._seed_sqlite_registry_from_json(runtime_store)
+                    self._seed_sqlite_registry_from_json(
+                        runtime_store, raise_on_tombstone_error=raise_on_error
+                    )
                 tombstones = runtime_store.current_tombstones()
                 try:
                     repair_json_export_from_authority(
@@ -695,8 +725,12 @@ class RegistryService:
                     ok=False,
                     message=str(exc),
                 )
+                if operation is not None:
+                    operation.tombstones_read_failed = True
+                if raise_on_error:
+                    raise
                 return {}
-        return self._load_tombstones_json()
+        return self._load_tombstones_json(raise_on_error=raise_on_error)
 
     def save_tombstones(self, tombstones: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
         normalized = normalize_registry_tombstones(tombstones)
@@ -887,7 +921,7 @@ class RegistryService:
         return self._apply_safe_conflict_demotions(normalized)
 
     def _seed_sqlite_registry_from_json(
-        self, runtime_store: Any
+        self, runtime_store: Any, *, raise_on_tombstone_error: bool = False
     ) -> dict[str, list[dict[str, Any]]]:
         """Publish the first SQLite generation from the JSON exports, once.
 
@@ -901,15 +935,18 @@ class RegistryService:
                 return self._load_state_from_sqlite()
             with self.operation() as operation:
                 previous_seeding = operation.seeding_sqlite_from_json
+                previous_strict = operation.seeding_tombstones_strict
                 operation.seeding_sqlite_from_json = True
+                operation.seeding_tombstones_strict = raise_on_tombstone_error
                 try:
                     state = self._load_json_state_normalized()
                 finally:
                     operation.seeding_sqlite_from_json = previous_seeding
+                    operation.seeding_tombstones_strict = previous_strict
             publish_state_and_export(
                 self._data_dir,
                 state,
-                self._load_tombstones_json(),
+                self._load_tombstones_json(raise_on_error=raise_on_tombstone_error),
                 reason="source_registry_seed_from_json",
                 active_path=self._paths.active,
                 pending_path=self._paths.pending,

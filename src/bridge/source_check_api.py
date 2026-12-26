@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
-from src.bridge.registry_tombstones import is_tombstoned, load_tombstones
+from src.bridge.registry_tombstones import is_tombstoned
 from src.jobs.common.greenhouse_identity import greenhouse_row_api_url
 from src.source_discovery.provider_migration_advisory import (
     stage_provider_candidates_from_advisories,
@@ -323,6 +323,7 @@ def trigger_source_check(
     *,
     timeout_s: int = 12,
     load_state: Callable[[], dict[str, Any]],
+    load_tombstones: Callable[[], dict[str, Any]],
     source_identity: Callable[[dict[str, Any]], str],
     normalize_manual_static_studio_fields_fn: Callable[[dict[str, Any]], dict[str, Any]],
     check_static_source_fn: Callable[
@@ -340,9 +341,16 @@ def trigger_source_check(
     if not token:
         return {"started": False, "error": "Missing sourceId."}
 
-    state = load_state()
-    if is_tombstoned(token, load_tombstones()):
+    try:
+        tombstones = load_tombstones()
+    except Exception:
+        return {
+            "started": False,
+            "error": "Could not verify source deletion status. Try again.",
+        }
+    if is_tombstoned(token, tombstones):
         return {"started": False, "error": "Source is deleted locally. Restore it first."}
+    state = load_state()
     run_id = f"check_{uuid.uuid4().hex[:12]}"
     for bucket in ("active", "pending", "rejected"):
         rows = state.get(bucket, [])

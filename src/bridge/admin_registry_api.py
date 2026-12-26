@@ -24,7 +24,7 @@ class _RegistryServiceLike(Protocol):
         cursors: dict[str, str] | None = None,
     ) -> JsonObject: ...
     def get_auto_heal_report(self) -> JsonObject: ...
-    def load_tombstones(self) -> JsonObject: ...
+    def load_tombstones(self, *, raise_on_error: bool = False) -> JsonObject: ...
     def save_tombstones(self, tombstones: JsonObject) -> JsonObject: ...
 
 
@@ -107,7 +107,7 @@ class _AdminBridgeRoot(Protocol):
     discovery: _DiscoveryLike
     ensure_source_id: Callable[[JsonObject], JsonObject]
     now_iso: Callable[[], str]
-    load_tombstones: Callable[[], JsonObject]
+    load_tombstones: Callable[..., JsonObject]
     is_tombstoned: Callable[[JsonObject, JsonObject], bool]
     load_state: Callable[[], RegistryState]
     find_existing_source_by_url: Callable[[RegistryState, str], JsonObject | None]
@@ -170,8 +170,11 @@ def get_registry_auto_heal_report(*, root_mod: Any) -> JsonObject:
     return cast(_AdminBridgeRoot, root_mod)._get_registry_service().get_auto_heal_report()
 
 
-def load_tombstones(*, root_mod: Any) -> JsonObject:
-    return cast(_AdminBridgeRoot, root_mod)._get_registry_service().load_tombstones()
+def load_tombstones(*, root_mod: Any, raise_on_error: bool = False) -> JsonObject:
+    service = cast(_AdminBridgeRoot, root_mod)._get_registry_service()
+    if raise_on_error:
+        return service.load_tombstones(raise_on_error=True)
+    return service.load_tombstones()
 
 
 def save_tombstones(tombstones: JsonObject, *, root_mod: Any) -> JsonObject:
@@ -442,6 +445,7 @@ def trigger_source_check(source_id: str, timeout_s: int = 12, *, root_mod: Any) 
             source_id,
             timeout_s=timeout_s,
             load_state=root_mod.load_state,
+            load_tombstones=lambda: root_mod.load_tombstones(raise_on_error=True),
             source_identity=root_mod.source_identity,
             normalize_manual_static_studio_fields_fn=root_mod.normalize_manual_static_studio_fields,
             check_static_source_fn=root_mod.check_static_source,
