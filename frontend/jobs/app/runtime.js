@@ -61,7 +61,6 @@ import {
 } from "./startup.js";
 import {
   addJobToFilterOptions,
-  buildFilterOptions,
   compareJobsForSort,
   createFilterOptionsAccumulator,
   finalizeFilterOptions
@@ -141,7 +140,6 @@ const jobsRuntime = composeJobsRuntime({
   jobsPageService,
   isJobsApiReady,
   canManageAvailability,
-  buildFilterOptions,
   getJobLocationCities,
   getJobLocationCountries,
   isValidCountry,
@@ -155,7 +153,6 @@ const jobsRuntime = composeJobsRuntime({
   buildSeenRowKey,
   jobsSeenStore: JOBS_SEEN_STORE,
   toJobSnapshot,
-  sanitizeUrl,
   pipelineStatusPollMs: JOBS_PIPELINE_STATUS_POLL_MS,
   pipelineStatusIdlePollMs: JOBS_PIPELINE_STATUS_IDLE_POLL_MS,
   createFilterOptionsAccumulator,

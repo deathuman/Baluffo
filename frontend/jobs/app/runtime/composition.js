@@ -11,7 +11,7 @@ import { bindAsyncClick, bindHandlersMap, bindUi, escapeHtml, setText, showToast
 import { JOBS_TOKENS } from "../../../shared/ui/tokens/jobs.js";
 import { ui } from "../../../shared/ui/tokens/ui.js";
 import { normalizeToken } from "../../../shared/text-utils.js";
-import { debounce } from "../runtime-utils.js";
+import { debounce, sanitizeUrl } from "../runtime-utils.js";
 import { createJobsBridgeRequest } from "./actions.js";
 import { createJobsAuthController } from "./auth-controller.js";
 import { createJobsEventsController } from "./events.js";
@@ -23,7 +23,7 @@ import { createJobsStartupPreviewController } from "./startup-preview.js";
 import { createJobsStartupMetrics } from "./effects.js";
 import { createJobsRuntimeState } from "./state.js";
 import { createJobsUrlPersistence } from "./url-persistence.js";
-import { sortJobs as sortJobsFromQuery } from "./query.js";
+import { buildFilterOptions, sortJobs as sortJobsFromQuery } from "./query.js";
 
 const JOBS_LOG_SCOPE = "jobs";
 
@@ -114,7 +114,7 @@ export function composeJobsRuntime(deps) {
     jobsDispatch,
     JOBS_ACTIONS: deps.jobsActions,
     applyFiltersAndRender: (...args) => deps.applyFiltersAndRender(...args),
-    buildFilterOptions: deps.buildFilterOptions,
+    buildFilterOptions,
     getJobLocationCities: deps.getJobLocationCities,
     getJobLocationCountries: deps.getJobLocationCountries,
     isValidCountry: deps.isValidCountry,
@@ -159,7 +159,7 @@ export function composeJobsRuntime(deps) {
     openJobsCacheDb: () => feedController.openJobsCacheDb(),
     JOBS_SEEN_STORE: deps.jobsSeenStore,
     toJobSnapshot: deps.toJobSnapshot,
-    sanitizeUrl: deps.sanitizeUrl
+    sanitizeUrl
   });
 
   // The pipeline surface is the page's largest module and nothing before the
@@ -225,7 +225,7 @@ export function composeJobsRuntime(deps) {
       jobsList: dom.jobsList,
       jobRowSelector: `${ui(JOBS_TOKENS.jobRow)}[data-job-link]`,
       saveJobBtnSelector: ui(JOBS_TOKENS.saveJobBtn),
-      sanitizeUrl: deps.sanitizeUrl,
+      sanitizeUrl,
       getJobById: jobId => runtimeState.allJobs.find(job => String(job.id) === String(jobId || "")),
       onToggleSaveJob: job => authController.toggleSaveJob(job),
       onOpenJobLink: deps.openJobLinkInDefaultBrowser,
@@ -276,7 +276,7 @@ export function composeJobsRuntime(deps) {
     pageState: state,
     defaultFilters: deps.defaultFilters,
     professionLabels: deps.professionLabels,
-    sanitizeUrl: deps.sanitizeUrl,
+    sanitizeUrl,
     jobsParsing: deps.jobsParsing,
     startupPreviewJsonUrls: deps.startupPreviewJsonUrls,
     jobsDispatch,

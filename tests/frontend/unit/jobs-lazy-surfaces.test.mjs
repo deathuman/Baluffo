@@ -3,6 +3,7 @@ import test from "node:test";
 import { composeJobsRuntime } from "../../../frontend/jobs/app/runtime/composition.js";
 import { createLazyJobsPipelineController } from "../../../frontend/jobs/app/runtime/lazy-pipeline.js";
 import { createJobsDesktopUpdateSurface } from "../../../frontend/jobs/app/desktop-update-surface.js";
+import { normalizeJobs } from "../../../frontend/jobs/domain.js";
 
 function deferred() {
   let resolve;
@@ -18,6 +19,41 @@ function sleep(ms = 0) {
 
 const noop = () => {};
 const asyncNoop = async () => {};
+
+function createSelectElement() {
+  const element = {
+    options: [],
+    value: "",
+    appendChild(option) {
+      this.options.push(option);
+    }
+  };
+  let html = "";
+  Object.defineProperty(element, "innerHTML", {
+    get: () => html,
+    set(value) {
+      html = String(value || "");
+      element.options = [];
+    }
+  });
+  return element;
+}
+
+function withFakeDocument(callback) {
+  const previousDocument = globalThis.document;
+  globalThis.document = {
+    createElement: () => ({ value: "", textContent: "" })
+  };
+  try {
+    return callback();
+  } finally {
+    if (previousDocument === undefined) {
+      delete globalThis.document;
+    } else {
+      globalThis.document = previousDocument;
+    }
+  }
+}
 
 // The runtime composition is the seam that decides when the deferred surfaces
 // start, so it is exercised with the same dependency shape `runtime.js` builds.
@@ -51,7 +87,6 @@ function composeStubRuntime(overrides = {}) {
     jobsPageService: { isAvailable: () => false, generateJobKey: () => "job-key" },
     isJobsApiReady: () => false,
     canManageAvailability: () => false,
-    buildFilterOptions: () => [],
     getJobLocationCities: () => [],
     getJobLocationCountries: () => [],
     isValidCountry: () => true,
@@ -65,7 +100,6 @@ function composeStubRuntime(overrides = {}) {
     buildSeenRowKey: () => "row-key",
     jobsSeenStore: "seen",
     toJobSnapshot: value => value,
-    sanitizeUrl: value => value,
     pipelineStatusPollMs: 1000,
     pipelineStatusIdlePollMs: 5000,
     createFilterOptionsAccumulator: () => ({}),
@@ -125,6 +159,59 @@ function composeStubRuntime(overrides = {}) {
     ...overrides
   });
 }
+
+test("the composed filters controller uses the real filter option builder", () => withFakeDocument(() => {
+  const runtime = composeStubRuntime({
+    getJobLocationCities: job => [job.city].filter(Boolean),
+    getJobLocationCountries: job => [job.country].filter(Boolean)
+  });
+  runtime.dom.workTypeFilter = createSelectElement();
+  runtime.dom.countryFilter = createSelectElement();
+  runtime.dom.professionFilter = createSelectElement();
+  runtime.dom.cityFilter = createSelectElement();
+  runtime.dom.sectorFilter = createSelectElement();
+
+  runtime.filtersController.updateFilterOptions([
+    { title: "Gameplay Engineer", profession: "engineer", sector: "Games", city: "Amsterdam", country: "NL" },
+    { title: "3D Artist", profession: "artist", sector: "Art", city: "Berlin", country: "DE" }
+  ]);
+
+  assert.deepEqual(runtime.dom.countryFilter.options.map(option => option.value), ["region:europe", "DE", "NL"]);
+  assert.deepEqual(runtime.dom.sectorFilter.options.map(option => option.value), ["Art", "Games"]);
+  assert.deepEqual(runtime.dom.professionFilter.options.map(option => option.value), ["artist", "engineer"]);
+  assert.deepEqual(runtime.dom.cityFilter.options.map(option => option.value), [""]);
+
+  runtime.filtersController.materializeCityOptions();
+  assert.deepEqual(runtime.dom.cityFilter.options.map(option => option.value), ["", "Amsterdam", "Berlin"]);
+}));
+
+test("the composed feed rejects unsafe job links from availability history", async () => {
+  const runtime = composeStubRuntime({
+    normalizeJobs,
+    fetchJsonFromCandidatesFromSources: async () => ([
+      {
+        id: "unsafe",
+        title: "Unsafe link job",
+        company: "Studio",
+        country: "NL",
+        jobLink: "javascript:alert(1)",
+        availabilityId: "unsafe-availability"
+      },
+      {
+        id: "safe",
+        title: "Safe link job",
+        company: "Studio",
+        country: "NL",
+        jobLink: "https://example.com/jobs/1",
+        availabilityId: "safe-availability"
+      }
+    ])
+  });
+
+  const rows = await runtime.feedController.loadAvailabilityHistory();
+  assert.equal(rows.find(row => row.id === "unsafe").jobLink, "");
+  assert.equal(rows.find(row => row.id === "safe").jobLink, "https://example.com/jobs/1");
+});
 
 test("the deferred update surface starts only once rows exist", () => {
   const starts = [];
