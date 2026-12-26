@@ -528,7 +528,8 @@ def test_startup_seed_sync_runs_auto_reprobe_logs_and_records_metrics(
         normalize_manual_static_studio_fields=lambda row: row,
     )
 
-    result = admin_task_runtime._run_startup_seed_sync(root_mod)  # noqa: SLF001
+    move_result = admin_task_runtime._run_startup_sqlite_authority_move(root_mod, tmp_path)  # noqa: SLF001
+    result = admin_task_runtime._run_startup_seed_sync(root_mod, move_result)  # noqa: SLF001
 
     # P8 moves JSON authority to SQLite before startup seed sync, so the retired
     # JSON-only seed sync (and its auto-reprobe phase) is skipped.

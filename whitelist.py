@@ -545,3 +545,4 @@ ACTIVE_SEED_PATH  # unused variable — public source-registry seed path attribu
 PENDING_SEED_PATH  # unused variable — public source-registry seed path attribute assigned from source_registry_paths and rebound via bind_source_registry_paths
 _.ACTIVE_SEED_PATH  # unused attribute — configured at the entrypoint boundary via registry_paths.active_seed_path
 _.PENDING_SEED_PATH  # unused attribute — configured at the entrypoint boundary via registry_paths.pending_seed_path
+clear_source_registry_write_refusal  # unused function (src\source_registry_write_lock.py) — explicit approval/test-facing clear after a refused startup, outside vulture's src-only scope

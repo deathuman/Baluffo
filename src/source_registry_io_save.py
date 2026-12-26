@@ -53,6 +53,10 @@ from src.source_registry_io_paths import (
     _uses_json_journal,
     ensure_data_dir,
 )
+from src.source_registry_write_lock import (
+    ensure_source_registry_writes_allowed,
+    is_source_registry_write_path,
+)
 from src.storage_metrics import duration_ms, record_json_write
 
 # Discovery-report evidence preservation: source-discovery-report.json is a
@@ -117,6 +121,8 @@ def _write_json_payload_atomic(
     policy: str = _WRITE_POLICY_REQUIRED,
 ) -> bool:
     path = Path(path)
+    if is_source_registry_write_path(path):
+        ensure_source_registry_writes_allowed(path.parent)
     target = _gzip_path_for(path) if _uses_gzip_storage(path) else path
     path.parent.mkdir(parents=True, exist_ok=True)
     ensure_data_dir(path.parent)
@@ -177,6 +183,7 @@ def quarantine_registry_storage(path: Path, *, reason: str = "") -> dict[str, An
     rather than destroy the only copy.
     """
     registry_path = Path(path)
+    ensure_source_registry_writes_allowed(registry_path.parent)
     quarantine_dir = registry_path.parent / _REGISTRY_QUARANTINE_DIR_NAME
     stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime()) + f".{os.getpid()}"
     quarantine_dir.mkdir(parents=True, exist_ok=True)
@@ -273,6 +280,8 @@ def save_json_atomic(
     journal_base_payload: Any = _UNSET,
 ) -> None:
     path = Path(path)
+    if is_source_registry_write_path(path):
+        ensure_source_registry_writes_allowed(path.parent)
     _capture_write(path, payload)
     if _is_runtime_evidence_file(path):
         if _canonical_json_payload_matches_existing(
@@ -390,6 +399,8 @@ def save_registry_state_atomic(
     storage_snapshot: Mapping[str, Mapping[str, Any]] | None = None,
     metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
 ) -> None:
+    for registry_path in (active_path, pending_path, rejected_path):
+        ensure_source_registry_writes_allowed(Path(registry_path).parent)
     active_payload = _state_payload_rows(state.get("active"))
     pending_payload = _state_payload_rows(state.get("pending"))
     rejected_payload = _state_payload_rows(state.get("rejected"))

@@ -38,6 +38,10 @@ from src.source_registry_io_paths import (
     effective_data_dir,
     ensure_data_dir,
 )
+from src.source_registry_write_lock import (
+    ensure_source_registry_writes_allowed,
+    is_source_registry_write_path,
+)
 from src.storage_metrics import duration_ms, record_jsonl_write
 
 
@@ -375,6 +379,8 @@ def _write_text_atomic(
     policy: str = _WRITE_POLICY_REQUIRED,
 ) -> bool:
     path = Path(path)
+    if is_source_registry_write_path(path):
+        ensure_source_registry_writes_allowed(path.parent)
     path.parent.mkdir(parents=True, exist_ok=True)
     ensure_data_dir(path.parent)
     tmp = path.with_suffix(path.suffix + f".{os.getpid()}.{time.time_ns()}.tmp")
@@ -415,6 +421,8 @@ def _append_json_journal_record(
     base_payload: Any | None = None,
     metadata_cache: dict[str, tuple[dict[str, Any], str]] | None = None,
 ) -> None:
+    if is_source_registry_write_path(path):
+        ensure_source_registry_writes_allowed(Path(path).parent)
     if _is_runtime_evidence_file(path):
         raise ValueError(
             f"Runtime evidence files must not be journaled: {_storage_base_name(path)}"

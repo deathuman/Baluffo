@@ -3,16 +3,28 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Any
 
-from src.bridge.admin_task_runtime import _run_startup_seed_sync
+import pytest
+
+from src.bridge import admin_task_runtime
+from src.bridge.admin_task_runtime import (
+    SourceRegistryAuthorityMoveRefusedError,
+    _run_startup_sqlite_authority_move,
+)
 from src.source_registry_io import load_json_array, load_json_object, save_json_atomic
+from src.source_registry_io_save import quarantine_registry_storage
 from src.source_registry_publish import (
     STALE_SQLITE_TOMBSTONE_IDS,
     move_json_authority_to_sqlite,
     repair_json_export_from_authority,
+)
+from src.source_registry_write_lock import (
+    SourceRegistryWriteRefusedError,
+    clear_source_registry_write_refusal,
 )
 from src.storage.baluffo_store import BaluffoStore
 from src.storage.source_registry_runtime import (
@@ -202,8 +214,9 @@ def test_newer_stored_generation_does_not_trigger_the_move(tmp_path: Path) -> No
         assert store.get_authority_modes()["sourceRegistry"] == "json"
 
 
-def test_startup_hook_logs_the_move_once(tmp_path: Path) -> None:
-    fixture = _fixture(tmp_path)
+def _startup_root(
+    fixture: dict[str, Any],
+) -> tuple[Any, list[tuple[str, str, dict[str, Any]]]]:
     logs: list[tuple[str, str, dict[str, Any]]] = []
 
     class _RuntimeConfig:
@@ -236,7 +249,7 @@ def test_startup_hook_logs_the_move_once(tmp_path: Path) -> None:
             {
                 "registry_service": None,
                 "registry_service_paths": None,
-                "registry_service_lock": __import__("threading").Lock(),
+                "registry_service_lock": threading.Lock(),
             },
         )()
         DEFAULT_STUDIO_SOURCE_REGISTRY = [
@@ -247,13 +260,139 @@ def test_startup_hook_logs_the_move_once(tmp_path: Path) -> None:
         def normalize_manual_static_studio_fields(row: dict[str, Any]) -> dict[str, Any]:
             return row
 
-    root = _Root()
-    _run_startup_seed_sync(root)
-    _run_startup_seed_sync(root)
+    return _Root(), logs
 
+
+def _registry_files_snapshot(data_dir: Path) -> dict[str, bytes]:
+    return {
+        path.name: path.read_bytes()
+        for path in data_dir.glob("source-registry-*")
+        if path.is_file()
+    }
+
+
+def test_startup_hook_logs_the_move_once(tmp_path: Path) -> None:
+    fixture = _fixture(tmp_path)
+    root, logs = _startup_root(fixture)
+    first = _run_startup_sqlite_authority_move(root, fixture["data_dir"])
+    second = _run_startup_sqlite_authority_move(root, fixture["data_dir"])
+
+    assert first["applied"] is True
+    assert second["applied"] is False
+    assert second["reason"] == "already_sqlite"
+    assert second["authorityMode"] == "sqlite"
     moved = [entry for entry in logs if entry[1] == "registry_sqlite_authority_moved"]
     assert len(moved) == 1, logs
     assert moved[0][2]["activeCount"] == 2
     assert moved[0][2]["pendingCount"] == 1
     with BaluffoStore(fixture["data_dir"], defer_maintenance=True) as store:
         assert store.get_authority_modes()["sourceRegistry"] == "sqlite"
+
+
+def test_startup_authority_move_owner_refuses_no_exports_without_writes(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    with BaluffoStore(data_dir, defer_maintenance=True) as store:
+        store.set_authority_mode("sourceRegistry", "json", reason="legacy")
+    fixture: dict[str, Any] = {"data_dir": data_dir, "paths": _paths(data_dir)}
+    root, logs = _startup_root(fixture)
+    before = _registry_files_snapshot(data_dir)
+    try:
+        with pytest.raises(SourceRegistryAuthorityMoveRefusedError, match="no_registry_exports"):
+            _run_startup_sqlite_authority_move(root, data_dir)
+        assert _registry_files_snapshot(data_dir) == before
+        assert not list(data_dir.glob("source-registry-sqlite-move-backup-*"))
+        with BaluffoStore(data_dir, defer_maintenance=True) as store:
+            assert store.get_authority_modes()["sourceRegistry"] == "json"
+        assert any(
+            entry[1] == "registry_sqlite_authority_move_failed"
+            and entry[2].get("reason") == "no_registry_exports"
+            for entry in logs
+        )
+        with pytest.raises(SourceRegistryWriteRefusedError):
+            save_json_atomic(fixture["paths"]["active"], [{"id": "blocked"}])
+        assert _registry_files_snapshot(data_dir) == before
+    finally:
+        clear_source_registry_write_refusal(data_dir)
+
+
+def test_startup_authority_move_owner_refuses_unexpected_mode_without_writes(
+    tmp_path: Path,
+) -> None:
+    fixture = _fixture(tmp_path)
+    data_dir = fixture["data_dir"]
+    with BaluffoStore(data_dir, defer_maintenance=True) as store:
+        store.set_authority_mode("sourceRegistry", "shadow", reason="unexpected mode fixture")
+    root, logs = _startup_root(fixture)
+    before = _registry_files_snapshot(data_dir)
+    try:
+        with pytest.raises(
+            SourceRegistryAuthorityMoveRefusedError, match="unexpected_authority_mode"
+        ):
+            _run_startup_sqlite_authority_move(root, data_dir)
+        assert _registry_files_snapshot(data_dir) == before
+        with BaluffoStore(data_dir, defer_maintenance=True) as store:
+            assert store.get_authority_modes()["sourceRegistry"] == "shadow"
+        assert any(
+            entry[1] == "registry_sqlite_authority_move_failed"
+            and entry[2].get("reason") == "unexpected_authority_mode"
+            and entry[2].get("authorityMode") == "shadow"
+            for entry in logs
+        )
+        with pytest.raises(
+            SourceRegistryAuthorityMoveRefusedError, match="unexpected_authority_mode"
+        ):
+            _run_startup_sqlite_authority_move(root, data_dir)
+        assert _registry_files_snapshot(data_dir) == before
+        with pytest.raises(SourceRegistryWriteRefusedError):
+            save_json_atomic(fixture["paths"]["active"], [{"id": "blocked"}])
+        with pytest.raises(SourceRegistryWriteRefusedError):
+            quarantine_registry_storage(fixture["paths"]["active"], reason="blocked")
+        approval_path = data_dir / "source-approval-state.json"
+        with pytest.raises(SourceRegistryWriteRefusedError):
+            save_json_atomic(approval_path, {})
+        assert _registry_files_snapshot(data_dir) == before
+        assert not approval_path.exists()
+    finally:
+        clear_source_registry_write_refusal(data_dir)
+
+
+def test_startup_authority_move_owner_distinguishes_exception_phases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for phase in ("before_switch", "after_switch"):
+        case_dir = tmp_path / phase / "data"
+        case_dir.mkdir(parents=True)
+        fixture = _paths(case_dir)
+        with BaluffoStore(case_dir, defer_maintenance=True) as store:
+            store.set_authority_mode("sourceRegistry", "json", reason="legacy")
+        fixture_map = {"data_dir": case_dir, "paths": fixture}
+        root, logs = _startup_root(fixture_map)
+
+        def fail_move(
+            data_dir: Path,
+            *,
+            phase_name: str = phase,
+            **_kwargs: Any,
+        ) -> dict[str, Any]:
+            if phase_name == "after_switch":
+                with BaluffoStore(Path(data_dir), defer_maintenance=True) as store:
+                    store.set_authority_mode("sourceRegistry", "sqlite", reason="simulated switch")
+            raise RuntimeError(f"boom {phase_name}")
+
+        monkeypatch.setattr(admin_task_runtime, "move_json_authority_to_sqlite", fail_move)
+        before = _registry_files_snapshot(case_dir)
+        try:
+            with pytest.raises(SourceRegistryAuthorityMoveRefusedError, match=phase):
+                _run_startup_sqlite_authority_move(root, case_dir)
+            assert _registry_files_snapshot(case_dir) == before
+            assert any(
+                entry[1] == "registry_sqlite_authority_move_failed"
+                and entry[2].get("phase") == phase
+                and entry[2].get("reason") == f"exception_{phase}"
+                for entry in logs
+            )
+            with pytest.raises(SourceRegistryWriteRefusedError):
+                save_json_atomic(fixture["active"], [{"id": "blocked"}])
+        finally:
+            clear_source_registry_write_refusal(case_dir)
