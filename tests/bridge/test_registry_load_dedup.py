@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import copy
+import gzip
 import json
+import os
+import shutil
+import sqlite3
 import threading
 import time
 from contextlib import contextmanager, nullcontext
@@ -16,6 +20,7 @@ from src.bridge import registry_service as registry_service_module
 from src.bridge.api import BridgeApi
 from src.bridge.discovery_service_registry import apply_discovery_auto_approval
 from src.bridge.registry_service import RegistryPaths, RegistryService
+from src.bridge.registry_tombstones import load_tombstones as load_registry_tombstones
 from src.bridge.routes.post_routes_admin import handle_post
 from src.bridge.storage_health import close_storage_stores, get_storage_store
 from src.bridge.sync_service import SyncService
@@ -25,8 +30,12 @@ from src.jobs.fetch_failure_retirement import retire_stuck_static_sources
 from src.source_registry import load_json_array, save_json_atomic, save_registry_state_atomic
 from src.source_registry_authority_apply import (
     apply_discovery_approval_to_authority,
+    load_registry_read_view_with_snapshot,
     registry_storage_signature,
 )
+from src.source_registry_io_journal import _json_journal_record_text
+from src.source_registry_read_view import apply_registry_read_view
+from src.storage.baluffo_store import DEFAULT_DB_NAME
 from tests.bridge.test_discovery_service_hardening import _make_service
 from tests.bridge.test_registry_conflict_auto_demote_route import _safe_auto_demote_state
 from tests.bridge.test_sync_service import _FakeSourceSync
@@ -645,3 +654,144 @@ def test_save_state_creates_absent_rejected_bucket_with_cached_snapshot(tmp_path
         storage_snapshot={"rejected": rejected_cache},
     )
     assert list(tmp_path.glob("source-registry-rejected*"))
+
+
+def _write_gzip_json(path: Path, payload: Any) -> None:
+    path.write_bytes(gzip.compress(json.dumps(payload, ensure_ascii=False).encode("utf-8")))
+
+
+def _file_only_snapshot_matches(
+    copy_dir: Path,
+) -> tuple[dict[str, list[dict[str, Any]]], str, dict[str, Any]]:
+    paths = _paths(copy_dir)
+    before = sorted(path.name for path in copy_dir.iterdir())
+    view, authority, snapshot = load_registry_read_view_with_snapshot(
+        active_path=paths["active"],
+        pending_path=paths["pending"],
+        rejected_path=paths["rejected"],
+    )
+    assert authority == "json"
+    assert snapshot["generation"] is None
+    assert snapshot["current"] == {
+        bucket: load_json_array(paths[bucket], []) for bucket in ("active", "pending", "rejected")
+    }
+    assert snapshot["tombstones"] == load_registry_tombstones(
+        copy_dir / "source-registry-tombstones.json"
+    )
+    assert view == apply_registry_read_view(snapshot["current"], snapshot["source_state_payload"])
+    after = sorted(path.name for path in copy_dir.iterdir())
+    assert after == before
+    assert not any(name.startswith(DEFAULT_DB_NAME) for name in after)
+    assert not any("authority" in name.lower() for name in after)
+    return view, authority, snapshot
+
+
+def test_authority_snapshot_without_database(tmp_path: Path) -> None:
+    family = tmp_path / "family"
+    family.mkdir()
+    active_row = {
+        "id": "static:listing_url:https://gzip.example/careers",
+        "name": "Gzip Active",
+        "adapter": "static",
+        "registryState": "active",
+    }
+    _write_gzip_json(family / "source-registry-active.json.gz", [active_row])
+    metadata = {active_row["id"]: {"listing_url": "https://gzip.example/careers"}}
+    _write_gzip_json(family / "source-registry-metadata.json.gz", metadata)
+    stale_pending = {
+        "id": "static:listing_url:https://stale.example/careers",
+        "name": "Stale Pending",
+        "adapter": "static",
+        "registryState": "pending",
+    }
+    live_pending = {
+        "id": "static:listing_url:https://live.example/careers",
+        "name": "Live Pending",
+        "adapter": "static",
+        "registryState": "pending",
+        "pendingReason": "discovery_candidate",
+    }
+    _write_gzip_json(family / "source-registry-pending.json.gz", [stale_pending])
+    journal_path = family / "source-registry-pending.jsonl"
+    journal_path.write_text(_json_journal_record_text([live_pending]), encoding="utf-8")
+    rejected_row = {
+        "id": "static:listing_url:https://base.example/careers",
+        "name": "Base Rejected",
+        "adapter": "static",
+        "registryState": "rejected",
+    }
+    (family / "source-registry-rejected.json").write_text(
+        json.dumps([rejected_row]), encoding="utf-8"
+    )
+    (family / "source-registry-tombstones.json").write_text(
+        json.dumps(
+            {
+                "Deleted:One": {
+                    "sourceId": "Deleted:One",
+                    "deletedAt": "2026-12-01T00:00:00+00:00",
+                    "deletedBy": "registry_manual_delete",
+                    "reason": "registry_delete",
+                    "bucket": "pending",
+                    "source": {"id": "Deleted:One", "name": "Deleted", "adapter": "static"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    copy_dir = tmp_path / "copied"
+    shutil.copytree(family, copy_dir)
+    os.utime(copy_dir / "source-registry-pending.json.gz", (1000, 1000))
+    os.utime(copy_dir / "source-registry-pending.jsonl", (2000, 2000))
+
+    view, _authority, snapshot = _file_only_snapshot_matches(copy_dir)
+
+    assert [row["id"] for row in snapshot["current"]["active"]] == [active_row["id"]]
+    assert snapshot["current"]["active"][0]["listing_url"] == "https://gzip.example/careers"
+    assert [row["id"] for row in snapshot["current"]["pending"]] == [live_pending["id"]]
+    assert [row["id"] for row in snapshot["current"]["rejected"]] == [rejected_row["id"]]
+    assert "deleted:one" in snapshot["tombstones"]
+    assert view["active"][0]["id"] == active_row["id"]
+
+    missing_dir = tmp_path / "missing"
+    missing_dir.mkdir()
+    missing_paths = _paths(missing_dir)
+    missing_view, missing_authority, missing_snapshot = load_registry_read_view_with_snapshot(
+        active_path=missing_paths["active"],
+        pending_path=missing_paths["pending"],
+        rejected_path=missing_paths["rejected"],
+    )
+    assert missing_view == {"active": [], "pending": [], "rejected": []}
+    assert missing_authority == "json"
+    assert missing_snapshot["generation"] is None
+    assert missing_snapshot["tombstones"] == {}
+    assert list(missing_dir.iterdir()) == []
+
+    proof_input = os.environ.get("BALUFFO_PROOF_INPUT")
+    if proof_input:
+        source_dir = Path(proof_input).expanduser().resolve()
+        assert source_dir.is_dir()
+        db_path = source_dir / DEFAULT_DB_NAME
+        assert db_path.is_file()
+        connection = sqlite3.connect(f"{db_path.as_uri()}?mode=ro", uri=True)
+        try:
+            row = connection.execute(
+                "SELECT current_generation FROM source_registry_state WHERE id = 1"
+            ).fetchone()
+        finally:
+            connection.close()
+        assert row and str(row[0] or "").strip()
+        proof_dir = tmp_path / "proof-input-copy"
+        proof_dir.mkdir()
+        for base in (
+            "source-registry-active",
+            "source-registry-pending",
+            "source-registry-rejected",
+            "source-registry-tombstones",
+            "source-registry-metadata",
+        ):
+            for suffix in (".json", ".json.gz", ".jsonl"):
+                candidate = source_dir / f"{base}{suffix}"
+                if candidate.is_file():
+                    shutil.copy2(candidate, proof_dir / candidate.name)
+        _proof_view, _proof_authority, _proof_snapshot = _file_only_snapshot_matches(proof_dir)

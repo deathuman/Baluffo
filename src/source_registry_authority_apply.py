@@ -13,6 +13,7 @@ exports exactly like ``RegistryService._save_state`` does.
 from __future__ import annotations
 
 import inspect
+import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -178,11 +179,65 @@ def registry_storage_signature(
 
 
 def _open_store(data_dir: Path) -> BaluffoStore | None:
-    if not (data_dir / DEFAULT_DB_NAME).exists():
+    db_path = data_dir / DEFAULT_DB_NAME
+    if not db_path.exists():
         return None
+    try:
+        stored_mode = (
+            read_source_registry_authority_mode(data_dir, require_initialized=True).strip().lower()
+        )
+    except sqlite3.Error as exc:
+        raise BaluffoStoreError(f"source registry SQLite read failed: {exc}") from exc
+    if not stored_mode:
+        raise BaluffoStoreError("source registry SQLite store is not initialized")
     # A transient read must not schedule maintenance: its write path starts a
     # compaction, and close() would join it while this lock is held.
-    return BaluffoStore(data_dir, defer_maintenance=True)
+    try:
+        return BaluffoStore(data_dir, defer_maintenance=True)
+    except sqlite3.Error as exc:
+        raise BaluffoStoreError(f"source registry SQLite read failed: {exc}") from exc
+
+
+def _read_authority_mode(store: BaluffoStore) -> str:
+    try:
+        return str(store.get_authority_modes().get("sourceRegistry") or "").strip().lower()
+    except sqlite3.Error as exc:
+        raise BaluffoStoreError(f"source registry SQLite read failed: {exc}") from exc
+
+
+def _json_authority_tombstones(active_path: Path) -> dict[str, dict[str, Any]]:
+    """Read normalized JSON tombstones for the approved file-backed paths."""
+    # Imported lazily: bridge.registry_tombstones imports src.source_registry,
+    # which re-exports this authority-apply leaf.
+    from src.bridge.registry_tombstones import load_tombstones
+
+    return load_tombstones(Path(active_path).with_name("source-registry-tombstones.json"))
+
+
+def _runtime_current_generation(runtime: SourceRegistryRuntimeStore) -> str:
+    try:
+        return runtime.current_generation()
+    except sqlite3.Error as exc:
+        raise BaluffoStoreError(f"source registry SQLite read failed: {exc}") from exc
+
+
+def _read_published_generation_snapshot(
+    runtime: SourceRegistryRuntimeStore,
+) -> tuple[JsonState, dict[str, dict[str, Any]], str]:
+    """Read raw buckets and tombstones for one pinned SQLite generation."""
+    try:
+        generation = _runtime_current_generation(runtime)
+        if not generation:
+            raise BaluffoStoreError("source registry SQLite authority has no published generation")
+        state = runtime.state_for_generation(generation)
+        tombstones = runtime.tombstones_for_generation(generation)
+        if _runtime_current_generation(runtime) != generation:
+            raise BaluffoStoreError(
+                "source registry SQLite generation changed during snapshot read"
+            )
+    except sqlite3.Error as exc:
+        raise BaluffoStoreError(f"source registry SQLite snapshot read failed: {exc}") from exc
+    return state, tombstones, generation
 
 
 def _record_authority_publish_error(
@@ -372,31 +427,22 @@ def apply_discovery_approval_to_authority(
             authority = "json"
             metadata_cache: dict[str, tuple[dict[str, Any], str]] = {}
             storage_caches: dict[str, dict[str, Any]] = {}
-            sqlite_authority = (
-                store is not None and store.get_authority_modes().get("sourceRegistry") == "sqlite"
-            )
             shared_signature_ok = current_state is not None and (
                 current_state_signature is None
                 or current_state_signature
                 == _registry_json_storage_signature(active_path, pending_path, rejected_path)
             )
-            if sqlite_authority and store is not None:
+            mode = _read_authority_mode(store) if store is not None else "json"
+            if store is not None and mode == "sqlite":
                 runtime = SourceRegistryRuntimeStore(store)
-                if runtime.current_generation():
-                    current = runtime.current_state()
-                    current_tombstones = runtime.current_tombstones()
-                    authority = "sqlite"
-                elif shared_signature_ok:
-                    current = _shared_bucket_state(current_state)
-                else:
-                    current = _json_bucket_state(
-                        active_path=active_path,
-                        pending_path=pending_path,
-                        rejected_path=rejected_path,
-                        load_json_array=load_json_array,
-                        metadata_cache=metadata_cache,
-                        storage_caches=storage_caches,
-                    )
+                current, current_tombstones, _pinned_generation = (
+                    _read_published_generation_snapshot(runtime)
+                )
+                authority = "sqlite"
+            elif store is not None and mode != "json":
+                raise BaluffoStoreError(
+                    f"source registry authority mode is not readable: {mode or 'unknown'}"
+                )
             elif shared_signature_ok:
                 current = _shared_bucket_state(current_state)
             else:
@@ -508,30 +554,48 @@ def _load_current_state_under_lock(
     str,
     BaluffoStore | None,
     SourceRegistryRuntimeStore | None,
+    str | None,
 ]:
     data_dir = Path(active_path).resolve().parent
-    store = _open_store(data_dir)
-    runtime: SourceRegistryRuntimeStore | None = None
-    current: JsonState | None = None
-    current_tombstones: dict[str, dict[str, Any]] = {}
-    authority = "json"
-    if store is not None:
-        if store.get_authority_modes().get("sourceRegistry") == "sqlite":
-            runtime = SourceRegistryRuntimeStore(store)
-            if runtime.current_generation():
-                current = runtime.current_state()
-                current_tombstones = runtime.current_tombstones()
+    store: BaluffoStore | None = None
+    try:
+        store = _open_store(data_dir)
+        runtime: SourceRegistryRuntimeStore | None = None
+        current: JsonState | None = None
+        current_tombstones: dict[str, dict[str, Any]] = {}
+        authority = "json"
+        generation: str | None = None
+        if store is not None:
+            mode = _read_authority_mode(store)
+            if mode == "sqlite":
+                runtime = SourceRegistryRuntimeStore(store)
+                current, current_tombstones, generation = _read_published_generation_snapshot(
+                    runtime
+                )
                 authority = "sqlite"
-    if current is None:
-        current = _json_bucket_state(
-            active_path=active_path,
-            pending_path=pending_path,
-            rejected_path=rejected_path,
-            load_json_array=load_json_array,
-            metadata_cache=metadata_cache,
-            storage_caches=storage_caches,
-        )
-    return current, current_tombstones, authority, store, runtime
+            elif mode != "json":
+                raise BaluffoStoreError(
+                    f"source registry authority mode is not readable: {mode or 'unknown'}"
+                )
+        if current is None:
+            current = _json_bucket_state(
+                active_path=active_path,
+                pending_path=pending_path,
+                rejected_path=rejected_path,
+                load_json_array=load_json_array,
+                metadata_cache=metadata_cache,
+                storage_caches=storage_caches,
+            )
+            current_tombstones = _json_authority_tombstones(active_path)
+        return current, current_tombstones, authority, store, runtime, generation
+    except sqlite3.Error as exc:
+        if store is not None:
+            store.close()
+        raise BaluffoStoreError(f"source registry SQLite read failed: {exc}") from exc
+    except BaseException:
+        if store is not None:
+            store.close()
+        raise
 
 
 def load_registry_read_view_with_snapshot(
@@ -547,7 +611,7 @@ def load_registry_read_view_with_snapshot(
     signature = _registry_json_storage_signature(active_path, pending_path, rejected_path)
     metadata_cache: dict[str, tuple[dict[str, Any], str]] = {}
     storage_caches: dict[str, dict[str, Any]] = {}
-    current, tombstones, authority, store, runtime = _load_current_state_under_lock(
+    current, tombstones, authority, store, _runtime, generation = _load_current_state_under_lock(
         active_path=active_path,
         pending_path=pending_path,
         rejected_path=rejected_path,
@@ -556,7 +620,6 @@ def load_registry_read_view_with_snapshot(
         storage_caches=storage_caches,
     )
     try:
-        generation = runtime.current_generation() if runtime is not None else None
         payload = (
             source_state_payload
             if source_state_payload is not None
@@ -642,12 +705,14 @@ def _resolve_retirement_authority_state(
     metadata_cache: dict[str, tuple[dict[str, Any], str]],
     storage_caches: dict[str, dict[str, Any]],
 ) -> tuple[JsonState, dict[str, dict[str, Any]], SourceRegistryRuntimeStore | None]:
-    if store is not None and store.get_authority_modes().get("sourceRegistry") == "sqlite":
-        runtime = SourceRegistryRuntimeStore(store)
-        runtime_generation = runtime.current_generation()
-        if runtime_generation:
+    if store is not None:
+        mode = _read_authority_mode(store)
+        if mode == "sqlite":
+            runtime = SourceRegistryRuntimeStore(store)
+            runtime_generation = _runtime_current_generation(runtime)
             if (
-                current_state is not None
+                runtime_generation
+                and current_state is not None
                 and current_generation is not None
                 and str(runtime_generation) == str(current_generation)
             ):
@@ -656,7 +721,14 @@ def _resolve_retirement_authority_state(
                     dict(current_tombstones or {}),
                     runtime,
                 )
-            return runtime.current_state(), runtime.current_tombstones(), runtime
+            pinned_state, pinned_tombstones, _pinned_generation = (
+                _read_published_generation_snapshot(runtime)
+            )
+            return pinned_state, pinned_tombstones, runtime
+        if mode != "json":
+            raise BaluffoStoreError(
+                f"source registry authority mode is not readable: {mode or 'unknown'}"
+            )
     shared_signature_ok = current_state is not None and (
         current_state_signature is None
         or current_state_signature
@@ -665,7 +737,9 @@ def _resolve_retirement_authority_state(
     if shared_signature_ok:
         return (
             _shared_bucket_state(current_state),
-            dict(current_tombstones or {}),
+            dict(current_tombstones)
+            if current_tombstones is not None
+            else _json_authority_tombstones(active_path),
             None,
         )
     return (
@@ -677,7 +751,7 @@ def _resolve_retirement_authority_state(
             metadata_cache=metadata_cache,
             storage_caches=storage_caches,
         ),
-        {},
+        _json_authority_tombstones(active_path),
         None,
     )
 
