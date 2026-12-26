@@ -15,7 +15,7 @@ from typing import Any, cast
 from urllib.parse import urlparse
 
 from src import source_registry as source_registry_module
-from src.bridge.registry_tombstones import filter_tombstoned_rows, load_tombstones
+from src.bridge.registry_tombstones import filter_tombstoned_rows
 from src.shared.page_fetch_lifecycle import PageFetchLifecycleContext
 from src.source_registry import (
     load_json_array,
@@ -359,41 +359,50 @@ def _prepare_runtime_registry(
         "gamedevmap": _discovery_stage_enabled(deps.effective_config, "gamedevmap"),
         "webSearch": _discovery_stage_enabled(deps.effective_config, "webSearch"),
     }
-    from src.source_registry_authority_apply import registry_storage_signature
-
-    active_path = source_registry_module.ACTIVE_PATH
-    pending_path = source_registry_module.PENDING_PATH
-    rejected_path = source_registry_module.REJECTED_PATH
-    signature_before = registry_storage_signature(active_path, pending_path, rejected_path)
-    metadata_cache: dict[str, tuple[dict[str, Any], str]] = {}
-
-    def _load_rows(path: Path) -> list[dict[str, Any]]:
-        try:
-            return load_json_array(path, [], metadata_cache=metadata_cache)
-        except TypeError:
-            return load_json_array(path, [])
-
-    state.active = _load_rows(active_path)
-    state.pending_existing = _load_rows(pending_path)
-    state.rejected = _load_rows(rejected_path)
-    signature_after = registry_storage_signature(active_path, pending_path, rejected_path)
-    state.registry_storage_signature = (
-        signature_before if signature_before == signature_after else None
+    from src.source_registry_authority_apply import (
+        load_registry_read_view_with_snapshot,
+        registry_storage_signature,
     )
-    state.tombstones = load_tombstones()
+
+    active_path = Path(source_registry_module.ACTIVE_PATH)
+    pending_path = Path(source_registry_module.PENDING_PATH)
+    rejected_path = Path(source_registry_module.REJECTED_PATH)
+    _view, authority, snapshot = load_registry_read_view_with_snapshot(
+        active_path=active_path,
+        pending_path=pending_path,
+        rejected_path=rejected_path,
+        load_json_array=load_json_array,
+    )
+    raw_state = snapshot["current"]
+    raw_active = [dict(row) for row in raw_state.get("active", []) if isinstance(row, dict)]
+    raw_pending = [dict(row) for row in raw_state.get("pending", []) if isinstance(row, dict)]
+    raw_rejected = [dict(row) for row in raw_state.get("rejected", []) if isinstance(row, dict)]
     state.registry_storage_state = {
-        "active": [dict(row) for row in state.active if isinstance(row, dict)],
-        "pending": [dict(row) for row in state.pending_existing if isinstance(row, dict)],
-        "rejected": [dict(row) for row in state.rejected if isinstance(row, dict)],
+        "active": [dict(row) for row in raw_active],
+        "pending": [dict(row) for row in raw_pending],
+        "rejected": [dict(row) for row in raw_rejected],
     }
-    state.active = filter_tombstoned_rows(state.active, state.tombstones)
-    state.pending_existing = filter_tombstoned_rows(state.pending_existing, state.tombstones)
-    state.rejected = filter_tombstoned_rows(state.rejected, state.tombstones)
+    if authority == "sqlite":
+        # SQLite rows cannot be reused under an mtime signature of JSON exports.
+        # Leaving the signature empty makes finalize re-read under the writer lock.
+        state.registry_storage_signature = None
+    else:
+        signature_before = snapshot["signature"]
+        signature_after = registry_storage_signature(active_path, pending_path, rejected_path)
+        state.registry_storage_signature = (
+            signature_before if signature_before == signature_after else None
+        )
+    state.tombstones = dict(snapshot["tombstones"])
+    state.active = filter_tombstoned_rows(raw_active, state.tombstones)
+    state.pending_existing = filter_tombstoned_rows(raw_pending, state.tombstones)
+    state.rejected = filter_tombstoned_rows(raw_rejected, state.tombstones)
     prior_review_candidates = load_runtime_evidence_array(
         source_registry_module.DISCOVERY_CANDIDATES_PATH, []
     )
     state.prior_review_candidates_by_id = {
-        source_identity(row): dict(row) for row in prior_review_candidates if isinstance(row, dict)
+        source_identity(row): dict(row)
+        for row in filter_tombstoned_rows(prior_review_candidates, state.tombstones)
+        if isinstance(row, dict)
     }
     state.ranking_registry_rows = [
         *[dict(row) for row in state.active if isinstance(row, dict)],
@@ -993,7 +1002,7 @@ def _dedupe_discovered_candidates(
     local_seen_ids = set(seen_ids)
     local_seen_domains = set(seen_domains)
     local_seen_static_aliases = set(seen_static_aliases)
-    for row in discovered:
+    for row in filter_tombstoned_rows(discovered, state.tombstones):
         stage = str(row.get("discoveryStage") or "provider_pattern")
         row_id = source_identity(row)
         row_domain = adapter_domain_fingerprint(row) or ""
