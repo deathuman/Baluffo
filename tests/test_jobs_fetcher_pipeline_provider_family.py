@@ -332,6 +332,8 @@ def test_json_feed_family_reports_raw_and_filtered_rows() -> None:
         )
 
     assert captured["source_name"] == "lever_sources"
+    assert captured["kwargs"]["family_status"] == ""
+    assert "partial_failure" not in captured["kwargs"]
     assert [row["title"] for row in rows] == ["Gameplay Engineer"]
     detail = captured["kwargs"]["details"][0]
     assert detail["slug"] == "studio-a"

@@ -42,9 +42,9 @@ from .lifecycle import (
     emit_provider_board_progress,
     finalize_provider_board_report,
     mark_provider_board_timeout,
-    provider_failed_board_count,
     provider_family_deadline,
-    provider_http_429_board_count,
+    provider_family_status,
+    provider_partial_failure_summary,
     provider_revalidate_not_modified,
     resolve_provider_board_timeout_s,
     run_provider_board_with_timeout,
@@ -1027,28 +1027,9 @@ def _run_json_feed_sources(
         provider_url=provider_url,
         details=details,
         errors=errors,
-        family_status=_family_status(details, errors),
+        family_status=provider_family_status(details, errors),
     )
     return jobs
-
-
-def _family_status(details: list[dict[str, object]], errors: list[str]) -> str:
-    total = len(details)
-    if total <= 1:
-        return ""
-    failed = provider_failed_board_count(details, errors)
-    succeeded = sum(1 for detail in details if clean_text(detail.get("status")).lower() == "ok")
-    cooling_down = sum(
-        1
-        for detail in details
-        if clean_text(detail.get("status")).lower() == "excluded"
-        and clean_text(detail.get("cacheDecision")) == "cooldown_skip"
-    )
-    if (failed or cooling_down) and (succeeded or cooling_down):
-        return "partial"
-    if failed >= total:
-        return "failed"
-    return ""
 
 
 def _emit_json_feed_diagnostics(
@@ -1060,7 +1041,7 @@ def _emit_json_feed_diagnostics(
     errors: list[str],
     family_status: str = "",
 ) -> None:
-    partial_failure = _partial_failure_summary(details, errors)
+    partial_failure = provider_partial_failure_summary(details, errors)
     if partial_failure is not None:
         set_source_diagnostics(
             f"{registry_adapter}_sources",
@@ -1082,29 +1063,6 @@ def _emit_json_feed_diagnostics(
         partial_errors=errors,
         family_status=family_status,
     )
-
-
-def _partial_failure_summary(
-    details: list[dict[str, object]], errors: list[str]
-) -> dict[str, object] | None:
-    if not errors:
-        return None
-    total = len(details)
-    failed = provider_failed_board_count(details, errors)
-    succeeded = sum(1 for detail in details if clean_text(detail.get("status")).lower() == "ok")
-    http_429 = provider_http_429_board_count(details, errors)
-    summary = f"{failed}/{total} boards failed"
-    if http_429:
-        summary += f" ({http_429} HTTP 429)"
-    return {
-        "summary": summary,
-        "failedBoards": failed,
-        "totalBoards": total,
-        "succeededBoards": succeeded,
-        "skippedBoards": max(0, total - failed - succeeded),
-        "rateLimitedBoards": http_429,
-        "http429Count": http_429,
-    }
 
 
 def _json_feed_plugin(adapter_name: str) -> SimpleAdapterPlugin:
