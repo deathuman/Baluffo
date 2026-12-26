@@ -539,7 +539,10 @@ def main() -> int:
     studio = _clean_text(validated["source"].get("studio")) or studio
     envelope = _run_scrapy(validated)
     _emit_envelope(envelope)
-    return 0 if bool(envelope.get("ok")) else 1
+    # The envelope carries crawl success/failure; a valid JSON envelope is a
+    # successful runner invocation even when the crawl kept zero jobs or was
+    # denied by robots.txt. Only an unhandled crash or invalid input is nonzero.
+    return 0
 
 
 if __name__ == "__main__":

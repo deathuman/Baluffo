@@ -346,19 +346,26 @@ def _run_runner_envelope(
         check=False,
     )
     stderr_text = clean_text(result.stderr.decode("utf-8", errors="replace"))
-    if result.returncode != 0:
-        source_errors.append(f"{source_name}: subprocess exit {result.returncode}")
-    if stderr_text and result.returncode != 0:
-        source_errors.append(f"{source_name}: stderr: {stderr_text[:500]}")
-
     stdout_text = result.stdout.decode("utf-8", errors="replace")
     try:
-        return json.loads(stdout_text), source_errors
+        envelope = json.loads(stdout_text)
     except json.JSONDecodeError as exc:
+        if result.returncode != 0:
+            source_errors.append(f"{source_name}: subprocess exit {result.returncode}")
         source_errors.append(f"{source_name}: JSON parse error: {exc}")
         if stderr_text:
             source_errors.append(f"{source_name}: stderr: {stderr_text[:500]}")
         return {}, source_errors
+    if isinstance(envelope, dict) and "ok" in envelope:
+        # A valid envelope is the runner's result, whatever its exit code.
+        # No-jobs and robots-denied crawls used to exit 1 and turn into
+        # subprocess errors before the envelope was read.
+        return envelope, source_errors
+    if result.returncode != 0:
+        source_errors.append(f"{source_name}: subprocess exit {result.returncode}")
+    if stderr_text and result.returncode != 0:
+        source_errors.append(f"{source_name}: stderr: {stderr_text[:500]}")
+    return envelope, source_errors
 
 
 def _merge_envelope_detail(source_detail: dict[str, Any], envelope_dict: dict[str, Any]) -> None:

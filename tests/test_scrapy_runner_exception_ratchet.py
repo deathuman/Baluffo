@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import io
+import json
 import sys
 import types
 from collections.abc import Iterator
@@ -81,6 +83,30 @@ def _validated_source() -> dict[str, Any]:
             "use_browser": False,
         },
     }
+
+
+def test_scrapy_runner_main_exits_zero_after_a_valid_failure_envelope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    emitted: list[dict[str, Any]] = []
+    envelope = {
+        "ok": False,
+        "jobs": [],
+        "details": [
+            {
+                "status": "error",
+                "error": "Blizzard Entertainment: no entries processed",
+                "classification": "parse_error",
+            }
+        ],
+        "partialErrors": ["Blizzard Entertainment: no entries processed"],
+    }
+    monkeypatch.setattr(runner.sys, "stdin", io.StringIO(json.dumps(_validated_source())))
+    monkeypatch.setattr(runner, "_run_scrapy", lambda _validated: envelope)
+    monkeypatch.setattr(runner, "_emit_envelope", lambda payload: emitted.append(payload))
+
+    assert runner.main() == 0
+    assert emitted == [envelope]
 
 
 def test_scrapy_runner_marks_zero_jobs_crawl_as_not_ok() -> None:
