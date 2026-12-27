@@ -80,7 +80,7 @@
     "tests/test_jobs_fetch_operational_truth.py": 471,
     "tests/test_jobs_fetcher_google_sheets.py": 544,
     "tests/test_jobs_fetcher_parsing.py": 787,
-    "tests/test_job_availability_validator.py": 648,
+    "tests/test_job_availability_validator.py": 719,
     "tests/test_jobs_package.py": 224,
     "tests/test_perf_complete.py": 493,
     "tests/test_pipeline_runtime.py": 473,

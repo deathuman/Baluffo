@@ -309,7 +309,7 @@ def availability_attention(paths: LocalDataPaths, uid: str) -> dict[str, Any]:
     return {"count": len(unread), "events": unread[:200]}
 
 
-_OVERLAY_EVIDENCE_KEYS = ("kind", "confidence", "checkedAt", "source", "httpStatus")
+_OVERLAY_EVIDENCE_KEYS = ("kind", "confidence", "checkedAt", "source", "failedHost", "httpStatus")
 
 # The Saved page polls this projection, and `jobs-lifecycle-state.json` is
 # gzip-backed, so an uncached read decompresses the whole artifact and hands it

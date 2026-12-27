@@ -179,11 +179,15 @@ def apply_direct_availability_evidence(
         return next_entry
 
     if confidence == "unknown":
+        failed_host = clean_text(normalized.get("failedHost"))
+        if not failed_host and kind == "direct_unverified":
+            failed_host = clean_text(normalized.get("source"))
         return _apply_unverified_availability_entry(
             next_entry,
             finished_at=checked_at,
             reason=kind or "direct_unverified",
             now_dt=parse_datetime(checked_at) or datetime.now(UTC),
+            failed_host=failed_host,
         )
     return next_entry
 
@@ -323,7 +327,12 @@ def _apply_non_job_lifecycle_entry(
 
 
 def _apply_unverified_availability_entry(
-    entry: dict[str, Any], *, finished_at: str, reason: str, now_dt: datetime
+    entry: dict[str, Any],
+    *,
+    finished_at: str,
+    reason: str,
+    now_dt: datetime,
+    failed_host: str = "",
 ) -> dict[str, Any]:
     if _normalize_availability_status(entry) == "unavailable":
         return entry
@@ -341,12 +350,18 @@ def _apply_unverified_availability_entry(
     failures = max(0, int(entry.get("consecutiveAvailabilityFailures") or 0)) + 1
     entry["consecutiveAvailabilityFailures"] = failures
     entry["availabilityCheckedAt"] = finished_at
-    entry["availabilityEvidence"] = {
+    previous_evidence = entry.get("availabilityEvidence")
+    previous = previous_evidence if isinstance(previous_evidence, dict) else {}
+    preserved_failed_host = clean_text(failed_host) or clean_text(previous.get("failedHost"))
+    evidence = {
         "kind": reason,
         "confidence": "unknown",
         "checkedAt": finished_at,
         "source": clean_text(entry.get("source")),
     }
+    if preserved_failed_host:
+        evidence["failedHost"] = preserved_failed_host
+    entry["availabilityEvidence"] = evidence
     verified_dt = parse_datetime(entry.get("availabilityVerifiedAt") or entry.get("lastSeenAt"))
     age_days = int((now_dt - verified_dt).total_seconds() // (24 * 60 * 60)) if verified_dt else 0
     if failures >= AVAILABILITY_OVERDUE_FAILURE_COUNT and age_days >= AVAILABILITY_OVERDUE_DAYS:

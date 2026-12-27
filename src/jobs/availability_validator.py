@@ -197,7 +197,13 @@ def _public_http_url(value: str) -> bool:
 
 
 def _evidence(
-    *, kind: str, confidence: str, source: str, checked_at: str, http_status: int | None = None
+    *,
+    kind: str,
+    confidence: str,
+    source: str,
+    checked_at: str,
+    http_status: int | None = None,
+    failed_host: str = "",
 ) -> dict[str, Any]:
     row: dict[str, Any] = {
         "kind": kind,
@@ -207,6 +213,9 @@ def _evidence(
     }
     if isinstance(http_status, int) and 100 <= http_status <= 599:
         row["httpStatus"] = http_status
+    host = str(failed_host or "").strip().casefold()
+    if host:
+        row["failedHost"] = host
     return row
 
 
@@ -399,6 +408,7 @@ def classify_direct_response(
             source=source,
             checked_at=checked,
             http_status=status,
+            failed_host=source,
         )
     if status in {404, 410}:
         return _evidence(
@@ -422,6 +432,7 @@ def classify_direct_response(
             source=source,
             checked_at=checked,
             http_status=status or None,
+            failed_host="" if is_ambiguous_redirect else source,
         )
     if any(marker in text for marker in _ANTI_BOT_MARKERS):
         return _evidence(
@@ -483,6 +494,7 @@ def classify_direct_response(
             source=source,
             checked_at=checked,
             http_status=status,
+            failed_host=source,
         )
     return _evidence(
         kind="direct_unverified",
@@ -490,6 +502,7 @@ def classify_direct_response(
         source=source,
         checked_at=checked,
         http_status=status or None,
+        failed_host=source,
     )
 
 
@@ -534,11 +547,22 @@ class DirectLinkValidator:
             "errorCount": 0.0,
         }
         self._outcome_counts: dict[str, int] = {}
+        self._failures_by_host: dict[str, dict[str, int]] = {}
         self._local = threading.local()
 
     def _add_timing(self, key: str, amount: float = 1.0) -> None:
         with self._timing_lock:
             self._timings[key] = float(self._timings.get(key, 0.0)) + float(amount)
+
+    def _record_failure(self, host: str, *, is_timeout: bool) -> None:
+        counter = "timeoutCount" if is_timeout else "errorCount"
+        normalized_host = str(host or "").strip().casefold() or "direct_link"
+        with self._timing_lock:
+            self._timings[counter] = float(self._timings.get(counter, 0.0)) + 1.0
+            counts = self._failures_by_host.setdefault(
+                normalized_host, {"timeoutCount": 0, "errorCount": 0}
+            )
+            counts[counter] += 1
 
     def timingSnapshot(self) -> dict[str, Any]:
         """Return bounded cumulative phase timings for the last/current checks."""
@@ -546,6 +570,9 @@ class DirectLinkValidator:
         with self._timing_lock:
             timings = dict(self._timings)
             outcomes = dict(self._outcome_counts)
+            failures_by_host = {
+                host: dict(counts) for host, counts in self._failures_by_host.items()
+            }
             client_created = self._client_created
             client_requests = self._client_requests
         checks = int(timings.get("checks") or 0)
@@ -558,6 +585,13 @@ class DirectLinkValidator:
             for key, value in timings.items()
         }
         snapshot["outcomes"] = outcomes
+        snapshot["failuresByHost"] = {
+            host: {
+                "timeoutCount": int(failures_by_host[host].get("timeoutCount") or 0),
+                "errorCount": int(failures_by_host[host].get("errorCount") or 0),
+            }
+            for host in sorted(failures_by_host)
+        }
         snapshot["clientCreatedCount"] = int(client_created)
         snapshot["clientRequestCount"] = int(client_requests)
         for avg_key, total_key in (
@@ -708,12 +742,14 @@ class DirectLinkValidator:
                 isinstance(exc, (TimeoutError, httpx.TimeoutException))
                 or "timeout" in type(exc).__name__.casefold()
             )
-            self._add_timing("timeoutCount" if is_timeout else "errorCount", 1.0)
+            failed_host = urlparse(url).hostname or "direct_link"
+            self._record_failure(failed_host, is_timeout=is_timeout)
             result = _evidence(
                 kind="direct_unverified",
                 confidence="unknown",
-                source=urlparse(url).hostname or "direct_link",
+                source=failed_host,
                 checked_at=checked,
+                failed_host=failed_host,
             )
         finally:
             self._local.validated_url = None

@@ -646,3 +646,74 @@ def test_validator_timeout_count_and_host_pacing(monkeypatch: pytest.MonkeyPatch
         assert all(result["kind"] == "direct_unverified" for result in parallel_results)
     finally:
         parallel_validator.close()
+
+
+def test_unverified_failures_keep_failed_host_and_count_per_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.jobs import availability_validator as validator_module
+    from src.jobs.availability_validator import DirectLinkValidator
+
+    def fake_getaddrinfo(host: str, _port: int, *_args: Any, **_kwargs: Any):
+        return [(None, None, None, None, ("93.184.216.34", 0))]
+
+    monkeypatch.setattr(validator_module.socket, "getaddrinfo", fake_getaddrinfo)
+
+    def transport(url: str, _timeout_s: float, _max_redirects: int) -> DirectResponse:
+        if url.startswith("https://slow.example/"):
+            raise TimeoutError("timed out")
+        if url.startswith("https://broken.example/"):
+            raise OSError("connection reset")
+        if url.startswith("https://busy.example/"):
+            return DirectResponse(503, url)
+        return DirectResponse(200, url, "<p>open</p>")
+
+    validator = DirectLinkValidator(transport=transport, min_domain_interval_s=0.0)
+    try:
+        timeout_one = validator.check("https://slow.example/jobs/1")
+        timeout_two = validator.check("https://slow.example/jobs/2")
+        error_one = validator.check("https://broken.example/jobs/1")
+        http_busy = validator.check("https://busy.example/jobs/1")
+        snapshot = validator.timingSnapshot()
+    finally:
+        validator.close()
+
+    for result, host in (
+        (timeout_one, "slow.example"),
+        (timeout_two, "slow.example"),
+        (error_one, "broken.example"),
+        (http_busy, "busy.example"),
+    ):
+        assert result["kind"] == "direct_unverified"
+        assert result["confidence"] == "unknown"
+        assert result["source"] == host
+        assert result["failedHost"] == host
+    assert http_busy["httpStatus"] == 503
+    assert snapshot["timeoutCount"] == 2
+    assert snapshot["errorCount"] == 1
+    assert snapshot["failuresByHost"] == {
+        "broken.example": {"timeoutCount": 0, "errorCount": 1},
+        "slow.example": {"timeoutCount": 2, "errorCount": 0},
+    }
+
+    entry = {
+        "availabilityId": "availability_hash",
+        "jobLink": "https://slow.example/jobs/1",
+        "source": "google_sheets",
+        "availabilityStatus": "available",
+        "status": "active",
+        "availabilityVerifiedAt": "2026-07-01T10:00:00+00:00",
+    }
+    updated = apply_direct_availability_evidence(entry, timeout_two)
+    evidence = updated["availabilityEvidence"]
+    assert updated["availabilityStatus"] == "available"
+    assert updated["consecutiveAvailabilityFailures"] == 1
+    assert evidence["kind"] == "direct_unverified"
+    assert evidence["confidence"] == "unknown"
+    assert evidence["source"] == "google_sheets"
+    assert evidence["failedHost"] == "slow.example"
+
+    busy_updated = apply_direct_availability_evidence(entry, http_busy)
+    busy_evidence = busy_updated["availabilityEvidence"]
+    assert busy_evidence["source"] == "google_sheets"
+    assert busy_evidence["failedHost"] == "busy.example"

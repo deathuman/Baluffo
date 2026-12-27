@@ -56,6 +56,7 @@ def _normalize_availability_evidence(value: Any) -> dict[str, Any]:
         "confidence": clean_text(source.get("confidence")),
         "checkedAt": clean_text(source.get("checkedAt")),
         "source": clean_text(source.get("source")),
+        "failedHost": clean_text(source.get("failedHost")),
     }
     status = source.get("httpStatus")
     if isinstance(status, int) and 100 <= status <= 599:

@@ -1124,6 +1124,32 @@ class JobAvailabilityService:
             return {}
         return value if isinstance(value, dict) else {}
 
+    @staticmethod
+    def _failures_by_host_delta(
+        start: dict[str, Any], end: dict[str, Any]
+    ) -> dict[str, dict[str, int]]:
+        start_raw = start.get("failuresByHost")
+        end_raw = end.get("failuresByHost")
+        start_map = start_raw if isinstance(start_raw, dict) else {}
+        end_map = end_raw if isinstance(end_raw, dict) else {}
+        delta: dict[str, dict[str, int]] = {}
+        for host in sorted({str(key) for key in start_map} | {str(key) for key in end_map}):
+            start_counts = start_map.get(host)
+            end_counts = end_map.get(host)
+            start_row = start_counts if isinstance(start_counts, dict) else {}
+            end_row = end_counts if isinstance(end_counts, dict) else {}
+            timeouts = max(
+                0,
+                int(end_row.get("timeoutCount") or 0) - int(start_row.get("timeoutCount") or 0),
+            )
+            errors = max(
+                0,
+                int(end_row.get("errorCount") or 0) - int(start_row.get("errorCount") or 0),
+            )
+            if timeouts or errors:
+                delta[host] = {"timeoutCount": timeouts, "errorCount": errors}
+        return delta
+
     def _sweep_health_snapshot(self) -> dict[str, Any]:
         if callable(self._sweep_health_probe):
             try:
@@ -1524,6 +1550,7 @@ class JobAvailabilityService:
             rollingChecksPerSec=rolling_rate,
             timeoutCount=int(validator_now.get("timeoutCount") or 0),
             errorCount=int(validator_now.get("errorCount") or 0),
+            failuresByHost=dict(validator_now.get("failuresByHost") or {}),
             schedulerIdleMs=round(state.phase_totals.get("schedulerIdleMs", 0.0), 1),
             hostSummary=dict(state.host_summary),
             commitTotalMs=round(commit_timings.get("commitTotalMs", 0.0), 1),
@@ -1853,6 +1880,7 @@ class JobAvailabilityService:
             redirectHops=int(_vt("redirectHops")),
             timeoutCount=int(_vt("timeoutCount")),
             errorCount=int(_vt("errorCount")),
+            failuresByHost=self._failures_by_host_delta(validator_start, validator_end),
             checkFailedCount=state.check_failed_count,
             hostSummary=dict(host_summary or {}),
         )
