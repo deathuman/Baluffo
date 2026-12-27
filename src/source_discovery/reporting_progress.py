@@ -6,7 +6,7 @@ from typing import Any
 
 from src.contracts import SCHEMA_VERSION
 from src.shared.json_shapes import as_json_object
-from src.shared.utils import int_or_default, now_iso
+from src.shared.utils import int_or_default, now_iso, parse_iso
 
 from .runtime_metrics import DISCOVERY_TIMING_STAGE_KEYS, build_discovery_runtime_payload
 
@@ -153,6 +153,7 @@ def build_stage_summary(
     pattern_probe_time_budget_s: float = 0.0,
     pattern_probe_done_count: int = 0,
     pattern_probe_waiting_count: int = 0,
+    pattern_probe_oldest_waiting_at: str = "",
     pattern_probe_deferred_count: int = 0,
     pattern_probe_slice_elapsed_ms: int = 0,
     pattern_probe_slice_exhausted: bool = False,
@@ -181,6 +182,15 @@ def build_stage_summary(
         )
     )
     pattern_time_budget = max(0.0, float(pattern_probe_time_budget_s or 0.0))
+    pattern_oldest_at = str(pattern_probe_oldest_waiting_at or "").strip()
+    pattern_oldest_age_seconds: float | None = None
+    if pattern_oldest_at:
+        pattern_then = parse_iso(pattern_oldest_at)
+        pattern_now = parse_iso(now_iso())
+        if pattern_then is not None and pattern_now is not None:
+            pattern_oldest_age_seconds = round(
+                max(0.0, (pattern_now - pattern_then).total_seconds()), 1
+            )
     # Share of the threshold-gated pool that got a probe attempt. The audit
     # baseline was 32 probed / (32 + 9,565 skipped) = 0.33%.
     probe_denominator = int(probed or 0) + int(skipped_low_evidence_probe_count or 0)
@@ -237,6 +247,8 @@ def build_stage_summary(
             "waiting": pattern_waiting,
             "doneThisRun": pattern_done,
             "estimatedRunsToClear": pattern_estimated_runs,
+            "oldestWaitingAt": pattern_oldest_at,
+            "oldestAgeSeconds": pattern_oldest_age_seconds,
             "deferredByTimeSlice": max(0, int(pattern_probe_deferred_count or 0)),
             "timeBudgetSeconds": pattern_time_budget,
             "timeSliceElapsedMs": max(0, int(pattern_probe_slice_elapsed_ms or 0)),
@@ -437,6 +449,7 @@ def write_discovery_progress_report(
     pattern_probe_time_budget_s: float = 0.0,
     pattern_probe_done_count: int = 0,
     pattern_probe_waiting_count: int = 0,
+    pattern_probe_oldest_waiting_at: str = "",
     pattern_probe_deferred_count: int = 0,
     pattern_probe_slice_elapsed_ms: int = 0,
     pattern_probe_slice_exhausted: bool = False,
@@ -482,6 +495,7 @@ def write_discovery_progress_report(
         pattern_probe_time_budget_s=pattern_probe_time_budget_s,
         pattern_probe_done_count=pattern_probe_done_count,
         pattern_probe_waiting_count=pattern_probe_waiting_count,
+        pattern_probe_oldest_waiting_at=pattern_probe_oldest_waiting_at,
         pattern_probe_deferred_count=pattern_probe_deferred_count,
         pattern_probe_slice_elapsed_ms=pattern_probe_slice_elapsed_ms,
         pattern_probe_slice_exhausted=pattern_probe_slice_exhausted,

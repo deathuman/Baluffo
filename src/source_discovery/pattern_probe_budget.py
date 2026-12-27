@@ -106,6 +106,29 @@ def unattempted_count(rows: list[dict[str, Any]], attempts: dict[str, dict[str, 
     return sum(1 for row in rows if source_identity(row) not in attempts)
 
 
+def oldest_waiting_at(
+    rows: list[dict[str, Any]],
+    *,
+    attempts: dict[str, dict[str, Any]],
+    prior_by_id: dict[str, dict[str, Any]],
+) -> str:
+    """Oldest first-seen stamp among rows still unattempted ("" when unknown)."""
+    stamps: list[str] = []
+    for row in rows:
+        identity = source_identity(row)
+        if identity in attempts:
+            continue
+        stamp = _first_seen_at(row, identity=identity, prior_by_id=prior_by_id)
+        if stamp and stamp != _MISSING_AGE:
+            stamps.append(stamp)
+    if not stamps:
+        return ""
+    parsed = [(parsed_ts, stamp) for stamp in stamps if (parsed_ts := _parse_ts(stamp))]
+    if parsed:
+        return min(parsed, key=lambda item: item[0])[1]
+    return min(stamps)
+
+
 def select_rows(
     rows: list[dict[str, Any]],
     *,

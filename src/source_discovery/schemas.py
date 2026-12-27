@@ -63,6 +63,7 @@ class DiscoveryReportSummarySchema(BaseModel):
     patternProbeTimeSliceExhausted: bool = False
     patternProbeBacklog: dict[str, Any] = Field(default_factory=dict)
     pendingReprobe: dict[str, Any] = Field(default_factory=dict)
+    leftover: dict[str, Any] = Field(default_factory=dict)
     probeRatePct: float = 0.0
     adapterCounts: dict[str, int] = Field(default_factory=dict)
     queuedByAdapter: dict[str, int] = Field(default_factory=dict)

@@ -224,6 +224,13 @@ def test_count_cap_limits_pattern_probes_and_reports_backlog() -> None:
             assert summary["patternProbeBacklog"]["waiting"] == 2
             assert summary["patternProbeBacklog"]["doneThisRun"] == 2
             assert summary["patternProbeBacklog"]["estimatedRunsToClear"] == 1
+            assert "oldestWaitingAt" in summary["patternProbeBacklog"]
+            assert "oldestAgeSeconds" in summary["patternProbeBacklog"]
+            assert summary["leftover"]["remainingCount"] == 2
+            assert summary["leftover"]["clearedThisRun"] == 2
+            assert summary["leftover"]["estimatedRunsToClear"] == 1
+            assert summary["leftover"]["byQueue"]["patternProbe"]["remainingCount"] == 2
+            assert "oldestAgeSeconds" in summary["leftover"]
             assert summary["skippedLowEvidenceProbeCount"] == 0
             assert summary["probeRatePct"] == 100.0
             assert summary["thresholds"]["patternProbeBudgetPerRun"] == 2
@@ -304,6 +311,20 @@ def test_pattern_rows_pass_at_measured_score_threshold() -> None:
             assert summary["patternProbeWaitingCount"] == 0
             assert summary["skippedLowEvidenceProbeCount"] == 0
             assert summary["probedCount"] == 2
+
+
+def test_pattern_backlog_reports_oldest_waiting_age() -> None:
+    stamp = "2026-12-10T00:00:00+00:00"
+    rows = [{**_pattern_row(f"studio-{index:02d}"), "discoveredAt": stamp} for index in range(4)]
+    with workspace_tmpdir("source-discovery-pattern-oldest") as root:
+        with override_discovery_runtime(root, studio_seeds=[], static_candidates=[]):
+            report = _run_with_rows(root, rows, budget=1, jobs_found=0)
+            backlog = report["summary"]["patternProbeBacklog"]
+            assert backlog["waiting"] == 3
+            assert backlog["oldestWaitingAt"] == stamp
+            assert backlog["oldestAgeSeconds"] is not None
+            assert backlog["oldestAgeSeconds"] > 0
+            assert report["summary"]["leftover"]["oldestAgeSeconds"] == backlog["oldestAgeSeconds"]
 
 
 def test_queue_caps_still_win_after_the_budget_picks_rows() -> None:

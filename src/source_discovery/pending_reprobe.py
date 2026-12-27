@@ -150,6 +150,10 @@ class PendingReprobeSelection:
     settled_count: int = 0
     settled_by_reason: dict[str, int] = field(default_factory=dict)
     stale_count: int = 0
+    oldest_evidence_at: str = ""
+    oldest_age_seconds: float | None = None
+    oldest_unselected_at: str = ""
+    oldest_unselected_age_seconds: float | None = None
 
 
 def _attempt_stamps(row: Mapping[str, Any]) -> tuple[str, str]:
@@ -170,6 +174,18 @@ def _age_hours(stamp: str, *, at: str) -> float | None:
     if then is None or now is None:
         return None
     return (now - then).total_seconds() / 3600.0
+
+
+def evidence_stamp(row: Mapping[str, Any]) -> str:
+    """The row's stored probe-evidence timestamp (oldest age source)."""
+    return _attempt_stamps(row)[0]
+
+
+def waiting_age_seconds(row: Mapping[str, Any], *, at: str) -> float | None:
+    """Age in seconds of a waiting row's stored evidence, or None when unknown."""
+    stamp = evidence_stamp(row)
+    hours = _age_hours(stamp, at=at) if stamp else None
+    return None if hours is None else round(hours * 3600.0, 1)
 
 
 def _probe_status_code(row: Mapping[str, Any]) -> int | None:
@@ -305,19 +321,36 @@ def select_stale_rows(
     settled: dict[str, int] = {}
     stale_count = 0
     max_selected = max(0, int(limit))
+    oldest_evidence_at = ""
+    oldest_age_seconds: float | None = None
+    oldest_unselected_at = ""
+    oldest_unselected_age_seconds: float | None = None
     for row in ordered:
         reason = settled_reason(row, at=at)
         if reason:
             settled[reason] = settled.get(reason, 0) + 1
             continue
         stale_count += 1
+        stamp = evidence_stamp(row)
+        age_hours = _age_hours(stamp, at=at) if stamp else None
+        age_seconds = None if age_hours is None else round(age_hours * 3600.0, 1)
+        if stale_count == 1:
+            oldest_evidence_at = stamp
+            oldest_age_seconds = age_seconds
         if len(selected) < max_selected:
             selected.append(row)
+        elif not oldest_unselected_at:
+            oldest_unselected_at = stamp
+            oldest_unselected_age_seconds = age_seconds
     return PendingReprobeSelection(
         rows=selected,
         settled_count=sum(settled.values()),
         settled_by_reason=settled,
         stale_count=stale_count,
+        oldest_evidence_at=oldest_evidence_at,
+        oldest_age_seconds=oldest_age_seconds,
+        oldest_unselected_at=oldest_unselected_at,
+        oldest_unselected_age_seconds=oldest_unselected_age_seconds,
     )
 
 

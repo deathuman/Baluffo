@@ -258,6 +258,8 @@ def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunSt
         "queuedForNextRun": int(selection.stale_count),
         "doneThisRun": 0,
         "estimatedRunsToClear": pending_reprobe.estimate_runs_to_clear(selection.stale_count, 0),
+        "oldestWaitingAt": selection.oldest_evidence_at if selection.stale_count else "",
+        "oldestAgeSeconds": selection.oldest_age_seconds if selection.stale_count else None,
         "deferredByTimeSlice": 0,
         "timeBudgetSeconds": float(policy.time_budget_s),
         "timeSliceElapsedMs": 0,
@@ -340,6 +342,13 @@ def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunSt
     state.pending_reprobe_ids = probed_ids
     reprobed = len(results)
     waiting = max(0, int(selection.stale_count) - reprobed)
+    waiting_rows = selection.rows[len(attempted_inputs) :]
+    if waiting_rows:
+        oldest_waiting_at = pending_reprobe.evidence_stamp(waiting_rows[0])
+        oldest_waiting_age = pending_reprobe.waiting_age_seconds(waiting_rows[0], at=reprobe_at)
+    else:
+        oldest_waiting_at = selection.oldest_unselected_at
+        oldest_waiting_age = selection.oldest_unselected_age_seconds
     state.pending_reprobe = {
         **dict(state.pending_reprobe),
         "reprobed": reprobed,
@@ -350,6 +359,8 @@ def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunSt
         "queuedForNextRun": waiting,
         "doneThisRun": reprobed,
         "estimatedRunsToClear": pending_reprobe.estimate_runs_to_clear(waiting, reprobed),
+        "oldestWaitingAt": oldest_waiting_at if waiting else "",
+        "oldestAgeSeconds": oldest_waiting_age if waiting else None,
         "deferredByTimeSlice": len(remaining_inputs),
         "timeBudgetSeconds": float(policy.time_budget_s),
         "timeSliceElapsedMs": max(0, int((_monotonic() - slice_started) * 1000)),
@@ -388,6 +399,104 @@ def _publish_pending_reprobe_counts(
     counters["approved"] = approved
     counters["keptPending"] = max(0, int(counters.get("reprobed") or 0) - approved)
     summary["pendingReprobe"] = counters
+    summary["leftover"] = _build_leftover_summary(summary)
+
+
+def _leftover_runs(*, remaining: int, estimate: Any) -> int | None:
+    if remaining <= 0:
+        return 0
+    if estimate is None:
+        return None
+    return max(1, int(estimate))
+
+
+def _leftover_count(value: Any) -> int:
+    if value is None:
+        return 0
+    return max(0, int(value))
+
+
+def _build_leftover_summary(summary: dict[str, Any]) -> dict[str, Any]:
+    """Aggregate the queues a limit leaves for later runs, with oldest age.
+
+    Report-only diagnostic: remaining count, cleared this run, runs to clear and
+    the oldest waiting age, plus the per-queue split. Never a registry field.
+    """
+    backlog = summary.get("patternProbeBacklog")
+    backlog_dict = backlog if isinstance(backlog, dict) else {}
+    pattern_remaining = _leftover_count(
+        backlog_dict.get("waiting")
+        if backlog_dict.get("waiting") is not None
+        else summary.get("patternProbeWaitingCount")
+    )
+    pattern_done = _leftover_count(
+        backlog_dict.get("doneThisRun")
+        if backlog_dict.get("doneThisRun") is not None
+        else summary.get("patternProbeDoneCount")
+    )
+    pattern_estimate = backlog_dict.get("estimatedRunsToClear")
+    if pattern_estimate is None:
+        pattern_estimate = summary.get("patternProbeEstimatedRunsToClear")
+    pattern_oldest_at = str(backlog_dict.get("oldestWaitingAt") or "")
+    pattern_oldest_age = backlog_dict.get("oldestAgeSeconds")
+    if pattern_oldest_age is not None:
+        pattern_oldest_age = round(max(0.0, float(pattern_oldest_age)), 1)
+
+    reprobe = summary.get("pendingReprobe")
+    reprobe_dict = reprobe if isinstance(reprobe, dict) else {}
+    reprobe_remaining = _leftover_count(reprobe_dict.get("waiting"))
+    reprobe_done = _leftover_count(
+        reprobe_dict.get("doneThisRun")
+        if reprobe_dict.get("doneThisRun") is not None
+        else reprobe_dict.get("reprobed")
+    )
+    reprobe_estimate = reprobe_dict.get("estimatedRunsToClear")
+    reprobe_oldest_at = str(reprobe_dict.get("oldestWaitingAt") or "")
+    reprobe_oldest_age = reprobe_dict.get("oldestAgeSeconds")
+    if reprobe_oldest_age is not None:
+        reprobe_oldest_age = round(max(0.0, float(reprobe_oldest_age)), 1)
+
+    pattern_runs = _leftover_runs(remaining=pattern_remaining, estimate=pattern_estimate)
+    reprobe_runs = _leftover_runs(remaining=reprobe_remaining, estimate=reprobe_estimate)
+    remaining_total = pattern_remaining + reprobe_remaining
+    queue_runs: list[int] = []
+    missing_estimate = False
+    for count, value in ((pattern_remaining, pattern_runs), (reprobe_remaining, reprobe_runs)):
+        if count <= 0:
+            continue
+        if value is None:
+            missing_estimate = True
+            break
+        queue_runs.append(int(value))
+    if remaining_total <= 0:
+        runs_total: int | None = 0
+    elif missing_estimate:
+        runs_total = None
+    else:
+        runs_total = max(queue_runs) if queue_runs else 0
+    ages = [age for age in (pattern_oldest_age, reprobe_oldest_age) if age is not None]
+    return {
+        "remainingCount": remaining_total,
+        "clearedThisRun": pattern_done + reprobe_done,
+        "estimatedRunsToClear": runs_total,
+        "oldestAgeSeconds": max(ages) if ages else None,
+        "byQueue": {
+            "patternProbe": {
+                "remainingCount": pattern_remaining,
+                "clearedThisRun": pattern_done,
+                "estimatedRunsToClear": pattern_runs,
+                "oldestWaitingAt": pattern_oldest_at,
+                "oldestAgeSeconds": pattern_oldest_age,
+            },
+            "pendingReprobe": {
+                "remainingCount": reprobe_remaining,
+                "clearedThisRun": reprobe_done,
+                "estimatedRunsToClear": reprobe_runs,
+                "oldestWaitingAt": reprobe_oldest_at,
+                "oldestAgeSeconds": reprobe_oldest_age,
+            },
+        },
+    }
 
 
 def _build_failure_counter(failures: list[dict[str, Any]]) -> Counter[str]:
@@ -548,6 +657,7 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
         pattern_probe_time_budget_s=state.pattern_probe_time_budget_s,
         pattern_probe_done_count=state.pattern_probe_done_count,
         pattern_probe_waiting_count=state.pattern_probe_waiting_count,
+        pattern_probe_oldest_waiting_at=state.pattern_probe_oldest_waiting_at,
         pattern_probe_deferred_count=state.pattern_probe_deferred_count,
         pattern_probe_slice_elapsed_ms=state.pattern_probe_slice_elapsed_ms,
         pattern_probe_slice_exhausted=state.pattern_probe_slice_exhausted,
@@ -574,6 +684,7 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
     summary.update(staged_pending_pool)
     summary["gamedevmapAudit"] = dict(state.gamedevmap_audit_summary)
     summary["pendingReprobe"] = dict(state.pending_reprobe)
+    summary["leftover"] = _build_leftover_summary(summary)
     summary["directoryAudits"] = dict(state.directory_audit_summaries)
     summary["registryWriteDedupeCount"] = int(registry_write_dedupe["duplicateCount"])
     summary["registryWriteDedupeByState"] = dict(registry_write_dedupe.get("byMatchedState") or {})

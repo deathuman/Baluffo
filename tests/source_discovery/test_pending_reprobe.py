@@ -548,6 +548,8 @@ def test_finalize_publishes_zero_counters_when_nothing_is_stale(tmp_path: Path) 
         "queuedForNextRun": 0,
         "doneThisRun": 0,
         "estimatedRunsToClear": 0,
+        "oldestWaitingAt": "",
+        "oldestAgeSeconds": None,
         "deferredByTimeSlice": 0,
         "timeBudgetSeconds": 30.0,
         "timeSliceElapsedMs": 0,
@@ -648,6 +650,17 @@ def test_finalize_pending_reprobe_time_slice_keeps_leftover_queued(
     assert counters["timeBudgetSeconds"] == 30.0
     assert counters["timeSliceElapsedMs"] == 30000
     assert counters["timeSliceExhausted"] is True
+    # The 40 oldest rows were probed (indexes 59..20); the oldest waiting row is
+    # index 19, whose evidence is 91 hours old at the run timestamp.
+    assert counters["oldestWaitingAt"] == _ago(91)
+    assert counters["oldestAgeSeconds"] == pytest.approx(91 * 3600.0, abs=0.1)
+    leftover = report["summary"]["leftover"]
+    assert leftover["remainingCount"] == 20
+    assert leftover["clearedThisRun"] == 40
+    assert leftover["estimatedRunsToClear"] == 1
+    assert leftover["oldestAgeSeconds"] == pytest.approx(91 * 3600.0, abs=0.1)
+    assert leftover["byQueue"]["pendingReprobe"]["remainingCount"] == 20
+    assert leftover["byQueue"]["patternProbe"]["remainingCount"] == 0
     untouched = [
         row
         for row in state.pending_existing
