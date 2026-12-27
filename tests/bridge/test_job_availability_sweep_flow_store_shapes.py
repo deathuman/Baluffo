@@ -9,6 +9,7 @@ progress.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -19,12 +20,15 @@ import src.bridge.task_launch_jobs_feed as jobs_feed_module
 from src.bridge import job_availability_service as availability_service_module
 from src.bridge.job_availability_service import JobAvailabilityService
 from src.bridge.task_launch_jobs_feed import run_non_game_feed_cleanup
+from src.jobs.data_quality_check import DATA_QUALITY_LATEST_FILENAME
 from src.jobs.state_lifecycle import read_job_lifecycle_state
 from src.shared.json_io import read_json
+from src.storage import BaluffoStore, JobRuntimeStore
 from tests.helpers.lifecycle_owner_checks import assert_no_tombstone_points_at_archived_row
 from tests.helpers.pipeline_store_shapes import (
     CHECKPOINT_NAME,
     HISTORY_NAME,
+    PLAN_NAME,
     TOMBSTONE_NAME,
     StoreShape,
     StoreShapeBuilder,
@@ -40,6 +44,7 @@ from tests.helpers.pipeline_store_shapes import (
     wait_for_sweep,
     write_sweep_progress_shape,
 )
+from tests.helpers.task_lifecycle import admin_task_lifecycle
 
 
 def _links_by_availability_id(data_dir: Path) -> dict[str, str]:
@@ -94,6 +99,127 @@ def _raw_tombstone_rows(data_dir: Path) -> dict[str, Any]:
     payload = read_json(data_dir / TOMBSTONE_NAME, {})
     rows = payload.get("rows") if isinstance(payload, dict) else None
     return rows if isinstance(rows, dict) else {}
+
+
+def _current_feed_generation(data_dir: Path) -> str:
+    with BaluffoStore(data_dir) as storage:
+        return str(JobRuntimeStore(storage).current_generation() or "")
+
+
+def test_cleanup_and_sweep_publishes_refresh_data_quality(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    builder = StoreShapeBuilder(data_dir, sqlite=True)
+    feed_ids = builder.add_feed_jobs(3)
+    non_game_id = "availability_non_game_0001"
+    non_game_row = make_store_row(
+        non_game_id,
+        index=10,
+        title="Shift Manager",
+        company="Dominos",
+        source="google_sheets",
+    )
+    non_game_row["sector"] = "Tech"
+    builder.feed_rows.append(non_game_row)
+    builder.lifecycle[f"job-{non_game_id}"] = lifecycle_entry_for_row(non_game_row)
+    shape = builder.build()
+    seed_generation = _current_feed_generation(data_dir)
+
+    # Hold the sweep until the cleanup publish has refreshed data quality.
+    empty_plan = dict(shape.plan)
+    empty_plan["rows"] = []
+    (data_dir / PLAN_NAME).write_text(json.dumps(empty_plan), encoding="utf-8")
+
+    links = _links_by_availability_id(data_dir)
+    closed_id = feed_ids[0]
+    policy = {link: "live" for link in links.values()}
+    policy[links[closed_id]] = "closed"
+    lifecycle = admin_task_lifecycle(data_dir / "admin-task-lifecycle.json")
+    logs: list[tuple[str, str, dict[str, Any]]] = []
+    service = JobAvailabilityService(
+        data_dir=data_dir,
+        local_store_factory=lambda: None,
+        validator=_policy_validator(policy),
+        enforce_direct=True,
+        apply_batch_size=2,
+        task_lifecycle=lifecycle,
+        bridge_log=lambda level, event, **fields: logs.append((level, event, fields)),
+    )
+
+    published = service.post_pipeline_publication({"runId": "pipeline_fix1"})
+    cleanup = published["nonGameCleanup"]
+    assert cleanup["ok"] is True
+    assert cleanup["removed"] == 1
+    cleanup_feed_rows = read_json(data_dir / "jobs-unified.json", [])
+    assert len(cleanup_feed_rows) == len(feed_ids)
+    cleanup_latest = read_json(data_dir / DATA_QUALITY_LATEST_FILENAME, {})
+    cleanup_integrity = cleanup_latest["feedPublishIntegrity"]
+    cleanup_generation = _current_feed_generation(data_dir)
+    assert cleanup_generation
+    assert cleanup_generation != seed_generation
+    assert cleanup_latest["totalRows"] == len(cleanup_feed_rows) == 3
+    assert cleanup_integrity["generation"] == cleanup_generation
+    assert cleanup_integrity["ok"] is True
+    assert cleanup_integrity["feedRowCount"] == 3
+    assert cleanup_integrity["dbRowCount"] == 3
+    assert cleanup_integrity["feedStateRowCount"] == 3
+    assert cleanup_latest["runId"] == cleanup["applied"]["runId"]
+    assert cleanup_latest["sourceTaskType"] == "non_game_cleanup"
+
+    sweep_plan = dict(shape.plan)
+    feed_id_set = set(feed_ids)
+    sweep_plan["rows"] = [
+        row
+        for row in shape.plan.get("rows") or []
+        if str(row.get("availabilityId") or "") in feed_id_set
+    ]
+    (data_dir / PLAN_NAME).write_text(
+        json.dumps(sweep_plan, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
+    )
+    started = service.start_sweep_from_plan(max_concurrent=2)
+    assert started["planned"] == len(feed_ids)
+    assert wait_for_sweep(service, timeout_s=60.0)
+
+    sweep_feed_rows = read_json(data_dir / "jobs-unified.json", [])
+    assert len(sweep_feed_rows) == len(feed_ids) - 1 == 2
+    sweep_latest = read_json(data_dir / DATA_QUALITY_LATEST_FILENAME, {})
+    sweep_integrity = sweep_latest["feedPublishIntegrity"]
+    sweep_generation = _current_feed_generation(data_dir)
+    assert sweep_generation == cleanup_generation
+    assert sweep_latest["totalRows"] == len(sweep_feed_rows) == 2
+    assert sweep_integrity["generation"] == sweep_generation
+    assert sweep_integrity["ok"] is True
+    assert sweep_integrity["feedRowCount"] == 2
+    assert sweep_integrity["dbRowCount"] == 2
+    assert sweep_integrity["feedStateRowCount"] == 2
+    assert sweep_latest["runId"] != cleanup_latest["runId"]
+    assert str(sweep_latest["runId"]).startswith("sweep_")
+    assert sweep_latest["sourceTaskType"] == "availability_sweep"
+
+    activity_rows = {
+        str(row.get("runId") or ""): row
+        for row in lifecycle.rows()
+        if str(row.get("taskType") or "") == "data_quality"
+    }
+    cleanup_activity = activity_rows[f"data_quality_{cleanup_latest['runId']}"]
+    assert cleanup_activity["summary"]["sourceTaskType"] == "non_game_cleanup"
+    assert cleanup_activity["summary"]["totalRows"] == 3
+    sweep_activity = activity_rows[f"data_quality_{sweep_latest['runId']}"]
+    assert sweep_activity["summary"]["sourceTaskType"] == "availability_sweep"
+    assert sweep_activity["summary"]["totalRows"] == 2
+
+    completed = [
+        fields
+        for _level, event, fields in logs
+        if event == "jobs_feed_publish_data_quality_completed"
+    ]
+    assert any(
+        fields.get("sourceTaskType") == "non_game_cleanup" and fields.get("totalRows") == 3
+        for fields in completed
+    )
+    assert any(
+        fields.get("sourceTaskType") == "availability_sweep" and fields.get("totalRows") == 2
+        for fields in completed
+    )
 
 
 @pytest.mark.parametrize("sqlite", [False, True], ids=["json", "sqlite"])

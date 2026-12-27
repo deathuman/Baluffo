@@ -33,6 +33,7 @@ TASK_TYPE = "data_quality"
 DATA_QUALITY_CHECK_TIMEOUT_S = 120.0
 _EXPECTED_ERRORS = (OSError, RuntimeError, TypeError, ValueError)
 _EXISTING_ROW_STATUSES = frozenset({"succeeded", "failed", "canceled", "orphaned"})
+_RUN_LOCK = threading.Lock()
 
 
 def data_quality_activity_run_id(source_run_id: str) -> str:
@@ -475,6 +476,18 @@ class DataQualityService:
             return False
 
     def run(
+        self,
+        *,
+        run_id: str = "",
+        task_type: str = "pipeline",
+        timeout_s: float | None = None,
+    ) -> dict[str, Any]:
+        # Serialize runs so an older check cannot overwrite the latest sidecar
+        # after a newer publish's check has already written it.
+        with _RUN_LOCK:
+            return self._run_serialized(run_id=run_id, task_type=task_type, timeout_s=timeout_s)
+
+    def _run_serialized(
         self,
         *,
         run_id: str = "",

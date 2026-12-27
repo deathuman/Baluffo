@@ -189,7 +189,10 @@ ready rows exist or 120 s have passed since the last commit, with a 30 s minimum
 stay at 4,000 rows, and pool-end and stop flush remain. Each commit calls one feed rewrite and
 holds the apply and feed locks only during apply/commit. Batch and terminal log events include
 commit sub-phase times, scheduler idle, rolling checks/s (the interval since the prior commit),
-timeout/error counts, validator phase times, and host distribution. The sweep resolves canonical
+timeout/error counts, validator phase times, and host distribution. Every row-changing sweep batch
+commit, post-sweep cleanup and post-pipeline cleanup refreshes data quality and publish integrity
+on the current feed with a unique publish run id, a 30 s check timeout, and a new `data_quality`
+Operations row; `jobs-data-quality-latest.json` then matches the feed generation and row count. The sweep resolves canonical
 lifecycle rows and custom-saved manifest rows once into an `availabilityId` target map; commit
 still reloads the authoritative latest state and checks staleness. `max_concurrent=None` is auto:
 start at 4 workers, size the pool to

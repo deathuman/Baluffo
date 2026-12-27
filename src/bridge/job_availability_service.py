@@ -28,6 +28,8 @@ from src.shared.utils import now_iso
 LOGGER = logging.getLogger(__name__)
 
 AVAILABILITY_SWEEP_TASK_TYPE = "availability_sweep"
+NON_GAME_CLEANUP_TASK_TYPE = "non_game_cleanup"
+FEED_CHANGE_DATA_QUALITY_TIMEOUT_S = 30.0
 SWEEP_PROGRESS_FILENAME = "jobs-availability-sweep-progress.json"
 # Commit one check batch at a time so evidence, checkpoints, lifecycle and feed
 # advance together. This is a transaction/resume granularity, not a work cap:
@@ -1417,7 +1419,9 @@ class JobAvailabilityService:
             pending_ids=[aid for aid in all_ids_order if aid not in state.completed_set],
         )
 
-    def _start_sweep_commit(self, state: _SweepRunState, trigger: str) -> None:
+    def _start_sweep_commit(
+        self, state: _SweepRunState, trigger: str, *, data_quality_run_id: str = ""
+    ) -> None:
         limit = max(1, int(self._sweep_apply_batch_size))
         state.commit_ids = list(state.unflushed_ids[:limit])
         batch_results = list(state.unflushed_results[:limit])
@@ -1431,7 +1435,10 @@ class JobAvailabilityService:
             timings: dict[str, float] = {}
             try:
                 applied_count, closed_delta = self._apply_checked_evidence_batch(
-                    batch_results, stop_on_finalize_pending=True, timings=timings
+                    batch_results,
+                    stop_on_finalize_pending=True,
+                    timings=timings,
+                    data_quality_run_id=data_quality_run_id,
                 )
             except _SweepStopPending:
                 raise
@@ -1547,7 +1554,11 @@ class JobAvailabilityService:
         trigger = self._sweep_flush_decision(state)
         if not trigger:
             return
-        self._start_sweep_commit(state, trigger)
+        self._start_sweep_commit(
+            state,
+            trigger,
+            data_quality_run_id=f"{run_id}_commit_{state.commit_count + 1}",
+        )
 
     def _sweep_loop(
         self,
@@ -1628,7 +1639,7 @@ class JobAvailabilityService:
             if not state.left_reason:
                 self._maybe_adapt_sweep_concurrency(state)
 
-    def _flush_sweep_on_stop(self, state: _SweepRunState) -> None:
+    def _flush_sweep_on_stop(self, state: _SweepRunState, *, run_id: str = "") -> None:
         blocked = {"finalize_pending", "apply_failed", "sweep_failed"}
         if not state.left_reason or not state.unflushed_ids or state.left_reason in blocked:
             return
@@ -1641,6 +1652,7 @@ class JobAvailabilityService:
                 state.unflushed_results,
                 stop_on_finalize_pending=True,
                 timings=commit_timings,
+                data_quality_run_id=f"{run_id}_flush" if run_id else "",
             )
         except _SweepStopPending as exc:
             state.left_reason = str(exc) or "finalize_pending"
@@ -1735,7 +1747,7 @@ class JobAvailabilityService:
                     pipeline_run_id=pipeline_run_id,
                     mode=mode,
                 )
-                self._flush_sweep_on_stop(state)
+                self._flush_sweep_on_stop(state, run_id=run_id)
             except Exception:
                 LOGGER.exception("availability sweep failed")
                 if not state.left_reason:
@@ -2463,6 +2475,71 @@ class JobAvailabilityService:
             save_json_atomic=_save_json_atomic,
         )
 
+    def _run_sweep_feed_data_quality_if_changed(
+        self,
+        feed_reconciliation: tuple[JobsFeedContext, JobsFeedReconciliationSnapshot] | None,
+        *,
+        data_quality_run_id: str,
+    ) -> None:
+        if feed_reconciliation is None:
+            return
+        snapshot = feed_reconciliation[1]
+        if not bool(getattr(snapshot, "feed_changed", False)):
+            return
+        self._run_feed_data_quality_after_feed_change(
+            source_run_id=data_quality_run_id or f"availability_sweep_{uuid.uuid4().hex[:12]}",
+            source_task_type=AVAILABILITY_SWEEP_TASK_TYPE,
+        )
+
+    def _run_feed_data_quality_after_feed_change(
+        self, *, source_run_id: str, source_task_type: str
+    ) -> dict[str, Any] | None:
+        """Refresh data quality and publish integrity after a row-changing publish."""
+        from src.bridge.data_quality_service import DataQualityService
+
+        def _save_json_atomic(path: Path, payload: Any) -> None:
+            write_atomic_if_changed(
+                path, json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+            )
+
+        bridge_log = self._bridge_log if callable(self._bridge_log) else (lambda *_a, **_k: None)
+        try:
+            result = DataQualityService(
+                feed_path=self.data_dir / "jobs-unified.json",
+                lifecycle=self._task_lifecycle,
+                now_iso=now_iso,
+                bridge_log=bridge_log,
+                timeout_s=FEED_CHANGE_DATA_QUALITY_TIMEOUT_S,
+                save_json_atomic=_save_json_atomic,
+            ).run(
+                run_id=source_run_id,
+                task_type=source_task_type,
+                timeout_s=FEED_CHANGE_DATA_QUALITY_TIMEOUT_S,
+            )
+        except Exception as exc:
+            self._log_sweep_event(
+                "warning",
+                "jobs_feed_publish_data_quality_failed",
+                sourceRunId=source_run_id,
+                sourceTaskType=source_task_type,
+                error=str(exc),
+            )
+            return None
+        integrity = result.get("feedPublishIntegrity")
+        integrity_fields = integrity if isinstance(integrity, dict) else {}
+        self._log_sweep_event(
+            "info",
+            "jobs_feed_publish_data_quality_completed",
+            sourceRunId=source_run_id,
+            sourceTaskType=source_task_type,
+            status=str(result.get("status") or ""),
+            totalRows=int(result.get("totalRows") or 0),
+            activityRecorded=bool(result.get("activityRecorded")),
+            generation=str(integrity_fields.get("generation") or ""),
+            feedPublishIntegrityOk=bool(integrity_fields.get("ok")),
+        )
+        return result
+
     def _run_non_game_feed_cleanup(self, *, trigger: str) -> dict[str, Any]:
         """Run the dry run, then apply the shared non-game cleanup.
 
@@ -2488,7 +2565,8 @@ class JobAvailabilityService:
                 "removed": 0,
                 "leftovers": 0,
             }
-        return {
+        removed = int(applied.get("removed") or 0)
+        result = {
             "ok": bool(applied.get("ok")),
             "trigger": trigger,
             "mode": applied.get("mode") or dry_run.get("mode") or "",
@@ -2496,13 +2574,22 @@ class JobAvailabilityService:
             "safe": int(dry_run.get("safe") or 0),
             "doubtful": int(dry_run.get("doubtful") or 0),
             "gameDevHeld": int(dry_run.get("gameDevHeld") or 0),
-            "removed": int(applied.get("removed") or 0),
+            "removed": removed,
             "kept": int(applied.get("kept") or 0),
             "leftovers": int(applied.get("leftovers") or 0),
             "dryRun": dry_run,
             "applied": applied,
             "error": str(applied.get("error") or ""),
         }
+        if result["ok"] and removed > 0:
+            cleanup_run_id = str(
+                applied.get("runId") or f"non_game_cleanup_{uuid.uuid4().hex[:12]}"
+            )
+            self._run_feed_data_quality_after_feed_change(
+                source_run_id=cleanup_run_id,
+                source_task_type=NON_GAME_CLEANUP_TASK_TYPE,
+            )
+        return result
 
     def _rewrite_feeds(
         self, availability_id: str, entry: dict[str, Any]
@@ -2969,6 +3056,7 @@ class JobAvailabilityService:
         *,
         stop_on_finalize_pending: bool = False,
         timings: dict[str, float] | None = None,
+        data_quality_run_id: str = "",
     ) -> tuple[int, int]:
         if not results:
             return 0, 0
@@ -3029,7 +3117,10 @@ class JobAvailabilityService:
                     self._restore_profile_reports_for_live(availability_id, evidence)
                 _add_timing("projectMs", project_started)
                 closed_count = sum(1 for item in applied_items if item[3])
-                return len(applied_items), closed_count
+            self._run_sweep_feed_data_quality_if_changed(
+                feed_reconciliation, data_quality_run_id=data_quality_run_id
+            )
+            return len(applied_items), closed_count
         finally:
             if timings is not None:
                 timings["commitTotalMs"] = (

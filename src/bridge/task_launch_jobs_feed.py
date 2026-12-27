@@ -102,6 +102,8 @@ class JobsFeedReconciliationSnapshot:
     # Tombstone rows staged for this feed transition; the lifecycle owner
     # writes them with the matching lifecycle rows.
     tombstones: dict[str, dict[str, Any]] | None = None
+    # True when the publish wrote a different set of feed rows (upsert/delete).
+    feed_changed: bool = False
 
 
 _EXPORT_STATE_LOCK = threading.Lock()
@@ -650,21 +652,28 @@ def _record_skipped_feed_transitions(ctx: JobsFeedContext, skipped: dict[str, st
         )
 
 
-def _write_json_feed_exports(ctx: JobsFeedContext, rows: list[dict[str, Any]]) -> None:
-    write_atomic_if_changed(
+def _write_json_feed_exports(ctx: JobsFeedContext, rows: list[dict[str, Any]]) -> bool:
+    changed = write_atomic_if_changed(
         _jobs_feed_path(ctx.jobs_fetch_report),
         serialize_rows_for_json(rows, jobs_common_config.OUTPUT_FIELDS),
     )
-    write_atomic_if_changed(
-        _jobs_feed_light_path(ctx.jobs_fetch_report),
-        serialize_rows_for_json(rows, jobs_common_config.LIGHTWEIGHT_OUTPUT_FIELDS),
+    changed = (
+        write_atomic_if_changed(
+            _jobs_feed_light_path(ctx.jobs_fetch_report),
+            serialize_rows_for_json(rows, jobs_common_config.LIGHTWEIGHT_OUTPUT_FIELDS),
+        )
+        or changed
     )
-    write_atomic_if_changed(
-        _jobs_feed_startup_path(ctx.jobs_fetch_report),
-        serialize_rows_for_json(
-            rows[:STARTUP_FEED_EXPORT_LIMIT], jobs_common_config.LIGHTWEIGHT_OUTPUT_FIELDS
-        ),
+    changed = (
+        write_atomic_if_changed(
+            _jobs_feed_startup_path(ctx.jobs_fetch_report),
+            serialize_rows_for_json(
+                rows[:STARTUP_FEED_EXPORT_LIMIT], jobs_common_config.LIGHTWEIGHT_OUTPUT_FIELDS
+            ),
+        )
+        or changed
     )
+    return changed
 
 
 def _publish_sqlite_batch_availability(
@@ -688,8 +697,9 @@ def _publish_sqlite_batch_availability(
         upserts, delete_ids, skipped = _availability_updated_subset(
             matched_rows, safe_entries, tombstones
         )
+        feed_changed = bool(upserts or delete_ids)
         backup = None
-        if upserts or delete_ids:
+        if feed_changed:
             backup = runtime_store.backup_availability_rows(set(safe_entries))
             runtime_store.apply_availability_row_changes(
                 run_id=f"availability_{uuid.uuid4().hex}",
@@ -719,7 +729,13 @@ def _publish_sqlite_batch_availability(
             "availability_sweep.feed_export", (time.perf_counter() - export_started) * 1000.0
         )
         _record_skipped_feed_transitions(ctx, skipped)
-        return replace(snapshot, skipped=skipped, feed_backup=backup, tombstones=tombstones)
+        return replace(
+            snapshot,
+            skipped=skipped,
+            feed_backup=backup,
+            tombstones=tombstones,
+            feed_changed=feed_changed,
+        )
     except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
         rollback_jobs_feed_reconciliation(ctx, snapshot)
         _record_jobs_feed_diagnostic(
@@ -808,9 +824,14 @@ def _reconcile_jobs_feed_availability_batch_locked(
             next_rows, tombstones, skipped = _availability_updated_rows_batch(
                 rows, safe_entries, tombstones
             )
-            _write_json_feed_exports(ctx, next_rows)
+            changed = _write_json_feed_exports(ctx, next_rows)
             _record_skipped_feed_transitions(ctx, skipped)
-            return replace(snapshot, skipped=skipped, tombstones=tombstones)
+            return replace(
+                snapshot,
+                skipped=skipped,
+                tombstones=tombstones,
+                feed_changed=changed,
+            )
         except (RuntimeError, OSError, TypeError, ValueError) as exc:
             _record_jobs_feed_diagnostic(
                 ctx,
@@ -864,6 +885,7 @@ def _non_game_cleanup_result(dry_run: bool, trigger: str) -> dict[str, Any]:
         "ok": False,
         "dryRun": bool(dry_run),
         "trigger": str(trigger or ""),
+        "runId": "",
         "mode": "json",
         "rowCount": 0,
         "safe": 0,
@@ -911,6 +933,8 @@ def _finish_non_game_cleanup(
             "leftovers",
         )
     }
+    if result.get("runId"):
+        details["runId"] = str(result.get("runId") or "")
     if error:
         details["error"] = error
     if result.get("publishIntegrity"):
@@ -995,6 +1019,8 @@ def _apply_non_game_sqlite(
     mode: str,
     kept_rows: list[dict[str, Any]],
     artifact_paths: tuple[Path, Path, Path],
+    *,
+    run_id: str = "",
 ) -> str:
     snapshot_generation = str(runtime_store.current_generation() or "")
     if not snapshot_generation:
@@ -1002,7 +1028,7 @@ def _apply_non_game_sqlite(
     artifact_snapshot = _snapshot_artifacts(artifact_paths) if mode == "shadow" else {}
     try:
         runtime_store.replace_feed(
-            run_id=f"non_game_cleanup_{uuid.uuid4().hex[:12]}", rows=kept_rows
+            run_id=run_id or f"non_game_cleanup_{uuid.uuid4().hex[:12]}", rows=kept_rows
         )
         if not export_jobs_feed_from_sqlite(
             ctx,
@@ -1197,13 +1223,22 @@ def run_non_game_feed_cleanup(
             _jobs_feed_light_path(ctx.jobs_fetch_report),
             _jobs_feed_startup_path(ctx.jobs_fetch_report),
         )
+        cleanup_run_id = f"non_game_cleanup_{uuid.uuid4().hex[:12]}"
+        result["runId"] = cleanup_run_id
         rollback_generation = ""
         rollback_artifacts: dict[Path, str | None] = {}
         rollback_snapshot: JobsFeedReconciliationSnapshot | None = None
         if sqlite_store is not None:
             rollback_generation = str(sqlite_store.current_generation() or "")
             rollback_artifacts = _snapshot_artifacts(artifact_paths) if mode == "shadow" else {}
-            error = _apply_non_game_sqlite(ctx, sqlite_store, mode, kept_rows, artifact_paths)
+            error = _apply_non_game_sqlite(
+                ctx,
+                sqlite_store,
+                mode,
+                kept_rows,
+                artifact_paths,
+                run_id=cleanup_run_id,
+            )
         else:
             rollback_snapshot = JobsFeedReconciliationSnapshot(
                 mode="json", generation="", artifacts=_snapshot_artifacts(artifact_paths)

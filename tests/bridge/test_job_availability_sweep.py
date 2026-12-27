@@ -813,14 +813,23 @@ def test_large_known_dead_pool_runs_to_end_in_one_sweep_and_closes_every_dead_ro
     checkpoints = read_json(data_dir / "jobs-availability-direct-checkpoints.json", {})
     assert len(checkpoints["rows"]) == total
 
-    assert len(lifecycle_recorder.started) == 1
-    start_call = lifecycle_recorder.started[0]
-    assert start_call["task_type"] == "availability_sweep"
+    sweep_starts = [
+        call for call in lifecycle_recorder.started if call["task_type"] == "availability_sweep"
+    ]
+    assert len(sweep_starts) == 1
+    start_call = sweep_starts[0]
     assert start_call["progress"]["counts"]["plannedCount"] == total
     assert start_call["progress"]["counts"]["leftCount"] == total
     assert lifecycle_recorder.heartbeats
-    assert len(lifecycle_recorder.finished) == 1
-    _run_id, task_type, finish_call = lifecycle_recorder.finished[0]
+    data_quality_starts = [
+        call for call in lifecycle_recorder.started if call["task_type"] == "data_quality"
+    ]
+    assert len(data_quality_starts) == len(rewrite_calls)
+    sweep_finishes = [
+        item for item in lifecycle_recorder.finished if item[1] == "availability_sweep"
+    ]
+    assert len(sweep_finishes) == 1
+    _run_id, task_type, finish_call = sweep_finishes[0]
     assert task_type == "availability_sweep"
     finish_counts = finish_call["summary"]
     assert finish_counts["plannedCount"] == total
@@ -830,7 +839,8 @@ def test_large_known_dead_pool_runs_to_end_in_one_sweep_and_closes_every_dead_ro
     assert finish_counts["leftReason"] == ""
     assert finish_call["progress"]["counts"]["leftCount"] == 0
     assert finish_call["terminal_reason"] == "completed"
-    assert lifecycle_recorder.failed == []
+    sweep_failures = [item for item in lifecycle_recorder.failed if item[1] == "availability_sweep"]
+    assert sweep_failures == []
 
     started_logs = [fields for _, event, fields in logs if event == "availability_sweep_started"]
     completed_logs = [
