@@ -8,7 +8,8 @@ problem classes:
 * ``junkLocations`` - city/location text matched by the shared city garbage or
   site-text/prose rules (including ``site_chrome`` and ``prose_bleed``).
 * ``hostnameCompanies`` - ATS or web-hostname values used as the company name.
-* ``blankCountry`` - rows whose country is blank.
+* ``blankCountry`` - rows whose country is blank, except rows with an empty
+  city and country and a location summary of ``Remote``.
 * ``emptyLocationSummary`` - rows whose locationSummary is blank.
 * ``unknownCountry`` - rows whose country is ``Unknown``.
 * ``duplicates`` - extra copies sharing the same normalized company, title,
@@ -300,6 +301,12 @@ def _check_row_titles_and_locations(
         _record_issue(counts, raw_examples, "junkLocations", row, junk_location)
 
 
+def _is_remote_only_location(row: Mapping[str, Any]) -> bool:
+    if clean_text(row.get("city")) or clean_text(row.get("country")):
+        return False
+    return norm_text(row.get("locationSummary")) == "remote"
+
+
 def _check_row_company_and_metadata(
     row: Mapping[str, Any],
     counts: dict[str, int],
@@ -310,7 +317,8 @@ def _check_row_company_and_metadata(
         _record_issue(counts, raw_examples, "hostnameCompanies", row, company)
     country = clean_text(row.get("country"))
     if not country:
-        _record_issue(counts, raw_examples, "blankCountry", row, "")
+        if not _is_remote_only_location(row):
+            _record_issue(counts, raw_examples, "blankCountry", row, "")
     elif country.casefold() == "unknown":
         _record_issue(counts, raw_examples, "unknownCountry", row, country)
     if not clean_text(row.get("locationSummary")):
