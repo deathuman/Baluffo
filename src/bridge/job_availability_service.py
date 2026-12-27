@@ -1848,23 +1848,36 @@ class JobAvailabilityService:
             self._sweep_thread = None
             self._sweep_stop_event.clear()
             self._sweep_stop_reason = ""
-        try:
-            cleanup = self._run_non_game_feed_cleanup(trigger="availability_sweep")
+        # A sweep that yields to a pending finalize must not republish the feed.
+        # The fetch finalize writes the fresh JSON feed before the pipeline feed
+        # projection runs; cleaning the still-published old SQLite generation
+        # here would export those old rows over the fresh feed and discard the
+        # fetch result. The pipeline post-publish cleanup owns that pass instead.
+        if left_reason == "finalize_pending" or read_finalize_pending(self.data_dir) is not None:
             self._log_sweep_event(
-                "info" if cleanup.get("ok") else "warning",
-                "availability_sweep_non_game_cleanup",
+                "info",
+                "availability_sweep_non_game_cleanup_skipped",
                 runId=run_id,
-                mode=cleanup.get("mode") or mode,
-                rowCount=int(cleanup.get("rowCount") or 0),
-                safe=int(cleanup.get("safe") or 0),
-                doubtful=int(cleanup.get("doubtful") or 0),
-                gameDevHeld=int(cleanup.get("gameDevHeld") or 0),
-                removed=int(cleanup.get("removed") or 0),
-                leftovers=int(cleanup.get("leftovers") or 0),
-                error=str(cleanup.get("error") or ""),
+                reason="finalize_pending",
             )
-        except Exception:
-            LOGGER.exception("availability sweep non-game cleanup failed")
+        else:
+            try:
+                cleanup = self._run_non_game_feed_cleanup(trigger="availability_sweep")
+                self._log_sweep_event(
+                    "info" if cleanup.get("ok") else "warning",
+                    "availability_sweep_non_game_cleanup",
+                    runId=run_id,
+                    mode=cleanup.get("mode") or mode,
+                    rowCount=int(cleanup.get("rowCount") or 0),
+                    safe=int(cleanup.get("safe") or 0),
+                    doubtful=int(cleanup.get("doubtful") or 0),
+                    gameDevHeld=int(cleanup.get("gameDevHeld") or 0),
+                    removed=int(cleanup.get("removed") or 0),
+                    leftovers=int(cleanup.get("leftovers") or 0),
+                    error=str(cleanup.get("error") or ""),
+                )
+            except Exception:
+                LOGGER.exception("availability sweep non-game cleanup failed")
 
     @staticmethod
     def _sweep_concurrency_settings(max_concurrent: int | None) -> tuple[int, int, bool]:
