@@ -1,7 +1,8 @@
-"""The redirect guard must not have changed what it allows.
+"""The redirect guard keeps refusing unsafe redirects.
 
 `_safe_redirect_url` is a security boundary: it refuses to follow a redirect that changes
-site, drops below https, carries credentials, or uses a non-http scheme. This change attaches a
+site (including a cross-site https-to-http downgrade), carries credentials, or uses a
+non-http scheme. A same-site https-to-http downgrade is followed. This change attaches a
 *diagnosis* to that refusal so the fetch report can distinguish a board that moved to an
 applicant-tracking platform from one whose studio closed.
 
@@ -47,10 +48,14 @@ def _refuses(source: str, location: str) -> str:
         ),
         (
             "https://careers.acme.com/jobs",
+            "http://user:pw@careers.acme.com/jobs",
+            "credentials on a same-site downgrade",
+        ),
+        (
+            "https://careers.acme.com/jobs",
             "https://www.linkedin.com/company/acme/jobs",
             "cross-site",
         ),
-        ("https://careers.acme.com/jobs", "http://careers.acme.com/jobs", "https downgrade"),
     ],
 )
 def test_the_guard_still_refuses_each_shape(source, location, why):
@@ -72,6 +77,12 @@ def test_a_migration_target_is_still_refused():
     message = _refuses("https://www.ubisoft.com/jobs", "https://jobs.smartrecruiters.com/Ubisoft2")
     assert "Unsafe static redirect" in message
     assert "[platform_migration" in message, "the diagnosis is still attached"
+
+
+def test_a_cross_site_https_downgrade_is_still_refused():
+    """Only a downgrade on the same registrable site is allowed."""
+    message = _refuses("https://careers.acme.com/jobs", "http://jobs.acme-other.com/acme")
+    assert message.startswith("Unsafe static redirect")
 
 
 # --- what it must keep allowing ---------------------------------------------------------
@@ -110,16 +121,18 @@ def test_same_site_redirects_are_still_followed(source, location, expected):
     assert _fetcher()._safe_redirect_url(source, location) == expected
 
 
-def test_a_same_site_downgrade_is_still_refused_even_though_the_site_matches():
-    """`www.` is stripped before the site comparison, so the scheme check is what refuses.
-
-    Worth pinning on its own: it is the case where the site check passes and only the scheme
-    comparison stands between the guard and a downgrade.
-    """
-    with pytest.raises(RuntimeError, match="Unsafe static redirect"):
-        _fetcher()._safe_redirect_url(
-            "https://careers.acme.com/jobs", "http://careers.acme.com/other"
-        )
+@pytest.mark.parametrize(
+    ("source", "location"),
+    [
+        ("https://careers.acme.com/jobs", "http://careers.acme.com/other"),
+        ("https://www.example.com/careers", "http://example.com/jobs"),
+        ("https://portal.example.com/careers", "http://career.example.com/jobs"),
+        ("https://[::1]/careers", "http://[::1]/jobs"),
+    ],
+)
+def test_a_same_site_downgrade_is_followed(source, location):
+    """Same registrable site (www/apex and sibling subdomains count) may drop to http."""
+    assert _fetcher()._safe_redirect_url(source, location) == location
 
 
 def test_a_redirect_resolving_to_the_same_url_is_a_loop():
@@ -210,7 +223,7 @@ def test_the_appended_classification_does_not_hide_the_target_url():
         ("https://www.roblox.com/jobs", "https://corp.roblox.com/careers", "[site_gone_or_moved]"),
         (
             "https://www.ninjatheory.com/careers",
-            "http://www.ninjatheory.com/careers/",
+            "ftp://www.ninjatheory.com/careers/",
             "[insecure_downgrade]",
         ),
     ],
@@ -229,12 +242,12 @@ def test_only_a_site_gone_refusal_is_terminal_for_the_source():
     migration = mod._static_redirect_error(
         "https://www.ubisoft.com/jobs", "https://jobs.smartrecruiters.com/Ubisoft2"
     )
-    downgrade = mod._static_redirect_error(
-        "https://www.ninjatheory.com/careers", "http://www.ninjatheory.com/careers/"
+    bad_scheme = mod._static_redirect_error(
+        "https://www.ninjatheory.com/careers", "ftp://www.ninjatheory.com/careers/"
     )
 
     assert mod.is_terminal_static_redirect(gone)
     assert not mod.is_terminal_static_redirect(migration)
-    assert not mod.is_terminal_static_redirect(downgrade)
+    assert not mod.is_terminal_static_redirect(bad_scheme)
     assert not mod.is_terminal_static_redirect("HTTP 500")
     assert not mod.is_terminal_static_redirect("Unsafe static redirect from A to B")

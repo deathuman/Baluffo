@@ -14,7 +14,9 @@ Measured on the live 0.3.008 run, the 135 rows carrying `Unsafe static redirect 
 | cross-site to an unknown host | 118 |
 | same site (https downgrade) | 12 |
 
-Only the first group is a migration. The 118 are the far more common shape and none of it is a
+Same-site https-to-http downgrades are now followed by the guard, so they classify as a
+same-site non-migration (`unparseable_redirect`, no longer an unsafe downgrade). Only the
+first group is a migration. The 118 are the far more common shape and none of it is a
 platform move: `foxandsheep.com -> linkedin.com` (the studio closed), `roblox.com ->
 corp.roblox.com` (rebrand), `exozet.com -> endava.com` and `game-labs.net -> stillfront.com`
 (acquired). Calling those migrations would point discovery at `linkedin.com`.
@@ -29,9 +31,9 @@ than being folded in:
   job links.
 - ``site_gone_or_moved`` -- cross-site to a host we do not recognise. The board left; there is
   nothing to register.
-- ``insecure_downgrade`` -- same site, scheme dropped. Not a move at all: `ninjatheory.com`
-  answering `http://` for an `https://` page is a server misconfiguration, and the guard is
-  right to refuse it.
+- ``insecure_downgrade`` -- same site, scheme dropped to a non-HTTP scheme. Not a move at
+  all; the guard still refuses it. A same-site `https` to `http` downgrade is followed and
+  classifies as a same-site non-migration (`unparseable_redirect`) instead.
 
 **This reads the host and never fetches the target.** That is the whole point. The guard in
 ``_safe_redirect_url`` refuses to follow a cross-site redirect for good reason; this classifier
@@ -52,7 +54,7 @@ import re
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
-from src.source_discovery.rebrand_detection import REBRANDED, is_rebrand
+from src.source_discovery.rebrand_detection import REBRANDED, _registered_domain, is_rebrand
 
 # Host patterns that identify an applicant-tracking platform. Matched as suffixes, so
 # `job-boards.eu.greenhouse.io` is recognised while `notgreenhouse.io` is not.
@@ -187,6 +189,23 @@ def classify_cross_site_redirect(source_url: str, target_url: str) -> RedirectCl
             kind=UNPARSEABLE,
             target_host=target_host,
             reason="redirect had no usable host on one side",
+        )
+
+    source_reg = _registered_domain(source.hostname or "")
+    target_reg = _registered_domain(target_host)
+    if (
+        source.scheme == "https"
+        and target.scheme == "http"
+        and not target.username
+        and not target.password
+        and (source_site == target_site or (bool(source_reg) and source_reg == target_reg))
+    ):
+        return RedirectClassification(
+            kind=UNPARSEABLE,
+            source_site=source_site,
+            target_host=target_host,
+            target_site=target_site,
+            reason="same-site https-to-http downgrade is allowed",
         )
 
     if source_site == target_site:

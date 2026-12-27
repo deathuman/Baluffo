@@ -16,8 +16,10 @@ Only the first is a platform migration, which is the Ubisoft shape: the board di
 now redirects elsewhere. The 118 are closures, rebrands and acquisitions -- treating those as
 migrations would point discovery at `linkedin.com`.
 
-These tests pin the split, and pin that the guard still refuses: classification is a diagnosis
-attached to a refusal, never a licence to follow the target.
+Same-site https-to-http downgrades are now followed by the guard and classify as a same-site
+redirect, not as an unsafe downgrade. These tests pin the remaining split and pin that the
+guard still refuses: classification is a diagnosis attached to a refusal, never a licence to
+follow the target.
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ from src.source_discovery.redirect_classification import (
     INSECURE_DOWNGRADE,
     MIGRATION,
     SITE_GONE,
+    UNPARSEABLE,
     classify_cross_site_redirect,
 )
 
@@ -130,23 +133,65 @@ def test_a_rebrand_to_a_sibling_domain_is_still_not_a_migration():
     assert verdict.kind == SITE_GONE
 
 
-# --- the 12 downgrades are a third thing ----------------------------------------------
+# --- allowed same-site downgrades and unchanged refused classes ------------------------
 
 
-def test_a_same_site_https_downgrade_is_not_a_move():
+def test_a_same_site_https_downgrade_is_not_classified_as_unsafe():
     verdict = classify_cross_site_redirect(
         "https://www.ninjatheory.com/careers", "http://www.ninjatheory.com/careers/"
     )
-    assert verdict.kind == INSECURE_DOWNGRADE
+    assert verdict.kind == UNPARSEABLE
+    assert verdict.kind != INSECURE_DOWNGRADE
     assert verdict.kind != MIGRATION
+    assert verdict.reason == "same-site https-to-http downgrade is allowed"
 
 
 def test_a_www_prefix_does_not_make_a_same_site_redirect_cross_site():
-    """`certainaffinity.com -> www.certainaffinity.com` is the same site, and a downgrade."""
+    """`certainaffinity.com -> www.certainaffinity.com` is the same site, and allowed now."""
     verdict = classify_cross_site_redirect(
         "https://certainaffinity.com/careers", "http://www.certainaffinity.com/careers/"
     )
+    assert verdict.kind == UNPARSEABLE
+    assert verdict.kind != INSECURE_DOWNGRADE
+
+
+def test_a_registrable_subdomain_with_http_downgrade_is_allowed():
+    verdict = classify_cross_site_redirect(
+        "https://portal.example.com/careers", "http://career.example.com/jobs"
+    )
+    assert verdict.kind == UNPARSEABLE
+    assert verdict.kind != INSECURE_DOWNGRADE
+    assert verdict.reason == "same-site https-to-http downgrade is allowed"
+
+
+def test_a_same_host_ip_literal_http_downgrade_is_allowed_like_the_guard():
+    verdict = classify_cross_site_redirect("https://[::1]/careers", "http://[::1]/jobs")
+    assert verdict.kind == UNPARSEABLE
+    assert verdict.kind != INSECURE_DOWNGRADE
+    assert verdict.reason == "same-site https-to-http downgrade is allowed"
+
+
+def test_a_same_site_non_http_downgrade_keeps_the_insecure_tag():
+    verdict = classify_cross_site_redirect(
+        "https://www.ninjatheory.com/careers", "ftp://www.ninjatheory.com/careers/"
+    )
     assert verdict.kind == INSECURE_DOWNGRADE
+
+
+def test_a_same_site_http_downgrade_with_credentials_keeps_the_insecure_tag():
+    verdict = classify_cross_site_redirect(
+        "https://www.ninjatheory.com/careers",
+        "http://user:pw@www.ninjatheory.com/careers/",
+    )
+    assert verdict.kind == INSECURE_DOWNGRADE
+
+
+def test_a_cross_site_http_downgrade_keeps_the_site_gone_class():
+    verdict = classify_cross_site_redirect(
+        "https://www.highwiregames.com/careers", "http://sixdays.com"
+    )
+    assert verdict.kind == SITE_GONE
+    assert verdict.kind != MIGRATION
 
 
 # --- the trailing semicolon --------------------------------------------------------------

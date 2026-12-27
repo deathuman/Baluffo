@@ -234,15 +234,17 @@ class StaticHtmlFetchRequest:
 def _static_redirect_error(source_url: str, target_url: str) -> str:
     """The refusal message for an unsafe static redirect, carrying its classification.
 
-    The guard's behaviour is unchanged: the redirect is still not followed and the fetch still
-    fails. What changed is that the refusal now says **what it found**, because one message
-    previously covered four different situations -- bad scheme, credentials, cross-site, and
-    https downgrade -- and a reader of the fetch report could not tell a studio that moved to
-    an applicant-tracking platform from one that closed or one whose server dropped to http.
+    Every remaining unsafe shape is still refused and the fetch still fails. The refusal says
+    **what it found**, because one message previously covered four different situations -- bad
+    scheme, credentials, cross-site, and https downgrade -- and a reader of the fetch report
+    could not tell a studio that moved to an applicant-tracking platform from one that closed
+    or one whose server dropped to http.
 
     Measured on the live 0.3.008 run, 135 rows carried this error: 5 cross-site to a known
     platform, 118 cross-site to a host no platform owns (closures, rebrands, acquisitions),
-    and 12 same-site https downgrades. Only the first is a platform migration.
+    and 12 same-site https downgrades. Same-site https-to-http downgrades are now followed;
+    the remaining refusals still carry their diagnosis, and only the first is a platform
+    migration.
 
     The classification is imported lazily and defensively. This module sits under
     ``jobs/adapters`` while the classifier lives in ``source_discovery``, which is a layering
@@ -269,8 +271,8 @@ def is_terminal_static_redirect(error: Exception | str) -> bool:
     """True for a refused cross-site redirect that says the board left its site.
 
     Only ``site_gone_or_moved`` is terminal. A ``platform_migration`` still has an
-    adapter to register against and an ``insecure_downgrade`` is a server
-    misconfiguration, so both keep the ordinary per-page failure handling. A board that
+    adapter to register against and an ``insecure_downgrade`` refusal is a scheme
+    problem, so both keep the ordinary per-page failure handling. A board that
     redirects to another site is done, though: continuing reads the new owner's pages,
     which is how Coldwood spent 198 s on two budget timeouts over stillfront.com.
 
@@ -378,8 +380,9 @@ class StaticHtmlFetcher:
             raise RuntimeError(_static_redirect_error(raw_source, raw_target))
         if not source_site or source_site != target_site:
             raise RuntimeError(_static_redirect_error(raw_source, raw_target))
-        if source.scheme == "https" and parsed.scheme != "https":
-            raise RuntimeError(_static_redirect_error(raw_source, raw_target))
+        # A same-site https -> http hop is allowed. The site check above still
+        # refuses a downgrade across sites, and the scheme check above keeps
+        # non-http(s) targets refused.
         if raw_target == raw_source:
             raise RuntimeError(f"Static redirect loop for {source_url}")
         return raw_target
