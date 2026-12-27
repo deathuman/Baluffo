@@ -416,6 +416,48 @@ def _leftover_count(value: Any) -> int:
     return max(0, int(value))
 
 
+def _leftover_runs_for(remaining: int, cleared: int) -> int | None:
+    if remaining <= 0:
+        return 0
+    if cleared <= 0:
+        return None
+    return max(1, (remaining + cleared - 1) // cleared)
+
+
+def _rounded_age(value: Any) -> float | None:
+    if value is None:
+        return None
+    return round(max(0.0, float(value)), 1)
+
+
+def _pattern_leftover_fields(
+    summary: dict[str, Any], backlog_dict: dict[str, Any]
+) -> tuple[int, int, int | None, str, float | None]:
+    remaining_raw = backlog_dict.get("deferredByTimeSlice")
+    if remaining_raw is None:
+        remaining_raw = backlog_dict.get("waiting")
+    if remaining_raw is None:
+        remaining_raw = summary.get("patternProbeWaitingCount")
+    remaining = _leftover_count(remaining_raw)
+    done_raw = backlog_dict.get("doneThisRun")
+    if done_raw is None:
+        done_raw = summary.get("patternProbeDoneCount")
+    done = _leftover_count(done_raw)
+    oldest_at = str(
+        backlog_dict.get("oldestDeferredAt") or backlog_dict.get("oldestWaitingAt") or ""
+    )
+    oldest_age = backlog_dict.get("oldestDeferredAgeSeconds")
+    if oldest_age is None:
+        oldest_age = backlog_dict.get("oldestAgeSeconds")
+    return (
+        remaining,
+        done,
+        _leftover_runs_for(remaining, done),
+        oldest_at,
+        _rounded_age(oldest_age),
+    )
+
+
 def _build_leftover_summary(summary: dict[str, Any]) -> dict[str, Any]:
     """Aggregate the queues a limit leaves for later runs, with oldest age.
 
@@ -424,37 +466,24 @@ def _build_leftover_summary(summary: dict[str, Any]) -> dict[str, Any]:
     """
     backlog = summary.get("patternProbeBacklog")
     backlog_dict = backlog if isinstance(backlog, dict) else {}
-    pattern_remaining = _leftover_count(
-        backlog_dict.get("waiting")
-        if backlog_dict.get("waiting") is not None
-        else summary.get("patternProbeWaitingCount")
-    )
-    pattern_done = _leftover_count(
-        backlog_dict.get("doneThisRun")
-        if backlog_dict.get("doneThisRun") is not None
-        else summary.get("patternProbeDoneCount")
-    )
-    pattern_estimate = backlog_dict.get("estimatedRunsToClear")
-    if pattern_estimate is None:
-        pattern_estimate = summary.get("patternProbeEstimatedRunsToClear")
-    pattern_oldest_at = str(backlog_dict.get("oldestWaitingAt") or "")
-    pattern_oldest_age = backlog_dict.get("oldestAgeSeconds")
-    if pattern_oldest_age is not None:
-        pattern_oldest_age = round(max(0.0, float(pattern_oldest_age)), 1)
+    (
+        pattern_remaining,
+        pattern_done,
+        pattern_estimate,
+        pattern_oldest_at,
+        pattern_oldest_age,
+    ) = _pattern_leftover_fields(summary, backlog_dict)
 
     reprobe = summary.get("pendingReprobe")
     reprobe_dict = reprobe if isinstance(reprobe, dict) else {}
     reprobe_remaining = _leftover_count(reprobe_dict.get("waiting"))
-    reprobe_done = _leftover_count(
-        reprobe_dict.get("doneThisRun")
-        if reprobe_dict.get("doneThisRun") is not None
-        else reprobe_dict.get("reprobed")
-    )
+    reprobe_done_raw = reprobe_dict.get("doneThisRun")
+    if reprobe_done_raw is None:
+        reprobe_done_raw = reprobe_dict.get("reprobed")
+    reprobe_done = _leftover_count(reprobe_done_raw)
     reprobe_estimate = reprobe_dict.get("estimatedRunsToClear")
     reprobe_oldest_at = str(reprobe_dict.get("oldestWaitingAt") or "")
-    reprobe_oldest_age = reprobe_dict.get("oldestAgeSeconds")
-    if reprobe_oldest_age is not None:
-        reprobe_oldest_age = round(max(0.0, float(reprobe_oldest_age)), 1)
+    reprobe_oldest_age = _rounded_age(reprobe_dict.get("oldestAgeSeconds"))
 
     pattern_runs = _leftover_runs(remaining=pattern_remaining, estimate=pattern_estimate)
     reprobe_runs = _leftover_runs(remaining=reprobe_remaining, estimate=reprobe_estimate)
@@ -658,6 +687,7 @@ def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[st
         pattern_probe_done_count=state.pattern_probe_done_count,
         pattern_probe_waiting_count=state.pattern_probe_waiting_count,
         pattern_probe_oldest_waiting_at=state.pattern_probe_oldest_waiting_at,
+        pattern_probe_deferred_oldest_at=state.pattern_probe_deferred_oldest_at,
         pattern_probe_deferred_count=state.pattern_probe_deferred_count,
         pattern_probe_slice_elapsed_ms=state.pattern_probe_slice_elapsed_ms,
         pattern_probe_slice_exhausted=state.pattern_probe_slice_exhausted,

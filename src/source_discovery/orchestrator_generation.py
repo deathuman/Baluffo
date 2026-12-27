@@ -251,6 +251,7 @@ def _configure_pattern_probe_slice(*, deps: DiscoveryRunDeps, state: DiscoveryRu
         state.pattern_probe_order = []
         state.pattern_probe_waiting_count = 0
         state.pattern_probe_oldest_waiting_at = ""
+        state.pattern_probe_deferred_oldest_at = ""
         return
     path = pattern_probe_budget_module.state_path(Path(source_registry_module.ACTIVE_PATH).parent)
     attempts = pattern_probe_budget_module.load_attempts(path)
@@ -269,6 +270,7 @@ def _configure_pattern_probe_slice(*, deps: DiscoveryRunDeps, state: DiscoveryRu
         attempts=attempts,
         prior_by_id=state.prior_review_candidates_by_id,
     )
+    state.pattern_probe_deferred_oldest_at = ""
 
 
 def _load_web_search_audit_rows(

@@ -77,6 +77,7 @@ class DiscoveryRunState:
     pattern_probe_done_count: int = 0
     pattern_probe_waiting_count: int = 0
     pattern_probe_oldest_waiting_at: str = ""
+    pattern_probe_deferred_oldest_at: str = ""
     pattern_probe_deferred_count: int = 0
     pattern_probe_slice_elapsed_ms: int = 0
     pattern_probe_slice_exhausted: bool = False
@@ -168,6 +169,7 @@ class DiscoveryRunState:
             pattern_probe_done_count=self.pattern_probe_done_count,
             pattern_probe_waiting_count=self.pattern_probe_waiting_count,
             pattern_probe_oldest_waiting_at=self.pattern_probe_oldest_waiting_at,
+            pattern_probe_deferred_oldest_at=self.pattern_probe_deferred_oldest_at,
             pattern_probe_deferred_count=self.pattern_probe_deferred_count,
             pattern_probe_slice_elapsed_ms=self.pattern_probe_slice_elapsed_ms,
             pattern_probe_slice_exhausted=self.pattern_probe_slice_exhausted,

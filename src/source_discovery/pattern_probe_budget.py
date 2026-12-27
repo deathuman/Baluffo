@@ -129,6 +129,32 @@ def oldest_waiting_at(
     return min(stamps)
 
 
+def oldest_deferred_at(
+    rows: list[dict[str, Any]],
+    *,
+    attempts: dict[str, dict[str, Any]],
+    prior_by_id: dict[str, dict[str, Any]],
+) -> str:
+    """Oldest rotation stamp among leftover rows: last attempt, else first seen."""
+    stamps: list[str] = []
+    for row in rows:
+        identity = source_identity(row)
+        stamp = _last_attempt_at(
+            row,
+            identity=identity,
+            attempts=attempts,
+            prior_by_id=prior_by_id,
+        ) or _first_seen_at(row, identity=identity, prior_by_id=prior_by_id)
+        if stamp and stamp != _MISSING_AGE:
+            stamps.append(stamp)
+    if not stamps:
+        return ""
+    parsed = [(parsed_ts, stamp) for stamp in stamps if (parsed_ts := _parse_ts(stamp))]
+    if parsed:
+        return min(parsed, key=lambda item: item[0])[1]
+    return min(stamps)
+
+
 def select_rows(
     rows: list[dict[str, Any]],
     *,

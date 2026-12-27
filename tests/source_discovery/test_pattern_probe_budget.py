@@ -298,6 +298,30 @@ def test_pattern_probe_time_slice_defers_leftover_and_next_run_continues(
             assert len(attempts_after) == 80
 
 
+def test_deferred_pattern_rows_stay_in_leftover_after_prior_attempts(monkeypatch) -> None:
+    stamp = "2026-12-10T00:00:00+00:00"
+    rows = [_pattern_row(f"studio-{index:03d}") for index in range(100)]
+    with workspace_tmpdir("source-discovery-pattern-deferred-leftover") as root:
+        with override_discovery_runtime(root, studio_seeds=[], static_candidates=[]):
+            pattern_probe_budget.record_attempts(
+                pattern_probe_budget.state_path(root), rows, at=stamp
+            )
+            ticks = iter([0.0, 0.0, 30.0, 30.0])
+            monkeypatch.setattr(orchestrator_probe, "_monotonic", lambda: next(ticks))
+            report = _run_with_rows(root, rows, budget=0, time_budget=1, jobs_found=0, calls=[])
+            summary = report["summary"]
+            leftover = summary["leftover"]["byQueue"]["patternProbe"]
+            assert summary["patternProbeWaitingCount"] == 0
+            assert summary["patternProbeDoneCount"] == 40
+            assert summary["patternProbeDeferredByTimeSliceCount"] == 60
+            assert leftover["remainingCount"] == 60
+            assert leftover["clearedThisRun"] == 40
+            assert leftover["estimatedRunsToClear"] == 2
+            assert leftover["oldestWaitingAt"] == stamp
+            assert leftover["oldestAgeSeconds"] is not None
+            assert summary["leftover"]["remainingCount"] == 60
+
+
 def test_pattern_rows_pass_at_measured_score_threshold() -> None:
     rows = [_pattern_row("alpha", score=30), _pattern_row("bravo", score=14)]
     with workspace_tmpdir("source-discovery-pattern-threshold") as root:

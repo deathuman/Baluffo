@@ -154,6 +154,7 @@ def build_stage_summary(
     pattern_probe_done_count: int = 0,
     pattern_probe_waiting_count: int = 0,
     pattern_probe_oldest_waiting_at: str = "",
+    pattern_probe_deferred_oldest_at: str = "",
     pattern_probe_deferred_count: int = 0,
     pattern_probe_slice_elapsed_ms: int = 0,
     pattern_probe_slice_exhausted: bool = False,
@@ -183,13 +184,21 @@ def build_stage_summary(
     )
     pattern_time_budget = max(0.0, float(pattern_probe_time_budget_s or 0.0))
     pattern_oldest_at = str(pattern_probe_oldest_waiting_at or "").strip()
+    pattern_deferred_oldest_at = str(pattern_probe_deferred_oldest_at or "").strip()
+    pattern_now = parse_iso(now_iso())
     pattern_oldest_age_seconds: float | None = None
-    if pattern_oldest_at:
+    if pattern_oldest_at and pattern_now is not None:
         pattern_then = parse_iso(pattern_oldest_at)
-        pattern_now = parse_iso(now_iso())
-        if pattern_then is not None and pattern_now is not None:
+        if pattern_then is not None:
             pattern_oldest_age_seconds = round(
                 max(0.0, (pattern_now - pattern_then).total_seconds()), 1
+            )
+    pattern_deferred_oldest_age_seconds: float | None = None
+    if pattern_deferred_oldest_at and pattern_now is not None:
+        pattern_deferred_then = parse_iso(pattern_deferred_oldest_at)
+        if pattern_deferred_then is not None:
+            pattern_deferred_oldest_age_seconds = round(
+                max(0.0, (pattern_now - pattern_deferred_then).total_seconds()), 1
             )
     # Share of the threshold-gated pool that got a probe attempt. The audit
     # baseline was 32 probed / (32 + 9,565 skipped) = 0.33%.
@@ -249,6 +258,8 @@ def build_stage_summary(
             "estimatedRunsToClear": pattern_estimated_runs,
             "oldestWaitingAt": pattern_oldest_at,
             "oldestAgeSeconds": pattern_oldest_age_seconds,
+            "oldestDeferredAt": pattern_deferred_oldest_at,
+            "oldestDeferredAgeSeconds": pattern_deferred_oldest_age_seconds,
             "deferredByTimeSlice": max(0, int(pattern_probe_deferred_count or 0)),
             "timeBudgetSeconds": pattern_time_budget,
             "timeSliceElapsedMs": max(0, int(pattern_probe_slice_elapsed_ms or 0)),
@@ -450,6 +461,7 @@ def write_discovery_progress_report(
     pattern_probe_done_count: int = 0,
     pattern_probe_waiting_count: int = 0,
     pattern_probe_oldest_waiting_at: str = "",
+    pattern_probe_deferred_oldest_at: str = "",
     pattern_probe_deferred_count: int = 0,
     pattern_probe_slice_elapsed_ms: int = 0,
     pattern_probe_slice_exhausted: bool = False,
@@ -496,6 +508,7 @@ def write_discovery_progress_report(
         pattern_probe_done_count=pattern_probe_done_count,
         pattern_probe_waiting_count=pattern_probe_waiting_count,
         pattern_probe_oldest_waiting_at=pattern_probe_oldest_waiting_at,
+        pattern_probe_deferred_oldest_at=pattern_probe_deferred_oldest_at,
         pattern_probe_deferred_count=pattern_probe_deferred_count,
         pattern_probe_slice_elapsed_ms=pattern_probe_slice_elapsed_ms,
         pattern_probe_slice_exhausted=pattern_probe_slice_exhausted,

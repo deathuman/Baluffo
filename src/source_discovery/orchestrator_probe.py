@@ -391,6 +391,11 @@ def _run_pattern_probe_slice(
         attempts=attempts_after,
         prior_by_id=state.prior_review_candidates_by_id,
     )
+    state.pattern_probe_deferred_oldest_at = pattern_probe_budget_module.oldest_deferred_at(
+        remaining_rows,
+        attempts=attempts_after,
+        prior_by_id=state.prior_review_candidates_by_id,
+    )
     if remaining_rows:
         orchestrator.emit_log(
             "Pattern probe time slice kept "
@@ -437,6 +442,7 @@ def _run_initial_probe_pass(
     if not pattern_rows:
         state.pattern_probe_waiting_count = 0
         state.pattern_probe_oldest_waiting_at = ""
+        state.pattern_probe_deferred_oldest_at = ""
         return
     _run_pattern_probe_slice(
         orchestrator=orchestrator,
