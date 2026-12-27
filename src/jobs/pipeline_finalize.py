@@ -108,6 +108,7 @@ from src.jobs.reporting_queues import (
 )
 from src.jobs.reporting_social import summarize_social_experiment
 from src.jobs.reporting_summary import (
+    build_fetch_leftover_summary,
     build_pipeline_summary,
     build_source_coverage,
     coverage_summary_fields,
@@ -1354,6 +1355,7 @@ def finalize_pipeline_run(
             },
         }
     )
+    report_payload["leftover"] = build_fetch_leftover_summary(final_source_rows)
     tail_marks.append(("tailReportNormalize", time.perf_counter()))
     finished_at = clean_text(report_payload.get("finishedAt")) or finished_at
     prior_source_state_rows = {

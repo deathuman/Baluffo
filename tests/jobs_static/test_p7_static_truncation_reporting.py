@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.jobs.adapters import static_listing_traversal
+from src.jobs.adapters import static_listing_runner, static_listing_traversal
 from src.jobs.adapters.plugins.static import _runner as static_plugin_runner
 from src.jobs.pipeline_source_results import _apply_truncation_report_fields
+from src.jobs.reporting_summary import build_fetch_leftover_summary
 from src.jobs.state_source_records import apply_static_detail_stats, normalize_source_state_payload
 from src.shared.fetch_report_normalization_primitives import (
     normalize_fetch_report_source_row_base,
@@ -35,6 +36,10 @@ def _static_detail_payload() -> dict[str, Any]:
                 "fetchedCount": 7,
                 "keptCount": 8,
                 "listingJobsFound": 0,
+                "detailTail": ["https://example.test/jobs/11", "https://example.test/jobs/12"],
+                "detailTailRemaining": 2,
+                "detailTailClearedThisRun": 1,
+                "detailTailSince": "2026-12-20T00:00:00+00:00",
                 "stats": {
                     "candidate_links_found": 100,
                     "jobs_emitted": 8,
@@ -42,6 +47,7 @@ def _static_detail_payload() -> dict[str, Any]:
                     "listing_pages_fetched": 7,
                     "pagination_pages_discovered": 9,
                     "pagination_pages_not_fetched": 2,
+                    "detail_candidates_capped": 3,
                     "external_detail_links_capped": 4,
                     "detail_pages_deferred_by_time_slice": 21,
                 },
@@ -58,10 +64,22 @@ def test_static_report_projects_truncation_counters() -> None:
     assert report["pagesFetched"] == 7
     assert report["totalReported"] == 100
     assert report["collected"] == 8
+    assert report["collectedCount"] == 8
     assert report["paginationTruncated"] is True
     assert report["paginationPagesNotFetched"] == 2
+    assert report["detailCandidatesCapped"] == 3
     assert report["externalDetailLinksCapped"] == 4
     assert report["detailPagesDeferredByTimeSlice"] == 21
+    assert report["detailTailRemaining"] == 2
+    assert report["detailTailClearedThisRun"] == 1
+    assert report["detailTailSince"] == "2026-12-20T00:00:00+00:00"
+    leftover = report["leftover"]
+    assert leftover["remainingCount"] == 2
+    assert leftover["clearedThisRun"] == 1
+    assert leftover["estimatedRunsToClear"] == 2
+    assert leftover["oldestAgeSeconds"] is not None
+    assert leftover["detailCandidatesCapped"] == 3
+    assert leftover["externalDetailLinksCapped"] == 4
 
 
 def test_source_row_normalizer_keeps_new_truncation_report_fields() -> None:
@@ -73,12 +91,19 @@ def test_source_row_normalizer_keeps_new_truncation_report_fields() -> None:
         "pagesFetched",
         "totalReported",
         "collected",
+        "collectedCount",
         "paginationTruncated",
         "paginationPagesNotFetched",
+        "detailCandidatesCapped",
         "externalDetailLinksCapped",
         "detailPagesDeferredByTimeSlice",
+        "detailTailRemaining",
+        "detailTailClearedThisRun",
+        "detailTailSince",
     ):
         assert normalized[key] == report[key]
+    assert normalized["leftover"]["remainingCount"] == 2
+    assert normalized["leftover"]["estimatedRunsToClear"] == 2
 
 
 def test_plugin_pagination_time_budget_counts_unfetched_pages(monkeypatch) -> None:
@@ -216,6 +241,133 @@ def test_next_run_drains_detail_tail_without_repeating_finished_rows(monkeypatch
     detail_fetches = [url for url in fetch_log2 if "/0000" in url]
     assert detail_fetches == tail
     assert ctx2.entry_report["detailTail"] == []
+    assert ctx2.entry_report["detailTailClearedThisRun"] == 1
     next_state: dict[str, Any] = {}
     apply_static_detail_stats(next_state, {"details": [ctx2.entry_report]})
     assert "lastDetailTail" not in next_state
+    assert "lastDetailTailSince" not in next_state
+
+
+def _capped_detail_runner(monkeypatch, *, limit: int | None, state_entry=None):
+    pages_by_url = {
+        _BASE: _listing_html(1, job_ids=["1001", "1002", "1003"], extra_pages=[1]),
+    }
+    for job_id in ("1001", "1002", "1003"):
+        pages_by_url[f"{_BASE}/0000{job_id}"] = (
+            f"<html><body><h1>Engineer {job_id}</h1></body></html>"
+        )
+    runner, ctx, fetch_log = _make_runner(
+        pages_by_url,
+        state_entry=state_entry,
+        detail_concurrency=1,
+    )
+    monkeypatch.setattr(static_listing_runner, "source_detail_limit_for", lambda *a, **k: limit)
+    monkeypatch.setattr(
+        static_listing_traversal,
+        "_detail_budget_exhausted",
+        lambda *_args, **_kwargs: False,
+    )
+    return runner, ctx, fetch_log
+
+
+def test_detail_limit_counts_capped_candidates_and_queues_them(monkeypatch) -> None:
+    runner, ctx, _fetch_log = _capped_detail_runner(monkeypatch, limit=1)
+
+    runner.run()
+
+    assert ctx.stats["detail_candidates_capped"] == 2
+    assert ctx.entry_report["detailTail"] == [f"{_BASE}/00001002", f"{_BASE}/00001003"]
+    assert ctx.entry_report["detailTailRemaining"] == 2
+    assert ctx.entry_report["detailTailClearedThisRun"] == 0
+    assert ctx.entry_report["detailTailSince"]
+    state_entry: dict[str, Any] = {
+        "lastListingFingerprint": ctx.entry_report.get("listingFingerprint"),
+    }
+    apply_static_detail_stats(state_entry, {"details": [ctx.entry_report]})
+    assert state_entry["lastDetailTail"] == ctx.entry_report["detailTail"]
+    assert state_entry["lastDetailTailSince"] == ctx.entry_report["detailTailSince"]
+    normalized = normalize_source_state_payload({"sources": {"Tail Studio": state_entry}})
+    assert (
+        normalized["sources"]["Tail Studio"]["lastDetailTailSince"]
+        == state_entry["lastDetailTailSince"]
+    )
+
+
+def test_capped_tail_drains_across_runs_and_keeps_oldest_since(monkeypatch) -> None:
+    runner1, ctx1, _log1 = _capped_detail_runner(monkeypatch, limit=1)
+    runner1.run()
+    state_entry: dict[str, Any] = {
+        "lastListingFingerprint": ctx1.entry_report.get("listingFingerprint"),
+    }
+    apply_static_detail_stats(state_entry, {"details": [ctx1.entry_report]})
+    first_since = state_entry["lastDetailTailSince"]
+
+    runner2, ctx2, fetch_log2 = _capped_detail_runner(monkeypatch, limit=1, state_entry=state_entry)
+    runner2.run()
+
+    detail_fetches2 = [url for url in fetch_log2 if "/0000" in url]
+    assert detail_fetches2 == [f"{_BASE}/00001002"]
+    assert ctx2.entry_report["detailTail"] == [f"{_BASE}/00001003"]
+    assert ctx2.entry_report["detailTailRemaining"] == 1
+    assert ctx2.entry_report["detailTailClearedThisRun"] == 1
+    assert ctx2.entry_report["detailTailSince"] == first_since
+    apply_static_detail_stats(state_entry, {"details": [ctx2.entry_report]})
+    assert state_entry["lastDetailTailSince"] == first_since
+
+    runner3, ctx3, fetch_log3 = _capped_detail_runner(
+        monkeypatch, limit=None, state_entry=state_entry
+    )
+    runner3.run()
+
+    detail_fetches3 = [url for url in fetch_log3 if "/0000" in url]
+    assert detail_fetches3 == [f"{_BASE}/00001003"]
+    assert ctx3.entry_report["detailTail"] == []
+    assert ctx3.entry_report["detailTailClearedThisRun"] == 1
+    assert ctx3.entry_report["detailTailSince"] == ""
+    apply_static_detail_stats(state_entry, {"details": [ctx3.entry_report]})
+    assert "lastDetailTail" not in state_entry
+    assert "lastDetailTailSince" not in state_entry
+
+
+def test_fetch_leftover_summary_aggregates_sources() -> None:
+    summary = build_fetch_leftover_summary(
+        [
+            {
+                "leftover": {
+                    "remainingCount": 4,
+                    "clearedThisRun": 2,
+                    "oldestAgeSeconds": 300.0,
+                    "detailTailRemaining": 4,
+                    "providerRemainingCount": 0,
+                    "paginationPagesNotFetched": 1,
+                    "detailCandidatesCapped": 4,
+                    "externalDetailLinksCapped": 1,
+                }
+            },
+            {
+                "leftover": {
+                    "remainingCount": 2,
+                    "clearedThisRun": 1,
+                    "oldestAgeSeconds": 900.0,
+                    "detailTailRemaining": 0,
+                    "providerRemainingCount": 2,
+                    "paginationPagesNotFetched": 2,
+                    "detailCandidatesCapped": 0,
+                    "externalDetailLinksCapped": 0,
+                }
+            },
+            {"leftover": {"remainingCount": 0, "clearedThisRun": 0}},
+        ]
+    )
+
+    assert summary["remainingCount"] == 6
+    assert summary["clearedThisRun"] == 3
+    assert summary["estimatedRunsToClear"] == 2
+    assert summary["oldestAgeSeconds"] == 900.0
+    assert summary["sourcesWithRemainingCount"] == 2
+    assert summary["detailTailRemaining"] == 4
+    assert summary["providerRemainingCount"] == 2
+    assert summary["paginationPagesNotFetched"] == 3
+    assert summary["detailCandidatesCapped"] == 4
+    assert summary["externalDetailLinksCapped"] == 1
+    assert build_fetch_leftover_summary([])["estimatedRunsToClear"] == 0

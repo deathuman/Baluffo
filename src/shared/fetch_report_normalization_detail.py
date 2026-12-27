@@ -19,6 +19,7 @@ from src.shared.fetch_report_normalization_primitives import (
     _clean_pages,
     _normalize_text,
     _parser_accounting_fields,
+    _truncation_report_fields,
     coerce_fetch_report_detail_row,
     normalize_fetch_report_source_row_base,
 )
@@ -99,6 +100,7 @@ def normalize_fetch_report_detail_stats(
         "detail_pages_deferred_by_time_slice": _clamped_int(
             stats.get("detail_pages_deferred_by_time_slice"), 0, 0
         ),
+        "detail_candidates_capped": _clamped_int(stats.get("detail_candidates_capped"), 0, 0),
         "external_detail_links_capped": _clamped_int(
             stats.get("external_detail_links_capped"), 0, 0
         ),
@@ -125,6 +127,13 @@ def _copy_detail_cooldown_fields(
         value = clean_text_func(item.get(key))
         if value:
             clean_item[key] = value
+
+
+def _detail_truncation_fields(item: dict[str, Any], *, clean_text_func: Any) -> dict[str, Any]:
+    fields = _truncation_report_fields(item)
+    if isinstance(item.get("detailTail"), list):
+        fields["detailTail"] = _clean_pages(item.get("detailTail"), clean_text_func=clean_text_func)
+    return fields
 
 
 def normalize_jobs_fetch_report_detail_item(
@@ -181,6 +190,7 @@ def normalize_jobs_fetch_report_detail_item(
     )
 
     clean_item.update(_parser_accounting_fields(item, clean_text_func=clean_text_func))
+    clean_item.update(_detail_truncation_fields(item, clean_text_func=clean_text_func))
 
     top_reject_reasons = as_json_list(item.get("top_reject_reasons"))
     if top_reject_reasons:

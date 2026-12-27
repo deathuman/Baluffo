@@ -9,6 +9,7 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused source result te
 from __future__ import annotations
 
 import inspect
+import math
 import time
 from collections import Counter
 from collections.abc import Mapping
@@ -37,7 +38,7 @@ from src.jobs.text_utils import clean_text, norm_text
 from src.jobs_fetcher_registry import SOURCE_REPORT_META
 from src.shared.failure_class import classify_source_failure
 from src.shared.json_shapes import as_json_list, as_json_object, json_object_rows
-from src.shared.utils import now_iso
+from src.shared.utils import now_iso, parse_iso
 
 from .pipeline_runtime_writers import bind_fetch_text_to_source
 from .reporting_summary import format_source_error
@@ -574,6 +575,7 @@ def _static_detail_stats(detail_rows: list[dict[str, Any]]) -> dict[str, int]:
         "detail_batch_count": 0,
         "detail_pages_skipped_by_adaptive_stop": 0,
         "detail_pages_deferred_by_time_slice": 0,
+        "detail_candidates_capped": 0,
         "external_detail_links_capped": 0,
     }
     for detail in detail_rows:
@@ -614,6 +616,7 @@ def _apply_static_stage_timings(
         stats["detail_pages_deferred_by_time_slice"] = int(
             totals["detail_pages_deferred_by_time_slice"]
         )
+        stats["detail_candidates_capped"] = int(totals["detail_candidates_capped"])
         stats["external_detail_links_capped"] = int(totals["external_detail_links_capped"])
     with task_lock:
         row = task_rows.get(name)
@@ -637,6 +640,7 @@ def _apply_static_stage_timings(
         first_stats["detail_pages_deferred_by_time_slice"] = int(
             totals["detail_pages_deferred_by_time_slice"]
         )
+        first_stats["detail_candidates_capped"] = int(totals["detail_candidates_capped"])
         first_stats["external_detail_links_capped"] = int(totals["external_detail_links_capped"])
 
 
@@ -839,6 +843,7 @@ def _apply_static_detail_evidence_to_report(
         ("detailPagesVisited", stats.get("detail_pages_visited")),
         ("detailFetchFailedCount", stats.get("detail_fetch_failed")),
         ("listingJobsFound", detail.get("listingJobsFound")),
+        ("detailCandidatesCapped", stats.get("detail_candidates_capped")),
         ("externalDetailLinksCapped", stats.get("external_detail_links_capped")),
         (
             "detailPagesDeferredByTimeSlice",
@@ -861,18 +866,33 @@ def _apply_static_detail_evidence_to_report(
 
 def _static_truncation_totals(
     report: dict[str, Any], detail_rows: list[dict[str, Any]]
-) -> dict[str, int]:
+) -> dict[str, Any]:
     pages_fetched = 0
     total_reported = 0
     pages_not_fetched = 0
     external_capped = 0
     detail_deferred = 0
+    detail_capped = 0
+    tail_remaining = 0
+    tail_cleared = 0
+    tail_since = ""
     for detail in detail_rows:
         stats = as_json_object(detail.get("stats"))
         pages_fetched += _non_negative_int(stats.get("listing_pages_fetched"))
         pages_not_fetched += _non_negative_int(stats.get("pagination_pages_not_fetched"))
         external_capped += _non_negative_int(stats.get("external_detail_links_capped"))
         detail_deferred += _non_negative_int(stats.get("detail_pages_deferred_by_time_slice"))
+        detail_capped += max(
+            _non_negative_int(stats.get("detail_candidates_capped")),
+            _non_negative_int(detail.get("detailCandidatesCapped")),
+        )
+        tail = detail.get("detailTail")
+        tail_len = len([url for url in tail if clean_text(url)]) if isinstance(tail, list) else 0
+        tail_remaining += max(tail_len, _non_negative_int(detail.get("detailTailRemaining")))
+        tail_cleared += _non_negative_int(detail.get("detailTailClearedThisRun"))
+        since = clean_text(detail.get("detailTailSince"))
+        if since and (not tail_since or since < tail_since):
+            tail_since = since
         total_reported += max(
             _non_negative_int(detail.get("listingJobsFound")),
             _non_negative_int(stats.get("candidate_links_found")),
@@ -887,9 +907,14 @@ def _static_truncation_totals(
             _non_negative_int(report.get("keptCount")),
         ),
         "collected": _non_negative_int(report.get("keptCount")),
+        "collectedCount": _non_negative_int(report.get("keptCount")),
         "paginationTruncated": bool(pages_not_fetched > 0 or report.get("paginationTruncated")),
         "paginationPagesNotFetched": max(
             pages_not_fetched, _non_negative_int(report.get("paginationPagesNotFetched"))
+        ),
+        "paginationRemainingCount": _non_negative_int(report.get("paginationRemainingCount")),
+        "detailCandidatesCapped": max(
+            detail_capped, _non_negative_int(report.get("detailCandidatesCapped"))
         ),
         "externalDetailLinksCapped": max(
             external_capped, _non_negative_int(report.get("externalDetailLinksCapped"))
@@ -897,6 +922,48 @@ def _static_truncation_totals(
         "detailPagesDeferredByTimeSlice": max(
             detail_deferred, _non_negative_int(report.get("detailPagesDeferredByTimeSlice"))
         ),
+        "detailTailRemaining": max(
+            tail_remaining, _non_negative_int(report.get("detailTailRemaining"))
+        ),
+        "detailTailClearedThisRun": max(
+            tail_cleared, _non_negative_int(report.get("detailTailClearedThisRun"))
+        ),
+        "detailTailSince": tail_since or clean_text(report.get("detailTailSince")),
+    }
+
+
+def _apply_source_leftover(report: dict[str, Any], detail_rows: list[dict[str, Any]]) -> None:
+    """Publish the per-source fetch leftover section (queued tail + unfetched pages)."""
+    detail_tail_remaining = _non_negative_int(report.get("detailTailRemaining"))
+    cleared = _non_negative_int(report.get("detailTailClearedThisRun"))
+    provider_remaining = 0
+    for detail in detail_rows:
+        provider_remaining += _non_negative_int(detail.get("paginationRemainingCount"))
+    remaining = detail_tail_remaining + provider_remaining
+    pages_not_fetched = _non_negative_int(report.get("paginationPagesNotFetched"))
+    oldest_age: float | None = None
+    since = clean_text(report.get("detailTailSince"))
+    if remaining > 0 and detail_tail_remaining > 0 and since:
+        then = parse_iso(since)
+        now = parse_iso(now_iso())
+        if then is not None and now is not None:
+            oldest_age = round(max(0.0, (now - then).total_seconds()), 1)
+    if remaining > 0:
+        runs: int | None = max(1, math.ceil(remaining / cleared)) if cleared > 0 else None
+    else:
+        runs = 0
+    report["leftover"] = {
+        "remainingCount": remaining,
+        "clearedThisRun": cleared,
+        "estimatedRunsToClear": runs,
+        "oldestAgeSeconds": oldest_age,
+        "oldestWaitingAt": since if detail_tail_remaining > 0 else "",
+        "detailTailRemaining": detail_tail_remaining,
+        "detailTailClearedThisRun": cleared,
+        "providerRemainingCount": provider_remaining,
+        "paginationPagesNotFetched": pages_not_fetched,
+        "detailCandidatesCapped": _non_negative_int(report.get("detailCandidatesCapped")),
+        "externalDetailLinksCapped": _non_negative_int(report.get("externalDetailLinksCapped")),
     }
 
 
@@ -906,24 +973,50 @@ def _apply_truncation_report_fields(
     """Project truncation counts onto every source row in the fetch report."""
     if norm_text(report.get("adapter")) == "static":
         report.update(_static_truncation_totals(report, detail_rows))
+        _apply_source_leftover(report, detail_rows)
         return
     response_pages = 0
+    detail_pages = 0
+    detail_total_reported = 0
+    detail_pages_not_fetched = 0
+    detail_remaining = 0
+    detail_truncated = False
     for detail in detail_rows:
         stats = as_json_object(detail.get("stats"))
         response_pages += _non_negative_int(stats.get("downloader/response_count"))
-    report["pagesFetched"] = max(response_pages, _non_negative_int(report.get("pagesFetched")))
+        detail_pages += _non_negative_int(detail.get("pagesFetched"))
+        detail_total_reported += _non_negative_int(detail.get("totalReported"))
+        detail_pages_not_fetched += _non_negative_int(detail.get("paginationPagesNotFetched"))
+        detail_remaining += _non_negative_int(detail.get("paginationRemainingCount"))
+        detail_truncated = detail_truncated or bool(detail.get("paginationTruncated"))
+    report["pagesFetched"] = max(
+        response_pages,
+        detail_pages,
+        _non_negative_int(report.get("pagesFetched")),
+    )
     report["totalReported"] = max(
         _non_negative_int(report.get("totalReported")),
+        detail_total_reported,
         _non_negative_int(report.get("fetchedCount")),
         _non_negative_int(report.get("rawCount")),
     )
     report["collected"] = _non_negative_int(report.get("keptCount"))
-    report["paginationTruncated"] = bool(report.get("paginationTruncated"))
-    report["paginationPagesNotFetched"] = _non_negative_int(report.get("paginationPagesNotFetched"))
+    report["collectedCount"] = _non_negative_int(report.get("keptCount"))
+    report["paginationTruncated"] = bool(report.get("paginationTruncated") or detail_truncated)
+    report["paginationPagesNotFetched"] = max(
+        detail_pages_not_fetched, _non_negative_int(report.get("paginationPagesNotFetched"))
+    )
+    report["paginationRemainingCount"] = max(
+        detail_remaining, _non_negative_int(report.get("paginationRemainingCount"))
+    )
+    report["detailCandidatesCapped"] = _non_negative_int(report.get("detailCandidatesCapped"))
+    report["detailTailRemaining"] = _non_negative_int(report.get("detailTailRemaining"))
+    report["detailTailClearedThisRun"] = _non_negative_int(report.get("detailTailClearedThisRun"))
     report["externalDetailLinksCapped"] = _non_negative_int(report.get("externalDetailLinksCapped"))
     report["detailPagesDeferredByTimeSlice"] = _non_negative_int(
         report.get("detailPagesDeferredByTimeSlice")
     )
+    _apply_source_leftover(report, detail_rows)
 
 
 def _report_has_empty_confirmation(report: dict[str, Any]) -> bool:

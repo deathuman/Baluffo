@@ -872,6 +872,7 @@ def build_static_entry_report(
             "detail_batch_count": 0,
             "detail_pages_skipped_by_adaptive_stop": 0,
             "detail_pages_deferred_by_time_slice": 0,
+            "detail_candidates_capped": 0,
             "external_detail_links_capped": 0,
             "detail_skipped_by_listing_fingerprint": 0,
             "dead_listing_pages_rejected": 0,

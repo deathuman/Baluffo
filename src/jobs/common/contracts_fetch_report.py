@@ -435,4 +435,7 @@ def normalize_fetch_report_payload(payload: dict[str, Any]) -> dict[str, Any]:
     )
     if lifecycle_reconciliation:
         normalized_payload["lifecycleReconciliation"] = lifecycle_reconciliation
+    leftover = copy_json_object(src.get("leftover"))
+    if leftover:
+        normalized_payload["leftover"] = leftover
     return _apply_completed_fetch_report_truth(normalized_payload)

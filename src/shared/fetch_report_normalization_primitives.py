@@ -141,6 +141,44 @@ def _board_timing_fields(source: dict[str, Any]) -> dict[str, Any]:
     return fields
 
 
+def _optional_leftover_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        return round(max(0.0, float(value)), 1)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _optional_leftover_int(value: Any) -> int | None:
+    if value is None:
+        return None
+    return _clamped_int(value, 0, 0)
+
+
+def _leftover_report_fields(value: Any) -> dict[str, Any]:
+    """Normalize one leftover section: remaining, cleared, runs to clear, oldest age."""
+    raw = as_json_object(value)
+    if not raw:
+        return {}
+    fields: dict[str, Any] = {
+        "remainingCount": _clamped_int(raw.get("remainingCount"), 0, 0),
+        "clearedThisRun": _clamped_int(raw.get("clearedThisRun"), 0, 0),
+        "estimatedRunsToClear": _optional_leftover_int(raw.get("estimatedRunsToClear")),
+        "oldestAgeSeconds": _optional_leftover_float(raw.get("oldestAgeSeconds")),
+        "detailTailRemaining": _clamped_int(raw.get("detailTailRemaining"), 0, 0),
+        "detailTailClearedThisRun": _clamped_int(raw.get("detailTailClearedThisRun"), 0, 0),
+        "providerRemainingCount": _clamped_int(raw.get("providerRemainingCount"), 0, 0),
+        "paginationPagesNotFetched": _clamped_int(raw.get("paginationPagesNotFetched"), 0, 0),
+        "detailCandidatesCapped": _clamped_int(raw.get("detailCandidatesCapped"), 0, 0),
+        "externalDetailLinksCapped": _clamped_int(raw.get("externalDetailLinksCapped"), 0, 0),
+    }
+    oldest_waiting_at = _clean_text(raw.get("oldestWaitingAt"))
+    if oldest_waiting_at:
+        fields["oldestWaitingAt"] = oldest_waiting_at
+    return fields
+
+
 def _truncation_report_fields(source: dict[str, Any]) -> dict[str, Any]:
     """Truncation counters every source row carries, so dropped work is visible.
 
@@ -148,17 +186,30 @@ def _truncation_report_fields(source: dict[str, Any]) -> dict[str, Any]:
     fetch report; the per-source page/row counts make each cap's cut-off explicit.
     Values default to 0/false for rows whose adapter does not measure them.
     """
-    return {
+    collected = _clamped_int(source.get("collected"), 0, 0)
+    fields: dict[str, Any] = {
         "pagesFetched": _clamped_int(source.get("pagesFetched"), 0, 0),
         "totalReported": _clamped_int(source.get("totalReported"), 0, 0),
-        "collected": _clamped_int(source.get("collected"), 0, 0),
+        "collected": collected,
+        "collectedCount": _clamped_int(source.get("collectedCount"), collected, 0),
         "paginationTruncated": bool(source.get("paginationTruncated")),
         "paginationPagesNotFetched": _clamped_int(source.get("paginationPagesNotFetched"), 0, 0),
+        "paginationRemainingCount": _clamped_int(source.get("paginationRemainingCount"), 0, 0),
+        "detailCandidatesCapped": _clamped_int(source.get("detailCandidatesCapped"), 0, 0),
+        "detailTailRemaining": _clamped_int(source.get("detailTailRemaining"), 0, 0),
+        "detailTailClearedThisRun": _clamped_int(source.get("detailTailClearedThisRun"), 0, 0),
         "externalDetailLinksCapped": _clamped_int(source.get("externalDetailLinksCapped"), 0, 0),
         "detailPagesDeferredByTimeSlice": _clamped_int(
             source.get("detailPagesDeferredByTimeSlice"), 0, 0
         ),
     }
+    detail_since = _clean_text(source.get("detailTailSince"))
+    if detail_since:
+        fields["detailTailSince"] = detail_since
+    leftover = _leftover_report_fields(source.get("leftover"))
+    if leftover:
+        fields["leftover"] = leftover
+    return fields
 
 
 def _partial_failure_fields(source: dict[str, Any]) -> dict[str, Any]:

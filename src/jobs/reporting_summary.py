@@ -234,6 +234,59 @@ def build_pipeline_summary(
     }
 
 
+def build_fetch_leftover_summary(source_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Aggregate per-source fetch leftovers for the report-level leftover section."""
+    remaining = 0
+    cleared = 0
+    detail_remaining = 0
+    provider_remaining = 0
+    pages_not_fetched = 0
+    detail_capped = 0
+    external_capped = 0
+    sources_with_remaining = 0
+    ages: list[float] = []
+    for row in source_rows:
+        if not isinstance(row, Mapping):
+            continue
+        leftover = as_json_object(row.get("leftover"))
+        if not leftover:
+            continue
+        row_remaining = max(0, int(leftover.get("remainingCount") or 0))
+        if row_remaining > 0:
+            sources_with_remaining += 1
+            age = leftover.get("oldestAgeSeconds")
+            if age is not None:
+                try:
+                    ages.append(max(0.0, float(age)))
+                except (TypeError, ValueError, OverflowError):
+                    pass
+        remaining += row_remaining
+        cleared += max(0, int(leftover.get("clearedThisRun") or 0))
+        detail_remaining += max(0, int(leftover.get("detailTailRemaining") or 0))
+        provider_remaining += max(0, int(leftover.get("providerRemainingCount") or 0))
+        pages_not_fetched += max(0, int(leftover.get("paginationPagesNotFetched") or 0))
+        detail_capped += max(0, int(leftover.get("detailCandidatesCapped") or 0))
+        external_capped += max(0, int(leftover.get("externalDetailLinksCapped") or 0))
+    if remaining <= 0:
+        runs: int | None = 0
+    elif cleared > 0:
+        runs = max(1, (remaining + cleared - 1) // cleared)
+    else:
+        runs = None
+    return {
+        "remainingCount": remaining,
+        "clearedThisRun": cleared,
+        "estimatedRunsToClear": runs,
+        "oldestAgeSeconds": round(max(ages), 1) if ages else None,
+        "sourcesWithRemainingCount": sources_with_remaining,
+        "detailTailRemaining": detail_remaining,
+        "providerRemainingCount": provider_remaining,
+        "paginationPagesNotFetched": pages_not_fetched,
+        "detailCandidatesCapped": detail_capped,
+        "externalDetailLinksCapped": external_capped,
+    }
+
+
 def _coverage_skip_group(reason: Any) -> str:
     token = clean_text(reason).lower().replace(" ", "_")
     if not token:

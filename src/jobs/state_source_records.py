@@ -485,6 +485,7 @@ def normalize_source_state_payload(
                 entry_src.get("lastHttpPageValidators")
             ),
             "lastDetailTail": normalized_detail_tail(entry_src.get("lastDetailTail")),
+            "lastDetailTailSince": clean_text(entry_src.get("lastDetailTailSince")),
             "lastHttpPageSeedAt": clean_text(entry_src.get("lastHttpPageSeedAt")),
             "lastHttpProbeEchoAt": clean_text(entry_src.get("lastHttpProbeEchoAt")),
             "lastHttpProbeIgnoredAt": clean_text(entry_src.get("lastHttpProbeIgnoredAt")),
@@ -807,8 +808,14 @@ def apply_static_detail_stats(
         tail = normalized_detail_tail(static_detail.get("detailTail"))
         if tail:
             entry["lastDetailTail"] = tail
+            entry["lastDetailTailSince"] = (
+                clean_text(static_detail.get("detailTailSince"))
+                or clean_text(entry.get("lastDetailTailSince"))
+                or now_iso()
+            )
         else:
             entry.pop("lastDetailTail", None)
+            entry.pop("lastDetailTailSince", None)
     return details
 
 

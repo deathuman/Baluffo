@@ -41,6 +41,7 @@ from src.jobs.text_utils import clean_text, normalize_url
 from src.scrapers.domain_profiles import domain_profile_for_url
 from src.shared.http_batch import fetch_pages_batched
 from src.shared.json_shapes import as_json_object as _as_dict
+from src.shared.utils import now_iso
 
 from .static_runtime import StaticSourceContext
 
@@ -54,6 +55,9 @@ class StaticDetailTraversalPlan:
     source_budget_s: int
     # Links cut by the count-based detail limit, kept as tail for the next run.
     deferred_links: list[str] = field(default_factory=list)
+    # Stored tail promoted to the front of this run, and when that tail started waiting.
+    stored_tail_urls: tuple[str, ...] = ()
+    stored_tail_since: str = ""
 
 
 @dataclass
@@ -313,9 +317,9 @@ def _cap_nested_detail_candidates(
     *,
     parent_url: str,
     child_candidates: list[StaticDetailCandidate],
-) -> list[StaticDetailCandidate]:
+) -> tuple[list[StaticDetailCandidate], list[StaticDetailCandidate]]:
     if not child_candidates:
-        return []
+        return [], []
     nested_profile = domain_profile_for_url(parent_url)
     profile_external_cap = max(0, int(nested_profile.get("max_external_detail_links") or 0))
     child_candidates = _cap_external_detail_fanout(
@@ -333,8 +337,8 @@ def _cap_nested_detail_candidates(
             else profile_max_detail_links
         )
     if nested_limit and nested_limit < len(child_candidates):
-        return child_candidates[:nested_limit]
-    return child_candidates
+        return child_candidates[:nested_limit], child_candidates[nested_limit:]
+    return child_candidates, []
 
 
 def _schedule_nested_detail_candidates(
@@ -377,11 +381,21 @@ def _enqueue_nested_detail_links(
     )
     if not child_candidates:
         return 0
-    child_candidates = _cap_nested_detail_candidates(
+    child_candidates, deferred_candidates = _cap_nested_detail_candidates(
         ctx,
         parent_url=parent_url,
         child_candidates=child_candidates,
     )
+    if deferred_candidates:
+        ctx.stats["detail_candidates_capped"] = int(
+            ctx.stats.get("detail_candidates_capped") or 0
+        ) + len(deferred_candidates)
+        existing_deferred = set(plan.deferred_links)
+        for candidate in deferred_candidates:
+            url = clean_text(candidate.url)
+            if url and url not in existing_deferred:
+                plan.deferred_links.append(url)
+                existing_deferred.add(url)
     return _schedule_nested_detail_candidates(ctx, plan, state, child_candidates)
 
 
@@ -598,8 +612,11 @@ def _record_detail_tail(
     plan: StaticDetailTraversalPlan,
     state: _StaticDetailTraversalState,
 ) -> None:
-    """Count what the time slice cut off and keep the unprocessed tail queued."""
+    """Count what the time slice or count limit cut off and keep the tail queued."""
     start = max(0, min(len(plan.detail_links), int(state.index or 0)))
+    processed_urls = {
+        clean_text(candidate.url) for candidate in plan.detail_links[:start] if candidate.url
+    }
     unprocessed_urls = [
         clean_text(candidate.url) for candidate in plan.detail_links[start:] if candidate.url
     ]
@@ -616,4 +633,18 @@ def _record_detail_tail(
         tail_urls = list(plan.deferred_links)
     else:
         tail_urls = unprocessed_urls + list(plan.deferred_links)
-    ctx.entry_report["detailTail"] = [url for url in tail_urls if clean_text(url)]
+    tail_clean = [url for url in tail_urls if clean_text(url)]
+    stored_tail = [url for url in plan.stored_tail_urls if clean_text(url)]
+    cleared_this_run = sum(1 for url in stored_tail if url in processed_urls)
+    remaining_stored = any(url in tail_clean for url in stored_tail)
+    if not tail_clean:
+        tail_since = ""
+    elif remaining_stored and plan.stored_tail_since:
+        tail_since = plan.stored_tail_since
+    else:
+        tail_since = now_iso()
+    ctx.entry_report["detailTail"] = tail_clean
+    ctx.entry_report["detailTailRemaining"] = len(tail_clean)
+    ctx.entry_report["detailTailClearedThisRun"] = cleared_this_run
+    ctx.entry_report["detailTailSince"] = tail_since
+    ctx.entry_report["detailCandidatesCapped"] = int(ctx.stats.get("detail_candidates_capped") or 0)

@@ -1137,6 +1137,11 @@ class StaticFetchRunner:
         stored_tail_urls = [
             url for url in _stored_detail_tail(self.ctx.state_entry) if is_fetchable_http_url(url)
         ]
+        stored_tail_since = clean_text(
+            (self.ctx.state_entry or {}).get("lastDetailTailSince")
+            if isinstance(self.ctx.state_entry, dict)
+            else ""
+        )
         stored_tail_set = set(stored_tail_urls)
         # Promote stored tail URLs to the front even when the changed listing
         # rediscovers them, and remove the duplicate discovered entry.
@@ -1218,6 +1223,9 @@ class StaticFetchRunner:
         if detail_limit and detail_limit < len(detail_links):
             deferred_links = [candidate.url for candidate in detail_links[detail_limit:]]
             detail_links = detail_links[:detail_limit]
+            self.ctx.stats["detail_candidates_capped"] = int(
+                self.ctx.stats.get("detail_candidates_capped") or 0
+            ) + len(deferred_links)
         return StaticDetailTraversalPlan(
             page_url=page_url,
             detail_links=detail_links,
@@ -1235,6 +1243,8 @@ class StaticFetchRunner:
             ),
             source_budget_s=source_budget_s,
             deferred_links=deferred_links,
+            stored_tail_urls=tuple(stored_tail_urls),
+            stored_tail_since=stored_tail_since,
         )
 
     # mutation — modifies in-place state

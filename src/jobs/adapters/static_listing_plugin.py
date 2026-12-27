@@ -410,9 +410,13 @@ def _repair_plugin_static_artifact_rows(
             ctx, repaired, detail_result.get("rows") or [], seen_repaired_links
         ):
             continue
-        for nested in list(detail_result.get("nestedDetailLinks") or [])[
-            :_PLUGIN_STATIC_ARTIFACT_NESTED_DETAIL_LIMIT
-        ]:
+        nested_links = list(detail_result.get("nestedDetailLinks") or [])
+        nested_capped = max(0, len(nested_links) - _PLUGIN_STATIC_ARTIFACT_NESTED_DETAIL_LIMIT)
+        if nested_capped:
+            ctx.stats["detail_candidates_capped"] = (
+                int(ctx.stats.get("detail_candidates_capped") or 0) + nested_capped
+            )
+        for nested in nested_links[:_PLUGIN_STATIC_ARTIFACT_NESTED_DETAIL_LIMIT]:
             nested_link = normalize_url((nested or {}).get("url"))
             if not nested_link or nested_link == link:
                 continue
