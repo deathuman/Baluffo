@@ -19,7 +19,7 @@ from src.jobs.common.registry_defaults import REDUNDANT_STATIC_IF_PROVIDER
 from src.jobs.models import CanonicalJob
 from src.jobs.row_payload import row_payload
 from src.jobs.text_utils import clean_text, norm_text
-from src.shared.fetch_report_progress import split_source_kept_counts
+from src.shared.fetch_report_progress import estimated_runs_to_clear, split_source_kept_counts
 from src.shared.json_shapes import as_json_list, as_json_object, json_object_rows
 from src.shared.zero_extraction import is_zero_extraction_row, zero_extraction_reason
 from src.source_registry_identity import source_identity, source_url_fingerprint
@@ -267,12 +267,7 @@ def build_fetch_leftover_summary(source_rows: Sequence[Mapping[str, Any]]) -> di
         pages_not_fetched += max(0, int(leftover.get("paginationPagesNotFetched") or 0))
         detail_capped += max(0, int(leftover.get("detailCandidatesCapped") or 0))
         external_capped += max(0, int(leftover.get("externalDetailLinksCapped") or 0))
-    if remaining <= 0:
-        runs: int | None = 0
-    elif cleared > 0:
-        runs = max(1, (remaining + cleared - 1) // cleared)
-    else:
-        runs = None
+    runs = estimated_runs_to_clear(remaining, cleared)
     return {
         "remainingCount": remaining,
         "clearedThisRun": cleared,

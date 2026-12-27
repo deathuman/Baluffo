@@ -20,6 +20,7 @@ from src import source_registry as source_registry_module
 from src.bridge.registry_tombstones import filter_tombstoned_rows
 from src.contracts import SCHEMA_VERSION
 from src.shared.coerce import as_dict as _as_dict
+from src.shared.fetch_report_progress import estimated_runs_to_clear
 from src.shared.profile_utils import run_profiled
 from src.shared.utils import now_iso
 from src.source_registry import hide_repeated_zero_job_pending, source_identity, unique_sources
@@ -419,14 +420,6 @@ def _leftover_count(value: Any) -> int:
     return max(0, int(value))
 
 
-def _leftover_runs_for(remaining: int, cleared: int) -> int | None:
-    if remaining <= 0:
-        return 0
-    if cleared <= 0:
-        return None
-    return max(1, (remaining + cleared - 1) // cleared)
-
-
 def _rounded_age(value: Any) -> float | None:
     if value is None:
         return None
@@ -467,7 +460,7 @@ def _pattern_leftover_fields(
     return (
         remaining,
         done,
-        _leftover_runs_for(remaining, done),
+        estimated_runs_to_clear(remaining, done),
         oldest_at,
         _rounded_age(oldest_age),
     )

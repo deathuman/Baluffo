@@ -292,6 +292,18 @@ def split_running_output_count(output_count: Any, seeded_output_count: Any) -> d
     }
 
 
+def estimated_runs_to_clear(remaining: int, cleared: int) -> int | None:
+    """Estimate runs left to clear a backlog at this run's cleared count.
+
+    Returns 0 when nothing remains, and None when nothing was cleared this run.
+    """
+    if remaining <= 0:
+        return 0
+    if cleared <= 0:
+        return None
+    return max(1, (remaining + cleared - 1) // cleared)
+
+
 def _pool_kept_counts(summary: dict[str, Any]) -> dict[str, Any]:
     """The canonical-pool kept counts a fetch summary names, if any."""
     counts: dict[str, Any] = {}
