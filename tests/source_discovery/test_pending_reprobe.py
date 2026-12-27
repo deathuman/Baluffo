@@ -612,7 +612,10 @@ def test_finalize_pending_reprobe_time_slice_keeps_leftover_queued(
         for index in range(60)
     ]
 
-    async def fake_batch(batch_rows: list[dict[str, Any]], **_kwargs: Any) -> list[Any]:
+    seen_kwargs: list[dict[str, Any]] = []
+
+    async def fake_batch(batch_rows: list[dict[str, Any]], **kwargs: Any) -> list[Any]:
+        seen_kwargs.append(dict(kwargs))
         return [(dict(row), True, 6, "", 5) for row in batch_rows]
 
     monkeypatch.setattr(orchestrator_probe, "_run_probe_batch", fake_batch)
@@ -650,6 +653,8 @@ def test_finalize_pending_reprobe_time_slice_keeps_leftover_queued(
     assert counters["timeBudgetSeconds"] == 30.0
     assert counters["timeSliceElapsedMs"] == 30000
     assert counters["timeSliceExhausted"] is True
+    assert seen_kwargs[0]["timeout_s"] == 5
+    assert orchestrator_finalize._pending_probe_batch_timeout_s(420, 30.0) == 15
     # The 40 oldest rows were probed (indexes 59..20); the oldest waiting row is
     # index 19, whose evidence is 91 hours old at the run timestamp.
     assert counters["oldestWaitingAt"] == _ago(91)

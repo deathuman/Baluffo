@@ -186,6 +186,7 @@ def test_an_endless_board_of_fresh_postings_stops_at_the_ceiling(monkeypatch: An
     assert len(result.emitted_rows) == runner._WORKDAY_MAX_POSTINGS
     assert seen["requests"] == runner._WORKDAY_MAX_POSTINGS // runner._WORKDAY_PAGE_LIMIT
     assert result.pagination_truncated is True
+    assert result.pagination_pages_not_fetched == 1
     assert result.pages_fetched == runner._WORKDAY_MAX_POSTINGS // runner._WORKDAY_PAGE_LIMIT
 
 

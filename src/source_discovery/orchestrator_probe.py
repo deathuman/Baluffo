@@ -104,11 +104,12 @@ async def _run_probe_batch(
     deps: DiscoveryRunDeps,
     try_playwright: Any,
     playwright_semaphore: asyncio.Semaphore | None,
+    timeout_s: int | None = None,
 ) -> list[tuple[dict[str, Any], bool, int, str, int]]:
     orchestrator = _require_root()
     return await run_bounded_probe_batch_async(
         rows,
-        timeout_s=deps.timeout_s,
+        timeout_s=deps.timeout_s if timeout_s is None else timeout_s,
         fetcher=deps.fetcher,
         async_probe=orchestrator.async_probe_candidate,
         default_fetcher=orchestrator.fetch_text,

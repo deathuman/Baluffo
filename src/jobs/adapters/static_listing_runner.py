@@ -1271,16 +1271,24 @@ class StaticFetchRunner:
             )
         self.entry_report["detailTraversalMode"] = mode
         if mode == "listing_only":
-            return None
-        if detail_limit and detail_limit < len(combined_candidates):
-            planned_links = combined_candidates[:detail_limit]
-            deferred_candidates = combined_candidates[detail_limit:]
+            if not tail_candidates:
+                return None
+            candidates = tail_candidates
         else:
-            planned_links = combined_candidates
+            candidates = combined_candidates
+        if detail_limit and detail_limit < len(candidates):
+            planned_links = candidates[:detail_limit]
+            deferred_candidates = candidates[detail_limit:]
+        else:
+            planned_links = candidates
             deferred_candidates = []
-        tail_remaining, page_deferred = _split_deferred_detail_urls(
-            deferred_candidates, stored_tail_set
-        )
+        if mode == "listing_only":
+            tail_remaining = deferred_candidates
+            page_deferred = []
+        else:
+            tail_remaining, page_deferred = _split_deferred_detail_urls(
+                deferred_candidates, stored_tail_set
+            )
         if page_deferred:
             self.ctx.stats["detail_candidates_capped"] = int(
                 self.ctx.stats.get("detail_candidates_capped") or 0

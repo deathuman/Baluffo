@@ -953,8 +953,10 @@ def _apply_source_leftover(report: dict[str, Any], detail_rows: list[dict[str, A
     provider_remaining = max(
         detail_provider_remaining, _non_negative_int(report.get("paginationRemainingCount"))
     )
-    remaining = detail_tail_remaining + provider_remaining
     pages_not_fetched = _non_negative_int(report.get("paginationPagesNotFetched"))
+    remaining = detail_tail_remaining + provider_remaining
+    if remaining <= 0:
+        remaining = pages_not_fetched
     oldest_age: float | None = None
     since = clean_text(report.get("detailTailSince"))
     if remaining > 0 and detail_tail_remaining > 0 and since:

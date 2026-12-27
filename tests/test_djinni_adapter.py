@@ -226,6 +226,30 @@ def test_run_djinni_source_raises_when_the_first_page_fails() -> None:
         )
 
 
+def test_run_djinni_source_reports_a_failed_later_page_as_truncated() -> None:
+    page_one = _page(
+        _posting(1, "Game Producer", "OptiPlay"),
+        _posting(2, "Level Designer", "BAZU"),
+    )
+
+    def fake_fetch_text(url: str, timeout: int) -> str:
+        if url == LISTING:
+            return page_one
+        raise OSError("HTTP 503 for djinni page 2")
+
+    rows = community.run_djinni_source(
+        fetch_text=fake_fetch_text, timeout_s=5, retries=0, backoff_s=0.0
+    )
+
+    assert len(rows) == 2
+    from src.jobs.common.config import SOURCE_DIAGNOSTICS
+
+    pagination = SOURCE_DIAGNOSTICS["djinni"]["pagination"]
+    assert pagination["pagesFetched"] == 1
+    assert pagination["paginationTruncated"] is True
+    assert pagination["paginationPagesNotFetched"] == 1
+
+
 def test_run_djinni_source_follows_past_the_old_twenty_page_cap() -> None:
     pages = {
         "https://djinni.co/jobs/?domain=gamedev": _page(

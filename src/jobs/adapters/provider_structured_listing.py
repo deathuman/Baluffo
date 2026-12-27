@@ -648,10 +648,12 @@ def _collect_workday_api_rows(
     total_reported = 0
     pages_fetched = 0
     pagination_truncated = False
+    pagination_pages_not_fetched = 0
     while True:
         if total is None and offset >= _WORKDAY_MAX_POSTINGS:
             # Only an endless board that never reports `total` hits this guard.
             pagination_truncated = True
+            pagination_pages_not_fetched = 1
             break
         if total is not None and offset >= total:
             break
@@ -706,6 +708,7 @@ def _collect_workday_api_rows(
         pages_fetched=pages_fetched,
         total_reported=total_reported,
         pagination_truncated=pagination_truncated,
+        pagination_pages_not_fetched=pagination_pages_not_fetched,
     )
 
 

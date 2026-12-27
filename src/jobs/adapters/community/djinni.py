@@ -264,6 +264,22 @@ def _read_listing_page(
     return len(jsonld_job_postings(text)), parse_djinni_jsonld(text, base_url=url)
 
 
+def _emit_djinni_pagination(*, pages_fetched: int, collected: int, truncated: bool) -> None:
+    set_source_diagnostics(
+        "djinni",
+        adapter="html",
+        studio="djinni",
+        pagination={
+            "pagesFetched": pages_fetched,
+            "totalReported": collected,
+            "collectedCount": collected,
+            "paginationTruncated": bool(truncated),
+            "paginationPagesNotFetched": 1 if truncated else 0,
+            "paginationRemainingCount": 0,
+        },
+    )
+
+
 def run_djinni_source(
     *,
     fetch_text: Callable[[str, int], str],
@@ -306,34 +322,13 @@ def run_djinni_source(
         if page_size <= 0 or page_rows < page_size or new_rows <= 0:
             break
         page += 1
+    truncated = bool(errors)
     if jobs:
-        set_source_diagnostics(
-            "djinni",
-            adapter="html",
-            studio="djinni",
-            pagination={
-                "pagesFetched": pages_fetched,
-                "totalReported": len(jobs),
-                "collectedCount": len(jobs),
-                "paginationTruncated": False,
-                "paginationPagesNotFetched": 0,
-                "paginationRemainingCount": 0,
-            },
+        _emit_djinni_pagination(
+            pages_fetched=pages_fetched, collected=len(jobs), truncated=truncated
         )
         return jobs
     if errors:
         raise AdapterValidationError.from_errors(errors)
-    set_source_diagnostics(
-        "djinni",
-        adapter="html",
-        studio="djinni",
-        pagination={
-            "pagesFetched": pages_fetched,
-            "totalReported": 0,
-            "collectedCount": 0,
-            "paginationTruncated": False,
-            "paginationPagesNotFetched": 0,
-            "paginationRemainingCount": 0,
-        },
-    )
+    _emit_djinni_pagination(pages_fetched=pages_fetched, collected=0, truncated=False)
     return []

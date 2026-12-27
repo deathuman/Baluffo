@@ -173,6 +173,31 @@ def test_parse_workwithindies_html_fixture() -> None:
     assert any(row["country"] == "CA" for row in rows)
 
 
+def test_run_gamejobs_source_reports_a_failed_later_page_as_truncated() -> None:
+    page_one = _gamejobs_card(
+        "Senior Gameplay Programmer",
+        "/jobs/senior-gameplay-programmer",
+        "Pixel Forge",
+        "Amsterdam, Netherlands",
+    )
+
+    def fake_fetch_text(url: str, timeout: int) -> str:
+        _ = timeout
+        if url == "https://gamejobs.co/":
+            return f"<html><body><div class='job'>{page_one}</div></body></html>"
+        raise OSError("HTTP 503 for gamejobs page 2")
+
+    rows = jf.run_gamejobs_source(fetch_text=fake_fetch_text, timeout_s=5, retries=0, backoff_s=0)
+
+    assert len(rows) == 1
+    from src.jobs.common.config import SOURCE_DIAGNOSTICS
+
+    pagination = SOURCE_DIAGNOSTICS["gamejobs"]["pagination"]
+    assert pagination["pagesFetched"] == 1
+    assert pagination["paginationTruncated"] is True
+    assert pagination["paginationPagesNotFetched"] == 1
+
+
 def test_parse_8bitplay_html_fixture() -> None:
     rows = jf.parse_8bitplay_html(
         _fixture("8bitplay_jobs.html"),
@@ -290,6 +315,29 @@ def test_run_gracklehq_source_follows_next_pages() -> None:
         "https://gracklehq.com/jobs",
         "https://gracklehq.com/jobs?pageidx=2",
     ]
+
+
+def test_run_gracklehq_source_reports_a_failed_later_page_as_truncated() -> None:
+    page_one = (
+        _fixture("gracklehq_jobs.html")
+        + '<a href="./jobs?pageidx=2" class="btn btn-default ">Next</a>'
+    )
+
+    def fake_fetch_text(url: str, timeout: int) -> str:
+        _ = timeout
+        if url == "https://gracklehq.com/jobs":
+            return page_one
+        raise OSError("HTTP 503 for gracklehq page 2")
+
+    rows = jf.run_gracklehq_source(fetch_text=fake_fetch_text, timeout_s=5, retries=0, backoff_s=0)
+
+    assert len(rows) == 2
+    from src.jobs.common.config import SOURCE_DIAGNOSTICS
+
+    pagination = SOURCE_DIAGNOSTICS["gracklehq"]["pagination"]
+    assert pagination["pagesFetched"] == 1
+    assert pagination["paginationTruncated"] is True
+    assert pagination["paginationPagesNotFetched"] == 1
 
 
 def test_run_gracklehq_source_uses_measured_request_timeout() -> None:

@@ -607,6 +607,8 @@ def _emit_community_pagination(
     studio: str,
     pages_fetched: int,
     collected: int,
+    truncated: bool = False,
+    pages_not_fetched: int = 0,
 ) -> None:
     set_source_diagnostics(
         name,
@@ -616,8 +618,8 @@ def _emit_community_pagination(
             "pagesFetched": pages_fetched,
             "totalReported": collected,
             "collectedCount": collected,
-            "paginationTruncated": False,
-            "paginationPagesNotFetched": 0,
+            "paginationTruncated": bool(truncated or pages_not_fetched > 0),
+            "paginationPagesNotFetched": max(0, int(pages_not_fetched or 0)),
             "paginationRemainingCount": 0,
         },
     )
@@ -726,6 +728,7 @@ def run_gamejobs_source(
         index += 1
         if index > 1 and new_rows <= 0:
             break
+    truncated = bool(errors)
     if jobs:
         _emit_community_pagination(
             "gamejobs",
@@ -733,6 +736,8 @@ def run_gamejobs_source(
             studio="gamejobs",
             pages_fetched=pages_fetched,
             collected=len(jobs),
+            truncated=truncated,
+            pages_not_fetched=1 if truncated else 0,
         )
         return jobs
     if errors:
@@ -800,6 +805,7 @@ def run_8bitplay_source(
         index += 1
         if index > 1 and new_rows <= 0:
             break
+    truncated = bool(errors)
     if jobs:
         _emit_community_pagination(
             "8bitplay",
@@ -807,6 +813,8 @@ def run_8bitplay_source(
             studio="8bitplay",
             pages_fetched=pages_fetched,
             collected=len(jobs),
+            truncated=truncated,
+            pages_not_fetched=1 if truncated else 0,
         )
         return jobs
     if errors:
@@ -868,11 +876,10 @@ def run_gracklehq_source(
 
         next_candidate = run_recoverable_adapter_attempt(_attempt, _record_error)
         if next_candidate is None:
-            if jobs and page_count > 0:
-                break
             break
         next_url = next_candidate
         page_count += 1
+    truncated = bool(errors)
     if jobs:
         _emit_community_pagination(
             "gracklehq",
@@ -880,6 +887,8 @@ def run_gracklehq_source(
             studio="gracklehq",
             pages_fetched=page_count,
             collected=len(jobs),
+            truncated=truncated,
+            pages_not_fetched=1 if truncated else 0,
         )
         return jobs
     if errors:

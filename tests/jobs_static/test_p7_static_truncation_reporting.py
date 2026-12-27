@@ -86,6 +86,38 @@ def test_static_report_projects_truncation_counters() -> None:
     assert leftover["externalDetailLinksCapped"] == 4
 
 
+def test_static_pagination_only_leftover_counts_unfetched_pages() -> None:
+    report: dict[str, Any] = {
+        "name": "Static Pages Studio",
+        "status": "ok",
+        "adapter": "static",
+        "fetchedCount": 5,
+        "keptCount": 5,
+        "details": [
+            {
+                "name": "Static Pages Studio",
+                "status": "ok",
+                "stats": {
+                    "listing_pages_fetched": 1,
+                    "pagination_pages_discovered": 3,
+                    "pagination_pages_not_fetched": 2,
+                    "jobs_emitted": 5,
+                },
+            }
+        ],
+    }
+
+    _apply_truncation_report_fields(report=report, detail_rows=report["details"])
+
+    assert report["paginationTruncated"] is True
+    assert report["paginationPagesNotFetched"] == 2
+    leftover = report["leftover"]
+    assert leftover["remainingCount"] == 2
+    assert leftover["providerRemainingCount"] == 0
+    assert leftover["paginationPagesNotFetched"] == 2
+    assert leftover["estimatedRunsToClear"] is None
+
+
 def test_source_row_normalizer_keeps_new_truncation_report_fields() -> None:
     report = _static_detail_payload()
     _apply_truncation_report_fields(report=report, detail_rows=report["details"])
@@ -389,6 +421,37 @@ def test_detail_tail_reads_single_source_state_row(monkeypatch) -> None:
 
     detail_fetches = [url for url in fetch_log if "/0000" in url]
     assert detail_fetches == [tail_url, f"{_BASE}/00001001"]
+    assert ctx.entry_report["detailTailClearedThisRun"] == 1
+    assert ctx.entry_report["detailTailRemaining"] == 0
+
+
+def test_listing_only_still_drains_stored_detail_tail(monkeypatch) -> None:
+    tail_url = f"{_BASE}/00001003"
+    pages_by_url = {
+        _BASE: _listing_html(1, job_ids=["1001", "1002"], extra_pages=[]),
+        tail_url: "<html><body><h1>Engineer 1003</h1></body></html>",
+        f"{_BASE}/00001001": "<html><body><h1>Engineer 1001</h1></body></html>",
+        f"{_BASE}/00001002": "<html><body><h1>Engineer 1002</h1></body></html>",
+    }
+    runner, ctx, fetch_log = _make_runner(
+        pages_by_url,
+        state_entry={"lastDetailTail": [tail_url]},
+        detail_concurrency=1,
+    )
+    monkeypatch.setattr(
+        static_listing_runner, "choose_detail_traversal_mode", lambda *_a, **_k: "listing_only"
+    )
+    monkeypatch.setattr(
+        static_listing_traversal,
+        "_detail_budget_exhausted",
+        lambda *_args, **_kwargs: False,
+    )
+
+    runner.run()
+
+    detail_fetches = [url for url in fetch_log if "/0000" in url]
+    assert ctx.entry_report["detailTraversalMode"] == "listing_only"
+    assert detail_fetches == [tail_url]
     assert ctx.entry_report["detailTailClearedThisRun"] == 1
     assert ctx.entry_report["detailTailRemaining"] == 0
 

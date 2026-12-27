@@ -291,7 +291,8 @@ def test_pattern_probe_time_slice_defers_leftover_and_next_run_continues(
             assert second_summary["patternProbeWaitingCount"] == 20
             assert second_summary["patternProbeDeferredByTimeSliceCount"] == 60
             assert second_summary["patternProbeTimeSliceExhausted"] is True
-            assert second_summary["patternProbeEstimatedRunsToClear"] == 1
+            assert second_summary["patternProbeEstimatedRunsToClear"] == 2
+            assert second_summary["patternProbeBacklog"]["estimatedRunsToClear"] == 2
             attempts_after = pattern_probe_budget.load_attempts(
                 pattern_probe_budget.state_path(root)
             )
@@ -317,6 +318,8 @@ def test_deferred_pattern_rows_stay_in_leftover_after_prior_attempts(monkeypatch
             assert leftover["remainingCount"] == 60
             assert leftover["clearedThisRun"] == 40
             assert leftover["estimatedRunsToClear"] == 2
+            assert summary["patternProbeEstimatedRunsToClear"] == 2
+            assert summary["patternProbeBacklog"]["estimatedRunsToClear"] == 2
             assert leftover["oldestWaitingAt"] == stamp
             assert leftover["oldestAgeSeconds"] is not None
             assert summary["leftover"]["remainingCount"] == 60

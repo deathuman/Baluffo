@@ -475,7 +475,7 @@ def _run_dayforce_registry_source(
         entry_report["totalReported"] = max(total_reported, fetched_count)
         entry_report["collectedCount"] = len(source_jobs)
         entry_report["paginationTruncated"] = pagination_truncated
-        entry_report["paginationPagesNotFetched"] = 0
+        entry_report["paginationPagesNotFetched"] = 1 if pagination_truncated else 0
         entry_report["paginationRemainingCount"] = (
             max(0, total_reported - fetched_count) if pagination_truncated else 0
         )

@@ -235,7 +235,8 @@ def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunSt
 
     The measured basis is 287 ms/probe (136 s / 473 probes, run discovery_36fe4b918e);
     the default 30 s slice is ~104 probes and clears 2,283 stale rows in ~22 runs.
-    Rows left over stay queued untouched for the next run.
+    Rows left over stay queued untouched for the next run. Each wave's per-request
+    timeout is capped at half the slice budget so the batch deadline fits the slice.
     """
     orchestrator = _require_root()
     policy = pending_reprobe.resolve_pending_reprobe_policy(deps.thresholds)
@@ -290,6 +291,7 @@ def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunSt
     slice_started = _monotonic()
     deadline = slice_started + max(0.0, policy.time_budget_s)
     chunk_size = max(1, int(probe_concurrency_defaults()["total"]))
+    batch_timeout_s = _pending_probe_batch_timeout_s(deps.timeout_s, policy.time_budget_s)
     remaining_inputs = list(probe_inputs)
     attempted_inputs: list[dict[str, Any]] = []
     results: list[tuple[dict[str, Any], bool, int, str, int]] = []
@@ -307,6 +309,7 @@ def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunSt
                     deps=deps,
                     try_playwright=try_playwright,
                     playwright_semaphore=playwright_semaphore,
+                    timeout_s=batch_timeout_s,
                 )
             ),
             profile_name="discovery_probe_batch_pending_reprobe",
@@ -430,15 +433,27 @@ def _rounded_age(value: Any) -> float | None:
     return round(max(0.0, float(value)), 1)
 
 
+def _pending_probe_batch_timeout_s(total_timeout_s: Any, time_budget_s: float) -> int:
+    """Keep one probe wave's batch deadline inside the pending re-probe slice."""
+    base = max(1, int(total_timeout_s or 1))
+    if time_budget_s <= 0:
+        return base
+    # A 40-row wave's batch deadline is two per-request budgets; half the slice
+    # keeps that deadline at the slice boundary instead of the run timeout.
+    return min(base, max(1, int(time_budget_s // 2)))
+
+
 def _pattern_leftover_fields(
     summary: dict[str, Any], backlog_dict: dict[str, Any]
 ) -> tuple[int, int, int | None, str, float | None]:
-    remaining_raw = backlog_dict.get("deferredByTimeSlice")
-    if remaining_raw is None:
-        remaining_raw = backlog_dict.get("waiting")
-    if remaining_raw is None:
-        remaining_raw = summary.get("patternProbeWaitingCount")
-    remaining = _leftover_count(remaining_raw)
+    deferred_raw = backlog_dict.get("deferredByTimeSlice")
+    waiting_raw = backlog_dict.get("waiting")
+    if waiting_raw is None:
+        waiting_raw = summary.get("patternProbeWaitingCount")
+    remaining = max(
+        _leftover_count(deferred_raw),
+        _leftover_count(waiting_raw),
+    )
     done_raw = backlog_dict.get("doneThisRun")
     if done_raw is None:
         done_raw = summary.get("patternProbeDoneCount")

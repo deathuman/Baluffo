@@ -175,11 +175,13 @@ def build_stage_summary(
     pattern_budget_picked = max(0, int(pattern_probe_budget_picked_count or 0))
     pattern_done = max(0, int(pattern_probe_done_count or pattern_budget_picked or 0))
     pattern_waiting = max(0, int(pattern_probe_waiting_count or 0))
+    pattern_deferred = max(0, int(pattern_probe_deferred_count or 0))
+    pattern_remaining = max(pattern_waiting, pattern_deferred)
     pattern_estimated_runs = (
         0
-        if pattern_waiting <= 0
+        if pattern_remaining <= 0
         else (
-            max(1, (pattern_waiting + pattern_done - 1) // pattern_done) if pattern_done else None
+            max(1, (pattern_remaining + pattern_done - 1) // pattern_done) if pattern_done else None
         )
     )
     pattern_time_budget = max(0.0, float(pattern_probe_time_budget_s or 0.0))
@@ -249,7 +251,7 @@ def build_stage_summary(
         "patternProbeDoneCount": pattern_done,
         "patternProbeWaitingCount": pattern_waiting,
         "patternProbeEstimatedRunsToClear": pattern_estimated_runs,
-        "patternProbeDeferredByTimeSliceCount": max(0, int(pattern_probe_deferred_count or 0)),
+        "patternProbeDeferredByTimeSliceCount": pattern_deferred,
         "patternProbeTimeSliceElapsedMs": max(0, int(pattern_probe_slice_elapsed_ms or 0)),
         "patternProbeTimeSliceExhausted": bool(pattern_probe_slice_exhausted),
         "patternProbeBacklog": {
@@ -260,7 +262,7 @@ def build_stage_summary(
             "oldestAgeSeconds": pattern_oldest_age_seconds,
             "oldestDeferredAt": pattern_deferred_oldest_at,
             "oldestDeferredAgeSeconds": pattern_deferred_oldest_age_seconds,
-            "deferredByTimeSlice": max(0, int(pattern_probe_deferred_count or 0)),
+            "deferredByTimeSlice": pattern_deferred,
             "timeBudgetSeconds": pattern_time_budget,
             "timeSliceElapsedMs": max(0, int(pattern_probe_slice_elapsed_ms or 0)),
             "timeSliceExhausted": bool(pattern_probe_slice_exhausted),
