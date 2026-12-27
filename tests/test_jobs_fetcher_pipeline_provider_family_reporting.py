@@ -10,12 +10,21 @@ from src.jobs.adapters.plugins.provider_api import json_feed as json_feed_module
 from src.jobs.common import diagnostics
 
 _TIMING_KEYS = {"startedAt", "finishedAt", "durationMs", "fetchMs", "parseMs"}
+_PAGINATION_KEYS = {
+    "pagesFetched",
+    "totalReported",
+    "collectedCount",
+    "paginationTruncated",
+    "paginationPagesNotFetched",
+    "paginationRemainingCount",
+}
 
 
-def _without_timing(payload: dict[str, Any]) -> dict[str, Any]:
+def _without_timing(payload: dict[str, Any], *, strip_pagination: bool = True) -> dict[str, Any]:
     stable = dict(payload)
+    dropped = _TIMING_KEYS | (_PAGINATION_KEYS if strip_pagination else set())
     stable["details"] = [
-        {key: value for key, value in detail.items() if key not in _TIMING_KEYS}
+        {key: value for key, value in detail.items() if key not in dropped}
         for detail in payload["details"]
     ]
     return stable
@@ -27,6 +36,7 @@ def _run_family_case(
     failures: dict[str, str],
     *,
     cooldown: bool = False,
+    strip_pagination: bool = True,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     entries = [
         {"name": board, "studio": board, "api_url": f"https://example.test/{board}"}
@@ -74,7 +84,29 @@ def _run_family_case(
         source_state_rows=state,
         force_refresh_all=not cooldown,
     )
-    return jobs, _without_timing(diagnostics.SOURCE_DIAGNOSTICS["lever_sources"])
+    return jobs, _without_timing(
+        diagnostics.SOURCE_DIAGNOSTICS["lever_sources"],
+        strip_pagination=strip_pagination,
+    )
+
+
+def test_family_details_report_pagination_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    _jobs, payload = _run_family_case(
+        monkeypatch,
+        ["ok-a", "bad-b"],
+        {"bad-b": "HTTP 503 b"},
+        strip_pagination=False,
+    )
+
+    ok_detail, bad_detail = payload["details"]
+    assert ok_detail["pagesFetched"] == 1
+    assert ok_detail["totalReported"] == 1
+    assert ok_detail["collectedCount"] == 1
+    assert ok_detail["paginationTruncated"] is False
+    assert bad_detail["pagesFetched"] == 0
+    assert bad_detail["totalReported"] == 0
+    assert bad_detail["collectedCount"] == 0
+    assert bad_detail["paginationTruncated"] is False
 
 
 def test_one_board_success_omits_partial_failure(monkeypatch: pytest.MonkeyPatch) -> None:

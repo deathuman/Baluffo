@@ -607,6 +607,32 @@ def _run_static_detail_traversal(
     return state.stop_source
 
 
+def _merge_running_detail_tail(
+    ctx: StaticSourceContext,
+    *,
+    processed_urls: set[str],
+    tail_clean: list[str],
+) -> tuple[list[str], list[str], int, str]:
+    previous_raw = ctx.entry_report.get("detailTail")
+    previous_tail: list[str] = []
+    if isinstance(previous_raw, list):
+        previous_seen: set[str] = set()
+        for item in previous_raw:
+            url = clean_text(item)
+            if url and url not in previous_seen and url not in processed_urls:
+                previous_seen.add(url)
+                previous_tail.append(url)
+    previous_cleared = int(ctx.entry_report.get("detailTailClearedThisRun") or 0)
+    previous_since = clean_text(ctx.entry_report.get("detailTailSince"))
+    combined_tail: list[str] = []
+    combined_seen: set[str] = set()
+    for url in [*previous_tail, *tail_clean]:
+        if url and url not in combined_seen:
+            combined_seen.add(url)
+            combined_tail.append(url)
+    return combined_tail, previous_tail, previous_cleared, previous_since
+
+
 def _record_detail_tail(
     ctx: StaticSourceContext,
     plan: StaticDetailTraversalPlan,
@@ -636,15 +662,20 @@ def _record_detail_tail(
     tail_clean = [url for url in tail_urls if clean_text(url)]
     stored_tail = [url for url in plan.stored_tail_urls if clean_text(url)]
     cleared_this_run = sum(1 for url in stored_tail if url in processed_urls)
-    remaining_stored = any(url in tail_clean for url in stored_tail)
-    if not tail_clean:
+    combined_tail, previous_tail, previous_cleared, previous_since = _merge_running_detail_tail(
+        ctx, processed_urls=processed_urls, tail_clean=tail_clean
+    )
+    remaining_stored = any(url in combined_tail for url in stored_tail)
+    if not combined_tail:
         tail_since = ""
     elif remaining_stored and plan.stored_tail_since:
         tail_since = plan.stored_tail_since
+    elif previous_tail and previous_since:
+        tail_since = previous_since
     else:
         tail_since = now_iso()
-    ctx.entry_report["detailTail"] = tail_clean
-    ctx.entry_report["detailTailRemaining"] = len(tail_clean)
-    ctx.entry_report["detailTailClearedThisRun"] = cleared_this_run
+    ctx.entry_report["detailTail"] = combined_tail
+    ctx.entry_report["detailTailRemaining"] = len(combined_tail)
+    ctx.entry_report["detailTailClearedThisRun"] = previous_cleared + cleared_this_run
     ctx.entry_report["detailTailSince"] = tail_since
     ctx.entry_report["detailCandidatesCapped"] = int(ctx.stats.get("detail_candidates_capped") or 0)

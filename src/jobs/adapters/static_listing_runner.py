@@ -108,6 +108,36 @@ def _stored_detail_tail(state_entry: dict[str, Any] | None) -> list[str]:
     return out
 
 
+def _merge_detail_candidates(
+    tail_candidates: list[StaticDetailCandidate],
+    detail_links: list[StaticDetailCandidate],
+) -> list[StaticDetailCandidate]:
+    combined = list(tail_candidates)
+    seen = {candidate.url for candidate in combined}
+    for candidate in detail_links:
+        if candidate.url not in seen:
+            seen.add(candidate.url)
+            combined.append(candidate)
+    return combined
+
+
+def _split_deferred_detail_urls(
+    deferred_candidates: list[StaticDetailCandidate],
+    stored_tail_set: set[str],
+) -> tuple[list[str], list[str]]:
+    tail_remaining: list[str] = []
+    page_deferred: list[str] = []
+    for candidate in deferred_candidates:
+        url = clean_text(candidate.url)
+        if not url:
+            continue
+        if url in stored_tail_set:
+            tail_remaining.append(url)
+        else:
+            page_deferred.append(url)
+    return tail_remaining, page_deferred
+
+
 def _accepts_request_keyword(fetch: Callable[..., Any]) -> bool:
     """Whether this seam can carry a request config, and with it a header sink.
 
@@ -183,10 +213,40 @@ class StaticFetchRunner:
         # run and detail pages are never asked conditionally.
         self._configured_pages: frozenset[str] = frozenset(self.cleaned_pages)
         self._listing_read_validators: dict[str, dict[str, str]] = {}
+        tail_state = self._detail_tail_state_entry()
+        self._detail_tail_pending: list[str] = [
+            url for url in _stored_detail_tail(tail_state) if is_fetchable_http_url(url)
+        ]
+        self._detail_tail_since = clean_text(tail_state.get("lastDetailTailSince"))
         listing_async_fetch = ctx.run_deps.listing_async_fetch
         self._listing_async_accepts_request = bool(
             listing_async_fetch is not None and _accepts_request_keyword(listing_async_fetch)
         )
+
+    def _detail_tail_state_entry(self) -> dict[str, Any]:
+        """Read the tail from the state row this source's metrics use."""
+        rows = self.deps.source_state_rows
+        if isinstance(rows, dict):
+            for key in (_source_detail_key(self.ctx), self.source_name):
+                entry = rows.get(key)
+                if isinstance(entry, dict):
+                    return entry
+        return self.ctx.state_entry if isinstance(self.ctx.state_entry, dict) else {}
+
+    def _sync_detail_tail_from_report(self) -> None:
+        """Keep the remaining tail across listing pages in one source run."""
+        raw = self.entry_report.get("detailTail")
+        if not isinstance(raw, list):
+            return
+        urls: list[str] = []
+        seen: set[str] = set()
+        for item in raw:
+            url = clean_text(item)
+            if url and url not in seen:
+                seen.add(url)
+                urls.append(url)
+        self._detail_tail_pending = urls
+        self._detail_tail_since = clean_text(self.entry_report.get("detailTailSince"))
 
     # pure helper
     def run(self) -> None:
@@ -748,7 +808,7 @@ class StaticFetchRunner:
                 listing_htmls,
                 provisional_rows_found=provisional_rows_found,
             )
-            if not detail_links and not _stored_detail_tail(self.ctx.state_entry):
+            if not detail_links and not self._detail_tail_pending:
                 self.ctx.emit_heartbeat()
                 return
             if self._page_budget_exhausted(page_url, source_budget_s, 1.0):
@@ -767,6 +827,7 @@ class StaticFetchRunner:
                 return
             self._emit_detail_traversal_start(page_url, detail_plan.detail_links)
             self.stop_source = _run_static_detail_traversal(self.ctx, detail_plan)
+            self._sync_detail_tail_from_report()
         except _EXPECTED_STATIC_LISTING_FETCH_FALLBACK_EXCEPTIONS as exc:
             if not _is_expected_static_listing_fetch_fallback(exc):
                 raise
@@ -1134,14 +1195,8 @@ class StaticFetchRunner:
         provisional_rows_found,
     ):
         source_key = _source_detail_key(self.ctx)
-        stored_tail_urls = [
-            url for url in _stored_detail_tail(self.ctx.state_entry) if is_fetchable_http_url(url)
-        ]
-        stored_tail_since = clean_text(
-            (self.ctx.state_entry or {}).get("lastDetailTailSince")
-            if isinstance(self.ctx.state_entry, dict)
-            else ""
-        )
+        stored_tail_urls = [url for url in self._detail_tail_pending if is_fetchable_http_url(url)]
+        stored_tail_since = self._detail_tail_since
         stored_tail_set = set(stored_tail_urls)
         # Promote stored tail URLs to the front even when the changed listing
         # rediscovers them, and remove the duplicate discovered entry.
@@ -1182,22 +1237,20 @@ class StaticFetchRunner:
             and (source_has_listing_rows or self.config.uncapped_deep_static)
         ):
             detail_links = probable_detail_links
-        if tail_candidates:
-            # Previous run's tail goes first so the backlog drains.
-            detail_links = tail_candidates + detail_links
-        if not detail_links:
+        combined_candidates = _merge_detail_candidates(tail_candidates, detail_links)
+        if not combined_candidates:
             return None
         profile_external_cap = max(0, int(domain_profile.get("max_external_detail_links") or 0))
-        detail_links = _cap_external_detail_fanout(
+        combined_candidates = _cap_external_detail_fanout(
             self.ctx,
             page_url=page_url,
-            detail_links=detail_links,
+            detail_links=combined_candidates,
             cap=profile_external_cap or _EXTERNAL_DETAIL_FANOUT_LINK_CAP,
         )
         detail_limit = source_detail_limit_for(
             source_key,
             source_state_rows=self.deps.source_state_rows,
-            discovered_links=len(detail_links),
+            discovered_links=len(combined_candidates),
             listing_jobs_found=listing_jobs_found,
             low_yield_detail_cap=self.config.low_yield_detail_cap,
             very_low_yield_detail_cap=self.config.very_low_yield_detail_cap,
@@ -1219,13 +1272,20 @@ class StaticFetchRunner:
         self.entry_report["detailTraversalMode"] = mode
         if mode == "listing_only":
             return None
-        deferred_links: list[str] = []
-        if detail_limit and detail_limit < len(detail_links):
-            deferred_links = [candidate.url for candidate in detail_links[detail_limit:]]
-            detail_links = detail_links[:detail_limit]
+        if detail_limit and detail_limit < len(combined_candidates):
+            planned_links = combined_candidates[:detail_limit]
+            deferred_candidates = combined_candidates[detail_limit:]
+        else:
+            planned_links = combined_candidates
+            deferred_candidates = []
+        tail_remaining, page_deferred = _split_deferred_detail_urls(
+            deferred_candidates, stored_tail_set
+        )
+        if page_deferred:
             self.ctx.stats["detail_candidates_capped"] = int(
                 self.ctx.stats.get("detail_candidates_capped") or 0
-            ) + len(deferred_links)
+            ) + len(page_deferred)
+        detail_links = planned_links
         return StaticDetailTraversalPlan(
             page_url=page_url,
             detail_links=detail_links,
@@ -1242,7 +1302,7 @@ class StaticFetchRunner:
                 uncapped_deep_static=self.config.uncapped_deep_static,
             ),
             source_budget_s=source_budget_s,
-            deferred_links=deferred_links,
+            deferred_links=tail_remaining + page_deferred,
             stored_tail_urls=tuple(stored_tail_urls),
             stored_tail_since=stored_tail_since,
         )

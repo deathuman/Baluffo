@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from src.jobs import pipeline_source_results as source_results
@@ -330,6 +331,66 @@ def test_capped_tail_drains_across_runs_and_keeps_oldest_since(monkeypatch) -> N
     apply_static_detail_stats(state_entry, {"details": [ctx3.entry_report]})
     assert "lastDetailTail" not in state_entry
     assert "lastDetailTailSince" not in state_entry
+
+
+def test_detail_tail_accumulates_across_listing_pages_in_one_run(monkeypatch) -> None:
+    page2 = f"{_BASE}?page=2"
+    pages_by_url = {
+        _BASE: _listing_html(1, job_ids=["1001", "1002"], extra_pages=[2]),
+        page2: _listing_html(2, job_ids=["1003", "1004"], extra_pages=[]),
+    }
+    for job_id in ("1001", "1002", "1003", "1004"):
+        pages_by_url[f"{_BASE}/0000{job_id}"] = (
+            f"<html><body><h1>Engineer {job_id}</h1></body></html>"
+        )
+    runner, ctx, fetch_log = _make_runner(pages_by_url, detail_concurrency=1)
+    monkeypatch.setattr(static_listing_runner, "source_detail_limit_for", lambda *a, **k: 1)
+    monkeypatch.setattr(
+        static_listing_traversal,
+        "_detail_budget_exhausted",
+        lambda *_args, **_kwargs: False,
+    )
+
+    runner.run()
+
+    detail_fetches = [url for url in fetch_log if "/0000" in url]
+    assert page2 in fetch_log
+    assert detail_fetches == [f"{_BASE}/00001001", f"{_BASE}/00001002"]
+    assert ctx.entry_report["detailTail"] == [f"{_BASE}/00001003", f"{_BASE}/00001004"]
+    assert ctx.entry_report["detailTailRemaining"] == 2
+    assert ctx.entry_report["detailTailClearedThisRun"] == 1
+    assert ctx.entry_report["detailTailSince"]
+
+
+def test_detail_tail_reads_single_source_state_row(monkeypatch) -> None:
+    tail_url = f"{_BASE}/00001003"
+    pages_by_url = {
+        _BASE: _listing_html(1, job_ids=["1001"], extra_pages=[]),
+        tail_url: "<html><body><h1>Engineer 1003</h1></body></html>",
+        f"{_BASE}/00001001": "<html><body><h1>Engineer 1001</h1></body></html>",
+    }
+    runner, ctx, fetch_log = _make_runner(pages_by_url, detail_concurrency=1)
+    ctx.run_deps = replace(
+        ctx.run_deps,
+        diagnostics_name="static_source::static:test",
+        source_state_rows={
+            "static_source::static:test": {"lastDetailTail": [tail_url]},
+            "Cygames Static Pagination": {},
+        },
+    )
+    monkeypatch.setattr(
+        static_listing_traversal,
+        "_detail_budget_exhausted",
+        lambda *_args, **_kwargs: False,
+    )
+    runner = static_listing_runner.StaticFetchRunner(ctx)
+
+    runner.run()
+
+    detail_fetches = [url for url in fetch_log if "/0000" in url]
+    assert detail_fetches == [tail_url, f"{_BASE}/00001001"]
+    assert ctx.entry_report["detailTailClearedThisRun"] == 1
+    assert ctx.entry_report["detailTailRemaining"] == 0
 
 
 def test_provider_detail_pagination_counters_roll_up_and_count_leftover() -> None:

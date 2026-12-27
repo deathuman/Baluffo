@@ -1231,8 +1231,11 @@ the source row aggregates them and the static detail stats. Top-level
 `estimatedRunsToClear`, `oldestAgeSeconds`, `sourcesWithRemainingCount`,
 `detailTailRemaining`, `providerRemainingCount`, `paginationPagesNotFetched`,
 `detailCandidatesCapped`, `externalDetailLinksCapped`). Static count-cut detail links
-(`detail_candidates_capped`) are queued in state `lastDetailTail` with
-`lastDetailTailSince` and drained oldest-first on later runs. SmartRecruiters,
+(`detail_candidates_capped`) are collected across all listing pages of a source
+into `lastDetailTail` with one oldest `lastDetailTailSince` (read from the state
+row keyed by the source's detail metrics key). Later runs promote that pending
+tail ahead of newly discovered detail links, hold pending tail URLs before new
+links, and count the tail links processed as `detailTailClearedThisRun`. SmartRecruiters,
 Workday, Dayforce, Phenom, Djinni, GameJobs, 8bitplay, GrackleHQ and Epic Games
 paginate to their natural end (reported total, short page, no new rows, or no next
 link), not a fixed page cap. Report-only: no UI screen or Operations row uses these
