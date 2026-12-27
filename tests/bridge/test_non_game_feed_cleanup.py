@@ -133,6 +133,41 @@ def test_dry_run_writes_nothing_sqlite_mode(tmp_path: Path) -> None:
     assert not (data_dir / "jobs-unified.json").exists()
 
 
+def test_cleanup_event_carries_by_reason_and_by_source_counts(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    _seed_json_mode(data_dir)
+    _write_json_feed(data_dir, _feed_rows())
+    log_events: list[tuple[str, dict[str, Any]]] = []
+    diagnostics: list[dict[str, Any]] = []
+
+    def bridge_log(_level: str, event: str, **details: Any) -> None:
+        log_events.append((event, details))
+
+    ctx = JobsFeedContext(
+        data_dir=data_dir,
+        jobs_fetch_report=data_dir / "jobs-fetch-report.json",
+        now_iso=now_iso,
+        bridge_log=bridge_log,
+        save_json_atomic=_save_json_atomic,
+        record_storage_diagnostic=lambda **kwargs: diagnostics.append(dict(kwargs)),
+    )
+
+    result = run_non_game_feed_cleanup(ctx, dry_run=False, trigger="test")
+
+    assert result["removed"] == 2
+    cleanup_event = next(
+        details for event, details in log_events if event == "jobs_feed_non_game_cleanup"
+    )
+    assert cleanup_event["bySource"] == {"google_sheets": 2}
+    assert sum(cleanup_event["bySource"].values()) == result["removed"]
+    assert sum(cleanup_event["byReason"].values()) == result["removed"]
+    assert diagnostics
+    diagnostic_details = diagnostics[0]["details"]
+    assert diagnostic_details["bySource"] == cleanup_event["bySource"]
+    assert diagnostic_details["byReason"] == cleanup_event["byReason"]
+
+
 # --- apply: JSON, SQLite, shadow -----------------------------------------------------
 
 

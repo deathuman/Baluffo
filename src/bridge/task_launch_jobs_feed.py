@@ -972,6 +972,8 @@ def _finish_non_game_cleanup(
             "removed",
             "kept",
             "leftovers",
+            "byReason",
+            "bySource",
         )
     }
     if result.get("runId"):
@@ -1016,14 +1018,13 @@ def _fill_non_game_report(
     result["doubtful"] = buckets.get("doubtful", 0)
     result["gameDevHeld"] = buckets.get("at_risk", 0)
     result["kept"] = len(rows) - result["safe"]
-    result["byReason"] = dict(Counter(verdict["reason"] for verdict in verdicts))
-    result["bySource"] = dict(
-        Counter(
-            str(row.get("source") or "")
-            for row, verdict in zip(rows, verdicts, strict=False)
-            if verdict["bucket"] == "safe"
-        )
-    )
+    safe_pairs = [
+        (row, verdict)
+        for row, verdict in zip(rows, verdicts, strict=False)
+        if verdict["bucket"] == "safe"
+    ]
+    result["byReason"] = dict(Counter(verdict["reason"] for _row, verdict in safe_pairs))
+    result["bySource"] = dict(Counter(str(row.get("source") or "") for row, _verdict in safe_pairs))
     return verdicts
 
 
