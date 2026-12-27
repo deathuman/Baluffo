@@ -66,6 +66,56 @@ def test_runner_single_page_end_to_end(monkeypatch) -> None:
     assert captured[0]["adapter"] == "dayforce"
 
 
+def test_runner_paginates_past_the_old_ten_page_cap(monkeypatch) -> None:
+    captured = bind_runner(monkeypatch, registry_rows([_REF_ROW]))
+    csrf_body = json.dumps({"csrfToken": "t" * 64}).encode()
+    page_size = 2
+    total = page_size * 12
+    seen_starts: list[int] = []
+
+    class _LongOpener(ScriptedOpener):
+        def open(self, request, timeout):  # noqa: ANN001, ANN202
+            if "api/auth/csrf" in request.full_url:
+                return FakeResponse(200, csrf_body)
+            sent = json.loads((request.data or b"{}").decode())
+            start = int(sent["paginationStart"])
+            seen_starts.append(start)
+            postings = [
+                {
+                    "jobPostingId": start + offset + 1,
+                    "jobTitle": f"Game Designer {start + offset + 1}",
+                    "postingLocations": [],
+                }
+                for offset in range(page_size)
+            ]
+            body = {
+                "jobPostings": postings,
+                "maxCount": total,
+                "offset": start,
+                "count": page_size,
+            }
+            return FakeResponse(200, json.dumps(body).encode())
+
+    monkeypatch.setattr(
+        dayforce_runner.urllib.request, "build_opener", lambda *_a, **_k: _LongOpener({})
+    )
+    jobs = dayforce_runner.run_dayforce_sources_source(
+        fetch_text=lambda _u, _t: "",
+        timeout_s=10,
+        retries=0,
+        backoff_s=0.0,
+    )
+
+    assert len(jobs) == total
+    assert seen_starts == list(range(0, total, page_size))
+    detail = captured[0]["details"][0]
+    assert detail["pagesFetched"] == 12
+    assert detail["totalReported"] == total
+    assert detail["collectedCount"] == total
+    assert detail["paginationTruncated"] is False
+    assert detail["paginationRemainingCount"] == 0
+
+
 def test_runner_paginates_until_max_count(monkeypatch) -> None:
     bind_runner(monkeypatch, registry_rows([_REF_ROW]))
     page1 = {

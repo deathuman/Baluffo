@@ -499,6 +499,17 @@ def _apply_diagnostics(
         report["studio"] = clean_text(diag.get("studio"))
     if clean_text(diag.get("providerUrl")):
         report["providerUrl"] = clean_text(diag.get("providerUrl"))
+    pagination = as_json_object(diag.get("pagination"))
+    for key in (
+        "pagesFetched",
+        "totalReported",
+        "collectedCount",
+        "paginationTruncated",
+        "paginationPagesNotFetched",
+        "paginationRemainingCount",
+    ):
+        if key in pagination:
+            report[key] = pagination[key]
 
     details = diag.get("details")
     if isinstance(details, list) and details:
@@ -936,9 +947,12 @@ def _apply_source_leftover(report: dict[str, Any], detail_rows: list[dict[str, A
     """Publish the per-source fetch leftover section (queued tail + unfetched pages)."""
     detail_tail_remaining = _non_negative_int(report.get("detailTailRemaining"))
     cleared = _non_negative_int(report.get("detailTailClearedThisRun"))
-    provider_remaining = 0
+    detail_provider_remaining = 0
     for detail in detail_rows:
-        provider_remaining += _non_negative_int(detail.get("paginationRemainingCount"))
+        detail_provider_remaining += _non_negative_int(detail.get("paginationRemainingCount"))
+    provider_remaining = max(
+        detail_provider_remaining, _non_negative_int(report.get("paginationRemainingCount"))
+    )
     remaining = detail_tail_remaining + provider_remaining
     pages_not_fetched = _non_negative_int(report.get("paginationPagesNotFetched"))
     oldest_age: float | None = None

@@ -226,6 +226,41 @@ def test_run_djinni_source_raises_when_the_first_page_fails() -> None:
         )
 
 
+def test_run_djinni_source_follows_past_the_old_twenty_page_cap() -> None:
+    pages = {
+        "https://djinni.co/jobs/?domain=gamedev": _page(
+            _posting(1, "Game Producer", "OptiPlay"),
+            _posting(2, "Level Designer", "BAZU"),
+        )
+    }
+    for page_number in range(2, 23):
+        pages[f"https://djinni.co/jobs/?domain=gamedev&page={page_number}"] = _page(
+            _posting(page_number * 10, "Game Producer", "OptiPlay"),
+            _posting(page_number * 10 + 1, "Level Designer", "BAZU"),
+        )
+    pages["https://djinni.co/jobs/?domain=gamedev&page=23"] = _page(
+        _posting(999, "Game Producer", "OptiPlay")
+    )
+    requested: list[str] = []
+
+    def fake_fetch_text(url: str, timeout: int) -> str:
+        requested.append(url)
+        return pages[url]
+
+    rows = community.run_djinni_source(
+        fetch_text=fake_fetch_text, timeout_s=5, retries=0, backoff_s=0.0
+    )
+
+    assert len(rows) == 2 * 21 + 2 + 1
+    assert len(requested) == 23
+    from src.jobs.common.config import SOURCE_DIAGNOSTICS
+
+    pagination = SOURCE_DIAGNOSTICS["djinni"]["pagination"]
+    assert pagination["pagesFetched"] == 23
+    assert pagination["collectedCount"] == len(rows)
+    assert pagination["paginationTruncated"] is False
+
+
 def test_djinni_is_registered_as_a_source_loader() -> None:
     assert "djinni" in DEFAULT_SOURCE_LOADER_NAMES
     assert SOURCE_REPORT_META["djinni"] == {

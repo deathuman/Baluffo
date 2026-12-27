@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.jobs import pipeline_source_results as source_results
 from src.jobs.adapters import static_listing_runner, static_listing_traversal
 from src.jobs.adapters.plugins.static import _runner as static_plugin_runner
+from src.jobs.common.config import SOURCE_DIAGNOSTICS
+from src.jobs.common.diagnostics import set_source_diagnostics
 from src.jobs.pipeline_source_results import _apply_truncation_report_fields
 from src.jobs.reporting_summary import build_fetch_leftover_summary
 from src.jobs.state_source_records import apply_static_detail_stats, normalize_source_state_payload
@@ -327,6 +330,107 @@ def test_capped_tail_drains_across_runs_and_keeps_oldest_since(monkeypatch) -> N
     apply_static_detail_stats(state_entry, {"details": [ctx3.entry_report]})
     assert "lastDetailTail" not in state_entry
     assert "lastDetailTailSince" not in state_entry
+
+
+def test_provider_detail_pagination_counters_roll_up_and_count_leftover() -> None:
+    report: dict[str, Any] = {
+        "name": "SmartRecruiters",
+        "adapter": "smartrecruiters",
+        "status": "ok",
+        "fetchedCount": 200,
+        "keptCount": 150,
+        "rawCount": 200,
+        "details": [
+            {
+                "name": "Board A",
+                "status": "ok",
+                "pagesFetched": 2,
+                "totalReported": 250,
+                "collectedCount": 150,
+                "paginationTruncated": True,
+                "paginationPagesNotFetched": 1,
+                "paginationRemainingCount": 100,
+            }
+        ],
+    }
+
+    _apply_truncation_report_fields(report=report, detail_rows=report["details"])
+
+    assert report["pagesFetched"] == 2
+    assert report["totalReported"] == 250
+    assert report["collected"] == 150
+    assert report["collectedCount"] == 150
+    assert report["paginationTruncated"] is True
+    assert report["paginationPagesNotFetched"] == 1
+    assert report["paginationRemainingCount"] == 100
+    assert report["leftover"]["remainingCount"] == 100
+    assert report["leftover"]["providerRemainingCount"] == 100
+    assert report["leftover"]["clearedThisRun"] == 0
+    assert report["leftover"]["estimatedRunsToClear"] is None
+
+
+def test_community_pagination_diagnostics_flow_into_report_leftover() -> None:
+    report: dict[str, Any] = {
+        "name": "djinni",
+        "adapter": "html",
+        "status": "ok",
+        "fetchedCount": 5,
+        "keptCount": 5,
+    }
+    set_source_diagnostics(
+        "djinni",
+        adapter="html",
+        studio="djinni",
+        pagination={
+            "pagesFetched": 4,
+            "totalReported": 8,
+            "collectedCount": 5,
+            "paginationTruncated": True,
+            "paginationPagesNotFetched": 1,
+            "paginationRemainingCount": 3,
+        },
+    )
+    try:
+        _diag, detail_rows = source_results._apply_diagnostics(name="djinni", report=report)
+        _apply_truncation_report_fields(report=report, detail_rows=detail_rows)
+    finally:
+        SOURCE_DIAGNOSTICS.pop("djinni", None)
+
+    assert report["pagesFetched"] == 4
+    assert report["totalReported"] == 8
+    assert report["collectedCount"] == 5
+    assert report["paginationTruncated"] is True
+    assert report["paginationPagesNotFetched"] == 1
+    assert report["leftover"]["remainingCount"] == 3
+    assert report["leftover"]["providerRemainingCount"] == 3
+
+
+def test_detail_normalizer_keeps_provider_pagination_counters() -> None:
+    from src.shared.fetch_report_normalization_detail import (
+        normalize_jobs_fetch_report_detail_item,
+    )
+
+    normalized = normalize_jobs_fetch_report_detail_item(
+        {
+            "adapter": "dayforce",
+            "studio": "Studio",
+            "name": "Board",
+            "status": "ok",
+            "pagesFetched": 12,
+            "totalReported": 24,
+            "collectedCount": 20,
+            "paginationTruncated": True,
+            "paginationPagesNotFetched": 1,
+            "paginationRemainingCount": 4,
+        }
+    )
+
+    assert normalized["pagesFetched"] == 12
+    assert normalized["totalReported"] == 24
+    assert normalized["collectedCount"] == 20
+    assert normalized["paginationTruncated"] is True
+    assert normalized["paginationPagesNotFetched"] == 1
+    assert normalized["paginationRemainingCount"] == 4
 
 
 def test_fetch_leftover_summary_aggregates_sources() -> None:

@@ -30,6 +30,7 @@ from urllib.parse import urljoin, urlparse
 from src.exceptions import AdapterValidationError
 from src.jobs.adapters.parsers.location import parse_generic_location_fields
 from src.jobs.adapters.recovery import run_recoverable_adapter_attempt
+from src.jobs.common.diagnostics import set_source_diagnostics
 from src.jobs.common.fetch import fetch_with_retries
 from src.jobs.common.parsing import normalize_contract_type
 from src.jobs.models import RawJob
@@ -37,8 +38,6 @@ from src.jobs.text_utils import clean_text
 
 DJINNI_LISTING_URL = "https://djinni.co/jobs/"
 DJINNI_DOMAIN = "gamedev"
-# 7 pages held the whole 2026-12 gamedev slice; the bound is a stop, not a target.
-DJINNI_MAX_PAGES = 20
 
 _LD_JSON_BLOCK_RE = re.compile(
     r"<script[^>]+type=[\"']application/ld\+json[\"'][^>]*>(?P<body>.*?)</script>",
@@ -277,7 +276,9 @@ def run_djinni_source(
     errors: list[str] = []
     seen: set[str] = set()
     page_size = 0
-    for page in range(1, DJINNI_MAX_PAGES + 1):
+    page = 1
+    pages_fetched = 0
+    while True:
         url = djinni_listing_url(page)
 
         def _attempt(url: str = url) -> tuple[int, list[RawJob]]:
@@ -293,19 +294,46 @@ def run_djinni_source(
             errors.append(f"{url}: {exc}")
 
         page_result = run_recoverable_adapter_attempt(_attempt, _record_error)
-        if page_result is not None:
-            page_rows, parsed = page_result
-            new_rows = _append_unique(parsed, jobs, seen)
-            page_size = page_size or page_rows
-            # A short page is the last one. It is also the only way to stop
-            # before the 302 that answers a page past the end, which would
-            # otherwise hand the walk the unfiltered listing.
-            if page_size <= 0 or page_rows < page_size or new_rows <= 0:
-                break
-        elif jobs:
+        if page_result is None:
             break
+        pages_fetched += 1
+        page_rows, parsed = page_result
+        new_rows = _append_unique(parsed, jobs, seen)
+        page_size = page_size or page_rows
+        # A short page is the last one. It is also the only way to stop
+        # before the 302 that answers a page past the end, which would
+        # otherwise hand the walk the unfiltered listing.
+        if page_size <= 0 or page_rows < page_size or new_rows <= 0:
+            break
+        page += 1
     if jobs:
+        set_source_diagnostics(
+            "djinni",
+            adapter="html",
+            studio="djinni",
+            pagination={
+                "pagesFetched": pages_fetched,
+                "totalReported": len(jobs),
+                "collectedCount": len(jobs),
+                "paginationTruncated": False,
+                "paginationPagesNotFetched": 0,
+                "paginationRemainingCount": 0,
+            },
+        )
         return jobs
     if errors:
         raise AdapterValidationError.from_errors(errors)
+    set_source_diagnostics(
+        "djinni",
+        adapter="html",
+        studio="djinni",
+        pagination={
+            "pagesFetched": pages_fetched,
+            "totalReported": 0,
+            "collectedCount": 0,
+            "paginationTruncated": False,
+            "paginationPagesNotFetched": 0,
+            "paginationRemainingCount": 0,
+        },
+    )
     return []

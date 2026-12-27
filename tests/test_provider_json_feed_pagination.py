@@ -19,6 +19,7 @@ from src.jobs.adapters.plugins.provider_api.json_feed import (
     JSON_FEED_SPECS,
     _build_json_feed_url,
     _fetch_json_feed_payload,
+    _fetch_json_feed_payload_with_meta,
     _merge_json_feed_page,
     _parse_json_feed_payload,
     _with_query,
@@ -126,10 +127,46 @@ def test_feeds_without_pagination_are_untouched() -> None:
         assert payload, name
 
 
-def test_page_size_is_bounded() -> None:
-    """Ubisoft is 332 today; a runaway board must not become unbounded requests."""
-    assert _SPEC.max_pages <= 20
+def test_page_size_is_bounded_and_no_fixed_page_cap_remains() -> None:
+    """The feed's own totalFound ends pagination; there is no fixed 20-page cap."""
+    assert _SPEC.max_pages == 0
     assert _SPEC.page_size == 100
+
+
+def test_a_feed_past_the_old_twenty_page_cap_is_followed_to_the_end() -> None:
+    fetch, calls = _capped_fetcher(total=2100)
+    payload, meta = _fetch_json_feed_payload_with_meta(
+        "https://api/x/postings", _SPEC, fetch, 30, 1, 0.0
+    )
+    assert len(calls) == 21, calls
+    assert len(_ids(payload)) == 2100
+    assert meta == {
+        "pagesFetched": 21,
+        "totalReported": 2100,
+        "paginationTruncated": False,
+        "paginationPagesNotFetched": 0,
+        "paginationRemainingCount": 0,
+    }
+
+
+def test_a_failed_page_reports_the_unfetched_remainder() -> None:
+    calls: list[str] = []
+
+    def fetch(url: str, timeout: int) -> str:
+        calls.append(url)
+        if "offset=" in url:
+            return "not json"
+        return _feed(total=250, page_size=100, offset=0)
+
+    payload, meta = _fetch_json_feed_payload_with_meta(
+        "https://api/x/postings", _SPEC, fetch, 30, 0, 0.0
+    )
+    assert len(_ids(payload)) == 100
+    assert meta["pagesFetched"] == 1
+    assert meta["totalReported"] == 250
+    assert meta["paginationTruncated"] is True
+    assert meta["paginationPagesNotFetched"] == 2
+    assert meta["paginationRemainingCount"] == 150
 
 
 def test_query_parameters_respect_an_existing_query_string() -> None:

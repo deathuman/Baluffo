@@ -61,7 +61,6 @@ from src.jobs.text_utils import clean_text
 DAYFORCE_HOST = "jobs.dayforcehcm.com"
 DAYFORCE_CANDIDATE_PORTAL = "CANDIDATEPORTAL"
 DAYFORCE_DEFAULT_CULTURE = "en-CA"
-DAYFORCE_MAX_PAGES = 10
 DAYFORCE_PAGE_SIZE = 50
 # The search response repeats the full page (maxCount/offset/count); a page that
 # returns zero postings ends pagination.
@@ -351,6 +350,42 @@ def _dayforce_game_row(
     return row
 
 
+def _dayforce_page_rows(
+    postings: list[Any],
+    *,
+    client_namespace: str,
+    culture_code: str,
+    studio: str,
+) -> list[RawJob]:
+    rows: list[RawJob] = []
+    for posting in postings:
+        if not isinstance(posting, dict):
+            continue
+        row = _dayforce_game_row(
+            posting,
+            client_namespace=client_namespace,
+            culture_code=culture_code,
+            studio=studio,
+        )
+        if row is None:
+            continue
+        row["adapter"] = "dayforce"
+        row["studio"] = studio
+        rows.append(row)
+    return rows
+
+
+def _dayforce_page_counts(payload: dict[str, Any]) -> tuple[int, int, int] | None:
+    try:
+        return (
+            int(payload.get("offset") or 0),
+            int(payload.get("count") or 0),
+            int(payload.get("maxCount") or 0),
+        )
+    except (TypeError, ValueError):
+        return None
+
+
 def _run_dayforce_registry_source(
     source: dict[str, object],
     *,
@@ -398,42 +433,52 @@ def _run_dayforce_registry_source(
         client = _DayforceClient(timeout_s=timeout_s)
         csrf_token = client.fetch_csrf_token()
         pagination_start = 0
-        for _page_index in range(DAYFORCE_MAX_PAGES):
+        pages_fetched = 0
+        total_reported = 0
+        pagination_truncated = False
+        while True:
             payload = client.search(
                 client_namespace=client_namespace,
                 culture_code=culture_code,
                 pagination_start=pagination_start,
                 csrf_token=csrf_token,
             )
+            pages_fetched += 1
             postings = payload.get("jobPostings")
             if not isinstance(postings, list):
                 postings = []
             fetched_count += len(postings)
-            for posting in postings:
-                if not isinstance(posting, dict):
-                    continue
-                row = _dayforce_game_row(
-                    posting,
+            source_jobs.extend(
+                _dayforce_page_rows(
+                    postings,
                     client_namespace=client_namespace,
                     culture_code=culture_code,
                     studio=studio,
                 )
-                if row is None:
-                    continue
-                row["adapter"] = "dayforce"
-                row["studio"] = studio
-                source_jobs.append(row)
-            try:
-                offset = int(payload.get("offset") or 0)
-                count = int(payload.get("count") or 0)
-                max_count = int(payload.get("maxCount") or 0)
-            except (TypeError, ValueError):
+            )
+            bounds = _dayforce_page_counts(payload)
+            if bounds is None:
                 break
+            offset, count, max_count = bounds
+            if max_count > 0:
+                total_reported = max(total_reported, max_count)
             if not postings or count <= 0 or offset + count >= max_count:
                 break
-            pagination_start = offset + count
+            next_start = offset + count
+            if next_start <= pagination_start:
+                pagination_truncated = True
+                break
+            pagination_start = next_start
         entry_report["fetchedCount"] = fetched_count
         entry_report["keptCount"] = len(source_jobs)
+        entry_report["pagesFetched"] = pages_fetched
+        entry_report["totalReported"] = max(total_reported, fetched_count)
+        entry_report["collectedCount"] = len(source_jobs)
+        entry_report["paginationTruncated"] = pagination_truncated
+        entry_report["paginationPagesNotFetched"] = 0
+        entry_report["paginationRemainingCount"] = (
+            max(0, total_reported - fetched_count) if pagination_truncated else 0
+        )
         if not source_jobs:
             _mark_empty_dayforce_payload(entry_report, fetched_count)
     except EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS as exc:
@@ -493,7 +538,6 @@ __all__ = [
     "DAYFORCE_CANDIDATE_PORTAL",
     "DAYFORCE_DEFAULT_CULTURE",
     "DAYFORCE_HOST",
-    "DAYFORCE_MAX_PAGES",
     "_DayforceClient",
     "_DayforceHttpError",
     "_client_namespace_for_source",

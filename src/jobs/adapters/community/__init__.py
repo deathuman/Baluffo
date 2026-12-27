@@ -61,12 +61,9 @@ parse_google_sheets_csv = _google_sheets.parse_google_sheets_csv
 
 GAMEJOBS_URLS = ["https://gamejobs.co/"]
 GAMEJOBS_SEARCH_URL = "https://gamejobs.co/search"
-GAMEJOBS_MAX_PAGES = 12
 WORKWITHINDIES_URLS = ["https://www.workwithindies.com/"]
 EIGHTBITPLAY_URLS = ["https://8bitplay.com/jobs/"]
-EIGHTBITPLAY_MAX_PAGES = 9
 GRACKLEHQ_URLS = ["https://gracklehq.com/jobs"]
-GRACKLEHQ_MAX_PAGES = 40
 # Measured 2026-12-25: full 40-page run 59.57s / 524 jobs, slowest page 2.48s,
 # first page 1.11s. Live 0.3.112 lost page 1 at the shared 15s request deadline.
 # 30s keeps 2x the measured slowest page; a measured 60s run leaves ~840s of
@@ -603,6 +600,29 @@ def _props_to_location(props_html: str) -> str:
     return ""
 
 
+def _emit_community_pagination(
+    name: str,
+    *,
+    adapter: str,
+    studio: str,
+    pages_fetched: int,
+    collected: int,
+) -> None:
+    set_source_diagnostics(
+        name,
+        adapter=adapter,
+        studio=studio,
+        pagination={
+            "pagesFetched": pages_fetched,
+            "totalReported": collected,
+            "collectedCount": collected,
+            "paginationTruncated": False,
+            "paginationPagesNotFetched": 0,
+            "paginationRemainingCount": 0,
+        },
+    )
+
+
 def run_epic_games_careers_source(
     *,
     fetch_text: Callable[[str, int], str],
@@ -614,15 +634,17 @@ def run_epic_games_careers_source(
     seen_source_ids: set[str] = set()
     skip = 0
     limit = 20
-    max_pages = 40
+    pages_fetched = 0
 
-    for _ in range(max_pages):
+    while True:
         page_url = f"{EPIC_CAREERS_API_URL}?skip={skip}&limit={limit}"
         text = fetch_with_retries(page_url, fetch_text, timeout_s, retries, backoff_s)
+        pages_fetched += 1
         payload = json.loads(text)
         page_jobs = parse_epic_games_jobs_payload(payload, fallback_company="Epic Games")
         if not page_jobs:
             break
+        new_rows = 0
         for row in page_jobs:
             source_job_id = clean_text(row.get("sourceJobId"))
             if source_job_id and source_job_id in seen_source_ids:
@@ -632,10 +654,18 @@ def run_epic_games_careers_source(
             row["adapter"] = "epic_api"
             row["studio"] = "Epic Games"
             jobs.append(row)
-        if len(page_jobs) < limit:
+            new_rows += 1
+        if len(page_jobs) < limit or new_rows <= 0:
             break
         skip += limit
 
+    _emit_community_pagination(
+        "epic_games_careers",
+        adapter="api",
+        studio="epic_games",
+        pages_fetched=pages_fetched,
+        collected=len(jobs),
+    )
     return jobs
 
 
@@ -667,13 +697,19 @@ def run_gamejobs_source(
     errors: list[str] = []
     seen_source_ids: set[str] = set()
     gamejobs_urls = list(GAMEJOBS_URLS)
-    gamejobs_urls.extend(
-        [f"{GAMEJOBS_SEARCH_URL}?page={page}" for page in range(2, GAMEJOBS_MAX_PAGES + 1)]
-    )
     # No in-page "next" links are followed: those anchors are nav text that a
     # page-1 (or page-2) card carries in its trailing content, and hrefs on
     # gamejobs.co point at /search (directory/facet) URLs, not detail pages.
-    for index, url in enumerate(gamejobs_urls):
+    # Search pages stop at the first page with no new rows (natural end).
+    index = 0
+    page_number = 2
+    pages_fetched = 0
+    while True:
+        if index < len(gamejobs_urls):
+            url = gamejobs_urls[index]
+        else:
+            url = f"{GAMEJOBS_SEARCH_URL}?page={page_number}"
+            page_number += 1
 
         def _attempt(url: str = url) -> int:
             text = fetch_with_retries(url, fetch_text, timeout_s, retries, backoff_s)
@@ -685,15 +721,29 @@ def run_gamejobs_source(
 
         new_rows = run_recoverable_adapter_attempt(_attempt, _record_error)
         if new_rows is None:
-            if jobs and index > 0:
-                break
-            continue
-        if index > 0 and new_rows <= 0:
+            break
+        pages_fetched += 1
+        index += 1
+        if index > 1 and new_rows <= 0:
             break
     if jobs:
+        _emit_community_pagination(
+            "gamejobs",
+            adapter="html",
+            studio="gamejobs",
+            pages_fetched=pages_fetched,
+            collected=len(jobs),
+        )
         return jobs
     if errors:
         raise AdapterValidationError.from_errors(errors)
+    _emit_community_pagination(
+        "gamejobs",
+        adapter="html",
+        studio="gamejobs",
+        pages_fetched=pages_fetched,
+        collected=0,
+    )
     return []
 
 
@@ -725,13 +775,15 @@ def run_8bitplay_source(
     errors: list[str] = []
     seen_source_ids: set[str] = set()
     eightbit_urls = list(EIGHTBITPLAY_URLS)
-    eightbit_urls.extend(
-        [
-            f"{EIGHTBITPLAY_URLS[0]}?job-board-paged={page}"
-            for page in range(2, EIGHTBITPLAY_MAX_PAGES + 1)
-        ]
-    )
-    for index, url in enumerate(eightbit_urls):
+    index = 0
+    page_number = 2
+    pages_fetched = 0
+    while True:
+        if index < len(eightbit_urls):
+            url = eightbit_urls[index]
+        else:
+            url = f"{EIGHTBITPLAY_URLS[0]}?job-board-paged={page_number}"
+            page_number += 1
 
         def _attempt(url: str = url) -> int:
             text = fetch_with_retries(url, fetch_text, timeout_s, retries, backoff_s)
@@ -743,15 +795,29 @@ def run_8bitplay_source(
 
         new_rows = run_recoverable_adapter_attempt(_attempt, _record_error)
         if new_rows is None:
-            if jobs and index > 0:
-                break
-            continue
-        if index > 0 and new_rows <= 0:
+            break
+        pages_fetched += 1
+        index += 1
+        if index > 1 and new_rows <= 0:
             break
     if jobs:
+        _emit_community_pagination(
+            "8bitplay",
+            adapter="html",
+            studio="8bitplay",
+            pages_fetched=pages_fetched,
+            collected=len(jobs),
+        )
         return jobs
     if errors:
         raise AdapterValidationError.from_errors(errors)
+    _emit_community_pagination(
+        "8bitplay",
+        adapter="html",
+        studio="8bitplay",
+        pages_fetched=pages_fetched,
+        collected=0,
+    )
     return []
 
 
@@ -769,7 +835,7 @@ def run_gracklehq_source(
     next_url = GRACKLEHQ_URLS[0]
     page_count = 0
     request_timeout_s = max(int(timeout_s or 0), GRACKLEHQ_REQUEST_TIMEOUT_S)
-    while next_url and page_count < GRACKLEHQ_MAX_PAGES:
+    while next_url:
         current_url = next_url
         if current_url in seen_page_urls:
             break
@@ -808,9 +874,23 @@ def run_gracklehq_source(
         next_url = next_candidate
         page_count += 1
     if jobs:
+        _emit_community_pagination(
+            "gracklehq",
+            adapter="html",
+            studio="gracklehq",
+            pages_fetched=page_count,
+            collected=len(jobs),
+        )
         return jobs
     if errors:
         raise AdapterValidationError.from_errors(errors)
+    _emit_community_pagination(
+        "gracklehq",
+        adapter="html",
+        studio="gracklehq",
+        pages_fetched=page_count,
+        collected=0,
+    )
     return []
 
 

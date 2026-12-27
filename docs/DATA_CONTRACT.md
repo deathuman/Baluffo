@@ -1214,6 +1214,30 @@ dedup review state, registry hygiene, and repair-candidate review.
 Read that doc when changing the fetch report or a diagnostic consumer. Canonical
 job rows and runtime contracts stay in this document.
 
+### Fetch leftover and truncation accounting
+
+Every fetch report source row carries `pagesFetched`, `totalReported`, `collected`,
+`collectedCount`, `paginationTruncated`, `paginationPagesNotFetched`,
+`paginationRemainingCount`, `detailCandidatesCapped`, `detailTailRemaining`,
+`detailTailClearedThisRun`, `detailTailSince`, `externalDetailLinksCapped`,
+`detailPagesDeferredByTimeSlice` and a per-source `leftover` block (`remainingCount`,
+`clearedThisRun`, `estimatedRunsToClear`, `oldestAgeSeconds`, `oldestWaitingAt`,
+`detailTailRemaining`, `detailTailClearedThisRun`, `providerRemainingCount`,
+`paginationPagesNotFetched`, `detailCandidatesCapped`, `externalDetailLinksCapped`).
+Provider board detail rows carry `pagesFetched`, `totalReported`, `collectedCount`,
+`paginationTruncated`, `paginationPagesNotFetched` and `paginationRemainingCount`;
+the source row aggregates them and the static detail stats. Top-level
+`report.leftover` sums all source leftovers (`remainingCount`, `clearedThisRun`,
+`estimatedRunsToClear`, `oldestAgeSeconds`, `sourcesWithRemainingCount`,
+`detailTailRemaining`, `providerRemainingCount`, `paginationPagesNotFetched`,
+`detailCandidatesCapped`, `externalDetailLinksCapped`). Static count-cut detail links
+(`detail_candidates_capped`) are queued in state `lastDetailTail` with
+`lastDetailTailSince` and drained oldest-first on later runs. SmartRecruiters,
+Workday, Dayforce, Phenom, Djinni, GameJobs, 8bitplay, GrackleHQ and Epic Games
+paginate to their natural end (reported total, short page, no new rows, or no next
+link), not a fixed page cap. Report-only: no UI screen or Operations row uses these
+fields.
+
 ---
 
 ## 11. Social experiment report contract

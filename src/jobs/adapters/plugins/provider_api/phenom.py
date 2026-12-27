@@ -34,8 +34,6 @@ from .source_errors import (
     reraise_unexpected_provider_api_source_exception,
 )
 
-PHENOM_MAX_PAGES = 10
-
 
 def _elapsed_ms(started: float) -> int:
     return max(0, int((time.perf_counter() - started) * 1000))
@@ -114,9 +112,11 @@ def _run_phenom_registry_source(
     try:
         page_url = search_url
         seen_pages: set[str] = {search_url}
-        for _page_index in range(PHENOM_MAX_PAGES):
+        pages_fetched = 0
+        while page_url:
             fetch_started = time.perf_counter()
             text = fetch_with_retries(page_url, fetch_text, timeout_s, retries, backoff_s)
+            pages_fetched += 1
             entry_report["fetchMs"] = _elapsed_ms(fetch_started)
             parse_started = time.perf_counter()
             parsed, next_pages = _provider_parsers.parse_phenom_jobs_html(
@@ -131,11 +131,16 @@ def _run_phenom_registry_source(
                 row["studio"] = studio
             source_jobs.extend(parsed)
             page_url = next((p for p in next_pages if p not in seen_pages), "")
-            if not page_url:
-                break
-            seen_pages.add(page_url)
+            if page_url:
+                seen_pages.add(page_url)
         entry_report["fetchedCount"] = fetched_count
         entry_report["keptCount"] = len(source_jobs)
+        entry_report["pagesFetched"] = pages_fetched
+        entry_report["totalReported"] = fetched_count
+        entry_report["collectedCount"] = len(source_jobs)
+        entry_report["paginationTruncated"] = False
+        entry_report["paginationPagesNotFetched"] = 0
+        entry_report["paginationRemainingCount"] = 0
         if not source_jobs:
             _mark_empty_phenom_page(entry_report, fetched_count)
     except EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS as exc:

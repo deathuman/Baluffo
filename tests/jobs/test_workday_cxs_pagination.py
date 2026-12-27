@@ -181,7 +181,68 @@ def test_an_endless_board_of_fresh_postings_stops_at_the_ceiling(monkeypatch: An
     ]
     seen = _scripted(monkeypatch, endless)
 
-    rows = _collect()
+    result = _collect_result()
 
-    assert len(rows) == runner._WORKDAY_MAX_POSTINGS
+    assert len(result.emitted_rows) == runner._WORKDAY_MAX_POSTINGS
     assert seen["requests"] == runner._WORKDAY_MAX_POSTINGS // runner._WORKDAY_PAGE_LIMIT
+    assert result.pagination_truncated is True
+    assert result.pages_fetched == runner._WORKDAY_MAX_POSTINGS // runner._WORKDAY_PAGE_LIMIT
+
+
+def test_a_reported_total_past_the_old_ceiling_is_followed(monkeypatch: Any) -> None:
+    """A board that reports a total larger than 5,000 is paginated to its own total."""
+    total = 5200
+    seen = _scripted(
+        monkeypatch, [_postings(start, 20, total=total) for start in range(0, total, 20)]
+    )
+
+    result = _collect_result()
+
+    assert len(result.emitted_rows) == total
+    assert seen["requests"] == total // 20
+    assert result.pages_fetched == total // 20
+    assert result.total_reported == total
+    assert result.pagination_truncated is False
+    assert result.pagination_remaining_count == 0
+
+
+def test_structured_listing_html_follows_past_the_old_five_page_cap(
+    monkeypatch: Any,
+) -> None:
+    """HTML pagination follows queued next pages to the natural end, not five pages."""
+    fetched: list[str] = []
+
+    def fetch_text(url: str, _timeout: int) -> str:
+        fetched.append(url)
+        return "<html></html>"
+
+    def parse_listing(_html: str, page_url: str, _studio: str):
+        page_number = int(page_url.rsplit("/", 1)[-1])
+        rows = [
+            {
+                "jobLink": f"https://example.test/job/{page_number}",
+                "title": "Game Designer",
+                "company": "Example Games",
+                "_skipDetailFetch": True,
+            }
+        ]
+        next_pages = [f"https://example.test/list/{page_number + 1}"] if page_number < 8 else []
+        return rows, next_pages
+
+    result = runner._collect_structured_rows(
+        listing_url="https://example.test/list/1",
+        adapter_name="bamboohr",
+        source_name="Example",
+        studio="Example Games",
+        parse_listing=parse_listing,
+        fetch_text=fetch_text,
+        timeout_s=5,
+        retries=0,
+        backoff_s=0.0,
+        errors=[],
+    )
+
+    assert len(result.emitted_rows) == 8
+    assert result.pages_fetched == 8
+    assert len(fetched) == 8
+    assert result.pagination_truncated is False

@@ -188,6 +188,50 @@ def test_phenom_runner_pages_and_emits_rows(_bind, monkeypatch) -> None:
     assert any("startrow=25" in url for url in fetched_urls[1:])
 
 
+def test_phenom_runner_follows_past_the_old_ten_page_cap(_bind, monkeypatch) -> None:
+    fetched_urls: list[str] = []
+
+    def fetch_text(url: str, _timeout: int) -> str:
+        fetched_urls.append(url)
+        return "<html></html>"
+
+    def fake_parse(html: str, page_url: str, *, fallback_company: str = ""):
+        _ = html, fallback_company
+        page_number = len(fetched_urls)
+        next_pages = (
+            [f"https://jobsearch.example.com/Long/search/?startrow={page_number * 25}"]
+            if page_number < 12
+            else []
+        )
+        return [], next_pages
+
+    monkeypatch.setattr(phenom_runner._provider_parsers, "parse_phenom_jobs_html", fake_parse)
+    deps = _FakeDeps(
+        {
+            "phenom": [
+                {
+                    "name": "Long Tenant (Phenom)",
+                    "studio": "Long Tenant",
+                    "adapter": "phenom",
+                    "listing_url": "https://jobsearch.example.com/Long/",
+                    "enabledByDefault": True,
+                }
+            ]
+        }
+    )
+    _bind(deps)
+    phenom_runner.run_phenom_sources_source(
+        fetch_text=fetch_text, timeout_s=5, retries=0, backoff_s=0
+    )
+
+    assert len(fetched_urls) == 12
+    detail = deps.SOURCE_DIAGNOSTICS["phenom_sources"]["details"][0]
+    assert detail["pagesFetched"] == 12
+    assert detail["totalReported"] == 0
+    assert detail["collectedCount"] == 0
+    assert detail["paginationTruncated"] is False
+
+
 def test_phenom_runner_empty_board_is_legit_empty(_bind) -> None:
     empty_html = (
         "<html><body><table id='searchresults'></table>"

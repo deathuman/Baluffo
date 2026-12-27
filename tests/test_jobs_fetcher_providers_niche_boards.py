@@ -127,6 +127,41 @@ def test_run_gamejobs_source_skips_nav_only_page_and_still_paginates() -> None:
     assert seen_urls[:2] == ["https://gamejobs.co/", "https://gamejobs.co/search?page=2"]
 
 
+def test_run_gamejobs_source_follows_past_the_old_twelve_page_cap() -> None:
+    pages: dict[str, str] = {
+        "https://gamejobs.co/": "<html><body>"
+        + _gamejobs_card("Game Designer 1", "/jobs/game-designer-1", "Studio 1", "Remote")
+        + "</body></html>"
+    }
+    for page_number in range(2, 15):
+        pages[f"https://gamejobs.co/search?page={page_number}"] = (
+            "<html><body>"
+            + _gamejobs_card(
+                f"Game Designer {page_number}",
+                f"/jobs/game-designer-{page_number}",
+                f"Studio {page_number}",
+                "Remote",
+            )
+            + "</body></html>"
+        )
+    pages["https://gamejobs.co/search?page=15"] = "<html><body>No jobs</body></html>"
+    seen_urls: list[str] = []
+
+    def fake_fetch_text(url: str, timeout: int) -> str:
+        _ = timeout
+        seen_urls.append(url)
+        return pages[url]
+
+    rows = jf.run_gamejobs_source(fetch_text=fake_fetch_text, timeout_s=5, retries=0, backoff_s=0)
+
+    assert len(rows) == 14
+    assert len(seen_urls) == 15
+    assert seen_urls[-2] == "https://gamejobs.co/search?page=14"
+    from src.jobs.common.config import SOURCE_DIAGNOSTICS
+
+    assert SOURCE_DIAGNOSTICS["gamejobs"]["pagination"]["pagesFetched"] == 15
+
+
 def test_parse_workwithindies_html_fixture() -> None:
     rows = jf.parse_workwithindies_html(
         _fixture("workwithindies.html"),
@@ -182,6 +217,35 @@ def test_run_8bitplay_source_paginates_job_board_pages() -> None:
         "https://8bitplay.com/jobs/?job-board-paged=2",
         "https://8bitplay.com/jobs/?job-board-paged=3",
     ]
+
+
+def test_run_8bitplay_source_follows_past_the_old_nine_page_cap() -> None:
+    pages: dict[str, str] = {"https://8bitplay.com/jobs/": _fixture("8bitplay_jobs.html")}
+    for page_number in range(2, 12):
+        pages[f"https://8bitplay.com/jobs/?job-board-paged={page_number}"] = f"""
+            <html><body>
+              <a href="https://8bitplay.com/job/game-role-{page_number}/" class="post__similar-job">
+                <div class="acf-job-board__top">
+                  <div class="acf-job-board__logo"><p class="acf-job-board__img-text">Studio {page_number}</p></div>
+                </div>
+                <h3 class="post__similar-job-title acf-jtw__title">Game Programmer {page_number}</h3>
+              </a>
+            </body></html>
+            """
+    pages["https://8bitplay.com/jobs/?job-board-paged=12"] = (
+        "<html><body>No more jobs</body></html>"
+    )
+    seen_urls: list[str] = []
+
+    def fake_fetch_text(url: str, timeout: int) -> str:
+        _ = timeout
+        seen_urls.append(url)
+        return pages[url]
+
+    rows = jf.run_8bitplay_source(fetch_text=fake_fetch_text, timeout_s=5, retries=0, backoff_s=0)
+
+    assert len(rows) == 12
+    assert len(seen_urls) == 12
 
 
 def test_parse_gracklehq_html_fixture() -> None:
@@ -243,6 +307,72 @@ def test_run_gracklehq_source_uses_measured_request_timeout() -> None:
     timeouts.clear()
     jf.run_gracklehq_source(fetch_text=fake_fetch_text, timeout_s=60, retries=0, backoff_s=0)
     assert timeouts == [60]
+
+
+def test_run_gracklehq_source_follows_past_the_old_forty_page_cap() -> None:
+    pages: dict[str, str] = {
+        "https://gracklehq.com/jobs": _fixture("gracklehq_jobs.html")
+        + '<a href="./jobs?pageidx=2" class="btn btn-default ">Next</a>'
+    }
+    for page_index in range(2, 43):
+        next_link = (
+            f'<a href="./jobs?pageidx={page_index + 1}" class="btn btn-default ">Next</a>'
+            if page_index < 42
+            else ""
+        )
+        pages[f"https://gracklehq.com/jobs?pageidx={page_index}"] = f"""
+            <html><body>
+              <div class="joblisting">
+                <a href="/rd/{page_index}" target="_blank">Game Programmer {page_index}</a>
+                <div>Studio {page_index} - Remote</div>
+              </div>
+              {next_link}
+            </body></html>
+            """
+    seen_urls: list[str] = []
+
+    def fake_fetch_text(url: str, timeout: int) -> str:
+        _ = timeout
+        seen_urls.append(url)
+        return pages[url]
+
+    rows = jf.run_gracklehq_source(fetch_text=fake_fetch_text, timeout_s=5, retries=0, backoff_s=0)
+
+    assert len(rows) == 43
+    assert len(seen_urls) == 42
+    from src.jobs.common.config import SOURCE_DIAGNOSTICS
+
+    assert SOURCE_DIAGNOSTICS["gracklehq"]["pagination"]["pagesFetched"] == 42
+
+
+def test_run_epic_games_source_follows_past_the_old_forty_page_cap() -> None:
+    seen_urls: list[str] = []
+
+    def fake_fetch_text(url: str, timeout: int) -> str:
+        _ = timeout
+        seen_urls.append(url)
+        import json as _json
+
+        skip = int(url.split("skip=", 1)[1].split("&", 1)[0])
+        if skip >= 42 * 20:
+            return _json.dumps({"hits": []})
+        hits = [
+            {
+                "title": f"Game Programmer {skip + offset}",
+                "id": str(skip + offset),
+                "absolute_url": f"https://www.epicgames.com/site/en-US/careers/jobs/{skip + offset}",
+                "company_name": "Epic Games",
+            }
+            for offset in range(20)
+        ]
+        return _json.dumps({"hits": hits})
+
+    rows = jf.run_epic_games_careers_source(
+        fetch_text=fake_fetch_text, timeout_s=5, retries=0, backoff_s=0
+    )
+
+    assert len(rows) == 42 * 20
+    assert len(seen_urls) == 43
 
 
 def test_run_gracklehq_source_stops_on_repeated_next_page() -> None:

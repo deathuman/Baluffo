@@ -136,6 +136,11 @@ class _StructuredRowsResult:
     emitted_rows: list[dict[str, Any]]
     raw_count: int | None = None
     drop_reasons: dict[str, int] | None = None
+    pages_fetched: int = 0
+    total_reported: int = 0
+    pagination_truncated: bool = False
+    pagination_pages_not_fetched: int = 0
+    pagination_remaining_count: int = 0
 
 
 def _default_listing_url(source: dict[str, Any]) -> str:
@@ -640,7 +645,16 @@ def _collect_workday_api_rows(
     reference_now = now or datetime.now(UTC)
     offset = 0
     total: int | None = None
-    while offset < _WORKDAY_MAX_POSTINGS:
+    total_reported = 0
+    pages_fetched = 0
+    pagination_truncated = False
+    while True:
+        if total is None and offset >= _WORKDAY_MAX_POSTINGS:
+            # Only an endless board that never reports `total` hits this guard.
+            pagination_truncated = True
+            break
+        if total is not None and offset >= total:
+            break
         payload = {
             "appliedFacets": {},
             "limit": _WORKDAY_PAGE_LIMIT,
@@ -654,6 +668,7 @@ def _collect_workday_api_rows(
             retries=retries,
             backoff_s=backoff_s,
         )
+        pages_fetched += 1
         postings = page.get("jobPostings")
         if not isinstance(postings, list) or not postings:
             break
@@ -675,6 +690,7 @@ def _collect_workday_api_rows(
         reported_total = page.get("total")
         if isinstance(reported_total, int) and reported_total > 0:
             total = reported_total
+            total_reported = reported_total
         # A short page means the board is exhausted, whatever it claims its total is.
         # "No new identities" (not "nothing kept") is the repeat tell: a page whose
         # rows were all filtered still proves the board has more pages.
@@ -687,6 +703,9 @@ def _collect_workday_api_rows(
         emitted_rows=rows,
         raw_count=raw_count,
         drop_reasons=drop_reasons,
+        pages_fetched=pages_fetched,
+        total_reported=total_reported,
+        pagination_truncated=pagination_truncated,
     )
 
 
@@ -882,13 +901,13 @@ def _collect_structured_rows(
     seen_output_links: set[str] = set()
     discovered_candidates = 0
     emitted_rows_for_source: list[dict[str, Any]] = []
+    pages_fetched = 0
     while page_queue:
         page_url = clean_text(page_queue.pop(0))
         if not page_url or page_url in seen_pages:
             continue
-        if len(seen_pages) >= 5:
-            break
         seen_pages.add(page_url)
+        pages_fetched += 1
         page_html = fetch_with_retries(
             page_url,
             fetch_text,
@@ -935,6 +954,7 @@ def _collect_structured_rows(
     return _StructuredRowsResult(
         discovered_candidates=discovered_candidates,
         emitted_rows=emitted_rows_for_source,
+        pages_fetched=pages_fetched,
     )
 
 
@@ -995,6 +1015,7 @@ def _collect_workday_rows(
     return _StructuredRowsResult(
         discovered_candidates=html_result.discovered_candidates,
         emitted_rows=[],
+        pages_fetched=html_result.pages_fetched,
     )
 
 
@@ -1003,6 +1024,12 @@ def _finalize_structured_entry_report(
 ) -> None:
     entry_report["fetchedCount"] = result.discovered_candidates
     entry_report["keptCount"] = len(result.emitted_rows)
+    entry_report["pagesFetched"] = result.pages_fetched
+    entry_report["totalReported"] = max(result.total_reported, result.discovered_candidates)
+    entry_report["collectedCount"] = len(result.emitted_rows)
+    entry_report["paginationTruncated"] = result.pagination_truncated
+    entry_report["paginationPagesNotFetched"] = result.pagination_pages_not_fetched
+    entry_report["paginationRemainingCount"] = result.pagination_remaining_count
     if result.raw_count is not None:
         entry_report["rawCount"] = result.raw_count
         dropped_count = max(0, result.raw_count - len(result.emitted_rows))

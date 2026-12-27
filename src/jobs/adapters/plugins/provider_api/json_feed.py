@@ -61,6 +61,7 @@ BuildUrl = Callable[[dict[str, object]], str]
 PayloadCount = Callable[[Any, list[RawJob]], int]
 StatsProviderParser = Callable[[Any, str, str], tuple[list[RawJob], dict[str, Any]]]
 FetchPayload = Callable[[str, dict[str, str] | None], Any]
+FetchPayloadWithMeta = Callable[[str, dict[str, str] | None], tuple[Any, dict[str, Any]]]
 SourceSlug = Callable[[dict[str, object]], str]
 
 JSON_FEED_SOURCE_FETCH_CONCURRENCY = 6
@@ -184,6 +185,7 @@ class JsonFeedSpec:
     page_size_param: str = ""
     page_total_key: str = ""
     page_size: int = 100
+    # 0 = follow the feed's own total without a fixed page cap; 1 = single page.
     max_pages: int = 1
     # A seed row that carries only its compact identity still knows its tenant: the
     # suffix of `smartrecruiters:company_id:<slug>` is the API's company id. Only an
@@ -252,7 +254,30 @@ def _fetch_json_text(
     )
 
 
-def _fetch_json_feed_payload(
+def _json_feed_payload_count(payload: Any, spec: JsonFeedSpec) -> int:
+    if isinstance(payload, list):
+        return len(payload)
+    if isinstance(payload, dict) and spec.payload_key:
+        rows = payload.get(spec.payload_key)
+        if isinstance(rows, list):
+            return len(rows)
+    return 0
+
+
+def _json_feed_pagination_meta(
+    *, pages_fetched: int, total: int, have: int, page_size: int
+) -> dict[str, Any]:
+    remaining = max(0, total - have)
+    return {
+        "pagesFetched": pages_fetched,
+        "totalReported": max(total, have),
+        "paginationTruncated": bool(remaining > 0),
+        "paginationPagesNotFetched": (remaining + page_size - 1) // page_size if remaining else 0,
+        "paginationRemainingCount": remaining,
+    }
+
+
+def _fetch_json_feed_payload_with_meta(
     endpoint: str,
     spec: JsonFeedSpec,
     fetch_text: Callable[[str, int], str],
@@ -262,8 +287,8 @@ def _fetch_json_feed_payload(
     *,
     capture_headers: dict[str, str] | None = None,
     retry_after: Callable[[Exception], float] | None = None,
-) -> Any:
-    """Fetch the listing, following offset pages when the feed caps a response.
+) -> tuple[Any, dict[str, Any]]:
+    """Fetch the listing and report pages fetched, reported total, and leftover pages.
 
     The first request is the bare endpoint so the conditional-revalidate path, which is keyed
     on that exact URL, keeps working unchanged. Only that first response may set the
@@ -280,15 +305,22 @@ def _fetch_json_feed_payload(
             retry_after=retry_after,
         )
     )
-    if not spec.page_offset_param or spec.max_pages <= 1:
-        return payload
-    total = _json_feed_total(payload, spec)
-    have = len(payload.get(spec.payload_key) or []) if isinstance(payload, dict) else 0
-    if not total or have >= total:
-        return payload
     page_size = max(1, spec.page_size)
-    for page_number in range(2, spec.max_pages + 1):
-        offset = (page_number - 1) * page_size
+    total = _json_feed_total(payload, spec)
+    have = _json_feed_payload_count(payload, spec)
+    if not spec.page_offset_param or spec.max_pages == 1:
+        return payload, _json_feed_pagination_meta(
+            pages_fetched=1, total=total or have, have=have, page_size=page_size
+        )
+    if not total or have >= total:
+        return payload, _json_feed_pagination_meta(
+            pages_fetched=1, total=total or have, have=have, page_size=page_size
+        )
+    pages_fetched = 1
+    while have < total:
+        if spec.max_pages > 1 and pages_fetched >= spec.max_pages:
+            break
+        offset = pages_fetched * page_size
         if offset >= total:
             break
         url = _with_query(
@@ -313,9 +345,40 @@ def _fetch_json_feed_payload(
             # A later page failing must not discard the pages already fetched.
             break
         merged = _merge_json_feed_page(payload, page, spec)
-        if merged is payload or len(merged.get(spec.payload_key) or []) == have:
+        merged_count = _json_feed_payload_count(merged, spec)
+        if merged is payload or merged_count <= have:
             break
-        payload, have = merged, len(merged.get(spec.payload_key) or [])
+        page_rows = _json_feed_payload_count(page, spec)
+        payload, have = merged, merged_count
+        pages_fetched += 1
+        if page_rows < page_size:
+            break
+    return payload, _json_feed_pagination_meta(
+        pages_fetched=pages_fetched, total=total, have=have, page_size=page_size
+    )
+
+
+def _fetch_json_feed_payload(
+    endpoint: str,
+    spec: JsonFeedSpec,
+    fetch_text: Callable[[str, int], str],
+    timeout_s: int,
+    retries: int,
+    backoff_s: float,
+    *,
+    capture_headers: dict[str, str] | None = None,
+    retry_after: Callable[[Exception], float] | None = None,
+) -> Any:
+    payload, _meta = _fetch_json_feed_payload_with_meta(
+        endpoint,
+        spec,
+        fetch_text,
+        timeout_s,
+        retries,
+        backoff_s,
+        capture_headers=capture_headers,
+        retry_after=retry_after,
+    )
     return payload
 
 
@@ -522,7 +585,7 @@ JSON_FEED_SPECS: dict[str, JsonFeedSpec] = {
         page_size_param="limit",
         page_total_key="totalFound",
         page_size=100,
-        max_pages=20,
+        max_pages=0,
         id_fallback_prefix="smartrecruiters:company_id:",
     ),
     "workable": JsonFeedSpec(
@@ -584,6 +647,32 @@ def _json_feed_source_identity(source: dict[str, object], registry_adapter: str)
 
 def _elapsed_ms(started: float) -> int:
     return max(0, int((time.perf_counter() - started) * 1000))
+
+
+def _init_json_feed_pagination_fields(entry_report: dict[str, object]) -> None:
+    entry_report.setdefault("pagesFetched", 0)
+    entry_report.setdefault("totalReported", 0)
+    entry_report.setdefault("collectedCount", 0)
+    entry_report.setdefault("paginationTruncated", False)
+    entry_report.setdefault("paginationPagesNotFetched", 0)
+    entry_report.setdefault("paginationRemainingCount", 0)
+
+
+def _apply_json_feed_pagination_fields(
+    entry_report: dict[str, object], meta: dict[str, Any], parsed: list[RawJob]
+) -> None:
+    raw_fetched = entry_report.get("fetchedCount")
+    fetched = raw_fetched if isinstance(raw_fetched, int) else 0
+    entry_report["pagesFetched"] = max(1, int(meta.get("pagesFetched") or 1))
+    entry_report["totalReported"] = max(int(meta.get("totalReported") or 0), fetched)
+    entry_report["collectedCount"] = len(parsed)
+    entry_report["paginationTruncated"] = bool(meta.get("paginationTruncated"))
+    entry_report["paginationPagesNotFetched"] = max(
+        0, int(meta.get("paginationPagesNotFetched") or 0)
+    )
+    entry_report["paginationRemainingCount"] = max(
+        0, int(meta.get("paginationRemainingCount") or 0)
+    )
 
 
 def _resolve_json_feed_fetch(
@@ -671,6 +760,7 @@ class _JsonFeedBoardRun:
     payload_count: PayloadCount | None
     fetch_text: Callable[[str, int], str]
     fetch_payload: FetchPayload | None
+    fetch_payload_with_meta: FetchPayloadWithMeta | None
     timeout_s: int
     retries: int
     backoff_s: float
@@ -761,6 +851,7 @@ class _JsonFeedBoardRun:
         error = ""
         error_provider_url = ""
         entry_report = dict(base_report)
+        _init_json_feed_pagination_fields(entry_report)
         if not endpoint:
             entry_report["status"] = "error"
             entry_report["error"] = self.default_error
@@ -781,16 +872,20 @@ class _JsonFeedBoardRun:
         try:
             fetch_started = time.perf_counter()
             captured: dict[str, str] = {}
-            payload = _resolve_json_feed_fetch(
-                endpoint,
-                self.fetch_payload,
-                self.fetch_text,
-                self.timeout_s,
-                self.retries,
-                self.backoff_s,
-                capture_headers=captured,
-                retry_after=self.retry_after,
-            )
+            pagination_meta: dict[str, Any] = {}
+            if self.fetch_payload_with_meta is not None:
+                payload, pagination_meta = self.fetch_payload_with_meta(endpoint, captured)
+            else:
+                payload = _resolve_json_feed_fetch(
+                    endpoint,
+                    self.fetch_payload,
+                    self.fetch_text,
+                    self.timeout_s,
+                    self.retries,
+                    self.backoff_s,
+                    capture_headers=captured,
+                    retry_after=self.retry_after,
+                )
             apply_full_read_response_headers(entry_report, captured)
             entry_report["fetchMs"] = _elapsed_ms(fetch_started)
             parse_started = time.perf_counter()
@@ -803,6 +898,7 @@ class _JsonFeedBoardRun:
             )
             entry_report["parseMs"] = _elapsed_ms(parse_started)
             _apply_parse_accounting(entry_report, parse_stats, payload, parsed, self.payload_count)
+            _apply_json_feed_pagination_fields(entry_report, pagination_meta, parsed)
             for row in parsed:
                 row["adapter"] = self.adapter_name
                 row["studio"] = studio
@@ -943,6 +1039,7 @@ def _run_json_feed_sources(
     payload_count: PayloadCount | None = None,
     fetch_text: Callable[[str, int], str],
     fetch_payload: FetchPayload | None = None,
+    fetch_payload_with_meta: FetchPayloadWithMeta | None = None,
     timeout_s: int,
     retries: int,
     backoff_s: float,
@@ -982,6 +1079,7 @@ def _run_json_feed_sources(
         payload_count=payload_count,
         fetch_text=fetch_text,
         fetch_payload=fetch_payload,
+        fetch_payload_with_meta=fetch_payload_with_meta,
         timeout_s=timeout_s,
         retries=retries,
         backoff_s=backoff_s,
@@ -1112,7 +1210,7 @@ def _json_feed_plugin(adapter_name: str) -> SimpleAdapterPlugin:
             parse_payload_with_stats=parse_and_enrich,
             build_url=lambda source: _build_json_feed_url(source, spec),
             source_slug=lambda source: _json_feed_board_slug(source, spec),
-            fetch_payload=lambda endpoint, capture: _fetch_json_feed_payload(
+            fetch_payload_with_meta=lambda endpoint, capture: _fetch_json_feed_payload_with_meta(
                 endpoint,
                 spec,
                 fetch_text,
