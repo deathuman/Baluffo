@@ -192,7 +192,10 @@ commit sub-phase times, scheduler idle, rolling checks/s (the interval since the
 timeout/error counts, validator phase times, and host distribution. Every row-changing sweep batch
 commit, post-sweep cleanup and post-pipeline cleanup refreshes data quality and publish integrity
 on the current feed with a unique publish run id, a 30 s check timeout, and a new `data_quality`
-Operations row; `jobs-data-quality-latest.json` then matches the feed generation and row count. The sweep resolves canonical
+Operations row; `jobs-data-quality-latest.json` then matches the feed generation and row count.
+When a sweep feed write deletes rows, it logs an info `availability_sweep_feed_rows_deleted` event
+with `deletedCount`, sorted `deletedIds` and `statusCounts` by availability status; each
+`availability_sweep_batch_committed` event also includes `deletedRows`. The sweep resolves canonical
 lifecycle rows and custom-saved manifest rows once into an `availabilityId` target map; commit
 still reloads the authoritative latest state and checks staleness. `max_concurrent=None` is auto:
 start at 4 workers, size the pool to

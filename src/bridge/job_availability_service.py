@@ -1431,10 +1431,10 @@ class JobAvailabilityService:
         state.commit_previous_checked = len(state.completed_set)
         state.commit_previous_monotonic = state.last_commit_monotonic or state.started_monotonic
 
-        def run_commit() -> tuple[int, int, dict[str, float]] | None:
+        def run_commit() -> tuple[int, int, int, dict[str, float]] | None:
             timings: dict[str, float] = {}
             try:
-                applied_count, closed_delta = self._apply_checked_evidence_batch(
+                applied_count, closed_delta, deleted_rows = self._apply_checked_evidence_batch(
                     batch_results,
                     stop_on_finalize_pending=True,
                     timings=timings,
@@ -1442,7 +1442,7 @@ class JobAvailabilityService:
                 )
             except _SweepStopPending:
                 raise
-            return int(applied_count), int(closed_delta), timings
+            return int(applied_count), int(closed_delta), int(deleted_rows), timings
 
         state.commit_future = state.commit_pool.submit(run_commit)
 
@@ -1480,7 +1480,7 @@ class JobAvailabilityService:
             return
         if applied is None:
             return
-        applied_count, closed_delta, commit_timings = applied
+        applied_count, closed_delta, deleted_rows, commit_timings = applied
         for key, value in commit_timings.items():
             state.phase_totals[key] = state.phase_totals.get(key, 0.0) + float(value)
         self._mark_sweep_completed_ids(state, batch_ids, closed_delta)
@@ -1516,6 +1516,7 @@ class JobAvailabilityService:
             trigger=trigger,
             rows=applied_count,
             closedDelta=closed_delta,
+            deletedRows=deleted_rows,
             checkedCount=len(state.completed_set),
             closedCount=state.closed_count,
             leftCount=max(0, planned_count - len(state.completed_set)),
@@ -1648,7 +1649,7 @@ class JobAvailabilityService:
             return
         commit_timings: dict[str, float] = {}
         try:
-            _applied_count, closed_delta = self._apply_checked_evidence_batch(
+            _applied_count, closed_delta, _deleted_rows = self._apply_checked_evidence_batch(
                 state.unflushed_results,
                 stop_on_finalize_pending=True,
                 timings=commit_timings,
@@ -2475,6 +2476,14 @@ class JobAvailabilityService:
             save_json_atomic=_save_json_atomic,
         )
 
+    @staticmethod
+    def _sweep_feed_deleted_rows(
+        feed_reconciliation: tuple[JobsFeedContext, JobsFeedReconciliationSnapshot] | None,
+    ) -> int:
+        if feed_reconciliation is None:
+            return 0
+        return int(getattr(feed_reconciliation[1], "deleted_rows", 0) or 0)
+
     def _run_sweep_feed_data_quality_if_changed(
         self,
         feed_reconciliation: tuple[JobsFeedContext, JobsFeedReconciliationSnapshot] | None,
@@ -3057,9 +3066,9 @@ class JobAvailabilityService:
         stop_on_finalize_pending: bool = False,
         timings: dict[str, float] | None = None,
         data_quality_run_id: str = "",
-    ) -> tuple[int, int]:
+    ) -> tuple[int, int, int]:
         if not results:
-            return 0, 0
+            return 0, 0, 0
         completed_at = now_iso()
         checkpoint_items = [
             (
@@ -3087,7 +3096,7 @@ class JobAvailabilityService:
                 _add_timing("checkpointMs", checkpoint_started)
                 if not self.enforce_direct:
                     self._record_shadow_results(checkpoint_items)
-                    return 0, 0
+                    return 0, 0, 0
                 latest_by_path: dict[Path, dict[str, dict[str, Any]]] = {}
                 canonical_entries: dict[str, dict[str, Any]] = {}
                 dirty_paths: set[Path] = set()
@@ -3120,7 +3129,11 @@ class JobAvailabilityService:
             self._run_sweep_feed_data_quality_if_changed(
                 feed_reconciliation, data_quality_run_id=data_quality_run_id
             )
-            return len(applied_items), closed_count
+            return (
+                len(applied_items),
+                closed_count,
+                self._sweep_feed_deleted_rows(feed_reconciliation),
+            )
         finally:
             if timings is not None:
                 timings["commitTotalMs"] = (

@@ -223,6 +223,61 @@ def test_cleanup_and_sweep_publishes_refresh_data_quality(tmp_path: Path) -> Non
 
 
 @pytest.mark.parametrize("sqlite", [False, True], ids=["json", "sqlite"])
+def test_sweep_logs_deleted_feed_rows_and_batch_deleted_rows(tmp_path: Path, sqlite: bool) -> None:
+    data_dir = tmp_path / "data"
+    builder = StoreShapeBuilder(data_dir, sqlite=sqlite)
+    feed_ids = builder.add_feed_jobs(4)
+    builder.build()
+
+    links = _links_by_availability_id(data_dir)
+    sorted_feed = sorted(feed_ids)
+    closed_ids = set(sorted_feed[:2])
+    live_ids = set(sorted_feed[2:])
+    policy = {links[aid]: ("closed" if aid in closed_ids else "live") for aid in feed_ids}
+    logs: list[tuple[str, str, dict[str, Any]]] = []
+    service = JobAvailabilityService(
+        data_dir=data_dir,
+        local_store_factory=lambda: None,
+        validator=_policy_validator(policy),
+        enforce_direct=True,
+        apply_batch_size=2,
+        bridge_log=lambda level, event, **fields: logs.append((level, event, fields)),
+    )
+    result = service.start_sweep_from_plan(max_concurrent=2)
+    assert result["planned"] == len(feed_ids)
+    assert wait_for_sweep(service, timeout_s=60.0)
+
+    deleted_events = [
+        (level, fields)
+        for level, event, fields in logs
+        if event == "availability_sweep_feed_rows_deleted"
+    ]
+    assert deleted_events
+    assert all(level == "info" for level, _fields in deleted_events)
+    assert sum(int(fields["deletedCount"]) for _level, fields in deleted_events) == len(closed_ids)
+    emitted_ids = {
+        str(availability_id)
+        for _level, fields in deleted_events
+        for availability_id in fields["deletedIds"]
+    }
+    assert emitted_ids == closed_ids
+    for _level, fields in deleted_events:
+        deleted_count = int(fields["deletedCount"])
+        assert deleted_count == len(fields["deletedIds"])
+        assert fields["statusCounts"] == {"unavailable": deleted_count}
+
+    committed = [
+        fields for _level, event, fields in logs if event == "availability_sweep_batch_committed"
+    ]
+    assert committed
+    assert all("deletedRows" in fields for fields in committed)
+    assert sum(int(fields["deletedRows"]) for fields in committed) == len(closed_ids)
+    assert sum(int(fields["rows"]) for fields in committed) == len(feed_ids)
+    feed_rows = read_json(data_dir / "jobs-unified.json", [])
+    assert {str(row["availabilityId"]) for row in feed_rows} == live_ids
+
+
+@pytest.mark.parametrize("sqlite", [False, True], ids=["json", "sqlite"])
 def test_live_shape_sweep_finishes_clean_and_agrees(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sqlite: bool
 ) -> None:

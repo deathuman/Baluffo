@@ -104,6 +104,8 @@ class JobsFeedReconciliationSnapshot:
     tombstones: dict[str, dict[str, Any]] | None = None
     # True when the publish wrote a different set of feed rows (upsert/delete).
     feed_changed: bool = False
+    # Number of feed rows removed in place by this publish.
+    deleted_rows: int = 0
 
 
 _EXPORT_STATE_LOCK = threading.Lock()
@@ -537,7 +539,7 @@ def _availability_updated_rows_batch(
     rows: list[dict[str, Any]],
     entries: dict[str, dict[str, Any]],
     tombstones: dict[str, dict[str, Any]],
-) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], dict[str, str]]:
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], dict[str, str], set[str]]:
     """Apply many availability entries in one pass over the feed rows."""
     from src.jobs.availability_tombstones import (
         capture_availability_tombstone,
@@ -579,12 +581,17 @@ def _availability_updated_rows_batch(
                 continue
             updated.append(restored_row)
             restored = True
+    deleted_ids = {
+        availability_id
+        for availability_id in found
+        if statuses[availability_id] != "available" and availability_id not in skipped
+    }
     if restored:
         updated.sort(
             key=lambda row: str(row.get("postedAt") or row.get("lastSeenAt") or ""),
             reverse=True,
         )
-    return updated, tombstones, skipped
+    return updated, tombstones, skipped, deleted_ids
 
 
 def _availability_updated_subset(
@@ -639,6 +646,36 @@ def _availability_updated_subset(
         )
         upserts.extend(restored)
     return upserts, delete_ids, skipped
+
+
+def _deleted_feed_status_counts(
+    entries: dict[str, dict[str, Any]], delete_ids: set[str]
+) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for availability_id in delete_ids:
+        entry = entries.get(availability_id) or {}
+        status = str(entry.get("availabilityStatus") or "unavailable").strip() or "unavailable"
+        counts[status] = counts.get(status, 0) + 1
+    return dict(sorted(counts.items()))
+
+
+def _log_deleted_feed_rows(
+    ctx: JobsFeedContext,
+    entries: dict[str, dict[str, Any]],
+    delete_ids: set[str],
+) -> None:
+    if not delete_ids:
+        return
+    try:
+        ctx.bridge_log(
+            "info",
+            "availability_sweep_feed_rows_deleted",
+            deletedCount=len(delete_ids),
+            deletedIds=sorted(delete_ids),
+            statusCounts=_deleted_feed_status_counts(entries, delete_ids),
+        )
+    except Exception:
+        pass
 
 
 def _record_skipped_feed_transitions(ctx: JobsFeedContext, skipped: dict[str, str]) -> None:
@@ -706,6 +743,7 @@ def _publish_sqlite_batch_availability(
                 upsert_rows=upserts,
                 delete_availability_ids=delete_ids,
             )
+            _log_deleted_feed_rows(ctx, safe_entries, delete_ids)
         record_operation_duration(
             "availability_sweep.feed_read", (time.perf_counter() - read_started) * 1000.0
         )
@@ -735,6 +773,7 @@ def _publish_sqlite_batch_availability(
             feed_backup=backup,
             tombstones=tombstones,
             feed_changed=feed_changed,
+            deleted_rows=len(delete_ids),
         )
     except (RuntimeError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
         rollback_jobs_feed_reconciliation(ctx, snapshot)
@@ -821,16 +860,18 @@ def _reconcile_jobs_feed_availability_batch_locked(
                 raise RuntimeError("private jobs feed is unavailable")
             tombstone_path = _jobs_feed_tombstone_path(ctx.jobs_fetch_report)
             tombstones = read_availability_tombstones(tombstone_path)
-            next_rows, tombstones, skipped = _availability_updated_rows_batch(
+            next_rows, tombstones, skipped, deleted_ids = _availability_updated_rows_batch(
                 rows, safe_entries, tombstones
             )
             changed = _write_json_feed_exports(ctx, next_rows)
+            _log_deleted_feed_rows(ctx, safe_entries, deleted_ids)
             _record_skipped_feed_transitions(ctx, skipped)
             return replace(
                 snapshot,
                 skipped=skipped,
                 tombstones=tombstones,
                 feed_changed=changed,
+                deleted_rows=len(deleted_ids),
             )
         except (RuntimeError, OSError, TypeError, ValueError) as exc:
             _record_jobs_feed_diagnostic(
