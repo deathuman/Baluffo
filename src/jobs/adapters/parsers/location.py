@@ -538,8 +538,12 @@ def _parse_japanese_location(value: Any) -> tuple[str, str, str] | None:
             continue
         if "。" in remainder or "、" in remainder or "\n" in remainder:
             continue
-        if re.fullmatch(r"[一-龯々0-9０-９\s　丁目番地号\-]+", remainder) or re.search(
-            r"[区市町村丁目番地号0-9０-９]", remainder
+        if re.search(r"[ぁ-ゟ]", remainder):
+            continue
+        if re.fullmatch(r"[一-龯々0-9０-９\s　丁目番地号\-]+", remainder):
+            return city, "JP", ""
+        if re.match(r"^[一-龯々]{1,8}[区市町村]", remainder) and re.search(
+            r"\d+(?:[丁目番地号]|[-－]\d+)", remainder
         ):
             return city, "JP", ""
     return None

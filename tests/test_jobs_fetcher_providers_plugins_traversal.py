@@ -133,6 +133,10 @@ def test_hrmos_plugin_ignores_title_tokens_as_location_when_tag_is_empty() -> No
         assert row["country"] == ""
         assert row["locationSummary"] == ""
         assert row["locations"] == []
+    assert hrmos._location_from_title("エンジニア／QA") == ""
+    assert hrmos._location_from_title("エンジニア／AI") == ""
+    assert hrmos._location_from_title("エンジニア／IT") == ""
+    assert hrmos._location_from_title("エンジニア／東京") == "東京"
 
 
 def test_hrmos_plugin_does_not_emit_full_prose_blob_as_location() -> None:

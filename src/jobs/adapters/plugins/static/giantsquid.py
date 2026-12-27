@@ -1,10 +1,11 @@
 """Static plugin for giantsquidstudios.com's Cargo job board.
 
 The Cargo bootstrap JSON on ``/jobs`` carries every site page, not only the job
-entries.  Job entries are picked by role title (or the Jobs-Entries Cargo set
-when present) and each job detail page is read for its work arrangement.  The
-detail pages state "remote position" / "fully remote" when remote; they carry
-no city or country, so those fields stay blank.
+entries.  Job entries are the pages in the Jobs-Entries Cargo set
+(``set_id`` 8130367); only pages without a set id fall back to role-title
+matching.  Each job detail page is read for its work arrangement.  The detail
+pages state "remote position" / "fully remote" when remote; they carry no city
+or country, so those fields stay blank.
 """
 
 from __future__ import annotations
@@ -47,6 +48,11 @@ _ROLE_TITLE_RE = re.compile(
     r"(?i)\b(?:engineer|programmer|developer|artist|designer|tester|animator|"
     r"producer|manager|director|writer|specialist|technician|architect|lead)\b"
 )
+_JOB_SET_ID = 8130367
+_NON_JOB_TITLE_RE = re.compile(
+    r"(?i)\b(?:interview|blog|news|notice|warning|index|description|legal|"
+    r"contact|trailer|about|guidelines)\b"
+)
 _REMOTE_RE = re.compile(
     r"(?i)\b(?:fully\s+remote|remote\s+(?:position|role|team|work|first)|remotely)\b"
 )
@@ -87,7 +93,10 @@ def _job_entries(html: str, page_url: str, company: str) -> list[dict[str, str]]
         title = clean_text(page.get("title"))
         if not project_url or not title or looks_like_static_parser_noise_title(title):
             continue
-        if not _ROLE_TITLE_RE.search(title):
+        set_id = page.get("set_id")
+        if set_id is not None and str(set_id) != str(_JOB_SET_ID):
+            continue
+        if set_id is None and (not _ROLE_TITLE_RE.search(title) or _NON_JOB_TITLE_RE.search(title)):
             continue
         link = normalize_url(f"{origin}/{project_url.lstrip('/')}")
         if not link or link in seen:

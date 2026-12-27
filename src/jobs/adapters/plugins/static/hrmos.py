@@ -112,8 +112,7 @@ def _location_from_title(title: str) -> str:
     if tail.lower() == "remote":
         return tail
     details = normalize_location_details(tail)
-    country = clean_text(details.get("country"))
-    if clean_text(details.get("city")) or (len(country) == 2 and country.isalpha()):
+    if clean_text(details.get("city")):
         return tail
     return ""
 

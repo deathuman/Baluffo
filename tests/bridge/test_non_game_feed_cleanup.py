@@ -156,6 +156,13 @@ def test_cleanup_event_carries_by_reason_and_by_source_counts(tmp_path: Path) ->
     result = run_non_game_feed_cleanup(ctx, dry_run=False, trigger="test")
 
     assert result["removed"] == 2
+    assert result["byReason"] == {
+        "no_game_dev_signal": 2,
+        "gaming_adjacent_platform_toys_or_esports": 1,
+        "known_game_studio": 1,
+        "sector_game": 1,
+    }
+    assert result["bySource"] == {"google_sheets": 2}
     cleanup_event = next(
         details for event, details in log_events if event == "jobs_feed_non_game_cleanup"
     )

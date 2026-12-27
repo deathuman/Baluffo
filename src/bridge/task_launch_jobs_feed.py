@@ -949,6 +949,7 @@ def _finish_non_game_cleanup(
     dry_run: bool,
     error: str = "",
     leftovers: int,
+    event_by_reason: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     result["ok"] = not error
     result["error"] = error
@@ -976,6 +977,9 @@ def _finish_non_game_cleanup(
             "bySource",
         )
     }
+    details["byReason"] = (
+        dict(event_by_reason) if event_by_reason is not None else dict(result.get("byReason") or {})
+    )
     if result.get("runId"):
         details["runId"] = str(result.get("runId") or "")
     if error:
@@ -1023,9 +1027,15 @@ def _fill_non_game_report(
         for row, verdict in zip(rows, verdicts, strict=False)
         if verdict["bucket"] == "safe"
     ]
-    result["byReason"] = dict(Counter(verdict["reason"] for _row, verdict in safe_pairs))
+    result["byReason"] = dict(Counter(verdict["reason"] for verdict in verdicts))
     result["bySource"] = dict(Counter(str(row.get("source") or "") for row, _verdict in safe_pairs))
     return verdicts
+
+
+def _safe_reason_counts(verdicts: list[dict[str, Any]]) -> dict[str, int]:
+    from collections import Counter
+
+    return dict(Counter(verdict["reason"] for verdict in verdicts if verdict["bucket"] == "safe"))
 
 
 def _restore_non_game_sqlite(
@@ -1249,11 +1259,20 @@ def run_non_game_feed_cleanup(
                 leftovers=0,
             )
         verdicts = _fill_non_game_report(result, rows)
+        safe_by_reason = _safe_reason_counts(verdicts)
         safe_count = int(result["safe"])
         if dry_run:
-            return _finish_non_game_cleanup(ctx, result, dry_run=dry_run, leftovers=safe_count)
+            return _finish_non_game_cleanup(
+                ctx,
+                result,
+                dry_run=dry_run,
+                leftovers=safe_count,
+                event_by_reason=safe_by_reason,
+            )
         if safe_count == 0:
-            return _finish_non_game_cleanup(ctx, result, dry_run=dry_run, leftovers=0)
+            return _finish_non_game_cleanup(
+                ctx, result, dry_run=dry_run, leftovers=0, event_by_reason=safe_by_reason
+            )
         removed_rows = [
             row for row, verdict in zip(rows, verdicts, strict=False) if verdict["bucket"] == "safe"
         ]
@@ -1288,7 +1307,12 @@ def run_non_game_feed_cleanup(
             error = _apply_non_game_json(ctx, kept_rows, artifact_paths)
         if error:
             return _finish_non_game_cleanup(
-                ctx, result, dry_run=dry_run, error=error, leftovers=safe_count
+                ctx,
+                result,
+                dry_run=dry_run,
+                error=error,
+                leftovers=safe_count,
+                event_by_reason=safe_by_reason,
             )
         removed, kept, leftovers = _verify_non_game_cleanup(ctx, sqlite_store, rows, safe_count)
         if leftovers == 0:
@@ -1306,13 +1330,20 @@ def run_non_game_feed_cleanup(
                     dry_run=dry_run,
                     error=closure_error,
                     leftovers=safe_count,
+                    event_by_reason=safe_by_reason,
                 )
         result["publishIntegrity"] = _assert_jobs_feed_publish_integrity(
             ctx, sqlite_store
         ).summary()
         result["removed"] = removed
         result["kept"] = kept
-        return _finish_non_game_cleanup(ctx, result, dry_run=dry_run, leftovers=leftovers)
+        return _finish_non_game_cleanup(
+            ctx,
+            result,
+            dry_run=dry_run,
+            leftovers=leftovers,
+            event_by_reason=safe_by_reason,
+        )
 
 
 def _background_cleanup_key(ctx: JobsFeedContext) -> str:
