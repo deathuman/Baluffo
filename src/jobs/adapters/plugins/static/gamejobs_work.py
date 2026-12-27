@@ -10,6 +10,8 @@ errors so a transient outage cannot drain the source's rows.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC
 from email.utils import parsedate_to_datetime
 from html import unescape
@@ -82,6 +84,9 @@ _REMOTE_TOKENS = (
 )
 _RSS_ITEM_RE = re.compile(r"(?is)<item\b[^>]*>(.*?)</item>")
 _CDATA_RE = re.compile(r"(?is)^\s*<!\[CDATA\[(.*?)\]\]>\s*$")
+_DETAIL_DIV_RE = re.compile(r"(?is)<div\b([^>]*)>(.*?)</div>")
+_SVG_RE = re.compile(r"(?is)<svg\b.*?</svg>")
+_DETAIL_FETCH_WORKERS = 6
 
 
 def _rss_field(item: str, tag: str, *, html_text: bool = False) -> str:
@@ -244,6 +249,9 @@ def _build_location(
     ).casefold()
     work_type = _infer_work_type(combined)
     if city or state or country:
+        if not country and (city or state):
+            inferred = normalize_location_details(", ".join(part for part in (city, state) if part))
+            country = clean_text(inferred.get("country"))
         summary = _location_summary(city, state, country, work_type)
         locations = [{"city": city, "country": country}] if city or country else []
         return city, country, summary, locations, work_type
@@ -268,6 +276,88 @@ def _iso_date(raw: str) -> str:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
     return parsed.astimezone(UTC).isoformat()
+
+
+def _div_text(fragment: str) -> str:
+    without_icons = _SVG_RE.sub(" ", fragment or "")
+    return clean_text(unescape(strip_html_text(without_icons)))
+
+
+def _detail_location_labels(html: str) -> tuple[str, str]:
+    location_label = ""
+    work_label = ""
+    for match in _DETAIL_DIV_RE.finditer(html or ""):
+        attrs = match.group(1) or ""
+        inner = match.group(2) or ""
+        class_match = re.search(r'(?i)\bclass\s*=\s*["\']([^"\']*)["\']', attrs)
+        classes = (class_match.group(1) if class_match else "").casefold()
+        text = _div_text(inner)
+        if not text:
+            continue
+        if "flex-shrink-0" in classes and "items-center" in classes and "text-sm" in classes:
+            if not location_label:
+                location_label = text
+            continue
+        if not work_label and "M5.05 4.05" in inner:
+            work_label = text
+    return location_label, work_label
+
+
+def _apply_detail_location(row: RawJob, location_label: str, work_label: str) -> None:
+    location_text = clean_text(location_label)
+    if not location_text:
+        return
+    details = normalize_location_details(location_text)
+    city = clean_text(details.get("city"))
+    country = clean_text(details.get("country"))
+    if not city and not country:
+        return
+    work_type = _infer_work_type(work_label) or clean_text(row.get("workType"))
+    summary = location_text
+    if "remote" in work_type.casefold() and "remote" not in summary.casefold():
+        summary = f"{summary}, Remote"
+    row["city"] = clean_text(row.get("city")) or city
+    row["country"] = clean_text(row.get("country")) or country
+    row["locations"] = [{"city": row["city"], "country": row["country"]}]
+    row["locationSummary"] = summary
+    if not clean_text(row.get("workType")) and work_type:
+        row["workType"] = work_type
+
+
+def _detail_for_row(
+    fetch_text: Callable[[str, int], str],
+    link: str,
+    timeout_s: int,
+) -> tuple[str, str]:
+    try:
+        html = fetch_text(link, timeout_s)
+    except _EXPECTED_FETCH_EXCEPTIONS:
+        return "", ""
+    if not clean_text(html):
+        return "", ""
+    return _detail_location_labels(html)
+
+
+def _enrich_missing_country_locations(
+    rows: list[RawJob],
+    *,
+    fetch_text: Callable[[str, int], str],
+    timeout_s: int,
+) -> None:
+    targets = [
+        row for row in rows if not clean_text(row.get("country")) and clean_text(row.get("jobLink"))
+    ]
+    if not targets:
+        return
+    workers = max(1, min(_DETAIL_FETCH_WORKERS, len(targets)))
+
+    def _fetch(row: RawJob) -> tuple[str, str]:
+        return _detail_for_row(fetch_text, clean_text(row.get("jobLink")), timeout_s)
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        labels = list(pool.map(_fetch, targets))
+    for row, (location_label, work_label) in zip(targets, labels, strict=False):
+        _apply_detail_location(row, location_label, work_label)
 
 
 def _parse_rss(feed_text: str, ctx: SimpleStaticContext) -> list[RawJob]:
@@ -530,6 +620,7 @@ def run(
         return []
     rows = list(rows_by_link.values())
     if rows:
+        _enrich_missing_country_locations(rows, fetch_text=fetch_text, timeout_s=timeout_s)
         _set_jobs_meta(source_row, rows, company=company, source_name=source_name)
         return rows
     if not fetched_any and last_error is not None:

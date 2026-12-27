@@ -75,6 +75,8 @@ STATIC_PLUGINS: tuple[tuple[str, int], ...] = (
     ("tworobots", 90),
     ("sheet_studios", 90),
     ("gamejobs_work", 90),
+    ("findgamejobs", 90),
+    ("giantsquid", 90),
     ("studiogloam", 90),
     ("upsurge", 90),
 )

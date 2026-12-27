@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
+from html import unescape
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
@@ -8,6 +10,7 @@ from src.jobs.adapters.html_parsers import (
     extract_first_tag_text,
     html_fragment_lines,
     iter_anchor_fragments,
+    strip_html_text,
 )
 from src.jobs.adapters.plugins.static._runner import (
     SimpleStaticContext,
@@ -46,6 +49,9 @@ _LOCATION_TOKENS = (
     "日本",
 )
 _CONTRACT_TOKENS = ("full", "contract", "intern", "temporary", "part-time")
+_LOCATION_TAG_RE = re.compile(
+    r'(?is)<li\b[^>]*class=["\'][^"\']*\bsg-tag-location\b[^"\']*["\'][^>]*>(.*?)</li>'
+)
 
 
 def can_handle(ctx: AdapterPluginContext) -> bool:
@@ -76,7 +82,7 @@ def _parse_html(ctx: SimpleStaticContext) -> list[RawJob]:
             continue
         seen.add(absolute)
         meta = [segment for segment in segments if segment and segment != title]
-        location, contract_type = _location_and_contract(meta)
+        location, contract_type = _location_and_contract(meta, anchor.get("body", ""))
         if not location:
             location = _location_from_title(title)
         location_details = normalize_location_details(location)
@@ -103,14 +109,24 @@ def _location_from_title(title: str) -> str:
     tail = clean_text(normalized.rsplit("/", 1)[-1])
     if not tail:
         return ""
+    if tail.lower() == "remote":
+        return tail
     details = normalize_location_details(tail)
-    if clean_text(details.get("city")) or clean_text(details.get("country")):
+    country = clean_text(details.get("country"))
+    if clean_text(details.get("city")) or (len(country) == 2 and country.isalpha()):
         return tail
     return ""
 
 
-def _location_and_contract(meta: list[str]) -> tuple[str, str]:
-    location = ""
+def _location_tag(body: str) -> str:
+    match = _LOCATION_TAG_RE.search(body or "")
+    if not match:
+        return ""
+    return clean_text(unescape(strip_html_text(match.group(1) or "")))
+
+
+def _location_and_contract(meta: list[str], body: str = "") -> tuple[str, str]:
+    location = _location_tag(body)
     contract_type = ""
     for line in meta:
         lowered = line.lower()

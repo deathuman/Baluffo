@@ -534,9 +534,13 @@ def _parse_japanese_location(value: Any) -> tuple[str, str, str] | None:
         if not text.startswith(token):
             continue
         remainder = text[len(token) :].strip()
-        if not remainder or len(remainder) > 40:
+        if not remainder or len(remainder) > 80:
             continue
-        if re.fullmatch(r"[一-龯々0-9０-９\s　丁目番地号\-]+", remainder):
+        if "。" in remainder or "、" in remainder or "\n" in remainder:
+            continue
+        if re.fullmatch(r"[一-龯々0-9０-９\s　丁目番地号\-]+", remainder) or re.search(
+            r"[区市町村丁目番地号0-9０-９]", remainder
+        ):
             return city, "JP", ""
     return None
 

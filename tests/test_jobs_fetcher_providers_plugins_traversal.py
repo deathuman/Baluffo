@@ -1,5 +1,6 @@
 """Tests for jobs fetcher providers plugin traversal behavior."""
 
+from pathlib import Path
 from typing import Any
 from unittest import mock
 
@@ -72,6 +73,66 @@ def test_hrmos_plugin_reads_japanese_title_and_meta_locations() -> None:
     assert (rows[0]["city"], rows[0]["country"]) == ("Tokyo", "JP")
     assert (rows[1]["city"], rows[1]["country"]) == ("Osaka", "JP")
     assert (rows[2]["city"], rows[2]["country"]) == ("Tokyo", "JP")
+
+
+def test_hrmos_plugin_reads_sg_tag_location_from_saved_listing_fixture() -> None:
+    from src.jobs.adapters.plugins.static import hrmos
+
+    fixture_path = (
+        Path(__file__).resolve().parent / "fixtures" / "fix4" / "hrmos_gamefreak_listing.html"
+    )
+    html = fixture_path.read_text(encoding="utf-8")
+
+    rows = hrmos.run(
+        fetch_text=lambda _url, _timeout: html,
+        timeout_s=10,
+        retries=0,
+        backoff_s=0.0,
+        pages=["https://hrmos.co/pages/gamefreak/jobs?jobtype=full"],
+        source_row={"id": "gamefreak", "name": "GAME FREAK inc."},
+    )
+
+    assert len(rows) == 2
+    for row in rows:
+        assert row["city"] == "Tokyo"
+        assert row["country"] == "JP"
+        assert row["locationSummary"] == "Tokyo, JP"
+        assert row["title"]
+
+
+def test_hrmos_plugin_ignores_title_tokens_as_location_when_tag_is_empty() -> None:
+    from src.jobs.adapters.plugins.static import hrmos
+
+    html = """
+        <div>
+          <a href="/pages/cygames/jobs/1941794969118494743">
+            <h2>【CySphere】コンシューマー／QAエンジニア</h2>
+            <span>正社員</span>
+            <li class="sg-tag-location"></li>
+          </a>
+          <a href="/pages/cygames/jobs/1941794969118494751">
+            <h2>【CySphere】ゲームエンジン／ゲームAIエンジニア</h2>
+            <span>正社員</span>
+            <li class="sg-tag-location"></li>
+          </a>
+        </div>
+        """
+
+    rows = hrmos.run(
+        fetch_text=lambda _url, _timeout: html,
+        timeout_s=10,
+        retries=0,
+        backoff_s=0.0,
+        pages=["https://hrmos.co/pages/cygames/jobs"],
+        source_row={"id": "cygames", "name": "Cygames"},
+    )
+
+    assert len(rows) == 2
+    for row in rows:
+        assert row["city"] == ""
+        assert row["country"] == ""
+        assert row["locationSummary"] == ""
+        assert row["locations"] == []
 
 
 def test_hrmos_plugin_does_not_emit_full_prose_blob_as_location() -> None:
