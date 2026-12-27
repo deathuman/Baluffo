@@ -80,6 +80,7 @@ APP_RUNTIME_SHIP_FILES = (
     "desktop_update_state.py",
     "jobs_first_run_state.py",
     "migrations.py",
+    "process_scope.py",
     "runtime_launcher.py",
     "runtime_pins_probe.py",
     "startup_telemetry.py",

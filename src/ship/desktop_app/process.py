@@ -6,14 +6,19 @@ import contextlib
 import os
 import signal
 import subprocess
-import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
+from src.ship import process_scope as _process_scope
+
 from ._compat import desktop_api
 
 _EXPECTED_TERMINATE_EXCEPTIONS = (OSError, subprocess.SubprocessError)
+
+_pushd = _process_scope.pushd
+_patched_syspath = _process_scope.patched_syspath
+_isolate_src_package_modules = _process_scope.isolated_src_package
 
 
 def _install_termination_handlers() -> None:
@@ -158,45 +163,3 @@ def terminate_process(process: subprocess.Popen[str] | None) -> None:
     with contextlib.suppress(*_EXPECTED_TERMINATE_EXCEPTIONS):
         process.terminate()
         process.wait(timeout=5)
-
-
-@contextlib.contextmanager
-def _pushd(path: Path):
-    previous = Path.cwd()
-    os.chdir(path)
-    try:
-        yield
-    finally:
-        os.chdir(previous)
-
-
-@contextlib.contextmanager
-def _patched_syspath(path: Path):
-    token = str(path)
-    inserted = token not in sys.path
-    if inserted:
-        sys.path.insert(0, token)
-    try:
-        yield
-    finally:
-        if inserted:
-            with contextlib.suppress(ValueError):
-                sys.path.remove(token)
-
-
-@contextlib.contextmanager
-def _isolate_src_package_modules():
-    saved = {
-        name: module
-        for name, module in sys.modules.items()
-        if name == "src" or name.startswith("src.")
-    }
-    for name in list(saved):
-        sys.modules.pop(name, None)
-    try:
-        yield
-    finally:
-        for name in list(sys.modules):
-            if name == "src" or name.startswith("src."):
-                sys.modules.pop(name, None)
-        sys.modules.update(saved)

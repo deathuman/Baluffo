@@ -26,6 +26,7 @@ from src.bridge.storage_health import (
     get_storage_store,
     record_storage_diagnostic,
 )
+from src.bridge.storage_job_registry import close_storage_jobs
 from src.bridge.storage_reclaim_space import (
     claim_live_artifacts,
     release_live_artifacts,
@@ -1463,8 +1464,4 @@ def start_storage_rebuild_backup_delete(
 
 def close_storage_rebuild_jobs() -> None:
     """Cancel and forget all per-data-dir jobs; used by tests and shutdown."""
-    with _JOBS_LOCK:
-        jobs = list(_JOBS_BY_DATA_DIR.values())
-        _JOBS_BY_DATA_DIR.clear()
-    for job in jobs:
-        job.shutdown()
+    close_storage_jobs(_JOBS_LOCK, _JOBS_BY_DATA_DIR)

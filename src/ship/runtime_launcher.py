@@ -44,6 +44,9 @@ from src.ship.jobs_first_run_state import (
     jobs_cold_start_required,
     jobs_cold_start_required_for_static_serving,
 )
+from src.ship.process_scope import isolated_src_package as _isolated_src_package
+from src.ship.process_scope import patched_syspath as _patched_syspath
+from src.ship.process_scope import pushd as _pushd
 from src.ship.startup_telemetry import (
     JOBS_REPORT_GATE_EVENT,
     JOBS_REPORT_GATE_SKIPPED_EVENT,
@@ -899,16 +902,6 @@ def heal_active_ship_version(layout: RuntimeLayout) -> None:
 
 
 @contextlib.contextmanager
-def _pushd(path: Path) -> Iterator[None]:
-    previous = Path.cwd()
-    os.chdir(path)
-    try:
-        yield
-    finally:
-        os.chdir(previous)
-
-
-@contextlib.contextmanager
 def _patched_argv(argv: list[str]) -> Iterator[None]:
     previous = list(sys.argv)
     sys.argv = argv
@@ -916,38 +909,6 @@ def _patched_argv(argv: list[str]) -> Iterator[None]:
         yield
     finally:
         sys.argv = previous
-
-
-@contextlib.contextmanager
-def _patched_syspath(path: Path) -> Iterator[None]:
-    token = str(path)
-    inserted = token not in sys.path
-    if inserted:
-        sys.path.insert(0, token)
-    try:
-        yield
-    finally:
-        if inserted:
-            with contextlib.suppress(ValueError):
-                sys.path.remove(token)
-
-
-@contextlib.contextmanager
-def _isolated_src_package() -> Iterator[None]:
-    saved = {
-        name: module
-        for name, module in sys.modules.items()
-        if name == "src" or name.startswith("src.")
-    }
-    for name in list(saved):
-        sys.modules.pop(name, None)
-    try:
-        yield
-    finally:
-        for name in list(sys.modules):
-            if name == "src" or name.startswith("src."):
-                sys.modules.pop(name, None)
-        sys.modules.update(saved)
 
 
 def run_site_server(
