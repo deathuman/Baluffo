@@ -12,6 +12,16 @@ import os
 import sys
 import time
 from collections.abc import Callable, Generator
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+# Child interpreters that tests start (for example scripts/validate_source_sync.py) inherit
+# os.environ, not this process's sys.path. Export the checkout root so repo imports such as
+# ``src.*`` resolve in every subprocess the suite launches.
+_PYTHONPATH_PARTS = [part for part in os.environ.get("PYTHONPATH", "").split(os.pathsep) if part]
+if str(REPO_ROOT) not in _PYTHONPATH_PARTS:
+    os.environ["PYTHONPATH"] = os.pathsep.join([str(REPO_ROOT), *_PYTHONPATH_PARTS])
 
 _BALUFFO_RUNTIME_ISOLATION_KEYS = (
     "BALUFFO_DATA_DIR",
@@ -38,8 +48,6 @@ _SUITE_DISABLED_PROCESS_TRANSPORTS = {
 }
 for _key, _value in _SUITE_DISABLED_PROCESS_TRANSPORTS.items():
     os.environ[_key] = _value
-
-from pathlib import Path
 
 import pytest
 
@@ -72,7 +80,6 @@ from tests.helpers.xdist_assignment import (
     report_failing_workers,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 CODEX_TMP_ROOT = TEST_TMP_ROOT
 CODEX_TMP_ROOT.mkdir(parents=True, exist_ok=True)
 
