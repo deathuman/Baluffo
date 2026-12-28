@@ -156,7 +156,7 @@ test("admin discovery controller applies live progress when runId matches despit
   }
 });
 
-test("admin discovery controller updates progress label from server log phases before report progress arrives", () => {
+test("admin discovery controller records server phase hints without a summary progress fallback", () => {
   const logs = [];
   const state = {
     discoveryLogRemoteOffset: 0,
@@ -212,7 +212,8 @@ test("admin discovery controller updates progress label from server log phases b
 
   controller.appendDiscoveryServerLogText("[2026-03-08T10:01:01.000Z] Scanning known careers pages from the seed catalog.\n");
 
-  assert.match(refs.adminDiscoveryProgressLabelEl.textContent, /Scanning known careers pages/i);
+  assert.match(state.discoveryLiveProgressState.serverPhaseLabel, /Scanning known careers pages/i);
+  assert.equal(String(refs.adminDiscoveryProgressLabelEl.textContent || ""), "");
   assert.ok(logs.some(line => /Scanning known careers pages/i.test(line)));
 });
 
@@ -243,6 +244,20 @@ test("admin discovery controller hydrates progress from the report when live pay
               queuedCandidateCount: 3,
               discoverableButDeferredCount: 4,
               failedProbeCount: 1
+            },
+            taskProgress: {
+              active: true,
+              phaseKey: "scanning_sources",
+              phaseLabel: "Scanning known careers pages",
+              mode: "indeterminate",
+              ratio: 0,
+              counts: {
+                foundEndpoints: 12,
+                probedCandidates: 5,
+                queuedCandidates: 3,
+                deferredCandidates: 4,
+                failedProbes: 1
+              }
             },
             candidates: [{ adapter: "greenhouse" }],
             failures: []

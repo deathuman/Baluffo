@@ -15,8 +15,20 @@ test("admin domain includes ok-with-warning fetcher counts in progress model", (
       outputCount: 30,
       sourceCount: 10
     },
-    runtime: {
-      selectedSourceCount: 10
+    taskProgress: {
+      active: true,
+      phaseKey: "executing_sources",
+      phaseLabel: "Executing sources",
+      mode: "determinate",
+      ratio: 0.6,
+      counts: {
+        resolvedSources: 6,
+        sourceCount: 10,
+        okWithWarningSources: 2,
+        failedSources: 0,
+        excludedSources: 1,
+        outputCount: 30
+      }
     }
   }, { running: true });
 

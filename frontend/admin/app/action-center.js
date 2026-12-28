@@ -406,10 +406,7 @@ function evaluateStorageRunAttention(storageData, reclaimData) {
       || (hold.cleanupRunning === true && timeBudgetS > 0 && cleanupRunS >= timeBudgetS);
     const growthExceeded = rawExceeded.includes("growth")
       || (growthBudget > 0 && growth >= growthBudget);
-    const legacyTime = rawExceeded.includes("time")
-      && hold.cleanupTimeExceeded === undefined
-      && growthExceeded;
-    const timeExceeded = cleanupOverrun || legacyTime;
+    const timeExceeded = cleanupOverrun;
     const exceeded = [];
     if (timeExceeded) exceeded.push("time");
     if (growthExceeded) exceeded.push("growth");

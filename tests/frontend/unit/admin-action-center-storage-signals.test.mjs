@@ -339,6 +339,7 @@ test("an over-budget maintenance hold surfaces a storage operation signal", asyn
     heldForS: 20 * 60,
     heldBy: { runIds: ["fetch_heavy"], taskTypes: ["fetch"] },
     debt: { growthBytes: 92_000_000 },
+    cleanupTimeExceeded: true,
     exceeded: ["time", "growth"],
     overBudget: true
   };
@@ -350,7 +351,7 @@ test("an over-budget maintenance hold surfaces a storage operation signal", asyn
   // A hold inside its budget is the normal state while a task runs.
   const within = await storageSignalHtml({
     healthy: true,
-    compaction: { hold: { ...hold, exceeded: [], overBudget: false } }
+    compaction: { hold: { ...hold, cleanupTimeExceeded: false, exceeded: [], overBudget: false } }
   });
   assert.doesNotMatch(within, /data-signal="storage_run"/);
 });

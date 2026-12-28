@@ -74,12 +74,9 @@ function restoreSeenRows(db, { seenStore, rows }) {
     for (const row of rows) {
       const profileId = String(row?.profileId || "").trim();
       const jobKey = String(row?.jobKey || "").trim();
-      // Rows written by markSeenJob carry pk; rebuild it for any legacy row
-      // that predates the key helper so the recreated store keeps it addressable.
       if (!profileId || !jobKey) continue;
       store.put({
         ...row,
-        pk: String(row?.pk || "").trim() || buildSeenRowKey(profileId, jobKey),
         profileId,
         jobKey
       });

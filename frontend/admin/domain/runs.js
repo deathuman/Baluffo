@@ -191,35 +191,17 @@ export function normalizeOpsRuns(runs, nowMs = Date.now()) {
   const rows = Array.isArray(runs) ? runs.filter(row => row && typeof row === "object") : [];
   const dedupedRows = [];
   const runIdMatches = new Map();
-  const legacyMatches = new Map();
   rows.forEach(row => {
     const runId = String(row?.runId || "").trim();
     const type = String(row?.type || "").trim().toLowerCase();
-    const startedAt = String(row?.startedAt || "").trim();
-    const finishedAt = String(row?.finishedAt || "").trim();
-    const status = String(row?.status || "").trim().toLowerCase();
-
-    void finishedAt;
-    void status;
-
-    let existingIndex;
-    if (runId && type) {
-      const key = `${type}|${runId}`;
-      existingIndex = runIdMatches.get(key);
-      if (existingIndex === undefined) {
-        runIdMatches.set(key, dedupedRows.length);
-        dedupedRows.push(row);
-        return;
-      }
-    } else if (type && startedAt) {
-      const key = `${type}|${startedAt}`;
-      existingIndex = legacyMatches.get(key);
-      if (existingIndex === undefined) {
-        legacyMatches.set(key, dedupedRows.length);
-        dedupedRows.push(row);
-        return;
-      }
-    } else {
+    if (!runId || !type) {
+      dedupedRows.push(row);
+      return;
+    }
+    const key = `${type}|${runId}`;
+    const existingIndex = runIdMatches.get(key);
+    if (existingIndex === undefined) {
+      runIdMatches.set(key, dedupedRows.length);
       dedupedRows.push(row);
       return;
     }
@@ -227,12 +209,6 @@ export function normalizeOpsRuns(runs, nowMs = Date.now()) {
     const existing = dedupedRows[existingIndex];
     const existingLive = isRunLive(existing);
     const nextLive = isRunLive(row);
-    const existingHasRunId = Boolean(String(existing?.runId || "").trim());
-    const nextHasRunId = Boolean(runId);
-    if (!existingHasRunId && nextHasRunId) {
-      dedupedRows[existingIndex] = row;
-      return;
-    }
     if (existingLive && !nextLive) {
       dedupedRows[existingIndex] = row;
       return;

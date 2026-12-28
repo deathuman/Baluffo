@@ -107,8 +107,7 @@ try {
         && !launchColdStartAlreadyHandled(windowObject);
       const localReportSuccessful = isSuccessfulJobsFetchReport(localReport);
       const bootstrapMarker = desktopMode ? bootstrapAutoStartMarker(windowObject) : { status: "none" };
-      const bootstrapMarkerRunning = bootstrapMarker.status === "running"
-        || bootstrapMarker.status === "legacy";
+      const bootstrapMarkerRunning = bootstrapMarker.status === "running";
       const firstRunRequired = Boolean(
         desktopMode
         && !localReportSuccessful
@@ -182,7 +181,6 @@ try {
     const prefetchedFeed = desktopMode
       && !launchColdStartPending
       && markerBeforeProbe.status !== "running"
-      && markerBeforeProbe.status !== "legacy"
       && typeof prefetchJobsFeed === "function"
       ? Promise.resolve()
         .then(() => prefetchJobsFeed())

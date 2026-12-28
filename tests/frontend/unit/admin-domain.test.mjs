@@ -630,14 +630,13 @@ test("admin domain drops stale fetch task state when history already has the com
 
 test("admin domain derives fetcher progress model scenarios", () => {
   const cases = [
-    ["determinate-total-sources", {
+    ["summary-only-report-inactive", {
       summary: { successfulSources: 8, failedSources: 1, excludedSources: 2, outputCount: 45, sourceCount: 20 },
       runtime: { selectedSourceCount: 20 }
     }, { running: true }, (view, caseId) => {
-      assert.equal(view.active, true, caseId);
-      assert.equal(view.determinate, true, caseId);
-      assert.equal(view.ratio, 11 / 20, caseId);
-      assert.match(view.label, /11\/20 sources resolved/i, caseId);
+      assert.equal(view.active, false, caseId);
+      assert.equal(view.determinate, false, caseId);
+      assert.equal(view.label, "", caseId);
     }],
     ["shared-task-progress-precedence", {
       summary: { successfulSources: 13, failedSources: 0, excludedSources: 511, outputCount: 34828, sourceCount: 524 },
@@ -658,16 +657,6 @@ test("admin domain derives fetcher progress model scenarios", () => {
       assert.match(view.label, /6\/12 sources resolved/i, caseId);
       assert.doesNotMatch(view.label, /524\/13/i, caseId);
     }],
-    ["reported-source-rows-growing-indeterminate", {
-      summary: { successfulSources: 1, failedSources: 0, excludedSources: 510, outputCount: 34828, sourceCount: 511 },
-      runtime: { selectedSourceCount: 0 }
-    }, { running: true }, (view, caseId) => {
-      assert.equal(view.active, true, caseId);
-      assert.equal(view.determinate, false, caseId);
-      assert.equal(view.ratio, 0, caseId);
-      assert.match(view.label, /511 sources resolved/i, caseId);
-      assert.doesNotMatch(view.label, /511\/511/i, caseId);
-    }],
     ["finished-report-ignores-stale-active-progress", {
       finishedAt: "2026-03-23T16:18:10.053424+00:00",
       summary: { successfulSources: 38, failedSources: 23, excludedSources: 0, outputCount: 3683, sourceCount: 61 },
@@ -684,16 +673,6 @@ test("admin domain derives fetcher progress model scenarios", () => {
       assert.equal(view.determinate, false, caseId);
       assert.equal(view.ratio, 0, caseId);
       assert.equal(view.label, "", caseId);
-    }],
-    ["mixed-units-indeterminate", {
-      summary: { successfulSources: 13, failedSources: 0, excludedSources: 511, outputCount: 34828, sourceCount: 524 },
-      runtime: { selectedSourceCount: 13 }
-    }, { running: true }, (view, caseId) => {
-      assert.equal(view.active, true, caseId);
-      assert.equal(view.determinate, false, caseId);
-      assert.equal(view.ratio, 0, caseId);
-      assert.match(view.label, /524 sources resolved/i, caseId);
-      assert.doesNotMatch(view.label, /524\/13/i, caseId);
     }]
   ];
 
@@ -704,37 +683,14 @@ test("admin domain derives fetcher progress model scenarios", () => {
 
 test("admin domain derives discovery progress model scenarios", () => {
   const cases = [
-    ["scan-fallback-from-summary", caseId => {
-      const view = deriveDiscoveryProgressModel({ summary: { queuedCandidateCount: 3, discoverableButDeferredCount: 2, failedProbeCount: 1 } }, { running: true });
-      assert.equal(view.active, true, caseId);
-      assert.equal(view.determinate, true, caseId);
-      assert.equal(view.ratio, 0.5, caseId);
-      assert.match(view.label, /initializing scan/i, caseId);
-      assert.match(view.label, /queued 3/i, caseId);
-      assert.match(view.label, /deferred 2/i, caseId);
-    }],
-    ["phase-hint-before-report-progress", caseId => {
-      const view = deriveDiscoveryProgressModel(null, { running: true, phaseHint: "Scanning known careers pages" });
-      assert.equal(view.active, true, caseId);
-      assert.equal(view.determinate, true, caseId);
-      assert.equal(view.ratio, 0.5, caseId);
-      assert.match(view.label, /Scanning known careers pages/i, caseId);
-    }],
-    ["probe-total-progress", caseId => {
+    ["summary-only-report-inactive", caseId => {
       const view = deriveDiscoveryProgressModel({
-        summary: {
-          phaseLabel: "Probing 124 candidate(s)",
-          foundEndpointCount: 785,
-          probedCandidateCount: 0,
-          queuedCandidateCount: 0,
-          failedProbeCount: 0,
-          lossAccounting: { generated: 785, dedupSkipped: 661, validationSkipped: 2, lowEvidenceSkipped: 2 }
-        }
-      }, { running: true });
-      assert.equal(view.active, true, caseId);
-      assert.equal(view.determinate, true, caseId);
-      assert.equal(view.ratio, 0.6, caseId);
-      assert.match(view.label, /probed 0\/120/i, caseId);
+        summary: { phaseLabel: "Probing 124 candidate(s)", queuedCandidateCount: 3, discoverableButDeferredCount: 2, failedProbeCount: 1 }
+      }, { running: true, phaseHint: "Scanning known careers pages" });
+      assert.equal(view.active, false, caseId);
+      assert.equal(view.determinate, false, caseId);
+      assert.equal(view.ratio, 0, caseId);
+      assert.equal(view.label, "", caseId);
     }],
     ["phase-hint-overrides-stale-starting-shell", caseId => {
       const view = deriveDiscoveryProgressModel({

@@ -127,6 +127,7 @@ test("admin fetcher controller starts live progress watching for an explicit bri
       startedAt: "2026-03-08T10:00:00.000Z"
     });
     await Promise.resolve();
+    await timerStub.scheduled[1]();
 
     assert.equal(fixture.state.adminBusyState.fetcherWatch, true);
     assert.equal(fixture.state.adminBusyState.liveFetchRunning, false);
@@ -231,8 +232,9 @@ test("admin fetcher controller can restore a live watch from local state when th
 
     assert.equal(fixture.state.adminBusyState.fetcherWatch, true);
     assert.equal(fixture.state.adminBusyState.liveFetchRunning, false);
-    assert.equal(fixture.refs.adminFetcherProgressEl.classList.contains("hidden"), false);
-    assert.equal(fixture.refs.adminFetcherProgressEl.classList.contains("indeterminate"), true);
+    // A live watch without active taskProgress must not fabricate a progress bar.
+    assert.equal(fixture.refs.adminFetcherProgressEl.classList.contains("hidden"), true);
+    assert.equal(fixture.refs.adminFetcherProgressEl.classList.contains("indeterminate"), false);
     assert.ok(timerStub.scheduled.length >= 2);
   } finally {
     controller?.stopFetcherCompletionWatch?.();

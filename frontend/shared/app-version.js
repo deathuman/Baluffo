@@ -97,8 +97,3 @@ export async function hydrateAppVersionLabels(doc = document, options = {}) {
   });
   return version;
 }
-
-/** @deprecated Use {@link hydrateAppVersionLabels}; kept for compatibility. */
-export async function hydrateDesktopVersionLabels(doc = document, options = {}) {
-  return hydrateAppVersionLabels(doc, options);
-}

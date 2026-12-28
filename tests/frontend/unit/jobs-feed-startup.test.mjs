@@ -615,7 +615,7 @@ test("initJobsFeed reattaches to running bootstrap after reload", async () => {
   assert.equal(storage.has("baluffo_jobs_bootstrap_auto_started"), false);
 });
 
-test("initJobsFeed does not let a legacy marker block first-run recovery", async () => {
+test("initJobsFeed ignores a legacy marker value and uses the normal feed load", async () => {
   const { localStorage } = createLocalStorage([["baluffo_jobs_bootstrap_auto_started", "1"]]);
   let bootstrapStarts = 0;
   let reportCalls = 0;
@@ -650,17 +650,18 @@ test("initJobsFeed does not let a legacy marker block first-run recovery", async
 
   await initJobsFeed(deps);
 
-  assert.equal(bootstrapStarts, 1);
+  assert.equal(bootstrapStarts, 0);
   assert.deepEqual(refreshOptions, { manual: false, firstLoad: true });
   assert.deepEqual(calls.showError, []);
 });
 
-test("initJobsFeed reattaches legacy marker when report is non-terminal", async () => {
+test("initJobsFeed leaves a legacy marker value untouched when report is non-terminal", async () => {
   const { storage, localStorage } = createLocalStorage([
     ["baluffo_jobs_bootstrap_auto_started", "1"]
   ]);
   let bootstrapStarts = 0;
   let reportCalls = 0;
+  let refreshOptions = null;
   const { calls, deps } = createBaseDeps({
     isDesktopRuntimeMode: () => true,
     windowObject: { localStorage },
@@ -678,14 +679,18 @@ test("initJobsFeed reattaches legacy marker when report is non-terminal", async 
       bootstrapStarts += 1;
       return { alreadyRunning: true, runId: "jobs_bootstrap_test" };
     },
-    refreshJobsNow: async () => true
+    refreshJobsNow: async options => {
+      refreshOptions = options;
+      return true;
+    }
   });
 
   await initJobsFeed(deps);
 
-  assert.equal(bootstrapStarts, 1);
+  assert.equal(bootstrapStarts, 0);
+  assert.deepEqual(refreshOptions, { manual: false, firstLoad: true });
   assert.deepEqual(calls.showError, []);
-  assert.equal(storage.has("baluffo_jobs_bootstrap_auto_started"), false);
+  assert.equal(storage.has("baluffo_jobs_bootstrap_auto_started"), true);
 });
 
 test("canUseStartupPreviewFastPath only accepts the default first-page startup state", () => {

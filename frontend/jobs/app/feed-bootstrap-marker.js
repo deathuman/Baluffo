@@ -38,7 +38,6 @@ function sessionStorageFor(windowObject) {
 function bootstrapAutoStartMarker(windowObject) {
   const value = localStorageFor(windowObject)?.getItem(BOOTSTRAP_AUTO_START_KEY);
   if (!value) return { status: "none" };
-  if (value === "1") return { status: "legacy" };
   try {
     const parsed = JSON.parse(value);
     const status = String(parsed?.status || "").trim().toLowerCase();
@@ -50,9 +49,9 @@ function bootstrapAutoStartMarker(windowObject) {
       };
     }
   } catch {
-    // Fall through to legacy handling for older/corrupt markers.
+    // Treat an unreadable marker as absent.
   }
-  return { status: "legacy" };
+  return { status: "none" };
 }
 
 function writeBootstrapAutoStartMarker(windowObject, status, details = {}) {
@@ -89,7 +88,7 @@ function bootstrapColdStartAction(report, windowObject, { forceStart = false } =
   if (!forceStart && isTerminalFailedJobsFetchReport(report)) return "retry";
   const marker = bootstrapAutoStartMarker(windowObject);
   if (marker.status === "failed") return forceStart ? "start" : "retry";
-  if (marker.status === "running" || marker.status === "legacy") {
+  if (marker.status === "running") {
     return forceStart || isNonTerminalJobsFetchReport(report) ? "reattach" : "retry";
   }
   return "start";

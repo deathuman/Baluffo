@@ -735,12 +735,12 @@ test("desktop version labels render the installed app version", async () => {
     { hidden: true, textContent: "" },
     { hidden: true, textContent: "" }
   ];
-  const { hydrateDesktopVersionLabels } = await importFresh(
+  const { hydrateAppVersionLabels } = await importFresh(
     "../../../frontend/shared/app-version.js",
     { relativeTo: import.meta.url }
   );
 
-  const version = await hydrateDesktopVersionLabels({
+  const version = await hydrateAppVersionLabels({
     querySelectorAll() {
       return labels;
     }

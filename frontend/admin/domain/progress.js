@@ -138,97 +138,12 @@ function deriveDiscoveryHybridProgressView(progress, {
   };
 }
 
-function deriveLegacyFetcherTaskProgress(report, { running = false } = {}) {
-  const summary = report?.summary || {};
-  const runtime = report?.runtime || {};
-  const runtimeSelectedSourceCount = Math.max(0, Number(runtime.selectedSourceCount || 0));
-  const summarySourceCount = Math.max(0, Number(summary.sourceCount || 0));
-  const successfulSources = Math.max(0, Number(summary.successfulSources || 0));
-  const okWithWarningSources = Math.max(0, Number(summary.okWithWarningSources || 0));
-  const failedSources = Math.max(0, Number(summary.failedSources || 0));
-  const excludedSources = Math.max(0, Number(summary.excludedSources || 0));
-  const resolvedSources = successfulSources + failedSources + excludedSources;
-  const outputCount = Math.max(0, Number(summary.outputCount || 0));
-  const active = Boolean(running) || (!String(report?.finishedAt || "").trim() && (resolvedSources > 0 || outputCount > 0));
-  if (!active) return null;
-  const finished = Boolean(String(report?.finishedAt || "").trim());
-  const runtimeCountMatchesResolvedUnit = (
-    runtimeSelectedSourceCount > 0
-    && resolvedSources <= runtimeSelectedSourceCount
-    && (summarySourceCount <= 0 || summarySourceCount <= runtimeSelectedSourceCount)
-  );
-  const totalSources = finished
-    ? Math.max(summarySourceCount, resolvedSources)
-    : (runtimeCountMatchesResolvedUnit ? runtimeSelectedSourceCount : 0);
-  return {
-    active: true,
-    phaseKey: finished ? "completed" : "executing_sources",
-    phaseLabel: finished ? "Completed" : "Executing sources",
-    mode: totalSources > 0 ? "determinate" : "indeterminate",
-    ratio: totalSources > 0 ? Math.max(0, Math.min(1, resolvedSources / totalSources)) : 0,
-    counts: {
-      resolvedSources,
-      sourceCount: totalSources || summarySourceCount || resolvedSources,
-      outputCount,
-      okWithWarningSources,
-      failedSources,
-      excludedSources
-    }
-  };
+export function deriveFetcherTaskProgress(report) {
+  if (String(report?.finishedAt || "").trim()) return null;
+  return normalizeTaskProgressContract(report?.taskProgress);
 }
 
-function deriveLegacyDiscoveryTaskProgress(report, { running = false, phaseHint = "" } = {}) {
-  const summary = report?.summary || {};
-  const phaseLabel = String(phaseHint || summary.phaseLabel || summary.phase || "").trim();
-  const foundCount = Math.max(0, Number(summary.foundEndpointCount ?? 0));
-  const probedCount = Math.max(0, Number(summary.probedCandidateCount ?? summary.probedCount ?? 0));
-  const queuedCount = deriveDiscoveryQueuedCount(report);
-  const deferredCount = Math.max(0, Number(summary.discoverableButDeferredCount ?? 0));
-  const failedCount = Math.max(0, Number(summary.failedProbeCount || 0));
-  const active = Boolean(running) || (!String(report?.finishedAt || "").trim() && (foundCount > 0 || probedCount > 0 || queuedCount > 0 || failedCount > 0 || Boolean(phaseLabel)));
-  if (!active) return null;
-  const loss = summary?.lossAccounting && typeof summary.lossAccounting === "object"
-    ? summary.lossAccounting
-    : {};
-  const probeTotal = Math.max(
-    0,
-    Number(loss.generated ?? 0)
-      - Number(loss.dedupSkipped ?? 0)
-      - Number(loss.validationSkipped ?? 0)
-      - Number(loss.lowEvidenceSkipped ?? 0)
-      - Number(summary.suppressedStaticCount ?? 0)
-  ) || Math.max(0, probedCount, failedCount, queuedCount);
-  const finished = Boolean(report?.finishedAt);
-  const phaseKey = finished
-    ? "completed"
-    : (/prob/i.test(phaseLabel) ? "probing_candidates" : (String(summary.phaseKey || summary.phase || "").trim() || "scanning_sources"));
-  return {
-    active: !finished,
-    phaseKey,
-    phaseLabel: finished ? "Discovery completed" : (phaseLabel || "Initializing scan"),
-    mode: (finished || (phaseKey === "probing_candidates" && probeTotal > 0)) ? "determinate" : "indeterminate",
-    ratio: finished ? 1 : (phaseKey === "probing_candidates" && probeTotal > 0 ? Math.max(0, Math.min(1, probedCount / probeTotal)) : 0),
-    counts: {
-      foundEndpoints: foundCount,
-      probedCandidates: probedCount,
-      probeTotal,
-      queuedCandidates: queuedCount,
-      deferredCandidates: deferredCount,
-      failedProbes: failedCount
-    }
-  };
-}
-
-export function deriveFetcherTaskProgress(report, { running = false } = {}) {
-  const normalized = normalizeTaskProgressContract(report?.taskProgress);
-  const finished = Boolean(String(report?.finishedAt || "").trim());
-  if (finished) {
-    return deriveLegacyFetcherTaskProgress(report, { running: false });
-  }
-  return normalized || deriveLegacyFetcherTaskProgress(report, { running });
-}
-
-export function deriveDiscoveryTaskProgress(report, { running = false, phaseHint = "" } = {}) {
+export function deriveDiscoveryTaskProgress(report, { phaseHint = "" } = {}) {
   const rawTaskProgress = report?.taskProgress;
   let normalized = normalizeTaskProgressContract(rawTaskProgress);
   const finished = Boolean(String(report?.finishedAt || "").trim());
@@ -240,26 +155,24 @@ export function deriveDiscoveryTaskProgress(report, { running = false, phaseHint
       normalized = { ...normalized, active: true };
     }
   }
+  if (!normalized) return null;
   const nextPhaseHint = String(phaseHint || "").trim();
-  if (normalized) {
-    const phaseKey = String(normalized.phaseKey || "").trim();
-    const phaseLabel = String(normalized.phaseLabel || "").trim();
-    const shouldUsePhaseHint = !finished && normalized.active && nextPhaseHint && (
-      !phaseLabel
-      || /^initializing scan$/i.test(phaseLabel)
-      || !phaseKey
-      || phaseKey === "starting"
-    );
-    if (shouldUsePhaseHint) {
-      return {
-        ...normalized,
-        phaseKey: inferDiscoveryPhaseKeyFromLabel(nextPhaseHint, phaseKey),
-        phaseLabel: nextPhaseHint
-      };
-    }
-    return normalized;
+  const phaseKey = String(normalized.phaseKey || "").trim();
+  const phaseLabel = String(normalized.phaseLabel || "").trim();
+  const shouldUsePhaseHint = !finished && normalized.active && nextPhaseHint && (
+    !phaseLabel
+    || /^initializing scan$/i.test(phaseLabel)
+    || !phaseKey
+    || phaseKey === "starting"
+  );
+  if (shouldUsePhaseHint) {
+    return {
+      ...normalized,
+      phaseKey: inferDiscoveryPhaseKeyFromLabel(nextPhaseHint, phaseKey),
+      phaseLabel: nextPhaseHint
+    };
   }
-  return deriveLegacyDiscoveryTaskProgress(report, { running, phaseHint });
+  return normalized;
 }
 
 function formatFetcherCountsLabel(counts, progress) {
@@ -293,7 +206,7 @@ export function deriveFetcherProgressModel(report, { running = false } = {}) {
   });
   if (shared) return shared;
   return deriveTaskProgressView(
-    deriveFetcherTaskProgress(report, { running }),
+    deriveFetcherTaskProgress(report),
     {
       taskLabel: "Fetcher",
       fallbackPhaseLabel: "Executing sources",
@@ -302,9 +215,9 @@ export function deriveFetcherProgressModel(report, { running = false } = {}) {
   );
 }
 
-export function deriveDiscoveryProgressModel(report, { running = false, phaseHint = "", quietMs = 0 } = {}) {
+export function deriveDiscoveryProgressModel(report, { phaseHint = "", quietMs = 0 } = {}) {
   return deriveDiscoveryHybridProgressView(
-    deriveDiscoveryTaskProgress(report, { running, phaseHint }),
+    deriveDiscoveryTaskProgress(report, { phaseHint }),
     {
       taskLabel: "Discovery",
       fallbackPhaseLabel: "Initializing scan",
