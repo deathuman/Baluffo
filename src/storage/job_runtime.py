@@ -13,7 +13,6 @@ import json
 import logging
 import re
 import sqlite3
-import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -56,7 +55,6 @@ _AVAILABILITY_EVIDENCE_IGNORED_FIELDS = frozenset({"checkedAt"})
 DEFAULT_GENERATION_DELETE_CAP = 4
 DEFAULT_GENERATION_DELETE_BATCH_SIZE = 1000
 DEFAULT_GENERATION_PREVIEW_SAMPLE_ROWS = 200
-DEFAULT_GENERATION_PREVIEW_COUNT_BUDGET_S = 2.0
 # The all-history payload sample walks the oldest non-current generations first,
 # because those are the ones retention deletes first. Bounded so a deep backlog
 # costs a fixed number of samples rather than one per generation.
@@ -103,10 +101,6 @@ def _payload_bytes_from_sample(sample: Mapping[str, Any], total_rows: int) -> in
     return _estimate_payload_bytes(
         int(sample["sampleCount"]), int(sample["sampleBytes"]), max(0, int(total_rows))
     )
-
-
-def _remaining_budget(deadline: float) -> float:
-    return max(0.0, deadline - time.monotonic())
 
 
 def _estimate_payload_bytes(sample_count: int, sample_bytes: int, total_rows: int) -> int:
@@ -1227,8 +1221,7 @@ class JobRuntimeStore:
 
         raise_if_cancelled(cancel_requested)
         total_generations, row_counts_known, total_rows = self._generation_cleanup_metadata(
-            generations,
-            on_progress=on_progress,
+            generations
         )
         raise_if_cancelled(cancel_requested)
         deleted_generations = 0
@@ -1304,15 +1297,13 @@ class JobRuntimeStore:
         keep_generations: int = 1,
         delete_cap: int | None = DEFAULT_GENERATION_DELETE_CAP,
         sample_rows: int = DEFAULT_GENERATION_PREVIEW_SAMPLE_ROWS,
-        count_budget_s: float = DEFAULT_GENERATION_PREVIEW_COUNT_BUDGET_S,
     ) -> dict[str, Any]:
         """Describe the generations a cleanup pass would delete, without writing.
 
-        Candidate selection matches ``cleanup_old_generations``. Row counts use
-        cached generation stats first, then a short deadline-bounded count for
-        legacy generations. If that count is interrupted, the preview reports
-        sample lower bounds instead of scanning a huge generation to completion.
-        Payload bytes always come from a bounded sample per table.
+        Candidate selection matches ``cleanup_old_generations``. Row counts come
+        from cached generation stats; a generation without a stats row reports
+        sample lower bounds instead of scanning it to completion. Payload bytes
+        always come from a bounded sample per table.
         """
         current = self.current_generation()
         current_summary = self.current_summary()
@@ -1327,8 +1318,6 @@ class JobRuntimeStore:
         # One listing serves both the candidate list and the reclaim history
         # sample: they are prefixes of the same deletion order, so the SQL keeps
         # a single LIMIT and the history cap can never be smaller than the cap.
-        budget_s = max(0.0, float(count_budget_s or 0))
-        count_deadline = time.monotonic() + budget_s
         listing_cap = (
             None if delete_cap is None else max(int(delete_cap), HISTORY_SAMPLE_GENERATION_LIMIT)
         )
@@ -1344,20 +1333,8 @@ class JobRuntimeStore:
             stats = self._generation_stats(candidates)
         except (BaluffoStoreError, OSError, RuntimeError, sqlite3.Error, TypeError, ValueError):
             stats = {}
-        missing_stats = [generation for generation in candidates if generation not in stats]
-        counted_stats: dict[str, tuple[int, int]] = {}
-        if missing_stats and budget_s > 0:
-            counted_stats = self._count_generation_stats_bounded(
-                missing_stats, budget_s=_remaining_budget(count_deadline)
-            )
-            stats.update(counted_stats)
         counts_known = all(generation in stats for generation in candidates)
-        if counts_known:
-            counts_source = "bounded-count" if counted_stats else "generation-stats"
-        else:
-            counts_source = (
-                "bounded-count+sample-bounds" if counted_stats else "generation-stats+sample-bounds"
-            )
+        counts_source = "generation-stats" if counts_known else "generation-stats+sample-bounds"
         candidate_rows = 0
         candidate_job_rows = 0
         candidate_source_rows = 0
@@ -1413,7 +1390,6 @@ class JobRuntimeStore:
             stats=stats,
             samples=candidate_samples,
             sample_rows=sample_rows,
-            count_deadline=count_deadline,
         )
         return {
             "currentGeneration": current,
@@ -1486,22 +1462,16 @@ class JobRuntimeStore:
         stats: dict[str, tuple[int, int]],
         samples: Mapping[str, tuple[Mapping[str, Any], Mapping[str, Any]]],
         sample_rows: int,
-        count_deadline: float,
     ) -> tuple[int, int]:
         """Estimate payload bytes across the generations retention may delete.
 
         Returns ``(estimated_bytes, generations_seen)``. ``stats`` and ``samples``
         come from the candidate pass, so a generation inside the delete cap is
-        neither counted nor sampled twice. Generations outside that pass get the
-        preview's shared count budget; when it cannot finish, the sample itself is
-        the floor, so an unknown count can only understate history.
+        neither counted nor sampled twice. A generation without a stats row uses
+        its sample count, so an unknown count can only understate history.
         """
         if not generations:
             return 0, 0
-        missing = [generation for generation in generations if generation not in stats]
-        remaining = _remaining_budget(count_deadline)
-        if missing and remaining > 0:
-            stats.update(self._count_generation_stats_bounded(missing, budget_s=remaining))
         estimated = 0
         seen = 0
         for generation in generations:
@@ -1556,18 +1526,9 @@ class JobRuntimeStore:
     def _generation_cleanup_metadata(
         self,
         generations: Sequence[str],
-        *,
-        on_progress: Callable[[dict[str, Any]], None] | None,
     ) -> tuple[int, bool, int]:
         total_generations = len(generations)
         stats = self._generation_stats(generations)
-        missing_stats = [generation for generation in generations if generation not in stats]
-        if missing_stats:
-            self._report_generation_counting(
-                generations[0], total_generations, on_progress=on_progress
-            )
-            counted = self._count_and_save_generation_stats(missing_stats)
-            stats.update(counted)
         row_counts_known = all(generation in stats for generation in generations)
         total_rows = (
             sum(row_count + source_count for row_count, source_count in stats.values())
@@ -1575,59 +1536,6 @@ class JobRuntimeStore:
             else 0
         )
         return total_generations, row_counts_known, total_rows
-
-    def _report_generation_counting(
-        self,
-        generation: str,
-        total_generations: int,
-        *,
-        on_progress: Callable[[dict[str, Any]], None] | None,
-    ) -> None:
-        if on_progress is None:
-            return
-        on_progress(
-            {
-                "stage": "counting",
-                "deletedGenerationCount": 0,
-                "deletedRowCount": 0,
-                "deletedGenerationRowCount": 0,
-                "totalGenerationCount": total_generations,
-                "processedGenerationCount": 0,
-                "totalGenerationRowCount": 0,
-                "generationRowCountKnown": False,
-                "generation": generation,
-            }
-        )
-
-    def _count_and_save_generation_stats(
-        self, generations: Sequence[str]
-    ) -> dict[str, tuple[int, int]]:
-        try:
-            counted = self._count_generation_stats(generations)
-        except (
-            BaluffoStoreError,
-            OSError,
-            RuntimeError,
-            sqlite3.Error,
-            TypeError,
-            ValueError,
-        ) as exc:
-            LOGGER.warning("Could not count jobs-feed generation rows: %s", exc)
-            return {}
-        if not counted:
-            return {}
-        try:
-            self._save_generation_stats(counted, updated_at=self._now_iso())
-        except (
-            BaluffoStoreError,
-            OSError,
-            RuntimeError,
-            sqlite3.Error,
-            TypeError,
-            ValueError,
-        ) as exc:
-            LOGGER.warning("Could not persist jobs-feed generation row counts: %s", exc)
-        return counted
 
     def _generation_stats(self, generations: Sequence[str]) -> dict[str, tuple[int, int]]:
         if not generations:
@@ -1648,78 +1556,6 @@ class JobRuntimeStore:
             )
             for row in rows
             if _clean_text(row.get("feed_generation"))
-        }
-
-    def _count_generation_stats_bounded(
-        self, generations: Sequence[str], *, budget_s: float
-    ) -> dict[str, tuple[int, int]]:
-        """Count legacy generations within one shared deadline.
-
-        The deadline covers both the jobs and sources queries. An interrupted
-        count returns no partial counts so the caller can fall back to sample
-        lower bounds consistently.
-        """
-        if not generations or budget_s <= 0:
-            return {}
-        deadline = time.monotonic() + budget_s
-        try:
-            return self._count_generation_stats(generations, deadline=deadline)
-        except (
-            BaluffoStoreError,
-            OSError,
-            RuntimeError,
-            sqlite3.Error,
-            TypeError,
-            ValueError,
-        ):
-            return {}
-
-    def _count_generation_stats(
-        self, generations: Sequence[str], *, deadline: float | None = None
-    ) -> dict[str, tuple[int, int]]:
-        """Count rows for legacy generations that predate the stats table."""
-        if not generations:
-            return {}
-        placeholders = ", ".join("?" for _ in generations)
-        parameters = tuple(generations)
-        job_sql = f"""
-            SELECT feed_generation, COUNT(*) AS row_count
-            FROM jobs
-            WHERE feed_generation IN ({placeholders})
-            GROUP BY feed_generation
-            """
-        source_sql = f"""
-            SELECT feed_generation, COUNT(*) AS source_count
-            FROM job_sources
-            WHERE feed_generation IN ({placeholders})
-            GROUP BY feed_generation
-            """
-        job_rows: list[dict[str, Any]] | None
-        source_rows: list[dict[str, Any]] | None
-        if deadline is None:
-            job_rows = self.store.execute_read(job_sql, parameters)
-            source_rows = self.store.execute_read(source_sql, parameters)
-        else:
-            job_rows = self.store.execute_read_with_deadline(job_sql, parameters, deadline=deadline)
-            if job_rows is None:
-                return {}
-            source_rows = self.store.execute_read_with_deadline(
-                source_sql, parameters, deadline=deadline
-            )
-            if source_rows is None:
-                return {}
-
-        counts = {generation: [0, 0] for generation in generations}
-        for row in job_rows:
-            generation = _clean_text(row.get("feed_generation"))
-            if generation in counts:
-                counts[generation][0] = int_or_default(row.get("row_count"))
-        for row in source_rows:
-            generation = _clean_text(row.get("feed_generation"))
-            if generation in counts:
-                counts[generation][1] = int_or_default(row.get("source_count"))
-        return {
-            generation: (int(values[0]), int(values[1])) for generation, values in counts.items()
         }
 
     def _save_generation_stats(

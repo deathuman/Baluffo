@@ -288,10 +288,10 @@ WAL checkpoint and VACUUM scheduling is threshold-driven and asynchronous:
   and source-row counts in `job_feed_generation_stats`; cleanup reports
   `totalGenerationCount`/`processedGenerationCount` and
   `totalGenerationRowCount`/`deletedGenerationRowCount` under `jobGenerations`,
-  with the generation count repeated at the top level. Legacy generations
-  without stats are counted once for the candidate set and cached; if that
-  count fails, cleanup continues with `generationRowCountKnown=false` and the
-  generation count remains available. A new pass starts with an empty
+  with the generation count repeated at the top level. Generations without a
+  stats row are not counted; cleanup continues with `generationRowCountKnown=false`
+  and the generation count remains available, and cleanup preview reports sample
+  lower bounds for those generations. A new pass starts with an empty
   `jobGenerations` and `truncated=false`. A pass the scheduler has accepted but whose
   worker has not published a phase yet reports itself (`status: running`,
   `phase: starting`, `startedAt` at the request time, counters zeroed), never the

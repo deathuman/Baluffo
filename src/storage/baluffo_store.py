@@ -998,37 +998,6 @@ class BaluffoStore:
         )
         return [dict(row) for row in rows]
 
-    def execute_read_with_deadline(
-        self,
-        sql: str,
-        parameters: Sequence[Any] | dict[str, Any] = (),
-        *,
-        deadline: float,
-    ) -> list[dict[str, Any]] | None:
-        """Read all rows, aborting SQLite work at a monotonic deadline.
-
-        Returns ``None`` when SQLite interrupted the statement because the
-        deadline expired. Other database errors still propagate so callers can
-        distinguish a bounded miss from a broken read.
-        """
-
-        def read(conn: sqlite3.Connection) -> list[sqlite3.Row] | None:
-            conn.set_progress_handler(
-                lambda: 1 if time.monotonic() >= deadline else 0,
-                1000,
-            )
-            try:
-                return self._execute_read_fetchall(conn, sql, parameters)
-            except sqlite3.OperationalError as exc:
-                if "interrupted" in str(exc).lower():
-                    return None
-                raise
-            finally:
-                conn.set_progress_handler(None, 0)
-
-        rows = self._read_with_retry(read)
-        return None if rows is None else [dict(row) for row in rows]
-
     def execute_scalar(self, sql: str, parameters: Sequence[Any] | dict[str, Any] = ()) -> Any:
         row = self._read_with_retry(lambda conn: self._execute_read_fetchone(conn, sql, parameters))
         return None if row is None else row[0]

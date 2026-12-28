@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import time
 from typing import Any
 
 import pytest
@@ -34,8 +33,8 @@ def _replace_generations(store: BaluffoStore, count: int) -> list[str]:
     ]
 
 
-def test_preview_counts_legacy_generations_within_its_budget() -> None:
-    with workspace_tmpdir("preview-bounded-count") as data_dir:
+def test_preview_uses_sample_bounds_when_generation_stats_are_missing() -> None:
+    with workspace_tmpdir("preview-sample-bounds") as data_dir:
         with BaluffoStore(data_dir) as store:
             generations = _replace_generations(store, 3)
             store.write(lambda conn: conn.execute("DELETE FROM job_feed_generation_stats"))
@@ -50,12 +49,12 @@ def test_preview_counts_legacy_generations_within_its_budget() -> None:
                 (generations[-1],),
             )[0]["total"]
 
-    assert preview["countsKnown"] is True
-    assert preview["countsSource"] == "bounded-count"
+    assert preview["countsKnown"] is False
+    assert preview["countsSource"] == "generation-stats+sample-bounds"
     assert preview["candidateGenerationCount"] == 2
     assert preview["candidateRowCount"] == 2
     assert {row["jobRowCount"] for row in preview["candidates"]} == {1}
-    assert all(row["countsKnown"] is True for row in preview["candidates"])
+    assert all(row["countsKnown"] is False for row in preview["candidates"])
     # A fully sampled generation is measured, not extrapolated, so the estimate
     # equals the payload it claims and cannot exceed it.
     assert preview["historicalGenerationEstimatedBytes"] == actual_history_bytes
@@ -161,23 +160,3 @@ def test_preview_without_a_current_generation_reports_no_reclaim_estimate() -> N
     assert preview["historicalGenerationEstimatedBytes"] == 0
     assert preview["historicalGenerationCount"] == 0
     assert preview["estimatedReclaimableBytes"] == 0
-
-
-def test_bounded_read_interrupts_sql_and_leaves_the_read_connection_usable() -> None:
-    with workspace_tmpdir("preview-bounded-read") as data_dir:
-        with BaluffoStore(data_dir) as store:
-            result = store.execute_read_with_deadline(
-                """
-                WITH RECURSIVE counter(value) AS (
-                    SELECT 1
-                    UNION ALL
-                    SELECT value + 1 FROM counter WHERE value < 1000000000
-                )
-                SELECT COUNT(*) AS value FROM counter
-                """,
-                deadline=time.monotonic() + 0.02,
-            )
-            usable = store.execute_read("SELECT 1 AS ok")
-
-    assert result is None
-    assert usable == [{"ok": 1}]

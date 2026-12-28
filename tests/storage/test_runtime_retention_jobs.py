@@ -216,8 +216,8 @@ def test_runtime_retention_reports_phase_progress() -> None:
             assert result["jobGenerations"]["deletedGenerationCount"] == 1
 
 
-def test_runtime_retention_counts_legacy_generation_rows_and_clears_stats() -> None:
-    with workspace_tmpdir("runtime-retention-legacy-generation-stats") as data_dir:
+def test_runtime_retention_reports_unknown_rows_when_generation_stats_are_missing() -> None:
+    with workspace_tmpdir("runtime-retention-missing-generation-stats") as data_dir:
         with BaluffoStore(data_dir) as store:
             generations = _replace_generations(store, 2)
             old = generations[0]
@@ -235,17 +235,17 @@ def test_runtime_retention_counts_legacy_generation_rows_and_clears_stats() -> N
                 on_progress=progress.append,
             )
 
-            assert any(
-                item.get("stage") == "counting" and item.get("totalGenerationCount") == 1
-                for item in progress
+            assert not any(item.get("stage") == "counting" for item in progress)
+            assert result["jobGenerations"]["generationRowCountKnown"] is False
+            assert result["jobGenerations"]["totalGenerationRowCount"] == 0
+            assert result["deletedGenerationCount"] == 1
+            assert (
+                store.execute_scalar(
+                    "SELECT COUNT(*) FROM jobs WHERE feed_generation = ?",
+                    (old,),
+                )
+                == 0
             )
-            assert any(
-                item.get("generationRowCountKnown") is True
-                and item.get("totalGenerationRowCount") == 1
-                for item in progress
-            )
-            assert result["jobGenerations"]["generationRowCountKnown"] is True
-            assert result["jobGenerations"]["totalGenerationRowCount"] == 1
             assert (
                 store.execute_scalar(
                     "SELECT COUNT(*) FROM job_feed_generation_stats WHERE feed_generation = ?",
@@ -302,13 +302,13 @@ def test_cleanup_preview_reports_candidates_without_writing(
     assert capped["capReached"] is True
 
 
-def test_cleanup_preview_uses_sample_bounds_when_count_budget_is_zero() -> None:
-    with workspace_tmpdir("runtime-retention-preview-legacy") as data_dir:
+def test_cleanup_preview_uses_sample_bounds_when_generation_stats_are_missing() -> None:
+    with workspace_tmpdir("runtime-retention-preview-missing-stats") as data_dir:
         with BaluffoStore(data_dir) as store:
             _replace_generations(store, 3)
             store.write(lambda conn: conn.execute("DELETE FROM job_feed_generation_stats"))
             runtime = JobRuntimeStore(store)
-            preview = runtime.cleanup_preview(count_budget_s=0)
+            preview = runtime.cleanup_preview()
 
     assert preview["countsKnown"] is False
     assert preview["countsSource"] == "generation-stats+sample-bounds"
