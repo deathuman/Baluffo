@@ -5,7 +5,7 @@ scrapy-playwright~=0.0.46
 httpx==0.28.1
 pydantic~=2.14
 ruff==0.17.6
-mypy==2.3.1
+mypy==2.5.0
 keyring
 psutil==7.2.2
 PyYAML==6.0.3

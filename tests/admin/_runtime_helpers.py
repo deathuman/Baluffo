@@ -150,9 +150,8 @@ def matching_history_rows(
 
 
 def task_row(payload: dict[str, Any], task_type: str) -> dict[str, Any]:
-    return next(
-        row for row in (payload.get("tasks") or []) if str(row.get("taskType") or "") == task_type
-    )
+    tasks: list[dict[str, Any]] = payload.get("tasks") or []
+    return next(row for row in tasks if str(row.get("taskType") or "") == task_type)
 
 
 def current_task_payload() -> dict[str, Any]:

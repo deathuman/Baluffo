@@ -34,7 +34,7 @@ def _call_route(tmp_path: Path, query: dict[str, list[str]] | None = None) -> di
 
 
 def _row(payload: dict[str, Any], name: str) -> dict[str, Any]:
-    return next(row for row in payload["artifacts"] if row["name"] == name)
+    return cast(dict[str, Any], next(row for row in payload["artifacts"] if row["name"] == name))
 
 
 def _sidecar_payload(

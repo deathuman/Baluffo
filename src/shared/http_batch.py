@@ -143,7 +143,7 @@ async def _fetch_pages_batched_async(
                 ticket.finish(failed=failed)
 
         try:
-            worker_future = pool.submit(_run_sync_fetch)
+            worker_future: Future[str] = pool.submit(_run_sync_fetch)
         except BaseException:
             ticket.cancel_before_start()
             raise
