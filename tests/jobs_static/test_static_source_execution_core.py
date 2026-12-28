@@ -324,7 +324,7 @@ def test_run_static_studio_pages_source_force_refresh_all_reprocesses_detail_lin
 
     try:
         with mock.patch(
-            "src.jobs.adapters.static_listing.extract_rendered_card_jobs", return_value=[]
+            "src.jobs.adapters.static_listing_rows.extract_rendered_card_jobs", return_value=[]
         ):
             with mock.patch(
                 # traversal resolves detail parsing directly from the heuristics leaf,

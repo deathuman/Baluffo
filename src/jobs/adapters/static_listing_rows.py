@@ -20,6 +20,7 @@ from src.jobs.adapters.html_parsers import (
     strip_html_text,
 )
 from src.jobs.adapters.plugins.static._heuristics import detect_js_shell
+from src.jobs.adapters.plugins.static._rendered_cards import extract_rendered_card_jobs
 from src.jobs.adapters.plugins.static._runner import (
     looks_like_listing_role_title,
     static_listing_anchor_link,
@@ -736,11 +737,9 @@ def _append_rendered_card_rows(
     detail_links: list[StaticDetailCandidate],
     detail_seen: set[str],
 ) -> tuple[int, bool, int]:
-    from src.jobs.adapters import static_listing as _sl
-
     # The source clock is handed to the parse itself: a rendered-card parse is pure
     # CPU, so the per-row guard below cannot stop one oversized document.
-    rendered_rows = _sl.extract_rendered_card_jobs(
+    rendered_rows = extract_rendered_card_jobs(
         listing_html,
         page_url=page_url,
         company=ctx.company,

@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from src.jobs.adapters import static_detail_heuristics_entry, static_listing, static_listing_rows
+from src.jobs.adapters import static_detail_heuristics_entry, static_listing_rows
 from src.jobs.adapters.static_runtime import StaticRunDeps, StaticSourceContext
 from src.jobs.adapters.static_runtime_support import (
     StaticHtmlFetcher,
@@ -151,7 +151,7 @@ def _run_board(
         }
 
     monkeypatch.setattr(
-        static_listing, "extract_rendered_card_jobs", lambda *_a, **_k: _rendered_rows()
+        static_listing_rows, "extract_rendered_card_jobs", lambda *_a, **_k: _rendered_rows()
     )
     monkeypatch.setattr(static_detail_heuristics_entry, "process_detail_link", process_detail_link)
 
@@ -248,7 +248,7 @@ def test_lookahead_is_bounded_when_the_budget_dies_mid_page(
         {"title": f"Engine Programmer {index}", "jobLink": link, "_locationHint": "Tokyo"}
         for index, link in enumerate(f"https://studio.example/jobs/{i}" for i in range(1, 13))
     ]
-    monkeypatch.setattr(static_listing, "extract_rendered_card_jobs", lambda *_a, **_k: cards)
+    monkeypatch.setattr(static_listing_rows, "extract_rendered_card_jobs", lambda *_a, **_k: cards)
 
     def process_detail_link(**kwargs: Any) -> dict[str, Any]:
         consumed.append(kwargs["detail"])
@@ -311,7 +311,7 @@ def _run_real_board(
         }
         for index in range(1, 5)
     ]
-    monkeypatch.setattr(static_listing, "extract_rendered_card_jobs", lambda *_a, **_k: cards)
+    monkeypatch.setattr(static_listing_rows, "extract_rendered_card_jobs", lambda *_a, **_k: cards)
     counts = static_listing_rows._append_rendered_card_rows(
         ctx, "<html></html>", f"{base}/careers", 30, [], set()
     )

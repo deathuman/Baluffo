@@ -17,7 +17,6 @@ import pytest
 from src.jobs.adapters import (
     static_detail_heuristics_entry,
     static_detail_heuristics_parse,
-    static_listing,
     static_listing_rows,
     static_listing_traversal,
 )
@@ -143,7 +142,9 @@ def test_rows_flow_detail_failure_is_not_swallowed(
     def process_detail_link(**_kwargs: Any) -> dict[str, Any]:
         raise RuntimeError("HTTP 500 for https://mundfish.com/careers/technical-game-designer")
 
-    monkeypatch.setattr(static_listing, "extract_rendered_card_jobs", extract_rendered_card_jobs)
+    monkeypatch.setattr(
+        static_listing_rows, "extract_rendered_card_jobs", extract_rendered_card_jobs
+    )
     monkeypatch.setattr(static_detail_heuristics_entry, "process_detail_link", process_detail_link)
 
     with pytest.raises(RuntimeError, match="HTTP 500"):
@@ -207,7 +208,9 @@ def test_rows_flow_stamps_listing_jobs_evidence_before_row_loop(
     def process_detail_link(**kwargs: Any) -> dict[str, Any]:
         raise RuntimeError(f"HTTP 500 for {kwargs.get('detail')}")
 
-    monkeypatch.setattr(static_listing, "extract_rendered_card_jobs", extract_rendered_card_jobs)
+    monkeypatch.setattr(
+        static_listing_rows, "extract_rendered_card_jobs", extract_rendered_card_jobs
+    )
     monkeypatch.setattr(static_detail_heuristics_entry, "process_detail_link", process_detail_link)
 
     with pytest.raises(RuntimeError, match="HTTP 500"):
@@ -343,7 +346,9 @@ def test_rows_flow_stops_verifying_once_the_source_budget_is_spent(
     def process_detail_link(**_kwargs: Any) -> dict[str, Any]:
         raise AssertionError("verification ran after the budget was spent")
 
-    monkeypatch.setattr(static_listing, "extract_rendered_card_jobs", extract_rendered_card_jobs)
+    monkeypatch.setattr(
+        static_listing_rows, "extract_rendered_card_jobs", extract_rendered_card_jobs
+    )
     monkeypatch.setattr(static_detail_heuristics_entry, "process_detail_link", process_detail_link)
 
     static_listing_rows._append_rendered_card_rows(
@@ -594,7 +599,7 @@ def test_listing_rows_rendered_parse_receives_the_source_deadline(
         seen.update(kwargs)
         return []
 
-    monkeypatch.setattr(static_listing, "extract_rendered_card_jobs", _spy)
+    monkeypatch.setattr(static_listing_rows, "extract_rendered_card_jobs", _spy)
 
     emitted = static_listing_rows._append_rendered_card_rows(
         ctx,

@@ -18,7 +18,6 @@ import pytest
 from src.jobs.adapters import (
     html_parsers,
     static_detail_heuristics_entry,
-    static_listing,
     static_listing_rows,
 )
 from src.jobs.adapters.plugins.static._heuristics import detect_js_shell
@@ -266,7 +265,9 @@ def test_card_row_fallback_preserved_after_skip(
     def extract_rendered_card_jobs(*_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
         return rendered_rows
 
-    monkeypatch.setattr(static_listing, "extract_rendered_card_jobs", extract_rendered_card_jobs)
+    monkeypatch.setattr(
+        static_listing_rows, "extract_rendered_card_jobs", extract_rendered_card_jobs
+    )
     emitted, _, _ = static_listing_rows._append_rendered_card_rows(
         ctx,
         "<html></html>",

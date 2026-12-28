@@ -207,7 +207,7 @@ def test_run_static_studio_pages_source_exact_category_rows_bypass_listing_only_
         raise RuntimeError(f"Unexpected URL: {url}")
 
     with mock.patch(
-        "src.jobs.adapters.static_listing.extract_rendered_card_jobs",
+        "src.jobs.adapters.static_listing_rows.extract_rendered_card_jobs",
         return_value=[{"title": "QA", "jobLink": detail_url}],
     ):
         jf.SOURCE_DIAGNOSTICS.clear()
