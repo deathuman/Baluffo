@@ -13,15 +13,15 @@ import net from "net";
 import path from "path";
 import { spawn, spawnSync } from "child_process";
 
-export const repoDataDir = path.resolve("data");
-export const playwrightTmpDir = path.resolve(".tmp", "playwright");
+const repoDataDir = path.resolve("data");
+const playwrightTmpDir = path.resolve(".tmp", "playwright");
 export const bridgeDataDir = path.join(playwrightTmpDir, "admin-bridge-data");
 export const bridgeMetaPath = path.join(playwrightTmpDir, "bridge-meta.json");
 export const bridgeLogPath = path.join(playwrightTmpDir, "bridge.log");
-export const bridgeDataExcludes = new Set(["local-user-data", "updater"]);
-export const BRIDGE_LOG_MAX_BYTES = 64 * 1024;
-export const BRIDGE_EXIT_WAIT_TIMEOUT_MS = 5_000;
-export const BRIDGE_READY_TIMEOUT_MS = 15_000;
+const bridgeDataExcludes = new Set(["local-user-data", "updater"]);
+const BRIDGE_LOG_MAX_BYTES = 64 * 1024;
+const BRIDGE_EXIT_WAIT_TIMEOUT_MS = 5_000;
+const BRIDGE_READY_TIMEOUT_MS = 15_000;
 
 export function resolvePlaywrightPythonCommand() {
   if (process.env.PLAYWRIGHT_PYTHON) {
@@ -33,7 +33,7 @@ export function resolvePlaywrightPythonCommand() {
   return "python3";
 }
 
-export function smokeBridgeDebugEnabled() {
+function smokeBridgeDebugEnabled() {
   return String(process.env.BALUFFO_PLAYWRIGHT_BRIDGE_DEBUG || "").trim() === "1";
 }
 
@@ -61,7 +61,7 @@ function trimUtf8Tail(text, maxBytes) {
   return output;
 }
 
-export function appendBoundedLog(logPath, chunk, { maxBytes = BRIDGE_LOG_MAX_BYTES } = {}) {
+function appendBoundedLog(logPath, chunk, { maxBytes = BRIDGE_LOG_MAX_BYTES } = {}) {
   const text = Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk || "");
   if (!text) {
     return;
@@ -77,7 +77,7 @@ export function appendBoundedLog(logPath, chunk, { maxBytes = BRIDGE_LOG_MAX_BYT
   writeFileSync(logPath, next, "utf8");
 }
 
-export function readBoundedLogTail(logPath) {
+function readBoundedLogTail(logPath) {
   try {
     const stats = statSync(logPath);
     if (!stats.isFile()) {
@@ -150,7 +150,7 @@ export function reserveBridgePort() {
   });
 }
 
-export async function waitForBridgeReady(port, timeoutMs = BRIDGE_READY_TIMEOUT_MS) {
+async function waitForBridgeReady(port, timeoutMs = BRIDGE_READY_TIMEOUT_MS) {
   const deadline = Date.now() + timeoutMs;
   let lastError = "";
   while (Date.now() < deadline) {
@@ -170,7 +170,7 @@ export async function waitForBridgeReady(port, timeoutMs = BRIDGE_READY_TIMEOUT_
   );
 }
 
-export function pidIsRunning(pid) {
+function pidIsRunning(pid) {
   const normalizedPid = Number(pid || 0);
   if (!normalizedPid) {
     return false;
@@ -183,7 +183,7 @@ export function pidIsRunning(pid) {
   }
 }
 
-export function stopBridgePid(pid, { platform = process.platform, timeoutMs = BRIDGE_EXIT_WAIT_TIMEOUT_MS } = {}) {
+function stopBridgePid(pid, { platform = process.platform, timeoutMs = BRIDGE_EXIT_WAIT_TIMEOUT_MS } = {}) {
   const normalizedPid = Number(pid || 0);
   if (!normalizedPid) {
     return false;

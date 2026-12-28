@@ -175,7 +175,7 @@ function largestInputSizes(outputs, limit = 5) {
 // dynamic import is imported by the shell again and rides the critical path.
 // Runs before anything is written, so a failing build leaves the version tree
 // exactly as it found it (the packaged page keeps working).
-export function assertPageBundleBudget({
+function assertPageBundleBudget({
   pageName,
   entryBytes,
   staticChunkBytes = 0,

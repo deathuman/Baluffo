@@ -39,7 +39,7 @@ export function buildWriteReport(reportPath) {
   };
 }
 
-export function slugifyToken(value) {
+function slugifyToken(value) {
   return (
     String(value || "")
       .toLowerCase()
@@ -48,7 +48,7 @@ export function slugifyToken(value) {
   );
 }
 
-export function createScenario(name, base = {}) {
+function createScenario(name, base = {}) {
   return {
     name,
     slug: slugifyToken(name),
@@ -60,7 +60,7 @@ export function createScenario(name, base = {}) {
   };
 }
 
-export async function readDesktopUpdatePanelState(page) {
+async function readDesktopUpdatePanelState(page) {
   return page.evaluate(() => {
     const toggle = document.querySelector("#desktop-update-toggle-btn");
     const panel = document.querySelector("#desktop-update-panel");
