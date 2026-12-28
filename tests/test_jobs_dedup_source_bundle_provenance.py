@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, cast
 
-from src.jobs.reporting_dedup_evidence import build_dedup_evidence
+from src.jobs.common.dedup_evidence_bundle_report import build_dedup_evidence
 from tests.helpers.jobs_rows import dedup_row
 
 _SOURCE_LINK = "https://example.com/jobs/1"

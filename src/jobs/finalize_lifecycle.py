@@ -19,12 +19,12 @@ from src.jobs.dedup import CanonicalDeduplicator
 from src.jobs.models import CanonicalJob
 from src.jobs.pipeline_run_setup import canonicalize_existing_output_row
 from src.jobs.pipeline_timing import build_runtime_timing_summary, percentile_ms
-from src.jobs.state_lifecycle import (
-    apply_job_lifecycle_state,
-    build_lifecycle_source_evidence,
+from src.jobs.state_lifecycle_availability import build_lifecycle_source_evidence
+from src.jobs.state_lifecycle_normalization import (
     lifecycle_archive_state_path,
     write_job_lifecycle_archive_state,
 )
+from src.jobs.state_lifecycle_orchestration import apply_job_lifecycle_state
 from src.jobs.text_utils import clean_text, norm_text
 from src.pipeline_io import read_existing_output
 

@@ -27,11 +27,11 @@ from urllib.parse import urlparse
 
 from src import jobs_fetcher as jobs_fetcher_module
 from src.bridge.task_launch_jobs_feed import JobsFeedContext, project_jobs_feed_for_pipeline
+from src.jobs import state_lifecycle_normalization as sl_norm
 from src.jobs.availability_schedule import build_availability_sweep_plan
 from src.jobs.availability_validator import DirectResponse, classify_direct_response
 from src.jobs.common.config import LIGHTWEIGHT_OUTPUT_FIELDS, OUTPUT_FIELDS, REQUIRED_FIELDS
 from src.jobs.models import CanonicalJob
-from src.jobs.state_lifecycle import read_job_lifecycle_state, write_job_lifecycle_state
 from src.pipeline_io import write_atomic_if_changed, write_pipeline_rows_sidecar
 from src.shared.json_io import read_json
 from src.storage import BaluffoStore, JobRuntimeStore
@@ -469,7 +469,7 @@ class StoreShapeBuilder:
         """Write the store artifacts (feed, lifecycle, tombstones, plan, SQLite)."""
         if write_feed:
             self._write_feed_artifacts()
-        write_job_lifecycle_state(self.data_dir / LIFECYCLE_NAME, self.lifecycle)
+        sl_norm.write_job_lifecycle_state(self.data_dir / LIFECYCLE_NAME, self.lifecycle)
         self.write_tombstones(updated_at=self.now)
         if not write_tombstones:
             (self.data_dir / TOMBSTONE_NAME).unlink(missing_ok=True)
@@ -881,7 +881,7 @@ def store_agreement(
         if str(row.get("availabilityStatus") or "") != "available"
     ]
 
-    lifecycle = read_job_lifecycle_state(data_dir / LIFECYCLE_NAME)
+    lifecycle = sl_norm.read_job_lifecycle_state(data_dir / LIFECYCLE_NAME)
     lifecycle_by_id: dict[str, dict[str, Any]] = {}
     duplicate_lifecycle_ids: list[str] = []
     for entry in lifecycle.values():

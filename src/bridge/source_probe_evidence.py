@@ -19,7 +19,6 @@ from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
 
-from src.bridge.source_row_urls import urls_from_row as _urls_from_row
 from src.jobs.common.greenhouse_identity import greenhouse_row_api_url
 from src.shared.coerce import as_text as _clean
 from src.source_discovery.config import FETCH_MAX_RETRIES, RETRYABLE_HTTP_CODES
@@ -32,6 +31,7 @@ from src.source_discovery.probe import (
 )
 from src.source_discovery.web_search import discovery_request_headers
 from src.source_registry_identity import provider_fields_from_row_identity
+from src.source_registry_identity import urls_from_row as _urls_from_row
 
 TryPlaywright = Callable[[str, int], tuple[str, str]]
 

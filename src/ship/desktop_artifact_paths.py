@@ -17,7 +17,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from src.ship import desktop_update_constants as constants_mod
 from src.ship import desktop_update_manifest as manifest_mod
 
 ARTIFACT_KIND_PORTABLE_DIR = "portable_dir"
@@ -127,7 +126,7 @@ def desktop_artifact(
         return DesktopArtifact(
             kind=ARTIFACT_KIND_PORTABLE_DIR,
             payload_root=payload_root,
-            helper_name=constants_mod.DESKTOP_UPDATE_HELPER_NAME,
+            helper_name=manifest_mod.DESKTOP_UPDATE_HELPER_NAME,
             manifest_asset=manifest_mod.DESKTOP_UPDATE_MANIFEST_ASSET,
         )
     target = resolve_appimage_path(env=env, argv=argv)
@@ -135,14 +134,14 @@ def desktop_artifact(
         return DesktopArtifact(
             kind=ARTIFACT_KIND_PORTABLE_DIR,
             payload_root=payload_root,
-            helper_name=constants_mod.DESKTOP_UPDATE_HELPER_NAME,
+            helper_name=manifest_mod.DESKTOP_UPDATE_HELPER_NAME,
             manifest_asset=manifest_mod.DESKTOP_UPDATE_MANIFEST_ASSET_LINUX,
             install_supported=False,
         )
     return DesktopArtifact(
         kind=ARTIFACT_KIND_APPIMAGE,
         payload_root=payload_root,
-        helper_name=constants_mod.DESKTOP_UPDATE_HELPER_NAME_LINUX,
+        helper_name=manifest_mod.DESKTOP_UPDATE_HELPER_NAME_LINUX,
         manifest_asset=manifest_mod.DESKTOP_UPDATE_MANIFEST_ASSET_LINUX,
         replace_target=target,
         relaunch_args=(

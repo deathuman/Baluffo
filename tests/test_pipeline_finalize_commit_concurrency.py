@@ -17,7 +17,7 @@ import pytest
 
 from src.jobs import pipeline_finalize
 from src.jobs.pipeline_bootstrap import build_pipeline_paths
-from src.jobs.state_lifecycle import write_job_lifecycle_state
+from src.jobs.state_lifecycle_normalization import write_job_lifecycle_state
 from src.pipeline_io import write_atomic_if_changed, write_pipeline_rows_sidecar
 from src.shared.json_io import read_json
 from tests.helpers.jobs_rows import canonical_feed_row

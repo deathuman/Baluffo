@@ -9,7 +9,7 @@ from urllib.request import urlopen
 
 import pytest
 
-from src.jobs.state_lifecycle import (
+from src.jobs.state_lifecycle_normalization import (
     lifecycle_archive_state_path,
     read_job_lifecycle_archive_state,
     read_job_lifecycle_state,
@@ -433,7 +433,7 @@ def test_lifecycle_reader_short_circuits_when_already_normalized(
     """Writer-produced files are normalized by construction; re-reading must skip
     the per-row normalize pass (regression for the 35 MB seeded-state benchmark,
     where reload+renormalize dominated fetch/loading_state at ~38 s / 770 MiB)."""
-    from src.jobs import state_lifecycle as sl
+    from src.jobs import state_lifecycle_normalization as sl
 
     state_path = tmp_path / "jobs-lifecycle-state.json"
     write_job_lifecycle_state(
@@ -459,7 +459,7 @@ def test_lifecycle_reader_short_circuits_when_already_normalized(
 def test_lifecycle_reader_falls_back_when_normalization_needed(tmp_path: Path, monkeypatch) -> None:
     """Legacy/dirty shape (missing schemaVersion or non-list availabilityEvidence)
     must still go through the full normalize path."""
-    from src.jobs import state_lifecycle as sl
+    from src.jobs import state_lifecycle_normalization as sl
 
     state_path = tmp_path / "jobs-lifecycle-state.json"
     # No schemaVersion marker, and availabilityAliases is wrong shape (string

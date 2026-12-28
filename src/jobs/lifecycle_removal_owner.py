@@ -375,7 +375,7 @@ def apply_missing_lifecycle_transition(
 
 
 def _default_lifecycle_writer(lifecycle_path: Path, rows: dict[str, dict[str, Any]]) -> None:
-    from src.jobs.state_lifecycle import write_job_lifecycle_state
+    from src.jobs.state_lifecycle_normalization import write_job_lifecycle_state
 
     write_job_lifecycle_state(lifecycle_path, rows)
 
@@ -428,7 +428,7 @@ def lifecycle_rows_with_archive_history(
     lifecycle_rows: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, Mapping[str, Any]]:
     """Add archived audit-file rows to the current lifecycle rows for checks."""
-    from src.jobs.state_lifecycle import read_job_lifecycle_state
+    from src.jobs.state_lifecycle_normalization import read_job_lifecycle_state
 
     merged: dict[str, Mapping[str, Any]] = dict(lifecycle_rows)
     seen_ids = {
@@ -534,7 +534,7 @@ def repair_lifecycle_tombstones_on_startup(
     stay in history. A backup of the pre-repair lifecycle and tombstone artifacts
     is written before any change; a second run sees zero counts and writes nothing.
     """
-    from src.jobs.state_lifecycle import read_job_lifecycle_state
+    from src.jobs.state_lifecycle_normalization import read_job_lifecycle_state
 
     resolved = Path(data_dir).expanduser().resolve()
     lifecycle_path = resolved / "jobs-lifecycle-state.json"

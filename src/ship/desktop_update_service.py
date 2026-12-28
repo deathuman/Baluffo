@@ -23,11 +23,11 @@ from src.app_version import get_app_version
 from src.shared.coerce import as_dict as _as_dict
 from src.shared.coerce import as_list as _as_list
 from src.shared.utils import parse_iso
-from src.ship import desktop_update_constants as constants_mod
 from src.ship.desktop_artifact_paths import (
     DesktopArtifact,
     desktop_artifact,
 )
+from src.ship.desktop_update_manifest import DEFAULT_RELEASE_CHECK_THROTTLE_SECONDS
 from src.ship.desktop_update_shared import (
     DesktopUpdatePaths,
     compute_sha256,
@@ -431,7 +431,7 @@ class DesktopUpdateService:
                 last_checked = parse_iso(last_checked_at)
                 if last_checked is not None:
                     age = (datetime.now(UTC) - last_checked).total_seconds()
-                    if age < constants_mod.DEFAULT_RELEASE_CHECK_THROTTLE_SECONDS:
+                    if age < DEFAULT_RELEASE_CHECK_THROTTLE_SECONDS:
                         (
                             cached,
                             manifest,

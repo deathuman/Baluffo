@@ -14,7 +14,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Protocol
 
-from src.bridge.registry_conflict_adjudication import start_registry_conflict_adjudication
+from src.bridge.registry_conflict_adjudication_run import start_registry_conflict_adjudication
 from src.bridge.registry_conflicts import (
     SAFE_AUTO_DEMOTE_ACTION,
     SAFE_AUTO_DEMOTE_ACTIONS,

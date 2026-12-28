@@ -1,8 +1,6 @@
 from src.jobs.models import CanonicalJob
-from src.jobs.state_lifecycle import (
-    apply_job_lifecycle_state,
-    build_lifecycle_source_evidence,
-)
+from src.jobs.state_lifecycle_availability import build_lifecycle_source_evidence
+from src.jobs.state_lifecycle_orchestration import apply_job_lifecycle_state
 
 
 def test_carried_exact_identity_is_initialized_without_becoming_observed() -> None:

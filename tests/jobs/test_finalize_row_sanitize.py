@@ -12,7 +12,7 @@ from src.jobs.dedup_identity import _company_display_quality, company_preference
 from src.jobs.finalize_row_sanitize import sanitize_finalize_rows
 from src.jobs.models import CanonicalJob
 from src.jobs.page_gating import looks_like_source_specific_static_noise_row
-from src.jobs.state_lifecycle import apply_job_lifecycle_state
+from src.jobs.state_lifecycle_orchestration import apply_job_lifecycle_state
 from src.jobs.state_lifecycle_transitions import _apply_non_job_lifecycle_entry
 
 

@@ -10,12 +10,12 @@ import src.bridge.job_availability_service as availability_service_module
 from src.bridge.job_availability_service import JobAvailabilityService
 from src.bridge.routes.get_routes import handle_get
 from src.bridge.routes.post_routes import handle_post
+from src.jobs import state_lifecycle_normalization as sl_norm
 from src.jobs.availability_tombstones import (
     read_availability_tombstones,
     write_availability_tombstones,
 )
 from src.jobs.feed_reconciliation_lock import mark_finalize_pending
-from src.jobs.state_lifecycle import read_job_lifecycle_state, write_job_lifecycle_state
 from src.shared.json_io import read_json
 from src.storage import BaluffoStore, JobRuntimeStore
 from tests.helpers.bridge_api import FakeDesktopLocalDataStore, FakeHandler, make_stub_bridge_api
@@ -30,7 +30,7 @@ def test_scheduled_sweep_drains_the_full_bounded_plan(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     links = [f"https://e{index}.test/job" for index in range(30)]
-    write_job_lifecycle_state(
+    sl_norm.write_job_lifecycle_state(
         data_dir / "jobs-lifecycle-state.json",
         {
             f"job-{index}": {
@@ -142,7 +142,7 @@ def test_job_availability_public_routes(tmp_path: Path) -> None:
 def test_background_check_removes_closed_row_and_projects_saved_transition(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
-    write_job_lifecycle_state(
+    sl_norm.write_job_lifecycle_state(
         data_dir / "jobs-lifecycle-state.json",
         {
             "job-1": {
@@ -199,7 +199,7 @@ def test_background_check_removes_closed_row_and_projects_saved_transition(tmp_p
 
     assert status["status"] == "succeeded"
     assert status["result"]["availabilityStatus"] == "unavailable"
-    lifecycle = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
+    lifecycle = sl_norm.read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
     assert lifecycle["job-1"]["availabilityClosureOrigin"] == "direct"
     assert read_json(data_dir / "jobs-unified.json", []) == []
     tombstones = read_availability_tombstones(data_dir / "jobs-availability-tombstones.json")
@@ -225,10 +225,10 @@ def test_failed_lifecycle_commit_restores_sqlite_generation_and_feed_artifacts(
         "jobLink": "https://example.com/jobs/rollback",
         "source": "fixture",
     }
-    write_job_lifecycle_state(
+    sl_norm.write_job_lifecycle_state(
         data_dir / "jobs-lifecycle-state.json", {"job-rollback": original_entry}
     )
-    original_lifecycle = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
+    original_lifecycle = sl_norm.read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
     rollback_row = _canonical_feed_row("availability_rollback")
     rollback_row.update(
         {
@@ -255,7 +255,7 @@ def test_failed_lifecycle_commit_restores_sqlite_generation_and_feed_artifacts(
                 "httpStatus": 410,
             }
 
-    real_write = write_job_lifecycle_state
+    real_write = sl_norm.write_job_lifecycle_state
     calls = 0
 
     def fail_once(path: Path, rows: dict) -> None:
@@ -279,7 +279,8 @@ def test_failed_lifecycle_commit_restores_sqlite_generation_and_feed_artifacts(
     assert (data_dir / "jobs-unified.json").read_text(encoding="utf-8") == original_feed
     assert not (data_dir / "jobs-unified-light.json").exists()
     assert not (data_dir / "jobs-unified-startup.json").exists()
-    assert read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json") == original_lifecycle
+    state = sl_norm.read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
+    assert state == original_lifecycle
     with BaluffoStore(data_dir) as storage:
         runtime = JobRuntimeStore(storage)
         assert runtime.current_generation() == original_generation
@@ -290,7 +291,7 @@ def test_failed_lifecycle_commit_restores_sqlite_generation_and_feed_artifacts(
 def test_background_live_check_restores_row_missing_from_feed(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
-    write_job_lifecycle_state(
+    sl_norm.write_job_lifecycle_state(
         data_dir / "jobs-lifecycle-state.json",
         {
             "job-1": {
@@ -370,8 +371,8 @@ def test_json_reconciliation_missing_private_feed_fails_without_state_changes(
         "availabilityStatus": "available",
         "jobLink": "https://example.com/jobs/1",
     }
-    write_job_lifecycle_state(state_path, {"job-1": original})
-    original_state = read_job_lifecycle_state(state_path)
+    sl_norm.write_job_lifecycle_state(state_path, {"job-1": original})
+    original_state = sl_norm.read_job_lifecycle_state(state_path)
 
     class Validator:
         def check(self, _url: str):
@@ -399,7 +400,7 @@ def test_json_reconciliation_missing_private_feed_fails_without_state_changes(
     status = _wait_for_terminal_status(service, started["runId"])
 
     assert status["status"] == "failed"
-    assert read_job_lifecycle_state(state_path) == original_state
+    assert sl_norm.read_job_lifecycle_state(state_path) == original_state
     assert projected == []
     assert not (data_dir / "jobs-availability-history.json").exists()
     assert not (data_dir / "jobs-availability-tombstones.json").exists()
@@ -416,8 +417,8 @@ def test_live_reopening_without_canonical_tombstone_fails_closed(tmp_path: Path)
         "availabilityClosureOrigin": "source_absent",
         "jobLink": "https://example.com/jobs/1",
     }
-    write_job_lifecycle_state(state_path, {"job-1": original})
-    original_state = read_job_lifecycle_state(state_path)
+    sl_norm.write_job_lifecycle_state(state_path, {"job-1": original})
+    original_state = sl_norm.read_job_lifecycle_state(state_path)
     (data_dir / "jobs-unified.json").write_text("[]", encoding="utf-8")
 
     class Validator:
@@ -440,14 +441,14 @@ def test_live_reopening_without_canonical_tombstone_fails_closed(tmp_path: Path)
     status = _wait_for_terminal_status(service, started["runId"])
 
     assert status["status"] == "failed"
-    assert read_job_lifecycle_state(state_path) == original_state
+    assert sl_norm.read_job_lifecycle_state(state_path) == original_state
     assert read_json(data_dir / "jobs-unified.json", None) == []
 
 
 def test_duplicate_background_checks_reuse_the_active_run(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
-    write_job_lifecycle_state(
+    sl_norm.write_job_lifecycle_state(
         data_dir / "jobs-lifecycle-state.json",
         {
             "job-1": {
@@ -498,7 +499,7 @@ def test_older_direct_evidence_cannot_overwrite_newer_lifecycle_state(tmp_path: 
         "availabilityCheckedAt": "2026-07-09T10:00:00+00:00",
         "jobLink": "https://example.com/jobs/1",
     }
-    write_job_lifecycle_state(state_path, {"job-1": original})
+    sl_norm.write_job_lifecycle_state(state_path, {"job-1": original})
     entered = threading.Event()
     release = threading.Event()
 
@@ -521,7 +522,7 @@ def test_older_direct_evidence_cannot_overwrite_newer_lifecycle_state(tmp_path: 
     )
     started = service.start({"availabilityId": "availability_1"})
     assert entered.wait(1.0)
-    write_job_lifecycle_state(
+    sl_norm.write_job_lifecycle_state(
         state_path,
         {
             "job-1": {
@@ -537,7 +538,7 @@ def test_older_direct_evidence_cannot_overwrite_newer_lifecycle_state(tmp_path: 
     status = _wait_for_terminal_status(service, started["runId"])
 
     assert status["result"]["applied"] is False
-    lifecycle = read_job_lifecycle_state(state_path)
+    lifecycle = sl_norm.read_job_lifecycle_state(state_path)
     assert lifecycle["job-1"]["availabilityStatus"] == "unavailable"
     assert lifecycle["job-1"]["availabilityCheckedAt"] == "2026-07-11T10:00:00+00:00"
 
@@ -545,7 +546,7 @@ def test_older_direct_evidence_cannot_overwrite_newer_lifecycle_state(tmp_path: 
 def test_post_pipeline_publication_projects_transitions_before_sweep(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
-    write_job_lifecycle_state(
+    sl_norm.write_job_lifecycle_state(
         data_dir / "jobs-lifecycle-state.json",
         {
             "job-1": {
@@ -584,7 +585,7 @@ def test_post_pipeline_publication_still_starts_sweep_when_projection_fails(
 ) -> None:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
-    write_job_lifecycle_state(
+    sl_norm.write_job_lifecycle_state(
         data_dir / "jobs-lifecycle-state.json",
         {
             "job-1": {
@@ -628,7 +629,7 @@ def test_post_pipeline_publication_projects_when_identity_migration_fails(
 ) -> None:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
-    write_job_lifecycle_state(
+    sl_norm.write_job_lifecycle_state(
         data_dir / "jobs-lifecycle-state.json",
         {
             "job-1": {
@@ -700,7 +701,7 @@ def test_custom_saved_check_uses_private_ledger_and_never_changes_public_artifac
     status = _wait_for_terminal_status(service, started["runId"])
 
     assert status["result"]["availabilityStatus"] == "unavailable"
-    private = read_job_lifecycle_state(service.custom_lifecycle_path)
+    private = sl_norm.read_job_lifecycle_state(service.custom_lifecycle_path)
     assert private[availability_id]["availabilityStatus"] == "unavailable"
     assert store.entries[0]["availabilityId"] == availability_id
     assert (data_dir / "jobs-unified.json").read_text(encoding="utf-8") == public_feed
@@ -756,7 +757,7 @@ def test_custom_check_refreshes_bridge_owned_manifest_before_resolving_url(
 def test_shadow_live_check_does_not_restore_profile_reports(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
-    write_job_lifecycle_state(
+    sl_norm.write_job_lifecycle_state(
         data_dir / "jobs-lifecycle-state.json",
         {
             "job-1": {
@@ -794,5 +795,5 @@ def test_shadow_live_check_does_not_restore_profile_reports(tmp_path: Path) -> N
     _wait_for_terminal_status(service, started["runId"])
 
     assert store.restored == 0
-    lifecycle = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
+    lifecycle = sl_norm.read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
     assert lifecycle["job-1"]["availabilityStatus"] == "unavailable"

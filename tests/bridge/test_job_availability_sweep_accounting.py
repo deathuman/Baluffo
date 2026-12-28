@@ -10,7 +10,10 @@ from src.bridge.task_lifecycle import TaskLifecycleService
 from src.jobs.availability_schedule import build_availability_sweep_plan
 from src.jobs.availability_validator import DirectResponse, classify_direct_response
 from src.jobs.common.datetime_utils import parse_datetime
-from src.jobs.state_lifecycle import read_job_lifecycle_state, write_job_lifecycle_state
+from src.jobs.state_lifecycle_normalization import (
+    read_job_lifecycle_state,
+    write_job_lifecycle_state,
+)
 from src.shared.json_io import read_json
 from src.shared.utils import now_iso
 from src.storage import BaluffoStore, JobRuntimeStore

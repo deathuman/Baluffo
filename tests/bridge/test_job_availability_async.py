@@ -7,7 +7,7 @@ import pytest
 
 import src.bridge.job_availability_service as availability_service_module
 from src.bridge.job_availability_service import JobAvailabilityService
-from src.jobs.state_lifecycle import write_job_lifecycle_state
+from src.jobs.state_lifecycle_normalization import write_job_lifecycle_state
 from tests.helpers.bridge_fakes import wait_for_terminal_status
 
 _wait_for_terminal_status = wait_for_terminal_status

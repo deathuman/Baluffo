@@ -175,7 +175,7 @@ def handle_registry_conflict_routes(
     query: dict[str, list[str]],
 ) -> bool:
     if path == "/registry/conflicts":
-        from src.bridge.registry_conflict_adjudication import overlay_adjudication
+        from src.bridge.registry_conflict_adjudication_run import overlay_adjudication
 
         view = str((query.get("view") or [""])[0] or "").strip().lower()
         source_state_path = Path(api.JOBS_FETCH_REPORT_PATH).with_name("jobs-source-state.json")

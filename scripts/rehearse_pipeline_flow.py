@@ -34,7 +34,7 @@ if str(ROOT) not in sys.path:
 import src.bridge.task_launch_jobs_feed as jobs_feed_module  # noqa: E402
 from src.bridge.job_availability_service import JobAvailabilityService  # noqa: E402
 from src.jobs.non_game_rule import classify_non_game_rows  # noqa: E402
-from src.jobs.state_lifecycle import read_job_lifecycle_state  # noqa: E402
+from src.jobs.state_lifecycle_normalization import read_job_lifecycle_state  # noqa: E402
 from src.pipeline_io import write_pipeline_rows_sidecar  # noqa: E402
 from src.shared.json_io import read_json  # noqa: E402
 from src.storage import BaluffoStore, JobRuntimeStore  # noqa: E402

@@ -5,10 +5,10 @@ from unittest import mock
 
 import pytest
 
-from src.ship import desktop_update_constants as update_constants
 from src.ship import desktop_update_service as du_service
 from src.ship import desktop_update_shared as du_shared
 from src.ship import desktop_update_state as update_state
+from src.ship.desktop_update_manifest import DESKTOP_UPDATE_HELPER_NAME
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -34,7 +34,7 @@ def _write_credible_handoff_request(
             "planVersion": 1,
             "installRoot": str(paths.install_root),
             "dataDir": str(paths.data_dir),
-            "tempHelperPath": str(paths.install_root / update_constants.DESKTOP_UPDATE_HELPER_NAME),
+            "tempHelperPath": str(paths.install_root / DESKTOP_UPDATE_HELPER_NAME),
             "targetVersion": "1.4.0",
             "currentVersion": "0.1.0",
             "manifestPath": str(paths.manifest_cache_path),

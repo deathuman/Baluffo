@@ -3,10 +3,8 @@ from typing import Any
 
 from src import jobs_fetcher as jf
 from src.jobs.models import CanonicalJob
-from src.jobs.state_lifecycle import (
-    apply_job_lifecycle_state,
-    build_lifecycle_source_evidence,
-)
+from src.jobs.state_lifecycle_availability import build_lifecycle_source_evidence
+from src.jobs.state_lifecycle_orchestration import apply_job_lifecycle_state
 from src.shared.json_io import read_json
 from tests.helpers.source_loaders import empty_loader
 from tests.helpers.temp_paths import workspace_tmpdir

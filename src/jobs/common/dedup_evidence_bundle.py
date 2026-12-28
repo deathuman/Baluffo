@@ -1,7 +1,7 @@
 """Shared low-risk computation helpers for dedup evidence.
 
 Pure functions used by multiple dedup evidence modules.
-No side effects; no imports from reporting_dedup_evidence.
+No side effects; no imports from the dedup evidence report leaves.
 
 AI boundary owns: shared dedup evidence bundle computation and row aggregation helpers.
 AI boundary implement in: this file for reusable evidence computations; report contracts and UI-facing rows stay in contract/reporting leaves.

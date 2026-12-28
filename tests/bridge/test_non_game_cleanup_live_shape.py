@@ -20,8 +20,11 @@ from src.jobs.availability_tombstones import (
     write_availability_tombstones,
 )
 from src.jobs.common.config import OUTPUT_FIELDS
-from src.jobs.state_lifecycle import read_job_lifecycle_state, write_job_lifecycle_state
 from src.jobs.state_lifecycle_identity import availability_id_for_job
+from src.jobs.state_lifecycle_normalization import (
+    read_job_lifecycle_state,
+    write_job_lifecycle_state,
+)
 from src.pipeline_io import write_atomic_if_changed
 from src.storage import BaluffoStore, JobRuntimeStore
 from tests.helpers.pipeline_store_shapes import (

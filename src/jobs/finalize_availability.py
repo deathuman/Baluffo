@@ -30,11 +30,11 @@ from src.jobs.lifecycle_removal_owner import (
 from src.jobs.models import CanonicalJob
 from src.jobs.pipeline_run_setup import canonicalize_existing_output_row
 from src.jobs.row_payload import row_payload
-from src.jobs.state_lifecycle import (
+from src.jobs.state_lifecycle_availability import (
+    _normalize_availability_status,
     build_availability_history_payload,
-    lifecycle_state_fingerprint,
 )
-from src.jobs.state_lifecycle_availability import _normalize_availability_status
+from src.jobs.state_lifecycle_normalization import lifecycle_state_fingerprint
 from src.jobs.text_utils import clean_text
 from src.pipeline_io import read_existing_output
 from src.shared.json_io import existing_json_candidate

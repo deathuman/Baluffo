@@ -18,8 +18,8 @@ from src.jobs.pipeline_loader_selection import (
     build_excluded_source_report,
 )
 from src.jobs.pipeline_runtime_summary import PipelineTaskRuntime
+from src.jobs.pipeline_source_loop import SourceExecutionStageConfig
 from src.jobs.pipeline_source_results import execute_loader
-from src.jobs.pipeline_stage_source_execution import SourceExecutionStageConfig
 from src.jobs.state_source_state import update_source_state_rows
 from src.jobs_fetcher_registry import SOURCE_REPORT_META
 

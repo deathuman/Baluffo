@@ -252,7 +252,7 @@ def _rows_from_feed_text(text: str | None) -> list[dict[str, Any]] | None:
     return None
 
 
-# ── diagnostic recorder ─────────────────────────────────────────────
+# â”€â”€ diagnostic recorder â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 
 def _emit_feed_projection_progress(
@@ -356,7 +356,7 @@ def _assert_jobs_feed_publish_integrity(
     return integrity
 
 
-# ── store helpers ───────────────────────────────────────────────────
+# â”€â”€ store helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 
 def _open_job_runtime_store(ctx: JobsFeedContext) -> Any | None:
@@ -398,7 +398,7 @@ def _jobs_feed_mode(ctx: JobsFeedContext, runtime_store: Any) -> str:
     return str((modes or {}).get("jobsFeed") or "json").strip().lower()
 
 
-# ── path helpers ────────────────────────────────────────────────────
+# â”€â”€ path helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 
 def _jobs_feed_path(jobs_fetch_report: Path) -> Path:
@@ -419,7 +419,7 @@ def _jobs_feed_tombstone_path(jobs_fetch_report: Path) -> Path:
     return jobs_fetch_report.with_name(TOMBSTONE_ARTIFACT_NAME)
 
 
-# ── reader ──────────────────────────────────────────────────────────
+# â”€â”€ reader â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 
 def _read_jobs_feed_rows(jobs_fetch_report: Path) -> list[dict[str, Any]] | None:
@@ -434,7 +434,7 @@ def _read_jobs_feed_rows(jobs_fetch_report: Path) -> list[dict[str, Any]] | None
     return None
 
 
-# ── rollback ────────────────────────────────────────────────────────
+# â”€â”€ rollback â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 
 def _rollback_jobs_feed_to_json(
@@ -458,7 +458,7 @@ def _rollback_jobs_feed_to_json(
     )
 
 
-# ── export ──────────────────────────────────────────────────────────
+# â”€â”€ export â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 
 def export_jobs_feed_from_sqlite(
@@ -1197,7 +1197,7 @@ def _close_removed_non_game_rows(ctx: JobsFeedContext, removed_rows: list[dict[s
         commit_lifecycle_and_tombstones,
         sync_tombstones_with_lifecycle,
     )
-    from src.jobs.state_lifecycle import read_job_lifecycle_state
+    from src.jobs.state_lifecycle_normalization import read_job_lifecycle_state
 
     lifecycle_path = ctx.data_dir / "jobs-lifecycle-state.json"
     lifecycle = read_job_lifecycle_state(lifecycle_path)
@@ -1622,7 +1622,7 @@ def rollback_jobs_feed_reconciliation(
             path.unlink(missing_ok=True)
 
 
-# ── public mirror entry ────────────────────────────────────────────
+# â”€â”€ public mirror entry â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 
 def _cleanup_candidates(runtime_store: Any) -> list[str]:
@@ -2067,7 +2067,7 @@ def mirror_jobs_feed_rows(
     return ok
 
 
-# ── re-exports ──────────────────────────────────────────────────────
+# â”€â”€ re-exports â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 __all__ = [
     "JobsFeedContext",

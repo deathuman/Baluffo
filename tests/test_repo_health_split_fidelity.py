@@ -180,7 +180,7 @@ def test_verify_stacked_decorators_attach_to_one_unit(tmp_path) -> None:
 
 # The unit regex never matches ``__all__`` (lowercase after the underscore), so
 # a trailing ``__all__`` block is folded into the LAST unit's body (observed on
-# registry_conflict_adjudication.py): the run leaf carries the verbatim tail,
+# registry conflict adjudication split): the run leaf carries the verbatim tail,
 # and a coordinator's own ``__all__`` sits before its first matched unit.
 ALL_TAIL_ORIGINAL = (
     "def first(row):\n    return True\n\n\n"

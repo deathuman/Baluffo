@@ -24,7 +24,10 @@ from src.jobs.availability_tombstones import read_availability_tombstones
 from src.jobs.availability_validator import DirectResponse, classify_direct_response
 from src.jobs.models import CanonicalJob
 from src.jobs.pipeline_finalize import _merge_concurrent_direct_live_rows
-from src.jobs.state_lifecycle import read_job_lifecycle_state, write_job_lifecycle_state
+from src.jobs.state_lifecycle_normalization import (
+    read_job_lifecycle_state,
+    write_job_lifecycle_state,
+)
 from src.pipeline_io import write_atomic_if_changed
 from src.shared.json_io import read_json
 from src.storage import BaluffoStore, JobRuntimeStore

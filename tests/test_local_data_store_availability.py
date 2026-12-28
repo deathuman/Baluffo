@@ -275,7 +275,7 @@ def test_availability_overlay_joins_canonical_and_private_custom_state_by_exact_
             },
         )
         custom = next(row for row in store.list_saved_jobs(uid) if row["isCustom"])
-        from src.jobs.state_lifecycle import write_job_lifecycle_state
+        from src.jobs.state_lifecycle_normalization import write_job_lifecycle_state
 
         write_job_lifecycle_state(
             data_dir / "jobs-lifecycle-state.json",

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from src.jobs.reporting_dedup_evidence import build_dedup_evidence
+from src.jobs.common.dedup_evidence_bundle_report import build_dedup_evidence
 
 
 def test_dedup_evidence_warns_on_carried_provider_identity_location_conflicts() -> None:

@@ -15,7 +15,7 @@ def test_availability_overlay_caches_projection_until_lifecycle_artifact_changes
     monkeypatch,
 ) -> None:
     from src import local_data_store_availability as availability_mod
-    from src.jobs.state_lifecycle import write_job_lifecycle_state
+    from src.jobs.state_lifecycle_normalization import write_job_lifecycle_state
 
     with workspace_tmpdir("local-data-store-availability-overlay-cache") as tmp:
         data_dir = Path(tmp) / "data"

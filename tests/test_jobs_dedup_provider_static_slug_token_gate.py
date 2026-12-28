@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from src.jobs.common.dedup_evidence_bundle import _looks_like_job_identifier_token
-from src.jobs.reporting_dedup_evidence import build_dedup_evidence
+from src.jobs.common.dedup_evidence_bundle_report import build_dedup_evidence
 from tests.test_jobs_dedup_provider_static_disagreement import _row
 
 

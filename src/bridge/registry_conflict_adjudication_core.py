@@ -11,13 +11,13 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlparse
 
-from src.bridge.source_row_urls import urls_from_row as _urls_from_row
 from src.jobs.common.greenhouse_identity import greenhouse_row_api_url
 from src.shared.coerce import as_dict as _as_dict
 from src.shared.coerce import as_list as _coerce_as_list
 from src.shared.coerce import as_text as _clean
 from src.source_registry import source_identity
 from src.source_registry_identity import provider_fields_from_row_identity
+from src.source_registry_identity import urls_from_row as _urls_from_row
 
 ADJUDICATION_REASON = "registry_conflict_adjudication_auto_demote"
 

@@ -20,7 +20,10 @@ from src.jobs.feed_publish_integrity import (
     check_jobs_feed_publish_integrity,
 )
 from src.jobs.lifecycle_removal_owner import repair_lifecycle_tombstones_on_startup
-from src.jobs.state_lifecycle import read_job_lifecycle_state, write_job_lifecycle_state
+from src.jobs.state_lifecycle_normalization import (
+    read_job_lifecycle_state,
+    write_job_lifecycle_state,
+)
 from src.pipeline_io import write_atomic_if_changed
 from src.storage import BaluffoStore, JobRuntimeStore
 from tests.helpers.pipeline_store_shapes import (

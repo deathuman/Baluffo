@@ -70,8 +70,10 @@ from src.jobs.pipeline_runtime_writers import (
 from src.jobs.pipeline_runtime_writers import (
     write_progress_report as write_pipeline_progress_report,
 )
-from src.jobs.pipeline_source_loop import resolve_fetch_browser_fallback_helper
-from src.jobs.pipeline_stage_source_execution import SourceExecutionStageConfig
+from src.jobs.pipeline_source_loop import (
+    SourceExecutionStageConfig,
+    resolve_fetch_browser_fallback_helper,
+)
 from src.jobs.preserved_run_identity import read_preserved_run_identity
 from src.jobs.registry import STUDIO_SOURCE_REGISTRY
 from src.jobs.registry_hygiene import registry_hygiene_audit
@@ -79,7 +81,7 @@ from src.jobs.state_incremental import (
     get_incremental_cache_decision,
     should_skip_source_by_cadence,
 )
-from src.jobs.state_lifecycle import lifecycle_state_fingerprint
+from src.jobs.state_lifecycle_normalization import lifecycle_state_fingerprint
 from src.jobs.state_source_state import (
     apply_circuit_breaker_exclusions,
     read_source_state,

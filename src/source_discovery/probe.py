@@ -34,7 +34,7 @@ from src.jobs.adapters.provider_structured_listing import (
 )
 from src.jobs.common.fetch import RATE_LIMIT_RETRY_FLOOR_S
 from src.jobs.common.no_openings import contains_no_openings_marker, visible_text_from_html
-from src.source_registry_probe_endpoint import with_probe_endpoint
+from src.source_registry_identity import with_probe_endpoint
 from src.url_hosts import host_matches_domain_pattern, host_matches_subdomain
 
 from .io_runtime import endpoint_url

@@ -377,18 +377,20 @@ trigger_source_check = _bind_admin_root(admin_registry_api_mod.trigger_source_ch
 
 
 def check_registry_conflicts(payload: dict[str, Any] | None = None) -> dict[str, Any]:
-    from src.bridge import registry_conflict_adjudication as adjudication
+    from src.bridge.registry_conflict_adjudication_run import run_registry_conflict_adjudication
 
-    return adjudication.run_registry_conflict_adjudication(
+    return run_registry_conflict_adjudication(
         build_bridge_api(RUNTIME_CONFIG),
         payload if isinstance(payload, dict) else {},
     )
 
 
 def load_registry_conflict_adjudication() -> dict[str, Any]:
-    from src.bridge import registry_conflict_adjudication as adjudication
+    from src.bridge.registry_conflict_adjudication_run import (
+        load_registry_conflict_adjudication as implementation,
+    )
 
-    return adjudication.load_registry_conflict_adjudication(build_bridge_api(RUNTIME_CONFIG))
+    return implementation(build_bridge_api(RUNTIME_CONFIG))
 
 
 def run_background_script(

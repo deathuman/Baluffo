@@ -4,7 +4,6 @@ import threading
 from types import SimpleNamespace
 from typing import Any
 
-from src.ship import desktop_update_constants as du_constants
 from src.ship import desktop_update_manifest as du_manifest
 from src.ship import desktop_update_service as du_service
 from src.ship import desktop_update_shared as du_shared
@@ -12,14 +11,14 @@ from src.ship import desktop_update_state as update_state
 
 du: Any = SimpleNamespace(
     DESKTOP_UPDATE_CHANNEL=du_manifest.DESKTOP_UPDATE_CHANNEL,
-    DESKTOP_UPDATE_HELPER_NAME=du_constants.DESKTOP_UPDATE_HELPER_NAME,
-    DESKTOP_UPDATE_HELPER_NAME_LINUX=du_constants.DESKTOP_UPDATE_HELPER_NAME_LINUX,
+    DESKTOP_UPDATE_HELPER_NAME=du_manifest.DESKTOP_UPDATE_HELPER_NAME,
+    DESKTOP_UPDATE_HELPER_NAME_LINUX=du_manifest.DESKTOP_UPDATE_HELPER_NAME_LINUX,
     DESKTOP_UPDATE_MANIFEST_ASSET=du_manifest.DESKTOP_UPDATE_MANIFEST_ASSET,
     DESKTOP_UPDATE_MANIFEST_ASSET_LINUX=du_manifest.DESKTOP_UPDATE_MANIFEST_ASSET_LINUX,
     DesktopUpdatePaths=du_shared.DesktopUpdatePaths,
     DesktopUpdateService=du_service.DesktopUpdateService,
     Ed25519PrivateKey=du_manifest.Ed25519SigningClass,
-    GITHUB_API_BASE_ENV=du_constants.GITHUB_API_BASE_ENV,
+    GITHUB_API_BASE_ENV=du_manifest.GITHUB_API_BASE_ENV,
     PUBLIC_KEYS_FILE=du_manifest.PUBLIC_KEYS_FILE,
     _manifest_to_status=update_state._manifest_to_status,
     canonical_manifest_bytes=du_shared.canonical_manifest_bytes,

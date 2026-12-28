@@ -7,8 +7,8 @@ from typing import Any
 
 from src.jobs.adapters.static_listing_plugin import _finalize_plugin_fast_path
 from src.jobs.pipeline_runtime_summary import PipelineTaskRuntime
+from src.jobs.pipeline_source_loop import SourceExecutionStageConfig
 from src.jobs.pipeline_source_results import execute_loader
-from src.jobs.pipeline_stage_source_execution import SourceExecutionStageConfig
 from tests.jobs_static.test_static_zero_kept_guard import _make_static_context
 
 _SOURCE_NAME = "static_source::status-honesty"

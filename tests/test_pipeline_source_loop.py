@@ -677,7 +677,7 @@ def test_stage_source_ceiling_keeps_the_timed_out_source_counted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The hung source's slot still completes; the run returns both reports."""
-    from src.jobs.pipeline_stage_source_execution import SourceExecutionStageConfig
+    from src.jobs.pipeline_source_loop import SourceExecutionStageConfig
     from tests.helpers.source_loaders import empty_loader
 
     monkeypatch.setenv("BALUFFO_FETCH_SOURCE_CEILING_S", "0.05")

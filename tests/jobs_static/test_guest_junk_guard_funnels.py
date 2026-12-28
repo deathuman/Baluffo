@@ -23,7 +23,7 @@ from src.jobs.adapters.static_runtime_support import (
     build_static_entry_report,
 )
 from src.jobs.models import CanonicalJob
-from src.jobs.state_lifecycle import apply_job_lifecycle_state
+from src.jobs.state_lifecycle_orchestration import apply_job_lifecycle_state
 
 FUSEBOX_GUEST_ROW = (
     "https://www.linkedin.com/jobs/production-specialist-jobs?trk=organization_guest_linkster_link"

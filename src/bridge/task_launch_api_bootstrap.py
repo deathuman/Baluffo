@@ -41,7 +41,10 @@ from src.bridge.task_launch_bootstrap_storage import (
 )
 from src.bridge.task_launch_fetch_lifecycle import run_fetch_data_quality_check
 from src.jobs.common import config as jobs_common_config
-from src.jobs.state_lifecycle import read_job_lifecycle_state, write_job_lifecycle_state
+from src.jobs.state_lifecycle_normalization import (
+    read_job_lifecycle_state,
+    write_job_lifecycle_state,
+)
 from src.jobs.state_source_records import read_source_state, write_source_state
 from src.pipeline_io import (
     write_atomic_if_changed,

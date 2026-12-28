@@ -346,12 +346,6 @@ def test_jobs_package_private_helper_boundaries_stay_in_repo_guardrails(
             True,
         ),
         (
-            "src/jobs/pipeline_stage_source_execution.py",
-            (),
-            ("def emit_progress_line(", "def mark_task_started(", "def execute_loader("),
-            False,
-        ),
-        (
             "src/jobs/pipeline_runtime.py",
             (),
             ("def initialize_task_runtime(", "def build_active_pipeline_summary("),
@@ -832,7 +826,6 @@ def test_jobs_pipeline_state_helpers_do_not_import_jobs_roots(repo_root: Path) -
         "src/jobs/pipeline_execution_flow.py",
         "src/jobs/pipeline_finalize.py",
         "src/jobs/state_source_state.py",
-        "src/jobs/state_lifecycle.py",
     ):
         imports = _imported_modules(_module_tree(repo_root / relative_path))
         bad = sorted(imports & forbidden_imports)
@@ -1357,24 +1350,6 @@ def test_admin_bridge_root_stays_thin_entrypoint_surface(repo_root: Path) -> Non
         }
     )
     assert len(text.splitlines()) <= 633, "admin bridge root drifted back toward monolith size"
-
-
-def test_jobs_pipeline_stage_execution_root_stays_thin_private_surface(repo_root: Path) -> None:
-    target = repo_root / "src" / "jobs" / "pipeline_stage_source_execution.py"
-    text = target.read_text(encoding="utf-8")
-
-    assert "def emit_progress_line(" not in text
-    assert "def mark_task_started(" not in text
-    assert "def execute_loader(" not in text
-    assert "resolve_fetch_browser_fallback_helper" not in text
-    assert "_failure_bucket_from_zero_extract_context" not in text
-    assert "pipeline_root" not in text
-    assert (
-        "run_source_execution_stage = pipeline_source_loop_mod.run_source_execution_stage" in text
-    )
-    assert len(text.splitlines()) <= 60, (
-        "pipeline_stage_source_execution.py drifted back toward implementation ownership"
-    )
 
 
 def test_jobs_pipeline_runtime_root_is_optional_internal_fetcher_facade(repo_root: Path) -> None:

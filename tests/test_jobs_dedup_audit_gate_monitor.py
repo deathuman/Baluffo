@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from src.jobs.reporting_dedup_evidence import build_dedup_audit_gate
+from src.jobs.common.dedup_evidence_audit_gate_payload import build_dedup_audit_gate
 
 
 def test_dedup_audit_gate_warns_but_does_not_block_monitor_only_pressure() -> None:

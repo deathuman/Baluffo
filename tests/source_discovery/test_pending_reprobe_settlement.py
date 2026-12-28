@@ -22,7 +22,7 @@ from src.source_discovery.pending_reprobe import (
     settled_reason,
 )
 from src.source_discovery.probe import validate_candidate_for_probe
-from src.source_registry_probe_endpoint import with_probe_endpoint
+from src.source_registry_identity import with_probe_endpoint
 
 NOW = datetime(2026, 12, 14, 13, 18, tzinfo=UTC)
 NOW_ISO = NOW.isoformat()

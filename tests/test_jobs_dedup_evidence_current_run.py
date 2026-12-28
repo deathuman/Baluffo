@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from src.jobs.common.contracts_fetch_report import normalize_fetch_report_payload
-from src.jobs.reporting_dedup_evidence import build_dedup_evidence
+from src.jobs.common.dedup_evidence_bundle_report import build_dedup_evidence
 
 
 def test_dedup_evidence_marks_known_mirror_pair_current_run_examples_non_blocking() -> None:

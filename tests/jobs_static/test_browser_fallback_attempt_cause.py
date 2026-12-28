@@ -19,9 +19,8 @@ from src.jobs.adapters.static_runtime import StaticRunDeps
 from src.jobs.browser_fallback import BrowserFallbackCircuitBreaker, BrowserFallbackResult
 from src.jobs.common.contracts_fetch_report import normalize_fetch_report_payload
 from src.jobs.pipeline_runtime_summary import PipelineTaskRuntime
-from src.jobs.pipeline_source_loop import _stamp_browser_fallback_cause
+from src.jobs.pipeline_source_loop import SourceExecutionStageConfig, _stamp_browser_fallback_cause
 from src.jobs.pipeline_source_results import execute_loader
-from src.jobs.pipeline_stage_source_execution import SourceExecutionStageConfig
 from tests.jobs_static.test_static_zero_kept_guard import _make_static_context
 
 _REFUSAL_TEXT = "browser fallback unavailable (cooldown active)"

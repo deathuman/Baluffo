@@ -17,8 +17,11 @@ from src.jobs.feed_publish_integrity import (
     FEED_PUBLISH_MISMATCH_EVENT,
 )
 from src.jobs.models import CanonicalJob
-from src.jobs.state_lifecycle import read_job_lifecycle_state, write_job_lifecycle_state
 from src.jobs.state_lifecycle_identity import availability_id_for_job
+from src.jobs.state_lifecycle_normalization import (
+    read_job_lifecycle_state,
+    write_job_lifecycle_state,
+)
 from src.pipeline_io import write_atomic_if_changed
 from src.shared.json_io import read_json
 from src.storage import BaluffoStore, JobRuntimeStore

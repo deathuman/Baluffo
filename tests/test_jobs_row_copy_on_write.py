@@ -205,7 +205,7 @@ def test_the_published_row_guardrail_assigns_fresh_containers_instead_of_mutatin
 def test_lifecycle_state_leaves_the_rows_it_reads_untouched() -> None:
     """The two lifecycle lists are read through the view now, so no row may be written to."""
 
-    from src.jobs.state_lifecycle import apply_job_lifecycle_state
+    from src.jobs.state_lifecycle_orchestration import apply_job_lifecycle_state
 
     row = _rich_row()
     before_evidence = row.availabilityEvidence
@@ -256,7 +256,7 @@ def test_untouched_lifecycle_entries_are_shared_not_copied() -> None:
 
 def test_empty_lifecycle_apply_does_not_build_an_alias_index(monkeypatch) -> None:
     from src.jobs import state_lifecycle_orchestration as orchestration
-    from src.jobs.state_lifecycle import apply_job_lifecycle_state
+    from src.jobs.state_lifecycle_orchestration import apply_job_lifecycle_state
 
     def _unexpected_index(_rows):
         raise AssertionError("built an alias index with no rows to resolve")
@@ -274,7 +274,7 @@ def test_empty_lifecycle_apply_does_not_build_an_alias_index(monkeypatch) -> Non
 def test_lifecycle_state_copies_caller_rows_but_can_reuse_owned_rows() -> None:
     """Finalize can edit the rows it parsed itself; a caller's dict stays private."""
 
-    from src.jobs.state_lifecycle import apply_job_lifecycle_state
+    from src.jobs.state_lifecycle_orchestration import apply_job_lifecycle_state
 
     def _run(owned: bool) -> dict:
         entry = {"status": "active", "availabilityId": "avail-owned"}

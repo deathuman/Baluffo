@@ -14,10 +14,7 @@ from src.jobs.browser_fallback import (
     BROWSER_FALLBACK_STATE_KEY,
     ENVIRONMENT_BLOCKED_ERROR_TEXT,
 )
-from src.jobs.pipeline_stage_source_execution import (
-    SourceExecutionStageConfig,
-    run_source_execution_stage,
-)
+from src.jobs.pipeline_source_loop import SourceExecutionStageConfig, run_source_execution_stage
 from tests.helpers.concurrency import BlockingActiveCounter
 from tests.helpers.mutation import append_and_return
 from tests.helpers.source_loaders import empty_loader

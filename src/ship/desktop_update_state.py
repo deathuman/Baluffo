@@ -23,11 +23,13 @@ from src.app_version import get_app_version
 from src.shared.coerce import as_dict as _as_dict
 from src.shared.coerce import as_list as _as_list
 from src.shared.utils import int_or_default as _as_int
-from src.ship import desktop_update_constants as constants_mod
 from src.ship.desktop_update_manifest import (
     DESKTOP_UPDATE_CHANNEL,
     DESKTOP_UPDATE_SCHEMA_VERSION,
     DESKTOP_UPDATER_VERSION,
+    HANDOFF_PENDING_INSTALL_STATES,
+    HELPER_RUNTIME_TMP_ROOT_NAME,
+    INSTALL_STATES_PRESERVING_DOWNLOADED_ARTIFACT,
 )
 from src.ship.desktop_update_shared import (
     DesktopUpdatePaths,
@@ -151,8 +153,7 @@ def _load_credible_repair_plan(paths: Any) -> dict[str, Any]:
 
 def _handoff_status_pending(status: dict[str, Any]) -> bool:
     return bool(
-        str(status.get("installState") or "").strip().lower()
-        in constants_mod.HANDOFF_PENDING_INSTALL_STATES
+        str(status.get("installState") or "").strip().lower() in HANDOFF_PENDING_INSTALL_STATES
     )
 
 
@@ -182,12 +183,9 @@ def _reconcile_handoff_status(
     if credible_plan:
         return _apply_credible_handoff_status(next_status), credible_plan, False
     handoff_marker_present = paths.handoff_request_path.exists()
-    if (
-        install_state not in constants_mod.HANDOFF_PENDING_INSTALL_STATES
-        and not handoff_marker_present
-    ):
+    if install_state not in HANDOFF_PENDING_INSTALL_STATES and not handoff_marker_present:
         return next_status, {}, False
-    if install_state in constants_mod.HANDOFF_PENDING_INSTALL_STATES:
+    if install_state in HANDOFF_PENDING_INSTALL_STATES:
         next_status.update(
             {
                 "installState": "idle",
@@ -445,9 +443,7 @@ def clear_staged_helper(path: Path | None) -> None:
 
 
 def helper_runtime_tmpdir() -> Path:
-    return Path(
-        Path(tempfile.gettempdir()).resolve() / constants_mod.HELPER_RUNTIME_TMP_ROOT_NAME
-    ).resolve()
+    return Path(Path(tempfile.gettempdir()).resolve() / HELPER_RUNTIME_TMP_ROOT_NAME).resolve()
 
 
 def launch_staged_update_helper(paths: Any) -> None:
@@ -944,7 +940,7 @@ def _reconcile_downloaded_artifact_status(
         if digest.lower() == expected_hash:
             size_bytes = int(artifact_path.stat().st_size)
             next_status["downloadState"] = "downloaded"
-            if install_state not in constants_mod.INSTALL_STATES_PRESERVING_DOWNLOADED_ARTIFACT:
+            if install_state not in INSTALL_STATES_PRESERVING_DOWNLOADED_ARTIFACT:
                 next_status["installState"] = "ready"
             next_status["downloadedBytes"] = size_bytes
             next_status["totalBytes"] = size_bytes

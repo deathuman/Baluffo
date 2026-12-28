@@ -204,7 +204,9 @@ def apply_direct_availability_evidence(
 def build_availability_history_payload(
     rows: dict[str, dict[str, Any]], *, finished_at: str, history_days: int | None = None
 ) -> dict[str, Any]:
-    from src.jobs.state_lifecycle import build_availability_history_payload as implementation
+    from src.jobs.state_lifecycle_availability import (
+        build_availability_history_payload as implementation,
+    )
 
     if history_days is None:
         return implementation(rows, finished_at=finished_at)
@@ -224,13 +226,13 @@ def jobs_feed_reconciliation_transaction(
 
 
 def lifecycle_state_fingerprint(state_path: Path) -> tuple[int, int] | None:
-    from src.jobs.state_lifecycle import lifecycle_state_fingerprint as implementation
+    from src.jobs.state_lifecycle_normalization import lifecycle_state_fingerprint as implementation
 
     return implementation(state_path)
 
 
 def read_job_lifecycle_state(state_path: Path) -> dict[str, dict[str, Any]]:
-    from src.jobs.state_lifecycle import read_job_lifecycle_state as implementation
+    from src.jobs.state_lifecycle_normalization import read_job_lifecycle_state as implementation
 
     return implementation(state_path)
 
@@ -272,7 +274,7 @@ def rollback_jobs_feed_reconciliation(
 
 
 def write_job_lifecycle_state(state_path: Path, rows: dict[str, dict[str, Any]]) -> None:
-    from src.jobs.state_lifecycle import write_job_lifecycle_state as implementation
+    from src.jobs.state_lifecycle_normalization import write_job_lifecycle_state as implementation
 
     implementation(state_path, rows)
 

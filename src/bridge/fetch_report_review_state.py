@@ -17,7 +17,7 @@ from src.jobs.common.contracts_dedup_review_state import (
     merge_dedup_review_state_into_dedup_evidence,
     read_dedup_review_state_artifact,
 )
-from src.jobs.reporting_dedup_evidence import build_dedup_audit_gate
+from src.jobs.common.dedup_evidence_audit_gate_payload import build_dedup_audit_gate
 from src.source_registry_io import load_runtime_evidence
 
 

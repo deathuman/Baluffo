@@ -11,6 +11,7 @@ import src.bridge.job_availability_service as availability_service_module
 import src.jobs.availability_schedule as availability_schedule_module
 from src.bridge.job_availability_service import JobAvailabilityService
 from src.bridge.task_lifecycle import TaskLifecycleService
+from src.jobs import state_lifecycle_normalization as sl_norm
 from src.jobs.availability_schedule import build_availability_sweep_plan
 from src.jobs.availability_tombstones import read_availability_tombstones
 from src.jobs.availability_validator import DirectResponse, classify_direct_response
@@ -19,7 +20,6 @@ from src.jobs.feed_reconciliation_lock import (
     clear_finalize_pending,
     mark_finalize_pending,
 )
-from src.jobs.state_lifecycle import read_job_lifecycle_state, write_job_lifecycle_state
 from src.shared.json_io import read_json
 from src.shared.utils import now_iso
 from src.storage import BaluffoStore, JobRuntimeStore
@@ -114,7 +114,7 @@ def test_first_closure_commits_early_while_other_checks_block_in_flight(
         row = canonical_feed_row(availability_id)
         row.update({"id": f"job-live-{index}", "jobLink": link})
         feed_rows.append(row)
-    write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
+    sl_norm.write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
     (data_dir / "jobs-unified.json").write_text(json.dumps(feed_rows), encoding="utf-8")
     with BaluffoStore(data_dir) as storage:
         storage.set_authority_mode("jobsFeed", "sqlite", reason="test-cutover")
@@ -180,7 +180,7 @@ def test_first_closure_commits_early_while_other_checks_block_in_flight(
         assert progress.get("leftCount") == live_count
         assert dead_id not in progress.get("pendingIds", [])
         assert rewrite_calls == [1]
-        lifecycle_now = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
+        lifecycle_now = sl_norm.read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
         assert lifecycle_now["job-dead-0"]["availabilityStatus"] == "unavailable"
         json_rows = read_json(data_dir / "jobs-unified.json", [])
         assert len(json_rows) == live_count
@@ -224,7 +224,7 @@ def test_first_commit_falls_back_to_250_rows_without_closures(tmp_path: Path) ->
         }
         for index in range(row_count)
     ]
-    write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
+    sl_norm.write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
     (data_dir / "jobs-unified.json").write_text(json.dumps(feed_rows), encoding="utf-8")
     with BaluffoStore(data_dir) as storage:
         storage.set_authority_mode("jobsFeed", "json", reason="test-json")
@@ -531,7 +531,7 @@ def test_sweep_target_map_resolves_custom_saved_rows_once(tmp_path: Path) -> Non
     (data_dir / "jobs-availability-priority.json").write_text(
         json.dumps(manifest), encoding="utf-8"
     )
-    write_job_lifecycle_state(
+    sl_norm.write_job_lifecycle_state(
         data_dir / "local-user-data" / "jobs-custom-availability-state.json",
         {
             "availability_custom": {
@@ -629,7 +629,7 @@ def test_start_sweep_default_auto_concurrency_and_explicit_fixed(tmp_path: Path)
         }
         for index in range(row_count)
     }
-    write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
+    sl_norm.write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
     plan = build_availability_sweep_plan(lifecycle, None, finished_at="2026-07-14T12:00:00+00:00")
     (data_dir / "jobs-availability-sweep-plan.json").write_text(json.dumps(plan), encoding="utf-8")
 
@@ -731,7 +731,7 @@ def test_large_known_dead_pool_runs_to_end_in_one_sweep_and_closes_every_dead_ro
         row.update({"id": f"job-live-{index}", "jobLink": link})
         feed_rows.append(row)
 
-    write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
+    sl_norm.write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
     (data_dir / "jobs-unified.json").write_text(json.dumps(feed_rows), encoding="utf-8")
     with BaluffoStore(data_dir) as storage:
         storage.set_authority_mode("jobsFeed", "sqlite", reason="test-cutover")
@@ -794,7 +794,7 @@ def test_large_known_dead_pool_runs_to_end_in_one_sweep_and_closes_every_dead_ro
     # A loop tick can collect up to 4 finished checks before the >=500 trigger fires.
     assert all(count <= 500 + 4 - 1 for count in rewrite_calls)
     assert sum(rewrite_calls) == total
-    lifecycle_after = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
+    lifecycle_after = sl_norm.read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
     for index in range(dead_count):
         assert lifecycle_after[f"job-dead-{index}"]["availabilityStatus"] == "unavailable"
         assert lifecycle_after[f"job-dead-{index}"]["availabilityClosureOrigin"] == "direct"
@@ -910,7 +910,7 @@ def test_sweep_operations_row_uses_real_lifecycle_with_planned_checked_closed_le
         }
         for index in range(row_count)
     }
-    write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
+    sl_norm.write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
     plan = build_availability_sweep_plan(lifecycle, None, finished_at="2026-07-14T12:00:00+00:00")
     (data_dir / "jobs-availability-sweep-plan.json").write_text(json.dumps(plan), encoding="utf-8")
 
@@ -984,7 +984,7 @@ def test_in_progress_progress_resumes_after_hard_restart_without_repeats(
         }
         for index in range(row_count)
     }
-    write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
+    sl_norm.write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
     plan = build_availability_sweep_plan(lifecycle, None, finished_at="2026-07-14T12:00:00+00:00")
     (data_dir / "jobs-availability-sweep-plan.json").write_text(json.dumps(plan), encoding="utf-8")
     progress = {
@@ -1071,7 +1071,7 @@ def test_stop_mid_sweep_resumes_without_losing_or_repeating_rows(
         row = canonical_feed_row(f"availability_{index}")
         row.update({"id": f"job-{index}", "jobLink": link})
         feed_rows.append(row)
-    write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
+    sl_norm.write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
     (data_dir / "jobs-unified.json").write_text(json.dumps(feed_rows), encoding="utf-8")
     with BaluffoStore(data_dir) as storage:
         storage.set_authority_mode("jobsFeed", "sqlite", reason="test-cutover")
@@ -1148,7 +1148,7 @@ def test_stop_mid_sweep_resumes_without_losing_or_repeating_rows(
     assert final_progress["leftCount"] == 0
     assert final_progress["leftReason"] == ""
     assert final_progress["pendingIds"] == []
-    final_lifecycle = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
+    final_lifecycle = sl_norm.read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
     assert all(entry["availabilityStatus"] == "unavailable" for entry in final_lifecycle.values())
     assert read_json(data_dir / "jobs-unified.json", []) == []
     assert (
@@ -1182,7 +1182,7 @@ def test_finalize_pending_mid_sweep_stops_left_and_resumes_after_clear(
         }
         for index, link in enumerate(links)
     }
-    write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
+    sl_norm.write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
     feed_rows = [
         {
             **canonical_feed_row(f"availability_{index}"),
@@ -1232,7 +1232,7 @@ def test_finalize_pending_mid_sweep_stops_left_and_resumes_after_clear(
     assert stopped_activity["summary"]["leftCount"] == row_count - 1
     assert stopped_activity["summary"]["leftReason"] == "finalize_pending"
     assert (
-        read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")["job-0"][
+        sl_norm.read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")["job-0"][
             "availabilityStatus"
         ]
         == "unavailable"
@@ -1258,7 +1258,7 @@ def test_finalize_pending_mid_sweep_stops_left_and_resumes_after_clear(
     assert final_progress["closedCount"] == row_count
     assert final_progress["leftCount"] == 0
     assert final_progress["pendingIds"] == []
-    final_lifecycle = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
+    final_lifecycle = sl_norm.read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
     assert all(entry["availabilityStatus"] == "unavailable" for entry in final_lifecycle.values())
     assert read_json(data_dir / "jobs-unified.json", []) == []
     assert (

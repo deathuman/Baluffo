@@ -17,7 +17,6 @@ from itertools import islice
 from pathlib import Path
 from typing import Any
 
-import src.jobs.state_lifecycle as _sl  # seam: monkeypatch target for normalize_job_lifecycle_payload
 from src.contracts import SCHEMA_VERSION
 from src.jobs.common.datetime_utils import to_iso
 from src.jobs.state_lifecycle_availability import (
@@ -150,7 +149,7 @@ def read_job_lifecycle_state(state_path: Path) -> dict[str, dict[str, Any]]:
         metadata.get("schemaVersion"), metadata.get("updatedAt"), jobs
     ):
         return jobs
-    normalized_payload = _sl.normalize_job_lifecycle_payload(
+    normalized_payload = normalize_job_lifecycle_payload(
         {
             "schemaVersion": metadata.get("schemaVersion", ""),
             "updatedAt": metadata.get("updatedAt", ""),
@@ -453,7 +452,7 @@ def lifecycle_archive_state_path(state_path: Path, archive_year: int) -> Path:
 
 def read_job_lifecycle_archive_state(archive_path: Path) -> dict[str, dict[str, Any]]:
     payload = read_json_object(archive_path, {})
-    normalized = _sl.normalize_job_lifecycle_payload(payload)
+    normalized = normalize_job_lifecycle_payload(payload)
     rows = normalized.get("jobs")
     return rows if isinstance(rows, dict) else {}
 
@@ -461,7 +460,7 @@ def read_job_lifecycle_archive_state(archive_path: Path) -> dict[str, dict[str, 
 def write_job_lifecycle_archive_state(archive_path: Path, rows: dict[str, dict[str, Any]]) -> None:
     current_rows = read_job_lifecycle_archive_state(archive_path)
     merged_rows = {**current_rows, **rows}
-    payload = _sl.normalize_job_lifecycle_payload({"jobs": merged_rows}, updated_at=now_iso())
+    payload = normalize_job_lifecycle_payload({"jobs": merged_rows}, updated_at=now_iso())
     write_atomic_if_changed(archive_path, json.dumps(payload, indent=2, ensure_ascii=False))
 
 

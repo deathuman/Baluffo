@@ -121,7 +121,7 @@ Remaining gap: code boundaries are still named around implementation details rat
 
 The largest high-risk report/policy files are:
 
-- [`../../src/jobs/reporting_dedup_evidence.py`](../../src/jobs/reporting_dedup_evidence.py)
+- [`../../src/jobs/common/dedup_evidence_bundle_report.py`](../../src/jobs/common/dedup_evidence_bundle_report.py)
 - [`../../src/bridge/registry_conflicts.py`](../../src/bridge/registry_conflicts.py)
 - [`../../frontend/admin/render/ops-summary.js`](../../frontend/admin/render/ops-summary.js)
 
@@ -311,7 +311,7 @@ review queue / cause helpers that need cross-module summary fields.
 Acceptance guard verified: the final `dedupEvidence` payload remains byte-contract
 compatible (123 dedup tests, 181 admin tests, 310 bridge tests all pass).
 
-Refactor [`../../src/jobs/reporting_dedup_evidence.py`](../../src/jobs/reporting_dedup_evidence.py) behind the existing public entrypoints:
+Refactor [`../../src/jobs/common/dedup_evidence_bundle_report.py`](../../src/jobs/common/dedup_evidence_bundle_report.py) behind the existing public entrypoints:
 
 - keep `build_dedup_evidence(...)` stable
 - keep `build_dedup_audit_gate(...)` stable

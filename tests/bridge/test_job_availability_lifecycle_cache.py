@@ -6,7 +6,7 @@ import pytest
 
 import src.bridge.job_availability_service as availability_service_module
 from src.bridge.job_availability_service import JobAvailabilityService
-from src.jobs.state_lifecycle import write_job_lifecycle_state
+from src.jobs.state_lifecycle_normalization import write_job_lifecycle_state
 
 
 def _state_rows(count: int = 3, *, marker: str = "available") -> dict[str, dict[str, object]]:

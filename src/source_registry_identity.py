@@ -5,9 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunsplit
+
+from src.jobs.common.greenhouse_identity import greenhouse_row_api_url
+from src.shared.coerce import as_text as _clean
 
 # Matches an optional leading ``www.`` directly after the https scheme.
 _WWW_PREFIX_RE = re.compile(r"^(https://)www\.(.*)$", re.IGNORECASE)
@@ -275,3 +278,61 @@ def unique_sources(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
         seen.add(key)
         out.append(ensure_source_id(row))
     return out
+
+
+_URL_KEYS = (
+    "api_url",
+    "feed_url",
+    "board_url",
+    "listing_url",
+    "careersUrl",
+    "url",
+    "sourceUrl",
+    "id",
+    "sourceId",
+)
+
+
+def urls_from_row(row: dict[str, Any]) -> list[str]:
+    """Return the distinct http(s) URLs found across a row's identity keys."""
+    values = [row.get(key) for key in _URL_KEYS]
+    urls: list[str] = []
+    for value in values:
+        for match in re.findall(r"https?://[^\s|]+", _clean(value)):
+            url = match.rstrip("),.;'\"")
+            if url and url not in urls:
+                urls.append(url)
+    return urls
+
+
+_PROBE_URL_FIELDS = ("api_url", "feed_url", "board_url", "listing_url")
+
+
+def with_probe_endpoint(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a copy of ``row`` with its adapter endpoint filled when missing."""
+    candidate = dict(row)
+    for key, value in provider_fields_from_row_identity(candidate).items():
+        candidate.setdefault(key, value)
+    if any(str(candidate.get(key) or "").strip() for key in _PROBE_URL_FIELDS):
+        return candidate
+    adapter = str(candidate.get("adapter") or "").strip().lower()
+    url = ""
+    if adapter == "greenhouse" and str(candidate.get("slug") or "").strip():
+        url = greenhouse_row_api_url(candidate.get("slug"), candidate)
+    elif adapter == "lever" and str(candidate.get("account") or "").strip():
+        url = f"https://api.lever.co/v0/postings/{candidate['account']}?mode=json"
+    elif adapter == "workable" and str(candidate.get("account") or "").strip():
+        url = (
+            f"https://apply.workable.com/api/v1/widget/accounts/{candidate['account']}?details=true"
+        )
+    elif adapter == "smartrecruiters" and str(candidate.get("company_id") or "").strip():
+        url = f"https://api.smartrecruiters.com/v1/companies/{candidate['company_id']}/postings"
+    elif adapter in {"recruitee", "pinpoint"} and str(candidate.get("subdomain") or "").strip():
+        subdomain = str(candidate["subdomain"]).strip()
+        suffix = "recruitee.com" if adapter == "recruitee" else "pinpointhq.com"
+        host = subdomain if "." in subdomain else f"{subdomain}.{suffix}"
+        path = "api/offers/" if adapter == "recruitee" else "postings.json"
+        url = f"https://{host}/{path}"
+    if url:
+        candidate["api_url"] = url
+    return candidate

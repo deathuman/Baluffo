@@ -32,7 +32,6 @@ from src.shared.github_https import build_github_ssl_context, wrap_github_reques
 from src.shared.hashing import sha256_file
 from src.shared.json_io import atomic_temp_path, read_json_object
 from src.shared.utils import now_iso
-from src.ship import desktop_update_constants as constants_mod
 from src.ship import desktop_update_manifest as manifest_mod
 from src.ship.desktop_artifact_paths import desktop_artifact
 from src.ship.update_manager_paths import ShipPaths
@@ -105,8 +104,8 @@ def iso_now() -> str:
 
 
 def resolve_github_api_base() -> str:
-    value = str(os.environ.get(constants_mod.GITHUB_API_BASE_ENV) or "").strip()
-    return value.rstrip("/") if value else constants_mod.GITHUB_API_BASE
+    value = str(os.environ.get(manifest_mod.GITHUB_API_BASE_ENV) or "").strip()
+    return value.rstrip("/") if value else manifest_mod.GITHUB_API_BASE
 
 
 def _uses_github_https(url: str) -> bool:
@@ -119,8 +118,8 @@ def _build_desktop_update_ssl_context() -> ssl.SSLContext:
             ssl.SSLContext,
             build_github_ssl_context(
                 ca_bundle_envs=(
-                    constants_mod.DESKTOP_UPDATE_CA_BUNDLE_ENV,
-                    constants_mod.GITHUB_CA_BUNDLE_ENV,
+                    manifest_mod.DESKTOP_UPDATE_CA_BUNDLE_ENV,
+                    manifest_mod.GITHUB_CA_BUNDLE_ENV,
                 )
             ),
         )
@@ -136,7 +135,7 @@ def normalize_install_stage(
     state = str(install_state or "").strip().lower()
     if stage and not (stage == "idle" and state and state != "idle"):
         return stage
-    return str(constants_mod.INSTALL_STATE_STAGE_DEFAULTS.get(state) or "idle")
+    return str(manifest_mod.INSTALL_STATE_STAGE_DEFAULTS.get(state) or "idle")
 
 
 def install_stage_label(
@@ -144,7 +143,7 @@ def install_stage_label(
     install_stage: str | None = None,
 ) -> str:
     stage = normalize_install_stage(install_state, install_stage)
-    return str(constants_mod.INSTALL_STAGE_LABELS.get(stage) or "")
+    return str(manifest_mod.INSTALL_STAGE_LABELS.get(stage) or "")
 
 
 def terminal_install_stage(
@@ -153,21 +152,21 @@ def terminal_install_stage(
 ) -> str:
     """The stage name when an install failure is terminal, else an empty string."""
     stage = normalize_install_stage(install_state, install_stage)
-    return stage if stage in constants_mod.TERMINAL_INSTALL_STAGES else ""
+    return stage if stage in manifest_mod.TERMINAL_INSTALL_STAGES else ""
 
 
 def _replace_with_retry(source: Path, target: Path) -> None:
-    for attempt in range(constants_mod.ATOMIC_WRITE_RETRY_ATTEMPTS):
+    for attempt in range(manifest_mod.ATOMIC_WRITE_RETRY_ATTEMPTS):
         try:
             os.replace(source, target)
             return
         except PermissionError:
-            if attempt >= (constants_mod.ATOMIC_WRITE_RETRY_ATTEMPTS - 1):
+            if attempt >= (manifest_mod.ATOMIC_WRITE_RETRY_ATTEMPTS - 1):
                 raise
             time.sleep(
                 min(
-                    constants_mod.ATOMIC_WRITE_RETRY_MAX_DELAY_S,
-                    constants_mod.ATOMIC_WRITE_RETRY_BASE_DELAY_S * (attempt + 1),
+                    manifest_mod.ATOMIC_WRITE_RETRY_MAX_DELAY_S,
+                    manifest_mod.ATOMIC_WRITE_RETRY_BASE_DELAY_S * (attempt + 1),
                 )
             )
 
@@ -328,7 +327,7 @@ def resolve_release_repo(*, install_root: Path, ship_root: Path) -> str:
     current_version = _resolve_ship_current_version(ship_root)
     if current_version:
         packaging_dir = ship_root / "app" / "versions" / current_version / "packaging"
-        payload = _as_dict(read_json(packaging_dir / constants_mod.DESKTOP_UPDATE_CONFIG_FILE, {}))
+        payload = _as_dict(read_json(packaging_dir / manifest_mod.DESKTOP_UPDATE_CONFIG_FILE, {}))
         repo = str(payload.get("repo") or "").strip()
         if repo:
             return repo
@@ -458,7 +457,7 @@ def pid_is_running(pid: int) -> bool:
 def _json_headers() -> dict[str, str]:
     return {
         "Accept": "application/vnd.github+json",
-        "User-Agent": constants_mod.USER_AGENT,
+        "User-Agent": manifest_mod.USER_AGENT,
     }
 
 
@@ -495,7 +494,7 @@ def download_file(
 ) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     temp_target = target.with_name(f"{target.name}.{uuid.uuid4().hex}.download")
-    request = Request(str(url), headers={"User-Agent": constants_mod.USER_AGENT})
+    request = Request(str(url), headers={"User-Agent": manifest_mod.USER_AGENT})
     try:
         timeout = max(5.0, float(timeout_s))
         try:
@@ -522,7 +521,7 @@ def download_file(
                 total = 0
             downloaded = 0
             while True:
-                chunk = response.read(constants_mod.DOWNLOAD_CHUNK_SIZE)
+                chunk = response.read(manifest_mod.DOWNLOAD_CHUNK_SIZE)
                 if not chunk:
                     break
                 handle.write(chunk)
@@ -586,16 +585,16 @@ class DesktopUpdatePaths:
             data_dir=resolved_data,
             updater_dir=updater_dir,
             downloads_dir=updater_dir / "downloads",
-            manifest_cache_path=updater_dir / constants_mod.MANIFEST_CACHE_FILE,
-            install_plan_path=updater_dir / constants_mod.INSTALL_PLAN_FILE,
-            install_state_path=updater_dir / constants_mod.INSTALL_STATE_FILE,
+            manifest_cache_path=updater_dir / manifest_mod.MANIFEST_CACHE_FILE,
+            install_plan_path=updater_dir / manifest_mod.INSTALL_PLAN_FILE,
+            install_state_path=updater_dir / manifest_mod.INSTALL_STATE_FILE,
             rollback_root=updater_dir / "rollback",
-            success_marker_path=updater_dir / constants_mod.SUCCESS_MARKER_FILE,
-            handoff_request_path=updater_dir / constants_mod.HANDOFF_REQUEST_FILE,
-            handoff_diagnostics_path=updater_dir / constants_mod.HANDOFF_DIAGNOSTICS_FILE,
-            repair_plan_path=updater_dir / constants_mod.REPAIR_PLAN_FILE,
-            repair_request_path=updater_dir / constants_mod.REPAIR_REQUEST_FILE,
-            helper_stdout_log_path=updater_dir / constants_mod.HELPER_STDOUT_LOG_FILE,
-            helper_stderr_log_path=updater_dir / constants_mod.HELPER_STDERR_LOG_FILE,
-            helper_diagnostics_log_path=updater_dir / constants_mod.HELPER_DIAGNOSTICS_LOG_FILE,
+            success_marker_path=updater_dir / manifest_mod.SUCCESS_MARKER_FILE,
+            handoff_request_path=updater_dir / manifest_mod.HANDOFF_REQUEST_FILE,
+            handoff_diagnostics_path=updater_dir / manifest_mod.HANDOFF_DIAGNOSTICS_FILE,
+            repair_plan_path=updater_dir / manifest_mod.REPAIR_PLAN_FILE,
+            repair_request_path=updater_dir / manifest_mod.REPAIR_REQUEST_FILE,
+            helper_stdout_log_path=updater_dir / manifest_mod.HELPER_STDOUT_LOG_FILE,
+            helper_stderr_log_path=updater_dir / manifest_mod.HELPER_STDERR_LOG_FILE,
+            helper_diagnostics_log_path=updater_dir / manifest_mod.HELPER_DIAGNOSTICS_LOG_FILE,
         )

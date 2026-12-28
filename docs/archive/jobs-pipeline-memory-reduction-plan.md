@@ -4,7 +4,7 @@
 > - **Use this when:** revisiting jobs-pipeline peak-RSS pressure, evaluating the next fetch-side lever, or running the alloc profiler
 > - **Canonical for:** measured peaks, landed phases, bench methodology, and deferred next steps
 > - **Not canonical for:** runtime contract changes — data formats, payload keys, and API surfaces are in [`../DATA_CONTRACT.md`](../DATA_CONTRACT.md)
-> - **Then inspect:** [`../fetcher-runtime-contracts.md`](../fetcher-runtime-contracts.md), [`../testing.md`](../testing.md), [`../../src/pipeline_io.py`](../../src/pipeline_io.py), [`../../src/jobs/state_lifecycle.py`](../../src/jobs/state_lifecycle.py)
+> - **Then inspect:** [`../fetcher-runtime-contracts.md`](../fetcher-runtime-contracts.md), [`../testing.md`](../testing.md), [`../../src/pipeline_io.py`](../../src/pipeline_io.py), [`../../src/jobs/state_lifecycle_normalization.py`](../../src/jobs/state_lifecycle_normalization.py)
 > - **Last updated:** 2026-08-28 (archived from `docs/plans/` after completion; retained as the reference for bench methodology and deferred next fetch-side levers)
 
 ## Summary
@@ -87,7 +87,7 @@ Browser fallback pool shipped (`025b4522`; see [`browser-fallback-pool-plan.md`]
 
 ### Finalize-phase grind — root-caused and fixed (2026-08-11)
 
-The `fetch/applying_lifecycle` CPU grind (never completing on the bench seed) was an **O(N·K) alias-index rebuild** in `_initialize_carried_lifecycle_rows` (`src/jobs/state_lifecycle.py`): a full `_lifecycle_alias_index` rebuild over all ~71k lifecycle entries ran after **every** carried-row initialization. Fresh fetch rows with new availabilityIds (dedup-assigned) triggered ~1000 initializations; at ~2 s/rebuild that was ~36 min of pure CPU (zero syscalls — pure dict work — which is why it read as a hang).
+The `fetch/applying_lifecycle` CPU grind (never completing on the bench seed) was an **O(N·K) alias-index rebuild** in `_initialize_carried_lifecycle_rows` (`src/jobs/state_lifecycle_orchestration.py`): a full `_lifecycle_alias_index` rebuild over all ~71k lifecycle entries ran after **every** carried-row initialization. Fresh fetch rows with new availabilityIds (dedup-assigned) triggered ~1000 initializations; at ~2 s/rebuild that was ~36 min of pure CPU (zero syscalls — pure dict work — which is why it read as a hang).
 
 Evidence (host replica of the exact call with the real seed): K=0 initializable rows → 35 s total; K=10 → 37.6 s; K=40 → 108.9 s (linear). The stuck child burned 2204 core-seconds ≈ 25 s + K × ~2.1 s.
 

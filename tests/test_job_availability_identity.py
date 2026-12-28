@@ -10,7 +10,7 @@ from src.jobs.availability_identity import (
     validate_published_availability_rows,
 )
 from src.jobs.models import CanonicalJob
-from src.jobs.state_lifecycle import apply_job_lifecycle_state
+from src.jobs.state_lifecycle_orchestration import apply_job_lifecycle_state
 from tests.helpers.timing import assert_sublinear_growth
 
 

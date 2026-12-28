@@ -3,7 +3,7 @@ from typing import Any
 import pytest
 
 from src.jobs.availability_validator import DirectResponse, classify_direct_response
-from src.jobs.state_lifecycle import apply_direct_availability_evidence
+from src.jobs.state_lifecycle_transitions import apply_direct_availability_evidence
 
 URL = "https://boards.greenhouse.io/studio/jobs/123"
 
@@ -344,7 +344,7 @@ def test_direct_evidence_wins_both_source_conflicts() -> None:
 
 def test_source_reappearance_does_not_clear_direct_closure() -> None:
     from src.jobs.models import CanonicalJob
-    from src.jobs.state_lifecycle import apply_job_lifecycle_state
+    from src.jobs.state_lifecycle_orchestration import apply_job_lifecycle_state
 
     current = CanonicalJob.from_mapping(
         {

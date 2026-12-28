@@ -54,7 +54,6 @@ APP_RUNTIME_SCRIPTS: tuple[str, ...] = (
     "source_registry_pending_merge.py",
     "source_registry_pending_pool.py",
     "source_registry_policy.py",
-    "source_registry_probe_endpoint.py",
     "source_registry_provider_hosts.py",
     "source_registry_publish.py",
     "source_registry_read_view.py",

@@ -244,7 +244,7 @@ def check_lifecycle_tombstone_reconciliation(
         lifecycle_rows_with_archive_history,
         reconcile_lifecycle_tombstone_counts,
     )
-    from src.jobs.state_lifecycle import read_job_lifecycle_state
+    from src.jobs.state_lifecycle_normalization import read_job_lifecycle_state
 
     resolved = Path(data_dir)
     try:

@@ -91,7 +91,6 @@ def test_bundle_contains_python_import_closure_modules(
             "src/source_registry_state.py",
             "src/storage_json_metrics.py",
             "src/storage_metrics.py",
-            "src/ship/desktop_update_constants.py",
             "src/ship/desktop_update_manifest.py",
             "src/ship/jobs_first_run_state.py",
             "src/ship/runtime_launcher.py",

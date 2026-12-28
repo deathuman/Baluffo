@@ -46,7 +46,6 @@ LAZY_ROOT_EXPORTS: dict[str, tuple[str, str | None]] = {
     "_source_check_fetch": ("src.bridge.source_check_fetch", None),
     "_source_check_http": ("src.bridge.source_check_http", None),
     "_source_checker": ("src.bridge.source_checker", None),
-    "_registry_conflict_adjudication": ("src.bridge.registry_conflict_adjudication", None),
 }
 
 

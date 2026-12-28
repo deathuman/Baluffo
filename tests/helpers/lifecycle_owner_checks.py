@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from src.jobs.state_lifecycle import read_job_lifecycle_state
+from src.jobs.state_lifecycle_normalization import read_job_lifecycle_state
 from tests.helpers.pipeline_store_shapes import LIFECYCLE_NAME, _raw_tombstone_rows
 
 

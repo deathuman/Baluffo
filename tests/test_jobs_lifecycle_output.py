@@ -5,18 +5,20 @@ import pytest
 
 from src import jobs_fetcher as jf
 from src.jobs import state_lifecycle_orchestration as lifecycle_orchestration
-from src.jobs.state_lifecycle import (
-    apply_job_lifecycle_state,
-    lifecycle_archive_state_path,
-    read_job_lifecycle_archive_state,
-    write_job_lifecycle_archive_state,
-)
 from src.jobs.state_lifecycle_identity import (
     _index_lifecycle_entry_aliases,
     _lifecycle_alias_index,
     _resolve_lifecycle_key,
 )
-from src.jobs.state_lifecycle_orchestration import _initialize_carried_lifecycle_rows
+from src.jobs.state_lifecycle_normalization import (
+    lifecycle_archive_state_path,
+    read_job_lifecycle_archive_state,
+    write_job_lifecycle_archive_state,
+)
+from src.jobs.state_lifecycle_orchestration import (
+    _initialize_carried_lifecycle_rows,
+    apply_job_lifecycle_state,
+)
 from src.shared.json_io import read_json
 from tests.helpers.source_loaders import empty_loader, lifecycle_studio_loader
 from tests.helpers.temp_paths import workspace_tmpdir

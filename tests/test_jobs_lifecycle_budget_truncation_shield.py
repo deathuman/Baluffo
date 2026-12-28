@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from src.jobs.state_lifecycle import build_lifecycle_source_evidence
+from src.jobs.state_lifecycle_availability import build_lifecycle_source_evidence
 
 
 def _budget_truncated_report(kept: int) -> dict[str, Any]:

@@ -12,7 +12,7 @@ from src.bridge.task_launch_api import (
     TaskLaunchPaths,
     TaskLaunchRuntime,
 )
-from src.jobs.state_lifecycle import read_job_lifecycle_state, write_job_lifecycle_state
+from src.jobs import state_lifecycle_normalization as sl_norm
 from src.jobs.state_source_records import read_source_state, write_source_state
 from src.pipeline_io import write_atomic_if_changed
 from src.shared.json_io import existing_json_candidate, read_json
@@ -557,11 +557,11 @@ def test_jobs_bootstrap_promotes_non_empty_output_and_merges_state() -> None:
                 "non_sheet": {"name": "non_sheet", "consecutiveFailures": 99},
             },
         )
-        write_job_lifecycle_state(
+        sl_norm.write_job_lifecycle_state(
             data_dir / "jobs-lifecycle-state.json",
             {"existing-job": {"jobKey": "existing-job", "status": "active"}},
         )
-        write_job_lifecycle_state(
+        sl_norm.write_job_lifecycle_state(
             staging_dir / "jobs-lifecycle-state.json",
             {"job-1": {"jobKey": "job-1", "status": "active"}},
         )
@@ -579,7 +579,7 @@ def test_jobs_bootstrap_promotes_non_empty_output_and_merges_state() -> None:
         source_state = read_source_state(data_dir / "jobs-source-state.json")
         assert source_state["non_sheet"]["consecutiveFailures"] == 2
         assert source_state[BOOTSTRAP_SHEET_SOURCE_NAMES[0]]["consecutiveFailures"] == 1
-        lifecycle_state = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
+        lifecycle_state = sl_norm.read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
         assert "existing-job" in lifecycle_state
         assert "job-1" in lifecycle_state
 

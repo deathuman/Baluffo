@@ -5,8 +5,6 @@ AI boundary implement in: this registry_conflict_adjudication_run.py leaf.
 AI boundary search before contracts: conflict adjudication routes, progress payloads, and adjudication tests.
 AI boundary verify: `npm run lint:repo-guardrails` plus focused registry adjudication tests."""
 
-# ruff: noqa: F822
-
 from __future__ import annotations
 
 import threading
@@ -21,6 +19,7 @@ from src.bridge.registry_conflict_adjudication_core import (
     _clean,
     _now_iso,
     _row_id,
+    load_registry_conflict_adjudication,
 )
 from src.bridge.registry_conflict_adjudication_decide import (
     _build_family_adjudication,
@@ -30,7 +29,9 @@ from src.bridge.registry_conflict_adjudication_decide import (
 )
 from src.bridge.registry_conflict_adjudication_progress import (
     _AdjudicationProgress,
+    _failed_adjudication_payload,
     _progress_throttle_seconds,
+    _running_adjudication_payload,
     _task_progress_payload,
 )
 from src.bridge.registry_conflicts import (
@@ -41,6 +42,8 @@ from src.bridge.registry_conflicts import (
 )
 
 _ADJUDICATION_LOCK = threading.RLock()
+_ADJUDICATION_JOB_LOCK = threading.Lock()
+_ADJUDICATION_JOB_THREAD: threading.Thread | None = None
 
 
 def run_registry_conflict_adjudication(
@@ -211,6 +214,61 @@ def overlay_adjudication(
         key: value for key, value in adjudication.items() if key != "families"
     }
     return payload
+
+
+def start_registry_conflict_adjudication(
+    api: Any, payload: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    global _ADJUDICATION_JOB_THREAD
+
+    data = _as_dict(payload)
+    with _ADJUDICATION_JOB_LOCK:
+        if _ADJUDICATION_JOB_THREAD is not None and _ADJUDICATION_JOB_THREAD.is_alive():
+            current = load_registry_conflict_adjudication(api)
+            if current.get("status") == "running":
+                return {**current, "started": False, "alreadyRunning": True}
+            return {
+                "ok": True,
+                "status": "running",
+                "started": False,
+                "alreadyRunning": True,
+            }
+
+        run_id = f"conflict_check_{uuid.uuid4().hex[:10]}"
+        started_at = _now_iso()
+        running = _running_adjudication_payload(data, run_id=run_id, started_at=started_at)
+        api.save_json_atomic(_artifact_path(api), running)
+
+        def _worker() -> None:
+            try:
+                run_registry_conflict_adjudication(
+                    api,
+                    {
+                        **data,
+                        "runId": run_id,
+                        "startedAt": started_at,
+                    },
+                )
+            except (KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
+                current = load_registry_conflict_adjudication(api)
+                api.save_json_atomic(
+                    _artifact_path(api),
+                    _failed_adjudication_payload(
+                        data,
+                        run_id=run_id,
+                        started_at=started_at,
+                        error=str(exc),
+                        current=current,
+                    ),
+                )
+
+        _ADJUDICATION_JOB_THREAD = threading.Thread(
+            target=_worker,
+            name=f"registry-conflict-adjudication-{run_id}",
+            daemon=True,
+        )
+        _ADJUDICATION_JOB_THREAD.start()
+        return {**running, "started": True, "alreadyRunning": False}
 
 
 __all__ = [

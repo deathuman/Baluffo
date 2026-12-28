@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from src import jobs_fetcher as jf
+from src.jobs.common.dedup_evidence_bundle_report import build_dedup_evidence
 from src.jobs.dedup_gate import _merge_gate_tier
 from src.jobs.models import CanonicalJob
-from src.jobs.reporting_dedup_evidence import build_dedup_evidence
 
 _LIVE_LINK = "https://jobs.smartrecruiters.com/PeopleCanFly/744000149558319"
 _EXPIRED_LINK = "https://jobs.smartrecruiters.com/PeopleCanFly/744000168566939"

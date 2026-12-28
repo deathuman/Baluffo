@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from src import jobs_fetcher as jf
-from src.jobs.reporting_dedup_evidence import build_dedup_evidence
+from src.jobs.common.dedup_evidence_bundle_report import build_dedup_evidence
 
 
 def _google_sheets_job(*, title: str, company: str, link: str, source_job_id: str):

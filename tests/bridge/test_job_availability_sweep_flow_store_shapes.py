@@ -21,7 +21,7 @@ from src.bridge import job_availability_service as availability_service_module
 from src.bridge.job_availability_service import JobAvailabilityService
 from src.bridge.task_launch_jobs_feed import run_non_game_feed_cleanup
 from src.jobs.data_quality_check import DATA_QUALITY_LATEST_FILENAME
-from src.jobs.state_lifecycle import read_job_lifecycle_state
+from src.jobs.state_lifecycle_normalization import read_job_lifecycle_state
 from src.shared.json_io import read_json
 from src.storage import BaluffoStore, JobRuntimeStore
 from tests.helpers.lifecycle_owner_checks import assert_no_tombstone_points_at_archived_row

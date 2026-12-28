@@ -6,7 +6,7 @@ from typing import Any
 
 from src.jobs.adapters import static_sources as static_sources_mod
 from src.jobs.common.config import DEFAULT_TIMEOUT_S
-from src.jobs.pipeline_stage_source_execution import run_source_execution_stage
+from src.jobs.pipeline_source_loop import run_source_execution_stage
 from src.jobs.registry import PROVIDER_REGISTRY_ADAPTERS, registry_entries
 from src.jobs.state_source_state import append_excluded_default_sources
 from src.jobs.text_utils import clean_text

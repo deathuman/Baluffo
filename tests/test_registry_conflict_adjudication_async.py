@@ -6,9 +6,6 @@ from pathlib import Path
 from typing import Any
 
 from src.bridge import (
-    registry_conflict_adjudication as adjudication,
-)
-from src.bridge import (
     registry_conflict_adjudication_decide as adjudication_decide,
 )
 from src.bridge import (
@@ -51,7 +48,7 @@ def test_start_registry_conflict_adjudication_returns_running_without_waiting(
     api = FakeAdjudicationApi(tmp_path)
     release_worker = threading.Event()
     calls: list[dict[str, Any]] = []
-    monkeypatch.setattr(adjudication, "_ADJUDICATION_JOB_THREAD", None)
+    monkeypatch.setattr(adjudication_run, "_ADJUDICATION_JOB_THREAD", None)
 
     def fake_run_registry_conflict_adjudication(
         api_arg: FakeAdjudicationApi, payload: dict[str, Any] | None = None
@@ -75,12 +72,12 @@ def test_start_registry_conflict_adjudication_returns_running_without_waiting(
         return result
 
     monkeypatch.setattr(
-        adjudication,
+        adjudication_run,
         "run_registry_conflict_adjudication",
         fake_run_registry_conflict_adjudication,
     )
 
-    result = adjudication.start_registry_conflict_adjudication(
+    result = adjudication_run.start_registry_conflict_adjudication(
         api,
         {"applyAutopilot": True},
     )
@@ -91,12 +88,12 @@ def test_start_registry_conflict_adjudication_returns_running_without_waiting(
     assert result["applyAutopilot"] is True
     assert api.payload["status"] == "running"
 
-    duplicate = adjudication.start_registry_conflict_adjudication(api, {})
+    duplicate = adjudication_run.start_registry_conflict_adjudication(api, {})
     assert duplicate["started"] is False
     assert duplicate["alreadyRunning"] is True
 
     release_worker.set()
-    job_thread = adjudication._ADJUDICATION_JOB_THREAD
+    job_thread = adjudication_run._ADJUDICATION_JOB_THREAD
     assert job_thread is not None
     job_thread.join(timeout=5)
 
@@ -168,7 +165,7 @@ def test_run_registry_conflict_adjudication_writes_incremental_progress(
     # _build_family_adjudication (decide leaf) resolves _probe_row from the decide module.
     monkeypatch.setattr(adjudication_decide, "_probe_row", fake_probe)
 
-    result = adjudication.run_registry_conflict_adjudication(
+    result = adjudication_run.run_registry_conflict_adjudication(
         api,
         {
             "runId": "run-1",

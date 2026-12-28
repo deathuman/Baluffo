@@ -71,6 +71,7 @@ from src.jobs.common.contracts_source_policy_recommendations import (
 from src.jobs.common.contracts_static_suppression_policy import (
     refresh_static_suppression_policy_with_current_evidence,
 )
+from src.jobs.common.dedup_evidence_bundle_report import build_dedup_evidence
 from src.jobs.feed_reconciliation_lock import (
     ReconciliationLockTimeout,
     clear_finalize_pending,
@@ -101,7 +102,6 @@ from src.jobs.reporting_board_results import (
     build_board_result_rows,
     merge_board_state_health,
 )
-from src.jobs.reporting_dedup_evidence import build_dedup_evidence
 from src.jobs.reporting_queues import (
     count_site_changed_diagnosed_sources,
     count_site_changed_missing_old_url_sources,
@@ -119,15 +119,13 @@ from src.jobs.row_payload import (
     mutable_payload,
     row_payload,
 )
-from src.jobs.state_lifecycle import (
+from src.jobs.state_lifecycle_normalization import (
     lifecycle_archive_state_path as lifecycle_archive_state_path,
 )
-from src.jobs.state_lifecycle import (
+from src.jobs.state_lifecycle_normalization import (
     read_job_lifecycle_state as read_job_lifecycle_state,
 )
-from src.jobs.state_lifecycle import (
-    write_job_lifecycle_state,
-)
+from src.jobs.state_lifecycle_normalization import write_job_lifecycle_state
 from src.jobs.state_source_records import derive_source_health_fields
 from src.jobs.state_source_state import (
     update_source_state_rows,

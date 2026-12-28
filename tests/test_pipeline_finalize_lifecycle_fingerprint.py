@@ -19,7 +19,7 @@ import pytest
 
 from src.jobs.feed_reconciliation_lock import jobs_feed_reconciliation_lock
 from src.jobs.pipeline_finalize import _serialize_jobs_feed_reconciliation
-from src.jobs.state_lifecycle import (
+from src.jobs.state_lifecycle_normalization import (
     lifecycle_state_fingerprint,
     read_job_lifecycle_state,
     write_job_lifecycle_state,

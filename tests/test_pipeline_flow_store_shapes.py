@@ -16,7 +16,7 @@ import pytest
 import src.bridge.job_availability_service as availability_service_module
 import src.bridge.task_launch_jobs_feed as jobs_feed_module
 from src.bridge.job_availability_service import JobAvailabilityService
-from src.jobs.state_lifecycle import read_job_lifecycle_state
+from src.jobs.state_lifecycle_normalization import read_job_lifecycle_state
 from src.shared.json_io import read_json
 from tests.helpers.lifecycle_owner_checks import assert_no_tombstone_points_at_archived_row
 from tests.helpers.pipeline_store_shapes import (

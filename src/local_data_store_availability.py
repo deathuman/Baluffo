@@ -12,7 +12,10 @@ from src.jobs.availability_identity import (
     read_identity_quarantine,
 )
 from src.jobs.common.url import fingerprint_url
-from src.jobs.state_lifecycle import lifecycle_state_fingerprint, read_job_lifecycle_state
+from src.jobs.state_lifecycle_normalization import (
+    lifecycle_state_fingerprint,
+    read_job_lifecycle_state,
+)
 from src.shared.json_io import read_json
 from src.shared.utils import now_iso
 

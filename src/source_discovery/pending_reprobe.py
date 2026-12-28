@@ -36,8 +36,7 @@ from src.source_registry_auto_approval import (
     row_has_weak_signal,
 )
 from src.source_registry_board_identity import find_active_host_duplicate, find_board_duplicate
-from src.source_registry_identity import source_identity
-from src.source_registry_probe_endpoint import with_probe_endpoint
+from src.source_registry_identity import source_identity, with_probe_endpoint
 from src.source_registry_review import probe_evidence
 
 from .config import PENDING_REPROBE_PER_RUN, PENDING_REPROBE_TIME_SLICE_S

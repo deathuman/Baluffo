@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from src.jobs import pipeline_finalize
 from src.jobs.preserved_run_identity import read_preserved_run_identity
-from src.jobs.state_lifecycle import read_job_lifecycle_archive_state
+from src.jobs.state_lifecycle_normalization import read_job_lifecycle_archive_state
 
 
 def test_final_source_rows_skips_blank_names_and_dedupes_source_reports() -> None:

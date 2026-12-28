@@ -18,7 +18,10 @@ from src.jobs.lifecycle_removal_owner import (
     repair_lifecycle_tombstones_on_startup,
     sync_tombstones_with_lifecycle,
 )
-from src.jobs.state_lifecycle import read_job_lifecycle_state, write_job_lifecycle_state
+from src.jobs.state_lifecycle_normalization import (
+    read_job_lifecycle_state,
+    write_job_lifecycle_state,
+)
 from src.shared.json_io import gzip_backed_json_storage_path, read_json
 from src.storage import BaluffoStore, JobRuntimeStore
 from tests.helpers.pipeline_store_shapes import make_store_row

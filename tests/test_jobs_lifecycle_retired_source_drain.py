@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.jobs.models import CanonicalJob
-from src.jobs.state_lifecycle import apply_job_lifecycle_state
+from src.jobs.state_lifecycle_orchestration import apply_job_lifecycle_state
 
 FINISHED_AT = "2026-04-30T12:00:00+00:00"
 

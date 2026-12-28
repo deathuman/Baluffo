@@ -15,6 +15,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from dataclasses import dataclass
 from threading import BoundedSemaphore, Lock
 from typing import Any, cast
 
@@ -50,6 +51,21 @@ _MIDRUN_BROWSER_PROBE_INTERVAL_SECONDS = 60
 # One probe plus one bounded retry. A browser that cannot render twice in a row is an
 # environment failure for this run, not demand worth spending on every browser source.
 _BROWSER_PREFLIGHT_MAX_ATTEMPTS = 2
+
+
+@dataclass(frozen=True)
+class SourceExecutionStageConfig:
+    max_workers: int
+    timeout_s: int
+    retries: int
+    backoff_s: float
+    static_detail_concurrency: int
+    google_sheets_redirect_concurrency: int
+    started_at: str
+    show_progress: bool
+    force_refresh_all: bool
+    browser_fallback_cooldown_minutes: int
+    browser_fallback_max_workers: int = common_config.DEFAULT_BROWSER_FALLBACK_MAX_WORKERS
 
 
 class SourceCeilingExceeded(TimeoutError):
