@@ -1,6 +1,6 @@
 # Baluffo Codebase Complexity, Duplication, Legacy and Test Shape (2026-12-27)
 
-Measured on local `main` tree (`81a4e959`, release 0.3.114; tag `v0.3.114`). Read-only check; no tracked file was changed.
+Final state: local `main` at `b8ba6640` (2026-12-28), after the gate decisions and implementations summarised in §0. The detailed measurements in §1-§3 and the baseline table in §4 describe the `81a4e959` snapshot (release 0.3.114; tag `v0.3.114`) unless marked "Final (2026-12-28)"; §0 records the final outcome, final counts and what is still open.
 Baseline: `_out/codebase-complexity-2026-12-25.md` (snapshot `8d3df910`, 2026-12-25), `_out/codebase-architecture-2026-12-25.md` (`8e8d302e`), `_out/codebase-complexity-verification-2026-12-25.md`.
 Where useful, the old snapshot was extracted read-only to a temp folder and re-measured with the same script, so old-versus-new numbers are apples to apples.
 The working tree had three pre-existing changes that were ignored: `M tests/frontend/unit/action-center-render.test.mjs`, `M tests/frontend/unit/action-center-storage-diagnostics.test.mjs`, `?? tools/coverage_pool_audit.py`. During report writing, five more files changed on disk outside this task (mtimes 15:26-15:31; `src/bridge/data_quality_service.py`, `src/bridge/job_availability_service.py`, `src/bridge/task_launch_jobs_feed.py`, `tests/bridge/test_job_availability_sweep.py`, `tests/bridge/test_job_availability_sweep_flow_store_shapes.py`, +290/-29 according to `git diff --stat`). Those files were not edited, staged, or reverted by this task; all numbers below describe the committed `81a4e959` state measured before those edits.
@@ -8,7 +8,71 @@ No test suite was run, no UI was viewed, and the Umbrel host or other installed 
 
 ---
 
-## 1. Headline Findings
+## 0. Final Outcome at `b8ba6640` (2026-12-28)
+
+Local `main` is at `b8ba6640` (`Remove seven thin re-export modules`), after the four requested pushed commits below. Ten earlier commits between the `81a4e959` baseline and `e967da17` (`62617512` through `dcd220b9`) added product/data-quality changes and two shared-helper cleanups (`80215fb0`, `dcd220b9`); final counts include them.
+
+### 0.1 Four pushed commits
+
+| Commit | What it changed |
+|---|---|
+| `e967da17` | **Use shared leftover-runs estimate in pending reprobe and reporting.** Replaced local leftover-runs math in `src/jobs/pipeline_source_results.py`, `src/source_discovery/pending_reprobe.py` and `src/source_discovery/reporting_progress.py` with `estimated_runs_to_clear` from `src/shared/fetch_report_progress.py`; ratcheted the LOC baseline. 4 files, +7/-20. |
+| `e2b8d75c` | **Remove legacy generation row counting from storage cleanup (L3).** Dropped legacy generation row-count helpers and the deadline count path from `src/storage/baluffo_store.py` and `src/storage/job_runtime.py`; cleanup preview now uses cached generation stats or sample lower bounds, and metadata reports unknown row counts when stats are missing. Updated `docs/storage-contract.md`, storage tests and LOC baseline. 6 files, +34/-250. |
+| `c978b652` | **Remove legacy frontend compatibility branches (L4).** Removed six legacy branches: bootstrap marker handling, summary-only fetcher and discovery progress derivation (`admin/domain/progress.js`), runId-less run dedupe (`admin/domain/runs.js`), legacy seen-row pk rebuild (`jobs/app/cache.js`), legacy hold-time fallback (`admin/app/action-center.js`), and the deprecated desktop version hydrate alias (`shared/app-version.js`). **Kept** the `execCommand` clipboard fallback in `frontend/admin/app/action-center.js:860-885` for plain-HTTP browser access. Updated frontend tests, `knip.jsonc` and LOC baseline. 16 files, +99/-237. |
+| `0055df30` | **Record compatibility gate decisions in complexity report.** Added the 2026-12-28 keep/remove decisions to the gate table and recommendations in this report. 1 file, +374. |
+
+### 0.2 Gate decisions and what was done
+
+| Item | Final outcome |
+|---|---|
+| **L3** | **Removed** in `e2b8d75c`: legacy generation counts and deadline count path are gone; docs, tests and LOC baseline updated. |
+| **L4** | **Removed** in `c978b652`: all six legacy frontend branches listed above. Exception kept on purpose: `execCommand` clipboard fallback in `frontend/admin/app/action-center.js:860-885` for non-secure plain-HTTP LAN access (`192.168.50.61:8877`). |
+| **L1** | **Kept** because old queue names still exist. `LEGACY_BROWSER_FALLBACK_QUEUE_FILENAME` remains in `src/jobs/common/browser_fallback_queue_diagnostics.py:21` and `src/bridge/routes/get_ops_diagnostics.py:22,200`, with tests. |
+| **Seven thin re-export modules** | **Removed** in `b8ba6640`: `source_row_urls.py`, `source_registry_probe_endpoint.py`, `registry_conflict_adjudication.py`, `pipeline_stage_source_execution.py`, `desktop_update_constants.py`, `state_lifecycle.py`, `reporting_dedup_evidence.py` (386 lines total). Definitions moved to real owners: `urls_from_row` and `with_probe_endpoint` -> `source_registry_identity.py`; `start_registry_conflict_adjudication` and job state -> `registry_conflict_adjudication_run.py`; `SourceExecutionStageConfig` -> `pipeline_source_loop.py`; desktop update constants -> `desktop_update_manifest.py`; `state_lifecycle` callers/tests -> `state_lifecycle_*` leaves; `reporting_dedup_evidence` callers/tests -> `dedup_evidence_bundle_report.py` and `dedup_evidence_audit_gate_payload.py`. Callers and tests import the real modules; no aliases were kept; no source import of a removed module remains. Guardrails, `ruff.toml`, bundle lists, docs and LOC baseline updated. 119 files, +515/-690. |
+| **L2, L5, Gate C, D1, D2, E** | **Not removed; they remain on the cut list** with the gate statuses in §3.7 and §6.1. |
+
+### 0.3 Final counts and test counts at `b8ba6640`
+
+`python tools/repo_health/loc_budget.py --report` (tracked source extensions; docs/data excluded):
+
+| Area | Lines |
+|---|---:|
+| `src/` | 264,421 |
+| `tests/` | 380,893 |
+| `frontend/` | 57,633 |
+| `tools/` | 52,142 |
+| `scripts/` | 29,404 |
+| `styles/` | 12,282 |
+| `<root>` | 2,116 |
+| `probes/` | 758 |
+| **Tree total** | **799,649** |
+
+- **Final `src/` line count: 264,421; final `tests/` line count: 380,893; final tree line count: 799,649** (LOC budget source lines). `src/` has 760 tracked files (736 Python); all-file `wc -l` is 270,960. `tests/` has 1,738 tracked files (1,306 Python, 350 JS/MJS, 82 others/fixtures); all-file `wc -l` is 382,284.
+- Static test shape at `b8ba6640`: **9,202** Python `def test*` functions (baseline 9,181), **18** `Test*` classes, **1,778** JS `test()`/`it()` calls. Parametrization increases collected tests at run time; these are static counts.
+- Verification actually run for the removal work: focused Python tests **493 passed** over changed test files; after final import/format cleanup, **53** availability/bootstrap/store-shape tests and **38** desktop-update tests passed. The removal push passed the full pre-push gate (full precommit gate, vulture, mypy 2.3.1, eslint, repo guardrails, LOC baseline, complexity, `knip`, and **104** static ratchet tests). No full test suite was run; no UI/browser or host/installed-machine check was made.
+
+### 0.4 Earlier findings: fixed and remaining
+
+| Earlier finding | Final status |
+|---|---|
+| Seven thin re-export modules remained (386 lines) | **Fixed:** all seven removed in `b8ba6640`; definitions moved into real owners, no aliases, no source import remains. |
+| L3 legacy generation counts remained | **Fixed:** removed in `e2b8d75c`. |
+| L4 six frontend legacy branches remained | **Fixed:** removed in `c978b652`; the non-secure `execCommand` clipboard fallback is kept intentionally. |
+| Leftover-runs near-duplicate math | **Fixed:** shared `estimated_runs_to_clear` helper added in `dcd220b9` and used by pending reprobe/reporting in `e967da17`. |
+| Duplicate desktop process helpers and storage job close helpers | **Fixed:** shared in `80215fb0` (`src/ship/process_scope.py`, `src/bridge/storage_job_registry.py`). |
+| L1 legacy queue filename | **Remains, kept:** old queue names still exist. |
+| L2, L5, Gate C, D1, D2, E | **Remain** on the cut list (see §6.1). |
+| Last static facade back-import | **Remains:** `src/jobs/adapters/static_listing_rows.py:739` still imports `static_listing as _sl`. |
+| Largest classes/functions unsplit; large files remain | **Remains:** no architecture split; final files include `baluffo_store.py` 3,114, `job_availability_service.py` 3,238, `task_launch_jobs_feed.py` 2,090. |
+| Exact helper duplicates beyond fixed pairs | **Remain:** baseline audit listed 24 groups / 277 removable lines; the desktop-process and storage-close pairs were fixed by `80215fb0`, and remaining groups are still open. |
+| Import graph/cycles, lazy export tables, C901 baseline cleanup, vulture 60 candidates, 18 unreferenced JS exports, env-name audit | **Remain as baseline findings** unless touched above; not fully re-audited. The complexity baseline check passes. |
+| Local DB authority check only; no host/installed-machine audit | **Remains:** host/Umbrel/installed machines still unchecked. |
+
+**Remaining cut list at `b8ba6640`: L1, L2, L5, Gate C, D1, D2, E**, plus the still-open findings in §6.1.
+
+---
+
+## 1. Headline Findings (baseline at `81a4e959`; final status in §0)
 
 1. **The refactor removed a lot of code and left the large units intact.** The refactor window (`8d3df910..1c86b439`) deleted 10 `src/` modules (5,359 lines), 5 tools (802 lines), and 11 test files. `src/` went from 773 files / 274,095 lines to 763 files / 270,188 lines (-3,907). But the biggest units were not split: `BaluffoStore` class 2,826 lines (unchanged), `JobAvailabilityService` class 2,798 (was 2,785), and `finalize_pipeline_run` 649 lines (was 639; still #1 function).
 2. **Exact helper duplication fell only a little.** `src/` Python exact duplicate groups: 26 -> 24, lines across copies 607 -> 530, one-copy removable 316 -> 277 (rule confirmed on the old snapshot). The two removed groups are the `json_feed` reporting-helper pair (piece 01). The Admin storage renderer dedup landed: `storage-tables.js` 870 -> 822, `storage-diagnostic.js` 523 -> 476, plus `frontend/admin/render/storage-format.js` (59) = -36 lines across the pair. 24 private helper pairs/groups remain.
@@ -255,28 +319,32 @@ JS: `frontend/admin/render/storage-format.js` (59 lines) was extracted from `sto
 
 ### 3.7 Legacy and compatibility shims still left
 
-Gate wording follows `AGENTS.md:65-89`. **Gate decisions were given by Andrea on 2026-12-28 and are recorded in the table below.** The original recommendations are kept beside each decision for history. No compatibility removal was applied by this report.
+Gate wording follows `AGENTS.md:65-89`. **Gate decisions were given by Andrea on 2026-12-28 and the gated work was carried out in `e967da17`, `e2b8d75c`, `c978b652`, `0055df30` and `b8ba6640`.** Final outcomes are shown below; original recommendations are kept for history where useful. Remaining cut list: **L1, L2, L5, Gate C, D1, D2, E**.
 
 | Surface | Checked evidence | Gate status and recommendation |
 |---|---|---|
 | **Registry rollback to JSON / pre-cutover JSON mode** (earlier Cut C) | Rollback is refused once SQLite: `src/bridge/admin_task_lifecycle.py:117-122`, `src/bridge/sync_service.py:274-279`, `src/source_registry_publish.py:530`. Docs corrected: `docs/storage-contract.md:52,603,615`; other surfaces still roll back to JSON at `:603`. Pre-cutover `sourceRegistry=json` still supported (`src/source_registry_publish.py:133` default json; `src/bridge/registry_service.py:338`; 19 `src` files mention `authority_mode`). | **Decision (2026-12-28, Gate C): Keep temporarily** until an installed-machine audit shows that no old JSON-authority store remains. Then **Remove**. Original recommendation: Keep temporarily for the pre-cutover JSON read/move path, then Remove. Registry rollback itself is already refused, not kept. |
 | **jobsFeed SQLite rollback / JSON fallback** (Cut D) | `src/bridge/task_launch_jobs_feed.py:436,445`; `src/bridge/task_launch_api_contexts.py:196-206`. | **Decision (2026-12-28, Gate D1): Keep as safety exception.** Original recommendation: Keep as safety exception for rollback. |
 | **`jobs-unified.json` handoff** (Cut D) | 24 matches in 20 `src` files; 10 matches in 6 scripts; 283 matches in 62 tests. Contract condition: `docs/storage-contract.md:627` (SQLite pipeline generations, CLI alternative, SQLite generation rollback). | **Decision (2026-12-28, Gate D2): Keep temporarily** until the three conditions in `docs/storage-contract.md:627` are met. Then **Remove**. |
-| **L1: legacy evidence/queue fields** | `LEGACY_EVIDENCE_TYPE_MAP` is gone. `LEGACY_BROWSER_FALLBACK_QUEUE_FILENAME` remains: `src/jobs/common/browser_fallback_queue_diagnostics.py:21`; `src/bridge/routes/get_ops_diagnostics.py:22,200`; tests. | **Decision (2026-12-28, L1): Remove** if operator data has no old queue names. The old evidence-type map is already gone. Original recommendation: Remove if operator data has no old queue names. |
+| **L1: legacy evidence/queue fields** | `LEGACY_EVIDENCE_TYPE_MAP` is gone. `LEGACY_BROWSER_FALLBACK_QUEUE_FILENAME` remains: `src/jobs/common/browser_fallback_queue_diagnostics.py:21`; `src/bridge/routes/get_ops_diagnostics.py:22,200`; tests. | **Final (2026-12-28, L1): Kept** because old queue names still exist. The old evidence-type map is already gone. Original recommendation: Remove if operator data has no old queue names. L1 stays on the remaining cut list. |
 | **L2: schema-v1 availability identity quarantine** | `docs/storage-contract.md:38`; `src/jobs/availability_identity.py:839,851,884` (read/reconcile/write legacy shape); `schemaVersion` only writer at `:892`. | **Decision (2026-12-28, L2): Keep temporarily** while old files may exist. |
-| **L3: legacy generation counts** | `src/storage/job_runtime.py:1313,1656,1680`. | **Decision (2026-12-28, L3): Remove** if nothing breaks. Original recommendation: Keep temporarily until the retention window passes. |
-| **L4: frontend legacy branches (6)** | `frontend/jobs/app/feed-bootstrap-marker.js:41-92`; `frontend/admin/domain/progress.js:141,180`; `frontend/admin/domain/runs.js:194-218`; `frontend/jobs/app/cache.js:77`; `frontend/admin/app/action-center.js:409,873`; `frontend/shared/app-version.js:101` (deprecated). | **Decision (2026-12-28, L4): Remove** all six branches. |
+| **L3: legacy generation counts** | `src/storage/job_runtime.py` legacy helpers and `src/storage/baluffo_store.py` deadline count path removed. Cleanup preview uses cached generation stats or sample lower bounds; metadata reports unknown row counts when stats are missing (`docs/storage-contract.md` updated). | **Final (2026-12-28, L3): Removed** in `e2b8d75c`. Original recommendation: Keep temporarily until the retention window passes. |
+| **L4: frontend legacy branches (6)** | Removed in `c978b652`: bootstrap marker handling (`feed-bootstrap-marker.js`, `feed.js`), summary-only fetcher/discovery progress derivation (`admin/domain/progress.js`), runId-less run dedupe (`admin/domain/runs.js`), legacy seen-row pk rebuild (`jobs/app/cache.js`), legacy hold-time fallback (`admin/app/action-center.js`), deprecated desktop version hydrate alias (`shared/app-version.js`). | **Final (2026-12-28, L4): Removed** all six branches. Exception kept on purpose: `execCommand` clipboard fallback in `frontend/admin/app/action-center.js:860-885` for plain-HTTP browser access (`192.168.50.61:8877`). |
 | **L5: `BALUFFO_AVAILABILITY_DIRECT_ENFORCE` rollout flag** | `src/bridge/admin_entrypoint_services.py:193`, `src/bridge/api.py:623`, `src/jobs/availability_schedule.py:133,141`, `src/ship/desktop_app/launcher_flow.py:58`; `Dockerfile:46`. | **Decision (2026-12-28, L5): Keep as safety exception** until shadow mode is retired. |
 | **E (residual): frozen `admin-task-state.json` artifact** (Cut E) | Legacy importer mixin deleted. Residual: constants/binding `src/admin_bridge.py:187`, `src/bridge/admin_entrypoint_runtime.py:262`; cleanup reads/prunes `src/bridge/lifecycle_cleanup.py:910,936,982`, resets/clears `:1057,1077`; backup `src/bridge/runtime_backup.py:61`; seed `src/bridge/runtime_seed.py:101`; comments no longer call it liveness authority (`src/bridge/ops_api_core.py:391`, `src/bridge/run_history_api.py:73`, `src/bridge/session.py:554`); `ok`/`error` statuses still accepted at `src/bridge/task_abort_service.py:328`. 8 `src` files / 14 test files mention it. | **Decision (2026-12-28, Gate E): Keep temporarily** while old installs may hold the file. Later remove the binding, cleanup branches and old status tolerance together. |
-| **Thin re-export modules (7 of 8)** | `src/bridge/source_row_urls.py` 44 (2 refs); `src/source_registry_probe_endpoint.py` 52 (4 refs); `src/bridge/registry_conflict_adjudication.py` 98 (41 refs); `src/jobs/pipeline_stage_source_execution.py` 39 (9 refs); `src/ship/desktop_update_constants.py` 103 (9 refs); `src/jobs/state_lifecycle.py` 38 (59 refs); `src/jobs/reporting_dedup_evidence.py` 12 (34 refs). Total 386 lines. `data_fixes_sync.py` and `desktop_update.py` are gone. | **Decision (2026-12-28, thin re-export modules): Remove all seven** (386 lines). |
+| **Thin re-export modules (7 of 8)** | Removed in `b8ba6640`: `src/bridge/source_row_urls.py` (44), `src/source_registry_probe_endpoint.py` (52), `src/bridge/registry_conflict_adjudication.py` (98), `src/jobs/pipeline_stage_source_execution.py` (39), `src/ship/desktop_update_constants.py` (103), `src/jobs/state_lifecycle.py` (38), `src/jobs/reporting_dedup_evidence.py` (12); 386 lines total. Definitions moved to real owners: `urls_from_row`/`with_probe_endpoint` -> `source_registry_identity.py`; `start_registry_conflict_adjudication` and job state -> `registry_conflict_adjudication_run.py`; `SourceExecutionStageConfig` -> `pipeline_source_loop.py`; desktop update constants -> `desktop_update_manifest.py`; `state_lifecycle` callers/tests -> `state_lifecycle_*` leaves; `reporting_dedup_evidence` -> `dedup_evidence_bundle_report.py`/`dedup_evidence_audit_gate_payload.py`. No aliases; no source import remains. | **Final (2026-12-28, thin re-export modules): Removed all seven** in `b8ba6640` (119 files, +515/-690; docs, guardrails, bundle lists, `ruff.toml` and LOC baseline updated). |
 | **Last static facade back-import** | `src/jobs/adapters/static_listing_rows.py:739` (`from src.jobs.adapters import static_listing as _sl`, rendered-card helper). Six others removed. | **Ready internal cleanup** if tests cover the direct import; not a public compatibility surface. |
 | **`_compat.py` 9 lines** | `src/ship/desktop_app/_compat.py` (9 lines). | Keep; tiny, unchanged. |
 | **Current JSON exports and API payloads** | `jobs-unified-light.json`, `jobs-unified-startup.json`, Admin/Jobs route payloads, saved/profile shapes. | Current product contracts, not legacy. Keep. |
 | **Local DB authority rows** | Read-only check of `data/baluffo-runtime.db`: 6 rows in `storage_authority_modes`, all `sqlite`, `default-sqlite-authority`; 16 tables; `source_registry_state` 1 row; registry rows and tombstones 0. | No legacy authority mode locally. Host/Umbrel and installed machines not checked. |
 
-### 3.8 Test suite shape (static counts; no suite run)
+**Remaining cut list at `b8ba6640`: L1, L2, L5, Gate C, D1, D2, E.** The older evidence in the table above for L2, L5, Gate C, D1, D2, E, the last static facade back-import, and the local DB check remains unchanged.
 
-Method: `git ls-files tests`, `wc -l`, AST scan for `def test*` and `Test*` classes and decorators, regex scan for `@pytest.mark.skip*`/`skipif` and slow markers, regex scan for JS `test(`/`it(`. Counts are static, not collected or executed. The earlier report's process notes cite a single-session lock in `tests/conftest.py`; no test run was attempted here.
+### 3.8 Test suite shape (final static counts at `b8ba6640`)
+
+**Final static counts at `b8ba6640`:** 1,738 files (1,306 Python, 350 JS/MJS, 82 others/fixtures), **380,893 source lines** (LOC budget; all-file `wc -l` 382,284), **9,202** Python `def test*` functions, **18** `Test*` classes, **1,778** JS `test()`/`it()` calls. `tests/` has 380,893 lines in the LOC budget. Focused tests and gates ran for the removal work (see §0.3); the full suite was not run, so passed/skipped/duration totals for the whole suite are still not measured.
+
+The baseline (`81a4e959`) method and counts follow: `git ls-files tests`, `wc -l`, AST scan for `def test*` and `Test*` classes and decorators, regex scan for `@pytest.mark.skip*`/`skipif` and slow markers, regex scan for JS `test(`/`it(`. Counts are static, not collected or executed. The earlier report's process notes cite a single-session lock in `tests/conftest.py`; no test run was attempted for the baseline.
 
 - Files: 1,722 total / 380,638 lines (was 1,726 / 379,642): 1,301 Python, 350 JS/MJS, 71 others (fixtures/helpers/data).
 - Python: 9,181 `def test*` functions (was 9,158; parametrization increases collected tests at run time; helper functions named `test*` can be included in this static count); 18 `Test*` classes. JS: 1,778 `test()`/`it()` calls (static).
@@ -289,6 +357,25 @@ Method: `git ls-files tests`, `wc -l`, AST scan for `def test*` and `Test*` clas
 ---
 
 ## 4. Earlier Findings Check (one by one)
+
+### 4.1 Final status after 2026-12-28 work
+
+| Earlier finding | Final status |
+|---|---|
+| Seven thin re-export modules remained (386 lines) | **Fixed:** all seven removed in `b8ba6640`; definitions moved into real owners, no aliases, no source import remains. |
+| L3 legacy generation counts remained | **Fixed:** removed in `e2b8d75c`. |
+| L4 six frontend legacy branches remained | **Fixed:** removed in `c978b652`; the non-secure `execCommand` clipboard fallback is kept intentionally. |
+| Leftover-runs near-duplicate math | **Fixed:** shared `estimated_runs_to_clear` helper added in `dcd220b9` and used by pending reprobe/reporting in `e967da17`. |
+| Duplicate desktop process helpers and storage job close helpers | **Fixed:** shared in `80215fb0` (`src/ship/process_scope.py`, `src/bridge/storage_job_registry.py`). |
+| L1 legacy queue filename | **Remains, kept:** old queue names still exist. |
+| L2, L5, Gate C, D1, D2, E | **Remain** on the cut list (see §6.1). |
+| Last static facade back-import | **Remains:** `src/jobs/adapters/static_listing_rows.py:739` still imports `static_listing as _sl`. |
+| Largest classes/functions unsplit; large files remain | **Remains:** no architecture split; final files include `baluffo_store.py` 3,114, `job_availability_service.py` 3,238, `task_launch_jobs_feed.py` 2,090. |
+| Exact helper duplicates beyond fixed pairs | **Remain:** baseline audit listed 24 groups / 277 removable lines; the desktop-process and storage-close pairs were fixed by `80215fb0`, and remaining groups are still open. |
+| Import graph/cycles, lazy export tables, C901 baseline cleanup, vulture 60 candidates, 18 unreferenced JS exports, env-name audit | **Remain as baseline findings** unless touched above; not fully re-audited. The complexity baseline check passes. |
+| Local DB authority check only; no host/installed-machine audit | **Remains:** host/Umbrel/installed machines still unchecked. |
+
+**The table below is the `81a4e959` baseline check** and should be read with §0 and §4.1 for final status.
 
 | Earlier finding (2026-12-25) | State now | Evidence |
 |---|---|---|
@@ -326,13 +413,13 @@ Method: `git ls-files tests`, `wc -l`, AST scan for `def test*` and `Test*` clas
 
 ---
 
-## 5. New Hotspots or Risks the Refactor Added
+## 5. New Hotspots or Risks the Refactor Added (baseline at `81a4e959`; final status in §0)
 
 - **Startup can now halt on a registry move failure and persist a refusal marker.** `refuse_source_registry_writes` writes `.source-registry-write-refused` (`source_registry_write_lock.py:81-89`), `_halt_startup_authority_move` logs and raises `SourceRegistryAuthorityMoveRefusedError` (`admin_task_runtime.py:350-386`), and later startup returns use `persisted_refusal` (`admin_task_runtime.py:426-435`). This is intended fail-closed behavior, but it is a new operational state on disk. `clear_source_registry_write_refusal` (`source_registry_write_lock.py:92-99`) is the only clearer; no operator CLI path was checked. Tests were not run here.
 - **Registry safety modules grew.** `source_registry_write_lock.py` 120 -> 195 (+75), `source_registry_authority_apply.py` 853 -> 927 (+74), `source_registry_io_paths.py` 412 -> 468 (+56), `registry_service.py` 1,728 -> 1,765 (+37), `source_registry_publish.py` +12, `admin_task_runtime.py` -133 (removed seed-sync flow; size fell). New helper surface is small and mostly below 40 lines.
 - **Only 3 new functions >=40 lines** (vs 30 removed), largest `_fetch_json_feed_payload_with_meta` 79 at `json_feed.py:280`, `_build_leftover_summary` 68, `build_fetch_leftover_summary` 51. New >10 C901 only `trigger_source_check` 11 (within baseline).
 - **Files that grew most after the refactor**: `orchestrator_finalize.py` +156, `location.py` +123, `pipeline_source_results.py` +109, `community/__init__.py` +97, `json_feed.py` +88, `static_listing_runner.py` +77, `static_listing_traversal.py` +62, `pipeline_finalize.py` +60, `reporting_summary.py` +53, `pattern_probe_budget.py` +49, `dayforce.py` +44. Most growth is pagination/leftover-reporting logic added after `1c86b439`. No unit-size gate was crossed; `finalize_pipeline_run` is the only top function that grew (+10).
-- **New near-duplicate math**: leftover-run estimate in `reporting_summary.py:266-272` and `orchestrator_finalize.py:422-426`. Both compute `max(1, (remaining + cleared - 1) // cleared)` or 0/None; one helper can own it after checking payload semantics.
+- **New near-duplicate math (fixed in final work)**: leftover-run estimate in `reporting_summary.py:266-272` and `orchestrator_finalize.py:422-426` computed the same formula. Shared `estimated_runs_to_clear` helper added in `dcd220b9` and used by pending reprobe/reporting in `e967da17` (§0.4).
 - **Whitelist noise increased**: two new unused-parameter entries `entry_type` in callback signatures (`sync_service.py:1036`, `sync_task_flow.py:40`); `whitelist.py` +10/-5. The whitelist also adds the new refusal-clear function and path constants; it removes three deleted legacy-function names.
 - **Frozen admin-task-state artifact remains** after the legacy importer was deleted; `lifecycle_cleanup.py` still reads/prunes it (`:910,936,982`) and resets it (`:1057,1077`). Treat as gated residue, not an active new feature.
 - **Test growth**: +7 test files; new snapshot/read/refusal coverage tests (`test_registry_read_snapshot.py`, `test_finalize_pending_sweep_cleanup.py`, `test_finalize_alias_lifecycle.py`, `test_verification_overdue_publish_integrity.py`); total test lines +996. No runtime result was measured here.
@@ -340,6 +427,22 @@ Method: `git ls-files tests`, `wc -l`, AST scan for `def test*` and `Test*` clas
 ---
 
 ## 6. Worth Cutting or Deduplicating Next (short list)
+
+### 6.1 Final remaining list at `b8ba6640`
+
+**Remaining cut list: L1, L2, L5, Gate C, D1, D2, E.**
+
+1. **L1** — kept because old queue names still exist: `LEGACY_BROWSER_FALLBACK_QUEUE_FILENAME` remains in `src/jobs/common/browser_fallback_queue_diagnostics.py:21` and `src/bridge/routes/get_ops_diagnostics.py:22,200` (tests too). Remove later only after operator data has no old queue names.
+2. **L2** — keep temporarily while old schema-v1 availability identity files may exist (`docs/storage-contract.md:38`; `availability_identity.py` read/reconcile/write legacy shape).
+3. **L5** — keep `BALUFFO_AVAILABILITY_DIRECT_ENFORCE` as a safety exception until shadow mode is retired (`admin_entrypoint_services.py`, `api.py`, `availability_schedule.py`, `launcher_flow.py`, `Dockerfile`).
+4. **Gate C** — keep pre-cutover `sourceRegistry=json` temporarily until an installed-machine audit shows no old JSON-authority store remains; rollback after SQLite is already refused.
+5. **D1** — keep jobsFeed SQLite rollback as a safety exception.
+6. **D2** — keep `jobs-unified.json` handoff temporarily until the three conditions in `docs/storage-contract.md:627` are met.
+7. **E** — keep the frozen `admin-task-state.json` binding, cleanup branches and `ok`/`error` tolerance temporarily while old installs may hold the file; remove them together later.
+8. **Still-open non-gate findings:** the last static facade back-import at `src/jobs/adapters/static_listing_rows.py:739`; largest classes/functions unsplit (`baluffo_store.py` 3,114 lines, `job_availability_service.py` 3,238, `task_launch_jobs_feed.py` 2,090); exact helper duplication beyond the pairs fixed in `80215fb0`, `dcd220b9` and `e967da17` (baseline 24 groups / 277 removable lines; remaining helper groups still open); import cycles/hubs and lazy export tables; C901 baseline stale-key cleanup (complexity gate passes); vulture 60 candidates and 18 unreferenced JS exports (not re-audited); host/Umbrel/live installed-machine audit; full test suite, UI/browser and timing checks not run.
+9. **Done in the final work (no longer on the cut list):** all seven thin re-export modules removed (`b8ba6640`), L3 removed (`e2b8d75c`), L4 six legacy frontend branches removed with the non-secure `execCommand` clipboard fallback kept (`c978b652`), leftover-runs math shared (`dcd220b9`, `e967da17`), desktop process scope and storage job close helpers shared (`80215fb0`).
+
+### 6.2 Baseline short list (81a4e959; superseded by 6.1 where different)
 
 1. **24 exact private helper groups in `src/` (277 removable lines).** Lowest-risk pairs: `desktop_app/process.py` + `runtime_launcher.py` process helpers (30 + 22 + 14 = 66 lines, 33 removable); `storage_rebuild.py::close_storage_rebuild_jobs` = `storage_reclaim.py::close_storage_reclaim_jobs` (14); static plugin `_parse_html` pairs `cdprojektred.py` = `remedy.py` (20) and `larian.py` = `supercell.py` (12); `container_gateway.py::_coerce_port` = `container_server.py::_coerce_port` (12); `storage_health.py::_env_int` = `source_discovery/config.py::env_int` (12); `desktop_update_service.py::_as_bytes_dict` = `desktop_update_shared.py::_as_bytes_dict` (12). Move each to one private leaf, keep names/payloads identical, update test patch points. Check each pair for test monkeypatching first; the pairs in `contracts_*` / `source_registry_policy` / `social` may sit on test-pinned seams.
 2. **Consolidate the leftover-runs estimate helper** (`reporting_summary.py:266-272` and `orchestrator_finalize.py:422-426`); small, new, and identical arithmetic. Verify the None/0 edge behavior stays the same.
@@ -364,7 +467,9 @@ Gate decisions were recorded by Andrea on 2026-12-28 in the 3.7 table. This repo
 
 ## 7. Limitations
 
-- **No test suite was run** (per request and the single-session lock note in `tests/conftest.py`). All test counts, skip counts, slow counts, and duplicate/typing checks are static; passed/skipped/duration numbers are not measured.
+**Final update (2026-12-28, `b8ba6640`).** Focused Python tests and full precommit/pre-push gates ran for the removal work and passed as recorded in §0.3; **no full test suite, UI/browser check, timing run, or live host/installed-machine check was run**. Final line, file and static test counts were measured on `b8ba6640`; the complexity audit metrics not touched by the gate work (import graph, vulture, JS export counts, C901 count/stale keys beyond the passing baseline gate, full duplicate-group recount) were not fully re-audited and retain the `81a4e959` baseline values. The report commit changes only the two report files; the three pre-existing working-tree changes (`M tests/frontend/unit/action-center-render.test.mjs`, `M tests/frontend/unit/action-center-storage-diagnostics.test.mjs`, `?? tools/coverage_pool_audit.py`) were left untouched. The baseline limitations below describe the `81a4e959` audit.
+
+- **No test suite was run for the baseline audit** (per request and the single-session lock note in `tests/conftest.py`). All test counts, skip counts, slow counts, and duplicate/typing checks are static; passed/skipped/duration numbers are not measured.
 - **No UI or browser check was done.** Frontend JS function spans are regex-based estimates; 8 controller spans were re-measured and match the earlier values; `storage-breakdown.js` is byte-unchanged so its prior 1,690 single-controller span is carried forward, not re-measured.
 - **No live host/container/installed-machine check.** Only a read-only query of the local `data/baluffo-runtime.db` was run (16 tables; 6 SQLite authority rows). The Umbrel host at 0.3.114 was not queried.
 - **Import graph is static AST only** (same resolver as 2026-12-25, slightly different reachability count from the earlier report: 592 current). Dynamic imports, lazy `__getattr__` tables and `importlib` usage are not followed. Longest chain was not recomputed.
