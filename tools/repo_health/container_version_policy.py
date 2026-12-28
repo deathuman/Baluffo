@@ -52,8 +52,10 @@ VERSION_FILES = ("src/app_version.py",)
 # config, AI continuity notes, and deployment metadata consumed outside the
 # container. Everything else (src/, frontend/, runtime scripts, Dockerfile,
 # requirements, data/contracts, data/defaults, ...) is shipped code.
-# Keep this superset of the container workflow's `paths` filter so the gate and
-# the republish trigger stay aligned.
+# Keep this superset of the container workflow's pull_request `paths` filter so
+# the gate and the PR build trigger stay aligned. The main push trigger is
+# narrower: it runs only when the release version moves (`src/app_version.py`),
+# because ordinary fixes stay on the released version.
 #
 # `memory/**` is here because continuity notes are not runtime inputs: nothing
 # under src/ or scripts/ reads them. While it was shipped, committing a note
@@ -79,6 +81,10 @@ NON_SHIPPED_PATTERNS = (
     # `.dockerignore` already keeps them out of the image. A state-only commit
     # must not count as shipped code or trigger a container republish attempt.
     ".state/**",
+    # `_out/` holds gitignored evidence plus two tracked reports, and
+    # `.dockerignore` excludes the tree. A report commit is not shipped code and
+    # must not trigger a container build.
+    "_out/**",
     ".github/**",
     "README.md",
     "CONTRIBUTING.md",

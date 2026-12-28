@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 from src import source_sync as sync
 
@@ -67,6 +68,24 @@ def test_validator_accepts_representative_fixture() -> None:
     result = _run_validator(FIXTURE)
     assert result.returncode == 0
     assert f"{FIXTURE}: ok" in result.stdout
+
+
+def test_pre_push_gate_runs_the_validate_source_sync_workflow_command() -> None:
+    """The pre-push gate runs the exact command the validate-source-sync workflow runs."""
+    workflow = yaml.safe_load(
+        (ROOT / ".github" / "workflows" / "validate-source-sync.yml").read_text(encoding="utf-8")
+    )
+    steps = workflow["jobs"]["validate"]["steps"]
+    workflow_command = next(
+        str(step["run"])
+        for step in steps
+        if "validate_source_sync.py" in str(step.get("run") or "")
+    ).strip()
+    package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+    assert package["scripts"]["check:source-sync"] == workflow_command
+    hook = (ROOT / ".githooks" / "pre-push").read_text(encoding="utf-8")
+    assert hook.count("npm run check:source-sync") == 1
+    assert 'run_timed_command "check:source-sync" npm run check:source-sync' in hook
 
 
 def test_github_api_version_constant_is_used_in_headers() -> None:

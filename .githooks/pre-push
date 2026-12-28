@@ -98,6 +98,26 @@ run_timed_command_background() {
   bg_specs="${bg_specs} ${bg_pid}|${phase_name}|${output_path}"
 }
 
+should_check_published_version() {
+  zero_sha="0000000000000000000000000000000000000000"
+  if [ -z "${main_local_sha:-}" ] || [ -z "${main_remote_sha:-}" ]; then
+    return 0
+  fi
+  if [ "$main_remote_sha" = "$zero_sha" ]; then
+    if git cat-file -e "${main_local_sha}:src/app_version.py" 2>/dev/null; then
+      return 0
+    fi
+    return 1
+  fi
+  if ! git cat-file -e "${main_remote_sha}^{commit}" 2>/dev/null; then
+    return 0
+  fi
+  if git diff --quiet "$main_remote_sha" "$main_local_sha" -- src/app_version.py 2>/dev/null; then
+    return 1
+  fi
+  return 0
+}
+
 run_full_ci_checks() {
   full_gate_start_ms="$(ms_now)"
   bg_specs=""
@@ -186,6 +206,8 @@ fi
 need_gate=0
 refs_context=""
 branch_ref=""
+main_local_sha=""
+main_remote_sha=""
 HOOK_PID=$$
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
@@ -200,6 +222,8 @@ do
     refs/heads/main)
       need_gate=1
       branch_ref="${remote_ref}"
+      main_local_sha="$local_sha"
+      main_remote_sha="$remote_sha"
       ;;
     refs/tags/v*)
       # A release tag is the highest-stakes push in the repo: it publishes the
@@ -244,6 +268,47 @@ if [ "$need_gate" -eq 1 ]; then
     log_timing "pre-push-end" "$warm_status" "$warm_elapsed_ms"
     log_timing_csv "pre-push-end" "$warm_elapsed_ms" "$warm_status" "$branch_ref"
     exit "$warm_status"
+  fi
+
+  # The validate-source-sync workflow runs the script directly, not through pytest,
+  # so a broken import in it can only fail in that workflow. Run the same command here.
+  echo "Checking the source-sync snapshot contract before pushing to main..."
+  if run_timed_command "check:source-sync" npm run check:source-sync; then
+    source_sync_status=0
+  else
+    source_sync_status=$?
+  fi
+  if [ "$source_sync_status" -ne 0 ]; then
+    hook_end_ms="$(ms_now)"
+    end_elapsed_ms="$((hook_end_ms - hook_start_ms))"
+    log_timing "pre-push-end" "$source_sync_status" "$end_elapsed_ms"
+    log_timing_csv "pre-push-end" "$end_elapsed_ms" "$source_sync_status" "$branch_ref"
+    exit "$source_sync_status"
+  fi
+
+  # Build Container refuses to republish an already-published version before Buildx.
+  # It now runs on main pushes only when src/app_version.py changes, because ordinary
+  # fixes stay on the released version. Run the same strict registry guard here only
+  # for those pushes; tag pushes stay exempt like the workflow, because the Release
+  # workflow's container job is the deliberate publish.
+  if [ "$branch_ref" = "refs/heads/main" ]; then
+    if should_check_published_version; then
+      echo "Checking that the current app version is not already published on GHCR..."
+      if run_timed_command "check:published-version" npm run check:published-version:strict; then
+        published_version_status=0
+      else
+        published_version_status=$?
+      fi
+      if [ "$published_version_status" -ne 0 ]; then
+        hook_end_ms="$(ms_now)"
+        end_elapsed_ms="$((hook_end_ms - hook_start_ms))"
+        log_timing "pre-push-end" "$published_version_status" "$end_elapsed_ms"
+        log_timing_csv "pre-push-end" "$end_elapsed_ms" "$published_version_status" "$branch_ref"
+        exit "$published_version_status"
+      fi
+    else
+      echo "Skipping the published-version check because the version did not change (src/app_version.py is unchanged since ${main_remote_sha})."
+    fi
   fi
 
   echo "Running CI-parity pre-commit gate before pushing to main..."

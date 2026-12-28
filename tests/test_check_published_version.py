@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import re
+import shutil
+import subprocess
 from pathlib import Path
 from typing import cast
 from urllib.error import HTTPError
@@ -204,3 +207,122 @@ def test_build_workflow_refuses_to_republish_a_published_version() -> None:
 
     names = [str(step.get("name") or "") for step in steps]
     assert names.index(str(gate["name"])) < names.index("Build and publish (main / tags)")
+
+
+def test_pre_push_gate_runs_the_strict_published_version_guard_on_version_change() -> None:
+    """The local push gate runs the Build Container guard only when the version changes."""
+    steps = _build_workflow_steps()
+    gate = next(
+        step for step in steps if "check_published_version.py" in str(step.get("run") or "")
+    )
+    workflow_command = str(gate["run"]).strip()
+    assert workflow_command == "python scripts/check_published_version.py --strict"
+    package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+    assert package["scripts"]["check:published-version:strict"] == workflow_command
+    hook = (ROOT / ".githooks" / "pre-push").read_text(encoding="utf-8")
+    assert hook.count("npm run check:published-version:strict") == 1
+    assert 'if [ "$branch_ref" = "refs/heads/main" ]; then' in hook
+    assert "if should_check_published_version; then" in hook
+    assert ('git diff --quiet "$main_remote_sha" "$main_local_sha" -- src/app_version.py') in hook
+    assert "Skipping the published-version check because the version did not change" in hook
+    guarded_branch = hook.split("if should_check_published_version; then", 1)[1].split("else", 1)[0]
+    assert (
+        'run_timed_command "check:published-version" npm run check:published-version:strict'
+    ) in guarded_branch
+
+
+def test_build_workflow_main_push_triggers_only_when_app_version_changes() -> None:
+    """A main push rebuilds only on a version bump; tracked `_out` reports are excluded."""
+    workflow = cast(
+        dict[object, object],
+        yaml.safe_load(
+            (ROOT / ".github" / "workflows" / "build-container.yml").read_text(encoding="utf-8")
+        ),
+    )
+    triggers = cast(dict[str, object], workflow.get("on") or workflow.get(True))
+    push = cast(dict[str, object], triggers["push"])
+    pull_request = cast(dict[str, object], triggers["pull_request"])
+    assert push["branches"] == ["main"]
+    assert push["paths"] == ["src/app_version.py"]
+    assert "!_out/**" in cast(list[str], pull_request["paths"])
+    assert "workflow_call" in triggers
+    assert "workflow_dispatch" in triggers
+
+
+def _sh_executable() -> str | None:
+    for candidate in (
+        r"C:\Program Files\Git\bin\sh.exe",
+        r"C:\Program Files\Git\usr\bin\sh.exe",
+    ):
+        if Path(candidate).is_file():
+            return candidate
+    return shutil.which("sh")
+
+
+def _git(repo: Path, *args: str) -> str:
+    completed = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    return completed.stdout.strip()
+
+
+def _hook_decision(shell: str, function_script: str, repo: Path, local: str, remote: str) -> str:
+    script = (
+        function_script
+        + '\nmain_local_sha="$1"\nmain_remote_sha="$2"\n'
+        + "if should_check_published_version; then echo run; else echo skip; fi\n"
+    )
+    completed = subprocess.run(
+        [shell, "-c", script, "--", local, remote],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    return completed.stdout.strip()
+
+
+def test_pre_push_published_version_guard_skips_when_app_version_is_unchanged(
+    tmp_path: Path,
+) -> None:
+    """The hook compares the pushed ref with the remote ref before running the guard."""
+    shell = _sh_executable()
+    if shell is None:
+        pytest.skip("no POSIX shell available")
+    hook = (ROOT / ".githooks" / "pre-push").read_text(encoding="utf-8")
+    function = re.search(r"should_check_published_version\(\) \{\n.*?\n\}\n", hook, re.DOTALL)
+    assert function is not None, "pre-push hook must define should_check_published_version"
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "Test Runner")
+    (repo / "src").mkdir()
+    version_file = repo / "src" / "app_version.py"
+    version_file.write_text('APP_VERSION = "0.3.114"\n', encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "release")
+    base = _git(repo, "rev-parse", "HEAD")
+
+    (repo / "src" / "fix.py").write_text("x = 1\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "fix")
+    fix = _git(repo, "rev-parse", "HEAD")
+
+    version_file.write_text('APP_VERSION = "0.3.115"\n', encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "bump")
+    bump = _git(repo, "rev-parse", "HEAD")
+
+    function_script = function.group(0)
+    assert _hook_decision(shell, function_script, repo, fix, base) == "skip"
+    assert _hook_decision(shell, function_script, repo, bump, base) == "run"
+    assert _hook_decision(shell, function_script, repo, base, base) == "skip"
+    assert _hook_decision(shell, function_script, repo, base, "0" * 40) == "run"
+    assert _hook_decision(shell, function_script, repo, fix, "1" * 40) == "run"

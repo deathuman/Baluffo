@@ -97,6 +97,13 @@ def test_memory_notes_are_not_shipped_paths() -> None:
     assert not is_shipped_path("memory/notes/anything.md")
 
 
+def test_tracked_out_reports_are_not_shipped_container_code() -> None:
+    """Tracked `_out/` reports are evidence; a report commit must not rebuild an image."""
+    assert "_out/**" in NON_SHIPPED_PATTERNS
+    assert not is_shipped_path("_out/codebase-architecture-2026-12-27.md")
+    assert not is_shipped_path("_out/codebase-complexity-2026-12-27.md")
+
+
 def test_dockerignore_excludes_memory_notes() -> None:
     """The image must not carry AI continuity notes, which are not runtime inputs."""
     patterns = {
@@ -539,26 +546,33 @@ def test_gate_ignores_docs_only_window(tmp_path: Path) -> None:
     assert check_container_shipped_code_version_gate(repo) == []
 
 
-def _workflow_paths_blocks() -> list[tuple[str, ...]]:
+def _workflow_paths_blocks() -> dict[str, tuple[str, ...]]:
     """Return the ``paths`` lists from the container workflow, per trigger."""
     workflow = ROOT / ".github" / "workflows" / "build-container.yml"
     data = yaml.safe_load(workflow.read_text(encoding="utf-8"))
     # PyYAML parses the YAML 1.1 ``on:`` key as boolean True, not the string "on".
     triggers = data.get("on") or data.get(True)
-    return [tuple(triggers[event]["paths"]) for event in ("push", "pull_request")]
+    return {event: tuple(triggers[event]["paths"]) for event in ("push", "pull_request")}
 
 
 def test_container_workflow_paths_stay_aligned_with_guardrail() -> None:
-    """The republish trigger must include exactly what the policy calls shipped.
+    """The PR build trigger stays aligned; main pushes fire only on a version bump.
 
-    `paths-ignore` can only exclude, so it cannot express the one `tools/` leaf
-    the app imports and the image carries: a branch push touching only that leaf
-    would never rebuild. The `paths` form composes the same two tuples, excludes
-    the non-shipped paths, and re-includes the leaf last.
+    A main push publishes the store tags, so it runs only when the release
+    version moves (`src/app_version.py`); ordinary fixes stay on the released
+    version. The pull_request trigger builds without publishing, so it keeps
+    the full composition that includes exactly what the policy calls shipped:
+    `paths-ignore` can only exclude, so the one `tools/` leaf the image carries
+    is re-included last, and `_out/**` evidence stays excluded.
     """
     blocks = _workflow_paths_blocks()
-    assert blocks, "expected push + pull_request paths blocks in build-container.yml"
-    expected = ("**", *(f"!{pattern}" for pattern in NON_SHIPPED_PATTERNS), *SHIPPED_OVERRIDES)
-    for block in blocks:
-        # Preserve order so reviewers can diff the two lists at a glance.
-        assert block == expected
+    assert set(blocks) == {"push", "pull_request"}
+    expected_pr = (
+        "**",
+        *(f"!{pattern}" for pattern in NON_SHIPPED_PATTERNS),
+        *SHIPPED_OVERRIDES,
+    )
+    assert blocks["pull_request"] == expected_pr
+    assert blocks["push"] == ("src/app_version.py",)
+    assert "_out/**" in NON_SHIPPED_PATTERNS
+    assert "!_out/**" in blocks["pull_request"]

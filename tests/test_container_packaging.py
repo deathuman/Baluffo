@@ -113,6 +113,14 @@ def test_ghcr_workflow_builds_multi_arch_image_without_pr_push() -> None:
     # `platforms:` pair either.
     assert "setup-qemu-action" not in content
     workflow = yaml.safe_load(content)
+    triggers = workflow.get("on") or workflow.get(True)
+    assert triggers["push"]["branches"] == ["main"]
+    assert triggers["push"]["paths"] == ["src/app_version.py"], (
+        "a main push must only rebuild and publish when the release version moves."
+    )
+    assert "!_out/**" in triggers["pull_request"]["paths"]
+    assert "workflow_dispatch" in triggers
+    assert "workflow_call" in triggers
     assert workflow["jobs"]["build"]["strategy"]["matrix"]["include"] == [
         {"arch": "amd64", "platform": "linux/amd64", "runner": "ubuntu-latest"},
         {"arch": "arm64", "platform": "linux/arm64", "runner": "ubuntu-24.04-arm"},
