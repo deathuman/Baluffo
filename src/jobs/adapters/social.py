@@ -17,7 +17,13 @@ from urllib.request import Request, urlopen
 
 from src.exceptions import AdapterValidationError
 from src.jobs.adapters.plugins import default_registry
-from src.jobs.adapters.plugins.social.register import ensure_registered as ensure_social_plugins
+from src.jobs.adapters.plugins.social.register import (
+    _int_value,
+    _social_subsource_entry,
+)
+from src.jobs.adapters.plugins.social.register import (
+    ensure_registered as ensure_social_plugins,
+)
 from src.jobs.adapters.plugins.types import AdapterPluginContext
 from src.jobs.adapters.recovery import run_recoverable_adapter_attempt
 from src.jobs.adapters.social_parser import mastodon_parser as _social_parsers_mastodon
@@ -57,27 +63,6 @@ def _diag_payload(source_name: str) -> dict[str, Any]:
     return _as_dict(SOURCE_DIAGNOSTICS.get(source_name))
 
 
-def _coerce_int(value: object, default: int = 0) -> int:
-    if isinstance(value, bool):
-        return int(value)
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float):
-        try:
-            return int(value)
-        except (ValueError, OverflowError):
-            return default
-    if isinstance(value, str):
-        text = clean_text(value)
-        if not text:
-            return default
-        try:
-            return int(text)
-        except (ValueError, OverflowError):
-            return default
-    return default
-
-
 def _request_json_with_headers(
     url: str, *, timeout_s: int, headers: dict[str, str] | None = None
 ) -> dict[str, Any]:
@@ -110,18 +95,6 @@ def _emit_social_progress(
         event_level=event_level,
         message=message,
     )
-
-
-def _social_subsource_entry(*, studio: str, name: str) -> dict[str, Any]:
-    return {
-        "adapter": "social",
-        "studio": studio,
-        "name": name,
-        "status": "ok",
-        "fetchedCount": 0,
-        "keptCount": 0,
-        "error": "",
-    }
 
 
 def _apply_social_cache_decision(
@@ -345,7 +318,7 @@ def run_social_reddit_source(
         details=details,
         errors=errors,
         rows=rows,
-        low_confidence_dropped=_coerce_int(plugin_diag.get("lowConfidenceDropped")),
+        low_confidence_dropped=_int_value(plugin_diag.get("lowConfidenceDropped"), 0),
     )
 
 

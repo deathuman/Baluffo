@@ -4,27 +4,17 @@ from collections.abc import Callable
 from typing import Any
 
 from src.jobs.adapters.plugins.static._runner import (
-    SimpleStaticContext,
     SimpleStaticPlugin,
-    generic_parser_then_detail_links,
+    parse_domain_profile_jobpostings,
     simple_static_run,
 )
 from src.jobs.adapters.plugins.types import AdapterPluginContext
 from src.jobs.models import RawJob
-from src.scrapers import domain_profiles
 
 
 def can_handle(ctx: AdapterPluginContext) -> bool:
     identity = (ctx.source_identity or "").strip().lower()
     return identity in ("supercell.com", "www.supercell.com")
-
-
-def _parse_html(ctx: SimpleStaticContext) -> list[dict[str, Any]]:
-    profile = domain_profiles.domain_profile_for_url(ctx.page_url)
-    return generic_parser_then_detail_links(
-        ctx,
-        extra_anchor_filter=lambda url: domain_profiles.is_probable_job_detail_url(url, profile),
-    )
 
 
 _supercell_run = simple_static_run(
@@ -35,7 +25,7 @@ _supercell_run = simple_static_run(
         playwright_on_js_shell=True,
         parser_stale_hint="supercell_listing_empty",
     ),
-    parse_html=_parse_html,
+    parse_html=parse_domain_profile_jobpostings,
 )
 
 

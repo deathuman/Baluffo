@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from src.bridge import storage_task_rows
+from src.source_discovery.config import env_int
 from src.storage import BaluffoStore, BaluffoStoreError
 from src.storage.baluffo_store import (
     DEFAULT_BUSY_RETRY_ATTEMPTS,
@@ -157,14 +158,6 @@ def _live_write_lock_status(resolved: Path) -> dict[str, Any] | None:
         return None
 
 
-def _env_int(name: str, default: int) -> int:
-    raw = str(os.getenv(name) or "").strip()
-    try:
-        return max(1, int(raw)) if raw else int(default)
-    except ValueError:
-        return int(default)
-
-
 def _env_float(name: str, default: float) -> float:
     raw = str(os.getenv(name) or "").strip()
     try:
@@ -175,17 +168,17 @@ def _env_float(name: str, default: float) -> float:
 
 def _storage_busy_config() -> dict[str, Any]:
     return {
-        "busy_timeout_ms": _env_int("BALUFFO_STORAGE_BUSY_TIMEOUT_MS", DEFAULT_BUSY_TIMEOUT_MS),
-        "busy_retry_attempts": _env_int(
+        "busy_timeout_ms": env_int("BALUFFO_STORAGE_BUSY_TIMEOUT_MS", DEFAULT_BUSY_TIMEOUT_MS),
+        "busy_retry_attempts": env_int(
             "BALUFFO_STORAGE_BUSY_RETRY_ATTEMPTS", DEFAULT_BUSY_RETRY_ATTEMPTS
         ),
-        "busy_retry_base_ms": _env_int(
+        "busy_retry_base_ms": env_int(
             "BALUFFO_STORAGE_BUSY_RETRY_BASE_MS", DEFAULT_BUSY_RETRY_BASE_MS
         ),
-        "busy_retry_max_ms": _env_int(
+        "busy_retry_max_ms": env_int(
             "BALUFFO_STORAGE_BUSY_RETRY_MAX_MS", DEFAULT_BUSY_RETRY_MAX_MS
         ),
-        "write_lock_timeout_ms": _env_int(
+        "write_lock_timeout_ms": env_int(
             "BALUFFO_STORAGE_WRITE_LOCK_TIMEOUT_MS", DEFAULT_WRITE_LOCK_TIMEOUT_MS
         ),
         "compaction_budget_s": _env_float(
@@ -305,7 +298,7 @@ def _hold_budget() -> dict[str, float]:
     return {
         "timeS": _env_float("BALUFFO_STORAGE_HOLD_BUDGET_S", HOLD_DEBT_TIME_BUDGET_S),
         "growthBytes": float(
-            _env_int("BALUFFO_STORAGE_HOLD_BUDGET_BYTES", HOLD_DEBT_GROWTH_BUDGET_BYTES)
+            env_int("BALUFFO_STORAGE_HOLD_BUDGET_BYTES", HOLD_DEBT_GROWTH_BUDGET_BYTES)
         ),
     }
 

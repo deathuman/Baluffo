@@ -8,7 +8,7 @@ import signal
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from src.ship import process_scope as _process_scope
 
@@ -19,6 +19,28 @@ _EXPECTED_TERMINATE_EXCEPTIONS = (OSError, subprocess.SubprocessError)
 _pushd = _process_scope.pushd
 _patched_syspath = _process_scope.patched_syspath
 _isolate_src_package_modules = _process_scope.isolated_src_package
+
+
+def _stale_runtime_reclaim_result(
+    target: str,
+    *,
+    status: str,
+    reason: str,
+    pid: int = 0,
+    port: int = 0,
+    confirmed: bool = False,
+    **details: object,
+) -> dict[str, Any]:
+    result: dict[str, Any] = {
+        "target": str(target or ""),
+        "status": str(status or ""),
+        "reason": str(reason or ""),
+        "pid": int(pid or 0),
+        "port": int(port or 0),
+        "confirmed": bool(confirmed),
+    }
+    result.update(details)
+    return result
 
 
 def _install_termination_handlers() -> None:

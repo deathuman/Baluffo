@@ -4,9 +4,9 @@ from collections.abc import Callable
 from typing import Any
 
 from src.jobs.adapters.plugins.static._runner import (
-    SimpleStaticContext,
     SimpleStaticPlugin,
     first_static_page,
+    parse_generic_jobpostings,
     simple_static_run,
     stamp_static_plugin_rows,
     static_plugin_context_values,
@@ -19,18 +19,6 @@ from src.scrapers.providers.jobylon_v1 import extract_jobylon_v1_jobs
 def can_handle(ctx: AdapterPluginContext) -> bool:
     identity = (ctx.source_identity or "").strip().lower()
     return identity in ("www.remedygames.com", "remedygames.com")
-
-
-def _parse_html(ctx: SimpleStaticContext) -> list[dict[str, Any]]:
-    parser = ctx.parse_jobpostings_from_html
-    if not callable(parser):
-        return []
-    return parser(
-        ctx.html,
-        base_url=ctx.page_url,
-        fallback_company=ctx.company,
-        fallback_source_id_prefix=f"static:{ctx.source_id}",
-    )
 
 
 def run(
@@ -73,7 +61,7 @@ def run(
             default_company="Remedy Entertainment",
             require_generic_parser=True,
         ),
-        parse_html=_parse_html,
+        parse_html=parse_generic_jobpostings,
     )(
         fetch_text=fetch_text,
         timeout_s=timeout_s,

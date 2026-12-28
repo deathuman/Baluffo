@@ -9,6 +9,7 @@ from src.source_registry import source_identity
 
 from .config import SUPPORTED_PROVIDERS
 from .provider_migration_advisory import (
+    _as_bool,
     build_provider_migration_payload,
     enrich_provider_migration_metadata,
     enrich_provider_migration_rows,
@@ -25,14 +26,6 @@ _BROWSER_FALLBACK_ERROR_TOKENS = (
     "playwright",
     "timeout",
 )
-
-
-def _as_bool(value: Any) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        return value.strip().lower() in {"1", "true", "yes", "y"}
-    return bool(value)
 
 
 def _lower(value: Any) -> str:

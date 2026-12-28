@@ -2,10 +2,7 @@ from __future__ import annotations
 
 """State and JSON IO helpers for the ship update manager."""
 
-import contextlib
 import json
-import os
-import time
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from functools import cmp_to_key
@@ -13,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from src.baluffo_version import compare_baluffo_versions
-from src.shared.json_io import atomic_temp_path
+from src.shared.json_io import write_text_atomic
 
 from .update_manager_paths import LOG_NAME, STATE_NAME, ShipPaths
 from .update_manager_validation import health_check_version
@@ -30,31 +27,11 @@ def read_json(path: Path, fallback: dict[str, Any] | None = None) -> dict[str, A
     return dict(payload) if isinstance(payload, dict) else dict(fallback or {})
 
 
-def _write_atomic(path: Path, payload: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = atomic_temp_path(path)
-    tmp.write_text(payload, encoding="utf-8")
-    try:
-        for attempt in range(6):
-            try:
-                os.replace(tmp, path)
-                return
-            except PermissionError:
-                if attempt >= 5:
-                    raise
-                time.sleep(0.03 * (attempt + 1))
-    finally:
-        if tmp.exists():
-            with contextlib.suppress(OSError):
-                tmp.unlink()
+_write_atomic = write_text_atomic
 
 
 def write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
     _write_atomic(path, json.dumps(payload, indent=2, ensure_ascii=False))
-
-
-def write_text_atomic(path: Path, text: str) -> None:
-    _write_atomic(path, text)
 
 
 def _healthy_version_name(paths: ShipPaths, version_name: str) -> str:

@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from typing import Any, cast
 from urllib.error import URLError
 
+from src.shared.text_utils import first_text
 from src.source_registry import (
     REGISTRY_MIGRATION_V2,
     REGISTRY_REASON_PENDING_DEFAULT,
@@ -81,11 +82,7 @@ __all__ = [
 
 
 def _snapshot_transition_text(*values: Any) -> str:
-    for value in values:
-        text = str(value or "").strip()
-        if text:
-            return text
-    return ""
+    return first_text(*values)
 
 
 def _backfill_snapshot_transition_metadata(

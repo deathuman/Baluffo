@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from src.shared.text_utils import first_text as _first_text
 from src.shared.utils import int_or_default as _coerce_int
 from src.shared.utils import now_iso
 from src.source_registry_identity import ensure_source_id
@@ -51,14 +52,6 @@ REGISTRY_FRESH_EVIDENCE_SOURCES = frozenset(
     {REGISTRY_EVIDENCE_SOURCE_PENDING_REPROBE, REGISTRY_EVIDENCE_SOURCE_DISCOVERY_PROBE}
 )
 ZERO_JOB_HIDDEN_DEFER_THRESHOLD = 3
-
-
-def _first_text(*values: Any) -> str:
-    for value in values:
-        text = str(value or "").strip()
-        if text:
-            return text
-    return ""
 
 
 def _coerce_state(value: Any, default: str = REGISTRY_STATE_PENDING) -> str:

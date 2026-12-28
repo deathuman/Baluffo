@@ -16,7 +16,11 @@ from typing import Any
 from src.jobs.common.contracts_redundant_static_proposals import (
     REDUNDANT_STATIC_PROPOSALS,
     REDUNDANT_STATIC_RECOMMENDED_ACTIONS,
+    _float_confidence,
     normalize_redundant_static_proposal_row,
+)
+from src.jobs.common.contracts_redundant_static_proposals import (
+    _identity_key as _source_pair_key,
 )
 from src.jobs.common.contracts_source_policy_review_state import (
     SOURCE_POLICY_MANUAL_SUPPRESSION_OVERRIDES,
@@ -39,22 +43,6 @@ SOURCE_POLICY_RECOMMENDATIONS = frozenset(
     }
 )
 _HISTORY_LIMIT = 10
-
-
-def _float_confidence(value: Any, default: float = 0.0) -> float:
-    try:
-        parsed = float(value)
-    except (TypeError, ValueError):
-        parsed = float(default)
-    return round(max(0.0, min(1.0, parsed)), 2)
-
-
-def _source_pair_key(row: dict[str, Any]) -> tuple[str, str]:
-    static_key = norm_text(row.get("staticSourceId")) or norm_text(row.get("staticSourceName"))
-    provider_key = norm_text(row.get("providerSourceId")) or norm_text(
-        row.get("providerSourceName")
-    )
-    return static_key, provider_key
 
 
 def _string_list(value: Any) -> list[str]:

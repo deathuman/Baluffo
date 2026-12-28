@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import re
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, BinaryIO, cast
 
 
 def now_utc() -> datetime:
@@ -43,6 +43,20 @@ def parse_iso(value: Any) -> datetime | None:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
     return parsed.astimezone(UTC)
+
+
+def release_file_lock(handle: BinaryIO) -> None:
+    handle.seek(0)
+    if os.name == "nt":
+        import msvcrt
+
+        msvcrt_mod = cast(Any, msvcrt)
+        msvcrt_mod.locking(handle.fileno(), msvcrt_mod.LK_UNLCK, 1)
+        return
+    import fcntl
+
+    fcntl_mod = cast(Any, fcntl)
+    fcntl_mod.flock(handle.fileno(), fcntl_mod.LOCK_UN)
 
 
 def env_flag(name: str, default: bool) -> bool:

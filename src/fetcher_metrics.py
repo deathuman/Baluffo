@@ -12,7 +12,7 @@ from statistics import median
 from typing import Any
 from urllib.parse import urlparse
 
-from src.fetch_source_ledger import build_source_cost_ledger
+from src.fetch_source_ledger import build_source_cost_ledger, wall_clock_duration_ms
 from src.jobs.common.contracts_fetch_report import count_source_statuses
 from src.jobs.common.contracts_provider_coverage import normalize_provider_coverage_payload
 from src.jobs.common.contracts_provider_static_overlap import (
@@ -436,20 +436,6 @@ def summarize_run_history(rows: list[dict[str, Any]], window: int) -> dict[str, 
         "averageDurationMs": int(sum(durations) / max(1, len(durations))),
         "latestDurationMs": int(durations[0]),
     }
-
-
-def wall_clock_duration_ms(report: dict[str, Any]) -> int:
-    """Elapsed run time from the report's own timestamps, or 0 when it never finished.
-
-    `runtime.timingSummary.totalDurationMs` is a sum of per-source durations, and the
-    report normalizer clamps it at 24 h. Using it as the run's duration made the panel
-    report a 7.97 h run as 24 h (the raw per-source sum was 81.07 h).
-    """
-    started = parse_iso(report.get("startedAt"))
-    finished = parse_iso(report.get("finishedAt"))
-    if started is None or finished is None:
-        return 0
-    return max(0, int((finished - started).total_seconds() * 1000))
 
 
 def build_metrics(

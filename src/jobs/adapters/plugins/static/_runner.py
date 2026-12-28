@@ -37,6 +37,7 @@ from src.jobs.page_gating import (
     looks_like_static_parser_noise_title,
 )
 from src.jobs.text_utils import clean_text
+from src.scrapers import domain_profiles
 
 _EXPECTED_STATIC_PLUGIN_FETCH_EXCEPTIONS = (OSError, RuntimeError, ValueError)
 
@@ -384,20 +385,32 @@ def static_detail_link_rows(
     return rows
 
 
-def generic_parser_then_detail_links(
-    ctx: SimpleStaticContext,
-    *,
-    extra_anchor_filter: Callable[[str], bool] | None = None,
-) -> list[dict[str, Any]]:
+def parse_generic_jobpostings(ctx: SimpleStaticContext) -> list[dict[str, Any]]:
     parser = ctx.parse_jobpostings_from_html
     if not callable(parser):
         return []
-    rows = parser(
+    return parser(
         ctx.html,
         base_url=ctx.page_url,
         fallback_company=ctx.company,
         fallback_source_id_prefix=f"static:{ctx.source_id}",
     )
+
+
+def parse_domain_profile_jobpostings(ctx: SimpleStaticContext) -> list[dict[str, Any]]:
+    profile = domain_profiles.domain_profile_for_url(ctx.page_url)
+    return generic_parser_then_detail_links(
+        ctx,
+        extra_anchor_filter=lambda url: domain_profiles.is_probable_job_detail_url(url, profile),
+    )
+
+
+def generic_parser_then_detail_links(
+    ctx: SimpleStaticContext,
+    *,
+    extra_anchor_filter: Callable[[str], bool] | None = None,
+) -> list[dict[str, Any]]:
+    rows = parse_generic_jobpostings(ctx)
     if rows:
         return rows
     return static_detail_link_rows(

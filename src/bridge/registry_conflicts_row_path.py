@@ -7,44 +7,13 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused registry conflic
 
 from __future__ import annotations
 
-import re
 from typing import Any
-from urllib.parse import urlparse
 
-from src.bridge.registry_conflicts_row_core import _row_urls
-
-
-def _static_url_host_paths(row: dict[str, Any]) -> set[tuple[str, str]]:
-    host_paths: set[tuple[str, str]] = set()
-    for url in _row_urls(row):
-        parsed = urlparse(url)
-        host = parsed.netloc.lower().removeprefix("www.")
-        if not host:
-            continue
-        path = parsed.path.strip().lower().rstrip("/") or "/"
-        host_paths.add((host, path))
-    return host_paths
-
-
-def _family_tokens(family_key: str) -> set[str]:
-    stop_words = {
-        "digital",
-        "entertainment",
-        "game",
-        "games",
-        "group",
-        "interactive",
-        "online",
-        "software",
-        "studio",
-        "studios",
-        "world",
-    }
-    return {
-        token
-        for token in re.split(r"[^a-z0-9]+", family_key.lower())
-        if len(token) > 2 and token not in stop_words
-    }
+from src.source_registry_policy import (
+    _family_tokens,
+    _is_careerish_path,
+)
+from src.source_registry_policy import _source_url_host_paths as _static_url_host_paths
 
 
 def _host_matches_family(host: str, family_key: str) -> bool:
@@ -60,26 +29,6 @@ def _is_parent_child_path(left: str, right: str) -> bool:
 
 def _hosts_same_or_subdomain(left: str, right: str) -> bool:
     return left == right or left.endswith(f".{right}") or right.endswith(f".{left}")
-
-
-def _is_careerish_path(path: str) -> bool:
-    return bool(
-        set(re.split(r"[^a-z0-9]+", path.lower()))
-        & {
-            "career",
-            "careers",
-            "hiring",
-            "job",
-            "jobs",
-            "join",
-            "opening",
-            "openings",
-            "position",
-            "positions",
-            "vacancies",
-            "work",
-        }
-    )
 
 
 def _is_homepage_path(path: str) -> bool:

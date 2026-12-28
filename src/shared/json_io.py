@@ -8,6 +8,7 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused JSON IO/storage 
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import json
 import os
@@ -59,6 +60,26 @@ def atomic_temp_path(target: Path) -> Path:
     path = Path(target)
     suffix = f".{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}.tmp"
     return path.with_name(f"{path.name}{suffix}")
+
+
+def write_text_atomic(path: Path, text: str) -> None:
+    """Write text through a temp file with bounded retries on replace contention."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = atomic_temp_path(path)
+    tmp.write_text(text, encoding="utf-8")
+    try:
+        for attempt in range(6):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt >= 5:
+                    raise
+                time.sleep(0.03 * (attempt + 1))
+    finally:
+        if tmp.exists():
+            with contextlib.suppress(OSError):
+                tmp.unlink()
 
 
 def existing_json_candidate(path: Path) -> Path | None:

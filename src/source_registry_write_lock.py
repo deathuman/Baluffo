@@ -23,6 +23,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, BinaryIO, cast
 
+from src.shared.utils import release_file_lock
+
 REGISTRY_WRITE_LOCK_FILENAME = ".source-registry-write.lock"
 REGISTRY_WRITE_REFUSAL_FILENAME = ".source-registry-write-refused"
 DEFAULT_LOCK_TIMEOUT_S = 300.0
@@ -141,20 +143,6 @@ def _acquire(handle: BinaryIO, *, timeout_s: float) -> None:
             time.sleep(_RETRY_DELAY_S)
 
 
-def _release(handle: BinaryIO) -> None:
-    handle.seek(0)
-    if os.name == "nt":
-        import msvcrt
-
-        msvcrt_mod = cast(Any, msvcrt)
-        msvcrt_mod.locking(handle.fileno(), msvcrt_mod.LK_UNLCK, 1)
-        return
-    import fcntl
-
-    fcntl_mod = cast(Any, fcntl)
-    fcntl_mod.flock(handle.fileno(), fcntl_mod.LOCK_UN)
-
-
 @contextmanager
 def source_registry_write_lock(
     data_dir: Path | str,
@@ -190,6 +178,6 @@ def source_registry_write_lock(
             yield
         finally:
             held.discard(key)
-            _release(handle)
+            release_file_lock(handle)
     finally:
         handle.close()

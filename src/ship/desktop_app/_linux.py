@@ -22,6 +22,7 @@ from src.shared.utils import int_or_default as _as_int
 
 from ._compat import desktop_api
 from .config import CHROMIUM_WINDOW_CLASS_PREFIXES
+from .process import _stale_runtime_reclaim_result
 
 # POSIX-only; Windows typeshed has no signal.SIGKILL, and this module is also
 # type-checked on Windows. Fall back to the conventional SIGKILL value 9.
@@ -120,28 +121,6 @@ def _truncate_diagnostic_text(value: object, *, limit: int = 500) -> str:
 def _is_chromium_window_class(class_name: str) -> bool:
     normalized = str(class_name or "").strip().lower()
     return any(normalized.startswith(prefix) for prefix in CHROMIUM_WINDOW_CLASS_PREFIXES)
-
-
-def _stale_runtime_reclaim_result(
-    target: str,
-    *,
-    status: str,
-    reason: str,
-    pid: int = 0,
-    port: int = 0,
-    confirmed: bool = False,
-    **details: object,
-) -> dict[str, Any]:
-    result: dict[str, Any] = {
-        "target": str(target or ""),
-        "status": str(status or ""),
-        "reason": str(reason or ""),
-        "pid": int(pid or 0),
-        "port": int(port or 0),
-        "confirmed": bool(confirmed),
-    }
-    result.update(details)
-    return result
 
 
 def _trace_stale_runtime_reclaim(

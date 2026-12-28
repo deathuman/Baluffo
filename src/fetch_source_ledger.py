@@ -39,7 +39,7 @@ SOURCE_LEDGER_TOP_SOURCES = 10
 SOURCE_LEDGER_RECENT_RUNS = 3
 
 
-def _wall_clock_ms(report: dict[str, Any]) -> int:
+def wall_clock_duration_ms(report: dict[str, Any]) -> int:
     """Run elapsed time from the report's own timestamps.
 
     ``runtime.timingSummary.totalDurationMs`` is the sum of per-source durations
@@ -80,7 +80,7 @@ def build_source_record(report: dict[str, Any]) -> dict[str, Any] | None:
     return {
         "runId": _clean_text(report.get("runId"))[:120],
         "finishedAt": _clean_text(report.get("finishedAt"))[:64],
-        "wallClockDurationMs": _wall_clock_ms(report),
+        "wallClockDurationMs": wall_clock_duration_ms(report),
         "sourceCount": len(rows),
         "sourceDurationMs": sum(row["durationMs"] for row in rows),
         "sources": rows[:SOURCE_LEDGER_TOP_SOURCES],

@@ -13,6 +13,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, BinaryIO, cast
 
+from src.shared.utils import release_file_lock
+
 _THREAD_LOCK = threading.RLock()
 _THREAD_STATE = threading.local()
 _LOCK_FILENAME = ".jobs-feed-reconciliation.lock"
@@ -308,20 +310,6 @@ def _acquire_file_lock(handle: BinaryIO, *, lock_path: Path, timeout_s: float) -
     )
 
 
-def _release_file_lock(handle: BinaryIO) -> None:
-    handle.seek(0)
-    if os.name == "nt":
-        import msvcrt
-
-        msvcrt_mod = cast(Any, msvcrt)
-        msvcrt_mod.locking(handle.fileno(), msvcrt_mod.LK_UNLCK, 1)
-        return
-    import fcntl
-
-    fcntl_mod = cast(Any, fcntl)
-    fcntl_mod.flock(handle.fileno(), fcntl_mod.LOCK_UN)
-
-
 @contextmanager
 def jobs_feed_reconciliation_lock(
     data_dir: Path,
@@ -368,7 +356,7 @@ def jobs_feed_reconciliation_lock(
                 # Clear while still holding the flock: the next holder writes
                 # its own attribution only after this process releases it.
                 _clear_holder_metadata(lock_path)
-                _release_file_lock(handle)
+                release_file_lock(handle)
         finally:
             handle.close()
 

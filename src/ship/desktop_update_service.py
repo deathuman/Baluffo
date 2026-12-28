@@ -30,6 +30,7 @@ from src.ship.desktop_artifact_paths import (
 from src.ship.desktop_update_manifest import DEFAULT_RELEASE_CHECK_THROTTLE_SECONDS
 from src.ship.desktop_update_shared import (
     DesktopUpdatePaths,
+    _as_bytes_dict,
     compute_sha256,
     desktop_update_install_supported,
     desktop_update_public_key_candidate_paths,
@@ -76,14 +77,6 @@ from src.ship.desktop_update_state import (
     warm_artifact_sha256,
     write_handoff_diagnostics,
 )
-
-
-def _as_bytes_dict(value: Any) -> dict[str, bytes]:
-    return (
-        {str(key): item for key, item in value.items() if isinstance(item, bytes)}
-        if isinstance(value, dict)
-        else {}
-    )
 
 
 def _release_identity(release: dict[str, Any]) -> str:

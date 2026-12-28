@@ -22,6 +22,8 @@ from http.cookiejar import CookieJar
 from typing import Any, cast
 from urllib.parse import urlparse
 
+from src.jobs.common.browser_headers import _registrable_host
+
 COOKIE_RETRY_ENV = "BALUFFO_STATIC_COOKIE_RETRY"
 COOKIE_RETRY_HOSTS_ENV = "BALUFFO_STATIC_COOKIE_RETRY_HOSTS"
 
@@ -32,21 +34,6 @@ COOKIE_RETRY_MAX_HOPS = 6
 
 def cookie_retry_enabled() -> bool:
     return os.environ.get(COOKIE_RETRY_ENV, "").strip().lower() in _TRUTHY
-
-
-def _registrable_host(url: str) -> str:
-    value = str(url or "").strip()
-    if not value:
-        return ""
-    # Bare allowlist entries ("astrum-geo.example.com") are hosts, not paths:
-    # urlparse needs a scheme or it files the whole string under path.
-    if "//" not in value:
-        value = f"https://{value}"
-    try:
-        host = (urlparse(value).hostname or "").lower()
-    except ValueError:
-        return ""
-    return host[4:] if host.startswith("www.") else host
 
 
 def cookie_retry_allowed_for_url(url: str) -> bool:

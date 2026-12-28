@@ -4,20 +4,17 @@
 from __future__ import annotations
 
 import base64
-import contextlib
 import hashlib
 import ipaddress
 import json
-import os
 import re
 import threading
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from src.shared.json_io import atomic_temp_path
+from src.shared.json_io import write_text_atomic as _write_atomic
 from src.shared.utils import parse_iso
 
 LOCK = threading.RLock()
@@ -30,25 +27,6 @@ def _read_json(path: Path, fallback: Any) -> Any:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return fallback
-
-
-def _write_atomic(path: Path, payload: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = atomic_temp_path(path)
-    tmp.write_text(payload, encoding="utf-8")
-    try:
-        for attempt in range(6):
-            try:
-                os.replace(tmp, path)
-                return
-            except PermissionError:
-                if attempt >= 5:
-                    raise
-                time.sleep(0.03 * (attempt + 1))
-    finally:
-        if tmp.exists():
-            with contextlib.suppress(OSError):
-                tmp.unlink()
 
 
 def _write_json(path: Path, payload: Any) -> None:

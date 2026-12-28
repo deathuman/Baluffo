@@ -19,6 +19,7 @@ from src.shared.utils import int_or_default as _as_int
 
 from ._compat import desktop_api
 from .config import CHROMIUM_WINDOW_CLASS_PREFIXES, WINDOW_TITLE
+from .process import _stale_runtime_reclaim_result
 
 
 def _normalize_path_text(value: object) -> str:
@@ -222,28 +223,6 @@ def _trace_stale_runtime_reclaim(
         confirmed=bool(confirmed),
         **details,
     )
-
-
-def _stale_runtime_reclaim_result(
-    target: str,
-    *,
-    status: str,
-    reason: str,
-    pid: int = 0,
-    port: int = 0,
-    confirmed: bool = False,
-    **details: object,
-) -> dict[str, Any]:
-    result: dict[str, Any] = {
-        "target": str(target or ""),
-        "status": str(status or ""),
-        "reason": str(reason or ""),
-        "pid": int(pid or 0),
-        "port": int(port or 0),
-        "confirmed": bool(confirmed),
-    }
-    result.update(details)
-    return result
 
 
 def _get_windows_process_image_path(pid: int) -> str:

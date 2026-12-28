@@ -19,3 +19,11 @@ def clean_text(value: Any) -> str:
 
 def norm_text(value: Any) -> str:
     return clean_text(value).lower()
+
+
+def first_text(*values: Any) -> str:
+    for value in values:
+        text = str(value or "").strip()
+        if text:
+            return text
+    return ""

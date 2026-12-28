@@ -4,6 +4,7 @@ from unittest import mock
 
 import pytest
 
+from src.shared import json_io as shared_json_io
 from src.ship import update_manager_state as update_state
 from src.ship import update_manager_validation as update_validation
 from src.ship.update_manager_apply import apply_update
@@ -13,19 +14,17 @@ from src.ship.update_manager_bootstrap import (
 )
 from src.ship.update_manager_paths import ShipPaths
 from src.ship.update_manager_recovery import recover_previous, startup_check
-from tests.helpers.json_files import write_text_file_plain
+from tests.helpers.json_files import write_text_file_plain as _write
 from tests.helpers.ship_updates import build_update_bundle as _build_update_zip
 from tests.helpers.ship_updates import seed_ship_root as _seed_root
 from tests.helpers.temp_paths import workspace_tmpdir
-
-_write = write_text_file_plain
 
 
 def test_write_json_atomic_retries_transient_permission_error() -> None:
     with workspace_tmpdir("ship-update") as tmp:
         target = Path(tmp) / "ship" / "app" / "update-state.json"
         calls = {"count": 0}
-        original_replace = update_state.os.replace
+        original_replace = shared_json_io.os.replace
 
         def flaky_replace(src, dst):  # noqa: ANN001
             calls["count"] += 1
@@ -33,7 +32,7 @@ def test_write_json_atomic_retries_transient_permission_error() -> None:
                 raise PermissionError(32, "sharing violation")
             return original_replace(src, dst)
 
-        with mock.patch.object(update_state.os, "replace", side_effect=flaky_replace):
+        with mock.patch.object(shared_json_io.os, "replace", side_effect=flaky_replace):
             update_state.write_json_atomic(target, {"ok": True})
 
         assert json.loads(target.read_text(encoding="utf-8"))["ok"] is True

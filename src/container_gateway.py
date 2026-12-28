@@ -43,6 +43,7 @@ from src.bridge.pipeline_stall import (
 from src.bridge.server.static_files import StaticFileService
 from src.bridge.stale_temp_cleanup import cleanup_stale_data_temps
 from src.bridge.storage_task_rows import STORAGE_TASK_TYPES
+from src.container_server import _coerce_port
 from src.runtime_seed import seed_runtime_data
 from src.shared.client_disconnect import is_expected_client_disconnect
 from src.shared.http_server_capacity import CapacityThreadingHTTPServer
@@ -154,14 +155,6 @@ def _proxy_timeout_for(method: str, path: str) -> float:
         if normalised in _HEAVY_POST_EXACT or normalised.startswith("/fetcher/"):
             return HEAVY_ROUTE_PROXY_TIMEOUT_SECONDS
     return DEFAULT_PROXY_TIMEOUT_SECONDS
-
-
-def _coerce_port(value: Any, default: int) -> int:
-    try:
-        port = int(str(value or "").strip())
-    except (TypeError, ValueError):
-        return int(default)
-    return port if 1 <= port <= 65535 else int(default)
 
 
 def _now_iso() -> str:
