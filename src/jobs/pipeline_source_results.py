@@ -9,7 +9,6 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused source result te
 from __future__ import annotations
 
 import inspect
-import math
 import time
 from collections import Counter
 from collections.abc import Mapping
@@ -37,6 +36,7 @@ from src.jobs.row_payload import row_payload
 from src.jobs.text_utils import clean_text, norm_text
 from src.jobs_fetcher_registry import SOURCE_REPORT_META
 from src.shared.failure_class import classify_source_failure
+from src.shared.fetch_report_progress import estimated_runs_to_clear
 from src.shared.json_shapes import as_json_list, as_json_object, json_object_rows
 from src.shared.utils import now_iso, parse_iso
 
@@ -964,10 +964,7 @@ def _apply_source_leftover(report: dict[str, Any], detail_rows: list[dict[str, A
         now = parse_iso(now_iso())
         if then is not None and now is not None:
             oldest_age = round(max(0.0, (now - then).total_seconds()), 1)
-    if remaining > 0:
-        runs: int | None = max(1, math.ceil(remaining / cleared)) if cleared > 0 else None
-    else:
-        runs = 0
+    runs = estimated_runs_to_clear(remaining, cleared)
     report["leftover"] = {
         "remainingCount": remaining,
         "clearedThisRun": cleared,

@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from src.contracts import SCHEMA_VERSION
+from src.shared.fetch_report_progress import estimated_runs_to_clear
 from src.shared.json_shapes import as_json_object
 from src.shared.utils import int_or_default, now_iso, parse_iso
 
@@ -177,13 +178,7 @@ def build_stage_summary(
     pattern_waiting = max(0, int(pattern_probe_waiting_count or 0))
     pattern_deferred = max(0, int(pattern_probe_deferred_count or 0))
     pattern_remaining = max(pattern_waiting, pattern_deferred)
-    pattern_estimated_runs = (
-        0
-        if pattern_remaining <= 0
-        else (
-            max(1, (pattern_remaining + pattern_done - 1) // pattern_done) if pattern_done else None
-        )
-    )
+    pattern_estimated_runs = estimated_runs_to_clear(pattern_remaining, pattern_done)
     pattern_time_budget = max(0.0, float(pattern_probe_time_budget_s or 0.0))
     pattern_oldest_at = str(pattern_probe_oldest_waiting_at or "").strip()
     pattern_deferred_oldest_at = str(pattern_probe_deferred_oldest_at or "").strip()

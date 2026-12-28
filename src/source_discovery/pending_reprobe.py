@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
+from src.shared.fetch_report_progress import estimated_runs_to_clear as _estimated_runs_to_clear
 from src.shared.utils import parse_iso
 from src.source_registry_auto_approval import (
     AUTO_APPROVAL_BLOCKED_PENDING_REASONS,
@@ -133,13 +134,7 @@ def resolve_pending_reprobe_policy(config: Mapping[str, Any] | None) -> PendingR
 
 def estimate_runs_to_clear(waiting: int, done_this_run: int) -> int | None:
     """Estimated runs left at this run's throughput; None when nothing was done."""
-    waiting_count = max(0, int(waiting))
-    done_count = max(0, int(done_this_run))
-    if waiting_count <= 0:
-        return 0
-    if done_count <= 0:
-        return None
-    return max(1, (waiting_count + done_count - 1) // done_count)
+    return _estimated_runs_to_clear(max(0, int(waiting)), max(0, int(done_this_run)))
 
 
 @dataclass(frozen=True)
