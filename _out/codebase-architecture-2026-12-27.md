@@ -1,6 +1,6 @@
 # Baluffo Codebase Architecture and File Structure (2026-12-27)
 
-Final state: local `main` at `b8ba6640` (2026-12-28), after the gate decisions and thin-module removal summarised in §0. Sections 1-10 are the baseline architecture audit measured at `81a4e959` (release 0.3.114; tag `v0.3.114`) unless marked "Final (2026-12-28)"; §0 records the final outcome and final counts at `b8ba6640`.
+Final state: local `main` at `d93983f7` (2026-12-28), after the gate decisions, thin-module removal, report recording and last static facade back-import fix summarised in §0. Sections 1-10 are the baseline architecture audit measured at `81a4e959` (release 0.3.114; tag `v0.3.114`) unless marked "Final (2026-12-28)"; §0 records the final outcome and final counts at `d93983f7`.
 Original baseline note: measured read-only on `81a4e959`; uncommitted working-tree changes that appeared during baseline report writing were not made by that task (see §10).
 Line counts are real `wc -l` counts over tracked files on the working tree.
 Generated/vendored folders are excluded: `node_modules/`, `.venv/`, `dist/`, `.container-frontend/`, `data/`, `_out/`, caches (`.mypy_cache/`, `.ruff_cache/`, `__pycache__/`).
@@ -9,11 +9,11 @@ Previous report: `_out/codebase-architecture-2026-12-25.md` (snapshot `8e8d302e`
 
 ---
 
-## 0. Final Outcome at `b8ba6640` (2026-12-28)
+## 0. Final Outcome at `d93983f7` (2026-12-28)
 
-Local `main` is at `b8ba6640` (`Remove seven thin re-export modules`), after the four requested pushed commits below. Ten earlier commits between the `81a4e959` baseline and `e967da17` (`62617512` through `dcd220b9`) added product/data-quality changes and two shared-helper cleanups (`80215fb0`, `dcd220b9`); final counts include them.
+Local `main` is at `d93983f7` (`Import rendered-card helper directly in static listing rows`), after the six requested pushed commits below: four gate/removal commits, the report recording commit and the last static facade back-import fix. Ten earlier commits between the `81a4e959` baseline and `e967da17` (`62617512` through `dcd220b9`) added product/data-quality changes and two shared-helper cleanups (`80215fb0`, `dcd220b9`); final counts include them.
 
-### 0.1 Four pushed commits
+### 0.1 Six pushed commits
 
 | Commit | What it changed |
 |---|---|
@@ -21,6 +21,8 @@ Local `main` is at `b8ba6640` (`Remove seven thin re-export modules`), after the
 | `e2b8d75c` | **Remove legacy generation row counting from storage cleanup (L3).** Dropped legacy generation row-count helpers and the deadline count path from `src/storage/baluffo_store.py` and `src/storage/job_runtime.py`; cleanup preview now uses cached generation stats or sample lower bounds, and metadata reports unknown row counts when stats are missing. Updated `docs/storage-contract.md`, storage tests and LOC baseline. 6 files, +34/-250. |
 | `c978b652` | **Remove legacy frontend compatibility branches (L4).** Removed six legacy branches: bootstrap marker handling (`feed-bootstrap-marker.js`, `feed.js`), summary-only fetcher and discovery progress derivation (`admin/domain/progress.js`), runId-less run dedupe (`admin/domain/runs.js`), legacy seen-row pk rebuild (`jobs/app/cache.js`), legacy hold-time fallback (`admin/app/action-center.js`), and the deprecated desktop version hydrate alias (`shared/app-version.js`). **Kept** the `execCommand` clipboard fallback in `frontend/admin/app/action-center.js:860-885` for plain-HTTP browser access. Updated frontend tests, `knip.jsonc` and LOC baseline. 16 files, +99/-237. |
 | `0055df30` | **Record compatibility gate decisions in complexity report.** Added the 2026-12-28 keep/remove decisions to the gate table and recommendations in `_out/codebase-complexity-2026-12-27.md`. 1 file, +374. |
+| `98ecd675` | **Record final compatibility and thin-module outcomes in reports.** Added the final outcome sections, gate decisions, final counts and remaining cut lists to `_out/codebase-architecture-2026-12-27.md` and `_out/codebase-complexity-2026-12-27.md`. 2 files, +561/-12. |
+| `d93983f7` | **Import rendered-card helper directly in static listing rows.** Removed the last static facade back-import in `src/jobs/adapters/static_listing_rows.py`: `_append_rendered_card_rows` now calls top-level `extract_rendered_card_jobs`, imported from `src.jobs.adapters.plugins.static._rendered_cards`; the `from src.jobs.adapters import static_listing as _sl` back-import is gone. Retargeted the patch points in five static test files and updated the LOC baseline. 7 files, +23/-18. |
 
 ### 0.2 Gate decisions and what was done
 
@@ -30,30 +32,31 @@ Local `main` is at `b8ba6640` (`Remove seven thin re-export modules`), after the
 | **L4** | **Removed** in `c978b652`: all six legacy frontend branches listed above. Exception kept on purpose: `execCommand` clipboard fallback in `frontend/admin/app/action-center.js` for non-secure plain-HTTP LAN access (`192.168.50.61:8877`). |
 | **L1** | **Kept** because old queue names still exist. `LEGACY_BROWSER_FALLBACK_QUEUE_FILENAME` remains in `src/jobs/common/browser_fallback_queue_diagnostics.py:21` and `src/bridge/routes/get_ops_diagnostics.py:22,200`, with tests. |
 | **Seven thin re-export modules** | **Removed** in `b8ba6640`: `source_row_urls.py`, `source_registry_probe_endpoint.py`, `registry_conflict_adjudication.py`, `pipeline_stage_source_execution.py`, `desktop_update_constants.py`, `state_lifecycle.py`, `reporting_dedup_evidence.py` (386 lines total). Definitions moved to real owners: `urls_from_row` and `with_probe_endpoint` -> `source_registry_identity.py`; `start_registry_conflict_adjudication` and job state -> `registry_conflict_adjudication_run.py`; `SourceExecutionStageConfig` -> `pipeline_source_loop.py`; desktop update constants -> `desktop_update_manifest.py`; `state_lifecycle` callers/tests -> `state_lifecycle_*` leaves; `reporting_dedup_evidence` callers/tests -> `dedup_evidence_bundle_report.py` and `dedup_evidence_audit_gate_payload.py`. Callers and tests import the real modules; no aliases were kept; no source import of a removed module remains. Guardrails, `ruff.toml`, bundle lists, docs and LOC baseline updated. 119 files, +515/-690. |
+| **Last static facade back-import** | **Removed** in `d93983f7`: `src/jobs/adapters/static_listing_rows.py` imports `extract_rendered_card_jobs` directly from `src.jobs.adapters.plugins.static._rendered_cards`; no `static_listing` back-import remains. Five test files re-point their patch targets. |
 | **L2, L5, Gate C, D1, D2, E** | **Not removed; they remain on the cut list** with the gate statuses in §9 and the complexity report. |
 
-### 0.3 Final counts at `b8ba6640`
+### 0.3 Final counts at `d93983f7`
 
-`python tools/repo_health/loc_budget.py --report` (tracked source extensions; docs/data excluded):
+`python tools/repo_health/loc_budget.py --report` at `d93983f7` (tracked source extensions; docs/data excluded):
 
 | Area | Lines |
 |---|---:|
-| `src/` | 264,421 |
-| `tests/` | 380,893 |
+| `src/` | 264,420 |
+| `tests/` | 380,899 |
 | `frontend/` | 57,633 |
 | `tools/` | 52,142 |
 | `scripts/` | 29,404 |
 | `styles/` | 12,282 |
 | `<root>` | 2,116 |
 | `probes/` | 758 |
-| **Tree total** | **799,649** |
+| **Tree total** | **799,654** |
 
-File and test counts (`git ls-files` on `b8ba6640`; static AST/regex):
-- `src/`: 760 tracked files (736 Python; includes 2 data JSON files). All-file `wc -l`: 270,960.
-- `tests/`: 1,738 tracked files (1,306 Python, 350 JS/MJS, 82 others/fixtures), 380,893 source lines (all-file `wc -l`: 382,284). Static test shape: **9,202** Python `def test*` functions, **18** `Test*` classes, **1,778** JS `test()`/`it()` calls.
+File and test counts (`git ls-files` on `b8ba6640`; static AST/regex; unchanged by `d93983f7`):
+- `src/`: 760 tracked files (736 Python; includes 2 data JSON files). All-file `wc -l`: 270,960 (at `b8ba6640`; `d93983f7` removes one source line).
+- `tests/`: 1,738 tracked files (1,306 Python, 350 JS/MJS, 82 others/fixtures), 380,899 source lines at `d93983f7` (all-file `wc -l`: 382,284 at `b8ba6640`). Static test shape: **9,202** Python `def test*` functions, **18** `Test*` classes, **1,778** JS `test()`/`it()` calls.
 - `docs/`: 177 tracked files (not line-counted).
-- **Final `src/` line count: 264,421; final `tests/` line count: 380,893; final tree line count: 799,649** (LOC budget source lines).
-- Verification actually run for the removal work: focused Python tests **493 passed** over changed test files; after final import/format cleanup, **53** availability/bootstrap/store-shape tests and **38** desktop-update tests passed. The removal push passed the full pre-push gate (full precommit gate, vulture, mypy 2.3.1, eslint, repo guardrails, LOC baseline, complexity, `knip`, and **104** static ratchet tests). No full test suite was run; no UI/browser or host/installed-machine check was made.
+- **Final `src/` line count: 264,420; final `tests/` line count: 380,899; final tree line count: 799,654** (LOC budget source lines at `d93983f7`).
+- Verification actually run for the removal work: focused Python tests **493 passed** over changed test files; after final import/format cleanup, **53** availability/bootstrap/store-shape tests and **38** desktop-update tests passed. The removal push passed the full pre-push gate (full precommit gate, vulture, mypy 2.3.1, eslint, repo guardrails, LOC baseline, complexity, `knip`, and **104** static ratchet tests). For the back-import fix (`d93983f7`), **65** focused static tests passed over the five changed test files, and the push passed the same full pre-push gate. No full test suite was run; no UI/browser or host/installed-machine check was made.
 
 ### 0.4 Earlier findings: fixed and remaining
 
@@ -66,13 +69,13 @@ File and test counts (`git ls-files` on `b8ba6640`; static AST/regex):
 | Duplicate desktop process helpers and storage job close helpers | **Fixed:** shared in `80215fb0` (`src/ship/process_scope.py`, `src/bridge/storage_job_registry.py`). |
 | L1 legacy queue filename | **Remains, kept:** old queue names still exist. |
 | L2, L5, Gate C, D1, D2, E | **Remain** on the cut list (see §9). |
-| Last static facade back-import | **Remains:** `src/jobs/adapters/static_listing_rows.py:739` still imports `static_listing as _sl`. |
+| Last static facade back-import | **Fixed:** removed in `d93983f7`; `src/jobs/adapters/static_listing_rows.py` imports `extract_rendered_card_jobs` directly from `src.jobs.adapters.plugins.static._rendered_cards` and no longer imports `static_listing as _sl`. Five test patch points retargeted. |
 | Largest classes/functions unsplit; large files remain | **Remains:** no architecture split; final files include `baluffo_store.py` 3,114, `job_availability_service.py` 3,238, `task_launch_jobs_feed.py` 2,090. |
 | Exact helper duplicates beyond fixed pairs | **Remain:** baseline audit listed 24 groups / 277 removable lines; the desktop-process and storage-close pairs were fixed by `80215fb0`, and remaining groups are still open. |
 | Import graph/cycles, lazy export tables, C901 baseline cleanup, vulture 60 candidates, 18 unreferenced JS exports, env-name audit | **Remain as baseline findings** unless touched above; not fully re-audited. The complexity baseline check passes. |
 | Local DB authority check only; no host/installed-machine audit | **Remains:** host/Umbrel/installed machines still unchecked. |
 
-**Remaining cut list at `b8ba6640`: L1, L2, L5, Gate C, D1, D2, E**, plus the still-open findings in §9 and the complexity report.
+**Remaining cut list at `d93983f7`: L1, L2, L5, Gate C, D1, D2, E**, plus the still-open findings in §9 and the complexity report.
 
 ---
 
@@ -90,7 +93,7 @@ Main behaviour and structure changes:
 - **Retired JSON-only paths.** The startup JSON seed sync, automatic pending re-probe, manual/automatic sheet cleanup, legacy task importer, task history managers, unused Ops/Discovery callbacks and the desktop update facade are removed. `docs/DATA_CONTRACT.md` and `docs/storage-contract.md` are updated.
 - **Registry rollback wording corrected.** `docs/storage-contract.md:52,603,615` now says that once `sourceRegistry=sqlite`, SQLite remains authoritative and failures do not switch the registry to JSON. The code already refuses registry rollback to JSON (`src/bridge/admin_task_lifecycle.py:117-122`, `src/bridge/sync_service.py:274-279`, `src/source_registry_publish.py:530`). A pre-cutover `sourceRegistry=json` mode is still supported (`src/source_registry_publish.py:133`, `src/bridge/registry_service.py:338`). Other surfaces still roll back to JSON (`docs/storage-contract.md:603`).
 - **Shared Admin storage renderer.** Nine identical formatting helpers moved into `frontend/admin/render/storage-format.js` and are imported by `storage-tables.js:11` and `storage-diagnostic.js:12`.
-- **Static helper imports.** Six of the seven `static_listing` facade back-imports were removed by pieces 11; only `src/jobs/adapters/static_listing_rows.py:739` remains (rendered-card helper).
+- **Static helper imports.** Six of the seven `static_listing` facade back-imports were removed by pieces 11; the last one at `src/jobs/adapters/static_listing_rows.py` (rendered-card helper) remained at this snapshot and was removed later in `d93983f7`.
 - **Pagination and leftover reporting (after `1c86b439`).** Provider pagination counters and static/discovery leftover fields were added across adapters, `src/jobs/reporting_summary.py`, `src/jobs/pipeline_source_results.py`, `src/source_discovery/orchestrator_finalize.py` and `src/source_discovery/pattern_probe_budget.py`. Only 3 new functions are 40 lines or more; no new function above 200 lines was added.
 
 ---
@@ -183,7 +186,7 @@ Baluffo is a local-first game-jobs aggregator with four surfaces: a static ES-mo
 
 `docs/` has 177 tracked files (not line-counted). The `src/` total includes `curated_coverage_boards.json` (5,837) and `discovery_seed_catalog.json` (36).
 
-**Final LOC gate baseline at `b8ba6640` (source extensions only):** `src/` 264,421; `tests/` 380,893; `frontend/` 57,633; `tools/` 52,142; `scripts/` 29,404; `styles/` 12,282; `<root>` 2,116; `probes/` 758; **tree total 799,649**. Final tracked file counts: `src/` 760 (736 Python), `tests/` 1,738 (1,306 Python, 350 JS/MJS, 82 others/fixtures). The table above is the `81a4e959` all-file baseline.
+**Final LOC gate baseline at `d93983f7` (source extensions only):** `src/` 264,420; `tests/` 380,899; `frontend/` 57,633; `tools/` 52,142; `scripts/` 29,404; `styles/` 12,282; `<root>` 2,116; `probes/` 758; **tree total 799,654**. Final tracked file counts: `src/` 760 (736 Python), `tests/` 1,738 (1,306 Python, 350 JS/MJS, 82 others/fixtures). The table above is the `81a4e959` all-file baseline.
 
 ### `src/` breakdown by directory
 
@@ -391,7 +394,7 @@ Build/packaging (6), frontend/config builds (4), release/version (6), pre-commit
 
 ## 8. Tests Layout
 
-**Final at `b8ba6640`:** **1,738 files**, **380,893 source lines** (LOC budget; all-file `wc -l`: 382,284): 1,306 Python, 350 JS/MJS, 82 others/fixtures. Static shape: **9,202** Python `def test*` functions, **18** `Test*` classes, **1,778** JS `test()`/`it()` calls. Focused tests and gates ran for the removal work (see §0); the full suite was not run.
+**Final at `d93983f7`:** **1,738 files**, **380,899 source lines** (LOC budget; all-file `wc -l`: 382,284 at `b8ba6640`): 1,306 Python, 350 JS/MJS, 82 others/fixtures. Static shape (unchanged by `d93983f7`): **9,202** Python `def test*` functions, **18** `Test*` classes, **1,778** JS `test()`/`it()` calls. Focused tests and gates ran for the removal work and the back-import fix (see §0); the full suite was not run.
 
 The layout below is the `81a4e959` baseline:
 
@@ -423,8 +426,8 @@ Static test shape (no test suite was run, per instructions): 9,181 Python `def t
 
 ## 9. Files Worth Watching or Cutting Next
 
-Final at `b8ba6640`:
-- All seven thin re-export modules are gone; no source import of a removed module remains. The last static facade back-import still remains at `src/jobs/adapters/static_listing_rows.py:739` (`from src.jobs.adapters import static_listing as _sl`, rendered-card helper) and is the smallest safe internal cut.
+Final at `d93983f7`:
+- All seven thin re-export modules are gone; no source import of a removed module remains. The last static facade back-import was removed in `d93983f7`: `src/jobs/adapters/static_listing_rows.py` imports `extract_rendered_card_jobs` directly from `src/jobs/adapters/plugins/static/_rendered_cards.py`; no static facade back-import remains.
 - No architecture split of the largest classes/functions landed. Large files remain: `baluffo_store.py` 3,114 lines, `job_availability_service.py` 3,238, `task_launch_jobs_feed.py` 2,090, `job_runtime.py` 1,812, `pipeline_finalize.py` 1,533. Splits remain blocked where test-patch seams and re-exports live.
 - **Remaining compatibility cut list: L1, L2, L5, Gate C, D1, D2, E.** L1 is kept because old queue names still exist (`LEGACY_BROWSER_FALLBACK_QUEUE_FILENAME`). L2 (schema-v1 availability identity quarantine) stays temporarily while old files may exist. L5 (`BALUFFO_AVAILABILITY_DIRECT_ENFORCE`) stays as a safety exception until shadow mode is retired. Gate C (pre-cutover `sourceRegistry=json`) stays until an installed-machine audit shows no old JSON-authority store. D1 (jobsFeed rollback) stays as a safety exception. D2 (`jobs-unified.json` handoff) stays until the three contract conditions are met. E (residual `admin-task-state.json` binding/cleanup/tolerance) stays while old installs may hold the file.
 - Exact helper duplication remains open beyond the pairs fixed in `80215fb0`, `dcd220b9` and `e967da17`; the baseline audit listed 24 groups / 277 removable lines. See `_out/codebase-complexity-2026-12-27.md` §6.1 for the final cut list.
@@ -435,7 +438,7 @@ Final at `b8ba6640`:
 
 ## 10. Measurement Notes
 
-**Final update (2026-12-28, `b8ba6640`).** The four pushed commits (`e967da17`, `e2b8d75c`, `c978b652`, `0055df30`) and the seven-module removal (`b8ba6640`) are on `main`. Final line counts come from `python tools/repo_health/loc_budget.py --report`; file and static test counts come from `git ls-files`, `wc -l`, AST and regex checks on `b8ba6640`. The removal push passed the full pre-push gate, and focused Python tests passed as recorded in §0.3. No full suite, UI/browser check, or live host/installed-machine check was run. The report commit changes only the two report files; the three pre-existing working-tree changes (`M tests/frontend/unit/action-center-render.test.mjs`, `M tests/frontend/unit/action-center-storage-diagnostics.test.mjs`, `?? tools/coverage_pool_audit.py`) were left untouched. The baseline notes below describe the `81a4e959` read-only audit.
+**Final update (2026-12-28, `d93983f7`).** The four pushed commits (`e967da17`, `e2b8d75c`, `c978b652`, `0055df30`), the seven-module removal (`b8ba6640`), the report recording commit (`98ecd675`) and the last static facade back-import fix (`d93983f7`) are on `main`. Final line counts come from `python tools/repo_health/loc_budget.py --report` on `d93983f7`; file and static test counts come from `git ls-files`, `wc -l`, AST and regex checks on `b8ba6640` (file counts and static test shape are unchanged by `d93983f7`). The removal push and the back-import fix push each passed the full pre-push gate, and focused Python tests passed as recorded in §0.3. No full suite, UI/browser check, or live host/installed-machine check was run. This report commit changes only the two report files; the three pre-existing working-tree changes (`M tests/frontend/unit/action-center-render.test.mjs`, `M tests/frontend/unit/action-center-storage-diagnostics.test.mjs`, `?? tools/coverage_pool_audit.py`) were left untouched. The baseline notes below describe the `81a4e959` read-only audit.
 
 - Measured with `git ls-files` plus `wc -l` on the working tree at `main` `81a4e959`. No tracked file was edited, staged, or committed. Only ignored files under `_out/` were written; measurement scripts were deleted after the run.
 - `src/` total includes the two tracked data JSON files; source-only total is about 264.3k lines.
