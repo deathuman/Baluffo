@@ -118,17 +118,15 @@ NON_SHIPPED_PATTERNS = (
     "package.json",
     "package-lock.json",
     # `data/*` is excluded from the image and then re-included path by path in
-    # .dockerignore. The three audit reports below are tracked but NOT among the
-    # re-inclusions, so they were gated as shipped while being absent from the
-    # image: editing one burned a version and republished a tag whose content had
+    # .dockerignore. The audit report below is tracked but NOT among the
+    # re-inclusions, so it was gated as shipped while being absent from the
+    # image: editing it burned a version and republished a tag whose content had
     # not changed. Same class as the `.agents/` leak fixed in 0.3.003.
     #
     # The two *runtime* data files in `data/` are deliberately NOT listed here.
     # They are excluded from the image but read by the app, so they are shipped
     # code and changing them must still force a version move.
-    "data/adapter-audit-report.md",
     "data/pipeline-audit-report.md",
-    "data/release-repeatability-report.md",
 )
 
 # Tracked files that `.dockerignore` keeps out of the image but that the shipped-code
@@ -136,7 +134,7 @@ NON_SHIPPED_PATTERNS = (
 #
 # Every other tracked file that the image excludes is expected to be non-shipped. A
 # tracked file that is in neither bucket is a *classification gap*, and that is
-# exactly how the three `data/` audit reports came to be gated as shipped while
+# exactly how the `data/` audit reports came to be gated as shipped while
 # being absent from the image: nothing ever had to state which side they were on.
 # Listing them here forces that decision to be explicit and reviewable.
 IMAGE_EXCLUDED_BUT_SHIPPED = (

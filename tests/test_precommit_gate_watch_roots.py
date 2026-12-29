@@ -88,7 +88,7 @@ def test_non_shipped_paths_no_group_reads_keep_the_release_only_fallback() -> No
         ".agents/STATE.md",
         "LICENSE",
         "scripts/bump_version.py",
-        "data/adapter-audit-report.md",
+        "data/pipeline-audit-report.md",
     )
     for path in unjudged:
         assert precommit_gate.should_run_repo_guardrails([path]) is False, path

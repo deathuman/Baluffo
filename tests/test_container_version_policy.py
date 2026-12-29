@@ -104,6 +104,12 @@ def test_tracked_out_reports_are_not_shipped_container_code() -> None:
     assert not is_shipped_path("_out/codebase-complexity-2026-12-27.md")
 
 
+def test_pipeline_audit_report_is_not_shipped_container_code() -> None:
+    """The remaining tracked data/ audit report must not trigger a container rebuild."""
+    assert "data/pipeline-audit-report.md" in NON_SHIPPED_PATTERNS
+    assert not is_shipped_path("data/pipeline-audit-report.md")
+
+
 def test_dockerignore_excludes_memory_notes() -> None:
     """The image must not carry AI continuity notes, which are not runtime inputs."""
     patterns = {

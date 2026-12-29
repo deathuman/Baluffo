@@ -1,6 +1,6 @@
 """Every tracked file the container image excludes must be explicitly classified.
 
-The three `data/` audit reports were gated as shipped container code while
+The `data/` audit reports were gated as shipped container code while
 `.dockerignore` kept them out of the image, so editing one burned a version and
 republished a tag whose content had not changed. This file owns that invariant;
 the window/version logic stays in test_container_version_policy.py.
@@ -135,7 +135,7 @@ def test_every_tracked_vscode_file_is_in_the_image_and_shipped() -> None:
 def test_every_image_excluded_data_file_is_classified() -> None:
     """No tracked file may sit outside both the shipped and non-shipped buckets.
 
-    The three `data/` audit reports were gated as shipped while `.dockerignore`
+    The `data/` audit reports were gated as shipped while `.dockerignore`
     kept them out of the image, so editing one burned a version and republished a
     tag with no content change. The two runtime data files are genuinely shipped
     and are listed in IMAGE_EXCLUDED_BUT_SHIPPED. Anything else excluded from the

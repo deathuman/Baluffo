@@ -69,13 +69,11 @@ on:
       - "!scripts/bump_version.py"
       - "!package.json"
       - "!package-lock.json"
-      # `data/*` is excluded from the image then re-included path by path; these
-      # three audit reports are tracked but not re-included, so they were treated
-      # as shipped code while absent from the image. The two runtime data files in
-      # `data/` stay shipped on purpose.
-      - "!data/adapter-audit-report.md"
+      # `data/*` is excluded from the image then re-included path by path; this
+      # audit report is tracked but not re-included, so it was treated as shipped
+      # code while absent from the image. The two runtime data files in `data/`
+      # stay shipped on purpose.
       - "!data/pipeline-audit-report.md"
-      - "!data/release-repeatability-report.md"
       - "tools/coverage_board_identity.py"
   workflow_dispatch:
 
