@@ -72,7 +72,7 @@ File and test counts (`git ls-files` on `b8ba6640`; static AST/regex; unchanged 
 | Last static facade back-import | **Fixed:** removed in `d93983f7`; `src/jobs/adapters/static_listing_rows.py` imports `extract_rendered_card_jobs` directly from `src.jobs.adapters.plugins.static._rendered_cards` and no longer imports `static_listing as _sl`. Five test patch points retargeted. |
 | Largest classes/functions unsplit; large files remain | **Remains:** no architecture split; final files include `baluffo_store.py` 3,114, `job_availability_service.py` 3,238, `task_launch_jobs_feed.py` 2,090. |
 | Exact helper duplicates beyond fixed pairs | **Fixed in `cd3aa6f6`:** remeasured HEAD before the cut was 20 groups / 450 lines / 237 removable (the `81a4e959` baseline was 24 / 530 / 277; the report's 18 / 389 / 195 excluded the 3-copy int clamp and `_registrable_host`). Removed 19 groups; 1 group / 35 lines / 29 removable remains: the 3-copy int clamp (`safe_int` = `_clamped_int` = `coerce_int`), kept because signatures/defaults/keyword contract differ and `safe_int` is an injected callable. |
-| Import graph/cycles, lazy export tables, C901 baseline cleanup, vulture 60 candidates, 18 unreferenced JS exports, env-name audit | **Partly fixed (`c224267b`, `a4565b73`):** 3 stale C901 keys were removed (each measures complexity 1; baseline 123 -> 120 entries); 18 unreferenced JS exports were verified, 17 resolved (16 export keywords removed; `stubPrompt` symbol removed), 1 kept (`runAdminActiveFetchBrowserProof` documented at `docs/testing.md:836`). Import graph, lazy tables, vulture 60 and env-name audit remain baseline findings. |
+| Import graph/cycles, lazy export tables, C901 baseline cleanup, vulture 60 candidates, 18 unreferenced JS exports, env-name audit | **Partly fixed (`c224267b`, `a4565b73`, `6af52556`, `091cb7e4`, `83153986`):** 3 stale C901 keys were removed (each measures complexity 1; baseline 123 -> 120 entries); 18 unreferenced JS exports were verified, 17 resolved (16 export keywords removed; `stubPrompt` symbol removed), 1 kept (`runAdminActiveFetchBrowserProof` documented at `docs/testing.md:836`). Import cycles are recounted under the approved rule in §11 (17 lazy-import SCCs, 0 top-level-only cycles). Dead-code cuts and the rebuilt vulture whitelist are recorded in §10 and §11. Lazy export tables and env-name audit remain baseline findings. |
 | Local DB authority check only; no host/installed-machine audit | **Remains:** host/Umbrel/installed machines still unchecked. |
 
 **Remaining cut list at `d93983f7`: L1, L2, L5, Gate C, D1, D2, E**, plus the still-open findings in §9 and the complexity report.
@@ -447,3 +447,51 @@ Final at `d93983f7`:
 - Hotspot counts, duplicate counts, C901 results, vulture results, static test counts and legacy checks are detailed with methods in `_out/codebase-complexity-2026-12-27.md`.
 
 **Closeout update (2026-12-28, `cd3aa6f6`, `c224267b`, `a4565b73`).** Duplicate helpers were remeasured at HEAD before the cut (20 groups / 450 lines / 237 removable), then reduced to 1 group / 35 lines / 29 removable after `cd3aa6f6`; the remaining group is the three-copy int clamp kept for its differing signatures and callable contract. The three stale C901 keys were removed in `c224267b` (each measures complexity 1; baseline 123 -> 120 entries; `python scripts/check_complexity_baseline.py` passes). Of the 18 unreferenced JS exports, 17 were resolved in `a4565b73` and `runAdminActiveFetchBrowserProof` stays exported because `docs/testing.md:836` documents it as an import entry. LOC baselines were ratcheted with the changes (`src` 264187, `tests` 381062). Focused tests, the full non-slow suite and the pre-push gate results are in the push report.
+
+**Closeout update (2026-12-29, `6af52556`, `091cb7e4`, `83153986`).** Dead-code cuts from the 2026-12-28 triage: three unwired manual CLIs removed with their tests (`src/adapter_audit.py` 381 lines, `src/release_repeatability.py` 301, `src/ashby_registry_refresh.py` 425) after moving `CURATED_ASHBY_ROWS` into `data/defaults/source-registry-active.seed.json` (1879 -> 1887 rows, pinned by `tests/source_discovery/test_curated_ashby_seed_rows.py`); the clearly dead symbols (`desktop_app/cli.py`, contract classes, reclaim/gamedevmap helpers, smoke path constants) and seven `source_sync.py` facade wrappers removed; and `whitelist.py` rebuilt from 544 entry lines (526 bare) to 427 deduplicated, individually commented false-positive entries covering the 600 remaining vulture findings. Vulture with the gate whitelist reports 0 findings; `src/` LOC baseline is 263,004. Import cycles were measured with the new tool in §11.
+
+---
+
+## 11. Import Cycles under the Approved Rule (2026-12-29)
+
+**Approved rule (Andrea, 2026-12-29).** `TYPE_CHECKING` imports (`if TYPE_CHECKING:`) do not count as cycle edges. For `from pkg import sub`, when `pkg.sub` is a module the only dependency is on the `pkg.sub` submodule, not also on the parent `pkg` package. Function-local imports still count as edges. Reported separately: cycles that remain when every function-local lazy import is removed (top-level-only cycles).
+
+**Tool.** `python tools/repo_health/import_cycles.py` (`tools/repo_health/import_cycles.py`) measures the approved rule. `--raw` restores the old raw AST graph (TYPE_CHECKING included and parent-package plus submodule edges) for before/after comparison; `--json` emits the SCC lists. Tests: `tests/tools/test_import_cycles.py`.
+
+**Recount.** Scanned 731 importable `src/` modules at HEAD after the dead-code cuts.
+
+| Graph | Cycles (SCCs) | Sizes | Top-level-only |
+|---|---:|---|---:|
+| Raw baseline at triage `74f5b66c` (2026-12-28) | 14 | 48, 27, 26, 17, 5, 5, 5, 3, 2, 2, 2, 2, 2, 2 | not measured |
+| Raw at HEAD (`--raw`) | 14 | 48, 27, 25, 17, 5, 5, 5, 3, 2, 2, 2, 2, 2, 2 | n/a |
+| Approved rule (default) | 17 | 18, 17, 15, 6, 5, 5, 5, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2 | 0 |
+
+**What changed.**
+- The raw 14 do not disappear; excluding TYPE_CHECKING and parent-package edges splits the three largest raw SCCs into smaller cycles instead of forming one cycle per raw SCC.
+  - raw 48 (`source_discovery`) -> approved 15 (`browser_recovery`/`probe`/`web_search` family) + 6 (`gamedevmap*` family); the remaining 27 modules become acyclic.
+  - raw 27 (`jobs/adapters`) -> four 2-cycles (`social.register`/`social`, `static_listing_flow`/`static_listing_plugin`, `static_listing_pagination`/`static_runtime_support`, `_feed_postings`/`_runner`); the remaining 19 modules become acyclic.
+  - raw 25 (`bridge` + `source_registry`) -> 18 (`registry_conflicts*` + `registry_tombstones` + `source_registry`, `source_registry_authority_apply`, `source_registry_read_view`) + 2 (`storage_health`/`storage_rebuild`); 5 modules become acyclic. Raw cycle 3 is 25 at HEAD, not the triage baseline's 26, because `cd3aa6f6` removed `registry_conflicts_row_path.py`'s import of `registry_conflicts_row_core` (it now imports `source_registry_policy`).
+  - raw 17 (`desktop_app`) stays 17; raw 5, 5, 5, 3 stay unchanged; six raw 2-cycles stay; two new 2-cycles appear from the splits above.
+- **No top-level-only cycles remain** (0). Every approved-rule cycle contains at least one function-local lazy import; many are deliberate to avoid a startup/runtime cycle or to keep startup import cost down. There is no cycle that must be broken immediately.
+
+**Real remaining cycles under the approved rule (17):**
+
+| # | Size | Modules |
+|---:|---:|---|
+| 1 | 18 | `src.bridge.registry_conflicts`, `src.bridge.registry_conflicts_automation`, `src.bridge.registry_conflicts_automation_eligibility`, `src.bridge.registry_conflicts_automation_provider`, `src.bridge.registry_conflicts_automation_static`, `src.bridge.registry_conflicts_automation_triage`, `src.bridge.registry_conflicts_demotions`, `src.bridge.registry_conflicts_row`, `src.bridge.registry_conflicts_row_adjudication`, `src.bridge.registry_conflicts_row_audit`, `src.bridge.registry_conflicts_row_core`, `src.bridge.registry_conflicts_row_identity`, `src.bridge.registry_conflicts_row_source_state`, `src.bridge.registry_conflicts_summary`, `src.bridge.registry_tombstones`, `src.source_registry`, `src.source_registry_authority_apply`, `src.source_registry_read_view` |
+| 2 | 17 | `src.ship.desktop_app`, `src.ship.desktop_app._compat`, `src.ship.desktop_app._linux`, `src.ship.desktop_app._windows`, `src.ship.desktop_app.browser`, `src.ship.desktop_app.config`, `src.ship.desktop_app.launcher`, `src.ship.desktop_app.launcher_diagnostics`, `src.ship.desktop_app.launcher_flow`, `src.ship.desktop_app.launcher_recovery`, `src.ship.desktop_app.process`, `src.ship.desktop_app.session`, `src.ship.desktop_app.startup`, `src.ship.desktop_app.startup_ready`, `src.ship.desktop_app.startup_watchdog`, `src.ship.desktop_update_shared`, `src.ship.desktop_update_state` |
+| 3 | 15 | `src.source_discovery.browser_recovery`, `src.source_discovery.directory_page_recovery`, `src.source_discovery.page_analysis`, `src.source_discovery.page_outcomes`, `src.source_discovery.probe`, `src.source_discovery.probe_runtime`, `src.source_discovery.static_candidates`, `src.source_discovery.web_browser_recovery`, `src.source_discovery.web_page_job_stage`, `src.source_discovery.web_page_outcomes`, `src.source_discovery.web_search`, `src.source_discovery.web_search_audit_signature`, `src.source_discovery.web_search_candidates`, `src.source_discovery.web_search_config`, `src.source_discovery.web_search_scan` |
+| 4 | 6 | `src.source_discovery.gamedevmap`, `src.source_discovery.gamedevmap_active_batch_plumbing`, `src.source_discovery.gamedevmap_active_dry_run`, `src.source_discovery.gamedevmap_artifact_store`, `src.source_discovery.gamedevmap_recovery_comparison`, `src.source_discovery.gamedevmap_recovery_queue` |
+| 5 | 5 | `src.jobs.finalize_availability`, `src.jobs.finalize_failure_report`, `src.jobs.finalize_output`, `src.jobs.finalize_reports`, `src.jobs.pipeline_finalize` |
+| 6 | 5 | `src.source_sync_snapshot`, `src.source_sync_snapshot_push`, `src.source_sync_snapshot_push_retry`, `src.source_sync_snapshot_remote`, `src.source_sync_snapshot_shard_metadata` |
+| 7 | 5 | `src.storage.baluffo_store`, `src.storage.current_feed_rebuild`, `src.storage.job_runtime`, `src.storage.runtime_retention`, `src.storage.source_runtime` |
+| 8 | 3 | `src.source_registry_io_journal`, `src.source_registry_io_load`, `src.source_registry_io_paths` |
+| 9 | 2 | `src.bridge.storage_health`, `src.bridge.storage_rebuild` |
+| 10 | 2 | `src.bridge.task_launch_api`, `src.bridge.task_launch_api_bootstrap` |
+| 11 | 2 | `src.jobs.adapters.plugins.social.register`, `src.jobs.adapters.social` |
+| 12 | 2 | `src.jobs.adapters.plugins.static._feed_postings`, `src.jobs.adapters.plugins.static._runner` |
+| 13 | 2 | `src.jobs.adapters.static_listing_flow`, `src.jobs.adapters.static_listing_plugin` |
+| 14 | 2 | `src.jobs.adapters.static_listing_pagination`, `src.jobs.adapters.static_runtime_support` |
+| 15 | 2 | `src.jobs.common.contracts_fetch_report`, `src.jobs.common.contracts_source_health` |
+| 16 | 2 | `src.ship.desktop_updater_install`, `src.ship.desktop_updater_install_appimage` |
+| 17 | 2 | `src.source_registry_canonicalize`, `src.source_registry_state` |
