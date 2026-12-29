@@ -586,9 +586,7 @@ def test_source_registry_paths_honor_baluffo_data_dir_override() -> None:
     override_root = str((Path.cwd() / "_out" / "test-source-registry-override").resolve())
     try:
         os.environ["BALUFFO_DATA_DIR"] = override_root
-        import src.source_registry as source_registry
-
-        source_registry = importlib.reload(source_registry)
+        source_registry = importlib.reload(sr)
         assert source_registry.DATA_DIR == Path(override_root)
         assert source_registry.ACTIVE_PATH == Path(override_root) / "source-registry-active.json"
         assert source_registry.PENDING_PATH == Path(override_root) / "source-registry-pending.json"
@@ -612,3 +610,4 @@ def test_source_registry_paths_honor_baluffo_data_dir_override() -> None:
             os.environ.pop("BALUFFO_DATA_DIR", None)
         else:
             os.environ["BALUFFO_DATA_DIR"] = previous
+        importlib.reload(sr)

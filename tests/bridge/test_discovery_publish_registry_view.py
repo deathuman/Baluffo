@@ -227,6 +227,16 @@ def test_finalize_report_and_log_carry_the_view_counts(tmp_path: Path) -> None:
     state.write_progress_report = mock.Mock()  # type: ignore[method-assign]
     with (
         mock.patch.object(orchestrator_finalize, "root", Root()),
+        mock.patch.object(
+            orchestrator_finalize.source_registry_module,
+            "DISCOVERY_CANDIDATES_PATH",
+            tmp_path / "source-discovery-candidates.json",
+        ),
+        mock.patch.object(
+            orchestrator_finalize.source_registry_module,
+            "M5_STRATEGIC_BACKLOG_PATH",
+            tmp_path / "m5-strategic-backlog.json",
+        ),
         mock.patch.object(orchestrator_finalize, "build_m5_strategic_backlog", lambda **_: {}),
         mock.patch.object(
             orchestrator_finalize, "build_candidate_review_payload", lambda *_, **__: {}
