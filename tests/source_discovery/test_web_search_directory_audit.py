@@ -13,6 +13,7 @@ from src.source_discovery.orchestrator_runtime import DiscoveryRunDeps
 from src.url_hosts import url_host_matches_domain
 from tests.helpers.discovery_fakes import seeds
 
+from ._helpers import web_fetcher as _fetcher
 from ._helpers import workspace_tmpdir, write_web_search_browser_recovery_artifact
 
 _seeds = seeds
@@ -40,16 +41,6 @@ def _audit_config(
             **web_search,
         }
     }
-
-
-def _fetcher(url: str, _timeout_s: int) -> str:
-    if url == "https://seed.example/careers":
-        return '<a href="https://boards.greenhouse.io/seedstudio/jobs/1">Role</a>'
-    if url_host_matches_domain(url, "duckduckgo.com"):
-        return '<a href="https://search.example/careers">Careers</a>'
-    if url == "https://search.example/careers":
-        return '<a href="https://boards.greenhouse.io/searchstudio/jobs/1">Role</a>'
-    raise RuntimeError(f"unexpected URL: {url}")
 
 
 def test_web_search_directory_audit_missing_artifact_runs_both_substages(monkeypatch) -> None:

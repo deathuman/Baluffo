@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers.guardrails import mutate_doc as _mutate
 from tools.repo_health import rule_list_policy
 from tools.repo_health.rule_list_policy import (
     _planned_count_edits,
@@ -57,14 +58,6 @@ def _fake_repo(tmp_path: Path) -> Path:
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, destination)
     return repo
-
-
-def _mutate(repo: Path, rel_path: str, old: str, new: str) -> None:
-    """Rewrite one exact substring, asserting the precondition so a stale test fails loudly."""
-    path = repo / rel_path
-    text = path.read_text(encoding="utf-8")
-    assert text.count(old) == 1, f"precondition: {rel_path} should hold {old!r} exactly once"
-    path.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
 
 
 def _with_entry(

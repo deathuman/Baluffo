@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
@@ -14,21 +12,13 @@ from src.source_registry_io import load_json_array
 from tests.tools.registry_cleanup_plan_helpers import (
     REPOINT_MAP,
     ROWS,
-    TOOL,
     _active_bytes,
     _fixture,
+    _load_tool,
     _run,
     _verdict,
     _write_registry,
 )
-
-
-def _load_tool() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("registry_cleanup_plan_under_test", TOOL)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def test_unreachable_root_is_planned_but_never_retired(tmp_path: Path) -> None:

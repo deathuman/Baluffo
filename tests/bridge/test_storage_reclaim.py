@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -34,6 +33,7 @@ from src.storage.current_feed_rebuild import (
 )
 from src.storage.runtime_retention import preview_runtime_retention
 from tests.helpers.temp_paths import workspace_tmpdir
+from tests.helpers.timing import wait_until
 
 
 def _row(index: int) -> dict[str, object]:
@@ -376,12 +376,7 @@ def _bloat_verdict(*, blockers: list[str] | None = None) -> dict[str, Any]:
 
 
 def _wait_for(predicate: Callable[[], bool], timeout: float) -> bool:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if predicate():
-            return True
-        time.sleep(0.05)
-    return predicate()
+    return wait_until(predicate, timeout, interval_s=0.05, final_check=True)
 
 
 def _status(data_dir: Path) -> str:

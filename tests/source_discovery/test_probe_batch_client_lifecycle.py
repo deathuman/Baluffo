@@ -33,6 +33,7 @@ from typing import Any
 import pytest
 
 from src.source_discovery import probe_runtime
+from tests.source_discovery._helpers import probe_that_outlives_the_deadline
 
 
 async def _probe_calls_fetcher_once(
@@ -193,16 +194,6 @@ def test_the_batch_deadline_also_waits_for_outstanding_fetches(
             fetch_exited.set()
 
     monkeypatch.setattr(probe_runtime, "fetch_text_httpx", fake_sync_fetch)
-
-    async def probe_that_outlives_the_deadline(
-        row: dict[str, Any], timeout_s: int, *, fetcher: Any, **_kwargs: Any
-    ) -> tuple[bool, int, str]:
-        try:
-            await fetcher(str(row.get("id")), timeout_s)
-        except TimeoutError:
-            pass  # the per-call bound fired; the thread behind it is still parked in the client
-        await asyncio.sleep(10)  # keep the task alive past the batch's own deadline
-        return True, 1, ""
 
     candidates = [{"id": "c0", "adapter": "static"}]
     elapsed = 0.0

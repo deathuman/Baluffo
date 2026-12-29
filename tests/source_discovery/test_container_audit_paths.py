@@ -4,12 +4,12 @@ from pathlib import Path
 
 import src.source_discovery.web_search_candidates as web_candidates
 from src.source_discovery import audit_config
-from src.url_hosts import url_host_matches_domain
 from tests.helpers.discovery_fakes import seeds
 from tests.helpers.jobs_rows import sheet_csv
 from tests.helpers.report_state import fetch_from
 
 from ._helpers import sd
+from ._helpers import web_fetcher as _web_fetcher
 
 _fetch_from = fetch_from
 _seeds = seeds
@@ -37,16 +37,6 @@ def _web_audit_config(audit_path: str) -> dict[str, object]:
             "activeAuditTtlMinutes": 60,
         }
     }
-
-
-def _web_fetcher(url: str, _timeout_s: int) -> str:
-    if url == "https://seed.example/careers":
-        return '<a href="https://boards.greenhouse.io/seedstudio/jobs/1">Role</a>'
-    if url_host_matches_domain(url, "duckduckgo.com"):
-        return '<a href="https://search.example/careers">Careers</a>'
-    if url == "https://search.example/careers":
-        return '<a href="https://boards.greenhouse.io/searchstudio/jobs/1">Role</a>'
-    raise RuntimeError(f"unexpected URL: {url}")
 
 
 def test_audit_config_container_mode_maps_relative_data_path_under_data_dir(

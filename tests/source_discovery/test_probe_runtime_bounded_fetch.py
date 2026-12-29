@@ -33,8 +33,6 @@ import asyncio
 import http.server
 import threading
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 from typing import Any
 
 import httpx
@@ -42,6 +40,7 @@ import pytest
 
 from src.source_discovery import probe_runtime
 from tests.helpers.concurrency import BlockingActiveCounter
+from tests.helpers.local_http_server import served_http_server
 
 # Models a stuck socket read. `time.sleep` is uninterruptible, so the orphaned
 # thread holds the default executor open until `asyncio.run` drains it -- paid
@@ -220,19 +219,6 @@ class _DripHandler(http.server.BaseHTTPRequestHandler):
         return None
 
 
-@contextmanager
-def _drip_server() -> Iterator[str]:
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _DripHandler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}/drip"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
-
-
 async def _probe_fetching_its_url(
     row: dict[str, Any],
     timeout_s: int,
@@ -254,7 +240,7 @@ def test_slow_drip_probe_is_bounded_on_the_default_httpx_path() -> None:
     live artifact whose client counts were silently zero would say nothing). What it reports at the
     batch's exit is the leak shape: every fetch abandoned, the client still open.
     """
-    with _drip_server() as drip_url:
+    with served_http_server(_DripHandler, path="/drip", join_timeout_s=5) as drip_url:
         candidates = [
             {"id": f"c{i}", "url": f"{drip_url}?i={i}", "adapter": "static"} for i in range(3)
         ]

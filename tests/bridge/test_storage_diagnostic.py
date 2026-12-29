@@ -6,15 +6,11 @@ from pathlib import Path
 
 from src.bridge import storage_diagnostic
 from src.storage.db_storage_diagnostic import StorageDiagnosticCancelled
+from tests.helpers.timing import wait_until
 
 
 def _wait_for(predicate, timeout_s: float = 2.0) -> bool:
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        if predicate():
-            return True
-        time.sleep(0.01)
-    return False
+    return wait_until(predicate, timeout_s)
 
 
 def test_background_diagnostic_completes_and_retains_bounded_result(

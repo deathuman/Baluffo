@@ -11,10 +11,14 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+from tests.helpers.tool_loader import load_tool_module
+
 TOOL = Path(__file__).resolve().parents[2] / "tools" / "registry_cleanup_plan.py"
+_load_tool = partial(load_tool_module, TOOL, "registry_cleanup_plan_under_test")
 
 ROWS = [
     {

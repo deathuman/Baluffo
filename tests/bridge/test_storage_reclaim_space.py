@@ -9,7 +9,6 @@ rebuild journal, and the retained copy (step 5 is a click, never automatic).
 from __future__ import annotations
 
 import json
-import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -27,6 +26,7 @@ from src.storage import BaluffoStore, JobRuntimeStore
 from src.storage.baluffo_store import DEFAULT_DB_NAME
 from src.storage.current_feed_rebuild import rebuild_backup_path
 from tests.helpers.temp_paths import workspace_tmpdir
+from tests.helpers.timing import wait_until
 
 MIB = 1024 * 1024
 GIB = 1024 * MIB
@@ -57,12 +57,7 @@ def _seed(data_dir: Path) -> None:
 
 
 def _wait_for(predicate: Callable[[], bool], timeout: float) -> bool:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if predicate():
-            return True
-        time.sleep(0.05)
-    return predicate()
+    return wait_until(predicate, timeout, interval_s=0.05, final_check=True)
 
 
 def test_relief_removes_only_what_no_live_copy_owns() -> None:

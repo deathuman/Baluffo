@@ -4,6 +4,7 @@ import subprocess
 import sys
 import threading
 import time
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,7 @@ from src.shared.json_io import read_json
 from src.storage import BaluffoStore, JobRuntimeStore
 from tests.helpers.bridge_fakes import wait_for_terminal_status
 from tests.helpers.jobs_rows import canonical_feed_row
+from tests.helpers.pipeline_store_shapes import wait_for_sweep
 
 _canonical_feed_row = canonical_feed_row
 _wait_for_terminal_status = wait_for_terminal_status
@@ -461,13 +463,7 @@ def test_definitive_404_or_410_closes_published_row_when_enforced(
     assert not any(item["event"] == "jobs_feed_publish_integrity_mismatch" for item in logs)
 
 
-def _wait_for_sweep(service: JobAvailabilityService, timeout_s: float = 5.0) -> bool:
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        if getattr(service, "_sweep_thread", None) is None:
-            return True
-        time.sleep(0.01)
-    return False
+_wait_for_sweep = partial(wait_for_sweep, timeout_s=5.0)
 
 
 def test_real_sweep_plan_closes_known_404_row_from_json_and_sqlite(

@@ -7,13 +7,12 @@ import hashlib
 import io
 import json
 import zipfile
+from functools import partial
 from pathlib import Path
-from typing import Any, cast
 
 import pytest
 
 import src.bridge.runtime_restore as runtime_restore_mod
-from src.bridge.routes.post_routes_admin import handle_post
 from src.bridge.runtime_backup import RuntimeBackupError, create_runtime_backup
 from src.bridge.runtime_restore import (
     _local_data_row_counts,
@@ -22,25 +21,13 @@ from src.bridge.runtime_restore import (
 from src.storage.baluffo_store import DEFAULT_DB_NAME
 from tests.test_runtime_backup_restore import (
     _db_rows,
-    _HeaderHandler,
     _make_backup,
     _mutate_live_state,
+    _post_restore,
     _RestoreRouteApi,
 )
 
-
-def _post_restore_upload(
-    api: _RestoreRouteApi, payload: dict[str, Any], *, headers: dict[str, str] | None = None
-) -> dict[str, Any]:
-    handler = _HeaderHandler(headers)
-    handled = handle_post(
-        handler,
-        api=cast(Any, api),
-        path="/ops/backups/restore-upload",
-        payload=payload,
-    )
-    assert handled is True
-    return handler.sent[-1]
+_post_restore_upload = partial(_post_restore, path="/ops/backups/restore-upload")
 
 
 def _backup_dir(data_dir: Path, backup_id: str) -> Path:

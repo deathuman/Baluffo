@@ -16,6 +16,7 @@ from typing import Any, cast
 from src.bridge.registry_service import RegistryPaths, RegistryService
 from src.bridge.routes.get_registry import handle_registry_routes
 from tests.helpers.bridge_api import FakeDesktopLocalDataStore, FakeHandler, make_stub_bridge_api
+from tests.helpers.registry_state import page_table_rows
 
 
 class _JsonAuthorityRuntime:
@@ -65,18 +66,12 @@ class _SqliteRuntime:
         limit_per_bucket: int,
         after_id_by_bucket: dict[str, str] | None = None,
     ) -> dict[str, list[dict[str, Any]]]:
-        after_ids = dict(after_id_by_bucket or {})
-        pages: dict[str, list[dict[str, Any]]] = {}
-        for bucket in buckets:
-            after = str(after_ids.get(bucket) or "").lower()
-            rows = sorted(
-                (row for row in self._rows.get(bucket) or []),
-                key=lambda row: str(row.get("id") or ""),
-            )
-            pages[bucket] = [dict(row) for row in rows if str(row.get("id") or "").lower() > after][
-                :limit_per_bucket
-            ]
-        return pages
+        return page_table_rows(
+            self._rows,
+            buckets=buckets,
+            limit_per_bucket=limit_per_bucket,
+            after_id_by_bucket=after_id_by_bucket,
+        )
 
 
 def _pending_row(index: int, **extra: Any) -> dict[str, Any]:

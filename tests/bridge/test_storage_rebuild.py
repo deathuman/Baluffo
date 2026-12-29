@@ -25,6 +25,7 @@ from src.storage.current_feed_rebuild import (
     update_rebuild_journal,
     write_rebuild_journal,
 )
+from tests.helpers.storage_rebuild import wait_for_terminal_rebuild as _wait_for_terminal
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -47,16 +48,6 @@ def _row(index: int) -> dict[str, object]:
             {"sourceName": "Example", "sourceId": "example", "sourceJobId": f"job-{index}"}
         ],
     }
-
-
-def _wait_for_terminal(data_dir, *, timeout_s: float = 30.0) -> dict[str, Any]:
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        rebuild = cast(dict[str, Any], get_storage_rebuild_payload(data_dir)["storageRebuild"])
-        if rebuild["status"] not in {"running", "cancelling"}:
-            return rebuild
-        time.sleep(0.05)
-    raise AssertionError("current-feed rebuild did not reach a terminal status")
 
 
 def _wait_for_delete_terminal(data_dir, *, timeout_s: float = 30.0) -> dict[str, Any]:

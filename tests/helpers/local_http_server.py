@@ -79,14 +79,16 @@ def local_http_server(extra_routes: Mapping[str, Any] | None = None) -> Iterator
 
 
 @contextmanager
-def served_http_server(handler_cls: type) -> Iterator[str]:
-    """Serve one loopback handler class on an ephemeral port and yield its base URL."""
+def served_http_server(
+    handler_cls: type, *, path: str = "", join_timeout_s: float = 2.0
+) -> Iterator[str]:
+    """Serve one loopback handler class and yield its base URL plus ``path``."""
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield f"http://127.0.0.1:{server.server_address[1]}"
+        yield f"http://127.0.0.1:{server.server_address[1]}{path}"
     finally:
         server.shutdown()
         server.server_close()
-        thread.join(timeout=2)
+        thread.join(timeout=join_timeout_s)

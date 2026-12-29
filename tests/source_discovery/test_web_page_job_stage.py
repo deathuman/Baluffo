@@ -1,15 +1,7 @@
 from __future__ import annotations
 
 import src.source_discovery.web_search_candidates as web_candidates
-
-
-def _fetch_from(payloads: dict[str, str]):
-    def fake_fetch(url: str, _timeout_s: int) -> str:
-        if url not in payloads:
-            raise RuntimeError(f"unexpected URL: {url}")
-        return payloads[url]
-
-    return fake_fetch
+from tests.helpers.report_state import fetch_from as _fetch_from
 
 
 def test_web_page_job_stage_records_fetch_failure_browser_candidate_and_sample() -> None:

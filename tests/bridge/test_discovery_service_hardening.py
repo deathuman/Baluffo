@@ -9,17 +9,11 @@ import pytest
 
 from src.bridge.discovery_service import DiscoveryDeps, DiscoveryPaths, DiscoveryService
 from src.bridge.registry_service import RegistryPaths, RegistryService
+from tests.helpers.json_files import load_json_object_strict as _load_json_object
 from tests.helpers.mutation import append_and_return
 from tests.helpers.report_state import parse_iso_utc
 
 _parse_iso_utc = parse_iso_utc
-
-
-def _load_json_object(path: Path, default: dict[str, Any]) -> dict[str, Any]:
-    if Path(path).exists():
-        loaded = json.loads(Path(path).read_text(encoding="utf-8"))
-        return loaded if isinstance(loaded, dict) else dict(default)
-    return dict(default)
 
 
 def _make_service(

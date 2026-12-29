@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 from src.bridge.routes.get_registry import handle_registry_routes
 from tests.helpers.bridge_api import FakeHandler
-from tests.helpers.json_files import write_json
+from tests.helpers.json_files import load_json_object_or_default, write_json
 
 _write_json = write_json
 
@@ -72,11 +71,7 @@ class MinimalRegistryRouteApi:
         }
 
     def load_json_object(self, path: Path, default: Any = None) -> dict[str, Any]:
-        try:
-            payload = json.loads(Path(path).read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            payload = default
-        return dict(payload) if isinstance(payload, dict) else {}
+        return load_json_object_or_default(path, default)
 
     def load_state(self) -> dict[str, list[dict[str, Any]]]:
         return {key: [dict(row) for row in rows] for key, rows in self.state.items()}

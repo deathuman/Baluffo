@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import time
 from typing import Any
 
 import pytest
 
 from src.bridge import storage_health, storage_task_rows
 from tests.helpers.task_lifecycle import admin_task_lifecycle, lifecycle_file
+from tests.helpers.timing import wait_until
 
 
 class _Recorder:
@@ -40,12 +40,7 @@ class _Recorder:
 
 
 def _wait_for(predicate: Any, timeout_s: float = 3.0) -> bool:
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        if predicate():
-            return True
-        time.sleep(0.01)
-    return False
+    return wait_until(predicate, timeout_s)
 
 
 @pytest.fixture(autouse=True)

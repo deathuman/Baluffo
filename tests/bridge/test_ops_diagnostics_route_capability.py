@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -12,6 +11,7 @@ from src.bridge.routes.get_ops_diagnostics import (
     handle_ops_diagnostic_routes,
 )
 from tests.helpers.bridge_api import FakeHandler
+from tests.helpers.json_files import load_json_object_if_present
 
 
 class MinimalOpsDiagnosticsRouteApi:
@@ -63,11 +63,7 @@ class MinimalOpsDiagnosticsRouteApi:
         return {"ok": True, "storageReclaim": {"refresh": refresh, "scope": scope}}
 
     def load_json_object(self, path: Path, default: Any = None) -> dict[str, Any]:
-        target = Path(path)
-        if not target.exists():
-            return dict(default) if isinstance(default, dict) else {}
-        payload = json.loads(target.read_text(encoding="utf-8"))
-        return payload if isinstance(payload, dict) else {}
+        return load_json_object_if_present(path, default)
 
 
 def test_ops_browser_probe_route_accepts_minimal_capability_object(tmp_path: Path) -> None:

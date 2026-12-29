@@ -9,7 +9,6 @@ then settle — and the ceiling that decides when the limit is reached.
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
 from typing import Any
 
@@ -20,6 +19,7 @@ from src.bridge.storage_health import storage_reclaim_hold_status
 from src.bridge.storage_rebuild import close_storage_rebuild_jobs
 from src.storage import BaluffoStore, JobRuntimeStore
 from tests.helpers.temp_paths import workspace_tmpdir
+from tests.helpers.timing import wait_until
 
 MIB = 1024 * 1024
 GIB = 1024 * MIB
@@ -63,12 +63,7 @@ def _bloat_verdict() -> dict[str, Any]:
 
 
 def _wait_for(predicate: Callable[[], bool], timeout: float) -> bool:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if predicate():
-            return True
-        time.sleep(0.05)
-    return predicate()
+    return wait_until(predicate, timeout, interval_s=0.05, final_check=True)
 
 
 def _status(data_dir) -> str:

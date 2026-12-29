@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -16,15 +17,9 @@ from src.jobs.state_lifecycle_normalization import write_job_lifecycle_state
 from src.shared.json_io import read_json
 from src.storage import BaluffoStore, JobRuntimeStore
 from tests.helpers.jobs_rows import canonical_feed_row
+from tests.helpers.pipeline_store_shapes import wait_for_sweep
 
-
-def _wait_for_sweep(service: JobAvailabilityService, timeout_s: float = 30.0) -> bool:
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        if getattr(service, "_sweep_thread", None) is None:
-            return True
-        time.sleep(0.01)
-    return False
+_wait_for_sweep = partial(wait_for_sweep, timeout_s=30.0)
 
 
 def test_finalize_pending_sweep_stop_skips_non_game_feed_cleanup(tmp_path: Path) -> None:

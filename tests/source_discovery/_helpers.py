@@ -25,6 +25,7 @@ from src.source_discovery.provider_patterns import (
 from src.source_discovery.reporting_candidates import stage_curated_seed_candidates
 from src.source_discovery.schemas import DiscoveryReportSummarySchema
 from src.source_discovery.web_search import async_fetch_text_httpx
+from src.url_hosts import url_host_matches_domain
 from tests.helpers.discovery_runtime import (
     override_discovery_config,
     override_discovery_runtime,
@@ -45,6 +46,27 @@ def _fixture_json(name: str):
 
 def _fixture_text(name: str) -> str:
     return (FIXTURES_DIR / name).read_text(encoding="utf-8")
+
+
+def web_fetcher(url: str, _timeout_s: int) -> str:
+    if url == "https://seed.example/careers":
+        return '<a href="https://boards.greenhouse.io/seedstudio/jobs/1">Role</a>'
+    if url_host_matches_domain(url, "duckduckgo.com"):
+        return '<a href="https://search.example/careers">Careers</a>'
+    if url == "https://search.example/careers":
+        return '<a href="https://boards.greenhouse.io/searchstudio/jobs/1">Role</a>'
+    raise RuntimeError(f"unexpected URL: {url}")
+
+
+async def probe_that_outlives_the_deadline(
+    row: dict[str, Any], timeout_s: int, *, fetcher: Any, **_kwargs: Any
+) -> tuple[bool, int, str]:
+    try:
+        await fetcher(str(row.get("id")), timeout_s)
+    except TimeoutError:
+        pass
+    await asyncio.sleep(10)
+    return True, 1, ""
 
 
 def _gamesmap_next_payload_html(companies: list[dict[str, Any]]) -> str:
@@ -179,6 +201,7 @@ __all__ = [
     "override_discovery_config",
     "override_discovery_runtime",
     "patch_empty_generator_stages",
+    "probe_that_outlives_the_deadline",
     "provider_reinforcement_score",
     "sd",
     "sr",
@@ -187,6 +210,7 @@ __all__ = [
     "threading",
     "time",
     "web_audit_rows",
+    "web_fetcher",
     "write_web_search_browser_recovery_artifact",
     "workspace_tmpdir",
 ]

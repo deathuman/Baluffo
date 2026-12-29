@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers.guardrails import mutate_doc as _mutate
 from tools.repo_health.release_docs_policy import (
     test_changelog_rule_lists_match_registered_guardrails as audit,
 )
@@ -41,14 +42,6 @@ def _fake_repo(tmp_path: Path) -> Path:
         source_text = (_REPO_ROOT / rel_path).read_text(encoding="utf-8")
         destination.write_text(source_text, encoding="utf-8", newline="\n")
     return repo
-
-
-def _mutate(repo: Path, rel_path: str, old: str, new: str) -> None:
-    """Rewrite one exact substring, asserting the precondition so a stale test fails loudly."""
-    path = repo / rel_path
-    text = path.read_text(encoding="utf-8")
-    assert text.count(old) == 1, f"precondition: {rel_path} should hold {old!r} exactly once"
-    path.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
 
 
 def test_rule_list_audit_accepts_the_current_tree(repo_root: Path) -> None:

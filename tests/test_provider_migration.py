@@ -14,13 +14,13 @@ from src.jobs.adapters import provider_structured_listing as provider_structured
 from src.jobs.adapters.plugins import default_registry
 from src.jobs.adapters.plugins.provider_api import ensure_registered as ensure_provider_plugins
 from src.jobs.adapters.plugins.types import AdapterPluginContext
-from tests.helpers.job_fixtures import _fixture
+from tests.helpers.job_fixtures import SourceDiagnosticsMixin, _fixture
 from tests.helpers.json_files import write_json
 
 _write_json = write_json
 
 
-class _FakeDeps:
+class _FakeDeps(SourceDiagnosticsMixin):
     def __init__(self, registry_rows: dict[str, list[dict[str, Any]]]) -> None:
         self._registry_rows = {
             key: [dict(row) for row in rows] for key, rows in registry_rows.items()
@@ -43,31 +43,6 @@ class _FakeDeps:
     ) -> str:
         _ = retries, backoff_s
         return fetch_text(url, timeout_s)
-
-    def set_source_diagnostics(
-        self,
-        name: str,
-        *,
-        adapter: str,
-        studio: str,
-        provider_url: str = "",
-        details: list[dict[str, Any]],
-        partial_errors: list[str],
-        partial_failure: dict[str, Any] | None = None,
-        family_status: str = "",
-    ) -> None:
-        payload: dict[str, Any] = {
-            "adapter": adapter,
-            "studio": studio,
-            "providerUrl": provider_url,
-            "details": details,
-            "partialErrors": partial_errors,
-        }
-        if partial_failure:
-            payload["partialFailure"] = partial_failure
-        if family_status:
-            payload["familyStatus"] = family_status
-        self.SOURCE_DIAGNOSTICS[name] = payload
 
 
 @dataclass(frozen=True)

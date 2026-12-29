@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.jobs import transport
+from tests.helpers.transport_fakes import ScriptedRedirectClient as _FakeRedirectClient
 
 
 class _FakeHTTPError(Exception):
@@ -27,22 +28,6 @@ class _FakeHttpxModule:
 
     def Client(self, **_: Any) -> Any:  # noqa: N802 - mirrors httpx.Client
         return self._client
-
-
-class _FakeRedirectClient:
-    def __init__(self, outcomes: list[Any]) -> None:
-        self.outcomes = outcomes
-        self.calls: list[tuple[str, str]] = []
-
-    def request(self, method: str, url: str) -> Any:
-        self.calls.append((method, url))
-        outcome = self.outcomes.pop(0)
-        if isinstance(outcome, Exception):
-            raise outcome
-        return outcome
-
-    def close(self) -> None:
-        return None
 
 
 def test_get_success_resets_transport_failure(monkeypatch) -> None:

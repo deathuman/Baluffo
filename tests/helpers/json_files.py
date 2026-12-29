@@ -38,6 +38,40 @@ def load_json_object(path: Path, default: dict[str, Any]) -> dict[str, Any]:
     return payload if isinstance(payload, dict) else dict(default)
 
 
+def load_json_object_or_default(path: Path, default: Any = None) -> dict[str, Any]:
+    """Load a JSON object; unreadable or non-object files fall back to default or {}."""
+    try:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        payload = default
+    return dict(payload) if isinstance(payload, dict) else {}
+
+
+def load_json_object_if_present(path: Path, default: Any = None) -> dict[str, Any]:
+    """Load a JSON object, falling back to default only when the file is missing."""
+    target = Path(path)
+    if not target.exists():
+        return dict(default) if isinstance(default, dict) else {}
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    return payload if isinstance(payload, dict) else {}
+
+
+def load_json_object_copy(path: Path, default: Any) -> dict[str, Any]:
+    """Load a copied JSON object, falling back to a copy of default on any read error."""
+    try:
+        return dict(json.loads(Path(path).read_text(encoding="utf-8")))
+    except (OSError, json.JSONDecodeError):
+        return dict(default)
+
+
+def load_json_object_strict(path: Path, default: dict[str, Any]) -> dict[str, Any]:
+    """Load a present JSON object; malformed JSON raises instead of using default."""
+    if Path(path).exists():
+        loaded = json.loads(Path(path).read_text(encoding="utf-8"))
+        return loaded if isinstance(loaded, dict) else dict(default)
+    return dict(default)
+
+
 def write_required_root_html(version_root: Path) -> None:
     for name in ("index.html", "jobs.html", "saved.html", "admin.html"):
         (version_root / name).write_text("<html></html>\n", encoding="utf-8")

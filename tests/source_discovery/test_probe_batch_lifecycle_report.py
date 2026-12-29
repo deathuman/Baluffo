@@ -34,7 +34,7 @@ from src.source_discovery import gamedevmap_artifact_store as artifact_store
 from src.source_discovery import probe_runtime
 from src.source_discovery.gamedevmap_artifact_store import _probe_lifecycle_rollup
 
-from ._helpers import sd, workspace_tmpdir
+from ._helpers import probe_that_outlives_the_deadline, sd, workspace_tmpdir
 from .gamedevmap_test_helpers import (
     gamedevmap_config as _config,
 )
@@ -253,16 +253,6 @@ def test_a_batch_that_left_on_its_deadline_reports_that_exit(
     # The fetch parks, so when the wave's deadline fires each candidate has a fetch still inside the
     # pool: that is the work a deadline arm abandons, and what the receipt has to count.
     monkeypatch.setattr(probe_runtime, "fetch_text_httpx", parked_fetch)
-
-    async def probe_that_outlives_the_deadline(
-        row: dict[str, Any], timeout_s: int, *, fetcher: Any, **_kwargs: Any
-    ) -> tuple[bool, int, str]:
-        try:
-            await fetcher(str(row.get("id")), timeout_s)
-        except TimeoutError:
-            pass
-        await asyncio.sleep(10)
-        return True, 1, ""
 
     # Two candidates at a 1 s per-call budget: the wave's own deadline is 1 * (2/2) + 1 = 2 s.
     lifecycle = probe_runtime.ProbeBatchLifecycle()

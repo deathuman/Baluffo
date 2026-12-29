@@ -1,16 +1,15 @@
 from __future__ import annotations
 
-import time
-from typing import Any, cast
+from typing import Any
 
 from src.bridge.storage_health import close_storage_stores, get_storage_store
 from src.bridge.storage_rebuild import (
     close_storage_rebuild_jobs,
-    get_storage_rebuild_payload,
     start_storage_rebuild,
 )
 from src.storage import JobRuntimeStore, current_feed_rebuild
 from src.storage.current_feed_rebuild import read_rebuild_journal, rebuild_journal_path
+from tests.helpers.storage_rebuild import wait_for_terminal_rebuild as _wait_for_terminal
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -33,16 +32,6 @@ def _row(index: int) -> dict[str, object]:
             {"sourceName": "Example", "sourceId": "example", "sourceJobId": f"job-{index}"}
         ],
     }
-
-
-def _wait_for_terminal(data_dir, *, timeout_s: float = 30.0) -> dict[str, Any]:
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        rebuild = cast(dict[str, Any], get_storage_rebuild_payload(data_dir)["storageRebuild"])
-        if rebuild["status"] not in {"running", "cancelling"}:
-            return rebuild
-        time.sleep(0.05)
-    raise AssertionError("current-feed rebuild did not reach a terminal status")
 
 
 def _seed(store) -> None:

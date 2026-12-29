@@ -11,10 +11,10 @@ from typing import Any
 
 from src.bridge.discovery_service import DiscoveryDeps, DiscoveryPaths, DiscoveryService
 from src.bridge.lifecycle_cleanup import DISCOVERY_STALL_CAP_SECONDS, HEARTBEAT_LEASE_SECONDS
-from src.bridge.storage_health import set_storage_compaction_hold
 from src.bridge.task_admission import get_active_lifecycle_task_metadata
-from tests.bridge._lifecycle_reaper_support import reap as _reap
+from tests.bridge._lifecycle_reaper_support import reap_at as _reap_at
 from tests.bridge._lifecycle_reaper_support import write_task_lifecycle_rows as _write_rows
+from tests.helpers.json_files import load_json_object_strict as _load_json_object
 from tests.helpers.report_state import parse_iso_utc
 
 _STARTED_AT = "2026-03-20T12:00:00Z"
@@ -31,13 +31,6 @@ class _Clock:
 
     def advance(self, seconds: float) -> None:
         self.now += timedelta(seconds=seconds)
-
-
-def _load_json_object(path: Path, default: dict[str, Any]) -> dict[str, Any]:
-    if Path(path).exists():
-        loaded = json.loads(Path(path).read_text(encoding="utf-8"))
-        return loaded if isinstance(loaded, dict) else dict(default)
-    return dict(default)
 
 
 def _save_json_atomic(path: Path, payload: Any) -> None:
@@ -487,14 +480,6 @@ def _discovery_row(*, run_id: str, task_type: str, heartbeat_at: str) -> dict[st
 def _read_rows(tmp_path: Path) -> dict[str, dict[str, Any]]:
     payload = json.loads((tmp_path / "admin-task-lifecycle.json").read_text(encoding="utf-8"))
     return {row["runId"]: row for row in payload["rows"]}
-
-
-def _reap_at(tmp_path: Path, now: datetime) -> dict[str, Any]:
-    set_storage_compaction_hold(True)
-    try:
-        return _reap(tmp_path, pid_is_running=lambda _pid: True, now_iso=lambda: now.isoformat())
-    finally:
-        set_storage_compaction_hold(False)
 
 
 def test_discovery_stall_cap_reaps_a_hung_discovery_but_not_an_equally_old_fetch(

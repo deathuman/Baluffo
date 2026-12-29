@@ -17,6 +17,7 @@ from src.source_registry_review import (
     probe_evidence,
 )
 from tests.helpers.bridge_api import FakeHandler
+from tests.helpers.json_files import load_json_object_copy
 
 DIGITAL_LEGENDS_APEX = {
     "id": "static:listing_url:https://digital-legends.com/jobs",
@@ -340,10 +341,7 @@ class _ReviewApi:
         return {f"{bucket}Count": len(rows) for bucket, rows in state.items()}
 
     def load_json_object(self, path: Path, default: Any) -> dict[str, Any]:
-        try:
-            return dict(json.loads(Path(path).read_text(encoding="utf-8")))
-        except (OSError, json.JSONDecodeError):
-            return dict(default)
+        return load_json_object_copy(path, default)
 
     def save_json_atomic(self, path: Path, payload: dict[str, Any]) -> None:
         Path(path).write_text(json.dumps(payload), encoding="utf-8")

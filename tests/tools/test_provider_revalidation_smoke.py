@@ -15,9 +15,9 @@ only worth what its two phases check, so these tests pin them:
 
 from __future__ import annotations
 
-import importlib.util
 import sys
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -26,21 +26,18 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from src.jobs.common.datetime_utils import parse_datetime  # noqa: E402
+from tests.helpers.tool_loader import load_tool_module  # noqa: E402
 
 NAME = "Smoke Board"
 LOADER = "greenhouse_boards"
 URL = "https://feed.example/jobs"
 
 
-def _load():
-    spec = importlib.util.spec_from_file_location(
-        "provider_revalidation_smoke_under_test",
-        _ROOT / "tools" / "provider_revalidation_smoke.py",
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+_load = partial(
+    load_tool_module,
+    _ROOT / "tools" / "provider_revalidation_smoke.py",
+    "provider_revalidation_smoke_under_test",
+)
 
 
 smoke = _load()

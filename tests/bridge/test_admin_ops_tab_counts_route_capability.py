@@ -8,7 +8,7 @@ import pytest
 
 from src.bridge.routes.get_admin_ops_tab_counts import handle_admin_ops_tab_counts_routes
 from tests.helpers.bridge_api import FakeHandler
-from tests.helpers.json_files import write_json
+from tests.helpers.json_files import load_json_object_or_default, write_json
 
 _write_json = write_json
 
@@ -30,11 +30,7 @@ class MinimalAdminOpsTabCountsRouteApi:
         return {"activeCount": 0, "pendingCount": 0, "rejectedCount": 0}
 
     def load_json_object(self, path: Path, default: Any = None) -> dict[str, Any]:
-        try:
-            payload = json.loads(Path(path).read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            payload = default
-        return dict(payload) if isinstance(payload, dict) else {}
+        return load_json_object_or_default(path, default)
 
     def load_registry_conflict_adjudication(self) -> dict[str, Any]:
         return {}

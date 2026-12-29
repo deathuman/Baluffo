@@ -12,6 +12,7 @@ from typing import Any
 from src.admin_bridge import MAX_HISTORY_ROWS
 from src.bridge.admin_task_lifecycle import AdminTaskLifecycle
 from src.bridge.lifecycle_cleanup import cleanup_orphaned_startup_tasks
+from src.bridge.storage_health import set_storage_compaction_hold
 
 
 def _save_json(path: Path, payload: object) -> None:
@@ -116,3 +117,12 @@ def reap(
         lifecycle=lifecycle,
         startup=startup,
     )
+
+
+def reap_at(tmp_path: Path, now: datetime) -> dict[str, Any]:
+    """Reap with compaction held and every pid reported as running."""
+    set_storage_compaction_hold(True)
+    try:
+        return reap(tmp_path, pid_is_running=lambda _pid: True, now_iso=lambda: now.isoformat())
+    finally:
+        set_storage_compaction_hold(False)

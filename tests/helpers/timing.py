@@ -47,7 +47,24 @@ __all__ = [
     "cpu_seconds",
     "forbid",
     "install_time_module",
+    "wait_until",
 ]
+
+
+def wait_until(
+    predicate: Callable[[], bool],
+    timeout_s: float,
+    *,
+    interval_s: float = 0.01,
+    final_check: bool = False,
+) -> bool:
+    """Poll ``predicate`` until it returns true or ``timeout_s`` runs out."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(interval_s)
+    return bool(predicate()) if final_check else False
 
 
 class ScriptedClock:

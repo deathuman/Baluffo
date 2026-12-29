@@ -27,6 +27,7 @@ from src.shared.utils import parse_iso
 from src.storage import BaluffoStore, JobRuntimeStore, SourceRuntimeStore
 from tests.helpers.ops_api import make_ops_api
 from tests.helpers.pipeline_service_factory import make_pipeline_service
+from tests.helpers.registry_state import page_table_rows
 
 NOW_ISO = "2026-12-19T12:00:00Z"
 NOW_UTC = datetime(2026, 12, 19, 12, 0, tzinfo=UTC)
@@ -68,18 +69,12 @@ class _SqliteRuntime:
         limit_per_bucket: int,
         after_id_by_bucket: dict[str, str] | None = None,
     ) -> dict[str, list[dict[str, Any]]]:
-        after_ids = dict(after_id_by_bucket or {})
-        pages: dict[str, list[dict[str, Any]]] = {}
-        for bucket in buckets:
-            after = str(after_ids.get(bucket) or "").lower()
-            rows = sorted(
-                (row for row in self._rows.get(bucket) or []),
-                key=lambda row: str(row.get("id") or ""),
-            )
-            pages[bucket] = [dict(row) for row in rows if str(row.get("id") or "").lower() > after][
-                :limit_per_bucket
-            ]
-        return pages
+        return page_table_rows(
+            self._rows,
+            buckets=buckets,
+            limit_per_bucket=limit_per_bucket,
+            after_id_by_bucket=after_id_by_bucket,
+        )
 
 
 def _active_row() -> dict[str, Any]:

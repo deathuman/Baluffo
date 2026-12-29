@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
 from src.bridge.routes.get_registry_conflicts import handle_registry_conflict_routes
 from tests.helpers.bridge_api import FakeHandler
+from tests.helpers.json_files import load_json_object_if_present
 
 
 class MinimalRegistryConflictsRouteApi:
@@ -44,11 +44,7 @@ class MinimalRegistryConflictsRouteApi:
         return {"activeCount": 1, "pendingCount": 1, "rejectedCount": 0}
 
     def load_json_object(self, path: Path, default: object = None) -> dict[str, Any]:
-        target = Path(path)
-        if not target.exists():
-            return dict(default) if isinstance(default, dict) else {}
-        payload = json.loads(target.read_text(encoding="utf-8"))
-        return payload if isinstance(payload, dict) else {}
+        return load_json_object_if_present(path, default)
 
     def load_registry_conflict_adjudication(self) -> dict[str, Any]:
         return {}

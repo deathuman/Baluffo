@@ -228,12 +228,13 @@ def _post_restore(
     payload: dict[str, Any],
     *,
     headers: dict[str, str] | None = None,
+    path: str = "/ops/backups/restore",
 ) -> dict[str, Any]:
     handler = _HeaderHandler(headers)
     handled = handle_post(
         handler,
         api=cast(Any, api),
-        path="/ops/backups/restore",
+        path=path,
         payload=payload,
     )
     assert handled is True

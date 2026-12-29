@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from src.jobs.adapters.plugins.static import gamejobs_work
+from tests.helpers.fetchers import make_pages_fetcher
 
 
 def _source_row() -> dict[str, Any]:
@@ -16,16 +17,9 @@ def _source_row() -> dict[str, Any]:
 
 
 def _run_plugin(pages: dict[str, str], errors: dict[str, Exception] | None = None):
-    def fetch_text(url: str, _timeout_s: int) -> str:
-        if errors and url in errors:
-            raise errors[url]
-        if url in pages:
-            return pages[url]
-        raise RuntimeError(f"HTTP 404 {url}")
-
     source_row = _source_row()
     rows = gamejobs_work.run(
-        fetch_text=fetch_text,
+        fetch_text=make_pages_fetcher(pages, errors),
         timeout_s=10,
         retries=0,
         backoff_s=0.0,

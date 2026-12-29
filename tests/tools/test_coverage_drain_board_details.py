@@ -19,24 +19,23 @@ studio labels, and a label-keyed join hands one board's evidence to another.
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import sys
+from functools import partial
 from pathlib import Path
+
+from tests.helpers.tool_loader import load_tool_module
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "tools"))
 
 
-def _load():
-    spec = importlib.util.spec_from_file_location(
-        "coverage_drain_board_details_under_test", _ROOT / "tools" / "coverage_drain.py"
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+_load = partial(
+    load_tool_module,
+    _ROOT / "tools" / "coverage_drain.py",
+    "coverage_drain_board_details_under_test",
+)
 
 
 cd = _load()

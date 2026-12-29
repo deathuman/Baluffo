@@ -25,25 +25,22 @@ reserved for a board with no entry of its own, where the rollup really is all th
 
 from __future__ import annotations
 
-import importlib.util
 import sys
+from functools import partial
 from pathlib import Path
 
 import pytest
+
+from tests.helpers.tool_loader import load_tool_module
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "tools"))
 
 
-def _load():
-    spec = importlib.util.spec_from_file_location(
-        "coverage_drain_evidence_under_test", _ROOT / "tools" / "coverage_drain.py"
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+_load = partial(
+    load_tool_module, _ROOT / "tools" / "coverage_drain.py", "coverage_drain_evidence_under_test"
+)
 
 
 cd = _load()

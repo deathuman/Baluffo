@@ -5,6 +5,7 @@ from xml.sax.saxutils import escape as xml_escape
 
 from src.jobs.adapters.plugins.static import gamejobs_work
 from src.jobs.adapters.plugins.types import AdapterPluginContext
+from tests.helpers.fetchers import make_pages_fetcher
 
 _HOMEPAGE_HTML = """
 <html><body>
@@ -119,14 +120,7 @@ def _source_row() -> dict[str, Any]:
 
 
 def _fetch_text(pages: dict[str, str], errors: dict[str, Exception] | None = None):
-    def fetch_text(url: str, _timeout_s: int) -> str:
-        if errors and url in errors:
-            raise errors[url]
-        if url in pages:
-            return pages[url]
-        raise RuntimeError(f"HTTP 404 {url}")
-
-    return fetch_text
+    return make_pages_fetcher(pages, errors)
 
 
 def _run_plugin(pages: dict[str, str], errors: dict[str, Exception] | None = None):

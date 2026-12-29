@@ -11,6 +11,7 @@ import pytest
 from src import admin_bridge
 from src.bridge import admin_task_runtime, startup_work_budget
 from src.bridge.lifecycle_reaper import DEFAULT_REAPER_INTERVAL_SECONDS, stop_lifecycle_reaper
+from tests.bridge._lifecycle_reaper_support import RecordingTimer as _RecordingReaperTimer
 
 
 @pytest.fixture(autouse=True)
@@ -20,20 +21,6 @@ def _reset_startup_work_budget() -> Iterator[None]:
     startup_work_budget.reset_startup_work_budget()
     yield
     startup_work_budget.reset_startup_work_budget()
-
-
-class _RecordingReaperTimer:
-    def __init__(self, delay_s: float, callback: Callable[[], None]) -> None:
-        self.delay_s = delay_s
-        self.callback = callback
-        self.started = False
-        self.cancelled = False
-
-    def start(self) -> None:
-        self.started = True
-
-    def cancel(self) -> None:
-        self.cancelled = True
 
 
 def test_on_bridge_started_arms_one_periodic_reaper(

@@ -29,6 +29,7 @@ from tests.helpers.bridge_api import (
     FakeHandler,
     make_stub_bridge_api,
 )
+from tests.helpers.timing import wait_until
 
 
 def test_ops_storage_health_route_returns_storage_payload(tmp_path: Path) -> None:
@@ -322,12 +323,7 @@ def test_start_storage_maintenance_refuses_while_a_rebuild_copies(
 
 
 def _wait_for_call(predicate, timeout_s: float) -> bool:
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        if predicate():
-            return True
-        time.sleep(0.01)
-    return False
+    return wait_until(predicate, timeout_s, final_check=False)
 
 
 def test_start_storage_maintenance_mirrors_the_pass_into_a_task_row(

@@ -11,10 +11,10 @@ different row to the next reader), and an unset variable leaves the product unto
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import sys
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -25,20 +25,14 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from src.jobs.models import CanonicalJob  # noqa: E402
+from tests.helpers.tool_loader import load_tool_module  # noqa: E402
 
 _PROBE_PATH = (
     _ROOT / "tools" / "measurements" / "corpus" / "probes" / "row_dict" / "sitecustomize.py"
 )
 
 
-def _payload_module() -> Any:
-    """Load the payload by path: its name is ``sitecustomize``, which must not be importable here."""
-
-    spec = importlib.util.spec_from_file_location("_row_dict_probe_under_test", _PROBE_PATH)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+_payload_module = partial(load_tool_module, _PROBE_PATH, "_row_dict_probe_under_test")
 
 
 @pytest.fixture

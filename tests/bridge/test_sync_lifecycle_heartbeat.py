@@ -10,14 +10,13 @@ from pathlib import Path
 from typing import Any
 
 from src.bridge.lifecycle_cleanup import SYNC_STALL_CAP_SECONDS
-from src.bridge.storage_health import set_storage_compaction_hold
 from src.bridge.sync_service import (
     SYNC_LIFECYCLE_HEARTBEAT_S,
     SyncService,
     _beat_sync_lifecycle,
 )
 from src.bridge.sync_state import ACTIVE_SYNC_RUNS, ACTIVE_SYNC_THREADS, SYNC_STATE_LOCK
-from tests.bridge._lifecycle_reaper_support import reap as _reap
+from tests.bridge._lifecycle_reaper_support import reap_at as _reap_at
 from tests.bridge._lifecycle_reaper_support import write_task_lifecycle_rows as _write_rows
 from tests.bridge.test_sync_service import (
     _EMPTY_REGISTRY_STATE,
@@ -201,18 +200,6 @@ def _sync_row(*, run_id: str, task_type: str, heartbeat_at: str) -> dict[str, An
 def _read_rows(tmp_path: Path) -> dict[str, dict[str, Any]]:
     payload = json.loads((tmp_path / "admin-task-lifecycle.json").read_text(encoding="utf-8"))
     return {row["runId"]: row for row in payload["rows"]}
-
-
-def _reap_at(tmp_path: Path, now: datetime) -> dict[str, Any]:
-    set_storage_compaction_hold(True)
-    try:
-        return _reap(
-            tmp_path,
-            pid_is_running=lambda _pid: True,
-            now_iso=lambda: now.isoformat(),
-        )
-    finally:
-        set_storage_compaction_hold(False)
 
 
 def test_sync_stall_cap_reaps_a_stalled_sync_but_not_an_equally_old_fetch(

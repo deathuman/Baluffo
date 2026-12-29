@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 from pathlib import Path
 from typing import Any
 
@@ -16,15 +15,11 @@ from tests.bridge.test_registry_conflicts_route_capability import (
     MinimalRegistryConflictsRouteApi,
 )
 from tests.helpers.bridge_api import FakeDesktopLocalDataStore, make_stub_bridge_api
+from tests.helpers.timing import wait_until
 
 
 def _wait_for(predicate: Any, timeout: float = 5.0) -> bool:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if predicate():
-            return True
-        time.sleep(0.01)
-    return False
+    return wait_until(predicate, timeout, final_check=False)
 
 
 def _source_state_path(api: MinimalRegistryConflictsRouteApi) -> Path:

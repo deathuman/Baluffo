@@ -16,21 +16,8 @@ from src.bridge.discovery_audit_artifacts import (
     get_discovery_audit_artifacts_payload,
     load_page_fetch_lifecycle_receipt,
 )
-from src.bridge.routes.get_routes import handle_get
-from tests.helpers.bridge_api import FakeDesktopLocalDataStore, FakeHandler, make_stub_bridge_api
-
-
-def _call_route(tmp_path: Path, query: dict[str, list[str]] | None = None) -> dict[str, Any]:
-    api = make_stub_bridge_api(tmp_path, FakeDesktopLocalDataStore())
-    handler = FakeHandler()
-    assert handle_get(
-        handler,
-        api=api,
-        path="/ops/discovery-audit-artifacts",
-        query=query or {},
-    )
-    assert handler.sent[-1]["status"] == 200
-    return cast(dict[str, Any], handler.sent[-1]["payload"])
+from tests.helpers.bridge_api import FakeDesktopLocalDataStore, make_stub_bridge_api
+from tests.helpers.bridge_routes import call_discovery_audit_artifacts_route as _call_route
 
 
 def _row(payload: dict[str, Any], name: str) -> dict[str, Any]:

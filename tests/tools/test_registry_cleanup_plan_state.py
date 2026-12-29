@@ -3,21 +3,11 @@
 from __future__ import annotations
 
 import gzip
-import importlib.util
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
-from tests.tools.registry_cleanup_plan_helpers import TOOL, _fixture, _run
-
-
-def _load_tool() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("registry_cleanup_plan_under_test", TOOL)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+from tests.tools.registry_cleanup_plan_helpers import _fixture, _load_tool, _run
 
 
 @pytest.mark.parametrize(
