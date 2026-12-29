@@ -1,548 +1,430 @@
-SYNC_CONFIG_PATH  # unused variable (src\admin_bridge.py:97)
-SYNC_RUNTIME_PATH  # unused variable (src\admin_bridge.py:99)
-OPS_HISTORY_PATH  # unused variable (src\admin_bridge.py:176) - retained legacy history artifact path binding; tests and maintenance tooling read it
-_.OPS_HISTORY_PATH  # unused attribute (src\bridge\admin_entrypoint_runtime.py:251) - re-roots the retained legacy history artifact path binding
-entry_type  # unused variable (src\bridge\sync_service.py:1036) - no-op sync-worker prune callback keeps the shared callback signature
-entry_type  # unused variable (src\bridge\sync_task_flow.py:40) - PruneStartedRowsFunc protocol parameter name
-SYNC_CONFIG_PATH  # unused variable (src\admin_bridge.py:450)
-SYNC_RUNTIME_PATH  # unused variable (src\admin_bridge.py:452)
-cancel_lifecycle_run  # unused variable (src\admin_bridge.py:458)
-orphan_lifecycle_run  # unused variable (src\admin_bridge.py:459)
-get_lifecycle_rows  # unused variable (src\admin_bridge.py:461)
-browserFallbackMaxWorkers  # unused variable (src\bridge\task_launch_fetcher_args.py:31)
-build_fetch_live_task_payload  # unused function (src\jobs\pipeline_runtime_summary.py) — direct tests
-sanitize_finalize_rows  # unused function (src\jobs\finalize_row_sanitize.py) — direct tests
-active_run_id  # unused variable (src\bridge\pipeline_service.py:18)
-active_thread  # unused variable (src\bridge\pipeline_service.py:19)
-_.active_run_id  # unused attribute (src\bridge\pipeline_service.py:136)
-_.active_run_id  # unused attribute (src\bridge\pipeline_service.py:265)
-_.active_thread  # unused attribute (src\bridge\pipeline_service.py:266)
-_.close_connection  # unused attribute (src\bridge\server\handler.py:38)
-_.daemon_threads  # unused attribute (src\container_gateway.py)
-_.do_GET  # unused method (src\container_gateway.py)
-_.do_OPTIONS  # unused method (src\container_gateway.py)
-_.do_POST  # unused method (src\container_gateway.py)
-_.log_message  # unused method (src\bridge\server\handler.py:101)
-_.log_message  # unused method (src\container_gateway.py)
-_.send_bytes  # unused method (src\container_gateway.py)
-_._send_bytes  # unused method (src\bridge\server\handler.py:114)
-_.do_OPTIONS  # unused method (src\bridge\server\handler.py:119)
-_.do_POST  # unused method (src\bridge\server\handler.py:155)
-_.do_PUT  # unused method (src\ship\packaged_smoke\rehearsal_sync.py:202)
-_.do_DELETE  # unused method (src\ship\packaged_smoke\rehearsal_sync.py:227)
-_.do_PATCH  # unused method (src\ship\packaged_smoke\rehearsal_sync.py) — ref fast-forward
-_.handle_starttag  # unused method (src\jobs\availability_validator.py) — HTMLParser callback
-_.handle_endtag  # unused method (src\jobs\availability_validator.py) — HTMLParser callback
-_.handle_data  # unused method (src\jobs\availability_validator.py) — HTMLParser callback
-_._data_dir  # unused attribute (src\bridge\sync_service.py:121)
-read_bridge_events  # unused function (src\bridge\diagnostic_events.py:128)
-LogEvent  # unused class (src\contracts.py:11)
-sourceId  # unused variable (src\contracts.py:15)
-SourceSummary  # unused class (src\contracts.py:19)
-activeCount  # unused variable (src\contracts.py:20)
-pendingCount  # unused variable (src\contracts.py:21)
-rejectedCount  # unused variable (src\contracts.py:22)
-JsonArray  # unused variable (src\contracts.py:26)
-model_config  # unused variable (src\core\schemas.py:17)
-id  # unused variable (src\core\schemas.py:19)
-workType  # unused variable (src\core\schemas.py:24)
-contractType  # unused variable (src\core\schemas.py:25)
-jobLink  # unused variable (src\core\schemas.py:28)
-companyType  # unused variable (src\core\schemas.py:31)
-sourceJobId  # unused variable (src\core\schemas.py:34)
-fetchedAt  # unused variable (src\core\schemas.py:35)
-firstSeenAt  # unused variable (src\core\schemas.py:38)
-lastSeenAt  # unused variable (src\core\schemas.py:39)
-removedAt  # unused variable (src\core\schemas.py:40)
-qualityScore  # unused variable (src\core\schemas.py:42)
-sourceBundleCount  # unused variable (src\core\schemas.py:44)
-sourceBundle  # unused variable (src\core\schemas.py:45)
-model_config  # unused variable (src\core\schemas.py:53)
-workType  # unused variable (src\core\schemas.py:59)
-model_config  # unused variable (src\core\schemas.py:65)
-jobKey  # unused variable (src\core\schemas.py:67)
-createdAt  # unused variable (src\core\schemas.py:71)
-updatedAt  # unused variable (src\core\schemas.py:72)
-isCustom  # unused variable (src\core\schemas.py:75)
-customSourceLabel  # unused variable (src\core\schemas.py:76)
-reminderAt  # unused variable (src\core\schemas.py:77)
-savedAt  # unused variable (src\core\schemas.py:82)
-applicationStatus  # unused variable (src\core\schemas.py:85)
-pipelinePhase  # unused variable (src\core\schemas.py:86)
-outcomeStatus  # unused variable (src\core\schemas.py:87)
-phaseTimestamps  # unused variable (src\core\schemas.py:86)
-outcomeTimestamps  # unused variable (src\core\schemas.py:89)
-contactedAt  # unused variable (src\core\schemas.py:91)
-updatedBy  # unused variable (src\core\schemas.py:92)
-attachmentsCount  # unused variable (src\core\schemas.py:93)
-keySalt  # unused variable (src\core\schemas.py:96)
-model_config  # unused variable (src\core\schemas.py:85)
-ship  # unused variable (src\core\schemas.py:88)
-smoke_report  # unused variable (src\core\schemas.py:89)
-precommit_status  # unused variable (src\core\schemas.py:90)
-py_tests_status  # unused variable (src\core\schemas.py:91)
-node_tests_status  # unused variable (src\core\schemas.py:92)
-precommit_ok  # unused variable (src\core\schemas.py:93)
-py_tests_ok  # unused variable (src\core\schemas.py:94)
-node_tests_ok  # unused variable (src\core\schemas.py:95)
-ManifestSchema  # unused class (src\core\schemas.py:98)
-model_config  # unused variable (src\core\schemas.py:101)
-last_run_id  # unused variable (src\core\schemas.py:103)
-last_run_time  # unused variable (src\core\schemas.py:104)
-profileId  # unused variable (src\core\schemas.py:104)
-src_hash  # unused variable (src\core\schemas.py:107)
-contactedAt  # unused variable (src\core\schemas.py:119)
-updatedBy  # unused variable (src\core\schemas.py:120)
-applicationStatus  # unused variable (src\core\schemas.py:121)
-pipelinePhase  # unused variable (src\core\schemas.py:125)
-outcomeStatus  # unused variable (src\core\schemas.py:126)
-phaseTimestamps  # unused variable (src\core\schemas.py:122)
-outcomeTimestamps  # unused variable (src\core\schemas.py:128)
-attachmentsCount  # unused variable (src\core\schemas.py:124)
-savedAt  # unused variable (src\core\schemas.py:125)
-contentUpdatedAt  # unused variable (src\core\schemas.py:133)
-trackingUpdatedAt  # unused variable (src\core\schemas.py:134)
-notesUpdatedAt  # unused variable (src\core\schemas.py:135)
-lastActivityAt  # unused variable (src\core\schemas.py:136)
-profileId  # unused variable (src\core\schemas.py:135)
-profileId  # unused variable (src\core\schemas.py:150)
-blobDataUrl  # unused variable (src\core\schemas.py:162)
-email  # unused variable (src\core\schemas.py:172)
-savedJobs  # unused variable (src\core\schemas.py:180)
-customJobs  # unused variable (src\core\schemas.py:181)
-historyEvents  # unused variable (src\core\schemas.py:182)
-sourcePolicyReviewPairs  # unused variable (src\core\schemas.py:184)
-sourcePolicyRecommendationPairs  # unused variable (src\core\schemas.py:185)
-reviewState  # unused variable (src\core\schemas.py:193)
-LocalDataBackupPayloadSchema  # unused class (src\core\schemas.py:186)
-exportedAt  # unused variable (src\core\schemas.py:193)
-includesFiles  # unused variable (src\core\schemas.py:194)
-savedJobs  # unused variable (src\core\schemas.py:197)
-activityLog  # unused variable (src\core\schemas.py:199)
-sourcePolicy  # unused variable (src\core\schemas.py:212)
-model_config  # unused variable (src\source_discovery\schemas.py:17)
-dedupSkipped  # unused variable (src\source_discovery\schemas.py:20)
-dedupSkippedReasons  # unused variable (src\source_discovery\schemas.py:21)
-validationSkipped  # unused variable (src\source_discovery\schemas.py:22)
-lowEvidenceSkipped  # unused variable (src\source_discovery\schemas.py:23)
-probeFailed  # unused variable (src\source_discovery\schemas.py:24)
-queueFiltered  # unused variable (src\source_discovery\schemas.py:25)
-deferredByCap  # unused variable (src\source_discovery\schemas.py:26)
-model_config  # unused variable (src\source_discovery\schemas.py:33)
-phaseLabel  # unused variable (src\source_discovery\schemas.py:36)
-probedCount  # unused variable (src\source_discovery\schemas.py:37)
-healthyCount  # unused variable (src\source_discovery\schemas.py:38)
-newCandidateCount  # unused variable (src\source_discovery\schemas.py:39)
-taEnvCandidateCount  # unused variable (src\source_discovery\schemas.py:40)
-nlCandidateCount  # unused variable (src\source_discovery\schemas.py:41)
-failedProbeCount  # unused variable (src\source_discovery\schemas.py:42)
-probeMissCount  # unused variable (src\source_discovery\schemas.py:43)
-foundEndpointCount  # unused variable (src\source_discovery\schemas.py:44)
-probedCandidateCount  # unused variable (src\source_discovery\schemas.py:45)
-queuedCandidateCount  # unused variable (src\source_discovery\schemas.py:46)
-discoverableButDeferredCount  # unused variable (src\source_discovery\schemas.py:47)
-suppressedStaticCount  # unused variable (src\source_discovery\schemas.py:48)
-skippedDuplicateCount  # unused variable (src\source_discovery\schemas.py:49)
-skippedInvalidCount  # unused variable (src\source_discovery\schemas.py:50)
-skippedLowEvidenceProbeCount  # unused variable (src\source_discovery\schemas.py:51)
-patternProbeBudgetPerRun  # unused variable (src\source_discovery\schemas.py:52)
-patternProbeBudgetEligibleCount  # unused variable (src\source_discovery\schemas.py:53)
-patternProbeBudgetPickedCount  # unused variable (src\source_discovery\schemas.py:54)
-patternProbeBudgetSkippedCount  # unused variable (src\source_discovery\schemas.py:55)
-patternProbeTimeBudgetSeconds  # unused variable (src\source_discovery\schemas.py)
-patternProbeDoneCount  # unused variable (src\source_discovery\schemas.py)
-patternProbeWaitingCount  # unused variable (src\source_discovery\schemas.py)
-patternProbeEstimatedRunsToClear  # unused variable (src\source_discovery\schemas.py)
-patternProbeDeferredByTimeSliceCount  # unused variable (src\source_discovery\schemas.py)
-patternProbeTimeSliceElapsedMs  # unused variable (src\source_discovery\schemas.py)
-patternProbeTimeSliceExhausted  # unused variable (src\source_discovery\schemas.py)
-patternProbeBacklog  # unused variable (src\source_discovery\schemas.py)
-pendingReprobe  # unused variable (src\source_discovery\schemas.py)
-probeRatePct  # unused variable (src\source_discovery\schemas.py:56)
-registryWriteDedupeCount  # unused variable (src\source_discovery\schemas.py:72)
-registryWriteDedupeByState  # unused variable (src\source_discovery\schemas.py:73)
-adapterCounts  # unused variable (src\source_discovery\schemas.py:52)
-queuedByAdapter  # unused variable (src\source_discovery\schemas.py:53)
-deferredByAdapter  # unused variable (src\source_discovery\schemas.py:54)
-healthyButDeferredByAdapter  # unused variable (src\source_discovery\schemas.py:55)
-suppressedStaticByReason  # unused variable (src\source_discovery\schemas.py:56)
-suppressedStaticByStage  # unused variable (src\source_discovery\schemas.py:57)
-queuedProviderCount  # unused variable (src\source_discovery\schemas.py:58)
-queuedStaticCount  # unused variable (src\source_discovery\schemas.py:59)
-methodCounts  # unused variable (src\source_discovery\schemas.py:60)
-generatedCountByStage  # unused variable (src\source_discovery\schemas.py:61)
-survivedDedupeCountByStage  # unused variable (src\source_discovery\schemas.py:62)
-probedCountByStage  # unused variable (src\source_discovery\schemas.py:63)
-queuedCountByStage  # unused variable (src\source_discovery\schemas.py:64)
-duplicateReasons  # unused variable (src\source_discovery\schemas.py:65)
-deferredReasons  # unused variable (src\source_discovery\schemas.py:66)
-lossAccounting  # unused variable (src\source_discovery\schemas.py:68)
-model_config  # unused variable (src\source_discovery\schemas.py:76)
-durationMs  # unused variable (src\source_discovery\schemas.py:80)
-generatedCount  # unused variable (src\source_discovery\schemas.py:81)
-failureCount  # unused variable (src\source_discovery\schemas.py:82)
-probedCount  # unused variable (src\source_discovery\schemas.py:83)
-healthyCount  # unused variable (src\source_discovery\schemas.py:84)
-queuedCount  # unused variable (src\source_discovery\schemas.py:85)
-model_config  # unused variable (src\source_discovery\schemas.py:91)
-totalDurationMs  # unused variable (src\source_discovery\schemas.py:93)
-stageTimingsMs  # unused variable (src\source_discovery\schemas.py:94)
-stageTop  # unused variable (src\source_discovery\schemas.py:95)
-adapterTimings  # unused variable (src\source_discovery\schemas.py:96)
-slowestAdapters  # unused variable (src\source_discovery\schemas.py:97)
-model_config  # unused variable (src\source_discovery\schemas.py:103)
-schemaVersion  # unused variable (src\source_discovery\schemas.py:105)
-startedAt  # unused variable (src\source_discovery\schemas.py:107)
-finishedAt  # unused variable (src\source_discovery\schemas.py:108)
-topFailures  # unused variable (src\source_discovery\schemas.py:113)
-registryWriteDedupe  # unused variable (src\source_discovery\schemas.py:122)
-failuresResolvedByBrowser  # unused variable (src\source_discovery\schemas.py:43)
-resolve_url  # unused function (src\source_discovery\url_patches.py:235)
-extract_redirect_failures  # unused function (src\source_discovery\url_patches.py:250)
-encrypt_private_key_pem  # unused function (src\source_sync.py:241)
-_dpapi_protect  # unused function (src\source_sync.py:265)
-_dpapi_unprotect  # unused function (src\source_sync.py:269)
-_local_key_cache_path  # unused function (src\source_sync.py:273)
-encrypt_private_key_pem_with_passphrase  # unused function (src\source_sync.py:278)
-_candidate_packaged_sync_config_paths  # unused function (src\source_sync.py:308)
-_auth_manager_key  # unused function (src\source_sync.py:600)
-_rate_limit_retry_after_seconds  # unused function (src\source_sync.py:608)
-_rate_limit_preflight  # unused function (src\source_sync.py:612)
-_rate_limit_note_response  # unused function (src\source_sync.py:616)
-encrypt_private_key_pem_for_embedded  # unused function (src\source_sync_crypto.py:348)
-build_checkpoint_tag_plan  # unused function (src\source_sync_checkpoint_tags.py:51)
-publish  # unused variable (src\source_sync_checkpoint_tags.py:12)
-branch_name  # unused variable (src\source_sync_checkpoint_tags.py:13)
-validation_conclusion  # unused variable (src\source_sync_checkpoint_tags.py:14)
-commit_sha  # unused variable (src\source_sync_checkpoint_tags.py:15)
-checkpoint_date  # unused variable (src\source_sync_checkpoint_tags.py:16)
-tag_names  # unused variable (src\source_sync_checkpoint_tags.py:17)
-skip_reason  # unused variable (src\source_sync_checkpoint_tags.py:18)
-github_app_auth_get_installation_token  # unused function (src\source_sync_runtime.py:274)
-clear_counters  # unused function (src\shared\timing_counters.py:70)
-sha256_bytes  # unused function (src\shared\hashing.py:33) - consumed by scripts\build_portable_exe.py, which is outside vulture's src/ scan set
-_.exit_snapshot  # unused method (src\shared\page_fetch_lifecycle.py:133) - consumed by tests\test_shared_http_batch_lifecycle.py, which is outside vulture's src/ scan set
-plugin_family  # unused variable (src\jobs\adapters\plugins\registry.py:17)
-last_attempt_at  # unused variable (src\jobs\browser_fallback.py:45)
-last_success_at  # unused variable (src\jobs\browser_fallback.py:47)
-_.last_attempt_at  # unused attribute (src\jobs\browser_fallback.py:90)
-_.last_attempt_at  # unused attribute (src\jobs\browser_fallback.py:92)
-_.last_success_at  # unused attribute (src\jobs\browser_fallback.py:100)
-_.close_connection  # unused attribute (src\ship\runtime_launcher.py:65)
-_.protocol_version  # unused attribute (src\packaged_desktop_smoke.py:1035)
-__new__  # unused function (src\jobs\common\__init__.py:236)
-__new__  # unused function (src\jobs\common\__init__.py:308)
-build_unknown_country_bucket_manifest  # unused function (src\jobs\location_bucket_manifest.py:60)
-load_rows_from_json  # used by scripts/location_unknown_country_manifest.py
-load_manifest  # unused function (src\jobs\location_bucket_manifest.py:108)
-check_manifest_against_rows  # used by scripts/location_unknown_country_manifest.py
-enabledByDefault  # unused variable (src\jobs\models.py:18)
-fetchStrategy  # unused variable (src\jobs\models.py:19)
-cadenceMinutes  # unused variable (src\jobs\models.py:20)
-low_confidence_dropped  # unused variable (src\jobs\models.py:37)
-metadata  # unused variable (src\jobs\models.py:60)
-FetchContext  # public jobs contract type (kept for downstream type consumers)
-FetchResult  # public jobs contract type (kept for downstream type consumers)
-locationSummary  # unused variable (src\jobs\models.py:91)
-lifecycleEvent  # public canonical contract field; every reader reaches it as a payload dict key
-lifecycleReason  # public canonical contract field; every reader reaches it as a payload dict key
-availabilityId  # public canonical and Saved contract field
-availabilityStatus  # public canonical contract field
-availabilityCheckedAt  # public canonical contract field
-availabilityVerifiedAt  # public canonical contract field
-availabilityUnavailableAt  # public canonical contract field
-availabilityEvidence  # public canonical contract field
-availabilityAttention  # profile-owned Saved contract field
-systemActivityAt  # profile-owned Saved contract field
-previous_state  # unused variable (src\jobs\interfaces.py:15)
-_.start_requests  # unused method (src\scrapers\spiders\generic_careers.py:25)
-_.LimitFlags  # unused attribute (src\ship\desktop_app\__init__.py:658)
-windows_cache_dir  # unused function (src\ship\windows_user_paths.py:36)
-_.dwSize  # unused attribute (src\shared\process_memory.py:149)
-_.cb  # unused attribute (src\shared\process_memory.py:216)
-data_path  # unused variable (src\ship\migrations.py:21)
-data_path  # unused variable (src\ship\migrations.py:24)
-data_path  # unused variable (src\ship\migrations.py:27)
-_wait_for_report_completion  # unused function (src\admin_bridge.py:1065)
-_discovery_report_write_path  # unused function (src\source_discovery\orchestrator.py:88)
-_prime_bridge_discovery_report  # unused function (src\source_discovery\orchestrator.py:92)
-_gamedevmap_enabled  # unused function (src\source_discovery\gamedevmap.py:48)
-parse_gamesmap_index_entries  # unused function (src\source_discovery\gamesmap.py:546)
-parse_gamesmap_detail_page  # unused function (src\source_discovery\gamesmap.py:557)
-__getattr__  # unused function (src\jobs_fetcher.py:363, src\ship\desktop_app\__init__.py:85)
-__dir__  # unused function (src\jobs_fetcher.py:375, src\ship\desktop_app\__init__.py:94)
-close_storage_stores  # unused function (src\bridge\storage_health.py:45)
-_json_journal_record_text  # unused function (src\source_registry_io.py:716)
-build_sharded_snapshot_bundle  # unused function (src\source_sync_shard.py:115)
-push_manifest  # unused function (src\source_sync_shard.py:300)
-push_changed_shards  # unused function (src\source_sync_shard.py:396)
-push_sharded_snapshot  # unused function (src\source_sync_shard.py:424)
-read_sharded_snapshot  # unused function (src\source_sync_shard.py:460)
-exc_type  # unused variable (src\storage\baluffo_store.py:107)
-row_factory  # unused attribute (src\storage\baluffo_store.py:117)
-_.bulk_execute  # unused method (src\storage\baluffo_store.py:257)
-_.set_authority_mode  # unused method (src\storage\baluffo_store.py:304)
-_.replace_feed  # unused method (src\storage\job_runtime.py:238)
-_.parity_hash  # unused method (src\storage\job_runtime.py:381)
-_.source_run_summary  # unused method (src\storage\source_runtime.py:309)
-_.heartbeat_task_run  # unused method (src\storage\task_runtime.py:322)
-_.terminalize_task_run  # unused method (src\storage\task_runtime.py:361)
-_.sync_runs  # unused method (src\storage\task_runtime.py:612)
-reset_storage_metrics  # unused function (src\storage_metrics.py:160)
-DEFAULT_ELF_PATH  # unused variable (src\packaged_desktop_smoke.py:83)
-DEFAULT_APPIMAGE_PATH  # unused variable (src\packaged_desktop_smoke.py:84)
-gone  # unused variable (src\ship\desktop_app\_linux.py:276)
-gone  # unused variable (src\ship\desktop_app\_linux.py:283)
-_runtime_reclaim_not_applicable  # unused function (src\ship\desktop_app\_linux.py:354)
-
-# Advisory TypedDict contract fields retained for bridge/task and dedup payload compatibility.
-maxWorkers  # unused variable (src\bridge\task_launch_api.py)
-maxPerDomain  # unused variable (src\bridge\task_launch_api.py)
-adapterHttpConcurrency  # unused variable (src\bridge\task_launch_api.py)
-staticDetailConcurrency  # unused variable (src\bridge\task_launch_fetcher_args.py)
-sourceTtlMinutes  # unused variable (src\bridge\task_launch_api.py)
-hotSourceCadenceMinutes  # unused variable (src\bridge\task_launch_api.py)
-coldSourceCadenceMinutes  # unused variable (src\bridge\task_launch_api.py)
-circuitBreakerFailures  # unused variable (src\bridge\task_launch_api.py)
-circuitBreakerCooldownMinutes  # unused variable (src\bridge\task_launch_api.py)
-browserFallbackCooldownMinutes  # unused variable (src\bridge\task_launch_api.py)
-skipSuccessfulSources  # unused variable (src\bridge\task_launch_api.py)
-respectSourceCadence  # unused variable (src\bridge\task_launch_api.py)
-ignoreCircuitBreaker  # unused variable (src\bridge\task_launch_api.py)
-socialEnabled  # unused variable (src\bridge\task_launch_api.py)
-onlySources  # unused variable (src\bridge\task_launch_api.py)
-forceBootstrap  # unused variable (src\bridge\task_launch_api.py)
-alreadyRunning  # unused variable (src\bridge\task_launch_api.py)
-alreadyCompleted  # unused variable (src\bridge\task_launch_api.py)
-smokeMode  # unused variable (src\bridge\task_launch_api.py)
-runId  # unused variable (src\bridge\task_launch_api.py, src\shared\live_task.py)
-taskType  # unused variable (src\bridge\task_launch_api.py, src\shared\live_task.py)
-coverageScope  # unused variable (src\bridge\task_launch_api.py)
-# Retained coordinator methods/attributes from §6 task launch split (compatibility surface).
-_fetch_lifecycle_ctx  # unused attribute (src\bridge\task_launch_api.py)
-_heartbeat_fetch_lifecycle_from_tasks  # unused method (src\bridge\task_launch_api.py)
-_snapshot_bootstrap_source_runs_storage  # unused method (src\bridge\task_launch_api.py)
-_snapshot_bootstrap_jobs_feed_storage  # unused method (src\bridge\task_launch_api.py)
-_restore_bootstrap_source_runs_storage  # unused method (src\bridge\task_launch_api.py)
-_restore_bootstrap_jobs_feed_storage  # unused method (src\bridge\task_launch_api.py)
-mergeReason  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-mergeGateTier  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-bundleEvidenceOrigin  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-sampleSources  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-sampleLocations  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-primaryUrl  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-targetUrl  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-incomingUrl  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-blockedMergeReason  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-guardReason  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-recommendedReviewAction  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-suspectedCause  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-causeEvidence  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-identityShape  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-identityQuality  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-identityQualityEvidence  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-nonProviderIdentityProvenance  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-nonProviderIdentityProvenanceEvidence  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-nonProviderIdentityEvidence  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-titleCompanyPollutionSignals  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-googleSheetsBundleEvidence  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-operatorReviewRecommendation  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-sheetRoleBucketGuardBlockedCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-sheetRoleBucketGuardBlockedSamples  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-riskyMergeExampleCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-googleSheetsBundleShape  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-googleSheetsRoleBucketAudit  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-googleSheetsRoleBucketAuditEvidence  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-googleSheetsBucketIntent  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-googleSheetsBucketIntentEvidence  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-googleSheetsWeakGroupingAudit  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-googleSheetsWeakGroupingEvidence  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-dedupReviewStatus  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-dedupReviewAction  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-dedupReviewUpdatedAt  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-dedupReviewUpdatedBy  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-reviewEvidence  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-providerSources  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-staticSources  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-providerSourceJobIds  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-staticSourceJobIds  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-providerUrls  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-staticUrls  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-providerUrlHosts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-staticUrlHosts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-providerUrlPathPrefixes  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-staticUrlPathPrefixes  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-sharedIdentifierTokens  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-concreteSharedIdentifierTokens  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-providerStaticOnly  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-distinctLocationCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-outlierReason  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-disagreementClassification  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-disagreementClassificationEvidence  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-collisionReviewHint  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-disagreementEvidence  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-disagreementGateDisposition  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-disagreementGateEvidence  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-carriedLocationPollutionAudit  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-carriedLocationPollutionEvidence  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-incomingSource  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-blocksLifecycle  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-existingDedupKey  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-nonBlockingReason  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-incomingJobLink  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-incomingSourceJobId  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-targetTitle  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-targetCompany  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-targetSource  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-targetJobLink  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-targetSourceJobId  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-sharedPrimaryUrl  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-uniqueJobLinkCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-urlHostDiversity  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-urlPathPrefixDiversity  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-operatorReviewReason  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-totalRoleBucketCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-currentRunRoleBucketCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-carriedHistoricalRoleBucketCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-allowedSamePrimaryUrlCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-likelyParserCategoryBucketCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-unresolvedRoleBucketCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-blockedByDifferentPrimaryUrlCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-likelyHistoricalCollisionCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-fixedByGenericRoleGuardCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-classificationCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-guardExamples  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-whyBlocked  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-nextAction  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-lifecycleUxReady  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-currentRunMergedCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-currentRunNonPrimaryMergeCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-currentRunMergeGateTierCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-currentRunSourceBundleCollisionCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-carriedSourceBundleCollisionCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-highRiskReviewQueueCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-currentRunHighRiskReviewQueueCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-carriedHighRiskReviewQueueCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-blockingReviewQueueCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-currentRunBlockingReviewQueueCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-carriedBlockingReviewQueueCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-monitorReviewQueueCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-currentRunMonitorReviewQueueCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-carriedMonitorReviewQueueCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-providerStaticDisagreementCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-providerStaticDisagreementCurrentRunCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-providerStaticDisagreementCarriedCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-providerStaticDisagreementBlockedCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-providerStaticDisagreementWarningCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-googleSheetsGenericRoleGuardActive  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-googleSheetsRoleBucketUnresolvedCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-googleSheetsRoleBucketGuardBlockedCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-googleSheetsRoleBucketHistoricalCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-carriedCollisionLikelyHistoricalCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-reviewQueueCauseCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-currentRunBlockingReviewQueueCauseCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-carriedBlockingReviewQueueCauseCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-currentRunMonitorReviewQueueCauseCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-carriedMonitorReviewQueueCauseCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-blockerDetails  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-warningDetails  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-nonzeroReviewQueueCauseCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-inputCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-outputCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-duplicateCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-mergedCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-duplicateRate  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-mergeReasonCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-sourceBundleComposition  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-riskReasonCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-outlierReasonCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-identityShapeCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-identityQualityCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-nonProviderIdentityProvenanceCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-googleSheetsBundleShapeCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-googleSheetsRoleBucketAuditCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-googleSheetsBucketIntentCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-googleSheetsWeakGroupingAuditCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-reviewQueueCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-currentRunNonPrimaryMergeReasonCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-currentRunBlockingNonPrimaryMergeReasonCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-currentRunMonitorNonPrimaryMergeReasonCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-providerStaticDisagreementCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-providerStaticDisagreementGateCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-providerStaticDisagreementClassificationCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-providerStaticTitleCompanyCollisionCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-providerStaticTitleCompanyCollisionAuditCounts  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-providerStaticDisagreementExamples  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-providerStaticTitleCompanyCollisionExamples  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-reviewQueue  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-currentRunMergeExamples  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-currentRunMergeExamplesByReason  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-currentRunBlockingMergeExamplesByReason  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-carriedBundleExamples  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-topMergedJobs  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-topSourceBundleOutliers  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-locationDivergenceExamples  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-riskyMergeExamples  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-dedupAuditGate  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-phaseKey  # unused variable (src\shared\live_task.py)
-targetLabel  # unused variable (src\shared\live_task.py)
-targetUrl  # unused variable (src\shared\live_task.py)
-waitReason  # unused variable (src\shared\live_task.py)
-countsUpdatedAt  # unused variable (src\shared\live_task.py)
-heartbeatAt  # unused variable (src\shared\live_task.py)
-taskProgress  # unused variable (src\shared\live_task.py)
-workItems  # unused variable (src\shared\live_task.py)
-recentEvents  # unused variable (src\shared\live_task.py)
-lifecycleStatus  # unused variable (src\shared\live_task.py)
-parentRunId  # unused variable (src\shared\live_task.py)
-parentTaskType  # unused variable (src\shared\live_task.py)
-ownerKind  # unused variable (src\shared\live_task.py)
-ownerPid  # unused variable (src\shared\live_task.py)
-workItemCount  # unused variable (src\shared\live_task.py)
-workItemsTruncated  # unused variable (src\shared\live_task.py)
-recentEventCount  # unused variable (src\shared\live_task.py)
-recentEventsTruncated  # unused variable (src\shared\live_task.py)
-sourceBundleCollisionCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py)
-workItemId  # unused variable (src\shared\live_task.py)
-parse_jobposting_locations  # unused function (src\jobs\adapters\html_parsers.py:147) — retained API compatibility symbol, was re-exported through parsers.py
-_parse_remote_ok_payload_compat  # unused function (src\jobs_fetcher.py:71) — false positive: accessed via sys.modules[__name__] dynamic ref
-_parse_remotive_payload_compat  # unused function (src\jobs_fetcher.py:75) — false positive: accessed via sys.modules[__name__] dynamic ref
-KNOWN_TWIN_URLS_DEFAULT_RELATIVE_PATH  # unused variable (src\source_registry_data.py:30) — consumed by tools/repo_health/source_registry_duplicate_url_policy.py (guardrail), not scanned by vulture's src-only scope
-load_known_collision_urls  # unused function (src\source_registry_data.py:47) — consumed by tools/repo_health/source_registry_duplicate_url_policy.py (guardrail), not scanned by vulture's src-only scope
-redirect_request  # unused method (src\jobs\adapters\provider_structured_listing.py) — urllib HTTPRedirectHandler protocol override, invoked by the opener's dispatch
-get_full_url  # unused method (src\jobs\adapters\static_cookie_retry.py) — CookieJar request-protocol override, invoked via http.cookiejar dispatch
-get_host  # unused method (src\jobs\adapters\static_cookie_retry.py) — CookieJar request-protocol override, invoked via http.cookiejar dispatch
-get_type  # unused method (src\jobs\adapters\static_cookie_retry.py) — CookieJar request-protocol override, invoked via http.cookiejar dispatch
-_write_fetch_report_history_backup  # unused function (src\pipeline_io.py) — consumed by tests/test_fetch_report_history_backup.py, outside vulture's src-only scope
-backfill_source_records  # unused function (src\fetch_source_ledger.py) — one-time backfill from history slots, driven by tests and an operator script, not the live request path
-normalize_manual_promotion_rows  # unused function (src\jobs\registry.py) — consumed by tmp wave-promotion scripts (bamboo-wave promote_nine, dayforce-wave promote_reflector), outside vulture's src-only scope
-DAYFORCE_PAGE_SIZE  # unused variable (src\jobs\adapters\plugins\provider_api\dayforce.py) — documents the provider's fixed 50/page search contract; Dayforce's API has no client page-size param
-newurl  # unused variable (src\jobs\adapters\provider_structured_listing.py) — urllib HTTPRedirectHandler.redirect_request protocol signature parameter
-looks_like_terminal_report_text  # unused function (src\report_history_slots.py) — consumed by tests/test_report_history_slots.py, outside vulture's src-only scope
-probe_rebranded_target  # unused function (src\source_discovery\rebrand_detection.py) — consumed by tests/source_discovery/test_rebrand_detection.py, outside vulture's src-only scope. Public API for discovery's promotion path, which lands in a later slice; the probe gate has no in-slice caller yet.
-transition_registry_to_retired  # unused function (src\source_registry_state.py) — consumed by tools/coverage_retire.py and tests/test_source_registry_retirement_gate.py, outside vulture's src-only scope. The gate for the evidence-gated retirement path.
-reclassified_registry_row  # unused function (src\jobs\adapters\ats_signature_routing.py:398) — consumed by tools/coverage_source_refresh.py and tests/jobs_static/test_ats_signature_routing.py, outside vulture's src-only scope. Builds the provider row for an ATS-signature migration.
-reset_startup_work_budget  # unused function (srcridge\startup_work_budget.py) — consumed by tests/bridge/test_server_handler_timing.py to reset the process-wide budget between cases, outside vulture's src-only scope
-is_public_job_url  # unused function (src\jobs\common\url.py:140) — src no longer calls the normalising wrapper (the identity preflight takes the already-normalised helper), while tests/test_url_normalization_equivalence.py and the URL-family corpus probe still drive it
-clear_fetch_output_count_cache  # unused function (src\bridge\admin_task_runtime.py:489) — reset entry point for the fetch output-count cache, driven by tools/measurements/pipeline/fetch_report_read_audit.py and launch_baseline_read.py plus tests/bridge/test_admin_task_runtime_fetch_output_count.py, outside vulture's src-only scope
-plan_source_bundle_reconciliation  # unused function (src\jobs\common\source_bundle_reconciliation.py) — consumed by tools/source_bundle_reconcile.py and tests/test_jobs_source_bundle_reconciliation.py, outside vulture's src-only scope
-apply_source_bundle_reconciliation  # unused function (src\jobs\common\source_bundle_reconciliation.py) — consumed by tools/source_bundle_reconcile.py and tests/test_jobs_source_bundle_reconciliation.py, outside vulture's src-only scope
-mismatch_count  # unused property (src\jobs\common\source_bundle_reconciliation.py) — report accessor read by tools/source_bundle_reconcile.py, outside vulture's src-only scope
-target_has_entry  # unused variable (src\jobs\common\source_bundle_reconciliation.py) — dataclass field read by tools/source_bundle_reconcile.py to report already-present entries, outside vulture's src-only scope
-carriedSourceBundleProvenanceMismatchCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py) — TypedDict key consumed by bridge/report normalizers and frontend, outside vulture's static analysis
-carriedSourceBundleProvenanceMismatchMovableCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py) — TypedDict key consumed by bridge/report normalizers and frontend, outside vulture's static analysis
-carriedSourceBundleProvenanceMismatchAmbiguousCount  # unused variable (src\jobs\common\contracts_dedup_evidence.py) — TypedDict key consumed by bridge/report normalizers and frontend, outside vulture's static analysis
-carriedSourceBundleProvenanceMismatchExamples  # unused variable (src\jobs\common\contracts_dedup_evidence.py) — TypedDict key consumed by bridge/report normalizers and frontend, outside vulture's static analysis
-carriedBundleReconciliationRecommendation  # unused variable (src\jobs\common\contracts_dedup_evidence.py) — TypedDict key consumed by bridge/report normalizers, outside vulture's static analysis
-timingSnapshot  # unused method (src\jobs\availability_validator.py) — consumed dynamically by JobAvailabilityService._validator_timing_snapshot and tests, outside vulture's src-only scope
-stop_idle_probe  # unused function (src\bridge\storage_reclaim_triggers.py) — the idle probe is a daemon for the bridge's lifetime; this is the test-facing stop that proves the loop releases.
-GREENHOUSE_JOBS_URL_TEMPLATE  # unused variable (src\jobs\common\greenhouse_identity.py:21) — re-exported through the jobs_fetcher lazy compatibility table, which vulture cannot follow
-failure_class_counts  # unused function (src\fetcher_metrics.py:328) — consumed by tools/fetch_failure_delta.py and tests/test_failure_class_delta.py, outside vulture's src-only scope
-compare_failure_class_counts  # unused function (src\fetcher_metrics.py:353) — consumed by tools/fetch_failure_delta.py and tests/test_failure_class_delta.py, outside vulture's src-only scope
-
-ACTIVE_SEED_PATH  # unused variable — public source-registry seed path attribute assigned from source_registry_paths and rebound via bind_source_registry_paths
-PENDING_SEED_PATH  # unused variable — public source-registry seed path attribute assigned from source_registry_paths and rebound via bind_source_registry_paths
-_.ACTIVE_SEED_PATH  # unused attribute — configured at the entrypoint boundary via registry_paths.active_seed_path
-_.PENDING_SEED_PATH  # unused attribute — configured at the entrypoint boundary via registry_paths.pending_seed_path
-clear_source_registry_write_refusal  # unused function (src\source_registry_write_lock.py) — explicit approval/test-facing clear after a refused startup, outside vulture's src-only scope
-_fetch_json_feed_payload  # unused function (src/jobs/adapters/plugins/provider_api/json_feed.py) — direct pagination tests
+# Vulture whitelist: confirmed false positives only.
+# One entry per identifier; vulture matches whitelist names across all of src/.
+# Class fields on contract models are read as dict keys/JSON, not attributes.
+ACTIVE_SEED_PATH  # public registry seed path attribute rebound via bind_source_registry_paths
+DAYFORCE_PAGE_SIZE  # documents Dayforce's fixed 50/page contract (API has no page-size param)
+FetchContext  # public jobs contract dataclass kept by 2026-12-29 decision
+FetchResult  # public jobs contract dataclass kept by 2026-12-29 decision
+GREENHOUSE_JOBS_URL_TEMPLATE  # re-exported through jobs_fetcher lazy compatibility table
+KNOWN_TWIN_URLS_DEFAULT_RELATIVE_PATH  # consumed by repo_health registry URL guardrail outside vulture's src scan
+LimitFlags  # ctypes Win32 job-object field set for native API layout
+LocalDataBackupPayloadSchema  # LocalDataBackup contract schema kept by 2026-12-29 decision
+ManifestSchema  # consumed by scripts/orchestrator.py, outside vulture's src scan
+OPS_HISTORY_PATH  # legacy history path root binding re-rooted by entrypoint seam and tests
+PENDING_SEED_PATH  # public registry seed path attribute rebound via bind_source_registry_paths
+SYNC_CONFIG_PATH  # legacy sync-config path root binding re-rooted by entrypoint seam and tests
+SYNC_RUNTIME_PATH  # legacy sync-runtime path root binding re-rooted by entrypoint seam and tests
+__dir__  # PEP 562 dynamic module export/compat hook
+__getattr__  # PEP 562 dynamic module export/compat hook
+_candidate_packaged_sync_config_paths  # consumed by scripts/build_ship_bundle.py, outside src scan
+_fetch_json_feed_payload  # direct JSON-feed pagination tests, outside src scan
+_parse_remote_ok_payload_compat  # accessed via sys.modules dynamic compat reference
+_parse_remotive_payload_compat  # accessed via sys.modules dynamic compat reference
+_send_bytes  # private Handler response alias kept for compatibility with test/caller surface
+_write_fetch_report_history_backup  # consumed by tests/test_fetch_report_history_backup.py
+activityLog  # contract/model field read as dict key or JSON; not an attribute read
+adapterCounts  # contract/model field read as dict key or JSON; not an attribute read
+adapterHttpConcurrency  # contract/model field read as dict key or JSON; not an attribute read
+adapterTimings  # contract/model field read as dict key or JSON; not an attribute read
+allowedSamePrimaryUrlCount  # contract/model field read as dict key or JSON; not an attribute read
+alreadyCompleted  # contract/model field read as dict key or JSON; not an attribute read
+alreadyRunning  # contract/model field read as dict key or JSON; not an attribute read
+applicationStatus  # contract/model field read as dict key or JSON; not an attribute read
+apply_source_bundle_reconciliation  # consumed by tools/source_bundle_reconcile.py and tests
+attachmentsCount  # contract/model field read as dict key or JSON; not an attribute read
+availabilityAttention  # contract/model field read as dict key or JSON; not an attribute read
+availabilityCheckedAt  # contract/model field read as dict key or JSON; not an attribute read
+availabilityEvidence  # contract/model field read as dict key or JSON; not an attribute read
+availabilityStatus  # contract/model field read as dict key or JSON; not an attribute read
+availabilityUnavailableAt  # contract/model field read as dict key or JSON; not an attribute read
+availabilityVerifiedAt  # contract/model field read as dict key or JSON; not an attribute read
+backfill_source_records  # one-time history backfill driven by tests; not on live path
+blobDataUrl  # contract/model field read as dict key or JSON; not an attribute read
+blockedByDifferentPrimaryUrlCount  # contract/model field read as dict key or JSON; not an attribute read
+blockedMergeReason  # contract/model field read as dict key or JSON; not an attribute read
+blockerDetails  # contract/model field read as dict key or JSON; not an attribute read
+blockingReviewQueueCount  # contract/model field read as dict key or JSON; not an attribute read
+blocksLifecycle  # contract/model field read as dict key or JSON; not an attribute read
+browserFallbackCooldownMinutes  # contract/model field read as dict key or JSON; not an attribute read
+browserFallbackMaxWorkers  # contract/model field read as dict key or JSON; not an attribute read
+build_checkpoint_tag_plan  # consumed by scripts/publish_source_sync_checkpoint_tags.py and tests
+build_fetch_live_task_payload  # direct tests outside vulture's src scan
+build_unknown_country_bucket_manifest  # consumed by scripts/location_unknown_country_manifest.py and tests
+bulk_execute  # test-facing storage helper outside vulture's src scan
+bundleEvidenceOrigin  # contract/model field read as dict key or JSON; not an attribute read
+cadenceMinutes  # contract/model field read as dict key or JSON; not an attribute read
+carriedBlockingReviewQueueCauseCounts  # contract/model field read as dict key or JSON; not an attribute read
+carriedBlockingReviewQueueCount  # contract/model field read as dict key or JSON; not an attribute read
+carriedBundleExamples  # contract/model field read as dict key or JSON; not an attribute read
+carriedBundleReconciliationRecommendation  # contract/model field read as dict key or JSON; not an attribute read
+carriedCollisionLikelyHistoricalCount  # contract/model field read as dict key or JSON; not an attribute read
+carriedHighRiskReviewQueueCount  # contract/model field read as dict key or JSON; not an attribute read
+carriedHistoricalRoleBucketCount  # contract/model field read as dict key or JSON; not an attribute read
+carriedLocationPollutionAudit  # contract/model field read as dict key or JSON; not an attribute read
+carriedLocationPollutionEvidence  # contract/model field read as dict key or JSON; not an attribute read
+carriedMonitorReviewQueueCauseCounts  # contract/model field read as dict key or JSON; not an attribute read
+carriedMonitorReviewQueueCount  # contract/model field read as dict key or JSON; not an attribute read
+carriedSourceBundleCollisionCount  # contract/model field read as dict key or JSON; not an attribute read
+carriedSourceBundleProvenanceMismatchAmbiguousCount  # contract/model field read as dict key or JSON; not an attribute read
+carriedSourceBundleProvenanceMismatchCount  # contract/model field read as dict key or JSON; not an attribute read
+carriedSourceBundleProvenanceMismatchExamples  # contract/model field read as dict key or JSON; not an attribute read
+carriedSourceBundleProvenanceMismatchMovableCount  # contract/model field read as dict key or JSON; not an attribute read
+causeEvidence  # contract/model field read as dict key or JSON; not an attribute read
+cb  # ctypes Win32 struct field set for native API layout
+check_manifest_against_rows  # consumed by scripts/location_unknown_country_manifest.py and tests
+circuitBreakerCooldownMinutes  # contract/model field read as dict key or JSON; not an attribute read
+circuitBreakerFailures  # contract/model field read as dict key or JSON; not an attribute read
+classificationCounts  # contract/model field read as dict key or JSON; not an attribute read
+clear_counters  # test-facing timing counter reset outside vulture's src scan
+clear_fetch_output_count_cache  # cache reset driven by tools/pipeline audits and tests
+clear_source_registry_write_refusal  # test-facing clear after refused startup
+close_connection  # HTTP server framework connection attribute
+coldSourceCadenceMinutes  # contract/model field read as dict key or JSON; not an attribute read
+collisionReviewHint  # contract/model field read as dict key or JSON; not an attribute read
+companyType  # contract/model field read as dict key or JSON; not an attribute read
+compare_failure_class_counts  # consumed by tools/fetch_failure_delta.py and tests
+concreteSharedIdentifierTokens  # contract/model field read as dict key or JSON; not an attribute read
+contactedAt  # contract/model field read as dict key or JSON; not an attribute read
+contentUpdatedAt  # contract/model field read as dict key or JSON; not an attribute read
+contractType  # contract/model field read as dict key or JSON; not an attribute read
+countsUpdatedAt  # contract/model field read as dict key or JSON; not an attribute read
+coverageScope  # contract/model field read as dict key or JSON; not an attribute read
+createdAt  # contract/model field read as dict key or JSON; not an attribute read
+currentRunBlockingMergeExamplesByReason  # contract/model field read as dict key or JSON; not an attribute read
+currentRunBlockingNonPrimaryMergeReasonCounts  # contract/model field read as dict key or JSON; not an attribute read
+currentRunBlockingReviewQueueCauseCounts  # contract/model field read as dict key or JSON; not an attribute read
+currentRunBlockingReviewQueueCount  # contract/model field read as dict key or JSON; not an attribute read
+currentRunHighRiskReviewQueueCount  # contract/model field read as dict key or JSON; not an attribute read
+currentRunMergeExamples  # contract/model field read as dict key or JSON; not an attribute read
+currentRunMergeExamplesByReason  # contract/model field read as dict key or JSON; not an attribute read
+currentRunMergeGateTierCounts  # contract/model field read as dict key or JSON; not an attribute read
+currentRunMergedCount  # contract/model field read as dict key or JSON; not an attribute read
+currentRunMonitorNonPrimaryMergeReasonCounts  # contract/model field read as dict key or JSON; not an attribute read
+currentRunMonitorReviewQueueCauseCounts  # contract/model field read as dict key or JSON; not an attribute read
+currentRunMonitorReviewQueueCount  # contract/model field read as dict key or JSON; not an attribute read
+currentRunNonPrimaryMergeCounts  # contract/model field read as dict key or JSON; not an attribute read
+currentRunNonPrimaryMergeReasonCounts  # contract/model field read as dict key or JSON; not an attribute read
+currentRunRoleBucketCount  # contract/model field read as dict key or JSON; not an attribute read
+currentRunSourceBundleCollisionCount  # contract/model field read as dict key or JSON; not an attribute read
+customJobs  # contract/model field read as dict key or JSON; not an attribute read
+customSourceLabel  # contract/model field read as dict key or JSON; not an attribute read
+daemon_threads  # HTTP server daemon-thread configuration attribute
+dedupAuditGate  # contract/model field read as dict key or JSON; not an attribute read
+dedupReviewAction  # contract/model field read as dict key or JSON; not an attribute read
+dedupReviewStatus  # contract/model field read as dict key or JSON; not an attribute read
+dedupReviewUpdatedAt  # contract/model field read as dict key or JSON; not an attribute read
+dedupReviewUpdatedBy  # contract/model field read as dict key or JSON; not an attribute read
+dedupSkipped  # contract/model field read as dict key or JSON; not an attribute read
+dedupSkippedReasons  # contract/model field read as dict key or JSON; not an attribute read
+deferredByAdapter  # contract/model field read as dict key or JSON; not an attribute read
+deferredByCap  # contract/model field read as dict key or JSON; not an attribute read
+deferredReasons  # contract/model field read as dict key or JSON; not an attribute read
+disagreementClassification  # contract/model field read as dict key or JSON; not an attribute read
+disagreementClassificationEvidence  # contract/model field read as dict key or JSON; not an attribute read
+disagreementEvidence  # contract/model field read as dict key or JSON; not an attribute read
+disagreementGateDisposition  # contract/model field read as dict key or JSON; not an attribute read
+disagreementGateEvidence  # contract/model field read as dict key or JSON; not an attribute read
+discoverableButDeferredCount  # contract/model field read as dict key or JSON; not an attribute read
+distinctLocationCount  # contract/model field read as dict key or JSON; not an attribute read
+do_DELETE  # BaseHTTPRequestHandler method dispatch
+do_OPTIONS  # BaseHTTPRequestHandler method dispatch
+do_PATCH  # BaseHTTPRequestHandler method dispatch
+do_POST  # BaseHTTPRequestHandler method dispatch
+do_PUT  # BaseHTTPRequestHandler method dispatch
+duplicateCount  # contract/model field read as dict key or JSON; not an attribute read
+duplicateRate  # contract/model field read as dict key or JSON; not an attribute read
+duplicateReasons  # contract/model field read as dict key or JSON; not an attribute read
+durationMs  # contract/model field read as dict key or JSON; not an attribute read
+dwSize  # ctypes Win32 struct field set for native API layout
+email  # contract/model field read as dict key or JSON; not an attribute read
+enabledByDefault  # contract/model field read as dict key or JSON; not an attribute read
+encrypt_private_key_pem_for_embedded  # consumed by sync-config scripts and tests outside src scan
+encrypt_private_key_pem_with_passphrase  # consumed by sync-config scripts and tests outside src scan
+entry_type  # protocol/callback parameter required by shared signature
+exc_type  # context-manager __exit__ protocol parameter required by signature
+existingDedupKey  # contract/model field read as dict key or JSON; not an attribute read
+exit_snapshot  # consumed by tests/test_shared_http_batch_lifecycle.py
+exportedAt  # contract/model field read as dict key or JSON; not an attribute read
+extract_redirect_failures  # consumed by discovery tests and archive script
+failedProbeCount  # contract/model field read as dict key or JSON; not an attribute read
+failureCount  # contract/model field read as dict key or JSON; not an attribute read
+failure_class_counts  # consumed by tools/fetch_failure_delta.py and tests
+failuresResolvedByBrowser  # contract/model field read as dict key or JSON; not an attribute read
+fetchStrategy  # contract/model field read as dict key or JSON; not an attribute read
+fetchedAt  # contract/model field read as dict key or JSON; not an attribute read
+finishedAt  # contract/model field read as dict key or JSON; not an attribute read
+firstSeenAt  # contract/model field read as dict key or JSON; not an attribute read
+fixedByGenericRoleGuardCount  # contract/model field read as dict key or JSON; not an attribute read
+forceBootstrap  # contract/model field read as dict key or JSON; not an attribute read
+foundEndpointCount  # contract/model field read as dict key or JSON; not an attribute read
+generatedCount  # contract/model field read as dict key or JSON; not an attribute read
+generatedCountByStage  # contract/model field read as dict key or JSON; not an attribute read
+get_full_url  # http.cookiejar protocol override invoked by jar dispatch
+get_host  # http.cookiejar protocol override invoked by jar dispatch
+get_type  # http.cookiejar protocol override invoked by jar dispatch
+github_app_auth_get_installation_token  # source_sync_runtime helper; no in-repo caller, kept pending removal decision
+gone  # unused unpacked loop value in stale-runtime cleanup scan
+googleSheetsBucketIntent  # contract/model field read as dict key or JSON; not an attribute read
+googleSheetsBucketIntentCounts  # contract/model field read as dict key or JSON; not an attribute read
+googleSheetsBucketIntentEvidence  # contract/model field read as dict key or JSON; not an attribute read
+googleSheetsBundleEvidence  # contract/model field read as dict key or JSON; not an attribute read
+googleSheetsBundleShape  # contract/model field read as dict key or JSON; not an attribute read
+googleSheetsBundleShapeCounts  # contract/model field read as dict key or JSON; not an attribute read
+googleSheetsGenericRoleGuardActive  # contract/model field read as dict key or JSON; not an attribute read
+googleSheetsRoleBucketAudit  # contract/model field read as dict key or JSON; not an attribute read
+googleSheetsRoleBucketAuditCounts  # contract/model field read as dict key or JSON; not an attribute read
+googleSheetsRoleBucketAuditEvidence  # contract/model field read as dict key or JSON; not an attribute read
+googleSheetsRoleBucketGuardBlockedCount  # contract/model field read as dict key or JSON; not an attribute read
+googleSheetsRoleBucketHistoricalCount  # contract/model field read as dict key or JSON; not an attribute read
+googleSheetsRoleBucketUnresolvedCount  # contract/model field read as dict key or JSON; not an attribute read
+googleSheetsWeakGroupingAudit  # contract/model field read as dict key or JSON; not an attribute read
+googleSheetsWeakGroupingAuditCounts  # contract/model field read as dict key or JSON; not an attribute read
+googleSheetsWeakGroupingEvidence  # contract/model field read as dict key or JSON; not an attribute read
+guardExamples  # contract/model field read as dict key or JSON; not an attribute read
+guardReason  # contract/model field read as dict key or JSON; not an attribute read
+handle_data  # HTMLParser callback invoked by parser
+handle_endtag  # HTMLParser callback invoked by parser
+handle_starttag  # HTMLParser callback invoked by parser
+healthyButDeferredByAdapter  # contract/model field read as dict key or JSON; not an attribute read
+healthyCount  # contract/model field read as dict key or JSON; not an attribute read
+heartbeatAt  # contract/model field read as dict key or JSON; not an attribute read
+heartbeat_task_run  # storage API method covered by tests outside vulture's src scan
+highRiskReviewQueueCount  # contract/model field read as dict key or JSON; not an attribute read
+historyEvents  # contract/model field read as dict key or JSON; not an attribute read
+hotSourceCadenceMinutes  # contract/model field read as dict key or JSON; not an attribute read
+identityQuality  # contract/model field read as dict key or JSON; not an attribute read
+identityQualityCounts  # contract/model field read as dict key or JSON; not an attribute read
+identityQualityEvidence  # contract/model field read as dict key or JSON; not an attribute read
+identityShape  # contract/model field read as dict key or JSON; not an attribute read
+identityShapeCounts  # contract/model field read as dict key or JSON; not an attribute read
+ignoreCircuitBreaker  # contract/model field read as dict key or JSON; not an attribute read
+includesFiles  # contract/model field read as dict key or JSON; not an attribute read
+incomingJobLink  # contract/model field read as dict key or JSON; not an attribute read
+incomingSource  # contract/model field read as dict key or JSON; not an attribute read
+incomingSourceJobId  # contract/model field read as dict key or JSON; not an attribute read
+incomingUrl  # contract/model field read as dict key or JSON; not an attribute read
+inputCount  # contract/model field read as dict key or JSON; not an attribute read
+isCustom  # contract/model field read as dict key or JSON; not an attribute read
+is_public_job_url  # driven by URL normalization tests and corpus probe
+jobKey  # contract/model field read as dict key or JSON; not an attribute read
+keySalt  # contract/model field read as dict key or JSON; not an attribute read
+lastActivityAt  # contract/model field read as dict key or JSON; not an attribute read
+lastSeenAt  # contract/model field read as dict key or JSON; not an attribute read
+last_run_id  # contract/model field read as dict key or JSON; not an attribute read
+last_run_time  # contract/model field read as dict key or JSON; not an attribute read
+last_success_at  # circuit-breaker state field also read as an instance attribute
+lifecycleEvent  # contract/model field read as dict key or JSON; not an attribute read
+lifecycleReason  # contract/model field read as dict key or JSON; not an attribute read
+lifecycleStatus  # contract/model field read as dict key or JSON; not an attribute read
+lifecycleUxReady  # contract/model field read as dict key or JSON; not an attribute read
+likelyHistoricalCollisionCount  # contract/model field read as dict key or JSON; not an attribute read
+likelyParserCategoryBucketCount  # contract/model field read as dict key or JSON; not an attribute read
+load_known_collision_urls  # consumed by repo_health registry URL guardrail
+load_rows_from_json  # consumed by scripts/location_unknown_country_manifest.py
+locationDivergenceExamples  # contract/model field read as dict key or JSON; not an attribute read
+locationSummary  # contract/model field read as dict key or JSON; not an attribute read
+looks_like_terminal_report_text  # consumed by tests/test_report_history_slots.py
+lossAccounting  # contract/model field read as dict key or JSON; not an attribute read
+lowEvidenceSkipped  # contract/model field read as dict key or JSON; not an attribute read
+maxPerDomain  # contract/model field read as dict key or JSON; not an attribute read
+maxWorkers  # contract/model field read as dict key or JSON; not an attribute read
+mergeGateTier  # contract/model field read as dict key or JSON; not an attribute read
+mergeReason  # contract/model field read as dict key or JSON; not an attribute read
+mergeReasonCounts  # contract/model field read as dict key or JSON; not an attribute read
+mergedCount  # contract/model field read as dict key or JSON; not an attribute read
+methodCounts  # contract/model field read as dict key or JSON; not an attribute read
+model_config  # Pydantic model configuration attribute
+monitorReviewQueueCount  # contract/model field read as dict key or JSON; not an attribute read
+newCandidateCount  # contract/model field read as dict key or JSON; not an attribute read
+newurl  # urllib redirect_request protocol parameter required by signature
+nextAction  # contract/model field read as dict key or JSON; not an attribute read
+nlCandidateCount  # contract/model field read as dict key or JSON; not an attribute read
+node_tests_ok  # contract/model field read as dict key or JSON; not an attribute read
+node_tests_status  # contract/model field read as dict key or JSON; not an attribute read
+nonBlockingReason  # contract/model field read as dict key or JSON; not an attribute read
+nonProviderIdentityEvidence  # contract/model field read as dict key or JSON; not an attribute read
+nonProviderIdentityProvenance  # contract/model field read as dict key or JSON; not an attribute read
+nonProviderIdentityProvenanceCounts  # contract/model field read as dict key or JSON; not an attribute read
+nonProviderIdentityProvenanceEvidence  # contract/model field read as dict key or JSON; not an attribute read
+nonzeroReviewQueueCauseCounts  # contract/model field read as dict key or JSON; not an attribute read
+normalize_manual_promotion_rows  # consumed by wave-promotion scripts and tests outside vulture's src scan
+notesUpdatedAt  # contract/model field read as dict key or JSON; not an attribute read
+onlySources  # contract/model field read as dict key or JSON; not an attribute read
+operatorReviewReason  # contract/model field read as dict key or JSON; not an attribute read
+operatorReviewRecommendation  # contract/model field read as dict key or JSON; not an attribute read
+outcomeStatus  # contract/model field read as dict key or JSON; not an attribute read
+outcomeTimestamps  # contract/model field read as dict key or JSON; not an attribute read
+outlierReason  # contract/model field read as dict key or JSON; not an attribute read
+outlierReasonCounts  # contract/model field read as dict key or JSON; not an attribute read
+outputCount  # contract/model field read as dict key or JSON; not an attribute read
+ownerKind  # contract/model field read as dict key or JSON; not an attribute read
+ownerPid  # contract/model field read as dict key or JSON; not an attribute read
+parentRunId  # contract/model field read as dict key or JSON; not an attribute read
+parentTaskType  # contract/model field read as dict key or JSON; not an attribute read
+parse_jobposting_locations  # retained API compatibility symbol (previously re-exported via parsers.py)
+patternProbeBacklog  # contract/model field read as dict key or JSON; not an attribute read
+patternProbeBudgetEligibleCount  # contract/model field read as dict key or JSON; not an attribute read
+patternProbeBudgetPerRun  # contract/model field read as dict key or JSON; not an attribute read
+patternProbeBudgetPickedCount  # contract/model field read as dict key or JSON; not an attribute read
+patternProbeBudgetSkippedCount  # contract/model field read as dict key or JSON; not an attribute read
+patternProbeDeferredByTimeSliceCount  # contract/model field read as dict key or JSON; not an attribute read
+patternProbeDoneCount  # contract/model field read as dict key or JSON; not an attribute read
+patternProbeEstimatedRunsToClear  # contract/model field read as dict key or JSON; not an attribute read
+patternProbeTimeBudgetSeconds  # contract/model field read as dict key or JSON; not an attribute read
+patternProbeTimeSliceElapsedMs  # contract/model field read as dict key or JSON; not an attribute read
+patternProbeTimeSliceExhausted  # contract/model field read as dict key or JSON; not an attribute read
+patternProbeWaitingCount  # contract/model field read as dict key or JSON; not an attribute read
+pendingReprobe  # contract/model field read as dict key or JSON; not an attribute read
+phaseKey  # contract/model field read as dict key or JSON; not an attribute read
+phaseLabel  # contract/model field read as dict key or JSON; not an attribute read
+phaseTimestamps  # contract/model field read as dict key or JSON; not an attribute read
+pipelinePhase  # contract/model field read as dict key or JSON; not an attribute read
+plugin_family  # contract/model field read as dict key or JSON; not an attribute read
+precommit_ok  # contract/model field read as dict key or JSON; not an attribute read
+precommit_status  # contract/model field read as dict key or JSON; not an attribute read
+primaryUrl  # contract/model field read as dict key or JSON; not an attribute read
+probeFailed  # contract/model field read as dict key or JSON; not an attribute read
+probeMissCount  # contract/model field read as dict key or JSON; not an attribute read
+probeRatePct  # contract/model field read as dict key or JSON; not an attribute read
+probe_rebranded_target  # consumed by tests/source_discovery/test_rebrand_detection.py
+probedCandidateCount  # contract/model field read as dict key or JSON; not an attribute read
+probedCount  # contract/model field read as dict key or JSON; not an attribute read
+probedCountByStage  # contract/model field read as dict key or JSON; not an attribute read
+profileId  # contract/model field read as dict key or JSON; not an attribute read
+protocol_version  # BaseHTTPRequestHandler protocol class attribute
+providerSourceJobIds  # contract/model field read as dict key or JSON; not an attribute read
+providerSources  # contract/model field read as dict key or JSON; not an attribute read
+providerStaticDisagreementBlockedCount  # contract/model field read as dict key or JSON; not an attribute read
+providerStaticDisagreementCarriedCount  # contract/model field read as dict key or JSON; not an attribute read
+providerStaticDisagreementClassificationCounts  # contract/model field read as dict key or JSON; not an attribute read
+providerStaticDisagreementCount  # contract/model field read as dict key or JSON; not an attribute read
+providerStaticDisagreementCounts  # contract/model field read as dict key or JSON; not an attribute read
+providerStaticDisagreementCurrentRunCount  # contract/model field read as dict key or JSON; not an attribute read
+providerStaticDisagreementExamples  # contract/model field read as dict key or JSON; not an attribute read
+providerStaticDisagreementGateCounts  # contract/model field read as dict key or JSON; not an attribute read
+providerStaticDisagreementWarningCount  # contract/model field read as dict key or JSON; not an attribute read
+providerStaticOnly  # contract/model field read as dict key or JSON; not an attribute read
+providerStaticTitleCompanyCollisionAuditCounts  # contract/model field read as dict key or JSON; not an attribute read
+providerStaticTitleCompanyCollisionCounts  # contract/model field read as dict key or JSON; not an attribute read
+providerStaticTitleCompanyCollisionExamples  # contract/model field read as dict key or JSON; not an attribute read
+providerUrlHosts  # contract/model field read as dict key or JSON; not an attribute read
+providerUrlPathPrefixes  # contract/model field read as dict key or JSON; not an attribute read
+providerUrls  # contract/model field read as dict key or JSON; not an attribute read
+py_tests_ok  # contract/model field read as dict key or JSON; not an attribute read
+py_tests_status  # contract/model field read as dict key or JSON; not an attribute read
+qualityScore  # contract/model field read as dict key or JSON; not an attribute read
+queueFiltered  # contract/model field read as dict key or JSON; not an attribute read
+queuedByAdapter  # contract/model field read as dict key or JSON; not an attribute read
+queuedCandidateCount  # contract/model field read as dict key or JSON; not an attribute read
+queuedCount  # contract/model field read as dict key or JSON; not an attribute read
+queuedCountByStage  # contract/model field read as dict key or JSON; not an attribute read
+queuedProviderCount  # contract/model field read as dict key or JSON; not an attribute read
+queuedStaticCount  # contract/model field read as dict key or JSON; not an attribute read
+recentEventCount  # contract/model field read as dict key or JSON; not an attribute read
+recentEvents  # contract/model field read as dict key or JSON; not an attribute read
+recentEventsTruncated  # contract/model field read as dict key or JSON; not an attribute read
+reclassified_registry_row  # consumed by tools/coverage_source_refresh.py and tests
+recommendedReviewAction  # contract/model field read as dict key or JSON; not an attribute read
+redirect_request  # urllib HTTPRedirectHandler protocol override invoked by opener dispatch
+registryWriteDedupe  # contract/model field read as dict key or JSON; not an attribute read
+registryWriteDedupeByState  # contract/model field read as dict key or JSON; not an attribute read
+registryWriteDedupeCount  # contract/model field read as dict key or JSON; not an attribute read
+reminderAt  # contract/model field read as dict key or JSON; not an attribute read
+removedAt  # contract/model field read as dict key or JSON; not an attribute read
+reset_startup_work_budget  # test-facing budget reset consumed by bridge timing tests
+reset_storage_metrics  # test-facing storage metrics reset outside vulture's src scan
+resolve_url  # consumed by discovery tests and archive script
+respectSourceCadence  # contract/model field read as dict key or JSON; not an attribute read
+reviewEvidence  # contract/model field read as dict key or JSON; not an attribute read
+reviewQueue  # contract/model field read as dict key or JSON; not an attribute read
+reviewQueueCauseCounts  # contract/model field read as dict key or JSON; not an attribute read
+reviewQueueCounts  # contract/model field read as dict key or JSON; not an attribute read
+reviewState  # contract/model field read as dict key or JSON; not an attribute read
+riskReasonCounts  # contract/model field read as dict key or JSON; not an attribute read
+riskyMergeExampleCount  # contract/model field read as dict key or JSON; not an attribute read
+riskyMergeExamples  # contract/model field read as dict key or JSON; not an attribute read
+row_factory  # sqlite3 connection attribute consumed by stdlib/cursor factory
+runId  # contract/model field read as dict key or JSON; not an attribute read
+sampleLocations  # contract/model field read as dict key or JSON; not an attribute read
+sampleSources  # contract/model field read as dict key or JSON; not an attribute read
+sanitize_finalize_rows  # direct tests outside vulture's src scan
+savedAt  # contract/model field read as dict key or JSON; not an attribute read
+savedJobs  # contract/model field read as dict key or JSON; not an attribute read
+schemaVersion  # contract/model field read as dict key or JSON; not an attribute read
+sha256_bytes  # consumed by scripts/build_portable_exe.py and tests
+sharedIdentifierTokens  # contract/model field read as dict key or JSON; not an attribute read
+sharedPrimaryUrl  # contract/model field read as dict key or JSON; not an attribute read
+sheetRoleBucketGuardBlockedCount  # contract/model field read as dict key or JSON; not an attribute read
+sheetRoleBucketGuardBlockedSamples  # contract/model field read as dict key or JSON; not an attribute read
+ship  # contract/model field read as dict key or JSON; not an attribute read
+skipSuccessfulSources  # contract/model field read as dict key or JSON; not an attribute read
+skippedDuplicateCount  # contract/model field read as dict key or JSON; not an attribute read
+skippedInvalidCount  # contract/model field read as dict key or JSON; not an attribute read
+skippedLowEvidenceProbeCount  # contract/model field read as dict key or JSON; not an attribute read
+slowestAdapters  # contract/model field read as dict key or JSON; not an attribute read
+smokeMode  # contract/model field read as dict key or JSON; not an attribute read
+smoke_report  # contract/model field read as dict key or JSON; not an attribute read
+socialEnabled  # contract/model field read as dict key or JSON; not an attribute read
+sourceBundle  # contract/model field read as dict key or JSON; not an attribute read
+sourceBundleCollisionCount  # contract/model field read as dict key or JSON; not an attribute read
+sourceBundleComposition  # contract/model field read as dict key or JSON; not an attribute read
+sourceBundleCount  # contract/model field read as dict key or JSON; not an attribute read
+sourcePolicy  # contract/model field read as dict key or JSON; not an attribute read
+sourcePolicyRecommendationPairs  # contract/model field read as dict key or JSON; not an attribute read
+sourcePolicyReviewPairs  # contract/model field read as dict key or JSON; not an attribute read
+sourceTtlMinutes  # contract/model field read as dict key or JSON; not an attribute read
+source_run_summary  # storage API method covered by tests outside vulture's src scan
+src_hash  # contract/model field read as dict key or JSON; not an attribute read
+stageTimingsMs  # contract/model field read as dict key or JSON; not an attribute read
+stageTop  # contract/model field read as dict key or JSON; not an attribute read
+startedAt  # contract/model field read as dict key or JSON; not an attribute read
+staticDetailConcurrency  # contract/model field read as dict key or JSON; not an attribute read
+staticSourceJobIds  # contract/model field read as dict key or JSON; not an attribute read
+staticSources  # contract/model field read as dict key or JSON; not an attribute read
+staticUrlHosts  # contract/model field read as dict key or JSON; not an attribute read
+staticUrlPathPrefixes  # contract/model field read as dict key or JSON; not an attribute read
+staticUrls  # contract/model field read as dict key or JSON; not an attribute read
+stop_idle_probe  # test-facing stop hook for the daemon idle probe
+suppressedStaticByReason  # contract/model field read as dict key or JSON; not an attribute read
+suppressedStaticByStage  # contract/model field read as dict key or JSON; not an attribute read
+suppressedStaticCount  # contract/model field read as dict key or JSON; not an attribute read
+survivedDedupeCountByStage  # contract/model field read as dict key or JSON; not an attribute read
+suspectedCause  # contract/model field read as dict key or JSON; not an attribute read
+sync_runs  # storage API method covered by tests outside vulture's src scan
+systemActivityAt  # contract/model field read as dict key or JSON; not an attribute read
+taEnvCandidateCount  # contract/model field read as dict key or JSON; not an attribute read
+tag_names  # contract/model field read as dict key or JSON; not an attribute read
+targetCompany  # contract/model field read as dict key or JSON; not an attribute read
+targetJobLink  # contract/model field read as dict key or JSON; not an attribute read
+targetLabel  # contract/model field read as dict key or JSON; not an attribute read
+targetSource  # contract/model field read as dict key or JSON; not an attribute read
+targetSourceJobId  # contract/model field read as dict key or JSON; not an attribute read
+targetTitle  # contract/model field read as dict key or JSON; not an attribute read
+targetUrl  # contract/model field read as dict key or JSON; not an attribute read
+taskProgress  # contract/model field read as dict key or JSON; not an attribute read
+taskType  # contract/model field read as dict key or JSON; not an attribute read
+terminalize_task_run  # storage API method covered by tests outside vulture's src scan
+titleCompanyPollutionSignals  # contract/model field read as dict key or JSON; not an attribute read
+topFailures  # contract/model field read as dict key or JSON; not an attribute read
+topMergedJobs  # contract/model field read as dict key or JSON; not an attribute read
+topSourceBundleOutliers  # contract/model field read as dict key or JSON; not an attribute read
+totalDurationMs  # contract/model field read as dict key or JSON; not an attribute read
+totalRoleBucketCount  # contract/model field read as dict key or JSON; not an attribute read
+trackingUpdatedAt  # contract/model field read as dict key or JSON; not an attribute read
+transition_registry_to_retired  # consumed by tools/coverage_retire.py and tests
+uniqueJobLinkCount  # contract/model field read as dict key or JSON; not an attribute read
+unresolvedRoleBucketCount  # contract/model field read as dict key or JSON; not an attribute read
+updatedAt  # contract/model field read as dict key or JSON; not an attribute read
+updatedBy  # contract/model field read as dict key or JSON; not an attribute read
+urlHostDiversity  # contract/model field read as dict key or JSON; not an attribute read
+urlPathPrefixDiversity  # contract/model field read as dict key or JSON; not an attribute read
+validationSkipped  # contract/model field read as dict key or JSON; not an attribute read
+waitReason  # contract/model field read as dict key or JSON; not an attribute read
+warningDetails  # contract/model field read as dict key or JSON; not an attribute read
+whyBlocked  # contract/model field read as dict key or JSON; not an attribute read
+windows_cache_dir  # consumed by desktop_app tests outside vulture's src scan
+workItemCount  # contract/model field read as dict key or JSON; not an attribute read
+workItemId  # contract/model field read as dict key or JSON; not an attribute read
+workItems  # contract/model field read as dict key or JSON; not an attribute read
+workItemsTruncated  # contract/model field read as dict key or JSON; not an attribute read
+workType  # contract/model field read as dict key or JSON; not an attribute read
