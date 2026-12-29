@@ -13,7 +13,7 @@ retained. Do not delete from this document's own authority: start a new sweep wi
 
 ## Baseline conclusions
 
-- **Coverage is a signal only; there is no bulk target.** The three zero-coverage `src/` files are bootstrap shims (`src/ship/desktop_app/__main__.py`, `src/ship/desktop_app/cli.py`, `src/source_discovery.py`), not coverage gaps.
+- **Coverage is a signal only; there is no bulk target.** The two zero-coverage `src/` files are bootstrap shims (`src/ship/desktop_app/__main__.py`, `src/source_discovery.py`), not coverage gaps.
 - **The merge hypothesis is dead.** The `table-heavy` bucket was 5 files / 816 lines (0.5% of test lines); no bulk parameterised-table reduction exists.
 - **Mock-heavy is not restatement.** `mock-bound` is 95 files / 22% of lines, exercising real behaviour through injected doubles; do not use it as a deletion signal.
 - **The corpus is not dominated by restatement.** 212,502 test lines support 5,452 behavioural cases; reduction stays test-by-test against the safety rules below.

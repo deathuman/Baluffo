@@ -497,17 +497,6 @@ def _windows_raise_last_error(message: str) -> None:
     raise OSError(str(message or "Windows API is unavailable on this platform."))
 
 
-def _runtime_reclaim_not_applicable(target: str) -> dict[str, object]:
-    return {
-        "target": str(target or ""),
-        "status": "skipped",
-        "reason": "runtime_reclaim_not_applicable",
-        "pid": 0,
-        "port": 0,
-        "confirmed": False,
-    }
-
-
 # stale runtime reclaim: terminates stale bridge process
 def _windows_try_reclaim_stale_bridge_process(
     stale_state: dict[str, object],

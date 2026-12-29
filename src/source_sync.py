@@ -254,18 +254,6 @@ def _local_key_cache_fingerprint(normalized: dict[str, str]) -> str:
     return _source_sync_crypto.local_key_cache_fingerprint(normalized)
 
 
-def _dpapi_protect(raw: bytes) -> str:
-    return _source_sync_runtime.dpapi_protect(_self_module(), raw)
-
-
-def _dpapi_unprotect(encoded: str) -> bytes:
-    return _source_sync_runtime.dpapi_unprotect(_self_module(), encoded)
-
-
-def _local_key_cache_path(config_path: Path) -> Path:
-    return _source_sync_runtime.local_key_cache_path(config_path)
-
-
 def _read_local_wrapped_key(config_path: Path, fingerprint: str) -> str:
     return _source_sync_runtime.read_local_wrapped_key(_self_module(), config_path, fingerprint)
 
@@ -425,26 +413,8 @@ class GitHubAppAuth:
             return self._refresh_installation_token(opener=opener)
 
 
-def _auth_manager_key(config: SyncConfig) -> str:
-    return _source_sync_runtime.auth_manager_key(config)
-
-
 def _get_auth_manager(config: SyncConfig) -> GitHubAppAuth:
     return cast(GitHubAppAuth, _source_sync_runtime.get_auth_manager(_self_module(), config))
-
-
-def _rate_limit_retry_after_seconds(headers: dict[str, str], payload: dict[str, Any]) -> int:
-    return _source_sync_runtime.rate_limit_retry_after_seconds(_self_module(), headers, payload)
-
-
-def _rate_limit_preflight() -> None:
-    _source_sync_runtime.rate_limit_preflight(_self_module())
-
-
-def _rate_limit_note_response(
-    status: int, headers: dict[str, str], payload: dict[str, Any]
-) -> None:
-    _source_sync_runtime.rate_limit_note_response(_self_module(), status, headers, payload)
 
 
 def _request_json(

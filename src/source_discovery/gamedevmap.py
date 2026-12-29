@@ -41,10 +41,6 @@ def _gamedevmap_config_value(config: dict[str, Any] | None, key: str, default: A
     return default
 
 
-def _gamedevmap_enabled(config: dict[str, Any] | None) -> bool:
-    return bool(_gamedevmap_config_value(config, "enabled", False))
-
-
 def _gamedevmap_cache_signature(cfg: dict[str, Any]) -> dict[str, Any]:
     return {
         "csvUrl": str(cfg.get("csvUrl") or "").strip(),
