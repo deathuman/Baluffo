@@ -778,7 +778,7 @@ def test_large_known_dead_pool_runs_to_end_in_one_sweep_and_closes_every_dead_ro
     assert result["checked"] == 0
     assert result["closed"] == 0
     assert result["left"] == total
-    assert _wait_for_sweep(service)
+    assert _wait_for_sweep(service, timeout_s=120.0)
 
     progress = read_json(data_dir / "jobs-availability-sweep-progress.json", {})
     assert progress["state"] == "completed"

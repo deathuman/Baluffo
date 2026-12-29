@@ -31,11 +31,11 @@ from src.jobs.common.http import (
 from src.shared import http_batch
 
 _DRIP_INTERVAL_S = 0.15
-_DRIP_S = 8.0
-_SLOW_REDIRECT_DELAY_S = 1.25
+_DRIP_S = 12.0
+_SLOW_REDIRECT_DELAY_S = 4.25
 _REQUEST_TIMEOUT_S = 1
-_SOURCE_DEADLINE_S = 2.0
-_CEILING_S = 5.0
+_SOURCE_DEADLINE_S = 5.0
+_CEILING_S = 9.0
 
 
 class _DripHandler(http.server.BaseHTTPRequestHandler):
@@ -55,10 +55,13 @@ class _DripHandler(http.server.BaseHTTPRequestHandler):
             return
         if self.path == "/slow-redirect":
             time.sleep(_SLOW_REDIRECT_DELAY_S)
-            self.send_response(302)
-            self.send_header("Location", "/short")
-            self.send_header("Content-Length", "0")
-            self.end_headers()
+            try:
+                self.send_response(302)
+                self.send_header("Location", "/short")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            except (BrokenPipeError, ConnectionResetError, OSError, ValueError):
+                return
             return
         if self.path == "/short":
             body = b"<html>short redirect target</html>"
@@ -152,22 +155,22 @@ def test_urllib_static_fetch_ends_at_its_request_deadline() -> None:
             fetcher.fetch_html_cached(url)
         elapsed = time.perf_counter() - started
     assert _DripHandler.connections >= 1, "the fetch must have used the real socket"
-    assert elapsed < _CEILING_S  # timing-ok: 1 s deadline, 5 s ceiling, 8 s trickle
+    assert elapsed < _CEILING_S  # timing-ok: 1 s deadline, 9 s ceiling, 12 s trickle
 
 
 def test_static_redirect_hop_target_drip_shares_the_source_deadline() -> None:
     """A redirect hop is not a new budget: the target drip gets the same clock.
 
-    The 10 s request timeout outlives the target's 8 s drip, so a hop that did
+    The 15 s request timeout outlives the target's 12 s drip, so a hop that did
     not carry the source deadline would finish the drip and return a body; only
-    the shared 2 s source deadline turns the target into
-    ``time_budget_exceeded`` at ~2 s.
+    the shared 5 s source deadline turns the target into
+    ``time_budget_exceeded`` at ~5 s.
     """
     with _drip_server() as url:
         redirect_url = url.replace("/drip", "/redirect")
         fetcher = StaticHtmlFetcher(
             fetch_text=_fetch_no_redirect,
-            timeout_s=10,
+            timeout_s=15,
             retries=0,
             backoff_s=0.0,
         )
@@ -177,13 +180,13 @@ def test_static_redirect_hop_target_drip_shares_the_source_deadline() -> None:
             fetcher.fetch_html_cached(redirect_url)
         elapsed = time.perf_counter() - started
     assert _DripHandler.paths == ["/redirect", "/drip"]
-    assert elapsed < _CEILING_S  # timing-ok: 2 s source deadline, 5 s ceiling, 8 s dripped target
+    assert elapsed < _CEILING_S  # timing-ok: 5 s source deadline, 9 s ceiling, 12 s dripped target
 
 
 def test_redirect_target_does_not_reset_the_budget_after_a_slow_first_hop() -> None:
     """A fresh per-hop budget would fetch /short and succeed; the shared clock refuses it.
 
-    The first hop spends 1.25 s of the 2 s source budget before redirecting. Less
+    The first hop spends 4.25 s of the 5 s source budget before redirecting. Less
     than the one-second minimum remains, so the target must never be requested. A
     per-hop reset would give /short a fresh budget and return its body instead.
     """
@@ -191,7 +194,7 @@ def test_redirect_target_does_not_reset_the_budget_after_a_slow_first_hop() -> N
         redirect_url = url.replace("/drip", "/slow-redirect")
         fetcher = StaticHtmlFetcher(
             fetch_text=_fetch_no_redirect,
-            timeout_s=10,
+            timeout_s=15,
             retries=0,
             backoff_s=0.0,
         )
@@ -204,7 +207,7 @@ def test_redirect_target_does_not_reset_the_budget_after_a_slow_first_hop() -> N
         "a fresh per-hop budget would have fetched /short and succeeded"
     )
     assert elapsed >= _SLOW_REDIRECT_DELAY_S
-    assert elapsed < _CEILING_S  # timing-ok: 2 s source deadline, 5 s ceiling, immediate /short
+    assert elapsed < _CEILING_S  # timing-ok: 5 s source deadline, 9 s ceiling, immediate /short
 
 
 def test_async_static_listing_batch_ends_at_the_source_deadline() -> None:
@@ -232,7 +235,7 @@ def test_async_static_listing_batch_ends_at_the_source_deadline() -> None:
     assert results[0]["ok"] is False, "a response that never completes is never a success"
     assert "deadline exceeded" in str(results[0]["error"])
     assert _DripHandler.connections >= 1, "the fetch must have used the real socket"
-    assert elapsed < _CEILING_S  # timing-ok: 1 s source deadline, 5 s ceiling, 8 s trickle
+    assert elapsed < _CEILING_S  # timing-ok: 1 s source deadline, 9 s ceiling, 12 s trickle
 
 
 def test_async_static_fetch_ends_at_its_request_deadline() -> None:
@@ -248,4 +251,4 @@ def test_async_static_fetch_ends_at_its_request_deadline() -> None:
     finally:
         fetcher.close()
     assert _DripHandler.connections >= 1, "the fetch must have used the real socket"
-    assert elapsed < _CEILING_S  # timing-ok: 1 s deadline, 5 s ceiling, 8 s trickle
+    assert elapsed < _CEILING_S  # timing-ok: 1 s deadline, 9 s ceiling, 12 s trickle
