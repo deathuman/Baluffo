@@ -836,9 +836,18 @@ def validate_published_availability_rows(rows: Sequence[Mapping[str, Any]]) -> N
         )
 
 
+def _identity_quarantine_schema_supported(payload: Any) -> bool:
+    return (
+        isinstance(payload, dict)
+        and payload.get("schemaVersion") == IDENTITY_QUARANTINE_SCHEMA_VERSION
+    )
+
+
 def read_identity_quarantine(path: Path) -> dict[str, dict[str, Any]]:
     payload = read_json(path, {})
-    raw_rows = payload.get("rows") if isinstance(payload, dict) else {}
+    if not _identity_quarantine_schema_supported(payload):
+        return {}
+    raw_rows = payload.get("rows")
     if not isinstance(raw_rows, dict):
         return {}
     return {
@@ -888,6 +897,9 @@ def write_identity_quarantine(
     updated_at: str,
     truncated_count: int = 0,
 ) -> None:
+    # Preserve files with an older or unknown schema instead of overwriting them.
+    if path.exists() and not _identity_quarantine_schema_supported(read_json(path, {})):
+        return
     payload = {
         "schemaVersion": IDENTITY_QUARANTINE_SCHEMA_VERSION,
         "updatedAt": clean_text(updated_at),

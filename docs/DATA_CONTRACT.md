@@ -93,11 +93,12 @@ candidate IDs, preflight performs a second exact pass. URL-bearing members of a 
 group receive URL-backed identities; URL-less members are quarantined and excluded from both
 publication and observations. The contaminated legacy ID and lifecycle evidence are never reused.
 
-`jobs-availability-identity-quarantine.json` is a private schema-v2 identity-repair artifact with
-tolerant schema-v1 reads. It retains at most 2,000 contaminated legacy identities or unresolved
-candidate groups for 30 days with compact prior lifecycle evidence, hashed source-alias evidence,
-candidate counts, replacement identities, and URL fingerprints only; it never stores raw URLs or
-job text. `rowCount` and `truncatedCount` expose bounded retention pressure.
+`jobs-availability-identity-quarantine.json` is a private schema-v2 identity-repair artifact.
+Older or unknown schema versions are ignored on read and left untouched. It retains at most 2,000
+contaminated legacy identities or unresolved candidate groups for 30 days with compact prior
+lifecycle evidence, hashed source-alias evidence, candidate counts, replacement identities, and URL
+fingerprints only; it never stores raw URLs or job text. `rowCount` and `truncatedCount` expose
+bounded retention pressure.
 Quarantined status, closure evidence, tombstones, and transition IDs are not transferred across an
 ambiguous one-to-many repair, and the artifact is never publicly served or copied to history.
 

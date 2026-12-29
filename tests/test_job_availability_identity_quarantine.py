@@ -38,7 +38,7 @@ def test_identity_quarantine_addition_replaces_prior_compact_evidence() -> None:
     assert rows["availability_old"]["replacementAvailabilityIds"] == ["availability_new"]
 
 
-def test_identity_quarantine_v2_writes_bounded_metadata_and_reads_v1(tmp_path: Path) -> None:
+def test_identity_quarantine_v2_writes_bounded_metadata(tmp_path: Path) -> None:
     path = tmp_path / "jobs-availability-identity-quarantine.json"
     write_identity_quarantine(
         path,
@@ -59,21 +59,39 @@ def test_identity_quarantine_v2_writes_bounded_metadata_and_reads_v1(tmp_path: P
     assert payload["truncatedCount"] == 2
     assert read_identity_quarantine(path)["unresolved_1"]["sourceAliasFingerprint"] == "abc123"
 
-    path.write_text(
-        json.dumps(
+
+def test_identity_quarantine_ignores_and_preserves_old_or_unknown_schema(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "jobs-availability-identity-quarantine.json"
+    for schema_version in (1, 99):
+        original = json.dumps(
             {
-                "schemaVersion": 1,
+                "schemaVersion": schema_version,
                 "rows": {
                     "legacy": {
                         "detectedAt": "2026-07-16T00:00:00+00:00",
                         "reason": "cross_url_identity_collision",
                     }
                 },
-            }
-        ),
-        encoding="utf-8",
-    )
-    assert set(read_identity_quarantine(path)) == {"legacy"}
+            },
+            indent=2,
+        )
+        path.write_text(original, encoding="utf-8")
+
+        assert read_identity_quarantine(path) == {}
+
+        write_identity_quarantine(
+            path,
+            {
+                "unresolved_1": {
+                    "detectedAt": "2026-07-17T00:00:00+00:00",
+                    "reason": "cross_url_identity_collision",
+                }
+            },
+            updated_at="2026-07-17T00:00:00+00:00",
+        )
+        assert path.read_text(encoding="utf-8") == original
 
 
 def test_identity_quarantine_reports_deterministic_truncation() -> None:

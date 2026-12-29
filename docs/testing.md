@@ -123,8 +123,9 @@ Export-retirement changes also run task-launch jobs-feed, container/static-serve
 JSON quality-tool, and Saved lifecycle-overlay tests; public full JSON and CSV requests must be 404.
 Identity-repair changes additionally cover source-ID collisions across exact URLs, one-to-one URL
 changes, post-assignment collisions between legacy and generated source-backed IDs, URL-less
-candidate exclusion from observations/publication, quarantine v1/v2
-pruning/truncation/private serving, carried-seed initialization, exact Saved rebinding, terminal
+candidate exclusion from observations/publication, quarantine v2
+pruning/truncation/private serving, old/unknown-schema file preservation, carried-seed initialization,
+exact Saved rebinding, terminal
 finalization failure projection, parent error propagation, and fetch-report field preservation. The
 quick lane includes a 5,000-row collision regression; the slow/release lane includes a 10,003-row
 partition regression with a bounded quarantine projection. That fixture started as the 79,525-row
