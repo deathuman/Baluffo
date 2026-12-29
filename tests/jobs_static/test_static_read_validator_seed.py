@@ -34,6 +34,7 @@ from src.jobs.adapters.static_runtime_support import (
 )
 from src.jobs.state_source_state import update_source_state_rows
 from src.jobs.transport import PROBE_RETIRE_RECHECK_S, default_fetch_text
+from tests.jobs_static._helpers import move_clock_back as _move_clock_back
 
 ETAG = '"read-v1"'
 SECOND_ETAG = '"read-v2"'
@@ -226,13 +227,6 @@ def _apply(rows: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
 
 def _decision(name: str, rows: dict[str, Any]) -> dict[str, str]:
     return si.get_incremental_cache_decision(name, rows, adapter="static")
-
-
-def _move_clock_back(rows: dict[str, Any], name: str, *, minutes: float) -> None:
-    then = (datetime.now(UTC) - timedelta(minutes=minutes)).isoformat()
-    rows[name]["lastSuccessAt"] = then
-    rows[name]["lastCheckedAt"] = then
-    rows[name]["nextEligibleCheckAt"] = then
 
 
 def _expire_listing_window(rows: dict[str, Any], name: str) -> None:

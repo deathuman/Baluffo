@@ -7,21 +7,9 @@ from pathlib import Path
 from typing import Any
 
 from tests.bridge._lifecycle_reaper_support import reap as _reap
+from tests.bridge._lifecycle_reaper_support import write_jobs_lifecycle_rows as _write_lifecycle
 
 _NOW = "2026-05-15T03:00:00+00:00"
-
-
-def _write_lifecycle(path: Path, *rows: dict[str, Any]) -> None:
-    path.write_text(
-        json.dumps(
-            {
-                "schemaVersion": 1,
-                "updatedAt": "2026-05-15T01:00:00+00:00",
-                "rows": list(rows),
-            }
-        ),
-        encoding="utf-8",
-    )
 
 
 def _read_rows(path: Path) -> list[dict[str, Any]]:

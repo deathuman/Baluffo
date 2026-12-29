@@ -42,16 +42,10 @@ from scripts.build_portable_exe import (
     validate_portable_zip,
 )
 from src.app_version import APP_VERSION
+from tests.helpers.portable_tree import write_portable_tree as _write_portable_tree
 from tests.helpers.temp_paths import workspace_tmpdir
 
 pytestmark = pytest.mark.packaging
-
-
-def _write_portable_tree(root: Path, *, exe_content: str = "exe") -> None:
-    root.mkdir(parents=True, exist_ok=True)
-    (root / "Baluffo.exe").write_text(exe_content, encoding="utf-8")
-    (root / "BaluffoUpdater.exe").write_text("helper", encoding="utf-8")
-    (root / "ship").mkdir(exist_ok=True)
 
 
 def _write_playwright_browsers_json(package_dir: Path, *, revision: str = "1208") -> None:

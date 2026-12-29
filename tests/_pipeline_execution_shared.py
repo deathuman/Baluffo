@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from src.bridge.pipeline_service import PipelineRuntime, PipelineService
+from tests.helpers.report_state import make_parse_iso
 
 __all__ = [
     "Any",
@@ -51,22 +52,6 @@ class FakeLock:
 
     def __exit__(self, *args):
         self._acquired = False
-
-
-def make_parse_iso():
-    """Create a parse_iso function that returns datetime objects."""
-
-    def parse_iso(value):
-        if not value:
-            return None
-        if isinstance(value, datetime):
-            return value
-        try:
-            return datetime.fromisoformat(value.replace("Z", "+00:00"))
-        except (ValueError, AttributeError):
-            return None
-
-    return parse_iso
 
 
 def _projection_snapshot(

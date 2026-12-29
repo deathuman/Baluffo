@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from scripts import precommit_gate
+from tests.helpers.json_files import write_text_file_plain as _write
 from tools.repo_health import loc_budget
 
 
@@ -37,11 +38,6 @@ def _init_repo(tmp_path: Path) -> Path:
     _run(repo, "config", "user.email", "test@example.com")
     _run(repo, "config", "user.name", "Test Runner")
     return repo
-
-
-def _write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
 
 
 def _commit_all(repo: Path, message: str) -> None:

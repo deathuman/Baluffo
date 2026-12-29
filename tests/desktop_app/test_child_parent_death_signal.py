@@ -19,20 +19,13 @@ from pathlib import Path
 import pytest
 
 from src.ship.desktop_app import _linux as linux_platform
+from tests.desktop_app._helpers import child_env as _child_env
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="PR_SET_PDEATHSIG is Linux-only")
 
 _ROOT = Path(__file__).resolve().parents[2]
 # Windows typeshed has no signal.SIGKILL; this module is skipped there anyway.
 _SIGKILL = getattr(signal, "SIGKILL", 9)
-
-
-def _child_env() -> dict[str, str]:
-    """Probe environment with the repo importable (a script's own dir is on sys.path)."""
-    env = dict(os.environ)
-    existing = [part for part in env.get("PYTHONPATH", "").split(os.pathsep) if part]
-    env["PYTHONPATH"] = os.pathsep.join([str(_ROOT), *existing])
-    return env
 
 
 _PARENT_SCRIPT = """

@@ -24,20 +24,13 @@ import pytest
 from src.ship.desktop_app import _linux as linux_platform
 from src.ship.desktop_app import process as process_mod
 from src.ship.desktop_app import session
+from tests.desktop_app._helpers import child_env as _child_env
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux", reason="procfs process states are Linux-only"
 )
 
 _ROOT = Path(__file__).resolve().parents[2]
-
-
-def _child_env() -> dict[str, str]:
-    """Probe environment with the repo importable (a script's own dir is on sys.path)."""
-    env = dict(os.environ)
-    existing = [part for part in env.get("PYTHONPATH", "").split(os.pathsep) if part]
-    env["PYTHONPATH"] = os.pathsep.join([str(_ROOT), *existing])
-    return env
 
 
 def _wait_for_process_state(pid: int, states: set[str], *, timeout_s: float = 5.0) -> str:

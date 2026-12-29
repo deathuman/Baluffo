@@ -27,6 +27,7 @@ from src.jobs.browser_fallback_pool import (
     browser_pool_enabled,
 )
 from src.shared.browser_launch_args import browser_fallback_chromium_args
+from tests.helpers.browser_fallback import install_fake_launcher as _install_fake_launcher
 
 
 class _FixtureServer(BaseHTTPRequestHandler):
@@ -73,35 +74,8 @@ def http_server():
     server.server_close()
 
 
-class _FakeBrowser:
-    """The slice of Playwright's Browser the pool actually touches."""
-
-    def __init__(self) -> None:
-        self.closed = False
-
-    def is_connected(self) -> bool:
-        return not self.closed
-
-    async def close(self) -> None:
-        self.closed = True
-
-
 class _TargetClosedError(Exception):
     """Playwright's error type by name, without importing Playwright here."""
-
-
-def _install_fake_launcher(pool: BrowserFallbackPool) -> list[_FakeBrowser]:
-    """Replace the Chromium launch with a fake so these cases stay fast."""
-    launches: list[_FakeBrowser] = []
-
-    async def start() -> None:
-        browser = _FakeBrowser()
-        launches.append(browser)
-        pool._browser = browser
-        pool._playwright = None
-
-    pool._start_browser = start  # type: ignore[method-assign]
-    return launches
 
 
 def test_pool_replaces_a_disconnected_handle_before_use() -> None:

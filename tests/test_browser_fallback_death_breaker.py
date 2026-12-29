@@ -8,34 +8,11 @@ from __future__ import annotations
 
 from src.jobs.browser_fallback import is_browser_fallback_environment_error
 from src.jobs.browser_fallback_pool import BrowserFallbackPool
-
-
-class _FakeBrowser:
-    def __init__(self) -> None:
-        self.closed = False
-
-    def is_connected(self) -> bool:
-        return not self.closed
-
-    async def close(self) -> None:
-        self.closed = True
+from tests.helpers.browser_fallback import install_fake_launcher as _install_fake_launcher
 
 
 class _TargetClosedError(Exception):
     """Playwright's death marker by type, without importing Playwright."""
-
-
-def _install_fake_launcher(pool: BrowserFallbackPool) -> list[_FakeBrowser]:
-    launches: list[_FakeBrowser] = []
-
-    async def start() -> None:
-        browser = _FakeBrowser()
-        launches.append(browser)
-        pool._browser = browser
-        pool._playwright = None
-
-    pool._start_browser = start  # type: ignore[method-assign]
-    return launches
 
 
 def _install_fetch_sequence(

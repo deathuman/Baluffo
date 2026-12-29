@@ -3,11 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from src.bridge.support_bundle_runtime_evidence import capture_runtime_evidence
-
-
-def _write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+from tests.helpers.json_files import write_text_file_plain as _write
 
 
 def _fake_cgroup(tmp_path: Path) -> tuple[Path, Path]:

@@ -9,30 +9,8 @@ import pytest
 from src.jobs import browser_death_forensics as forensics_mod
 from src.jobs import browser_fallback_pool as pool_mod
 from src.jobs.browser_fallback_pool import BrowserFallbackPool
-
-
-class _FakeBrowser:
-    def __init__(self) -> None:
-        self.closed = False
-
-    def is_connected(self) -> bool:
-        return not self.closed
-
-    async def close(self) -> None:
-        self.closed = True
-
-
-def _install_fake_launcher(pool: BrowserFallbackPool) -> list[_FakeBrowser]:
-    launches: list[_FakeBrowser] = []
-
-    async def start() -> None:
-        browser = _FakeBrowser()
-        launches.append(browser)
-        pool._browser = browser
-        pool._playwright = None
-
-    pool._start_browser = start  # type: ignore[method-assign]
-    return launches
+from tests.helpers.browser_fallback import FakeBrowser as _FakeBrowser
+from tests.helpers.browser_fallback import install_fake_launcher as _install_fake_launcher
 
 
 def test_health_probe_reopens_and_clears_a_pool_launch_cooldown() -> None:

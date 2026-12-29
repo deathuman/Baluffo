@@ -1,12 +1,10 @@
 import json
-import threading
-from contextlib import contextmanager
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import urlopen
 
 from src.ship import runtime_launcher as rl
 from tests.helpers.json_files import write_text_file_plain
+from tests.helpers.local_http_server import served_http_server as _site_server
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -27,19 +25,6 @@ def _write_successful_jobs_runtime(data_dir: Path) -> None:
     _write(data_dir / "jobs-unified.json", job)
     _write(data_dir / "jobs-unified-light.json", job)
     _write(data_dir / "jobs-unified.csv", "id,title\njob-1,Tools Programmer\n")
-
-
-@contextmanager
-def _site_server(handler):
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=2)
 
 
 def test_row_artifacts_are_served_after_cold_start_recovery() -> None:

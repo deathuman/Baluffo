@@ -13,8 +13,8 @@ from src.bridge.discovery_service import DiscoveryDeps, DiscoveryPaths, Discover
 from src.bridge.lifecycle_cleanup import DISCOVERY_STALL_CAP_SECONDS, HEARTBEAT_LEASE_SECONDS
 from src.bridge.storage_health import set_storage_compaction_hold
 from src.bridge.task_admission import get_active_lifecycle_task_metadata
-from tests.bridge._lifecycle_reaper_support import _save_json
 from tests.bridge._lifecycle_reaper_support import reap as _reap
+from tests.bridge._lifecycle_reaper_support import write_task_lifecycle_rows as _write_rows
 from tests.helpers.report_state import parse_iso_utc
 
 _STARTED_AT = "2026-03-20T12:00:00Z"
@@ -482,13 +482,6 @@ def _discovery_row(*, run_id: str, task_type: str, heartbeat_at: str) -> dict[st
         "startedAt": heartbeat_at,
         "heartbeatAt": heartbeat_at,
     }
-
-
-def _write_rows(tmp_path: Path, rows: list[dict[str, Any]], *, updated_at: str) -> None:
-    _save_json(
-        tmp_path / "admin-task-lifecycle.json",
-        {"schemaVersion": 1, "updatedAt": updated_at, "rows": rows},
-    )
 
 
 def _read_rows(tmp_path: Path) -> dict[str, dict[str, Any]]:

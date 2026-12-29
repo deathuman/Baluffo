@@ -16,7 +16,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
-__all__ = ["LISTING_HTML", "local_http_server"]
+__all__ = ["LISTING_HTML", "local_http_server", "served_http_server"]
 
 LISTING_HTML = "<html><body><a href='/jobs/senior-engineer'>Senior Engineer</a></body></html>"
 
@@ -76,3 +76,17 @@ def local_http_server(extra_routes: Mapping[str, Any] | None = None) -> Iterator
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+@contextmanager
+def served_http_server(handler_cls: type) -> Iterator[str]:
+    """Serve one loopback handler class on an ephemeral port and yield its base URL."""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

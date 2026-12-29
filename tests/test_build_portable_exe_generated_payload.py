@@ -14,16 +14,10 @@ from scripts.build_portable_exe import (
     mirror_latest_portable,
     validate_portable_zip,
 )
+from tests.helpers.portable_tree import write_portable_tree as _write_portable_tree
 from tests.helpers.temp_paths import workspace_tmpdir
 
 pytestmark = pytest.mark.packaging
-
-
-def _write_portable_tree(root: Path) -> None:
-    root.mkdir(parents=True, exist_ok=True)
-    (root / "Baluffo.exe").write_text("exe", encoding="utf-8")
-    (root / "BaluffoUpdater.exe").write_text("helper", encoding="utf-8")
-    (root / "ship").mkdir(exist_ok=True)
 
 
 def test_create_zip_leaves_generated_runtime_files_out_of_the_payload() -> None:

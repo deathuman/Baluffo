@@ -1,7 +1,9 @@
 import hashlib
 from collections import Counter
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 from scrapy.http import HtmlResponse, Request
 
@@ -65,6 +67,14 @@ def _read_fixture(name: str) -> str:
     return (FIXTURES_DIR / name).read_text(encoding="utf-8")
 
 
+def move_clock_back(rows: dict[str, Any], name: str, *, minutes: float) -> None:
+    """Move a source's last-check fields back by ``minutes``."""
+    then = (datetime.now(UTC) - timedelta(minutes=minutes)).isoformat()
+    rows[name]["lastSuccessAt"] = then
+    rows[name]["lastCheckedAt"] = then
+    rows[name]["nextEligibleCheckAt"] = then
+
+
 __all__ = [
     "AdapterPluginContext",
     "Counter",
@@ -98,6 +108,7 @@ __all__ = [
     "jobs_reporting",
     "jfr",
     "kojima",
+    "move_clock_back",
     "process_detail_link",
     "rendered_cards",
     "scrapy_runner",

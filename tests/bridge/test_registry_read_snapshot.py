@@ -18,23 +18,8 @@ from src.source_registry_read_view import apply_registry_read_view
 from src.storage.baluffo_store import DEFAULT_DB_NAME, BaluffoStore, BaluffoStoreError
 from src.storage.source_registry_runtime import SourceRegistryRuntimeStore
 from tests.bridge.test_registry_conflict_auto_demote_route import _safe_auto_demote_state
-
-
-def _paths(root: Path) -> dict[str, Path]:
-    return {
-        "active": root / "source-registry-active.json",
-        "pending": root / "source-registry-pending.json",
-        "rejected": root / "source-registry-rejected.json",
-    }
-
-
-def _write_state(root: Path, state: dict[str, list[dict[str, Any]]]) -> dict[str, Path]:
-    paths = _paths(root)
-    for bucket, path in paths.items():
-        path.write_text(json.dumps(state.get(bucket, []), ensure_ascii=False), encoding="utf-8")
-    (root / "source-registry-tombstones.json").write_text("{}", encoding="utf-8")
-    (root / "jobs-source-state.json").write_text("{}", encoding="utf-8")
-    return paths
+from tests.helpers.registry_state import registry_paths as _paths
+from tests.helpers.registry_state import write_registry_state as _write_state
 
 
 def test_read_view_snapshot_pins_current_generation_and_separates_raw_rows(

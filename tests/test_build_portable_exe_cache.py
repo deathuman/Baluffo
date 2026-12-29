@@ -19,16 +19,10 @@ from scripts.build_portable_exe import (
     portable_build_lock_path,
     read_portable_build_provenance,
 )
+from tests.helpers.portable_tree import write_portable_tree as _write_minimal_portable_tree
 from tests.helpers.temp_paths import workspace_tmpdir
 
 pytestmark = pytest.mark.packaging
-
-
-def _write_minimal_portable_tree(portable_root: Path) -> None:
-    portable_root.mkdir(parents=True, exist_ok=True)
-    (portable_root / "Baluffo.exe").write_text("exe", encoding="utf-8")
-    (portable_root / "BaluffoUpdater.exe").write_text("helper", encoding="utf-8")
-    (portable_root / "ship").mkdir(exist_ok=True)
 
 
 def _write_playwright_browser_payload(portable_root: Path) -> Path:

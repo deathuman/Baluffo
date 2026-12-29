@@ -1,4 +1,5 @@
 import contextlib
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -8,6 +9,16 @@ from src.app_version import APP_VERSION
 from src.ship import desktop_app
 from src.ship.desktop_app import _windows as windows_desktop_app
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def child_env() -> dict[str, str]:
+    """Probe environment with the repo importable (a script's own dir is on sys.path)."""
+    env = dict(os.environ)
+    existing = [part for part in env.get("PYTHONPATH", "").split(os.pathsep) if part]
+    env["PYTHONPATH"] = os.pathsep.join([str(REPO_ROOT), *existing])
+    return env
 
 
 def desktop_runtime_config(**overrides: Any) -> desktop_app.DesktopRuntimeConfig:

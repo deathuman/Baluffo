@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -11,18 +10,7 @@ from src.bridge.runtime_backup import (
     runtime_backup_age_status,
     runtime_backups_payload,
 )
-from src.storage.baluffo_store import DEFAULT_DB_NAME
-
-
-def _create_live_db(data_dir: Path) -> None:
-    data_dir.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(str(data_dir / DEFAULT_DB_NAME))
-    try:
-        connection.execute("CREATE TABLE registry_rows (id TEXT PRIMARY KEY, name TEXT)")
-        connection.execute("INSERT INTO registry_rows VALUES ('r1', 'Studio One')")
-        connection.commit()
-    finally:
-        connection.close()
+from tests.helpers.sqlite_fixtures import create_live_db as _create_live_db
 
 
 def test_backup_age_status_reports_age_and_warns_after_48_hours(tmp_path: Path) -> None:

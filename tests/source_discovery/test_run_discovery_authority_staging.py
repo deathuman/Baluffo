@@ -22,6 +22,7 @@ from src.storage.source_registry_runtime import (
     source_registry_state_hash,
     source_registry_tombstone_hash,
 )
+from tests.helpers.sqlite_fixtures import copy_database as _copy_database
 
 from ._helpers import (
     discovery_config_without_generator_stages,
@@ -427,19 +428,6 @@ def _published_generation(data_dir: Path) -> str:
     finally:
         connection.close()
     return str(row[0] or "").strip() if row else ""
-
-
-def _copy_database(source_dir: Path, target_dir: Path) -> None:
-    target_dir.mkdir(parents=True, exist_ok=True)
-    source_connection = sqlite3.connect(
-        f"{(source_dir / DEFAULT_DB_NAME).as_uri()}?mode=ro", uri=True
-    )
-    target_connection = sqlite3.connect(target_dir / DEFAULT_DB_NAME)
-    try:
-        source_connection.backup(target_connection)
-    finally:
-        target_connection.close()
-        source_connection.close()
 
 
 def _assert_registry_snapshot_matches_generation(root: Path, state: DiscoveryRunState) -> None:

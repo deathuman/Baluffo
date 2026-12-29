@@ -34,6 +34,30 @@ def _parse_iso(value: object) -> datetime | None:
         return None
 
 
+def write_task_lifecycle_rows(
+    tmp_path: Path, rows: list[dict[str, Any]], *, updated_at: str
+) -> None:
+    """Write the admin task lifecycle ledger carrying ``rows``."""
+    _save_json(
+        tmp_path / "admin-task-lifecycle.json",
+        {"schemaVersion": 1, "updatedAt": updated_at, "rows": rows},
+    )
+
+
+def write_jobs_lifecycle_rows(path: Path, *rows: dict[str, Any]) -> None:
+    """Write the jobs availability lifecycle state with a fixed timestamp."""
+    path.write_text(
+        json.dumps(
+            {
+                "schemaVersion": 1,
+                "updatedAt": "2026-05-15T01:00:00+00:00",
+                "rows": list(rows),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
 class RecordingTimer:
     """Timer stand-in that records start/cancel instead of scheduling a thread."""
 

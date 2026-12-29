@@ -24,6 +24,7 @@ from src.storage.source_registry_runtime import (
     source_registry_tombstone_hash,
 )
 from tests.helpers.bridge_api import FakeHandler, build_admin_bridge_api
+from tests.helpers.sqlite_fixtures import copy_database as _copy_database
 
 
 def test_add_manual_source_adds_and_deduplicates(admin_bridge_entrypoint_root):
@@ -668,19 +669,6 @@ def test_trigger_source_check_allows_live_row_with_legitimate_empty_json_tombsto
     assert response["payload"]["ok"] is True
     assert calls["probe"] == [source_id]
     assert calls["persist"] == ["source_check_updated"]
-
-
-def _copy_database(source_dir: Path, target_dir: Path) -> None:
-    target_dir.mkdir(parents=True, exist_ok=True)
-    source_connection = sqlite3.connect(
-        f"{(source_dir / DEFAULT_DB_NAME).as_uri()}?mode=ro", uri=True
-    )
-    target_connection = sqlite3.connect(target_dir / DEFAULT_DB_NAME)
-    try:
-        source_connection.backup(target_connection)
-    finally:
-        target_connection.close()
-        source_connection.close()
 
 
 def _remove_registry_exports(root: Path) -> None:

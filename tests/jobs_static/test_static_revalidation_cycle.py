@@ -30,6 +30,7 @@ from src import jobs_fetcher as jf
 from src.jobs import state_incremental as si
 from src.jobs.common.http import default_fetch_text
 from src.jobs.state_source_state import update_source_state_rows
+from tests.jobs_static._helpers import move_clock_back as _move_clock_back
 
 ETAG = '"listing-v1"'
 NEW_ETAG = '"listing-v2"'
@@ -188,14 +189,6 @@ def _apply(rows: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
 
 def _decision(name: str, rows: dict[str, Any]) -> dict[str, str]:
     return si.get_incremental_cache_decision(name, rows, adapter="static")
-
-
-def _move_clock_back(rows: dict[str, Any], name: str, *, minutes: float) -> None:
-    """Simulate ``minutes`` of elapsed time, including the deadline a skip may have set."""
-    then = (datetime.now(UTC) - timedelta(minutes=minutes)).isoformat()
-    rows[name]["lastSuccessAt"] = then
-    rows[name]["lastCheckedAt"] = then
-    rows[name]["nextEligibleCheckAt"] = then
 
 
 def test_a_kept_board_probes_once_then_waits_out_its_listing_window() -> None:

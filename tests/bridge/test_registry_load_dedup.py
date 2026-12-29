@@ -40,6 +40,8 @@ from tests.bridge.test_discovery_service_hardening import _make_service
 from tests.bridge.test_registry_conflict_auto_demote_route import _safe_auto_demote_state
 from tests.bridge.test_sync_service import _FakeSourceSync
 from tests.helpers.bridge_api import FakeHandler
+from tests.helpers.registry_state import registry_paths as _paths
+from tests.helpers.registry_state import write_registry_state as _write_state
 from tests.helpers.startup_retirement import (
     _NOW as _RETIREMENT_NOW,
 )
@@ -60,23 +62,6 @@ class _JsonAuthorityStore:
             get_authority_modes=lambda: {"sourceRegistry": "json"},
             set_authority_mode=lambda *_args, **_kwargs: None,
         )
-
-
-def _paths(root: Path) -> dict[str, Path]:
-    return {
-        "active": root / "source-registry-active.json",
-        "pending": root / "source-registry-pending.json",
-        "rejected": root / "source-registry-rejected.json",
-    }
-
-
-def _write_state(root: Path, state: dict[str, list[dict[str, Any]]]) -> dict[str, Path]:
-    paths = _paths(root)
-    for bucket, path in paths.items():
-        path.write_text(json.dumps(state.get(bucket, []), ensure_ascii=False), encoding="utf-8")
-    (root / "source-registry-tombstones.json").write_text("{}", encoding="utf-8")
-    (root / "jobs-source-state.json").write_text("{}", encoding="utf-8")
-    return paths
 
 
 def _service(root: Path) -> RegistryService:

@@ -18,6 +18,8 @@ import src.bridge.task_launch_jobs_feed as jobs_feed_module
 from src.bridge.job_availability_service import JobAvailabilityService
 from src.jobs.state_lifecycle_normalization import read_job_lifecycle_state
 from src.shared.json_io import read_json
+from tests.helpers.flow_store_checks import links_by_availability_id as _links_by_availability_id
+from tests.helpers.flow_store_checks import skipped_diagnostics as _skipped_diagnostics
 from tests.helpers.lifecycle_owner_checks import assert_no_tombstone_points_at_archived_row
 from tests.helpers.pipeline_store_shapes import (
     CHECKPOINT_NAME,
@@ -40,19 +42,6 @@ from tests.helpers.pipeline_store_shapes import (
 )
 
 
-def _links_by_availability_id(data_dir: Path) -> dict[str, str]:
-    lifecycle = read_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json")
-    links: dict[str, str] = {}
-    for entry in lifecycle.values():
-        if not isinstance(entry, dict):
-            continue
-        availability_id = str(entry.get("availabilityId") or "")
-        link = str(entry.get("jobLink") or "")
-        if availability_id and link:
-            links[availability_id] = link
-    return links
-
-
 def _policy_validator(policy: dict[str, str]) -> Any:
     class Validator:
         def check(self, url: str) -> dict[str, Any]:
@@ -71,19 +60,6 @@ def _capture_diagnostics(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]
         lambda _data_dir, **fields: diagnostics.append(fields),
     )
     return diagnostics
-
-
-def _skipped_diagnostics(diagnostics: list[dict[str, Any]]) -> dict[str, str]:
-    skipped: dict[str, str] = {}
-    for item in diagnostics:
-        if item.get("code") != "jobs_feed_availability_restore_skipped":
-            continue
-        raw_details = item.get("details")
-        details = raw_details if isinstance(raw_details, dict) else {}
-        availability_id = str(details.get("availabilityId") or "")
-        if availability_id:
-            skipped[availability_id] = str(details.get("rule") or "")
-    return skipped
 
 
 def _raw_tombstone_rows(data_dir: Path) -> dict[str, Any]:

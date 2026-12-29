@@ -2,9 +2,6 @@ from __future__ import annotations
 
 import gzip
 import json
-import threading
-from contextlib import contextmanager
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -22,19 +19,7 @@ from src.jobs.common.contracts_source_policy_review_state import (
 )
 from src.runtime_seed import seed_runtime_data
 from tests.helpers.bridge_api import FakeDesktopLocalDataStore, FakeHandler, make_stub_bridge_api
-
-
-@contextmanager
-def _served(handler_cls: type):
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=2)
+from tests.helpers.local_http_server import served_http_server as _served
 
 
 def _read_url(

@@ -3,24 +3,12 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from pathlib import Path
 
 from src.bridge.runtime_backup import create_runtime_backup
 from src.local_data_store import LocalDataStore
 from src.local_data_store_shared import LocalDataPaths
-from src.storage.baluffo_store import DEFAULT_DB_NAME
-
-
-def _create_live_db(data_dir: Path) -> None:
-    data_dir.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(str(data_dir / DEFAULT_DB_NAME))
-    try:
-        connection.execute("CREATE TABLE registry_rows (id TEXT PRIMARY KEY, name TEXT)")
-        connection.execute("INSERT INTO registry_rows VALUES ('r1', 'Studio One')")
-        connection.commit()
-    finally:
-        connection.close()
+from tests.helpers.sqlite_fixtures import create_live_db as _create_live_db
 
 
 def test_runtime_backup_includes_saved_jobs_attachments_by_default(tmp_path: Path) -> None:

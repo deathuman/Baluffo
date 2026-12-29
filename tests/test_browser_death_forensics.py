@@ -9,11 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from src.jobs import browser_death_forensics as forensics
-
-
-def _write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+from tests.helpers.json_files import write_text_file_plain as _write
 
 
 def test_cgroup_v2_snapshot_reads_limit_peak_and_events(tmp_path: Path) -> None:

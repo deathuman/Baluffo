@@ -17,8 +17,8 @@ from src.bridge.sync_service import (
     _beat_sync_lifecycle,
 )
 from src.bridge.sync_state import ACTIVE_SYNC_RUNS, ACTIVE_SYNC_THREADS, SYNC_STATE_LOCK
-from tests.bridge._lifecycle_reaper_support import _save_json
 from tests.bridge._lifecycle_reaper_support import reap as _reap
+from tests.bridge._lifecycle_reaper_support import write_task_lifecycle_rows as _write_rows
 from tests.bridge.test_sync_service import (
     _EMPTY_REGISTRY_STATE,
     _FakeSourceSync,
@@ -196,13 +196,6 @@ def _sync_row(*, run_id: str, task_type: str, heartbeat_at: str) -> dict[str, An
         "startedAt": heartbeat_at,
         "heartbeatAt": heartbeat_at,
     }
-
-
-def _write_rows(tmp_path: Path, rows: list[dict[str, Any]], *, updated_at: str) -> None:
-    _save_json(
-        tmp_path / "admin-task-lifecycle.json",
-        {"schemaVersion": 1, "updatedAt": updated_at, "rows": rows},
-    )
 
 
 def _read_rows(tmp_path: Path) -> dict[str, dict[str, Any]]:
