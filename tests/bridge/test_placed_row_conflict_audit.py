@@ -11,6 +11,11 @@ from src.source_registry import apply_discovery_approval_to_authority
 from src.source_registry_identity import source_identity
 from src.storage.source_registry_runtime import SourceRegistryRuntimeStore
 from tests.bridge.test_discovery_service_hardening import _make_service
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_discovery_publish_registry_view_53,
+    make_bridge_test_placed_row_conflict_audit_54,
+    make_bridge_test_placed_row_conflict_audit_127,
+)
 from tests.helpers.mutation import append_and_return
 
 _NOW = "2026-07-01T10:00:00+00:00"
@@ -42,20 +47,12 @@ _RUN_ROWS = [
 
 
 def _paths(tmp_path: Path) -> dict[str, Path]:
-    return {
-        "active": tmp_path / "source-registry-active.json",
-        "pending": tmp_path / "source-registry-pending.json",
-        "rejected": tmp_path / "source-registry-rejected.json",
-    }
+    return make_bridge_test_discovery_publish_registry_view_53(tmp_path)
 
 
 def _seed_placed_rows(tmp_path: Path) -> None:
     SourceRegistryRuntimeStore(get_storage_store(tmp_path)).replace_state(
-        state={
-            "active": [dict(_ACTIVE)],
-            "pending": [],
-            "rejected": [dict(_REJECTED)],
-        },
+        state=make_bridge_test_placed_row_conflict_audit_54(dict, _ACTIVE, _REJECTED),
         tombstones={},
         reason="test_seed",
     )
@@ -124,12 +121,9 @@ def test_authority_apply_audits_placed_conflicts_without_mutating_state(
         assert rejected["name"] == "Rejected Authority"
         assert rejected["careersUrl"] == "https://rejected.example/careers"
         assert audit == {"rowsDroppedPlaced": 2, "activeFieldConflicts": 4}
-        assert [(row["identity"], row["field"]) for row in active_conflicts] == [
-            ("active-row", "name"),
-            ("active-row", "careersUrl"),
-            ("rejected-row", "name"),
-            ("rejected-row", "careersUrl"),
-        ]
+        assert [
+            (row["identity"], row["field"]) for row in active_conflicts
+        ] == make_bridge_test_placed_row_conflict_audit_127()
     finally:
         close_storage_stores()
 
@@ -140,11 +134,7 @@ def test_bridge_restage_saves_placed_conflict_audit_without_state_change(
     report_path = tmp_path / "source-discovery-report.json"
     report_path.write_text(json.dumps(_failed_publish_report()), encoding="utf-8")
     persisted: list[dict[str, list[dict[str, Any]]]] = []
-    current_state = {
-        "active": [dict(_ACTIVE)],
-        "pending": [],
-        "rejected": [dict(_REJECTED)],
-    }
+    current_state = make_bridge_test_placed_row_conflict_audit_54(dict, _ACTIVE, _REJECTED)
     service = _make_service(
         tmp_path,
         report_path=report_path,
@@ -168,11 +158,8 @@ def test_bridge_restage_saves_placed_conflict_audit_without_state_change(
         "rowsDroppedPlaced": 2,
         "activeFieldConflicts": 4,
     }
-    assert [(row["identity"], row["field"]) for row in finalization["activeMergeConflicts"]] == [
-        ("active-row", "name"),
-        ("active-row", "careersUrl"),
-        ("rejected-row", "name"),
-        ("rejected-row", "careersUrl"),
-    ]
+    assert [
+        (row["identity"], row["field"]) for row in finalization["activeMergeConflicts"]
+    ] == make_bridge_test_placed_row_conflict_audit_127()
     assert "pendingRestagedCount" not in finalization
     assert "pendingUpdatedCount" not in finalization

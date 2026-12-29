@@ -16,6 +16,9 @@ from src.jobs.feed_reconciliation_lock import clear_finalize_pending, mark_final
 from src.jobs.state_lifecycle_normalization import write_job_lifecycle_state
 from src.shared.json_io import read_json
 from src.storage import BaluffoStore, JobRuntimeStore
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_finalize_pending_sweep_cleanup_54,
+)
 from tests.helpers.jobs_rows import canonical_feed_row
 from tests.helpers.pipeline_store_shapes import wait_for_sweep
 
@@ -51,11 +54,7 @@ def test_finalize_pending_sweep_stop_skips_non_game_feed_cleanup(tmp_path: Path)
     write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
     feed_rows = []
     for index, link in enumerate(links):
-        row = {
-            **canonical_feed_row(f"availability_{index}"),
-            "id": f"job-{index}",
-            "jobLink": link,
-        }
+        row = make_bridge_test_finalize_pending_sweep_cleanup_54(canonical_feed_row, index, link)
         if index == 0:
             row.update(
                 {

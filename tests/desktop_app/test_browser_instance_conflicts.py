@@ -4,6 +4,9 @@ from pathlib import Path
 from unittest import mock
 
 from src.ship import desktop_app
+from tests.helpers.inline_root_builders import (
+    make_desktop_app_test_browser_instance_conflicts_196,
+)
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -192,16 +195,7 @@ def test_diagnose_instance_conflict_reclaims_stale_owner() -> None:
         root.mkdir(parents=True, exist_ok=True)
         lock_path = root / "desktop-instance.lock"
         lock_path.write_text(
-            json.dumps(
-                {
-                    "pid": 999,
-                    "createdAt": "2026-03-12T14:00:00+00:00",
-                    "launcherToken": "abc",
-                    "exePath": "C:/stale/Baluffo.exe",
-                    "sessionRoot": str(root),
-                    "state": "launching",
-                }
-            ),
+            json.dumps(make_desktop_app_test_browser_instance_conflicts_196(str, root)),
             encoding="utf-8",
         )
         session_path = root / "desktop-session.json"
@@ -242,16 +236,7 @@ def test_diagnose_instance_conflict_blocks_when_stale_runtime_cleanup_fails() ->
         root.mkdir(parents=True, exist_ok=True)
         lock_path = root / "desktop-instance.lock"
         lock_path.write_text(
-            json.dumps(
-                {
-                    "pid": 999,
-                    "createdAt": "2026-03-12T14:00:00+00:00",
-                    "launcherToken": "abc",
-                    "exePath": "C:/stale/Baluffo.exe",
-                    "sessionRoot": str(root),
-                    "state": "launching",
-                }
-            ),
+            json.dumps(make_desktop_app_test_browser_instance_conflicts_196(str, root)),
             encoding="utf-8",
         )
 

@@ -29,6 +29,9 @@ import sys
 from functools import partial
 from pathlib import Path
 
+from tests.helpers.inline_discovery_builders import (
+    make_tools_test_coverage_drain_attribution_index_80,
+)
 from tests.helpers.tool_loader import load_tool_module
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -77,13 +80,7 @@ def _greenhouse_report(*slugs):
 
 def _greenhouse_job(slug, job_id="12345"):
     url = f"https://boards.greenhouse.io/{slug}/jobs/{job_id}"
-    return {
-        "source": "greenhouse_boards",
-        "jobLink": url,
-        "sourceBundle": [
-            {"adapter": "greenhouse", "jobLink": url, "source": "greenhouse_boards", "studio": slug}
-        ],
-    }
+    return make_tools_test_coverage_drain_attribution_index_80(url, slug)
 
 
 def test_provider_board_without_a_curated_url_has_an_empty_prefix():
@@ -127,13 +124,7 @@ def test_each_tenant_gets_its_own_board_not_the_first_one():
 def _canonical_greenhouse_job(slug, job_id="12345"):
     """A posting on the host the registry's own identity derives, where shadowing bit."""
     url = f"https://job-boards.greenhouse.io/{slug}/jobs/{job_id}"
-    return {
-        "source": "greenhouse_boards",
-        "jobLink": url,
-        "sourceBundle": [
-            {"adapter": "greenhouse", "jobLink": url, "source": "greenhouse_boards", "studio": slug}
-        ],
-    }
+    return make_tools_test_coverage_drain_attribution_index_80(url, slug)
 
 
 def test_postings_on_the_canonical_host_do_not_shadow_to_the_first_board():

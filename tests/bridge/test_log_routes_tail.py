@@ -6,11 +6,9 @@ from pathlib import Path
 
 from src.bridge.routes.get_routes import handle_get
 from tests.helpers.bridge_api import FakeDesktopLocalDataStore, FakeHandler, make_stub_bridge_api
+from tests.helpers.inline_bridge_builders import make_bridge_test_log_routes_tail_10
 
-_LOG_ROUTE_CASES = [
-    ("discovery-tail", "DISCOVERY_LOG_PATH", "/discovery/log"),
-    ("fetcher-tail", "FETCHER_LOG_PATH", "/fetcher/log"),
-]
+_LOG_ROUTE_CASES = make_bridge_test_log_routes_tail_10()
 
 
 def _write_log(api, path_attr: str, content: str) -> Path:
@@ -42,10 +40,7 @@ def _progress_log(count: int) -> str:
 
 def test_log_routes_support_bounded_tail_view(tmp_path: Path) -> None:
     content = "a" * 512 + "b" * 4096
-    cases = [
-        ("discovery-tail", "DISCOVERY_LOG_PATH", "/discovery/log"),
-        ("fetcher-tail", "FETCHER_LOG_PATH", "/fetcher/log"),
-    ]
+    cases = make_bridge_test_log_routes_tail_10()
 
     for case_id, path_attr, route_path in cases:
         store = FakeDesktopLocalDataStore()

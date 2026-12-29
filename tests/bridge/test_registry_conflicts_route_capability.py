@@ -5,6 +5,9 @@ from typing import Any
 
 from src.bridge.routes.get_registry_conflicts import handle_registry_conflict_routes
 from tests.helpers.bridge_api import FakeHandler
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_admin_ops_tab_counts_route_capability_48,
+)
 from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.json_files import load_json_object_if_present
 
@@ -30,11 +33,7 @@ class MinimalRegistryConflictsRouteApi:
         return self._state
 
     def summarize_state(self, state: dict[str, Any]) -> dict[str, Any]:
-        return {
-            "activeCount": len(state.get("active", [])),
-            "pendingCount": len(state.get("pending", [])),
-            "rejectedCount": len(state.get("rejected", [])),
-        }
+        return make_bridge_test_admin_ops_tab_counts_route_capability_48(len, state)
 
 
 def test_registry_conflict_routes_accept_minimal_capability_object(

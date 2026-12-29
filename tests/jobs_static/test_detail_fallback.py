@@ -4,6 +4,8 @@ from unittest import mock
 
 import pytest
 
+from tests.helpers.job_fixtures import _fixture_json
+
 from ._helpers import (
     FIXTURES_DIR,
     AdapterPluginContext,
@@ -49,12 +51,7 @@ from ._helpers import (
 
 
 def test_job_page_gate_rejects_regular_pages_and_accepts_jobposting_jsonld() -> None:
-    regular_html = """
-        <html>
-          <head><title>About</title></head>
-          <body><h1>About</h1><p>About us</p></body>
-        </html>
-    """
+    regular_html = _fixture_json("inline/jobs_static/test_detail_fallback_52.json")
     allowed, reason = classify_job_page(
         regular_html,
         "https://example.com/jobs/about",
@@ -598,12 +595,7 @@ def test_static_detail_fallback_rejects_generic_synthesized_titles() -> None:
 
 
 def test_static_detail_fallback_rejects_regular_pages_without_synthesizing_rows() -> None:
-    regular_html = """
-        <html>
-          <head><title>About</title></head>
-          <body><h1>About</h1><p>About us</p></body>
-        </html>
-    """
+    regular_html = _fixture_json("inline/jobs_static/test_detail_fallback_52.json")
 
     def fake_fetch(
         url: str, _remaining_budget_s: float | None = None, **kwargs: object

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 from tools.repo_health import loc_budget, repo_guardrails, suite_contract_policy
 from tools.repo_health.suppression_inventory import collect_suppressions
@@ -99,17 +100,7 @@ def test_deferred_source_line_budget_allows_exact_current_budget(
 ) -> None:
     budget = tmp_path / "deferred.json"
     budget.write_text(
-        json.dumps(
-            {
-                "files": [
-                    {
-                        "path": "src/deferred_owner.py",
-                        "max_lines": 3,
-                        "rationale": "Intentional specialized owner.",
-                    }
-                ]
-            }
-        ),
+        json.dumps({"files": [_fixture_json("inline/test_repo_guardrails_105.json")]}),
         encoding="utf-8",
     )
     source_file = tmp_path / "src" / "deferred_owner.py"
@@ -125,17 +116,7 @@ def test_deferred_source_line_budget_allows_exact_current_budget(
 def test_deferred_source_line_budget_fails_growth_over_budget(tmp_path: Path, monkeypatch) -> None:
     budget = tmp_path / "deferred.json"
     budget.write_text(
-        json.dumps(
-            {
-                "files": [
-                    {
-                        "path": "src/deferred_owner.py",
-                        "max_lines": 3,
-                        "rationale": "Intentional specialized owner.",
-                    }
-                ]
-            }
-        ),
+        json.dumps({"files": [_fixture_json("inline/test_repo_guardrails_105.json")]}),
         encoding="utf-8",
     )
     source_file = tmp_path / "src" / "deferred_owner.py"

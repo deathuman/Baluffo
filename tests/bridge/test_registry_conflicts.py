@@ -361,26 +361,7 @@ def test_registry_conflicts_triage_exact_duplicate_source_identity() -> None:
 
 
 def test_registry_conflicts_triage_active_active_likely_duplicate() -> None:
-    state = {
-        "active": [
-            {
-                "id": "greenhouse:studio",
-                "name": "Studio Provider",
-                "studio": "Studio",
-                "adapter": "greenhouse",
-                "registryState": "active",
-            },
-            {
-                "id": "static:studio",
-                "name": "Studio Static",
-                "studio": "Studio",
-                "adapter": "static",
-                "registryState": "active",
-            },
-        ],
-        "pending": [],
-        "rejected": [],
-    }
+    state = _fixture_json("inline/bridge/test_registry_conflicts_364.json")
 
     assert _conflict_bucket(state) == "active_active_likely_duplicate"
 
@@ -438,51 +419,13 @@ def test_registry_conflicts_triage_rejected_historical_noise() -> None:
 
 
 def test_registry_conflicts_triage_pending_only_is_manual_review() -> None:
-    state = {
-        "active": [],
-        "pending": [
-            {
-                "id": "static:studio-a",
-                "name": "Studio Careers A",
-                "studio": "Studio",
-                "adapter": "static",
-                "registryState": "pending",
-            },
-            {
-                "id": "static:studio-b",
-                "name": "Studio Careers B",
-                "studio": "Studio",
-                "adapter": "static",
-                "registryState": "pending",
-            },
-        ],
-        "rejected": [],
-    }
+    state = _fixture_json("inline/bridge/test_registry_conflicts_441.json")
 
     assert _conflict_bucket(state) == "ambiguous_manual_review"
 
 
 def test_registry_conflicts_review_active_provider_static_queue() -> None:
-    state = {
-        "active": [
-            {
-                "id": "greenhouse:studio",
-                "name": "Studio Provider",
-                "studio": "Studio",
-                "adapter": "greenhouse",
-                "registryState": "active",
-            },
-            {
-                "id": "static:studio",
-                "name": "Studio Static",
-                "studio": "Studio",
-                "adapter": "static",
-                "registryState": "active",
-            },
-        ],
-        "pending": [],
-        "rejected": [],
-    }
+    state = _fixture_json("inline/bridge/test_registry_conflicts_364.json")
 
     review = _conflict_review(state)
 
@@ -609,26 +552,7 @@ def test_registry_conflicts_review_pending_provider_against_active_queue() -> No
 
 
 def test_registry_conflicts_review_pending_only_intake_queue() -> None:
-    state = {
-        "active": [],
-        "pending": [
-            {
-                "id": "static:studio-a",
-                "name": "Studio Careers A",
-                "studio": "Studio",
-                "adapter": "static",
-                "registryState": "pending",
-            },
-            {
-                "id": "static:studio-b",
-                "name": "Studio Careers B",
-                "studio": "Studio",
-                "adapter": "static",
-                "registryState": "pending",
-            },
-        ],
-        "rejected": [],
-    }
+    state = _fixture_json("inline/bridge/test_registry_conflicts_441.json")
 
     review = _conflict_review(state)
 

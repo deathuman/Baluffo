@@ -26,6 +26,7 @@ from src.shared.failure_class import (
     is_retryable_failure_class,
     resolve_failure_class,
 )
+from tests.helpers.inline_jobs_builders import make_jobs_test_failure_class_109
 
 
 def _classify(**overrides: object) -> str:
@@ -106,10 +107,9 @@ def test_one_dead_page_does_not_park_a_timing_out_source() -> None:
 
 
 def test_one_dead_board_does_not_park_a_family_of_empty_boards() -> None:
-    details = [
-        {"status": "error", "httpStatus": 404, "error": "HTTP 404"},
-        *({"status": "error", "httpStatus": 200, "error": "no jobs extracted"} for _ in range(5)),
-    ]
+    details = make_jobs_test_failure_class_109(
+        {"status": "error", "httpStatus": 200, "error": "no jobs extracted"} for _ in range(5)
+    )
     assert _classify(details=details) == NO_JOBS
     assert is_retryable_failure_class(NO_JOBS)
 
@@ -132,10 +132,9 @@ def test_a_404_in_the_source_error_outvotes_an_empty_detail_entry() -> None:
 def test_a_summarized_error_is_not_counted_twice_against_the_details() -> None:
     # The error text and the detail row describe the same page. Counting both would
     # let this 404 outvote the five empty boards alongside it.
-    details = [
-        {"status": "error", "httpStatus": 404, "error": "HTTP 404"},
-        *({"status": "error", "httpStatus": 200, "error": "no jobs extracted"} for _ in range(5)),
-    ]
+    details = make_jobs_test_failure_class_109(
+        {"status": "error", "httpStatus": 200, "error": "no jobs extracted"} for _ in range(5)
+    )
     assert _classify(error="HTTP 404; no jobs extracted", details=details) == NO_JOBS
 
 

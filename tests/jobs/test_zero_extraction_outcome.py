@@ -19,6 +19,7 @@ from src.jobs.state_source_records import (
 )
 from src.jobs.state_source_state import update_source_state_rows
 from src.shared.zero_extraction import is_zero_extraction_row
+from tests.helpers.job_fixtures import _fixture_json
 
 STATIC_NAME = "static_source::static:listing_url:https://empty.example/careers"
 FINISHED_AT = "2026-12-12T10:00:00+00:00"
@@ -278,16 +279,14 @@ def test_run_summary_splits_zero_extraction_from_fetch_failures() -> None:
         assert payload["failedSources"] == 2
         assert payload["fetchFailedSources"] == 1
         assert payload["zeroExtractionSources"] == 2
-        assert payload["zeroExtractionByReason"] == {
-            "js_required": 1,
-            "zero_extraction": 1,
-        }
+        assert payload["zeroExtractionByReason"] == _fixture_json(
+            "inline/jobs/test_zero_extraction_outcome_281.json"
+        )
     assert health["failedSources"] == 2
     assert health["fetchFailedSources"] == 1
     assert health["zeroExtractionSources"] == 2
     assert normalized["sourceHealth"]["zeroExtractionSources"] == 2
     assert normalized["sourceHealth"]["fetchFailedSources"] == 1
-    assert normalized["sourceHealth"]["zeroExtractionByReason"] == {
-        "js_required": 1,
-        "zero_extraction": 1,
-    }
+    assert normalized["sourceHealth"]["zeroExtractionByReason"] == _fixture_json(
+        "inline/jobs/test_zero_extraction_outcome_281.json"
+    )

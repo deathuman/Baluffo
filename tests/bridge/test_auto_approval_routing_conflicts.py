@@ -15,6 +15,11 @@ from tests.bridge.test_source_registry_concurrent_mutations import (
     _apply_approval,
     _seed_sqlite_authority,
 )
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_auto_approval_routing_conflicts_49,
+    make_bridge_test_auto_approval_routing_conflicts_71,
+    make_bridge_test_auto_approval_routing_conflicts_86,
+)
 from tests.helpers.mutation import append_and_return
 
 _CURRENT = {
@@ -46,12 +51,7 @@ def test_authority_apply_holds_a_routing_conflict_for_review(tmp_path: Path) -> 
     try:
         _seed_sqlite_authority(tmp_path)
         conflicts: list[dict[str, Any]] = []
-        run = {
-            **_B_PENDING,
-            "careersUrl": "https://b.example/migrated",
-            "jobsFound": 9,
-            "lastProbedAt": _NOW,
-        }
+        run = make_bridge_test_auto_approval_routing_conflicts_49(_B_PENDING, _NOW)
 
         state, approved, authority = _apply_approval(
             tmp_path,
@@ -67,14 +67,7 @@ def test_authority_apply_holds_a_routing_conflict_for_review(tmp_path: Path) -> 
         assert source_identity(pending) == "b"
         assert pending["careersUrl"] == _B_PENDING["careersUrl"]
         assert pending["jobsFound"] == 9
-        assert conflicts == [
-            {
-                "identity": "b",
-                "field": "careersUrl",
-                "authorityValue": _B_PENDING["careersUrl"],
-                "runValue": "https://b.example/migrated",
-            }
-        ]
+        assert conflicts == [make_bridge_test_auto_approval_routing_conflicts_71(_B_PENDING)]
     finally:
         close_storage_stores()
 
@@ -83,11 +76,7 @@ def test_authority_apply_allows_an_observation_only_update(tmp_path: Path) -> No
     try:
         _seed_sqlite_authority(tmp_path)
         conflicts: list[dict[str, Any]] = []
-        run = {
-            **_B_PENDING,
-            "jobsFound": 9,
-            "lastProbedAt": _NOW,
-        }
+        run = make_bridge_test_auto_approval_routing_conflicts_86(_B_PENDING, _NOW)
 
         state, approved, authority = _apply_approval(
             tmp_path,
@@ -143,12 +132,7 @@ def test_authority_apply_allows_a_display_only_conflict(tmp_path: Path) -> None:
 
 def test_bridge_restage_holds_a_routing_conflict_for_review(tmp_path: Path) -> None:
     report_path = tmp_path / "source-discovery-report.json"
-    run = {
-        **_B_PENDING,
-        "careersUrl": "https://b.example/migrated",
-        "jobsFound": 9,
-        "lastProbedAt": _NOW,
-    }
+    run = make_bridge_test_auto_approval_routing_conflicts_49(_B_PENDING, _NOW)
     report_path.write_text(
         json.dumps(_bridge_report(run_id="discovery_routing_conflict", pending_rows=[run])),
         encoding="utf-8",
@@ -177,22 +161,13 @@ def test_bridge_restage_holds_a_routing_conflict_for_review(tmp_path: Path) -> N
     saved = json.loads(report_path.read_text(encoding="utf-8"))["runtime"]
     assert saved["autoApproval"]["approvedCount"] == 0
     assert saved["registryFinalization"]["pendingMergeConflicts"] == [
-        {
-            "identity": "b",
-            "field": "careersUrl",
-            "authorityValue": _B_PENDING["careersUrl"],
-            "runValue": "https://b.example/migrated",
-        }
+        make_bridge_test_auto_approval_routing_conflicts_71(_B_PENDING)
     ]
 
 
 def test_bridge_restage_allows_an_observation_only_update(tmp_path: Path) -> None:
     report_path = tmp_path / "source-discovery-report.json"
-    run = {
-        **_B_PENDING,
-        "jobsFound": 9,
-        "lastProbedAt": _NOW,
-    }
+    run = make_bridge_test_auto_approval_routing_conflicts_86(_B_PENDING, _NOW)
     report_path.write_text(
         json.dumps(_bridge_report(run_id="discovery_observation_only", pending_rows=[run])),
         encoding="utf-8",

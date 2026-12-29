@@ -7,6 +7,7 @@ from unittest import mock
 
 from src.jobs.adapters import static_scrapy
 from src.scrapers import runner
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _refusal_envelope(*, jobs: list[dict[str, object]] | None = None) -> dict[str, object]:
@@ -51,12 +52,9 @@ def test_scrapy_static_entry_keeps_the_runner_browser_unavailable_classification
 
 
 def test_scrapy_static_entry_keeps_a_providers_jobs_on_a_browser_refusal() -> None:
-    job: dict[str, object] = {
-        "title": "Level Designer",
-        "company": "Provider Studio",
-        "jobLink": "https://provider.example/jobs/1",
-        "sourceJobId": "1",
-    }
+    job: dict[str, object] = _fixture_json(
+        "inline/jobs_static/test_scrapy_static_browser_refusal_54.json"
+    )
     rows, detail, errors = _run_source_entry(_refusal_envelope(jobs=[job]))
 
     assert [row["title"] for row in rows] == ["Level Designer"]

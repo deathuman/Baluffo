@@ -27,6 +27,9 @@ from src.ship.desktop_artifact_paths import (
     DesktopArtifact,
 )
 from tests.helpers.desktop_update_leaf_namespace import du
+from tests.helpers.inline_root_builders import (
+    make_test_desktop_update_appimage_install_149,
+)
 from tests.helpers.temp_paths import workspace_tmpdir
 
 NEW_VERSION = "0.3.025"
@@ -146,10 +149,9 @@ def test_appimage_install_does_not_prune_data_backups_without_a_fresh_backup() -
         result = _run(plan, paths.install_plan_path)
 
         assert result == {"ok": True, "installedVersion": NEW_VERSION}
-        assert [path.name for path in sorted(backups.glob("data-backup-*.zip"))] == [
-            stale.name,
-            current.name,
-        ]
+        assert [
+            path.name for path in sorted(backups.glob("data-backup-*.zip"))
+        ] == make_test_desktop_update_appimage_install_149(stale, current)
 
 
 def test_appimage_install_relaunches_with_the_recorded_launch_mode() -> None:

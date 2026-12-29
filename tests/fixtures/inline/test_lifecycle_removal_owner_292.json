@@ -1,0 +1,6 @@
+{
+  "likelyRemovedWithoutTombstone": 0,
+  "activeMissingFromDb": 0,
+  "archivedWithTombstone": 0,
+  "overdueOutsideDbWithTombstone": 0
+}

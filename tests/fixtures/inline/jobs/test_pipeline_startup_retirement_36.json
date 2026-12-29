@@ -1,0 +1,8 @@
+{
+  "id": "remote_ok:main",
+  "name": "Remote OK",
+  "adapter": "remote_ok",
+  "studio": "Remote OK",
+  "enabledByDefault": true,
+  "registryState": "active"
+}

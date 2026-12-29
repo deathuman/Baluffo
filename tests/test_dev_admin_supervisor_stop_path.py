@@ -7,6 +7,7 @@ from unittest import mock
 import pytest
 
 from src import dev_admin_supervisor as supervisor
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -74,11 +75,7 @@ def test_stop_owned_session_targets_only_recorded_pids() -> None:
         data_dir = Path(tmp) / "data"
         supervisor.save_session_state(
             data_dir,
-            {
-                "supervisorPid": 11,
-                "sitePid": 22,
-                "bridgePid": 33,
-            },
+            _fixture_json("inline/test_dev_admin_supervisor_stop_path_77.json"),
         )
 
         with mock.patch.object(supervisor, "_terminate_pid") as terminate_pid:
@@ -93,11 +90,7 @@ def test_stop_owned_session_skips_current_process_pid() -> None:
         data_dir = Path(tmp) / "data"
         supervisor.save_session_state(
             data_dir,
-            {
-                "supervisorPid": 11,
-                "sitePid": 22,
-                "bridgePid": 33,
-            },
+            _fixture_json("inline/test_dev_admin_supervisor_stop_path_77.json"),
         )
 
         with (
@@ -115,11 +108,7 @@ def test_stop_owned_session_clears_artifacts_even_when_a_pid_is_stubborn() -> No
         data_dir = Path(tmp) / "data"
         supervisor.save_session_state(
             data_dir,
-            {
-                "supervisorPid": 11,
-                "sitePid": 22,
-                "bridgePid": 33,
-            },
+            _fixture_json("inline/test_dev_admin_supervisor_stop_path_77.json"),
         )
         task_state_path = data_dir / "admin-task-state.json"
         task_state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -150,11 +139,7 @@ def test_stop_owned_session_does_not_suppress_unexpected_terminate_failure() -> 
         data_dir = Path(tmp) / "data"
         supervisor.save_session_state(
             data_dir,
-            {
-                "supervisorPid": 11,
-                "sitePid": 22,
-                "bridgePid": 33,
-            },
+            _fixture_json("inline/test_dev_admin_supervisor_stop_path_77.json"),
         )
 
         with (

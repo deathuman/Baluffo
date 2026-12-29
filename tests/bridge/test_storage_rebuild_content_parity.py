@@ -9,29 +9,13 @@ from src.bridge.storage_rebuild import (
 )
 from src.storage import JobRuntimeStore, current_feed_rebuild
 from src.storage.current_feed_rebuild import read_rebuild_journal, rebuild_journal_path
+from tests.helpers.inline_bridge_builders import make_bridge_test_storage_rebuild_33
 from tests.helpers.storage_rebuild import wait_for_terminal_rebuild as _wait_for_terminal
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
 def _row(index: int) -> dict[str, object]:
-    return {
-        "id": index,
-        "title": f"Job {index}",
-        "company": "Studio",
-        "city": "Amsterdam",
-        "country": "Netherlands",
-        "workType": "Hybrid",
-        "contractType": "Full-time",
-        "jobLink": f"https://example.test/jobs/{index}",
-        "source": "Example",
-        "sourceJobId": f"job-{index}",
-        "status": "active",
-        "firstSeenAt": "2026-05-12T10:00:00Z",
-        "lastSeenAt": "2026-05-12T10:00:00Z",
-        "sourceBundle": [
-            {"sourceName": "Example", "sourceId": "example", "sourceJobId": f"job-{index}"}
-        ],
-    }
+    return make_bridge_test_storage_rebuild_33(index)
 
 
 def _seed(store) -> None:

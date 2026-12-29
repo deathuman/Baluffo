@@ -14,6 +14,9 @@ from typing import cast
 import pytest
 
 from src.ship.desktop_app import _linux
+from tests.helpers.inline_root_builders import (
+    make_desktop_app_test_linux_proc_port_detection_235,
+)
 
 _TCP_HEADER = (
     "  sl  local_address rem_address   st tx_queue rx_queue tr "
@@ -232,10 +235,9 @@ def test_pids_listening_on_tcp_port_via_proc_drops_pid_whose_listener_exited(
     # First read sees inode 63684 LISTENing on 8080 (owned by pid 100); by the
     # fresh re-read the listener is gone, so the pre-walk check bails out and
     # the pid must never be reported.
-    proc_fs.read_versions["/proc/net/tcp"] = [
-        _tcp_table(_tcp_line("0100007F:1F90", "0A", 63684)),
-        _tcp_table(_tcp_line("0100007F:2328", "0A", 77777)),
-    ]
+    proc_fs.read_versions["/proc/net/tcp"] = make_desktop_app_test_linux_proc_port_detection_235(
+        _tcp_table, _tcp_line
+    )
     proc_fs.dirs["/proc"] = ["100"]
     proc_fs.dirs["/proc/100/fd"] = ["3"]
     proc_fs.links["/proc/100/fd/3"] = "socket:[63684]"
@@ -250,10 +252,9 @@ def test_pids_listening_on_tcp_port_via_proc_skips_fd_scan_when_port_vanished_ea
     # The pre-walk re-read finding the port already gone must bail out before
     # the O(all processes) fd scan runs at all -- that skip is the measured
     # win (~380ms at 2.5k-process scale), so pin it with a call recorder.
-    proc_fs.read_versions["/proc/net/tcp"] = [
-        _tcp_table(_tcp_line("0100007F:1F90", "0A", 63684)),
-        _tcp_table(_tcp_line("0100007F:2328", "0A", 77777)),
-    ]
+    proc_fs.read_versions["/proc/net/tcp"] = make_desktop_app_test_linux_proc_port_detection_235(
+        _tcp_table, _tcp_line
+    )
     proc_fs.dirs["/proc"] = ["100"]
     proc_fs.dirs["/proc/100/fd"] = ["3"]
     proc_fs.links["/proc/100/fd/3"] = "socket:[63684]"

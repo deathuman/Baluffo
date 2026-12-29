@@ -1,5 +1,9 @@
 """Packaged desktop rehearsal tests for desktop lifecycle."""
 
+from tests.helpers.inline_jobs_builders import (
+    make_packaged_desktop_test_rehearsal_browser_job_33,
+)
+
 from ._rehearsal_shared import (
     Path,
     json,
@@ -51,10 +55,7 @@ def test_run_packaged_desktop_lifecycle_rehearsal_passes_when_both_phases_comple
             mock.patch.object(
                 smoke,
                 "_select_packaged_browser_job_browser",
-                return_value=(
-                    {"browserName": "chrome", "browserPath": "C:/Chrome/chrome.exe"},
-                    {smoke.desktop_app_mod.PREFERRED_BROWSER_PATH_ENV: "C:/Chrome/chrome.exe"},
-                ),
+                return_value=make_packaged_desktop_test_rehearsal_browser_job_33(smoke),
             ),
             mock.patch.object(
                 smoke,

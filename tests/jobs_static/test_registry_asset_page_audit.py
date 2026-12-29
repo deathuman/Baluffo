@@ -18,6 +18,7 @@ import pytest
 
 from src.jobs.common.contracts_runtime import normalize_runtime_payload
 from src.jobs.page_gating import registry_asset_page_audit
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _sms_row() -> dict:
@@ -101,21 +102,15 @@ def test_audit_samples_capped_at_three() -> None:
 
 
 def test_audit_tolerates_junk_input() -> None:
-    assert registry_asset_page_audit(None) == {
-        "sourceCount": 0,
-        "assetPageCount": 0,
-        "sources": [],
-    }
-    assert registry_asset_page_audit(42) == {
-        "sourceCount": 0,
-        "assetPageCount": 0,
-        "sources": [],
-    }
-    assert registry_asset_page_audit([None, 7, "x", {}]) == {
-        "sourceCount": 0,
-        "assetPageCount": 0,
-        "sources": [],
-    }
+    assert registry_asset_page_audit(None) == _fixture_json(
+        "inline/jobs_static/test_registry_asset_page_audit_104.json"
+    )
+    assert registry_asset_page_audit(42) == _fixture_json(
+        "inline/jobs_static/test_registry_asset_page_audit_104.json"
+    )
+    assert registry_asset_page_audit([None, 7, "x", {}]) == _fixture_json(
+        "inline/jobs_static/test_registry_asset_page_audit_104.json"
+    )
 
 
 def test_runtime_payload_stamps_audit_block() -> None:
@@ -140,11 +135,9 @@ def test_contracts_normalizer_round_trips_audit() -> None:
 def test_contracts_normalizer_absent_block_zeroes() -> None:
     normalized = normalize_runtime_payload({}, selected_source_count=1)
 
-    assert normalized["registryAssetPageAudit"] == {
-        "sourceCount": 0,
-        "assetPageCount": 0,
-        "sources": [],
-    }
+    assert normalized["registryAssetPageAudit"] == _fixture_json(
+        "inline/jobs_static/test_registry_asset_page_audit_104.json"
+    )
 
 
 def test_contracts_normalizer_clamps_junk() -> None:

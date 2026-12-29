@@ -10,6 +10,10 @@ from src.ship import desktop_update_service as du_service
 from src.ship import desktop_update_state as update_state
 from tests.helpers.desktop_update_leaf_namespace import du
 from tests.helpers.desktop_update_manifests import desktop_update_install_manifest
+from tests.helpers.inline_root_builders import (
+    make_test_desktop_update_download_exception_ratchet_17,
+    make_test_desktop_update_install_40,
+)
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -37,13 +41,7 @@ def _prepare_ready_install(
     )
     du.save_status(
         paths,
-        {
-            **du.default_status_payload(current_version="0.1.0"),
-            "availability": "available",
-            "updateAvailable": True,
-            "downloadState": "downloaded",
-            "downloadedZipPath": str(download_path),
-        },
+        make_test_desktop_update_install_40(du, str, download_path),
     )
     service = du.DesktopUpdateService(
         data_dir=data_dir,
@@ -106,13 +104,7 @@ def test_request_install_writes_plan_and_launches_helper() -> None:
         )
         du.save_status(
             paths,
-            {
-                **du.default_status_payload(current_version="0.1.0"),
-                "availability": "available",
-                "updateAvailable": True,
-                "downloadState": "downloaded",
-                "downloadedZipPath": str(download_path),
-            },
+            make_test_desktop_update_install_40(du, str, download_path),
         )
         service = du.DesktopUpdateService(data_dir=data_dir, current_version_getter=lambda: "0.1.0")
         session_root = Path(tmp) / "session"
@@ -232,13 +224,7 @@ def test_request_install_returns_handoff_unconfirmed_when_post_write_verificatio
         )
         du.save_status(
             paths,
-            {
-                **du.default_status_payload(current_version="0.1.0"),
-                "availability": "available",
-                "updateAvailable": True,
-                "downloadState": "downloaded",
-                "downloadedZipPath": str(download_path),
-            },
+            make_test_desktop_update_install_40(du, str, download_path),
         )
         service = du.DesktopUpdateService(data_dir=data_dir, current_version_getter=lambda: "0.1.0")
         session_root = Path(tmp) / "session"
@@ -301,14 +287,7 @@ def test_run_download_worker_failure_clears_install_ready_state_and_bad_zip() ->
             },
         )
         service = du.DesktopUpdateService(data_dir=data_dir, current_version_getter=lambda: "0.1.0")
-        manifest = {
-            "version": "1.4.0",
-            "portable_artifact": {
-                "url": "https://example.com/baluffo-portable-1.4.0.zip",
-                "sha256": "a" * 64,
-                "size_bytes": 123,
-            },
-        }
+        manifest = make_test_desktop_update_download_exception_ratchet_17()
 
         with mock.patch.object(du_service, "download_file", return_value=target):
             service._run_download_worker(manifest)

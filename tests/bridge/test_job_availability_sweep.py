@@ -24,6 +24,12 @@ from src.jobs.feed_reconciliation_lock import (
 from src.shared.json_io import read_json
 from src.shared.utils import now_iso
 from src.storage import BaluffoStore, JobRuntimeStore
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_finalize_pending_sweep_cleanup_54,
+    make_bridge_test_job_availability_sweep_99,
+    make_bridge_test_job_availability_sweep_486,
+)
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.jobs_rows import canonical_feed_row
 from tests.helpers.pipeline_store_shapes import wait_for_sweep
 
@@ -96,16 +102,9 @@ def test_first_closure_commits_early_while_other_checks_block_in_flight(
     for index in range(live_count):
         availability_id = f"availability_live_{index}"
         link = f"https://boards.example/live/{index}"
-        lifecycle[f"job-live-{index}"] = {
-            "status": "active",
-            "availabilityId": availability_id,
-            "availabilityStatus": "available",
-            "availabilityVerifiedAt": "2026-07-01T10:00:00+00:00",
-            "title": f"Live Role {index}",
-            "company": "Studio",
-            "jobLink": link,
-            "source": "fixture",
-        }
+        lifecycle[f"job-live-{index}"] = make_bridge_test_job_availability_sweep_99(
+            availability_id, index, link
+        )
         row = canonical_feed_row(availability_id)
         row.update({"id": f"job-live-{index}", "jobLink": link})
         feed_rows.append(row)
@@ -351,11 +350,9 @@ def test_auto_concurrency_ramps_steps_back_freezes_and_records_reason(
 ) -> None:
     class Validator:
         def __init__(self) -> None:
-            self.snapshot: dict[str, Any] = {
-                "timeoutCount": 0.0,
-                "errorCount": 0.0,
-                "checkFailedCount": 0.0,
-            }
+            self.snapshot: dict[str, Any] = _fixture_json(
+                "inline/bridge/test_job_availability_sweep_354.json"
+            )
 
         def timingSnapshot(self) -> dict[str, Any]:
             return dict(self.snapshot)
@@ -363,12 +360,7 @@ def test_auto_concurrency_ramps_steps_back_freezes_and_records_reason(
     clock = [60.0]
     cpu = [6.0]
     validator = Validator()
-    probe: dict[str, Any] = {
-        "adminP95Ms": 50.0,
-        "adminErrorCount": 0,
-        "acceptStallCount": 0,
-        "adminSamples": 12,
-    }
+    probe: dict[str, Any] = _fixture_json("inline/bridge/test_job_availability_sweep_366.json")
     logs: list[tuple[str, str, dict[str, Any]]] = []
     service = JobAvailabilityService(
         data_dir=tmp_path,
@@ -396,11 +388,7 @@ def test_auto_concurrency_ramps_steps_back_freezes_and_records_reason(
         state.window_started_monotonic = 0.0
         state.window_checks = 20
         state.window_cpu_started = 0.0
-        state.window_timing = {
-            "timeoutCount": 0.0,
-            "errorCount": 0.0,
-            "checkFailedCount": 0.0,
-        }
+        state.window_timing = _fixture_json("inline/bridge/test_job_availability_sweep_354.json")
         return state
 
     state = fresh_state()
@@ -440,12 +428,9 @@ def test_auto_concurrency_ramps_steps_back_freezes_and_records_reason(
         scenario_validator = Validator()
         scenario_clock = [60.0]
         scenario_cpu = [6.0]
-        scenario_probe: dict[str, Any] = {
-            "adminP95Ms": 50.0,
-            "adminErrorCount": 0,
-            "acceptStallCount": 0,
-            "adminSamples": 12,
-        }
+        scenario_probe: dict[str, Any] = _fixture_json(
+            "inline/bridge/test_job_availability_sweep_366.json"
+        )
         scenario_service = JobAvailabilityService(
             data_dir=tmp_path,
             local_store_factory=lambda: None,
@@ -469,11 +454,9 @@ def test_auto_concurrency_ramps_steps_back_freezes_and_records_reason(
         scenario_state.window_started_monotonic = 0.0
         scenario_state.window_checks = 20
         scenario_state.window_cpu_started = 0.0
-        scenario_state.window_timing = {
-            "timeoutCount": 0.0,
-            "errorCount": 0.0,
-            "checkFailedCount": 0.0,
-        }
+        scenario_state.window_timing = _fixture_json(
+            "inline/bridge/test_job_availability_sweep_354.json"
+        )
         scenario_service._maybe_adapt_sweep_concurrency(scenario_state)
         assert scenario_state.concurrency_limit == 6
         scenario_clock[0] = 120.0
@@ -483,13 +466,13 @@ def test_auto_concurrency_ramps_steps_back_freezes_and_records_reason(
         scenario_service._maybe_adapt_sweep_concurrency(scenario_state)
         return scenario_state.concurrency_limit, scenario_state.concurrency_limited_by
 
-    assert reason_after_window(lambda _v, p: p.update(adminP95Ms=1500.0)) == (
-        4,
-        "adminHealth",
+    assert (
+        reason_after_window(lambda _v, p: p.update(adminP95Ms=1500.0))
+        == make_bridge_test_job_availability_sweep_486()
     )
-    assert reason_after_window(lambda _v, p: p.update(acceptStallCount=1)) == (
-        4,
-        "adminHealth",
+    assert (
+        reason_after_window(lambda _v, p: p.update(acceptStallCount=1))
+        == make_bridge_test_job_availability_sweep_486()
     )
 
     def timeout_rise(v: Any, _p: Any) -> None:
@@ -712,16 +695,9 @@ def test_large_known_dead_pool_runs_to_end_in_one_sweep_and_closes_every_dead_ro
     for index in range(live_count):
         availability_id = f"availability_live_{index}"
         link = f"https://boards.example/live/{index}"
-        lifecycle[f"job-live-{index}"] = {
-            "status": "active",
-            "availabilityId": availability_id,
-            "availabilityStatus": "available",
-            "availabilityVerifiedAt": "2026-07-01T10:00:00+00:00",
-            "title": f"Live Role {index}",
-            "company": "Studio",
-            "jobLink": link,
-            "source": "fixture",
-        }
+        lifecycle[f"job-live-{index}"] = make_bridge_test_job_availability_sweep_99(
+            availability_id, index, link
+        )
         row = canonical_feed_row(availability_id)
         row.update({"id": f"job-live-{index}", "jobLink": link})
         feed_rows.append(row)
@@ -1179,11 +1155,7 @@ def test_finalize_pending_mid_sweep_stops_left_and_resumes_after_clear(
     }
     sl_norm.write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
     feed_rows = [
-        {
-            **canonical_feed_row(f"availability_{index}"),
-            "id": f"job-{index}",
-            "jobLink": link,
-        }
+        make_bridge_test_finalize_pending_sweep_cleanup_54(canonical_feed_row, index, link)
         for index, link in enumerate(links)
     ]
     (data_dir / "jobs-unified.json").write_text(json.dumps(feed_rows), encoding="utf-8")

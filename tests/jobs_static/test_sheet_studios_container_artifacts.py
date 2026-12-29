@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.helpers.job_fixtures import _fixture_json
+
 from ._helpers import jf, sheet_studios
 
 
@@ -45,12 +47,9 @@ def test_sheet_studios_enriches_static_container_artifact_rows_from_details() ->
         retries=0,
         backoff_s=0.0,
         pages=["https://example.com/careers"],
-        source_row={
-            "name": "Example Studio (Sheet)",
-            "studio": "Example Studio",
-            "company": "Example Studio",
-            "id": "static:listing_url:https://example.com/careers",
-        },
+        source_row=_fixture_json(
+            "inline/jobs_static/test_sheet_studios_container_artifacts_48.json"
+        ),
         parse_jobpostings_from_html=jf.parse_jobpostings_from_html,
     )
 
@@ -107,12 +106,9 @@ def test_sheet_studios_enriches_structured_container_artifact_rows_from_details(
         retries=0,
         backoff_s=0.0,
         pages=[listing_url],
-        source_row={
-            "name": "Example Studio (Sheet)",
-            "studio": "Example Studio",
-            "company": "Example Studio",
-            "id": "static:listing_url:https://example.com/careers",
-        },
+        source_row=_fixture_json(
+            "inline/jobs_static/test_sheet_studios_container_artifacts_48.json"
+        ),
         parse_jobpostings_from_html=fake_listing_parse,
     )
 
@@ -154,12 +150,9 @@ def test_sheet_studios_drops_unresolved_structured_container_artifact_rows() -> 
         retries=0,
         backoff_s=0.0,
         pages=[listing_url],
-        source_row={
-            "name": "Example Studio (Sheet)",
-            "studio": "Example Studio",
-            "company": "Example Studio",
-            "id": "static:listing_url:https://example.com/careers",
-        },
+        source_row=_fixture_json(
+            "inline/jobs_static/test_sheet_studios_container_artifacts_48.json"
+        ),
         parse_jobpostings_from_html=fake_listing_parse,
     )
 

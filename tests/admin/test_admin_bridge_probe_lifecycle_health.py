@@ -20,6 +20,7 @@ from typing import Any
 from src import admin_bridge
 from src.bridge import ops_health
 from src.bridge.discovery_audit_artifacts import PROBE_LIFECYCLE_RECEIPT_FILENAME
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _probe_lifecycle_receipt_payload() -> dict[str, Any]:
@@ -74,15 +75,9 @@ def test_dashboard_health_keeps_its_shape_when_the_receipt_reader_fails() -> Non
         get_history=lambda: [],
         get_fetch_report=lambda: {},
         get_state=lambda: {"pending": []},
-        get_registry_summary_payload=lambda: {
-            "generation": "",
-            "reason": "json_summary",
-            "activeCount": 1,
-            "pendingCount": 0,
-            "rejectedCount": 0,
-            "tombstoneCount": 0,
-            "summaryExact": False,
-        },
+        get_registry_summary_payload=lambda: _fixture_json(
+            "inline/admin/test_admin_bridge_probe_lifecycle_health_77.json"
+        ),
         get_tombstones=lambda: {},
         get_sync_status_payload=lambda: {},
         now_iso=lambda: "2026-05-14T10:00:00+00:00",
@@ -113,15 +108,9 @@ def test_dashboard_health_passes_a_tested_receipt_through_unchanged() -> None:
         get_history=lambda: [],
         get_fetch_report=lambda: {},
         get_state=lambda: {"pending": []},
-        get_registry_summary_payload=lambda: {
-            "generation": "",
-            "reason": "json_summary",
-            "activeCount": 1,
-            "pendingCount": 0,
-            "rejectedCount": 0,
-            "tombstoneCount": 0,
-            "summaryExact": False,
-        },
+        get_registry_summary_payload=lambda: _fixture_json(
+            "inline/admin/test_admin_bridge_probe_lifecycle_health_77.json"
+        ),
         get_tombstones=lambda: {},
         get_sync_status_payload=lambda: {},
         now_iso=lambda: "2026-05-14T10:00:00+00:00",

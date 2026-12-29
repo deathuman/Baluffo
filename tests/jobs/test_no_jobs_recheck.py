@@ -16,6 +16,7 @@ from src.jobs.state_incremental import (
     is_non_fetch_skip_reason,
 )
 from src.jobs.state_source_records import apply_errored_source_state, apply_successful_source_state
+from tests.helpers.inline_jobs_builders import make_jobs_test_no_jobs_recheck_33
 
 
 def _future_check_at(days: int = 2) -> str:
@@ -30,11 +31,9 @@ def test_a_future_next_check_skips_with_a_visible_reason() -> None:
     decision = get_incremental_cache_decision(
         "static_source::static:listing_url:https://empty.example",
         {
-            "static_source::static:listing_url:https://empty.example": {
-                "lastStatus": "ok",
-                "lastKeptCount": 0,
-                "nextCheckAt": _future_check_at(),
-            }
+            "static_source::static:listing_url:https://empty.example": make_jobs_test_no_jobs_recheck_33(
+                _future_check_at
+            )
         },
         adapter="static",
     )
@@ -50,11 +49,9 @@ def test_force_refresh_ignores_the_recheck_window() -> None:
     decision = get_incremental_cache_decision(
         "static_source::static:listing_url:https://empty.example",
         {
-            "static_source::static:listing_url:https://empty.example": {
-                "lastStatus": "ok",
-                "lastKeptCount": 0,
-                "nextCheckAt": _future_check_at(),
-            }
+            "static_source::static:listing_url:https://empty.example": make_jobs_test_no_jobs_recheck_33(
+                _future_check_at
+            )
         },
         adapter="static",
         force_refresh_all=True,

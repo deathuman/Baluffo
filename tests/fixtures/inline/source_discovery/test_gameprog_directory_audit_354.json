@@ -1,0 +1,6 @@
+{
+  "https://gameprog.it/teams.json": "[\n                {\"name\": \"Recoverable Studio\", \"url\": \"https://recover.example.com/\", \"place\": \"Rome\"}\n            ]",
+  "https://recover.example.com/": "<html><body>Recoverable Studio</body></html>",
+  "https://recover.example.com/careers": "\n                <a href=\"/jobs/engineer\">Engineer</a><a href=\"/jobs/designer\">Designer</a>\n            ",
+  "https://recover.example.com/jobs": "<html><body></body></html>"
+}

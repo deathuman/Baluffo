@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from src.local_data_store import LocalDataPaths, LocalDataStore
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -16,12 +17,7 @@ def _store_with_attachment(size: int = 999) -> Iterator[tuple[LocalDataStore, st
         uid = str(user["uid"])
         job_key = store.save_job_for_user(
             uid,
-            {
-                "title": "Technical Artist",
-                "company": "Baluffo Studio",
-                "country": "NL",
-                "jobLink": "https://example.com/jobs/technical-artist",
-            },
+            _fixture_json("inline/test_local_data_store_45.json"),
         )
         store.add_attachment_for_job(
             uid,

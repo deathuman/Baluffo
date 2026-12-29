@@ -6,6 +6,7 @@ from src.bridge.fetch_report_summary import (
     fetch_report_last_completed_summary_path,
     write_fetch_report_summary_artifact,
 )
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def test_fetch_kpis_summary_exposes_bounded_source_outcome(admin_bridge_entrypoint_root):
@@ -170,14 +171,7 @@ def test_last_completed_summary_sidecar_keeps_card_fields_through_an_active_fetc
     }
     assert "sources" not in snapshot
 
-    active_task = {
-        "taskType": "fetch",
-        "runId": "fetch_active",
-        "startedAt": "2026-07-02T10:00:00Z",
-        "status": "running",
-        "active": True,
-        "taskProgress": {"active": True, "phaseKey": "executing_sources", "counts": {}},
-    }
+    active_task = _fixture_json("inline/admin/test_admin_bridge_ops_source_outcome_173.json")
     admin_bridge.save_json_atomic(admin_bridge.JOBS_FETCH_TASKS_PATH, active_task)
     write_fetch_report_summary_artifact(
         report_path,
@@ -320,14 +314,7 @@ def test_active_fetch_uses_last_good_snapshot_over_a_failed_terminal_sidecar(
     )
     admin_bridge.save_json_atomic(
         admin_bridge.JOBS_FETCH_TASKS_PATH,
-        {
-            "taskType": "fetch",
-            "runId": "fetch_active",
-            "startedAt": "2026-07-02T10:00:00Z",
-            "status": "running",
-            "active": True,
-            "taskProgress": {"active": True, "phaseKey": "executing_sources", "counts": {}},
-        },
+        _fixture_json("inline/admin/test_admin_bridge_ops_source_outcome_173.json"),
     )
 
     payload = admin_bridge._get_ops_api().compute_ops_fetch_kpis_summary()

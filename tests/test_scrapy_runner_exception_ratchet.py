@@ -12,6 +12,7 @@ from typing import Any, cast
 import pytest
 
 from src.scrapers import runner
+from tests.helpers.job_fixtures import _fixture_json
 
 
 class _Stats:
@@ -178,12 +179,7 @@ def test_scrapy_runner_keeps_a_providers_jobs_when_the_browser_is_missing(
 ) -> None:
     validated = _validated_source()
     validated["runtime"]["use_browser"] = True
-    job = {
-        "title": "Level Designer",
-        "company": "Provider Studio",
-        "jobLink": "https://provider.example/jobs/1",
-        "sourceJobId": "1",
-    }
+    job = _fixture_json("inline/jobs_static/test_scrapy_static_browser_refusal_54.json")
     real_find_spec = runner.importlib.util.find_spec
     monkeypatch.setattr(
         runner.domain_profiles,

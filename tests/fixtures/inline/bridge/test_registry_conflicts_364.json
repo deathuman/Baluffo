@@ -1,0 +1,20 @@
+{
+  "active": [
+    {
+      "id": "greenhouse:studio",
+      "name": "Studio Provider",
+      "studio": "Studio",
+      "adapter": "greenhouse",
+      "registryState": "active"
+    },
+    {
+      "id": "static:studio",
+      "name": "Studio Static",
+      "studio": "Studio",
+      "adapter": "static",
+      "registryState": "active"
+    }
+  ],
+  "pending": [],
+  "rejected": []
+}

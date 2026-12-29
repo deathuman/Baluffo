@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "savedConfig": {
+    "schemaVersion": 1,
+    "enabled": true,
+    "intervalHours": 24
+  },
+  "status": {
+    "enabled": true,
+    "pending": false,
+    "due": false
+  }
+}

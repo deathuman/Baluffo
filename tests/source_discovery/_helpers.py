@@ -30,6 +30,7 @@ from tests.helpers.discovery_runtime import (
     override_discovery_config,
     override_discovery_runtime,
 )
+from tests.helpers.inline_discovery_builders import make_source_discovery__helpers_111
 from tests.helpers.temp_paths import workspace_tmpdir
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
@@ -107,13 +108,7 @@ def web_audit_rows(
             studio_seeds=studio_seeds,
             include_seed_careers=include_seed_careers,
             include_web_search=include_web_search,
-            config={
-                "webSearch": {
-                    "activeAuditPath": str(root / "web-audit.json"),
-                    "activeAuditTtlMinutes": 0,
-                    "activeAuditRecoveryEnabled": False,
-                }
-            },
+            config={"webSearch": make_source_discovery__helpers_111(str, root)},
             fetcher=fetcher,
             max_queries=max_queries,
         )

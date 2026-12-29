@@ -12,6 +12,10 @@ from src.source_sync_shard import (
     push_sharded_snapshot,
 )
 from tests.helpers.git_data_sync_module import GitDataSyncModule
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_source_sync_sharded_push_72,
+    make_test_source_sync_sharded_push_source_row,
+)
 from tests.helpers.report_state import simple_config
 from tests.source_sync_helpers import v2_monolith_writes
 
@@ -69,21 +73,9 @@ def _snapshot() -> dict:
 
 
 def _snapshot_with_many_sources(count: int) -> dict:
-    return {
-        "schemaVersion": 2,
-        "generatedAt": "2026-05-12T10:00:00+00:00",
-        "source": {"name": "admin_bridge"},
-        "active": [
-            {
-                "id": f"static:listing_url:https://studio-{idx}.example/jobs",
-                "adapter": "static",
-                "listing_url": f"https://studio-{idx}.example/jobs",
-                "name": f"Studio {idx}",
-            }
-            for idx in range(count)
-        ],
-        "pending": [],
-    }
+    return make_test_source_sync_sharded_push_72(
+        [make_test_source_sync_sharded_push_source_row(idx) for idx in range(count)]
+    )
 
 
 def test_push_sharded_snapshot_commits_shards_and_manifest_in_one_commit() -> None:

@@ -10,6 +10,7 @@ from unittest import mock
 from src import source_registry as source_registry_module
 from src.source_discovery import config as discovery_config_module
 from src.source_discovery import orchestrator as discovery_orchestrator_module
+from tests.helpers.inline_root_builders import make_helpers_discovery_runtime_88
 
 _UNSET = object()
 
@@ -85,12 +86,7 @@ def override_discovery_runtime(
         m5_strategic_backlog_path=root / "m5-strategic-backlog.json",
     )
     isolated_default_config = copy.deepcopy(discovery_config_module.DEFAULT_DISCOVERY_CONFIG)
-    for section_name, artifact_name in (
-        ("sheetDirectory", "sheet-directory-discovery-audit.json"),
-        ("webSearch", "web-search-discovery-audit.json"),
-        ("gamesmap", "gamesmap-discovery-audit.json"),
-        ("gameprog", "gameprog-discovery-audit.json"),
-    ):
+    for section_name, artifact_name in make_helpers_discovery_runtime_88():
         section = isolated_default_config.get(section_name)
         if isinstance(section, dict):
             section["activeAuditPath"] = str(root / artifact_name)

@@ -11,6 +11,7 @@ from src.bridge.pipeline_control_files import (
 )
 from src.bridge.pipeline_service import PipelineAbortRequested, PipelineRuntime, PipelineService
 from src.source_registry_io import load_runtime_evidence
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 
 
@@ -145,10 +146,9 @@ def test_pipeline_control_retries_child_abort_while_child_remains_live(
 ) -> None:
     runtime = PipelineRuntime(
         abort_requests={
-            "pipeline_1": {
-                "requestedAt": "2026-05-06T19:00:03Z",
-                "reason": "gateway_abort",
-            }
+            "pipeline_1": _fixture_json(
+                "inline/bridge/test_pipeline_service_control_files_148.json"
+            )
         }
     )
     child_abort_requests: list[tuple[str, str, str]] = []
@@ -188,10 +188,9 @@ def test_pipeline_control_records_warning_when_child_abort_unavailable(
 ) -> None:
     runtime = PipelineRuntime(
         abort_requests={
-            "pipeline_1": {
-                "requestedAt": "2026-05-06T19:00:03Z",
-                "reason": "gateway_abort",
-            }
+            "pipeline_1": _fixture_json(
+                "inline/bridge/test_pipeline_service_control_files_148.json"
+            )
         }
     )
     status: dict[str, Any] = {"active": True, "runId": "pipeline_1", "stage": "fetch"}

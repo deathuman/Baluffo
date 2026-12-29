@@ -15,6 +15,7 @@ from tests.bridge._lifecycle_reaper_support import (
     _parse_iso,
     _save_json,
 )
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _row(
@@ -113,16 +114,12 @@ def test_cleanup_without_stale_rows_trims_ledger_and_prunes_sqlite_terminal_rows
         lifecycle_rows = json.loads(
             (tmp_path / "admin-task-lifecycle.json").read_text(encoding="utf-8")
         )["rows"]
-        assert [row["runId"] for row in lifecycle_rows] == [
-            "fetch_2",
-            "fetch_3",
-            "fetch_4",
-        ]
-        assert [row["runId"] for row in runtime.recent_task_runs()] == [
-            "fetch_2",
-            "fetch_3",
-            "fetch_4",
-        ]
+        assert [row["runId"] for row in lifecycle_rows] == _fixture_json(
+            "inline/bridge/test_lifecycle_orphan_retention_116.json"
+        )
+        assert [row["runId"] for row in runtime.recent_task_runs()] == _fixture_json(
+            "inline/bridge/test_lifecycle_orphan_retention_116.json"
+        )
 
 
 def test_cleanup_prunes_old_terminal_orphan_rows_and_closes_recent_orphan_progress(

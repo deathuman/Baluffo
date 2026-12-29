@@ -9,6 +9,12 @@ from typing import Any
 from src import source_registry_io_load as load_module
 from src.source_registry_io import load_json_array
 from src.source_registry_state import REGISTRY_REASON_FETCH_FAILURE_RETIRE
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_test_pipeline_finalize_retirement_coverage_23,
+    make_jobs_test_pipeline_finalize_retirement_coverage_38,
+    make_jobs_test_pipeline_finalize_retirement_coverage_47,
+)
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.startup_retirement import _dead_static_probe
 from tests.test_pipeline_finalize_terminal_harness import _run_finalize
 
@@ -19,39 +25,14 @@ _STATE_KEY = f"static_source::{_DEAD_ID}"
 def test_finalize_reports_coverage_then_retires_a_failed_quarantined_row(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
-    active = [
-        {
-            "id": _DEAD_ID,
-            "name": "Dead (GameDevMap)",
-            "adapter": "static",
-            "studio": "Dead",
-            "listing_url": "https://dead.example/careers",
-            "careersUrl": "https://dead.example/careers",
-            "enabledByDefault": True,
-            "registryState": "active",
-        }
-    ]
+    active = [make_jobs_test_pipeline_finalize_retirement_coverage_23(_DEAD_ID)]
     (tmp_path / "source-registry-active.json").write_text(json.dumps(active), encoding="utf-8")
     (tmp_path / "source-registry-pending.json").write_text("[]", encoding="utf-8")
     (tmp_path / "source-registry-rejected.json").write_text("[]", encoding="utf-8")
     updated_state = {
-        _STATE_KEY: {
-            "name": _STATE_KEY,
-            "lastStatus": "error",
-            "consecutiveFailures": 7,
-            "lastError": "HTTP 404",
-            "lastFailureAt": "2026-06-21T09:30:00+00:00",
-            "quarantinedUntilAt": "2026-06-28T09:30:00+00:00",
-        }
+        _STATE_KEY: make_jobs_test_pipeline_finalize_retirement_coverage_38(_STATE_KEY)
     }
-    error_row = {
-        "name": _STATE_KEY,
-        "adapter": "static",
-        "status": "error",
-        "error": "HTTP 404",
-        "keptCount": 0,
-        "fetchedCount": 0,
-    }
+    error_row = make_jobs_test_pipeline_finalize_retirement_coverage_47(_STATE_KEY)
     report, _calls, paths, _progress_phase = _run_finalize(
         tmp_path,
         monkeypatch,
@@ -98,39 +79,14 @@ def test_finalize_reports_coverage_then_retires_a_failed_quarantined_row(
 def test_finalize_retirement_reads_each_registry_bucket_once(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
-    active = [
-        {
-            "id": _DEAD_ID,
-            "name": "Dead (GameDevMap)",
-            "adapter": "static",
-            "studio": "Dead",
-            "listing_url": "https://dead.example/careers",
-            "careersUrl": "https://dead.example/careers",
-            "enabledByDefault": True,
-            "registryState": "active",
-        }
-    ]
+    active = [make_jobs_test_pipeline_finalize_retirement_coverage_23(_DEAD_ID)]
     (tmp_path / "source-registry-active.json").write_text(json.dumps(active), encoding="utf-8")
     (tmp_path / "source-registry-pending.json").write_text("[]", encoding="utf-8")
     (tmp_path / "source-registry-rejected.json").write_text("[]", encoding="utf-8")
     updated_state = {
-        _STATE_KEY: {
-            "name": _STATE_KEY,
-            "lastStatus": "error",
-            "consecutiveFailures": 7,
-            "lastError": "HTTP 404",
-            "lastFailureAt": "2026-06-21T09:30:00+00:00",
-            "quarantinedUntilAt": "2026-06-28T09:30:00+00:00",
-        }
+        _STATE_KEY: make_jobs_test_pipeline_finalize_retirement_coverage_38(_STATE_KEY)
     }
-    error_row = {
-        "name": _STATE_KEY,
-        "adapter": "static",
-        "status": "error",
-        "error": "HTTP 404",
-        "keptCount": 0,
-        "fetchedCount": 0,
-    }
+    error_row = make_jobs_test_pipeline_finalize_retirement_coverage_47(_STATE_KEY)
     read_paths: list[str] = []
     original_bucket_load = load_module._load_json_array_from_storage_checked
 
@@ -152,11 +108,7 @@ def test_finalize_retirement_reads_each_registry_bucket_once(
     )
 
     assert report["registryRetirement"]["retired"] == 1
-    assert sorted(read_paths) == [
-        "source-registry-active.json",
-        "source-registry-pending.json",
-        "source-registry-rejected.json",
-    ]
+    assert sorted(read_paths) == _fixture_json("inline/bridge/test_registry_load_dedup_163.json")
 
 
 def test_finalize_reports_retired_ids_with_the_active_row_case(

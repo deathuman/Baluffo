@@ -24,6 +24,9 @@ from src.jobs.common.contracts_registry_repair_review import (
     registry_repair_review_status,
 )
 from src.jobs.registry_hygiene import registry_hygiene_audit
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_static_test_registry_repair_review_62,
+)
 
 _UPDATED_AT = "2026-09-25T00:00:00+00:00"
 
@@ -58,14 +61,7 @@ def test_review_survives_a_counter_increment() -> None:
 
     def audit_with(failures: int) -> dict:
         return registry_hygiene_audit(
-            [
-                {
-                    "id": source_id,
-                    "registryState": "active",
-                    "listing_url": "https://gone.example/careers",
-                    "pages": ["https://gone.example/careers"],
-                }
-            ],
+            [make_jobs_static_test_registry_repair_review_62(source_id)],
             source_state_rows={
                 f"static_source::{source_id}": {
                     "lastStatus": "error",
@@ -103,14 +99,7 @@ def test_review_survives_a_counter_increment() -> None:
     )
     # The same fingerprint still matches nine runs later: no re-approval needed.
     still_reviewed = registry_hygiene_audit(
-        [
-            {
-                "id": source_id,
-                "registryState": "active",
-                "listing_url": "https://gone.example/careers",
-                "pages": ["https://gone.example/careers"],
-            }
-        ],
+        [make_jobs_static_test_registry_repair_review_62(source_id)],
         source_state_rows={
             f"static_source::{source_id}": {
                 "lastStatus": "error",

@@ -28,6 +28,10 @@ from src.jobs.adapters.static_zero_kept_guard import (
 )
 from src.jobs.state_lifecycle_availability import _source_report_missing_evidence_kind
 from src.jobs.text_utils import clean_text
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_static_test_static_listing_exception_ratchet_29,
+    make_jobs_static_test_static_zero_kept_guard_623,
+)
 
 _EMPTY_CAREERS_HTML = (
     "<html><body><h1>Careers</h1><p>There are currently no open roles.</p></body></html>"
@@ -41,11 +45,9 @@ def _make_static_context(
     fetch_text: Any = None,
 ) -> StaticSourceContext:
     source_name = "Empty Board Studio"
-    source = {
-        "name": source_name,
-        "company": source_name,
-        "pages": pages if pages is not None else ["https://example.com/careers"],
-    }
+    source = make_jobs_static_test_static_listing_exception_ratchet_29(
+        source_name, pages if pages is not None else ["https://example.com/careers"]
+    )
     run_deps = StaticRunDeps(
         fetch_text=fetch_text or (lambda _url, _timeout: ""),
         timeout_s=5,
@@ -621,8 +623,7 @@ def test_stale_demotion_refuses_without_emptiness_evidence() -> None:
         # Both fetch the same marker body via the harness, so strip the marker
         # evidence by pointing the probe at a marker-free body.
         c.html_fetcher.fetch_html_cached = lambda url, remaining_budget_s=0, retries_override=None: (
-            "<html><body>careers</body></html>",
-            False,
+            make_jobs_static_test_static_zero_kept_guard_623()
         )
 
     assert promote_clean_zero_kept(ctx) is False

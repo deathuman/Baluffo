@@ -1,5 +1,9 @@
 """Packaged desktop rehearsal tests for completion classification."""
 
+from tests.helpers.inline_jobs_builders import (
+    make_packaged_desktop_test_rehearsal_completion_315,
+)
+
 from ._rehearsal_shared import (
     Path,
     json,
@@ -312,14 +316,9 @@ def test_run_packaged_smoke_classifies_spawn_failure_from_node_runner() -> None:
         stdout_handle = mock.Mock()
         stderr_handle = mock.Mock()
         args = smoke.parse_args(
-            [
-                "--exe-path",
-                str(exe_path),
-                "--report-path",
-                str(report_path),
-                "--artifacts-dir",
-                str(artifacts_dir),
-            ]
+            make_packaged_desktop_test_rehearsal_completion_315(
+                str, exe_path, report_path, artifacts_dir
+            )
         )
         with (
             mock.patch.object(smoke, "ensure_portable_exe", return_value=exe_path),

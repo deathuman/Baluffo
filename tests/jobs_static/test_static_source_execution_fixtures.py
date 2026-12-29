@@ -4,6 +4,7 @@
 import json
 import subprocess
 import time
+from typing import cast
 from unittest import mock
 
 import pytest
@@ -12,6 +13,7 @@ from src.exceptions import AdapterValidationError
 from src.jobs.browser_fallback import BrowserFallbackCircuitBreaker
 from src.jobs.common.http import HttpStatusError
 from tests.helpers.concurrency import BlockingActiveCounter
+from tests.helpers.job_fixtures import _fixture_json
 
 from ._helpers import (
     FIXTURES_DIR,
@@ -99,12 +101,7 @@ def test_static_source_rejects_regular_pages_as_dead_listing_pages() -> None:
           </body>
         </html>
     """
-    detail_html = """
-        <html>
-          <head><title>About</title></head>
-          <body><h1>About</h1><p>About us</p></body>
-        </html>
-    """
+    detail_html = _fixture_json("inline/jobs_static/test_detail_fallback_52.json")
     prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
     jobs_registry.STUDIO_SOURCE_REGISTRY = [
         {
@@ -123,7 +120,7 @@ def test_static_source_rejects_regular_pages_as_dead_listing_pages() -> None:
             if url == "https://example.com/careers":
                 return listing_html
             if url == "https://example.com/jobs/about":
-                return detail_html
+                return cast(str, detail_html)
             raise RuntimeError(f"Unexpected URL: {url}")
 
         jf.SOURCE_DIAGNOSTICS.clear()

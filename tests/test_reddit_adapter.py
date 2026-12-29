@@ -12,6 +12,7 @@ import src.jobs.adapters.plugins.social.register as register_module
 from src.exceptions import AdapterValidationError
 from src.jobs.adapters.plugins.social.register import _run_reddit
 from src.jobs.common.config import SOURCE_DIAGNOSTICS
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _reddit_config(*, subreddits: list[str], **reddit_overrides: object) -> dict[str, object]:
@@ -102,14 +103,7 @@ def test_reddit_adapter_configuration():
     subreddits = reddit_config.get("subreddits") or []
 
     assert reddit_config.get("enabled") is True
-    assert subreddits == [
-        "gamedev",
-        "gameDevClassifieds",
-        "gamedevjobs",
-        "INAT",
-        "gamejobs",
-        "indiegaming",
-    ]
+    assert subreddits == _fixture_json("inline/test_reddit_adapter_105.json")
     assert reddit_config.get("rssFallback") is True
     assert reddit_config.get("htmlFallback") is True
 

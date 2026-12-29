@@ -1,6 +1,9 @@
 # ruff: noqa: F401
 import time
+from typing import cast
 from unittest import mock
+
+from tests.helpers.job_fixtures import _fixture_json
 
 from ._helpers import hashlib, jf, process_detail_link
 
@@ -442,13 +445,9 @@ def test_run_static_studio_pages_source_unchanged_304_skips_fetch_and_parse() ->
     with (
         mock.patch(
             "src.jobs.adapters.static_listing_flow.conditional_revalidate_url",
-            return_value={
-                "supported": True,
-                "notModified": True,
-                "statusCode": 304,
-                "etag": '"etag-1"',
-                "lastModified": "",
-            },
+            return_value=_fixture_json(
+                "inline/jobs_static/test_static_exact_category_recovery_445.json"
+            ),
         ) as revalidate,
         mock.patch(
             "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
@@ -489,13 +488,10 @@ def test_run_static_studio_pages_source_304_on_a_multi_page_board_still_fetches(
     def fake_probe(url: str, _timeout: int, **_kwargs: object) -> dict[str, object]:
         probed.append(url)
         if url == first_url:
-            return {
-                "supported": True,
-                "notModified": True,
-                "statusCode": 304,
-                "etag": '"etag-1"',
-                "lastModified": "",
-            }
+            return cast(
+                dict[str, object],
+                _fixture_json("inline/jobs_static/test_static_exact_category_recovery_445.json"),
+            )
         return {
             "supported": True,
             "notModified": False,

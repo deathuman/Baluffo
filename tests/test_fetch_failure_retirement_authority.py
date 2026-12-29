@@ -19,15 +19,14 @@ from src.source_registry_state import (
 )
 from src.storage.baluffo_store import BaluffoStore
 from src.storage.source_registry_runtime import SourceRegistryRuntimeStore
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_discovery_publish_registry_view_53,
+)
 from tests.test_fetch_failure_retirement import _NOW, _static_row
 
 
 def _seed_json_registry(tmp_path: Path, active_rows: list[dict[str, Any]]) -> dict[str, Path]:
-    paths = {
-        "active": tmp_path / "source-registry-active.json",
-        "pending": tmp_path / "source-registry-pending.json",
-        "rejected": tmp_path / "source-registry-rejected.json",
-    }
+    paths = make_bridge_test_discovery_publish_registry_view_53(tmp_path)
     paths["active"].write_text(json.dumps(active_rows), encoding="utf-8")
     paths["pending"].write_text(json.dumps([]), encoding="utf-8")
     paths["rejected"].write_text(json.dumps([]), encoding="utf-8")

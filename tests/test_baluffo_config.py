@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest import mock
 
 from src import baluffo_config
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -82,16 +83,7 @@ def test_get_storage_defaults_resolves_configured_paths() -> None:
         base_path = root / "baluffo.config.json"
         local_path = root / "baluffo.config.local.json"
         base_path.write_text(
-            json.dumps(
-                {
-                    "storage": {
-                        "data_dir": "custom-data",
-                        "source_discovery_config_path": "config/discovery.json",
-                        "source_discovery_log_path": "logs/discovery.log",
-                        "social_sources_config_path": "config/social.json",
-                    }
-                }
-            ),
+            json.dumps({"storage": _fixture_json("inline/test_baluffo_config_87.json")}),
             encoding="utf-8",
         )
         with (
@@ -122,16 +114,7 @@ def test_get_storage_defaults_honors_baluffo_data_dir_override_for_derived_paths
         base_path = root / "baluffo.config.json"
         local_path = root / "baluffo.config.local.json"
         base_path.write_text(
-            json.dumps(
-                {
-                    "storage": {
-                        "data_dir": "custom-data",
-                        "source_discovery_config_path": "config/discovery.json",
-                        "source_discovery_log_path": "logs/discovery.log",
-                        "social_sources_config_path": "config/social.json",
-                    }
-                }
-            ),
+            json.dumps({"storage": _fixture_json("inline/test_baluffo_config_87.json")}),
             encoding="utf-8",
         )
         override_dir = root / "_out" / "isolated-discovery"

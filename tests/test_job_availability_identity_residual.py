@@ -7,6 +7,9 @@ from src.jobs.availability_identity import (
 )
 from src.jobs.common.url import fingerprint_url
 from src.jobs.models import CanonicalJob
+from tests.helpers.inline_root_builders import (
+    make_test_job_availability_identity_residual_19,
+)
 
 
 def test_residual_conflict_resolution_keeps_owner_and_moves_inheritor() -> None:
@@ -16,14 +19,7 @@ def test_residual_conflict_resolution_keeps_owner_and_moves_inheritor() -> None:
     owner_token = f"url:{fingerprint_url(owner_url)}"
     conflicted_id = _availability_id(owner_token)
     owner = CanonicalJob.from_mapping(
-        {
-            "title": "Technical Artist",
-            "company": "Studio",
-            "jobLink": owner_url,
-            "source": "google_sheets",
-            "sourceJobId": "sheet-298",
-            "availabilityId": conflicted_id,
-        }
+        make_test_job_availability_identity_residual_19(owner_url, conflicted_id)
     )
     inheritor = CanonicalJob.from_mapping(
         {
@@ -93,14 +89,7 @@ def test_residual_conflict_resolution_rejects_rows_without_public_url() -> None:
     owner_url = "https://studio.example/jobs/tech-lead"
     conflicted_id = _availability_id(f"url:{fingerprint_url(owner_url)}")
     owner = CanonicalJob.from_mapping(
-        {
-            "title": "Technical Artist",
-            "company": "Studio",
-            "jobLink": owner_url,
-            "source": "google_sheets",
-            "sourceJobId": "sheet-298",
-            "availabilityId": conflicted_id,
-        }
+        make_test_job_availability_identity_residual_19(owner_url, conflicted_id)
     )
     url_less = CanonicalJob.from_mapping(
         {

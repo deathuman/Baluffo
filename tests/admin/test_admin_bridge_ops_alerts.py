@@ -11,6 +11,7 @@ from typing import Any
 
 from src import admin_bridge
 from src.bridge import ops_health
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def test_evaluate_alerts_keeps_pipeline_never_run_after_bootstrap_fetch() -> None:
@@ -25,10 +26,7 @@ def test_evaluate_alerts_keeps_pipeline_never_run_after_bootstrap_fetch() -> Non
                 "summary": {"outputCount": 12, "coverageScope": "bootstrap_sheets"},
             }
         ],
-        latest_fetch_report={
-            "finishedAt": "2026-05-17T10:00:00+00:00",
-            "summary": {"outputCount": 12, "failedSources": 0, "sourceCount": 3},
-        },
+        latest_fetch_report=_fixture_json("inline/admin/test_admin_bridge_ops_alerts_28.json"),
         pending_count=0,
         load_alert_state_fn=lambda: {"acked": {"pipeline_never_run": "2026-05-17T10:01:00Z"}},
         save_alert_state_fn=lambda state: saved_states.append(state),
@@ -55,10 +53,7 @@ def test_evaluate_alerts_clears_pipeline_never_run_after_full_pipeline_success()
                 "finishedAt": "2026-05-17T10:00:00+00:00",
             }
         ],
-        latest_fetch_report={
-            "finishedAt": "2026-05-17T10:00:00+00:00",
-            "summary": {"outputCount": 12, "failedSources": 0, "sourceCount": 3},
-        },
+        latest_fetch_report=_fixture_json("inline/admin/test_admin_bridge_ops_alerts_28.json"),
         pending_count=0,
         load_alert_state_fn=lambda: {},
         save_alert_state_fn=lambda _state: None,

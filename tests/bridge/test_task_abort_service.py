@@ -19,6 +19,7 @@ from src.bridge.task_launch_fetch_lifecycle import (
     close_fetch_lifecycle_from_report,
 )
 from src.bridge.task_lifecycle import TaskLifecycleService
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 from tests.helpers.report_state import parse_iso
 
@@ -198,23 +199,11 @@ def test_fetch_repair_overwrites_finished_report_only_when_requested(tmp_path: P
     tasks_path = tmp_path / "jobs-fetch-tasks.json"
     _save_json_atomic(
         report_path,
-        {
-            "runId": "fetch_1",
-            "startedAt": "2026-05-06T18:00:00+00:00",
-            "finishedAt": "2026-05-06T18:05:00+00:00",
-            "status": "ok",
-            "summary": {"status": "ok", "outputCount": 4},
-            "taskProgress": {"active": True, "phaseKey": "done"},
-        },
+        _fixture_json("inline/bridge/test_task_abort_service_201.json"),
     )
     _save_json_atomic(
         tasks_path,
-        {
-            "runId": "fetch_1",
-            "finishedAt": "2026-05-06T18:05:00+00:00",
-            "status": "ok",
-            "taskProgress": {"active": True, "phaseKey": "done"},
-        },
+        _fixture_json("inline/bridge/test_task_abort_service_212.json"),
     )
 
     preserved = repair_fetch_canceled_evidence(
@@ -283,23 +272,11 @@ def test_fetch_closeout_with_abort_intent_repairs_finished_report(tmp_path: Path
     mirrored: list[str] = []
     _save_json_atomic(
         report_path,
-        {
-            "runId": "fetch_1",
-            "startedAt": "2026-05-06T18:00:00+00:00",
-            "finishedAt": "2026-05-06T18:05:00+00:00",
-            "status": "ok",
-            "summary": {"status": "ok", "outputCount": 4},
-            "taskProgress": {"active": True, "phaseKey": "done"},
-        },
+        _fixture_json("inline/bridge/test_task_abort_service_201.json"),
     )
     _save_json_atomic(
         tasks_path,
-        {
-            "runId": "fetch_1",
-            "finishedAt": "2026-05-06T18:05:00+00:00",
-            "status": "ok",
-            "taskProgress": {"active": True, "phaseKey": "done"},
-        },
+        _fixture_json("inline/bridge/test_task_abort_service_212.json"),
     )
     ctx = FetchLifecycleContext(
         jobs_fetch_report=report_path,

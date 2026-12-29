@@ -10,6 +10,11 @@ from tests.admin._runtime_helpers import (
     task_row,
     task_state_entry,
 )
+from tests.helpers.inline_admin_builders import (
+    make_admin_test_admin_bridge_lifecycle_progress_35,
+    make_admin_test_admin_bridge_lifecycle_progress_57,
+    make_admin_test_admin_bridge_lifecycle_progress_115,
+)
 from tests.helpers.job_fixtures import _fixture_json
 
 pytestmark = pytest.mark.usefixtures("admin_bridge_entrypoint_root")
@@ -32,15 +37,7 @@ def test_task_state_lifecycle_preserves_richer_discovery_progress() -> None:
     report = discovery_report(
         run_id="discovery_progress_1",
         started_at=started_at,
-        task_progress={
-            **active_progress(
-                "scanning_sources",
-                "Scanning known careers pages",
-                {"queuedCandidates": 3, "stageIndex": 7, "stageTotal": 11},
-            ),
-            "mode": "indeterminate",
-            "ratio": 0,
-        },
+        task_progress=make_admin_test_admin_bridge_lifecycle_progress_35(active_progress),
         summary={"queuedCandidateCount": 3},
     )
     report["runtime"] = {
@@ -54,15 +51,7 @@ def test_task_state_lifecycle_preserves_richer_discovery_progress() -> None:
         stage="starting",
         owner_kind="process",
         owner_pid=222,
-        progress={
-            "active": True,
-            "phaseKey": "starting",
-            "phaseLabel": "Spawning discovery worker",
-            "mode": "indeterminate",
-            "ratio": 0,
-            "counts": {},
-            "updatedAt": started_at,
-        },
+        progress=make_admin_test_admin_bridge_lifecycle_progress_57(started_at),
         summary={},
     )
     admin_bridge.heartbeat_lifecycle_run(
@@ -70,15 +59,7 @@ def test_task_state_lifecycle_preserves_richer_discovery_progress() -> None:
         "discovery",
         heartbeat_at=report_heartbeat_at,
         stage="running",
-        progress={
-            **active_progress(
-                "scanning_sources",
-                "Scanning known careers pages",
-                {"queuedCandidates": 3, "stageIndex": 7, "stageTotal": 11},
-            ),
-            "mode": "indeterminate",
-            "ratio": 0,
-        },
+        progress=make_admin_test_admin_bridge_lifecycle_progress_35(active_progress),
         summary={"queuedCandidateCount": 3},
     )
 
@@ -112,15 +93,7 @@ def test_task_state_pipeline_uses_active_child_progress_label() -> None:
         discovery_report(
             run_id="discovery_child_1",
             started_at=started_at,
-            task_progress={
-                **active_progress(
-                    "scanning_sources",
-                    "Scanning GameDevMap directory",
-                    {"stageIndex": 7, "stageTotal": 11},
-                ),
-                "mode": "indeterminate",
-                "ratio": 0,
-            },
+            task_progress=make_admin_test_admin_bridge_lifecycle_progress_115(active_progress),
             summary={"queuedCandidateCount": 0},
         ),
     )
@@ -164,15 +137,7 @@ def test_task_state_pipeline_uses_active_child_progress_label() -> None:
             stage="starting",
             owner_kind="process",
             owner_pid=222,
-            progress={
-                "active": True,
-                "phaseKey": "starting",
-                "phaseLabel": "Spawning discovery worker",
-                "mode": "indeterminate",
-                "ratio": 0,
-                "counts": {},
-                "updatedAt": started_at,
-            },
+            progress=make_admin_test_admin_bridge_lifecycle_progress_57(started_at),
             summary={},
         )
         admin_bridge.attach_lifecycle_child(
@@ -187,15 +152,7 @@ def test_task_state_pipeline_uses_active_child_progress_label() -> None:
             "discovery",
             heartbeat_at=started_at,
             stage="running",
-            progress={
-                **active_progress(
-                    "scanning_sources",
-                    "Scanning GameDevMap directory",
-                    {"stageIndex": 7, "stageTotal": 11},
-                ),
-                "mode": "indeterminate",
-                "ratio": 0,
-            },
+            progress=make_admin_test_admin_bridge_lifecycle_progress_115(active_progress),
             summary={"queuedCandidateCount": 0},
         )
 

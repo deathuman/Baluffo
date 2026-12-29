@@ -8,6 +8,9 @@ import pytest
 
 from src.bridge.routes.get_admin_ops_tab_counts import handle_admin_ops_tab_counts_routes
 from tests.helpers.bridge_api import FakeHandler
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_admin_ops_tab_counts_route_capability_48,
+)
 from tests.helpers.json_files import load_json_object_or_default, write_json
 
 _write_json = write_json
@@ -45,11 +48,7 @@ class MinimalAdminOpsTabCountsRouteApi:
         return "2026-06-19T10:00:00+00:00"
 
     def summarize_state(self, state: dict[str, Any]) -> dict[str, Any]:
-        return {
-            "activeCount": len(state.get("active", [])),
-            "pendingCount": len(state.get("pending", [])),
-            "rejectedCount": len(state.get("rejected", [])),
-        }
+        return make_bridge_test_admin_ops_tab_counts_route_capability_48(len, state)
 
 
 def test_admin_ops_tab_counts_accepts_minimal_capability_object(tmp_path: Path) -> None:

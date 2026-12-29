@@ -4,7 +4,7 @@
 import json
 import subprocess
 import time
-from typing import Any
+from typing import Any, cast
 from unittest import mock
 
 import pytest
@@ -13,6 +13,7 @@ from src.exceptions import AdapterValidationError
 from src.jobs.browser_fallback import BrowserFallbackCircuitBreaker
 from src.jobs.common.http import HttpStatusError
 from tests.helpers.concurrency import BlockingActiveCounter
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.timing import ScriptedClock
 
 from ._helpers import (
@@ -375,20 +376,14 @@ def test_run_static_studio_pages_source_parallelizes_detail_fetches() -> None:
             "enabledByDefault": True,
         }
     ]
-    listing = (
-        "<html><body>"
-        '<a href="/job/a">Role A</a>'
-        '<a href="/job/b">Role B</a>'
-        '<a href="/job/c">Role C</a>'
-        "</body></html>"
-    )
+    listing = _fixture_json("inline/jobs_static/test_static_source_execution_core_379.json")
     fetches = BlockingActiveCounter(auto_release_at=2)
 
     try:
 
         def fake_fetch(url: str, _: int) -> str:
             if url == "https://example.net/careers":
-                return listing
+                return cast(str, listing)
             if url in {
                 "https://example.net/job/a",
                 "https://example.net/job/b",
@@ -430,13 +425,7 @@ def test_run_static_studio_pages_source_enforces_hard_budget_and_preserves_parti
             "enabledByDefault": True,
         }
     ]
-    listing_html = (
-        "<html><body>"
-        '<a href="/job/a">Role A</a>'
-        '<a href="/job/b">Role B</a>'
-        '<a href="/job/c">Role C</a>'
-        "</body></html>"
-    )
+    listing_html = _fixture_json("inline/jobs_static/test_static_source_execution_core_379.json")
     monkeypatch.setenv("BALUFFO_STATIC_SOURCE_TIME_BUDGET_S", "5")
     fetched_detail_urls: list[str] = []
     # A hard budget is a duration, so the clock is scripted: each detail fetch
@@ -452,7 +441,7 @@ def test_run_static_studio_pages_source_enforces_hard_budget_and_preserves_parti
 
         def fake_fetch(url: str, _timeout: int) -> str:
             if url == "https://example.net/careers":
-                return listing_html
+                return cast(str, listing_html)
             if url.startswith("https://example.net/job/"):
                 fetched_detail_urls.append(url)
                 clock.advance(2.2)

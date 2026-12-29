@@ -10,6 +10,7 @@ from src.source_discovery import web_search_config
 from src.source_discovery.directory_page_recovery import http_recovery_request_from_context
 from src.source_discovery.page_outcomes import FetchedPageContext
 from src.url_hosts import url_host_matches_domain
+from tests.helpers.inline_discovery_builders import make_source_discovery__helpers_111
 from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -467,13 +468,7 @@ def test_search_challenge_page_is_not_counted_as_a_successful_search() -> None:
             studio_seeds=[{"studio": "Example Studio"}],
             include_seed_careers=False,
             include_web_search=True,
-            config={
-                "webSearch": {
-                    "activeAuditPath": str(root / "web-audit.json"),
-                    "activeAuditTtlMinutes": 0,
-                    "activeAuditRecoveryEnabled": False,
-                }
-            },
+            config={"webSearch": make_source_discovery__helpers_111(str, root)},
             fetcher=lambda *_args: (
                 "<html><body><div class='anomaly-modal'>challenge</div></body></html>"
             ),
@@ -494,13 +489,7 @@ def test_empty_search_page_is_not_counted_as_a_successful_search() -> None:
             studio_seeds=[{"studio": "Example Studio"}],
             include_seed_careers=False,
             include_web_search=True,
-            config={
-                "webSearch": {
-                    "activeAuditPath": str(root / "web-audit.json"),
-                    "activeAuditTtlMinutes": 0,
-                    "activeAuditRecoveryEnabled": False,
-                }
-            },
+            config={"webSearch": make_source_discovery__helpers_111(str, root)},
             fetcher=lambda *_args: "<html></html>",
             max_queries=1,
         )

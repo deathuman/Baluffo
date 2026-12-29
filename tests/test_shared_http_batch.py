@@ -9,6 +9,7 @@ import pytest
 
 from src.shared import http_batch
 from tests.helpers.concurrency import BlockingActiveCounter
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.timing import EventLog
 
 fetch_pages_batched = http_batch.fetch_pages_batched
@@ -97,12 +98,9 @@ def test_fetch_pages_batched_preserves_order_and_respects_limits_on_sync_path() 
         progress_callback=lambda completed, total: progress_calls.append((completed, total)),
     )
 
-    assert [str((row.get("payload") or {}).get("id") or "") for row in results] == [
-        "a-slow",
-        "a-fast",
-        "b-fast",
-        "c-fail",
-    ]
+    assert [str((row.get("payload") or {}).get("id") or "") for row in results] == _fixture_json(
+        "inline/source_discovery/test_config_and_helpers_406.json"
+    )
     assert [bool(row.get("ok")) for row in results] == [True, True, True, False]
     assert str(results[0].get("text") or "").startswith("<html>")
     assert "boom" in str(results[3].get("error") or "")

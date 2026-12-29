@@ -1,0 +1,8 @@
+{
+  "id": "x",
+  "adapter": "static",
+  "name": "Studio X",
+  "careersUrl": "https://x.example/careers",
+  "jobsFound": 0,
+  "deferCount": 0
+}

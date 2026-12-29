@@ -26,6 +26,9 @@ from src.source_discovery.directory_page_recovery import (
 from src.source_discovery.page_outcomes import FetchedPageContext, PageOutcome, PageOutcomeStrategy
 from src.source_discovery.provider_inference_filters import split_bad_provider_inferences
 from tests.helpers.bridge_fakes import directory_recovery_request
+from tests.helpers.inline_discovery_builders import (
+    make_source_discovery_test_directory_page_recovery_81,
+)
 
 _request = directory_recovery_request
 
@@ -78,16 +81,7 @@ def test_directory_recovery_marks_js_shell_browser_candidate() -> None:
     assert looks_like_js_shell(request.html) is True
     row = browser_recovery_candidate(request, reason_detail="js_shell")
 
-    assert row == {
-        "adapter": "gameprog",
-        "discoveryMethod": "gameprog",
-        "name": "Studio",
-        "studio": "Studio",
-        "url": request.page_url,
-        "sourceDirectoryEntryUrl": request.page_url,
-        "reason": "no_careers_evidence",
-        "reasonDetail": "js_shell",
-    }
+    assert row == make_source_discovery_test_directory_page_recovery_81(request)
     assert row["reasonDetail"] == "js_shell"
     assert row["url"] == request.page_url
 

@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from src.bridge.pipeline_schedule_service import PipelineScheduleService
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _parse_iso(value: Any) -> datetime | None:
@@ -176,13 +177,7 @@ def test_pipeline_schedule_defers_once_while_any_lifecycle_task_is_active(
 ) -> None:
     harness = _Harness(tmp_path)
     harness.saved = {"schemaVersion": 1, "enabled": True, "intervalHours": 24}
-    harness.recent_runs = [
-        {
-            "taskType": "pipeline",
-            "status": "ok",
-            "finishedAt": "2026-05-30T08:00:00+00:00",
-        }
-    ]
+    harness.recent_runs = [_fixture_json("inline/bridge/test_pipeline_schedule_service_180.json")]
     harness.current_runs = [
         {
             "taskType": "sync",
@@ -269,13 +264,7 @@ def test_pipeline_schedule_defers_while_a_storage_task_row_is_active(
     """
     harness = _Harness(tmp_path)
     harness.saved = {"schemaVersion": 1, "enabled": True, "intervalHours": 24}
-    harness.recent_runs = [
-        {
-            "taskType": "pipeline",
-            "status": "ok",
-            "finishedAt": "2026-05-30T08:00:00+00:00",
-        }
-    ]
+    harness.recent_runs = [_fixture_json("inline/bridge/test_pipeline_schedule_service_180.json")]
     harness.current_runs = [
         {
             "taskType": "storage_rebuild",

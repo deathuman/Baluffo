@@ -27,6 +27,7 @@ from src.storage.current_feed_rebuild import (
     rebuild_journal_path,
     rebuild_staging_path,
 )
+from tests.helpers.inline_bridge_builders import make_bridge_test_storage_reclaim_344
 from tests.helpers.job_fixtures import storage_reclaim_row as _row
 from tests.helpers.temp_paths import workspace_tmpdir
 from tests.helpers.timing import wait_until
@@ -45,22 +46,7 @@ TERMINAL = storage_reclaim.RECLAIM_TERMINAL_STATUSES
 
 
 def _bloat_verdict(*, blockers: list[str] | None = None) -> dict[str, Any]:
-    return {
-        "verdict": "bloat",
-        "ratio": 0.2,
-        "reclaimable": 2 * GIB,
-        "databaseBytes": 10 * GIB,
-        "freelistBytes": 0,
-        "currentGenerationEstimatedBytes": 40 * MIB,
-        "historicalGenerationEstimatedBytes": 2 * GIB,
-        "historicalGenerationCount": 2,
-        "estimatedReclaimableBytes": 2 * GIB,
-        "reclaimableBasis": "payload-sample+freelist",
-        "candidateGenerationCount": 0,
-        "capReached": False,
-        "blockers": list(blockers or []),
-        "cooldownRemainingHours": 0.0,
-    }
+    return make_bridge_test_storage_reclaim_344(GIB, MIB, list, blockers or [])
 
 
 def _wait_for(predicate: Callable[[], bool], timeout: float) -> bool:

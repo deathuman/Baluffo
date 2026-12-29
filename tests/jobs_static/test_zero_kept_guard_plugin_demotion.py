@@ -18,6 +18,9 @@ from __future__ import annotations
 from src.jobs.adapters.static_listing_plugin import _record_empty_plugin_result
 from src.jobs.adapters.static_runtime_support import update_source_detail_taxonomy
 from src.jobs.state_lifecycle_availability import _source_report_missing_evidence_kind
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_static_test_static_zero_kept_guard_623,
+)
 from tests.jobs_static.test_static_zero_kept_guard import (
     _EMPTY_CAREERS_HTML,
     _KONAMI_DETAIL_404,
@@ -114,8 +117,7 @@ def test_plugin_funnel_refuses_when_no_emptiness_evidence() -> None:
     ctx.entry_report["classification"] = "dead_listing_page"
     ctx.entry_report["deadListingPageCount"] = 1
     ctx.html_fetcher.fetch_html_cached = lambda url, remaining_budget_s=0, retries_override=None: (
-        "<html><body>careers</body></html>",
-        False,
+        make_jobs_static_test_static_zero_kept_guard_623()
     )
 
     _record_empty_plugin_result(ctx)

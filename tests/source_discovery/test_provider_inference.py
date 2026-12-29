@@ -5,6 +5,9 @@ import pytest
 from src.source_discovery import provider_inference
 from src.source_registry import ensure_source_id, source_identity
 from src.url_hosts import host_matches_domain_pattern, normalized_host
+from tests.helpers.inline_admin_builders import (
+    make_admin_test_admin_bridge_ops_registry_86,
+)
 
 
 @pytest.mark.parametrize(
@@ -281,10 +284,7 @@ def test_eu_lever_candidate_names_the_eu_board_and_api() -> None:
 
 @pytest.mark.parametrize(
     ("url", "tenant"),
-    [
-        ("https://careers.codewizards.io/jobs", "codewizards"),
-        ("https://careers.fingersoft.com/jobs", "fingersoft"),
-    ],
+    make_admin_test_admin_bridge_ops_registry_86(),
 )
 def test_manual_inference_routes_a_measured_teamtailor_custom_domain(url: str, tenant: str) -> None:
     row = provider_inference.infer_manual_candidate(url, "Example Studio")

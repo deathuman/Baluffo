@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from src import build_info
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _clear_build_env(monkeypatch) -> None:
@@ -78,11 +79,7 @@ def test_build_info_ignores_the_unstamped_container_sentinel(monkeypatch, tmp_pa
     monkeypatch.setenv(build_info.BUILD_VERSION_ENV, "unknown")
     monkeypatch.setenv("BALUFFO_APP_VERSION_OVERRIDE", "9.8.7")
 
-    assert build_info.read_build_info() == {
-        "commit": "",
-        "version": "9.8.7",
-        "builtAt": "",
-    }
+    assert build_info.read_build_info() == _fixture_json("inline/test_build_info_81.json")
 
 
 def test_build_info_is_empty_without_a_stamp(monkeypatch, tmp_path: Path) -> None:
@@ -90,8 +87,4 @@ def test_build_info_is_empty_without_a_stamp(monkeypatch, tmp_path: Path) -> Non
     _clear_build_env(monkeypatch)
     monkeypatch.setenv("BALUFFO_APP_VERSION_OVERRIDE", "9.8.7")
 
-    assert build_info.read_build_info() == {
-        "commit": "",
-        "version": "9.8.7",
-        "builtAt": "",
-    }
+    assert build_info.read_build_info() == _fixture_json("inline/test_build_info_81.json")

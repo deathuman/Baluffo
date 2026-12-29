@@ -11,6 +11,7 @@ from src.jobs.availability_identity import (
 )
 from src.jobs.models import CanonicalJob
 from src.jobs.state_lifecycle_orchestration import apply_job_lifecycle_state
+from tests.helpers.inline_root_builders import make_test_job_availability_identity_212
 from tests.helpers.timing import assert_sublinear_growth
 
 
@@ -208,15 +209,7 @@ def test_new_unambiguous_source_alias_keeps_identity_across_url_change() -> None
 
 def test_large_exact_identity_preflight_has_no_cross_url_collisions() -> None:
     rows = [
-        CanonicalJob.from_mapping(
-            {
-                "title": f"Role {index}",
-                "company": "Synthetic Studio",
-                "source": "synthetic",
-                "sourceJobId": f"job-{index}",
-                "jobLink": f"https://jobs.example/opening/{index}",
-            }
-        )
+        CanonicalJob.from_mapping(make_test_job_availability_identity_212(index))
         for index in range(5_000)
     ]
     prepared = prepare_availability_identities(
@@ -257,15 +250,7 @@ _COST_GROWTH_TOLERANCE = 2.0
 def _identity_rows(population: int) -> list[CanonicalJob]:
     """`population` rows whose only shared property is one distinct public URL each."""
     return [
-        CanonicalJob.from_mapping(
-            {
-                "title": f"Role {index}",
-                "company": "Synthetic Studio",
-                "source": "synthetic",
-                "sourceJobId": f"job-{index}",
-                "jobLink": f"https://jobs.example/opening/{index}",
-            }
-        )
+        CanonicalJob.from_mapping(make_test_job_availability_identity_212(index))
         for index in range(population)
     ]
 

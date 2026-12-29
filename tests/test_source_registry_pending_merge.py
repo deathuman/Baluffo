@@ -10,6 +10,7 @@ from src.source_registry_pending_merge import (
     merge_run_pending_rows,
 )
 from src.source_registry_state import REGISTRY_EVIDENCE_SOURCE_DISCOVERY_PROBE
+from tests.helpers.job_fixtures import _fixture_json
 
 _CURRENT = {
     "id": "b",
@@ -241,20 +242,8 @@ def test_fill_only_conflicts_are_capped_and_values_bounded() -> None:
 
 
 def test_placed_rows_record_fill_only_conflicts_without_mutation() -> None:
-    active = {
-        "id": "active-row",
-        "adapter": "static",
-        "name": "Active Authority",
-        "careersUrl": "https://active.example/careers",
-        "jobsFound": 2,
-    }
-    rejected = {
-        "id": "rejected-row",
-        "adapter": "static",
-        "name": "Rejected Authority",
-        "careersUrl": "https://rejected.example/careers",
-        "jobsFound": 1,
-    }
+    active = _fixture_json("inline/test_source_registry_pending_merge_244.json")
+    rejected = _fixture_json("inline/test_source_registry_pending_merge_251.json")
     run = [
         {
             **active,
@@ -286,20 +275,8 @@ def test_placed_rows_record_fill_only_conflicts_without_mutation() -> None:
 
     assert merged == []
     assert (restaged, updated) == (0, 0)
-    assert active == {
-        "id": "active-row",
-        "adapter": "static",
-        "name": "Active Authority",
-        "careersUrl": "https://active.example/careers",
-        "jobsFound": 2,
-    }
-    assert rejected == {
-        "id": "rejected-row",
-        "adapter": "static",
-        "name": "Rejected Authority",
-        "careersUrl": "https://rejected.example/careers",
-        "jobsFound": 1,
-    }
+    assert active == _fixture_json("inline/test_source_registry_pending_merge_244.json")
+    assert rejected == _fixture_json("inline/test_source_registry_pending_merge_251.json")
     assert audit == {"rowsDroppedPlaced": 2, "activeFieldConflicts": 4}
     assert active_conflicts == [
         {

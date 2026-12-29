@@ -12,6 +12,7 @@ from src.jobs.text_utils import (
     looks_like_country_token,
     sanitize_country_text,
 )
+from tests.helpers.job_fixtures import _fixture_json
 
 
 @pytest.mark.parametrize(
@@ -48,18 +49,7 @@ def test_normalize_country_maps_non_iso_us_states_only(value: str, expected: str
 
 @pytest.mark.parametrize(
     "value",
-    [
-        "東京",
-        "首頁",
-        "企画",
-        "給与",
-        "時給",
-        "または",
-        "또는",
-        "搜索",
-        "日吉",
-        "大阪",
-    ],
+    _fixture_json("inline/jobs/adapters/parsers/test_country_normalization_51.json"),
 )
 def test_normalize_country_maps_non_latin_garbage_to_blank(value: str) -> None:
     assert normalize_country(value) == ""
@@ -169,18 +159,7 @@ def test_location_parser_keeps_montserrat_row_country_ms() -> None:
 
 @pytest.mark.parametrize(
     "value",
-    [
-        "東京",
-        "首頁",
-        "企画",
-        "給与",
-        "時給",
-        "または",
-        "또는",
-        "搜索",
-        "日吉",
-        "大阪",
-    ],
+    _fixture_json("inline/jobs/adapters/parsers/test_country_normalization_51.json"),
 )
 def test_sanitize_country_text_rejects_non_latin_garbage(value: str) -> None:
     sanitized, reason = sanitize_country_text(value)

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from tests.helpers.job_fixtures import _fixture_json
 from tools.repo_health import source_registry_preflight as preflight
 
 _MINIMAL_SEED = [{"id": "a", "listing_url": "https://a.example/jobs", "pages": []}]
@@ -88,10 +89,7 @@ def test_advisory_by_default_returns_zero_even_with_findings(tmp_path: Path) -> 
     _write_seed(tmp_path, _MINIMAL_SEED)
     _write_live(
         tmp_path,
-        [
-            {"id": "dup1", "listing_url": "https://t.example/jobs", "pages": []},
-            {"id": "dup2", "listing_url": "https://www.t.example/jobs/", "pages": []},
-        ],
+        _fixture_json("inline/test_source_registry_preflight_91.json"),
     )
 
     assert preflight.main(["--data-root", str(tmp_path)]) == 0
@@ -182,10 +180,7 @@ def test_clean_live_registry_reports_no_findings(tmp_path: Path) -> None:
 
 
 def test_text_output_reports_advisory_not_failure(tmp_path: Path, capsys) -> None:
-    rows = [
-        {"id": "dup1", "listing_url": "https://t.example/jobs", "pages": []},
-        {"id": "dup2", "listing_url": "https://www.t.example/jobs/", "pages": []},
-    ]
+    rows = _fixture_json("inline/test_source_registry_preflight_91.json")
     _write_seed(tmp_path, _MINIMAL_SEED)
     _write_live(tmp_path, rows)
 

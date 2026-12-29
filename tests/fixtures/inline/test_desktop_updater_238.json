@@ -1,0 +1,8 @@
+{
+  "version": "1.4.0",
+  "portable_artifact": {
+    "sha256": "expected-zip-sha"
+  },
+  "signature": "ignored-for-test",
+  "key_id": "desktop-ed25519-test"
+}

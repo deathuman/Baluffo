@@ -18,7 +18,7 @@ from src.jobs.common.greenhouse_identity import GREENHOUSE_JOBS_URL_TEMPLATE
 from src.jobs.state_incremental import get_incremental_cache_decision
 from src.jobs.state_source_state import update_source_state_rows
 from tests.helpers.concurrency import BlockingActiveCounter
-from tests.helpers.job_fixtures import _fixture
+from tests.helpers.job_fixtures import _fixture, _fixture_json
 from tests.helpers.mutation import call_and_return
 
 
@@ -167,17 +167,7 @@ def _assert_full_time_contract(rows: list[dict[str, Any]]) -> None:
 
 
 _STUDIO_A_ROW = {"slug": "studio-a", "studio": "Studio A", "name": "Studio A"}
-_GREENHOUSE_PAYLOAD = {
-    "jobs": [
-        {
-            "id": 1,
-            "text": "Gameplay Engineer",
-            "title": "Gameplay Engineer",
-            "location": {"name": "Remote"},
-            "absolute_url": "https://example/jobs/1",
-        }
-    ]
-}
+_GREENHOUSE_PAYLOAD = {"jobs": [_fixture_json("inline/test_provider_api_plugins_172.json")]}
 
 
 def _greenhouse_case(name: str, row: dict[str, Any], url_template: str) -> _DispatchCase:
@@ -682,17 +672,7 @@ def _greenhouse_detail(fake_deps: _FakeDeps, *, etag: str = "", last_modified: s
     )
     fake_deps.set_response(
         url,
-        {
-            "jobs": [
-                {
-                    "id": 1,
-                    "text": "Gameplay Engineer",
-                    "title": "Gameplay Engineer",
-                    "location": {"name": "Remote"},
-                    "absolute_url": "https://example/jobs/1",
-                }
-            ]
-        },
+        {"jobs": [_fixture_json("inline/test_provider_api_plugins_172.json")]},
     )
     headers = {
         name: value for name, value in (("etag", etag), ("last-modified", last_modified)) if value

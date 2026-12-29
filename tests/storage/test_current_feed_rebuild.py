@@ -19,28 +19,12 @@ from src.storage.current_feed_rebuild import (
     validate_installed_content,
     validate_rebuilt_database,
 )
+from tests.helpers.inline_bridge_builders import make_bridge_test_storage_rebuild_33
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
 def _row(index: int) -> dict[str, object]:
-    return {
-        "id": index,
-        "title": f"Job {index}",
-        "company": "Studio",
-        "city": "Amsterdam",
-        "country": "Netherlands",
-        "workType": "Hybrid",
-        "contractType": "Full-time",
-        "jobLink": f"https://example.test/jobs/{index}",
-        "source": "Example",
-        "sourceJobId": f"job-{index}",
-        "status": "active",
-        "firstSeenAt": "2026-05-12T10:00:00Z",
-        "lastSeenAt": "2026-05-12T10:00:00Z",
-        "sourceBundle": [
-            {"sourceName": "Example", "sourceId": "example", "sourceJobId": f"job-{index}"}
-        ],
-    }
+    return make_bridge_test_storage_rebuild_33(index)
 
 
 def _database_inventory(path: Path) -> dict[str, Any]:

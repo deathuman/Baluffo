@@ -1,0 +1,9 @@
+{
+  "runId": "rehearsal-1",
+  "mode": "rehearsal",
+  "status": "complete",
+  "autoArm": {
+    "armed": true,
+    "reason": "rehearsal-adequate"
+  }
+}

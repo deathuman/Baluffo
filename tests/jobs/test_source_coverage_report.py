@@ -11,6 +11,7 @@ from src.jobs.common.contracts_fetch_report import (
     normalize_source_coverage_payload,
 )
 from src.jobs.reporting_summary import build_source_coverage
+from tests.helpers.inline_jobs_builders import make_jobs_test_source_coverage_report_190
 
 
 def _static_row(source_id: str, url: str, name: str) -> dict[str, Any]:
@@ -187,10 +188,7 @@ def test_coverage_falls_back_to_unique_detail_names_when_source_id_is_missing() 
 
 
 def test_coverage_matches_duplicate_provider_names_by_source_id() -> None:
-    active = [
-        _provider_row("greenhouse:slug:first", "Jobs (Greenhouse)", "first"),
-        _provider_row("greenhouse:slug:second", "Jobs (Greenhouse)", "second"),
-    ]
+    active = make_jobs_test_source_coverage_report_190(_provider_row)
     report_rows = [
         {
             "name": "greenhouse_boards",
@@ -251,10 +249,7 @@ def test_static_top_level_outcome_wins_over_a_fallback_lane_detail() -> None:
 
 
 def test_coverage_does_not_guess_an_ambiguous_detail_name() -> None:
-    active = [
-        _provider_row("greenhouse:slug:first", "Jobs (Greenhouse)", "first"),
-        _provider_row("greenhouse:slug:second", "Jobs (Greenhouse)", "second"),
-    ]
+    active = make_jobs_test_source_coverage_report_190(_provider_row)
     report_rows = [
         {
             "name": "greenhouse_boards",

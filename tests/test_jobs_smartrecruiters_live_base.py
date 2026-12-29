@@ -6,6 +6,12 @@ from src import jobs_fetcher as jf
 from src.jobs.common.smartrecruiters_identity import smartrecruiters_posting_identity_keys
 from src.jobs.dedup_identity import choose_base_record, prefer_live_primary_row
 from src.jobs.models import CanonicalJob
+from tests.helpers.inline_root_builders import (
+    make_test_jobs_dedup_posting_evidence_targeting_26,
+)
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_jobs_smartrecruiters_live_base_130,
+)
 
 _LIVE_LINK = "https://jobs.smartrecruiters.com/PeopleCanFly/744000149558319"
 _EXPIRED_LINK = "https://jobs.smartrecruiters.com/PeopleCanFly/744000168566939"
@@ -20,13 +26,9 @@ def _row(
     active: bool | None,
     extra_bundle: list[dict[str, object]] | None = None,
 ) -> CanonicalJob:
-    entry: dict[str, object] = {
-        "source": "smartrecruiters_sources",
-        "sourceJobId": source_job_id,
-        "jobLink": link,
-        "postedAt": posted_at,
-        "adapter": "smartrecruiters",
-    }
+    entry: dict[str, object] = make_test_jobs_dedup_posting_evidence_targeting_26(
+        source_job_id, link, posted_at
+    )
     if active is not None:
         entry["active"] = active
     bundle = [entry, *(extra_bundle or [])]
@@ -127,20 +129,7 @@ def test_deduplicate_alias_merge_keeps_live_link_and_live_date() -> None:
         fetched_at=now_iso,
     )
     live = jf.canonicalize_job(
-        {
-            "title": "Senior Technical Animator",
-            "company": "People can Fly Studio",
-            "city": "Montréal",
-            "country": "CA",
-            "workType": "Remote",
-            "contractType": "Full-time",
-            "jobLink": _LIVE_LINK,
-            "sector": "Game",
-            "profession": "technical-animator",
-            "sourceJobId": "smartrecruiters:PeopleCanFly:744000149558319",
-            "postedAt": "2026-09-15T10:02:22.685Z",
-            "active": True,
-        },
+        make_test_jobs_smartrecruiters_live_base_130(_LIVE_LINK),
         source="smartrecruiters_sources",
         fetched_at=now_iso,
     )
@@ -174,20 +163,7 @@ def test_live_posting_beats_unknown_newer_posting_and_keeps_live_date() -> None:
         fetched_at=now_iso,
     )
     live = jf.canonicalize_job(
-        {
-            "title": "Senior Technical Animator",
-            "company": "People can Fly Studio",
-            "city": "Montréal",
-            "country": "CA",
-            "workType": "Remote",
-            "contractType": "Full-time",
-            "jobLink": _LIVE_LINK,
-            "sector": "Game",
-            "profession": "technical-animator",
-            "sourceJobId": "smartrecruiters:PeopleCanFly:744000149558319",
-            "postedAt": "2026-09-15T10:02:22.685Z",
-            "active": True,
-        },
+        make_test_jobs_smartrecruiters_live_base_130(_LIVE_LINK),
         source="smartrecruiters_sources",
         fetched_at=now_iso,
     )

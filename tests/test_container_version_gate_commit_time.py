@@ -10,6 +10,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from scripts import precommit_gate
+from tests.helpers.inline_root_builders import (
+    make_test_container_version_gate_commit_time_93,
+)
 from tests.test_container_version_policy import (
     _commit_bump,
     _init_git_repo,
@@ -90,11 +93,7 @@ def test_pending_gate_is_quiet_outside_a_repository(tmp_path: Path) -> None:
 
 def test_release_group_checks_the_pending_commit_from_the_commit_hook(monkeypatch) -> None:
     """Selecting the window at commit time was the hole: it cannot see the commit."""
-    for name in (
-        "check_ship_bundle_embedded_version",
-        "check_portable_zip_embedded_version",
-        "check_desktop_update_manifest_version",
-    ):
+    for name in make_test_container_version_gate_commit_time_93():
         monkeypatch.setattr(repo_guardrails, name, lambda: [])
     monkeypatch.setattr(
         repo_guardrails, "check_pending_shipped_code_version_gate", lambda: ["pending"]
@@ -112,11 +111,7 @@ def test_release_group_checks_the_pending_commit_from_the_commit_hook(monkeypatc
 
 
 def test_release_group_checks_the_window_at_push_time(monkeypatch) -> None:
-    for name in (
-        "check_ship_bundle_embedded_version",
-        "check_portable_zip_embedded_version",
-        "check_desktop_update_manifest_version",
-    ):
+    for name in make_test_container_version_gate_commit_time_93():
         monkeypatch.setattr(repo_guardrails, name, lambda: [])
     monkeypatch.setattr(
         repo_guardrails, "check_pending_shipped_code_version_gate", lambda: ["pending"]

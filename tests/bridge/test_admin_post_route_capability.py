@@ -6,6 +6,9 @@ from typing import Any, cast
 from src.bridge.routes.post_routes_admin import _AdminPostRouteApi, handle_post
 from src.bridge.storage_health import clear_storage_reclaim_hold, set_storage_reclaim_hold
 from tests.helpers.bridge_api import FakeHandler
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_admin_ops_tab_counts_route_capability_48,
+)
 
 
 class MinimalAdminPostRouteApi:
@@ -215,11 +218,7 @@ class MinimalAdminPostRouteApi:
         return {"started": True, "action": action, "reason": reason, "automatic": automatic}
 
     def summarize_state(self, state: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
-        return {
-            "activeCount": len(state.get("active", [])),
-            "pendingCount": len(state.get("pending", [])),
-            "rejectedCount": len(state.get("rejected", [])),
-        }
+        return make_bridge_test_admin_ops_tab_counts_route_capability_48(len, state)
 
     def sync_config_status(self) -> dict[str, Any]:
         return {"enabled": True}

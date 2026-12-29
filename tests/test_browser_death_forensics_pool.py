@@ -15,6 +15,7 @@ import src.jobs.browser_fallback_pool as pool_mod
 from src.jobs import browser_death_forensics as forensics
 from src.jobs.browser_fallback_pool import BrowserFallbackPool
 from src.jobs.common.contracts_runtime import normalize_runtime_payload
+from tests.helpers.job_fixtures import _fixture_json
 
 
 class _FailingFuture:
@@ -119,11 +120,7 @@ def test_death_forensics_survive_the_relaunch_reset(
     tmp_path: Any,
 ) -> None:
     """The pool must preserve death facts before a relaunch clears them."""
-    before = {
-        "capturedAt": "2026-11-16T00:00:00Z",
-        "cgroup": {"available": True, "version": "v2", "events": {"oom_kill": 0}},
-        "shm": {"available": True, "path": "/dev/shm", "freeBytes": 67_000_000},
-    }
+    before = _fixture_json("inline/test_browser_death_forensics_pool_122.json")
     after = {
         "capturedAt": "2026-11-16T00:00:02Z",
         "cgroup": {
@@ -170,11 +167,7 @@ def test_death_forensics_survive_the_relaunch_reset(
 def test_raw_stderr_survives_relaunch_with_crashpad_and_gpu_lines(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    before = {
-        "capturedAt": "2026-11-16T00:00:00Z",
-        "cgroup": {"available": True, "version": "v2", "events": {"oom_kill": 0}},
-        "shm": {"available": True, "path": "/dev/shm", "freeBytes": 67_000_000},
-    }
+    before = _fixture_json("inline/test_browser_death_forensics_pool_122.json")
     after = {
         "capturedAt": "2026-11-16T00:00:02Z",
         "cgroup": {

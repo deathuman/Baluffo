@@ -10,6 +10,9 @@ from tests.bridge.test_source_registry_concurrent_mutations import (
     _B_PENDING,
     _apply_approval,
 )
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_pending_merge_probe_status_20,
+)
 
 
 def test_failed_probe_status_without_an_error_message_still_keeps_jobs_count(
@@ -17,11 +20,7 @@ def test_failed_probe_status_without_an_error_message_still_keeps_jobs_count(
 ) -> None:
     """A healthy source-level ``lastStatus`` must not mask the failed probe."""
     try:
-        current = {
-            **_B_PENDING,
-            "jobsFound": 5,
-            "lastProbedAt": "2026-07-01T09:00:00+00:00",
-        }
+        current = make_bridge_test_pending_merge_probe_status_20(_B_PENDING)
         store = get_storage_store(tmp_path)
         SourceRegistryRuntimeStore(store).replace_state(
             state={"active": [], "pending": [current], "rejected": []},

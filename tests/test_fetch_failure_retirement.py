@@ -22,6 +22,7 @@ from src.source_registry_state import (
     transition_fetch_failure_retire,
     transition_registry_to_active,
 )
+from tests.helpers.inline_root_builders import make_helpers_startup_retirement_43
 
 _NOW = "2026-12-15T20:18:24+00:00"
 
@@ -43,17 +44,7 @@ def _static_row(url: str, name: str = "Dead Studio (GameDevMap)") -> dict[str, A
 def _provider_row(
     source_id: str, name: str, *, slug: str = "board", adapter: str = "greenhouse"
 ) -> dict[str, Any]:
-    return {
-        "id": source_id,
-        "name": name,
-        "adapter": adapter,
-        "studio": name.split(" (")[0],
-        "slug": slug,
-        "api_url": f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true",
-        "careersUrl": f"https://boards.greenhouse.io/{slug}",
-        "enabledByDefault": True,
-        "registryState": "active",
-    }
+    return make_helpers_startup_retirement_43(source_id, name, adapter, slug)
 
 
 def test_retirement_threshold_requires_a_long_quarantine_and_one_more_failure() -> None:

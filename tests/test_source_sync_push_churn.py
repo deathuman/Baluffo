@@ -9,6 +9,10 @@ import pytest
 
 from src import source_sync as sync
 from src import source_sync_snapshot_remote
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_source_sync_push_churn_170,
+)
+from tests.helpers.job_fixtures import _fixture_json
 from tests.source_sync_helpers import source_sync_test_root, v2_monolith_writes  # noqa: F401
 from tests.source_sync_http_fakes import FakeResponse, Recorder
 
@@ -158,35 +162,9 @@ def test_content_hash_stable_excluding_volatile_fields(source_sync_test_root, mo
 
 def test_idempotent_put_retry_re_reads_sha_on_transient_failure(source_sync_test_root):
     source_sync_test_root.write_packaged_config()
-    remote_snapshot = {
-        "schemaVersion": 1,
-        "generatedAt": "2026-03-09T10:00:00+00:00",
-        "active": [],
-        "pending": [],
-        "rejected": [],
-    }
+    remote_snapshot = _fixture_json("inline/test_source_sync_push_churn_161.json")
     remote_encoded = base64.b64encode(json.dumps(remote_snapshot).encode("utf-8")).decode("ascii")
-    opener = Recorder(
-        [
-            FakeResponse(201, {"token": "inst_token", "expires_at": "2099-03-10T10:00:00Z"}),
-            HTTPError(
-                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync/manifest.json?ref=main",
-                code=404,
-                msg="Not Found",
-                hdrs={},
-                fp=None,
-            ),
-            FakeResponse(200, {"sha": "s1", "content": remote_encoded}),
-            HTTPError(
-                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync/manifest.json?ref=main",
-                code=404,
-                msg="Not Found",
-                hdrs={},
-                fp=None,
-            ),
-            FakeResponse(200, {"sha": "s1", "content": remote_encoded}),
-        ]
-    )
+    opener = Recorder(make_test_source_sync_push_churn_170(FakeResponse, HTTPError, remote_encoded))
     opener.fail_next_blob = URLError("transient socket close")
     cfg = sync.resolve_sync_config(settings={"enabled": True}, env=source_sync_test_root.env)
     local = {"active": [], "pending": [], "rejected": []}
@@ -205,13 +183,7 @@ def test_idempotent_put_retry_re_reads_sha_on_transient_failure(source_sync_test
 
 def test_put_retry_detects_concurrent_write_as_conflict(source_sync_test_root):
     source_sync_test_root.write_packaged_config()
-    remote_snapshot = {
-        "schemaVersion": 1,
-        "generatedAt": "2026-03-09T10:00:00+00:00",
-        "active": [],
-        "pending": [],
-        "rejected": [],
-    }
+    remote_snapshot = _fixture_json("inline/test_source_sync_push_churn_161.json")
     remote_encoded = base64.b64encode(json.dumps(remote_snapshot).encode("utf-8")).decode("ascii")
     concurrent_payload = {
         "schemaVersion": 2,
@@ -327,35 +299,9 @@ def test_transient_classifier_retries_github_5xx() -> None:
 
 def test_idempotent_put_retry_re_reads_sha_on_github_500(source_sync_test_root):
     source_sync_test_root.write_packaged_config()
-    remote_snapshot = {
-        "schemaVersion": 1,
-        "generatedAt": "2026-03-09T10:00:00+00:00",
-        "active": [],
-        "pending": [],
-        "rejected": [],
-    }
+    remote_snapshot = _fixture_json("inline/test_source_sync_push_churn_161.json")
     remote_encoded = base64.b64encode(json.dumps(remote_snapshot).encode("utf-8")).decode("ascii")
-    opener = Recorder(
-        [
-            FakeResponse(201, {"token": "inst_token", "expires_at": "2099-03-10T10:00:00Z"}),
-            HTTPError(
-                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync/manifest.json?ref=main",
-                code=404,
-                msg="Not Found",
-                hdrs={},
-                fp=None,
-            ),
-            FakeResponse(200, {"sha": "s1", "content": remote_encoded}),
-            HTTPError(
-                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync/manifest.json?ref=main",
-                code=404,
-                msg="Not Found",
-                hdrs={},
-                fp=None,
-            ),
-            FakeResponse(200, {"sha": "s1", "content": remote_encoded}),
-        ]
-    )
+    opener = Recorder(make_test_source_sync_push_churn_170(FakeResponse, HTTPError, remote_encoded))
     opener.fail_next_blob_status = 500
     cfg = sync.resolve_sync_config(settings={"enabled": True}, env=source_sync_test_root.env)
     local = {"active": [], "pending": [], "rejected": []}

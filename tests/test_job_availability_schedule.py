@@ -1,6 +1,7 @@
 import pytest
 
 from src.jobs.availability_schedule import build_availability_sweep_plan
+from tests.helpers.job_fixtures import _fixture_json
 
 
 @pytest.fixture(autouse=True)
@@ -309,14 +310,7 @@ def test_sweep_rotates_from_durable_direct_checkpoints() -> None:
 
 def test_sweep_mode_defaults_to_shadow_without_the_enforce_flag() -> None:
     plan = build_availability_sweep_plan(
-        {
-            "row": {
-                "availabilityId": "availability_row",
-                "availabilityStatus": "available",
-                "availabilityVerifiedAt": "2026-07-14T00:00:00+00:00",
-                "jobLink": "https://one.example/jobs/1",
-            }
-        },
+        {"row": _fixture_json("inline/test_job_availability_schedule_313.json")},
         None,
         finished_at="2026-07-14T00:00:00+00:00",
     )
@@ -331,14 +325,7 @@ def test_sweep_mode_reflects_direct_enforcement_flag(
     monkeypatch.setenv("BALUFFO_AVAILABILITY_DIRECT_ENFORCE", flag_value)
 
     plan = build_availability_sweep_plan(
-        {
-            "row": {
-                "availabilityId": "availability_row",
-                "availabilityStatus": "available",
-                "availabilityVerifiedAt": "2026-07-14T00:00:00+00:00",
-                "jobLink": "https://one.example/jobs/1",
-            }
-        },
+        {"row": _fixture_json("inline/test_job_availability_schedule_313.json")},
         None,
         finished_at="2026-07-14T00:00:00+00:00",
     )
@@ -353,14 +340,7 @@ def test_sweep_mode_stays_shadow_for_non_truthy_flag_values(
         monkeypatch.setenv("BALUFFO_AVAILABILITY_DIRECT_ENFORCE", flag_value)
 
         plan = build_availability_sweep_plan(
-            {
-                "row": {
-                    "availabilityId": "availability_row",
-                    "availabilityStatus": "available",
-                    "availabilityVerifiedAt": "2026-07-14T00:00:00+00:00",
-                    "jobLink": "https://one.example/jobs/1",
-                }
-            },
+            {"row": _fixture_json("inline/test_job_availability_schedule_313.json")},
             None,
             finished_at="2026-07-14T00:00:00+00:00",
         )

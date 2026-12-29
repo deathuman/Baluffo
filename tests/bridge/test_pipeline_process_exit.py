@@ -6,6 +6,7 @@ import pytest
 
 from src.bridge.pipeline_service import PipelineService
 from tests._pipeline_execution_shared import _install_fake_wait_clock, _projection_snapshot
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.pipeline_service_factory import make_pipeline_service
 
 
@@ -60,13 +61,7 @@ def test_wait_fails_fast_for_confirmed_process_exit(monkeypatch, tmp_path) -> No
                 "identitySource": "registered_popen",
             }
         ],
-        reports=[
-            {
-                "runId": "discovery_1",
-                "startedAt": "2026-09-24T12:00:01Z",
-                "finishedAt": "",
-            }
-        ],
+        reports=[_fixture_json("inline/bridge/test_pipeline_process_exit_64.json")],
         failures=failures,
         clock=clock,
     )
@@ -230,13 +225,7 @@ def test_unknown_process_observation_retains_quiet_timeout_behavior(monkeypatch,
     failures: list[dict[str, Any]] = []
     service = _wait_service(
         process_observations=[{"state": "unknown", "identitySource": "unregistered"}],
-        reports=[
-            {
-                "runId": "discovery_1",
-                "startedAt": "2026-09-24T12:00:01Z",
-                "finishedAt": "",
-            }
-        ],
+        reports=[_fixture_json("inline/bridge/test_pipeline_process_exit_64.json")],
         failures=failures,
         clock=clock,
         projection_active=False,

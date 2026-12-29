@@ -38,6 +38,10 @@ from src.jobs.adapters.static_runtime_support import (
 from src.jobs.common.contracts_source_reports import normalize_source_report_row
 from src.jobs.pipeline_source_results import _apply_static_detail_evidence_to_report
 from src.shared.fetch_report_normalization import normalize_jobs_fetch_report_detail_item
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_static_test_static_rows_detail_error_accounting_197,
+    make_jobs_static_test_static_rows_detail_error_accounting_408,
+)
 
 
 def _make_static_context(*, pages: list[str] | None = None) -> StaticSourceContext:
@@ -194,12 +198,7 @@ def test_rows_flow_stamps_listing_jobs_evidence_before_row_loop(
     # parser noise and would never reach the detail-verification lane.
     # _locationHint forces that lane on (needs_lookup), the production shape.
     rendered_rows = [
-        {
-            "title": f"Senior Game Designer {index}",
-            "jobLink": f"https://mundfish.com/careers/role-{index}",
-            "_locationHint": "Kyiv",
-        }
-        for index in range(12)
+        make_jobs_static_test_static_rows_detail_error_accounting_197(index) for index in range(12)
     ]
 
     def extract_rendered_card_jobs(*_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
@@ -335,11 +334,7 @@ def test_rows_flow_stops_verifying_once_the_source_budget_is_spent(
 
     def extract_rendered_card_jobs(*_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
         return [
-            {
-                "title": f"Senior Game Designer {index}",
-                "jobLink": f"https://mundfish.com/careers/role-{index}",
-                "_locationHint": "Kyiv",
-            }
+            make_jobs_static_test_static_rows_detail_error_accounting_197(index)
             for index in range(3)
         ]
 
@@ -405,10 +400,7 @@ def test_hard_deadline_does_not_queue_browser_fallback() -> None:
 
 @pytest.mark.parametrize(
     ("detail", "expected_kind"),
-    [
-        ("request deadline exceeded (15s)", "request_cap"),
-        ("total batch deadline exceeded (2s)", "batch_deadline"),
-    ],
+    make_jobs_static_test_static_rows_detail_error_accounting_408(),
 )
 def test_hard_deadline_kind_survives_the_real_source_recording_path(
     detail: str, expected_kind: str
@@ -435,10 +427,7 @@ def test_hard_deadline_kind_survives_the_real_source_recording_path(
 
 @pytest.mark.parametrize(
     ("detail", "expected_kind"),
-    [
-        ("request deadline exceeded (15s)", "request_cap"),
-        ("total batch deadline exceeded (2s)", "batch_deadline"),
-    ],
+    make_jobs_static_test_static_rows_detail_error_accounting_408(),
 )
 def test_partial_source_kept_jobs_stays_ok_when_a_hard_deadline_cuts_listing(
     detail: str, expected_kind: str
@@ -474,10 +463,7 @@ def test_partial_source_kept_jobs_stays_ok_when_a_hard_deadline_cuts_listing(
 
 @pytest.mark.parametrize(
     ("detail", "expected_kind"),
-    [
-        ("request deadline exceeded (15s)", "request_cap"),
-        ("total batch deadline exceeded (2s)", "batch_deadline"),
-    ],
+    make_jobs_static_test_static_rows_detail_error_accounting_408(),
 )
 def test_hard_deadline_kind_survives_the_real_detail_recording_path(
     detail: str, expected_kind: str

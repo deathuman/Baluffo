@@ -12,6 +12,10 @@ from src.source_discovery import directory_audit, orchestrator_generation
 from src.source_discovery.orchestrator_runtime import DiscoveryRunDeps
 from src.url_hosts import url_host_matches_domain
 from tests.helpers.discovery_fakes import seeds
+from tests.helpers.inline_discovery_builders import (
+    make_source_discovery_test_container_audit_paths_35,
+)
+from tests.helpers.job_fixtures import _fixture_json
 
 from ._helpers import web_fetcher as _fetcher
 from ._helpers import workspace_tmpdir, write_web_search_browser_recovery_artifact
@@ -26,10 +30,7 @@ def _audit_config(
     max_links_per_query: int | None = None,
     recovery_enabled: bool | None = None,
 ) -> dict[str, Any]:
-    web_search: dict[str, Any] = {
-        "activeAuditPath": audit_path,
-        "activeAuditTtlMinutes": 60,
-    }
+    web_search: dict[str, Any] = make_source_discovery_test_container_audit_paths_35(audit_path)
     if max_queries is not None:
         web_search["maxQueries"] = max_queries
     if max_links_per_query is not None:
@@ -638,10 +639,7 @@ def test_web_search_directory_audit_recovery_toggle_changes_signature() -> None:
         first_artifact, first_cache_hit = web_candidates.run_web_search_directory_audit(
             5,
             studio_seeds=[
-                {
-                    "studio": "Signature Studio",
-                    "careersUrl": "https://signature.example/",
-                }
+                _fixture_json("inline/source_discovery/test_web_search_directory_audit_641.json")
             ],
             include_seed_careers=True,
             include_web_search=False,
@@ -661,10 +659,7 @@ def test_web_search_directory_audit_recovery_toggle_changes_signature() -> None:
         second_artifact, second_cache_hit = web_candidates.run_web_search_directory_audit(
             5,
             studio_seeds=[
-                {
-                    "studio": "Signature Studio",
-                    "careersUrl": "https://signature.example/",
-                }
+                _fixture_json("inline/source_discovery/test_web_search_directory_audit_641.json")
             ],
             include_seed_careers=True,
             include_web_search=False,

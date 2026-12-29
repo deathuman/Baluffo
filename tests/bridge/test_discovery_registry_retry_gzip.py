@@ -10,23 +10,14 @@ from typing import Any
 from src import source_registry_io as registry_io
 from src.bridge.discovery_registry_retry_queue import retry_report_snapshot
 from tests.bridge.test_discovery_service_hardening import _make_service
+from tests.helpers.job_fixtures import _fixture_json
 
 _NOW = "2026-07-01T10:00:00+00:00"
 _RETRY_NAME = "source-registry-reconcile-retry.json"
 
 
 def _queued_report() -> dict[str, Any]:
-    pending_row = {
-        "id": "pending-row",
-        "adapter": "static",
-        "name": "Pending Studio",
-        "careersUrl": "https://pending.example/careers",
-        "jobsFound": 3,
-        "sampleCount": 3,
-        "weakSignal": False,
-        "status": "healthy",
-        "candidateState": "validated",
-    }
+    pending_row = _fixture_json("inline/bridge/test_discovery_registry_retry_gzip_19.json")
     cap_row = {
         "id": "cap-row",
         "adapter": "static",

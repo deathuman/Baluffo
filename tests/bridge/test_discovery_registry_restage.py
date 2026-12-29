@@ -19,18 +19,12 @@ from src.source_registry import (
 )
 from src.source_registry_identity import source_identity, source_url_fingerprint
 from tests.bridge.test_discovery_service_hardening import _make_service
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 
 _NOW = "2026-07-01T10:00:00+00:00"
 
-_X_ZERO_JOB_PENDING = {
-    "id": "x",
-    "adapter": "static",
-    "name": "Studio X",
-    "careersUrl": "https://x.example/careers",
-    "jobsFound": 0,
-    "deferCount": 0,
-}
+_X_ZERO_JOB_PENDING = _fixture_json("inline/bridge/test_discovery_registry_restage_26.json")
 
 
 def _failed_publish_report(*, run_id: str, pending_rows: list[dict[str, Any]]) -> dict[str, Any]:

@@ -14,6 +14,7 @@ from src.jobs.common.contracts_source_health import (
 from src.jobs.common.contracts_source_reports import normalize_source_report_row
 from src.jobs.pipeline_source_results import _classify_report_outcome
 from src.jobs.reporting_summary import build_pipeline_summary
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _zero_report(**overrides: Any) -> dict[str, Any]:
@@ -32,14 +33,7 @@ def _zero_report(**overrides: Any) -> dict[str, Any]:
 
 def test_detail_ok_zero_row_stays_ok() -> None:
     report = _zero_report(
-        details=[
-            {
-                "status": "ok",
-                "classification": "needs_review",
-                "httpStatus": 200,
-                "error": "",
-            }
-        ]
+        details=[_fixture_json("inline/jobs/test_fetch_source_outcome_reporting_36.json")]
     )
 
     _classify_report_outcome(report=report)
@@ -164,14 +158,7 @@ def test_completed_report_normalization_recomputes_outcome_split() -> None:
 
 def test_detail_status_is_carried_on_pipeline_and_normalized_rows() -> None:
     report = _zero_report(
-        details=[
-            {
-                "status": "ok",
-                "classification": "needs_review",
-                "httpStatus": 200,
-                "error": "",
-            }
-        ]
+        details=[_fixture_json("inline/jobs/test_fetch_source_outcome_reporting_36.json")]
     )
 
     _classify_report_outcome(report=report)

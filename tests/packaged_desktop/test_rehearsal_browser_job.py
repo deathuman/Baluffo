@@ -1,5 +1,9 @@
 """Packaged desktop rehearsal tests for browser job."""
 
+from tests.helpers.inline_jobs_builders import (
+    make_packaged_desktop_test_rehearsal_browser_job_33,
+)
+
 from ._rehearsal_shared import (
     Path,
     mock,
@@ -30,10 +34,7 @@ def test_run_packaged_browser_job_rehearsal_passes_with_attached_pid_proof() -> 
             mock.patch.object(
                 smoke,
                 "_select_packaged_browser_job_browser",
-                return_value=(
-                    {"browserName": "chrome", "browserPath": "C:/Chrome/chrome.exe"},
-                    {smoke.desktop_app_mod.PREFERRED_BROWSER_PATH_ENV: "C:/Chrome/chrome.exe"},
-                ),
+                return_value=make_packaged_desktop_test_rehearsal_browser_job_33(smoke),
             ),
             mock.patch.object(smoke, "choose_free_port", side_effect=[8080, 8877]),
             mock.patch.object(
@@ -125,10 +126,7 @@ def test_run_packaged_browser_job_rehearsal_fails_when_attach_metric_is_missing(
             mock.patch.object(
                 smoke,
                 "_select_packaged_browser_job_browser",
-                return_value=(
-                    {"browserName": "chrome", "browserPath": "C:/Chrome/chrome.exe"},
-                    {smoke.desktop_app_mod.PREFERRED_BROWSER_PATH_ENV: "C:/Chrome/chrome.exe"},
-                ),
+                return_value=make_packaged_desktop_test_rehearsal_browser_job_33(smoke),
             ),
             mock.patch.object(smoke, "choose_free_port", side_effect=[8080, 8877]),
             mock.patch.object(

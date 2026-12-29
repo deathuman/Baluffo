@@ -4,6 +4,9 @@ import hashlib
 from typing import Any
 
 from src.ship.packaged_smoke import rehearsal_sync
+from tests.helpers.inline_jobs_builders import (
+    make_packaged_desktop_test_rehearsal_sync_37,
+)
 
 from ._rehearsal_shared import (
     Path,
@@ -34,14 +37,7 @@ def test_packaged_sync_rehearsal_server_serves_fake_github_app_flow() -> None:
         assert loaded_path == config_path
         base_url, stats, server, thread = smoke._start_packaged_sync_rehearsal_server(  # noqa: SLF001
             packaged_config=packaged_config,
-            snapshot_payload={
-                "schemaVersion": source_sync.SYNC_SCHEMA_VERSION,
-                "generatedAt": "2026-04-19T12:00:00+00:00",
-                "source": {"name": "packaged_sync_rehearsal"},
-                "active": [],
-                "pending": [],
-                "rejected": [],
-            },
+            snapshot_payload=make_packaged_desktop_test_rehearsal_sync_37(source_sync),
         )
         try:
             token_request = Request(
@@ -124,14 +120,7 @@ def test_packaged_sync_rehearsal_server_accepts_an_atomic_git_push() -> None:
         )
         base_url, stats, server, thread = smoke._start_packaged_sync_rehearsal_server(  # noqa: SLF001
             packaged_config=packaged_config,
-            snapshot_payload={
-                "schemaVersion": source_sync.SYNC_SCHEMA_VERSION,
-                "generatedAt": "2026-04-19T12:00:00+00:00",
-                "source": {"name": "packaged_sync_rehearsal"},
-                "active": [],
-                "pending": [],
-                "rejected": [],
-            },
+            snapshot_payload=make_packaged_desktop_test_rehearsal_sync_37(source_sync),
         )
         headers = {"Authorization": "Bearer packaged-sync-rehearsal-token"}
         manifest_path = "baluffo/source-sync.json"

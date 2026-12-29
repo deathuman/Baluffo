@@ -1,0 +1,7 @@
+{
+  "id": "static:icims",
+  "name": "iCIMS Static",
+  "adapter": "static",
+  "listing_url": "https://careers-example.icims.com/jobs/search",
+  "jobsFound": 1
+}

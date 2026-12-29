@@ -14,6 +14,9 @@ from src.jobs.pipeline_runtime_summary import (
     build_fetch_task_progress_payload,
 )
 from src.jobs.pipeline_runtime_writers import make_task_state_writer, write_progress_report
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_pipeline_runtime_active_fetch_pressure_281,
+)
 from tests.helpers.jobs_rows import task_row
 from tests.helpers.mutation import append_and_return
 
@@ -278,17 +281,7 @@ def test_aggregate_source_progress_overrides_misleading_source_eta(monkeypatch) 
     monkeypatch.setattr(pipeline_runtime_summary.time, "perf_counter", lambda: 700.0)
     started_mono = 100.0
     rows = {
-        f"source_{index}": {
-            "id": f"source_{index}",
-            "name": f"Studio {index}",
-            "status": "ok",
-            "startedAt": "2026-04-19T00:00:00Z",
-            "finishedAt": "2026-04-19T00:01:00Z",
-            "heartbeatAt": "2026-04-19T00:01:00Z",
-            "durationMs": 60_000,
-            "error": "",
-            "_startedMonotonic": started_mono,
-        }
+        f"source_{index}": make_test_pipeline_runtime_active_fetch_pressure_281(index, started_mono)
         for index in range(333)
     }
     rows["scrapy_static_sources"] = {
@@ -342,17 +335,7 @@ def test_aggregate_source_progress_omits_eta_when_rate_is_not_reliable(monkeypat
     monkeypatch.setattr(pipeline_runtime_summary.time, "perf_counter", lambda: 700.0)
     started_mono = 100.0
     rows = {
-        f"source_{index}": {
-            "id": f"source_{index}",
-            "name": f"Studio {index}",
-            "status": "ok",
-            "startedAt": "2026-04-19T00:00:00Z",
-            "finishedAt": "2026-04-19T00:01:00Z",
-            "heartbeatAt": "2026-04-19T00:01:00Z",
-            "durationMs": 60_000,
-            "error": "",
-            "_startedMonotonic": started_mono,
-        }
+        f"source_{index}": make_test_pipeline_runtime_active_fetch_pressure_281(index, started_mono)
         for index in range(333)
     }
     rows["scrapy_static_sources"] = {

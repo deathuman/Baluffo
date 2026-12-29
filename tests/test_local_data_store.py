@@ -1,6 +1,8 @@
 from pathlib import Path
 
 from src.local_data_store import LocalDataPaths, LocalDataStore
+from tests.helpers.inline_root_builders_part2 import make_test_local_data_store_157
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -42,12 +44,7 @@ def test_attachment_round_trip_and_admin_overview() -> None:
         uid = str(user["uid"])
         job_key = store.save_job_for_user(
             uid,
-            {
-                "title": "Technical Artist",
-                "company": "Baluffo Studio",
-                "country": "NL",
-                "jobLink": "https://example.com/jobs/technical-artist",
-            },
+            _fixture_json("inline/test_local_data_store_45.json"),
         )
 
         attachment_id = store.add_attachment_for_job(
@@ -154,14 +151,7 @@ def test_backup_export_import_roundtrip_preserves_business_fields() -> None:
         payload_no_files = store.export_profile_data(uid, include_files=False)
         assert payload_no_files.get("schemaVersion") == 4
         assert payload_no_files.get("includesFiles") is False
-        assert payload_no_files.get("counts") == {
-            "savedJobs": 2,
-            "customJobs": 1,
-            "historyEvents": activity_before_len,
-            "attachments": 2,
-            "sourcePolicyReviewPairs": 0,
-            "sourcePolicyRecommendationPairs": 0,
-        }
+        assert payload_no_files.get("counts") == make_test_local_data_store_157(activity_before_len)
         assert (
             any(
                 bool((row or {}).get("blobDataUrl"))
@@ -173,14 +163,9 @@ def test_backup_export_import_roundtrip_preserves_business_fields() -> None:
         payload_with_files = store.export_profile_data(uid, include_files=True)
         assert payload_with_files.get("schemaVersion") == 4
         assert payload_with_files.get("includesFiles") is True
-        assert payload_with_files.get("counts") == {
-            "savedJobs": 2,
-            "customJobs": 1,
-            "historyEvents": activity_before_len,
-            "attachments": 2,
-            "sourcePolicyReviewPairs": 0,
-            "sourcePolicyRecommendationPairs": 0,
-        }
+        assert payload_with_files.get("counts") == make_test_local_data_store_157(
+            activity_before_len
+        )
         assert (
             all(
                 bool((row or {}).get("blobDataUrl"))

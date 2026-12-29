@@ -3,20 +3,13 @@ from __future__ import annotations
 from typing import Any
 
 from src.jobs.fetch_failure_retirement import select_fetch_failure_retirement_candidates
+from tests.helpers.inline_root_builders import (
+    make_test_fetch_failure_retirement_single_failure_9,
+)
 
 
 def _static_row(url: str, name: str) -> dict[str, Any]:
-    return {
-        "id": f"static:listing_url:{url}",
-        "name": name,
-        "adapter": "static",
-        "studio": name,
-        "listing_url": url,
-        "careersUrl": url,
-        "enabledByDefault": True,
-        "registryState": "active",
-        "hiddenFromDefault": False,
-    }
+    return make_test_fetch_failure_retirement_single_failure_9(url, name)
 
 
 def test_selector_never_retires_a_source_from_a_single_403_or_429() -> None:

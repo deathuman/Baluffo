@@ -2,6 +2,11 @@ import json
 
 from src import jobs_fetcher as jf
 from src.jobs.canonicalize import GoogleSheetsCategoryLinkStatusResolver
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_jobs_fetcher_google_sheets_category_links_113,
+    make_test_jobs_fetcher_google_sheets_category_links_174,
+    make_test_jobs_fetcher_google_sheets_category_links_193,
+)
 
 
 class _FakeCategoryLinkStatusResolver:
@@ -109,19 +114,7 @@ def test_google_sheets_category_title_stale_link_drops_after_url_repair() -> Non
     resolver = _FakeCategoryLinkStatusResolver({job_link: 404})
 
     canonical_rows, drop_reasons, stats = jf.canonicalize_google_sheets_rows(
-        [
-            {
-                "sourceJobId": "sheet-1",
-                "title": "Influencer-marketing",
-                "company": "Example Games",
-                "city": "Remote",
-                "country": "Unknown",
-                "workType": "Remote",
-                "contractType": "Full-time",
-                "jobLink": job_link,
-                "sector": "Game",
-            }
-        ],
+        [make_test_jobs_fetcher_google_sheets_category_links_113(job_link)],
         source="google_sheets",
         fetched_at="2026-05-22T00:00:00+00:00",
         category_link_status_resolver=resolver,
@@ -138,19 +131,7 @@ def test_google_sheets_category_title_nonterminal_status_does_not_drop() -> None
     resolver = _FakeCategoryLinkStatusResolver({job_link: 403})
 
     canonical_rows, drop_reasons, stats = jf.canonicalize_google_sheets_rows(
-        [
-            {
-                "sourceJobId": "sheet-1",
-                "title": "Influencer-marketing",
-                "company": "Example Games",
-                "city": "Remote",
-                "country": "Unknown",
-                "workType": "Remote",
-                "contractType": "Full-time",
-                "jobLink": job_link,
-                "sector": "Game",
-            }
-        ],
+        [make_test_jobs_fetcher_google_sheets_category_links_113(job_link)],
         source="google_sheets",
         fetched_at="2026-05-22T00:00:00+00:00",
         category_link_status_resolver=resolver,
@@ -169,15 +150,7 @@ def test_google_sheets_provider_hydrated_category_title_gets_status_checked() ->
     def fake_fetch(url: str, _timeout: int) -> str:
         assert url == feed_url
         return json.dumps(
-            {
-                "jobs": [
-                    {
-                        "id": 12345,
-                        "title": "Influencer Manager",
-                        "absolute_url": job_link,
-                    }
-                ]
-            }
+            {"jobs": [make_test_jobs_fetcher_google_sheets_category_links_174(job_link)]}
         )
 
     title_resolver = jf.GoogleSheetsProviderTitleResolver(
@@ -189,15 +162,7 @@ def test_google_sheets_provider_hydrated_category_title_gets_status_checked() ->
     status_resolver = _FakeCategoryLinkStatusResolver({job_link: 200})
 
     canonical_rows, drop_reasons, stats = jf.canonicalize_google_sheets_rows(
-        [
-            {
-                "sourceJobId": "sheet-1",
-                "title": "Influencer-marketing",
-                "company": "Example Games",
-                "jobLink": job_link,
-                "sector": "Game",
-            }
-        ],
+        [make_test_jobs_fetcher_google_sheets_category_links_193(job_link)],
         source="google_sheets",
         fetched_at="2026-05-22T00:00:00+00:00",
         title_hydration_resolver=title_resolver,
@@ -247,27 +212,11 @@ def test_google_sheets_provider_title_hydration_emits_progress_callback() -> Non
 
     def fake_fetch(_url: str, _timeout: int) -> str:
         return json.dumps(
-            {
-                "jobs": [
-                    {
-                        "id": 12345,
-                        "title": "Influencer Manager",
-                        "absolute_url": job_link,
-                    }
-                ]
-            }
+            {"jobs": [make_test_jobs_fetcher_google_sheets_category_links_174(job_link)]}
         )
 
     canonical_rows, drop_reasons, stats = jf.canonicalize_google_sheets_rows(
-        [
-            {
-                "sourceJobId": "sheet-1",
-                "title": "Influencer-marketing",
-                "company": "Example Games",
-                "jobLink": job_link,
-                "sector": "Game",
-            }
-        ],
+        [make_test_jobs_fetcher_google_sheets_category_links_193(job_link)],
         source="google_sheets",
         fetched_at="2026-05-22T00:00:00+00:00",
         title_hydration_resolver=jf.GoogleSheetsProviderTitleResolver(
@@ -293,15 +242,7 @@ def test_google_sheets_category_status_resolver_error_does_not_drop() -> None:
     )
 
     canonical_rows, drop_reasons, stats = jf.canonicalize_google_sheets_rows(
-        [
-            {
-                "sourceJobId": "sheet-1",
-                "title": "Influencer-marketing",
-                "company": "Example Games",
-                "jobLink": job_link,
-                "sector": "Game",
-            }
-        ],
+        [make_test_jobs_fetcher_google_sheets_category_links_193(job_link)],
         source="google_sheets",
         fetched_at="2026-05-22T00:00:00+00:00",
         category_link_status_resolver=resolver,

@@ -12,6 +12,10 @@ from src.source_discovery.directory_adapter_templates import (
     run_directory_entry_selection_scan,
     run_directory_website_scan,
 )
+from tests.helpers.inline_discovery_builders import (
+    make_source_discovery_test_directory_adapter_templates_381,
+)
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 
 
@@ -273,19 +277,17 @@ def test_run_directory_website_scan_builds_fetch_jobs_and_merges_rows() -> None:
         required_fields=("studio",),
     )
 
-    assert [job["url"] for job in captured_jobs] == [
-        "https://first.example.com",
-        "https://second.example.com",
-    ]
+    assert [job["url"] for job in captured_jobs] == _fixture_json(
+        "inline/source_discovery/test_directory_adapter_templates_276.json"
+    )
     assert all(job["adapter"] == "gameprog" for job in captured_jobs)
     assert row["providerCandidates"] == [{"adapter": "greenhouse", "studio": "First"}]
     assert row["failures"] == [{"adapter": "gameprog", "stage": "website_fetch"}]
     assert row["summary"]["websiteFetchJobs"] == 2
     assert row["summary"]["websiteFetchFailures"] == 1
-    assert row["progress"]["completedUrlIdentities"] == [
-        "https://first.example.com",
-        "https://second.example.com",
-    ]
+    assert row["progress"]["completedUrlIdentities"] == _fixture_json(
+        "inline/source_discovery/test_directory_adapter_templates_276.json"
+    )
     assert "websiteFetchMs" in batch_timing
     assert "candidateAnalysisMs" in batch_timing
 
@@ -378,9 +380,8 @@ def test_run_directory_adapter_website_scan_resolves_common_setup() -> None:
         failure_stage="website_fetch",
         fetcher=lambda *_args: "",
         fetch_pages=fake_fetch_pages,
-        resolve_fetch_limits=lambda cfg: (
-            int(cfg["fetchConcurrency"]),
-            int(cfg["perHostConcurrency"]),
+        resolve_fetch_limits=lambda cfg: make_source_discovery_test_directory_adapter_templates_381(
+            int, cfg
         ),
         progress_label="Gameprog website fetch",
         analyze_result=lambda _result: {},
@@ -467,9 +468,8 @@ def test_run_directory_entry_selection_scan_preserves_selected_rows_and_initial_
         failure_stage="website_fetch",
         fetcher=lambda *_args: "",
         fetch_pages=fake_fetch_pages,
-        resolve_fetch_limits=lambda cfg: (
-            int(cfg["fetchConcurrency"]),
-            int(cfg["perHostConcurrency"]),
+        resolve_fetch_limits=lambda cfg: make_source_discovery_test_directory_adapter_templates_381(
+            int, cfg
         ),
         progress_label="Gameprog website fetch",
         analyze_result=lambda _result: {

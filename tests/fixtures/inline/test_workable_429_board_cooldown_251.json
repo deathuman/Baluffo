@@ -1,0 +1,4 @@
+{
+  "cacheDecision": "cooldown_skip",
+  "cacheDecisionReason": "rate_limit_cooldown"
+}

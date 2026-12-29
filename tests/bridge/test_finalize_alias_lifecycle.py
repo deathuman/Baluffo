@@ -25,6 +25,9 @@ from src.jobs.state_lifecycle_normalization import (
 from src.pipeline_io import write_atomic_if_changed
 from src.shared.json_io import read_json
 from src.storage import BaluffoStore, JobRuntimeStore
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_finalize_alias_lifecycle_167,
+)
 from tests.helpers.pipeline_store_shapes import lifecycle_entry_for_row, make_store_row
 
 
@@ -164,10 +167,7 @@ def _seed_publish_state(
     include_missing_active: bool,
 ) -> tuple[Path, list[dict], list[dict]]:
     data_dir = tmp_path / "data"
-    live_rows = [
-        make_store_row("availability_live_1", index=1),
-        make_store_row("availability_live_2", index=2),
-    ]
+    live_rows = make_bridge_test_finalize_alias_lifecycle_167(make_store_row)
     store = BaluffoStore(data_dir)
     request.addfinalizer(store.close)
     store.set_authority_mode("jobsFeed", "sqlite", reason="test-seed")

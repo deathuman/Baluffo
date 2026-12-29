@@ -5,6 +5,10 @@ from types import SimpleNamespace
 
 from src import admin_bridge
 from src.bridge import sync_service as sync_service_module
+from tests.helpers.inline_admin_builders import (
+    make_admin_test_admin_bridge_service_holder_88,
+    make_admin_test_admin_bridge_service_holder_157,
+)
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
 
 
@@ -85,11 +89,7 @@ def test_registry_service_is_owned_by_bridge_services_holder(
 ) -> None:
     data_dir = admin_bridge_entrypoint_root / "data"
     admin_bridge.configure_runtime_paths(_runtime_config(admin_bridge_entrypoint_root, data_dir))
-    expected_paths = (
-        Path(admin_bridge.ACTIVE_PATH),
-        Path(admin_bridge.PENDING_PATH),
-        Path(admin_bridge.REJECTED_PATH),
-    )
+    expected_paths = make_admin_test_admin_bridge_service_holder_88(Path, admin_bridge)
 
     service = admin_bridge._get_registry_service()
 
@@ -105,11 +105,7 @@ def test_registry_service_holder_reuses_existing_service(
 ) -> None:
     data_dir = admin_bridge_entrypoint_root / "data"
     admin_bridge.configure_runtime_paths(_runtime_config(admin_bridge_entrypoint_root, data_dir))
-    expected_paths = (
-        Path(admin_bridge.ACTIVE_PATH),
-        Path(admin_bridge.PENDING_PATH),
-        Path(admin_bridge.REJECTED_PATH),
-    )
+    expected_paths = make_admin_test_admin_bridge_service_holder_88(Path, admin_bridge)
     holder_service = SimpleNamespace(name="holder-registry-service")
     admin_bridge.BRIDGE_SERVICES.reset_registry_service()
     admin_bridge.BRIDGE_SERVICES.registry_service = holder_service
@@ -142,10 +138,9 @@ def test_runtime_path_reconfiguration_resets_registry_holder(
     second_service = admin_bridge._get_registry_service()
     assert second_service is not first_service
     assert admin_bridge.BRIDGE_SERVICES.registry_service is second_service
-    assert admin_bridge.BRIDGE_SERVICES.registry_service_paths == (
-        Path(admin_bridge.ACTIVE_PATH),
-        Path(admin_bridge.PENDING_PATH),
-        Path(admin_bridge.REJECTED_PATH),
+    assert (
+        admin_bridge.BRIDGE_SERVICES.registry_service_paths
+        == make_admin_test_admin_bridge_service_holder_88(Path, admin_bridge)
     )
 
 
@@ -154,13 +149,7 @@ def test_discovery_service_is_owned_by_bridge_services_holder(
 ) -> None:
     data_dir = admin_bridge_entrypoint_root / "data"
     admin_bridge.configure_runtime_paths(_runtime_config(admin_bridge_entrypoint_root, data_dir))
-    expected_paths = (
-        Path(admin_bridge.DISCOVERY_REPORT_PATH),
-        Path(admin_bridge.DISCOVERY_CANDIDATES_PATH),
-        Path(admin_bridge.PENDING_PATH),
-        Path(admin_bridge.TOMBSTONES_PATH),
-        Path(admin_bridge.DISCOVERY_LOG_PATH),
-    )
+    expected_paths = make_admin_test_admin_bridge_service_holder_157(Path, admin_bridge)
 
     service = admin_bridge._get_discovery_service()
 
@@ -176,13 +165,7 @@ def test_discovery_service_holder_reuses_existing_service(
 ) -> None:
     data_dir = admin_bridge_entrypoint_root / "data"
     admin_bridge.configure_runtime_paths(_runtime_config(admin_bridge_entrypoint_root, data_dir))
-    expected_paths = (
-        Path(admin_bridge.DISCOVERY_REPORT_PATH),
-        Path(admin_bridge.DISCOVERY_CANDIDATES_PATH),
-        Path(admin_bridge.PENDING_PATH),
-        Path(admin_bridge.TOMBSTONES_PATH),
-        Path(admin_bridge.DISCOVERY_LOG_PATH),
-    )
+    expected_paths = make_admin_test_admin_bridge_service_holder_157(Path, admin_bridge)
     holder_service = SimpleNamespace(name="holder-discovery-service")
     admin_bridge.BRIDGE_SERVICES.reset_discovery_service()
     admin_bridge.BRIDGE_SERVICES.discovery_service = holder_service
@@ -215,12 +198,9 @@ def test_runtime_path_reconfiguration_resets_discovery_holder(
     second_service = admin_bridge._get_discovery_service()
     assert second_service is not first_service
     assert admin_bridge.BRIDGE_SERVICES.discovery_service is second_service
-    assert admin_bridge.BRIDGE_SERVICES.discovery_service_paths == (
-        Path(admin_bridge.DISCOVERY_REPORT_PATH),
-        Path(admin_bridge.DISCOVERY_CANDIDATES_PATH),
-        Path(admin_bridge.PENDING_PATH),
-        Path(admin_bridge.TOMBSTONES_PATH),
-        Path(admin_bridge.DISCOVERY_LOG_PATH),
+    assert (
+        admin_bridge.BRIDGE_SERVICES.discovery_service_paths
+        == make_admin_test_admin_bridge_service_holder_157(Path, admin_bridge)
     )
 
 

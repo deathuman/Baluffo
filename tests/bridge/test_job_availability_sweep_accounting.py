@@ -18,6 +18,10 @@ from src.jobs.state_lifecycle_normalization import (
 from src.shared.json_io import read_json
 from src.shared.utils import now_iso
 from src.storage import BaluffoStore, JobRuntimeStore
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_job_availability_sweep_accounting_39,
+    make_bridge_test_job_availability_sweep_accounting_52,
+)
 from tests.helpers.jobs_rows import canonical_feed_row
 from tests.helpers.pipeline_store_shapes import wait_for_sweep
 
@@ -36,24 +40,11 @@ def _write_sweep_fixture(tmp_path: Path, row_count: int) -> tuple[Path, dict[str
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     lifecycle = {
-        f"job-{index}": {
-            "status": "active",
-            "availabilityId": f"availability_{index}",
-            "availabilityStatus": "available",
-            "availabilityVerifiedAt": "2026-07-01T10:00:00+00:00",
-            "title": f"Role {index}",
-            "company": "Studio",
-            "jobLink": f"https://accounting.example/jobs/{index}",
-            "source": "fixture",
-        }
+        f"job-{index}": make_bridge_test_job_availability_sweep_accounting_39(index)
         for index in range(row_count)
     }
     feed_rows = [
-        {
-            **canonical_feed_row(f"availability_{index}"),
-            "id": f"job-{index}",
-            "jobLink": f"https://accounting.example/jobs/{index}",
-        }
+        make_bridge_test_job_availability_sweep_accounting_52(canonical_feed_row, index)
         for index in range(row_count)
     ]
     write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)
@@ -177,24 +168,11 @@ def test_heartbeat_and_task_row_show_closed_count_after_first_closure_commit(
     data_dir.mkdir()
     row_count = 3
     lifecycle = {
-        f"job-{index}": {
-            "status": "active",
-            "availabilityId": f"availability_{index}",
-            "availabilityStatus": "available",
-            "availabilityVerifiedAt": "2026-07-01T10:00:00+00:00",
-            "title": f"Role {index}",
-            "company": "Studio",
-            "jobLink": f"https://accounting.example/jobs/{index}",
-            "source": "fixture",
-        }
+        f"job-{index}": make_bridge_test_job_availability_sweep_accounting_39(index)
         for index in range(row_count)
     }
     feed_rows = [
-        {
-            **canonical_feed_row(f"availability_{index}"),
-            "id": f"job-{index}",
-            "jobLink": f"https://accounting.example/jobs/{index}",
-        }
+        make_bridge_test_job_availability_sweep_accounting_52(canonical_feed_row, index)
         for index in range(row_count)
     ]
     write_job_lifecycle_state(data_dir / "jobs-lifecycle-state.json", lifecycle)

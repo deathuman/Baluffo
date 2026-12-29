@@ -8,20 +8,13 @@ from src.jobs.fetch_failure_retirement import (
     ZERO_KEPT_RETIREMENT_THRESHOLD,
     select_fetch_failure_retirement_candidates,
 )
+from tests.helpers.inline_root_builders import (
+    make_test_fetch_failure_retirement_single_failure_9,
+)
 
 
 def _static_row(url: str, name: str) -> dict[str, Any]:
-    return {
-        "id": f"static:listing_url:{url}",
-        "name": name,
-        "adapter": "static",
-        "studio": name,
-        "listing_url": url,
-        "careersUrl": url,
-        "enabledByDefault": True,
-        "registryState": "active",
-        "hiddenFromDefault": False,
-    }
+    return make_test_fetch_failure_retirement_single_failure_9(url, name)
 
 
 def test_selector_retires_chronic_zero_kept_never_kept_rows() -> None:

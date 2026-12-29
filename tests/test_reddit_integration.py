@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from tests.helpers.job_fixtures import _fixture_json
+
 
 def test_complete_reddit_implementation():
     """Test the committed Reddit pilot config and error handling settings."""
@@ -18,14 +20,7 @@ def test_complete_reddit_implementation():
     subreddits = reddit_config.get("subreddits") or []
 
     assert reddit_config.get("enabled") is True, "Expected Reddit polling to be enabled"
-    expected_subreddits = [
-        "gamedev",
-        "gameDevClassifieds",
-        "gamedevjobs",
-        "INAT",
-        "gamejobs",
-        "indiegaming",
-    ]
+    expected_subreddits = _fixture_json("inline/test_reddit_adapter_105.json")
     assert len(subreddits) == len(expected_subreddits), (
         f"Expected {len(expected_subreddits)} subreddits, got {len(subreddits)}"
     )

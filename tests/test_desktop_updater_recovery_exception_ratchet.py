@@ -6,6 +6,7 @@ import pytest
 from src.ship import desktop_update_shared as du_shared
 from src.ship import desktop_update_state as update_state
 from src.ship import desktop_updater_install as updater
+from tests.helpers.inline_root_builders import make_test_desktop_updater_248
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -22,15 +23,7 @@ def _verifying_recovery_context(
     zip_path.write_text("zip", encoding="utf-8")
     update_state.save_status(
         paths,
-        {
-            **update_state.default_status_payload(current_version="0.1.0"),
-            "installState": "verifying",
-            "installStage": "verifying",
-            "downloadState": "downloaded",
-            "downloadedZipPath": str(zip_path),
-            "rollbackPath": str(rollback_root),
-            "targetVersion": "1.4.0",
-        },
+        make_test_desktop_updater_248(update_state, str, zip_path, rollback_root),
     )
     return install_root, ship_root, paths, rollback_root, {"targetVersion": "1.4.0"}
 

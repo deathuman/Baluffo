@@ -1,0 +1,12 @@
+{
+  "status": "passed",
+  "details": {
+    "repair": {
+      "action": "restore-snapshot",
+      "snapshotRemoved": true
+    },
+    "relaunchHealth": {
+      "startupReady": true
+    }
+  }
+}

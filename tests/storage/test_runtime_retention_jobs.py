@@ -8,24 +8,14 @@ import pytest
 from src.storage import BaluffoStore, JobRuntimeStore
 from src.storage.retention_cancel import RetentionCancelled
 from src.storage.runtime_retention import preview_runtime_retention, run_runtime_retention
+from tests.helpers.inline_discovery_builders import (
+    make_storage_test_job_runtime_preview_12,
+)
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
 def _row(index: int) -> dict[str, object]:
-    return {
-        "id": index,
-        "title": f"Job {index}",
-        "company": "Studio",
-        "city": "Amsterdam",
-        "country": "Netherlands",
-        "jobLink": f"https://example.test/jobs/{index}",
-        "source": "Example",
-        "sourceJobId": f"job-{index}",
-        "status": "active",
-        "firstSeenAt": "2026-11-11T10:00:00Z",
-        "lastSeenAt": "2026-11-11T10:00:00Z",
-        "sourceBundle": [],
-    }
+    return make_storage_test_job_runtime_preview_12(index)
 
 
 def _replace_generations(store: BaluffoStore, count: int) -> list[str]:

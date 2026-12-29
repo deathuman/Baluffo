@@ -26,6 +26,9 @@ from src.jobs.adapters.static_runtime_support import (
     StaticSourceRuntimeConfig,
     build_static_entry_report,
 )
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_static_test_provisional_card_fallback_41,
+)
 
 # A genuinely flagged title under the NARROWED classifier (the bandai CJK
 # shapes stopped flagging when the language-switch fallback was fixed — that
@@ -38,13 +41,7 @@ IMPROBABLE_LINK = "https://hrmos.co/pages/bandainamcostudios/about"
 
 def _make_static_context() -> StaticSourceContext:
     source_name = "Bandai Namco Studios (GameDevMap)"
-    source: dict[str, Any] = {
-        "name": source_name,
-        "company": source_name,
-        "studio": "Bandai Namco Studios",
-        "pages": ["https://www.bandainamcostudios.com/recruit/career"],
-        "id": "static:listing_url:https://www.bandainamcostudios.com/recruit/career",
-    }
+    source: dict[str, Any] = make_jobs_static_test_provisional_card_fallback_41(source_name)
     run_deps = StaticRunDeps(
         fetch_text=lambda _url, _timeout: "",
         timeout_s=5,

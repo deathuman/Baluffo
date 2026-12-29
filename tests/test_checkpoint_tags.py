@@ -4,6 +4,10 @@ import json
 import subprocess
 from pathlib import Path
 
+from tests.helpers.inline_root_builders import (
+    make_test_checkpoint_tags_63,
+    make_test_checkpoint_tags_76,
+)
 from tools.check_checkpoint_tags import (
     Checkpoint,
     build_move_entry,
@@ -60,11 +64,7 @@ def test_newest_rollback_tag_uses_the_date_not_the_tag_order() -> None:
 
 
 def test_valid_checkpoint_pair_names_one_main_commit() -> None:
-    tags = {
-        "last-known-good": NEW,
-        "rollback-2026-11-25": OLD,
-        "rollback-2026-11-30": NEW,
-    }
+    tags = make_test_checkpoint_tags_63(NEW, OLD)
 
     errors, checkpoint = validate_checkpoint_tags(tags, MAIN, _all_on_main)
 
@@ -73,18 +73,11 @@ def test_valid_checkpoint_pair_names_one_main_commit() -> None:
     assert checkpoint.last_known_good == NEW
     assert checkpoint.rollback_tag == "rollback-2026-11-30"
     assert checkpoint.commit == NEW
-    assert checkpoint.tags == {
-        "last-known-good": NEW,
-        "rollback-2026-11-30": NEW,
-    }
+    assert checkpoint.tags == make_test_checkpoint_tags_76(NEW)
 
 
 def test_off_main_rollback_tag_is_rejected() -> None:
-    tags = {
-        "last-known-good": NEW,
-        "rollback-2026-11-25": OLD,
-        "rollback-2026-11-30": NEW,
-    }
+    tags = make_test_checkpoint_tags_63(NEW, OLD)
 
     errors, checkpoint = validate_checkpoint_tags(
         tags,
@@ -123,10 +116,7 @@ def test_move_entry_records_both_a_move_and_a_new_rollback_tag() -> None:
         "last-known-good": OLD,
         "rollback-2026-11-25": OLD,
     }
-    current = {
-        "last-known-good": NEW,
-        "rollback-2026-11-30": NEW,
-    }
+    current = make_test_checkpoint_tags_76(NEW)
 
     entry = build_move_entry(
         previous,

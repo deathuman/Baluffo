@@ -4,6 +4,9 @@ import json
 from pathlib import Path
 from typing import Any, cast
 
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_source_registry_duplicate_url_guardrail_57,
+)
 from tools.repo_health import source_registry_duplicate_url_policy as policy
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,10 +57,7 @@ def test_canonicalize_uses_listing_url_when_no_board_url() -> None:
 
 
 def test_flags_twin_active_rows_sharing_canonicalized_url() -> None:
-    rows = [
-        _row("static:listing_url:https://a4vr.com/jobs", "https://a4vr.com/jobs"),
-        _row("static:listing_url:https://www.a4vr.com/jobs/", "https://www.a4vr.com/jobs/"),
-    ]
+    rows = make_test_source_registry_duplicate_url_guardrail_57(_row)
     failures = policy.list_active_url_collisions(rows)
     assert len(failures) == 1
     assert "a4vr.com/jobs" in failures[0]
@@ -79,10 +79,7 @@ def test_distinct_pages_do_not_fail() -> None:
 
 def test_known_collisions_are_grandfathered() -> None:
     canonical = "a4vr.com/jobs"
-    rows = [
-        _row("static:listing_url:https://a4vr.com/jobs", "https://a4vr.com/jobs"),
-        _row("static:listing_url:https://www.a4vr.com/jobs/", "https://www.a4vr.com/jobs/"),
-    ]
+    rows = make_test_source_registry_duplicate_url_guardrail_57(_row)
     assert policy.list_active_url_collisions(rows, known_urls=[canonical]) == []
 
 

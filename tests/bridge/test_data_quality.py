@@ -19,6 +19,7 @@ from src.bridge.task_launch_fetch_lifecycle import (
 )
 from src.bridge.task_lifecycle import TaskLifecycleService
 from src.jobs.data_quality_check import DATA_QUALITY_ISSUE_KEYS, DATA_QUALITY_LATEST_FILENAME
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 from tests.helpers.ops_api import make_ops_api
 from tests.helpers.pipeline_service_factory import make_pipeline_service
@@ -40,15 +41,7 @@ def _load(path: Path, default: Any) -> Any:
 
 
 def _row(**overrides: Any) -> dict[str, Any]:
-    row: dict[str, Any] = {
-        "title": "Gameplay Engineer",
-        "company": "Acme Games",
-        "city": "Berlin",
-        "country": "Germany",
-        "locationSummary": "Berlin, Germany",
-        "locations": [{"city": "Berlin", "country": "Germany"}],
-        "jobLink": "https://example.test/jobs/1",
-    }
+    row: dict[str, Any] = _fixture_json("inline/bridge/test_data_quality_43.json")
     row.update(overrides)
     return row
 

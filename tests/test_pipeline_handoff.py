@@ -9,6 +9,9 @@ from typing import Any, cast
 import pytest
 
 from src.bridge.pipeline_service import PipelineRuntime, PipelineService
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_pipeline_execution_worker_lifecycle_96,
+)
 from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.report_state import make_parse_iso
 
@@ -78,10 +81,7 @@ def make_service(
         wait_for_sync_completion=lambda x, y: {"status": "ok", "summary": {}},
         discovery_report_path=tmp_path / "discovery-report.json",
         fetch_report_path=tmp_path / "fetch-report.json",
-        trigger_discovery_task=lambda **kw: (
-            200,
-            {"started": True, "runId": "discovery_1", "startedAt": "2026-03-22T12:00:00Z"},
-        ),
+        trigger_discovery_task=lambda **kw: make_test_pipeline_execution_worker_lifecycle_96(),
         start_fetcher_task=start_fetcher_task,
         start_sync_task=lambda action, reason, automatic: {"started": True, "runId": "sync-123"},
         get_app_version=lambda: "1.0.0",

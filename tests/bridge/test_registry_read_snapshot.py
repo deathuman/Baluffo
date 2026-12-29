@@ -18,6 +18,7 @@ from src.source_registry_read_view import apply_registry_read_view
 from src.storage.baluffo_store import DEFAULT_DB_NAME, BaluffoStore, BaluffoStoreError
 from src.storage.source_registry_runtime import SourceRegistryRuntimeStore
 from tests.bridge.test_registry_conflict_auto_demote_route import _safe_auto_demote_state
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.registry_state import registry_paths as _paths
 from tests.helpers.registry_state import write_registry_state as _write_state
 
@@ -51,11 +52,7 @@ def test_read_view_snapshot_pins_current_generation_and_separates_raw_rows(
         )
     paths = _write_state(
         tmp_path,
-        {
-            "active": [{"id": "json-only", "name": "JSON", "adapter": "static"}],
-            "pending": [],
-            "rejected": [],
-        },
+        _fixture_json("inline/bridge/test_registry_read_snapshot_54.json"),
     )
 
     view, authority, snapshot = load_registry_read_view_with_snapshot(
@@ -127,11 +124,7 @@ def test_read_view_snapshot_refuses_sqlite_without_generation_and_does_not_seed(
         assert SourceRegistryRuntimeStore(store).current_generation() == ""
     paths = _write_state(
         tmp_path,
-        {
-            "active": [{"id": "json-only", "name": "JSON", "adapter": "static"}],
-            "pending": [],
-            "rejected": [],
-        },
+        _fixture_json("inline/bridge/test_registry_read_snapshot_54.json"),
     )
     bucket_reads: list[Path] = []
 
@@ -156,11 +149,7 @@ def test_read_view_snapshot_refuses_sqlite_without_generation_and_does_not_seed(
 def test_read_view_snapshot_refuses_damaged_sqlite_store(tmp_path: Path) -> None:
     paths = _write_state(
         tmp_path,
-        {
-            "active": [{"id": "json-only", "name": "JSON", "adapter": "static"}],
-            "pending": [],
-            "rejected": [],
-        },
+        _fixture_json("inline/bridge/test_registry_read_snapshot_54.json"),
     )
     (tmp_path / DEFAULT_DB_NAME).write_bytes(b"not a sqlite database")
     active_before = paths["active"].read_bytes()
@@ -189,11 +178,7 @@ def test_read_view_snapshot_refuses_uninitialized_sqlite_store_without_mutating(
 ) -> None:
     paths = _write_state(
         tmp_path,
-        {
-            "active": [{"id": "json-only", "name": "JSON", "adapter": "static"}],
-            "pending": [],
-            "rejected": [],
-        },
+        _fixture_json("inline/bridge/test_registry_read_snapshot_54.json"),
     )
     db_path = tmp_path / DEFAULT_DB_NAME
     db_path.write_bytes(b"")

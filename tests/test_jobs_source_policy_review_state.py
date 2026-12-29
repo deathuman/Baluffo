@@ -19,6 +19,12 @@ from src.jobs.common.contracts_static_suppression_policy import (
 )
 from src.jobs.common.registry_defaults import REDUNDANT_STATIC_IF_PROVIDER
 from src.jobs.pipeline_loader_selection import apply_dynamic_redundant_static_exclusions
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_jobs_dynamic_static_suppression_78,
+    make_test_jobs_dynamic_static_suppression_231,
+    make_test_jobs_source_policy_review_state_154,
+    make_test_jobs_source_policy_review_state_166,
+)
 from tests.helpers.jobs_rows import excluded_report
 from tests.helpers.source_loaders import make_provider_loader
 from tests.helpers.temp_paths import workspace_tmpdir
@@ -151,11 +157,9 @@ def test_snooze_requires_parseable_until_and_does_not_set_override() -> None:
 def test_force_pause_and_clear_override_are_reversible() -> None:
     artifact, pair = apply_source_policy_review_action(
         prior_artifact={},
-        action_payload={
-            "action": "force_pause",
-            "staticSourceId": STATIC_SOURCE_ID,
-            "providerSourceId": PROVIDER_SOURCE_NAME,
-        },
+        action_payload=make_test_jobs_source_policy_review_state_154(
+            STATIC_SOURCE_ID, PROVIDER_SOURCE_NAME
+        ),
         updated_at="2026-04-30T10:00:00Z",
     )
     assert pair["manualSuppressionOverride"] == "force_pause"
@@ -163,11 +167,9 @@ def test_force_pause_and_clear_override_are_reversible() -> None:
 
     artifact, pair = apply_source_policy_review_action(
         prior_artifact=artifact,
-        action_payload={
-            "action": "clear_override",
-            "staticSourceId": STATIC_SOURCE_ID,
-            "providerSourceId": PROVIDER_SOURCE_NAME,
-        },
+        action_payload=make_test_jobs_source_policy_review_state_166(
+            STATIC_SOURCE_ID, PROVIDER_SOURCE_NAME
+        ),
         updated_at="2026-04-30T11:00:00Z",
     )
     assert pair["manualSuppressionOverride"] == "none"
@@ -177,18 +179,15 @@ def test_force_pause_and_clear_override_are_reversible() -> None:
 def test_force_pause_pauses_otherwise_safe_dynamic_suppression() -> None:
     review_state, _pair = apply_source_policy_review_action(
         prior_artifact={},
-        action_payload={
-            "action": "force_pause",
-            "staticSourceId": STATIC_SOURCE_ID,
-            "providerSourceId": PROVIDER_SOURCE_NAME,
-        },
+        action_payload=make_test_jobs_source_policy_review_state_154(
+            STATIC_SOURCE_ID, PROVIDER_SOURCE_NAME
+        ),
         updated_at="2026-04-30T10:00:00Z",
     )
     filtered, excluded, policy = apply_dynamic_redundant_static_exclusions(
-        [
-            ("greenhouse_boards", lambda **_: []),
-            (STATIC_SOURCE_NAME, lambda **_: []),
-        ],
+        make_test_jobs_dynamic_static_suppression_78(
+            lambda **_: [], STATIC_SOURCE_NAME, lambda **_: []
+        ),
         source_state_rows=_eligible_provider_state(),
         build_excluded_source_report=_excluded_report,
         source_report_meta={"greenhouse_boards": {"adapter": "greenhouse"}},
@@ -206,18 +205,15 @@ def test_force_pause_pauses_otherwise_safe_dynamic_suppression() -> None:
 def test_clear_override_restores_normal_safe_suppression() -> None:
     review_state, _pair = apply_source_policy_review_action(
         prior_artifact={},
-        action_payload={
-            "action": "clear_override",
-            "staticSourceId": STATIC_SOURCE_ID,
-            "providerSourceId": PROVIDER_SOURCE_NAME,
-        },
+        action_payload=make_test_jobs_source_policy_review_state_166(
+            STATIC_SOURCE_ID, PROVIDER_SOURCE_NAME
+        ),
         updated_at="2026-04-30T10:00:00Z",
     )
     filtered, excluded, policy = apply_dynamic_redundant_static_exclusions(
-        [
-            ("greenhouse_boards", lambda **_: []),
-            (STATIC_SOURCE_NAME, lambda **_: []),
-        ],
+        make_test_jobs_dynamic_static_suppression_78(
+            lambda **_: [], STATIC_SOURCE_NAME, lambda **_: []
+        ),
         source_state_rows=_eligible_provider_state(),
         build_excluded_source_report=_excluded_report,
         source_report_meta={"greenhouse_boards": {"adapter": "greenhouse"}},
@@ -235,11 +231,9 @@ def test_clear_override_restores_normal_safe_suppression() -> None:
 def test_recommendation_artifact_merges_review_state_without_changing_evidence() -> None:
     review_state, _pair = apply_source_policy_review_action(
         prior_artifact={},
-        action_payload={
-            "action": "force_pause",
-            "staticSourceId": STATIC_SOURCE_ID,
-            "providerSourceId": PROVIDER_SOURCE_NAME,
-        },
+        action_payload=make_test_jobs_source_policy_review_state_154(
+            STATIC_SOURCE_ID, PROVIDER_SOURCE_NAME
+        ),
         updated_at="2026-04-30T10:00:00Z",
     )
     artifact = build_source_policy_recommendations_artifact(
@@ -327,20 +321,17 @@ def test_pipeline_force_pause_does_not_mutate_registry_or_static_rules() -> None
             )
             review_state, _pair = apply_source_policy_review_action(
                 prior_artifact={},
-                action_payload={
-                    "action": "force_pause",
-                    "staticSourceId": STATIC_SOURCE_ID,
-                    "providerSourceId": PROVIDER_SOURCE_NAME,
-                },
+                action_payload=make_test_jobs_source_policy_review_state_154(
+                    STATIC_SOURCE_ID, PROVIDER_SOURCE_NAME
+                ),
                 updated_at="2026-04-30T10:00:00Z",
             )
             (out / "source-policy-review-state.json").write_text(
                 json.dumps(review_state), encoding="utf-8"
             )
-            jf.default_source_loaders = lambda **_: [
-                ("greenhouse_boards", provider_loader),
-                (STATIC_SOURCE_NAME, static_loader),
-            ]
+            jf.default_source_loaders = lambda **_: make_test_jobs_dynamic_static_suppression_231(
+                provider_loader, STATIC_SOURCE_NAME, static_loader
+            )
 
             report = jf.run_pipeline(output_dir=out, show_progress=False, force_refresh_all=True)
             pending_registry_after = json.loads(pending_registry_path.read_text(encoding="utf-8"))

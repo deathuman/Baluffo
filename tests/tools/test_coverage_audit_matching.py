@@ -22,6 +22,8 @@ from types import ModuleType
 
 import pytest
 
+from tests.helpers.job_fixtures import _fixture_json
+
 _ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
     "coverage_audit", _ROOT / "tools" / "coverage_audit.py"
@@ -33,13 +35,7 @@ _spec.loader.exec_module(audit_mod)
 
 
 def _gji(**overrides: object) -> dict[str, object]:
-    row: dict[str, object] = {
-        "title": "Technical Artist",
-        "company": "Example Studio",
-        "country": "FR",
-        "source_ats": "greenhouse",
-        "source_url": "https://job-boards.greenhouse.io/example/jobs/1",
-    }
+    row: dict[str, object] = _fixture_json("inline/tools/test_coverage_audit_93.json")
     row.update(overrides)
     return row
 

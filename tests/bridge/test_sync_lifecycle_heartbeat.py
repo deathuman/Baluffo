@@ -23,6 +23,9 @@ from tests.bridge.test_sync_service import (
     _FakeSourceSync,
     _TaskLifecycle,
 )
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_discovery_lifecycle_stall_469,
+)
 from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -183,15 +186,7 @@ def test_sync_heartbeat_resumes_after_a_progress_stall(monkeypatch: Any) -> None
 
 
 def _sync_row(*, run_id: str, task_type: str, heartbeat_at: str) -> dict[str, Any]:
-    return {
-        "runId": run_id,
-        "taskType": task_type,
-        "status": "running",
-        "ownerKind": "process",
-        "ownerPid": 123,
-        "startedAt": heartbeat_at,
-        "heartbeatAt": heartbeat_at,
-    }
+    return make_bridge_test_discovery_lifecycle_stall_469(run_id, task_type, heartbeat_at)
 
 
 def _read_rows(tmp_path: Path) -> dict[str, dict[str, Any]]:

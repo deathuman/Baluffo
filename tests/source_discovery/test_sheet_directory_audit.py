@@ -7,6 +7,9 @@ from typing import Any
 import pytest
 
 from src.source_discovery import directory_audit
+from tests.helpers.inline_discovery_builders import (
+    make_source_discovery_test_container_audit_paths_35,
+)
 from tests.helpers.jobs_rows import sheet_csv
 from tests.helpers.report_state import fetch_from
 
@@ -29,10 +32,9 @@ def _audit_config(
     *,
     recovery_enabled: bool | None = None,
 ) -> dict[str, object]:
-    sheet_config: dict[str, object] = {
-        "activeAuditPath": audit_path,
-        "activeAuditTtlMinutes": 60,
-    }
+    sheet_config: dict[str, object] = make_source_discovery_test_container_audit_paths_35(
+        audit_path
+    )
     if recovery_enabled is not None:
         sheet_config["activeAuditRecoveryEnabled"] = bool(recovery_enabled)
     return {

@@ -10,6 +10,12 @@ import pytest
 from src.source_discovery import gameprog
 from src.source_discovery.orchestrator_generation import _scan_gameprog
 from src.source_discovery.orchestrator_runtime import DiscoveryRunDeps
+from tests.helpers.inline_discovery_builders import (
+    make_source_discovery_test_directory_audit_report_visibility_40,
+    make_source_discovery_test_gameprog_directory_audit_39,
+    make_source_discovery_test_gameprog_directory_audit_344,
+)
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.report_state import fetch_from
 
 from ._helpers import sd, workspace_tmpdir
@@ -36,14 +42,7 @@ def test_gameprog_audit_missing_artifact_executes_and_writes_boundaries(monkeypa
     with workspace_tmpdir("gameprog-audit-missing") as root:
         audit_path = root / "gameprog-audit.json"
         config = {
-            "gameprog": {
-                "enabled": True,
-                "activeAuditPath": str(audit_path),
-                "activeAuditTtlMinutes": 60,
-                "teamsUrl": "https://gameprog.it/teams.json",
-                "websiteOnlyFallback": True,
-                "maxStudios": 1,
-            }
+            "gameprog": make_source_discovery_test_gameprog_directory_audit_39(str, audit_path)
         }
 
         scan_result = {}
@@ -104,14 +103,7 @@ def test_gameprog_public_discovery_uses_audit_path_by_default() -> None:
     with workspace_tmpdir("gameprog-audit-default-enabled") as root:
         audit_path = root / "gameprog-audit.json"
         config = {
-            "gameprog": {
-                "enabled": True,
-                "activeAuditPath": str(audit_path),
-                "activeAuditTtlMinutes": 60,
-                "teamsUrl": "https://gameprog.it/teams.json",
-                "websiteOnlyFallback": True,
-                "maxStudios": 1,
-            }
+            "gameprog": make_source_discovery_test_gameprog_directory_audit_39(str, audit_path)
         }
 
         provider_rows, static_rows, failures = sd.discover_gameprog_candidates(
@@ -180,14 +172,7 @@ def test_gameprog_audit_reuses_fresh_completed_artifact_without_network_work() -
     with workspace_tmpdir("gameprog-audit-reuse") as root:
         audit_path = root / "gameprog-audit.json"
         config = {
-            "gameprog": {
-                "enabled": True,
-                "activeAuditPath": str(audit_path),
-                "activeAuditTtlMinutes": 60,
-                "teamsUrl": "https://gameprog.it/teams.json",
-                "websiteOnlyFallback": True,
-                "maxStudios": 1,
-            }
+            "gameprog": make_source_discovery_test_gameprog_directory_audit_39(str, audit_path)
         }
         first_artifact, first_cache_hit = gameprog.run_gameprog_directory_audit(
             5,
@@ -260,14 +245,9 @@ def test_gameprog_audit_records_website_fetch_failures_in_failure_channel() -> N
     with workspace_tmpdir("gameprog-audit-failures") as root:
         audit_path = root / "gameprog-audit.json"
         config = {
-            "gameprog": {
-                "enabled": True,
-                "activeAuditPath": str(audit_path),
-                "activeAuditTtlMinutes": 60,
-                "teamsUrl": "https://gameprog.it/teams.json",
-                "websiteOnlyFallback": False,
-                "maxStudios": 1,
-            }
+            "gameprog": make_source_discovery_test_directory_audit_report_visibility_40(
+                str, audit_path
+            )
         }
         payloads = {
             "https://gameprog.it/teams.json": """[
@@ -341,26 +321,9 @@ def test_gameprog_audit_recovers_static_candidate_before_weak_fallback() -> None
     with workspace_tmpdir("gameprog-audit-recovery-static") as root:
         audit_path = root / "gameprog-audit.json"
         config = {
-            "gameprog": {
-                "enabled": True,
-                "activeAuditRecoveryEnabled": True,
-                "activeAuditPath": str(audit_path),
-                "activeAuditTtlMinutes": 60,
-                "teamsUrl": "https://gameprog.it/teams.json",
-                "websiteOnlyFallback": True,
-                "maxStudios": 1,
-            }
+            "gameprog": make_source_discovery_test_gameprog_directory_audit_344(str, audit_path)
         }
-        payloads = {
-            "https://gameprog.it/teams.json": """[
-                {"name": "Recoverable Studio", "url": "https://recover.example.com/", "place": "Rome"}
-            ]""",
-            "https://recover.example.com/": "<html><body>Recoverable Studio</body></html>",
-            "https://recover.example.com/careers": """
-                <a href="/jobs/engineer">Engineer</a><a href="/jobs/designer">Designer</a>
-            """,
-            "https://recover.example.com/jobs": "<html><body></body></html>",
-        }
+        payloads = _fixture_json("inline/source_discovery/test_gameprog_directory_audit_354.json")
 
         _provider_rows, static_rows, failures = sd.discover_gameprog_candidates(
             5,
@@ -381,15 +344,7 @@ def test_gameprog_audit_recovery_miss_keeps_existing_weak_fallback() -> None:
     with workspace_tmpdir("gameprog-audit-recovery-miss") as root:
         audit_path = root / "gameprog-audit.json"
         config = {
-            "gameprog": {
-                "enabled": True,
-                "activeAuditRecoveryEnabled": True,
-                "activeAuditPath": str(audit_path),
-                "activeAuditTtlMinutes": 60,
-                "teamsUrl": "https://gameprog.it/teams.json",
-                "websiteOnlyFallback": True,
-                "maxStudios": 1,
-            }
+            "gameprog": make_source_discovery_test_gameprog_directory_audit_344(str, audit_path)
         }
         payloads = {
             "https://gameprog.it/teams.json": """[
@@ -419,25 +374,9 @@ def test_gameprog_audit_signature_rebuilds_when_recovery_toggle_changes() -> Non
     with workspace_tmpdir("gameprog-audit-recovery-signature") as root:
         audit_path = root / "gameprog-audit.json"
         base_config = {
-            "gameprog": {
-                "enabled": True,
-                "activeAuditPath": str(audit_path),
-                "activeAuditTtlMinutes": 60,
-                "teamsUrl": "https://gameprog.it/teams.json",
-                "websiteOnlyFallback": True,
-                "maxStudios": 1,
-            }
+            "gameprog": make_source_discovery_test_gameprog_directory_audit_39(str, audit_path)
         }
-        payloads = {
-            "https://gameprog.it/teams.json": """[
-                {"name": "Recoverable Studio", "url": "https://recover.example.com/", "place": "Rome"}
-            ]""",
-            "https://recover.example.com/": "<html><body>Recoverable Studio</body></html>",
-            "https://recover.example.com/careers": """
-                <a href="/jobs/engineer">Engineer</a><a href="/jobs/designer">Designer</a>
-            """,
-            "https://recover.example.com/jobs": "<html><body></body></html>",
-        }
+        payloads = _fixture_json("inline/source_discovery/test_gameprog_directory_audit_354.json")
         disabled_config = json.loads(json.dumps(base_config))
         disabled_config["gameprog"]["activeAuditRecoveryEnabled"] = False
         enabled_config = json.loads(json.dumps(base_config))

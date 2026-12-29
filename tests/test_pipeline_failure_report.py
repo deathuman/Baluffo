@@ -17,6 +17,7 @@ from src.jobs.pipeline_bootstrap import build_pipeline_paths
 from src.jobs.pipeline_runtime_summary import PipelineTaskRuntime
 from src.jobs.preserved_run_identity import read_preserved_run_identity
 from tests.helpers import jobs_reporting
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.pipeline_setup import make_pipeline_setup
 
 
@@ -466,11 +467,7 @@ def test_failed_run_before_writing_outputs_carries_the_preserved_run_identity(
         setup=make_pipeline_setup(
             paths=paths,
             task_runtime=task_runtime,
-            previous_run_identity={
-                "runId": "fetch_original",
-                "startedAt": "2026-07-17T07:00:00+00:00",
-                "finishedAt": "2026-07-17T07:05:00+00:00",
-            },
+            previous_run_identity=_fixture_json("inline/test_pipeline_failure_report_469.json"),
         ),
         output_dir=tmp_path,
         canonical_rows=[],
@@ -490,11 +487,9 @@ def test_failed_run_before_writing_outputs_carries_the_preserved_run_identity(
         paths.report_path.with_name("jobs-fetch-report-summary.json").read_text(encoding="utf-8")
     )
     assert sidecar["summary"]["preservedRunId"] == "fetch_original"
-    assert read_preserved_run_identity(paths.report_path) == {
-        "runId": "fetch_original",
-        "startedAt": "2026-07-17T07:00:00+00:00",
-        "finishedAt": "2026-07-17T07:05:00+00:00",
-    }
+    assert read_preserved_run_identity(paths.report_path) == _fixture_json(
+        "inline/test_pipeline_failure_report_469.json"
+    )
 
 
 def test_failed_run_during_writing_outputs_drops_the_preserved_run_identity(
@@ -512,11 +507,7 @@ def test_failed_run_during_writing_outputs_drops_the_preserved_run_identity(
         setup=make_pipeline_setup(
             paths=paths,
             task_runtime=task_runtime,
-            previous_run_identity={
-                "runId": "fetch_original",
-                "startedAt": "2026-07-17T07:00:00+00:00",
-                "finishedAt": "2026-07-17T07:05:00+00:00",
-            },
+            previous_run_identity=_fixture_json("inline/test_pipeline_failure_report_469.json"),
         ),
         output_dir=tmp_path,
         canonical_rows=[],
@@ -562,11 +553,9 @@ def test_setup_crash_still_names_the_run_the_feed_preserved(
     assert report is not None
     assert report["summary"]["publishedOutputUnchanged"] is True
     assert report["summary"]["preservedRunId"] == "fetch_original"
-    assert read_preserved_run_identity(paths.report_path) == {
-        "runId": "fetch_original",
-        "startedAt": "2026-07-17T07:00:00+00:00",
-        "finishedAt": "2026-07-17T07:05:00+00:00",
-    }
+    assert read_preserved_run_identity(paths.report_path) == _fixture_json(
+        "inline/test_pipeline_failure_report_469.json"
+    )
     # A healthy read names the run and prints nothing.
     assert capfd.readouterr().err == ""
 

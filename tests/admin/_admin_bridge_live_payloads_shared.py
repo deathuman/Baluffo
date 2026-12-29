@@ -17,6 +17,11 @@ from tests.admin._runtime_helpers import (
     task_state_entry,
 )
 from tests.helpers.handoff_files import setup_report_finished_while_owner_active
+from tests.helpers.inline_admin_builders import (
+    make_admin__admin_bridge_live_payloads_shared_77,
+    make_admin__admin_bridge_live_payloads_shared_105,
+    make_admin__admin_bridge_live_payloads_shared_320,
+)
 from tests.helpers.job_fixtures import _fixture_json
 
 _setup_report_finished_while_owner_active = setup_report_finished_while_owner_active
@@ -74,15 +79,7 @@ def _setup_active_tasks_projection() -> Callable[[], None]:
     started_at = admin_bridge.now_iso()
     admin_bridge.save_json_atomic(
         admin_bridge.TASK_STATE_PATH,
-        {
-            "fetch": task_state_entry("fetch", run_id="fetch_1", started_at=started_at),
-            "discovery": task_state_entry(
-                "discovery",
-                run_id="discovery_1",
-                started_at=started_at,
-                pid=222,
-            ),
-        },
+        make_admin__admin_bridge_live_payloads_shared_77(task_state_entry, started_at),
     )
     admin_bridge.save_json_atomic(
         admin_bridge.JOBS_FETCH_REPORT_PATH,
@@ -102,15 +99,7 @@ def _setup_active_tasks_projection() -> Callable[[], None]:
         discovery_report(
             run_id="discovery_1",
             started_at=started_at,
-            task_progress={
-                **active_progress(
-                    "scanning_sources",
-                    "Scanning known careers pages",
-                    {"queuedCandidates": 3},
-                ),
-                "mode": "indeterminate",
-                "ratio": 0,
-            },
+            task_progress=make_admin__admin_bridge_live_payloads_shared_105(active_progress),
             summary={"queuedCandidateCount": 3},
         ),
     )
@@ -133,15 +122,7 @@ def _setup_active_tasks_projection() -> Callable[[], None]:
         started_at=started_at,
         owner_kind="process",
         owner_pid=222,
-        progress={
-            **active_progress(
-                "scanning_sources",
-                "Scanning known careers pages",
-                {"queuedCandidates": 3},
-            ),
-            "mode": "indeterminate",
-            "ratio": 0,
-        },
+        progress=make_admin__admin_bridge_live_payloads_shared_105(active_progress),
         summary={"queuedCandidateCount": 3},
     )
     admin_bridge.start_lifecycle_run(
@@ -208,15 +189,7 @@ def _setup_finished_reports_clear_stale_state() -> None:
     finished_at = "2026-03-08T10:05:30.000Z"
     admin_bridge.save_json_atomic(
         admin_bridge.TASK_STATE_PATH,
-        {
-            "fetch": task_state_entry("fetch", run_id="fetch_1", started_at=started_at),
-            "discovery": task_state_entry(
-                "discovery",
-                run_id="discovery_1",
-                started_at=started_at,
-                pid=222,
-            ),
-        },
+        make_admin__admin_bridge_live_payloads_shared_77(task_state_entry, started_at),
     )
     admin_bridge.save_json_atomic(
         admin_bridge.JOBS_FETCH_REPORT_PATH,
@@ -317,15 +290,7 @@ def _setup_active_owner_over_finished_history() -> None:
     )
     admin_bridge.save_json_atomic(
         admin_bridge.JOBS_FETCH_TASKS_PATH,
-        {
-            "runId": run_id,
-            "startedAt": started_at,
-            "finishedAt": "",
-            "heartbeatAt": started_at,
-            "taskProgress": {"active": True},
-            "summary": {"queued": 0, "running": 1, "ok": 0, "error": 0},
-            "tasks": [],
-        },
+        make_admin__admin_bridge_live_payloads_shared_320(run_id, started_at),
     )
     admin_bridge.save_json_atomic(
         admin_bridge.OPS_HISTORY_PATH,

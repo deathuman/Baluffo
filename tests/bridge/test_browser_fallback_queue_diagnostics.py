@@ -14,6 +14,9 @@ from src.jobs.common.browser_fallback_queue_diagnostics import (
     LEGACY_BROWSER_FALLBACK_QUEUE_FILENAME,
     build_browser_fallback_queue_diagnostics,
 )
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_browser_fallback_queue_diagnostics_75,
+)
 
 PAGE = "https://same-board.example/careers"
 
@@ -72,10 +75,7 @@ def test_diagnostics_flag_duplicate_pages_and_reader_collapse(tmp_path: Path) ->
 def test_ineligible_duplicate_page_is_reported_without_reader_collapse(tmp_path: Path) -> None:
     queue = _write_queue(
         tmp_path,
-        [
-            _queue_row("static:parser", classification="parse_error"),
-            _queue_row("static:timeout", classification="timeout"),
-        ],
+        make_bridge_test_browser_fallback_queue_diagnostics_75(_queue_row),
     )
 
     payload = build_browser_fallback_queue_diagnostics(queue)
@@ -96,10 +96,7 @@ def test_ineligible_duplicate_page_is_reported_without_reader_collapse(tmp_path:
 def test_diagnostics_flag_non_allowlisted_parse_error_rows(tmp_path: Path) -> None:
     queue = _write_queue(
         tmp_path,
-        [
-            _queue_row("static:parser", classification="parse_error"),
-            _queue_row("static:timeout", classification="timeout"),
-        ],
+        make_bridge_test_browser_fallback_queue_diagnostics_75(_queue_row),
     )
 
     payload = build_browser_fallback_queue_diagnostics(queue)

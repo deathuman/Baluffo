@@ -27,6 +27,7 @@ from tests._pipeline_execution_shared import (
     PipelineService,
     make_parse_iso,
 )
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _probing_summary(*, probed: int) -> dict[str, Any]:
@@ -70,26 +71,7 @@ def test_discovery_task_progress_ticks_during_probing() -> None:
 
 
 def test_refresh_live_child_projects_discovery_report_counts(tmp_path: Path) -> None:
-    status: dict[str, Any] = {
-        "active": True,
-        "runId": "pipeline_1",
-        "stage": "discovery",
-        "activeChildren": [
-            {
-                "id": "discovery_1",
-                "runId": "discovery_1",
-                "taskType": "discovery",
-                "type": "discovery",
-                "active": True,
-                "taskProgress": {
-                    "phaseKey": "probing_candidates",
-                    "mode": "indeterminate",
-                    "ratio": 0.0,
-                    "counts": {},
-                },
-            }
-        ],
-    }
+    status: dict[str, Any] = _fixture_json("inline/test_discovery_progress_liveness_73.json")
     report = {
         "runId": "discovery_1",
         "startedAt": "2026-08-31T12:00:01Z",
@@ -159,26 +141,7 @@ def test_discovery_task_progress_stamps_counts_updated_at_only_when_counts_move(
 
 
 def test_quiet_discovery_child_keeps_the_worker_counts_stamp(tmp_path: Path) -> None:
-    status: dict[str, Any] = {
-        "active": True,
-        "runId": "pipeline_1",
-        "stage": "discovery",
-        "activeChildren": [
-            {
-                "id": "discovery_1",
-                "runId": "discovery_1",
-                "taskType": "discovery",
-                "type": "discovery",
-                "active": True,
-                "taskProgress": {
-                    "phaseKey": "probing_candidates",
-                    "mode": "indeterminate",
-                    "ratio": 0.0,
-                    "counts": {},
-                },
-            }
-        ],
-    }
+    status: dict[str, Any] = _fixture_json("inline/test_discovery_progress_liveness_73.json")
     progress = build_discovery_task_progress(
         summary=_probing_summary(probed=512),
         finished=False,

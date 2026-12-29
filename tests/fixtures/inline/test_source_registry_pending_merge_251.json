@@ -1,0 +1,7 @@
+{
+  "id": "rejected-row",
+  "adapter": "static",
+  "name": "Rejected Authority",
+  "careersUrl": "https://rejected.example/careers",
+  "jobsFound": 1
+}

@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from scripts import source_policy_soak_report as soak
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.json_files import write_json
 
 _write_json = write_json
@@ -111,15 +112,7 @@ def test_provider_coverage_gaps_summarize_first_slice_buckets(tmp_path: Path) ->
     _write_json(data_dir / "source-registry-rejected.json", [])
     _write_json(
         data_dir / "source-discovery-candidates.json",
-        [
-            {
-                "id": "static:icims",
-                "name": "iCIMS Static",
-                "adapter": "static",
-                "listing_url": "https://careers-example.icims.com/jobs/search",
-                "jobsFound": 1,
-            }
-        ],
+        [_fixture_json("inline/test_source_policy_soak_report_provider_coverage_gaps_115.json")],
     )
 
     report = soak.build_soak_report(data_dir)
@@ -159,15 +152,7 @@ def test_provider_coverage_next_action_plans_unsupported_provider_family_last(
     _write_json(data_dir / "source-registry-rejected.json", [])
     _write_json(
         data_dir / "source-discovery-candidates.json",
-        [
-            {
-                "id": "static:icims",
-                "name": "iCIMS Static",
-                "adapter": "static",
-                "listing_url": "https://careers-example.icims.com/jobs/search",
-                "jobsFound": 1,
-            }
-        ],
+        [_fixture_json("inline/test_source_policy_soak_report_provider_coverage_gaps_115.json")],
     )
 
     report = soak.build_soak_report(data_dir)

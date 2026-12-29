@@ -1,0 +1,20 @@
+{
+  "active": true,
+  "runId": "pipeline_1",
+  "stage": "discovery",
+  "activeChildren": [
+    {
+      "id": "discovery_1",
+      "runId": "discovery_1",
+      "taskType": "discovery",
+      "type": "discovery",
+      "active": true,
+      "taskProgress": {
+        "phaseKey": "probing_candidates",
+        "mode": "indeterminate",
+        "ratio": 0.0,
+        "counts": {}
+      }
+    }
+  ]
+}

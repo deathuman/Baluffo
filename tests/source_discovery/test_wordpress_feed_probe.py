@@ -8,6 +8,10 @@ from src.source_discovery.directory_page_recovery import (
     run_directory_page_recovery,
 )
 from tests.helpers.bridge_fakes import directory_recovery_request
+from tests.helpers.inline_discovery_builders import (
+    make_source_discovery_test_directory_page_recovery_81,
+)
+from tests.helpers.job_fixtures import _fixture_json
 
 _request = directory_recovery_request
 
@@ -49,11 +53,9 @@ def test_advertised_feed_urls_ignores_non_feed_alternates_and_empty_hrefs() -> N
 
 
 def test_wordpress_feed_candidate_urls_builds_canonical_paths() -> None:
-    assert wfp.wordpress_feed_candidate_urls("https://studio.example.com/careers") == [
-        "https://studio.example.com/feed/",
-        "https://studio.example.com/careers/feed/",
-        "https://studio.example.com/feed",
-    ]
+    assert wfp.wordpress_feed_candidate_urls("https://studio.example.com/careers") == _fixture_json(
+        "inline/source_discovery/test_wordpress_feed_probe_52.json"
+    )
 
 
 def test_wordpress_feed_candidate_urls_root_page_drops_page_path_variant() -> None:
@@ -80,11 +82,9 @@ def test_wordpress_feed_candidate_urls_page_relative_matches_shared_builder() ->
 def test_wordpress_feed_candidate_urls_feed_suffixed_path_is_not_doubled() -> None:
     # A page path already ending in /feed must produce /feed/ (deduped against
     # the origin feed), never a doubled /feed/feed/.
-    assert wfp.wordpress_feed_candidate_urls("https://studio.example.com/careers/feed") == [
-        "https://studio.example.com/feed/",
-        "https://studio.example.com/careers/feed/",
-        "https://studio.example.com/feed",
-    ]
+    assert wfp.wordpress_feed_candidate_urls(
+        "https://studio.example.com/careers/feed"
+    ) == _fixture_json("inline/source_discovery/test_wordpress_feed_probe_52.json")
     assert page_relative_feed_url("https://studio.example.com/careers/feed") == (
         "https://studio.example.com/careers/feed/"
     )
@@ -259,16 +259,7 @@ def test_js_shell_without_feed_still_lands_in_browser_pool() -> None:
     output = _run_recovery([request], fetch_text)
 
     assert output.browser_recovery_candidates == [
-        {
-            "adapter": "gameprog",
-            "discoveryMethod": "gameprog",
-            "name": "Studio",
-            "studio": "Studio",
-            "url": request.page_url,
-            "sourceDirectoryEntryUrl": request.page_url,
-            "reason": "no_careers_evidence",
-            "reasonDetail": "js_shell",
-        }
+        make_source_discovery_test_directory_page_recovery_81(request)
     ]
     assert output.static_candidates == []
     assert output.summary["feedRecoveryCandidates"] == 0

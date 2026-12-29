@@ -1,0 +1,14 @@
+{
+  "title": "Gameplay Engineer",
+  "company": "Acme Games",
+  "city": "Berlin",
+  "country": "Germany",
+  "locationSummary": "Berlin, Germany",
+  "locations": [
+    {
+      "city": "Berlin",
+      "country": "Germany"
+    }
+  ],
+  "jobLink": "https://example.test/jobs/1"
+}

@@ -1,6 +1,7 @@
 from urllib.error import HTTPError
 
 from src import source_sync as sync
+from tests.helpers.inline_root_builders_part2 import make_test_source_sync_616
 from tests.source_sync_helpers import source_sync_test_root, v2_monolith_writes  # noqa: F401
 from tests.source_sync_http_fakes import FakeResponse as _FakeResponse
 from tests.source_sync_http_fakes import Recorder as _Recorder
@@ -67,25 +68,7 @@ def test_build_snapshot_keeps_migration_identity_as_registry_provider_metadata(m
 
 def test_push_sources_snapshot_excludes_source_policy_payload(source_sync_test_root):
     source_sync_test_root.write_packaged_config()
-    opener = _Recorder(
-        [
-            _FakeResponse(201, {"token": "inst_token", "expires_at": "2099-03-10T10:00:00Z"}),
-            HTTPError(
-                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync/manifest.json?ref=main",
-                code=404,
-                msg="Not Found",
-                hdrs={},
-                fp=None,
-            ),
-            HTTPError(
-                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync.json?ref=main",
-                code=404,
-                msg="Not Found",
-                hdrs={},
-                fp=None,
-            ),
-        ]
-    )
+    opener = _Recorder(make_test_source_sync_616(_FakeResponse, HTTPError))
     cfg = sync.resolve_sync_config(settings={"enabled": True}, env=source_sync_test_root.env)
     original_build_jwt = sync.build_app_jwt
     try:

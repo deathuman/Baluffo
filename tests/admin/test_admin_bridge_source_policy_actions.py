@@ -4,6 +4,9 @@ from src import admin_bridge
 from src.bridge.routes.post_routes import handle_post
 from src.jobs.common.registry_defaults import REDUNDANT_STATIC_IF_PROVIDER
 from tests.helpers.bridge_api import FakeHandler
+from tests.helpers.inline_admin_builders import (
+    make_admin_test_admin_bridge_source_policy_actions_73,
+)
 
 STATIC_SOURCE_ID = "static:listing_url:https://studio.example/jobs"
 PROVIDER_SOURCE_ID = "Studio Greenhouse"
@@ -70,11 +73,7 @@ def test_source_policy_snooze_and_force_pause_are_local_review_state(
         }
     )
     forced, force_response = _post(
-        {
-            "action": "force_pause",
-            "staticSourceId": STATIC_SOURCE_ID,
-            "providerSourceId": PROVIDER_SOURCE_ID,
-        }
+        make_admin_test_admin_bridge_source_policy_actions_73(STATIC_SOURCE_ID, PROVIDER_SOURCE_ID)
     )
 
     assert snoozed is True
@@ -87,11 +86,7 @@ def test_source_policy_snooze_and_force_pause_are_local_review_state(
 
 def test_source_policy_clear_override_restores_none(admin_bridge_entrypoint_root) -> None:
     _post(
-        {
-            "action": "force_pause",
-            "staticSourceId": STATIC_SOURCE_ID,
-            "providerSourceId": PROVIDER_SOURCE_ID,
-        }
+        make_admin_test_admin_bridge_source_policy_actions_73(STATIC_SOURCE_ID, PROVIDER_SOURCE_ID)
     )
     _handled, response = _post(
         {

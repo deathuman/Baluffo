@@ -8,6 +8,7 @@ from typing import Any
 
 from tests.bridge._lifecycle_reaper_support import reap as _reap
 from tests.bridge._lifecycle_reaper_support import write_jobs_lifecycle_rows as _write_lifecycle
+from tests.helpers.job_fixtures import _fixture_json
 
 _NOW = "2026-05-15T03:00:00+00:00"
 
@@ -77,16 +78,14 @@ def test_reaper_terminates_only_live_discovery_owners_before_orphaning(tmp_path:
 
     assert calls == ["discovery_expired_lease"]
     reaped = {entry["runId"]: entry for entry in result["reaped"]}
-    assert reaped["discovery_expired_lease"]["ownerAbort"] == {
-        "exited": True,
-        "warnings": [],
-    }
+    assert reaped["discovery_expired_lease"]["ownerAbort"] == _fixture_json(
+        "inline/bridge/test_lifecycle_reaper_discovery_abort_80.json"
+    )
     assert "ownerAbort" not in reaped["discovery_dead_owner"]
     assert "ownerAbort" not in reaped["fetch_expired_lease"]
     rows = {row["runId"]: row for row in _read_rows(lifecycle_path)}
-    assert rows["discovery_expired_lease"]["summary"]["ownerAbort"] == {
-        "exited": True,
-        "warnings": [],
-    }
+    assert rows["discovery_expired_lease"]["summary"]["ownerAbort"] == _fixture_json(
+        "inline/bridge/test_lifecycle_reaper_discovery_abort_80.json"
+    )
     assert "ownerAbort" not in rows["discovery_dead_owner"]["summary"]
     assert "ownerAbort" not in rows["fetch_expired_lease"]["summary"]

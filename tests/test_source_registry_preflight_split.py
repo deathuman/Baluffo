@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from tests.helpers.job_fixtures import _fixture_json
 from tools.repo_health import source_registry_preflight as preflight
 
 
@@ -137,13 +138,7 @@ def test_split_consistency_separates_a_demoted_row_from_a_lost_one(tmp_path: Pat
 def test_split_consistency_reports_state_divergence(tmp_path: Path) -> None:
     _write_seed(
         tmp_path,
-        [
-            {
-                "id": "static:listing_url:https://a.example/jobs",
-                "registryState": "active",
-                "listing_url": "https://a.example/jobs",
-            }
-        ],
+        [_fixture_json("inline/test_source_registry_preflight_split_141.json")],
     )
     _write_live(
         tmp_path,
@@ -164,13 +159,7 @@ def test_split_consistency_reports_state_divergence(tmp_path: Path) -> None:
 
 
 def test_split_consistency_is_empty_when_the_views_agree(tmp_path: Path) -> None:
-    rows = [
-        {
-            "id": "static:listing_url:https://a.example/jobs",
-            "registryState": "active",
-            "listing_url": "https://a.example/jobs",
-        }
-    ]
+    rows = [_fixture_json("inline/test_source_registry_preflight_split_141.json")]
     _write_seed(tmp_path, rows)
     _write_live(tmp_path, rows)
 

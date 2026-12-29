@@ -13,6 +13,9 @@ from src.bridge.task_launch_api import (
 )
 from src.shared.json_io import read_json
 from src.storage import BaluffoStore, EvidenceArchiveStore, JobRuntimeStore, SourceRuntimeStore
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_task_launch_source_runs_128,
+)
 from tests.helpers.mutation import append_and_return
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -124,16 +127,7 @@ def test_fetch_lifecycle_close_parity_reads_beyond_live_row_cap() -> None:
                 source_runtime_store=lambda: runtime,
                 diagnostics=diagnostics,
             )
-            sources = [
-                {
-                    "name": f"Studio {index}",
-                    "status": "ok",
-                    "adapter": "static",
-                    "fetchStrategy": "http",
-                    "keptCount": index,
-                }
-                for index in range(501)
-            ]
+            sources = [make_bridge_test_task_launch_source_runs_128(index) for index in range(501)]
             report = {
                 "runId": "fetch_parity",
                 "startedAt": "2026-05-12T11:00:00+00:00",
@@ -189,16 +183,7 @@ def test_fetch_lifecycle_close_rolls_back_mismatch_after_live_cap() -> None:
                 row_limit=500,
                 batch_size=1000,
             )
-            sources = [
-                {
-                    "name": f"Studio {index}",
-                    "status": "ok",
-                    "adapter": "static",
-                    "fetchStrategy": "http",
-                    "keptCount": index,
-                }
-                for index in range(501)
-            ]
+            sources = [make_bridge_test_task_launch_source_runs_128(index) for index in range(501)]
             runtime.upsert_source_runs(run_id="fetch_parity_mismatch", rows=sources)
             sources[-1]["keptCount"] = 999
             diagnostics: list[dict[str, Any]] = []

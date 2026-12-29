@@ -20,6 +20,7 @@ import pytest
 from src.bridge import storage_reclaim, storage_reclaim_space, storage_reclaim_triggers
 from src.storage.baluffo_store import DEFAULT_DB_NAME
 from src.storage.current_feed_rebuild import rebuild_required_free_bytes
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 GIB = 1024**3
@@ -373,12 +374,7 @@ def test_the_arming_rehearsal_is_followed_by_the_real_automatic_run(
             armed["value"] = True
             _journal(
                 Path(_data_dir),
-                {
-                    "runId": "rehearsal-1",
-                    "mode": "rehearsal",
-                    "status": "complete",
-                    "autoArm": {"armed": True, "reason": "rehearsal-adequate"},
-                },
+                _fixture_json("inline/bridge/test_storage_reclaim_triggers_376.json"),
             )
             return {"ok": True, "started": True, "runId": "rehearsal-1"}
         return {"ok": True, "started": True, "runId": "reclaim-1"}
@@ -421,12 +417,7 @@ def test_the_follow_up_waits_for_the_rehearsal_to_leave(monkeypatch: pytest.Monk
     with workspace_tmpdir("reclaim-trigger-follow-up-waits") as data_dir:
         _journal(
             data_dir,
-            {
-                "runId": "rehearsal-1",
-                "mode": "rehearsal",
-                "status": "complete",
-                "autoArm": {"armed": True, "reason": "rehearsal-adequate"},
-            },
+            _fixture_json("inline/bridge/test_storage_reclaim_triggers_376.json"),
         )
         storage_reclaim_triggers._ask_after_rehearsal(
             Path(data_dir), hold=False, rehearsal_run_id="rehearsal-1"

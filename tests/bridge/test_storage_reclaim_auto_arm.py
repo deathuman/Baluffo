@@ -14,6 +14,10 @@ import pytest
 
 from src.bridge import storage_reclaim, storage_reclaim_triggers
 from tests.bridge.test_storage_reclaim import _finished_hours_ago, _seed, _write_journal
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_storage_reclaim_auto_arm_75,
+)
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -72,13 +76,7 @@ def test_the_kill_switch_overrides_a_recorded_arm(monkeypatch: pytest.MonkeyPatc
         _seed(data_dir)
         _write_journal(
             data_dir,
-            {
-                "status": "complete",
-                "mode": "rehearsal",
-                "runId": "rehearsal-arm",
-                "finishedAt": _finished_hours_ago(2),
-                "autoArm": _armed_record(),
-            },
+            make_bridge_test_storage_reclaim_auto_arm_75(_finished_hours_ago, _armed_record),
         )
 
         assert storage_reclaim.auto_reclaim_enabled(data_dir) is False
@@ -102,15 +100,7 @@ def test_a_host_that_never_armed_stays_auto_disabled(monkeypatch: pytest.MonkeyP
 
     assert "auto-disabled" in reclaim["verdict"]["blockers"]
     auto = reclaim["verdict"]["autoStart"]
-    assert auto == {
-        "enabled": False,
-        "source": "none",
-        "switch": "unset",
-        "armed": False,
-        "reason": "not-armed",
-        "decidedAt": "",
-        "evidence": None,
-    }
+    assert auto == _fixture_json("inline/bridge/test_storage_reclaim_auto_arm_105.json")
 
 
 @pytest.mark.parametrize("value", ["1", "true", "TRUE", "yes", "on", " On "])
@@ -148,13 +138,7 @@ def test_an_unrecognised_value_cannot_enable_an_armed_host(
         _seed(data_dir)
         _write_journal(
             data_dir,
-            {
-                "status": "complete",
-                "mode": "rehearsal",
-                "runId": "rehearsal-arm",
-                "finishedAt": _finished_hours_ago(2),
-                "autoArm": _armed_record(),
-            },
+            make_bridge_test_storage_reclaim_auto_arm_75(_finished_hours_ago, _armed_record),
         )
 
         # The measurement stands; the misspelt switch still refuses everything.

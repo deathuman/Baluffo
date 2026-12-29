@@ -18,6 +18,8 @@ from types import ModuleType
 
 import pytest
 
+from tests.helpers.job_fixtures import _fixture_json
+
 _ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
     "coverage_retire", _ROOT / "tools" / "coverage_retire.py"
@@ -138,20 +140,7 @@ def test_an_unreachable_root_is_not_terminal_in_candidate_mode(
 ) -> None:
     _probe(
         monkeypatch,
-        {
-            "https://dead.example/": {
-                "ok": False,
-                "status": 0,
-                "final_url": "",
-                "error": "URLError",
-            },
-            "http://dead.example/": {
-                "ok": False,
-                "status": 0,
-                "final_url": "",
-                "error": "URLError",
-            },
-        },
+        _fixture_json("inline/tools/test_coverage_retire_141.json"),
     )
     terminal, _ = retire.root_is_terminal(
         "https://dead.example/jobs", timeout=1, allow_unreachable=False
@@ -162,20 +151,7 @@ def test_an_unreachable_root_is_not_terminal_in_candidate_mode(
 def test_an_unreachable_root_on_both_schemes_is_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     _probe(
         monkeypatch,
-        {
-            "https://dead.example/": {
-                "ok": False,
-                "status": 0,
-                "final_url": "",
-                "error": "URLError",
-            },
-            "http://dead.example/": {
-                "ok": False,
-                "status": 0,
-                "final_url": "",
-                "error": "URLError",
-            },
-        },
+        _fixture_json("inline/tools/test_coverage_retire_141.json"),
     )
     terminal, _ = retire.root_is_terminal("https://dead.example/jobs", timeout=1)
     assert terminal is True

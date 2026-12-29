@@ -9,6 +9,9 @@ from src.shared.page_fetch_lifecycle import PageFetchLifecycle, PageFetchLifecyc
 from src.source_discovery import directory_audit
 from src.source_discovery import page_fetch_lifecycle_sidecar as sidecar
 from src.source_discovery import web_search_candidates as web_candidates
+from tests.helpers.inline_discovery_builders import (
+    make_source_discovery_test_page_fetch_lifecycle_sidecar_504,
+)
 
 from ._helpers import workspace_tmpdir
 
@@ -501,10 +504,9 @@ def test_web_search_browser_recovery_publishes_sidecar_for_its_own_run() -> None
         recovered = web_candidates.run_web_search_browser_recovery(
             5,
             config={
-                "webSearch": {
-                    "activeAuditPath": str(audit_path),
-                    "activeAuditTtlMinutes": 60,
-                }
+                "webSearch": make_source_discovery_test_page_fetch_lifecycle_sidecar_504(
+                    str, audit_path
+                )
             },
             output_path=audit_path,
             browser_fetcher=lambda _url, _timeout_s: ("<html>No jobs</html>", ""),
@@ -552,10 +554,9 @@ def test_web_search_browser_recovery_never_clobbers_a_newer_run_sidecar() -> Non
         web_candidates.run_web_search_browser_recovery(
             5,
             config={
-                "webSearch": {
-                    "activeAuditPath": str(audit_path),
-                    "activeAuditTtlMinutes": 60,
-                }
+                "webSearch": make_source_discovery_test_page_fetch_lifecycle_sidecar_504(
+                    str, audit_path
+                )
             },
             output_path=audit_path,
             browser_fetcher=lambda _url, _timeout_s: ("<html>No jobs</html>", ""),

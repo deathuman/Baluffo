@@ -13,6 +13,7 @@ from scripts.build_ship_bundle import build_bundle
 from src import source_sync
 from src.app_version import APP_VERSION
 from src.shared.json_io import read_json
+from tests.helpers.inline_root_builders import make_test_build_ship_bundle_213
 from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.ship_bundle import (
     copy_minimal_app_version,
@@ -210,12 +211,7 @@ def test_bundle_generates_packaged_sync_config_from_build_env() -> None:
         ):
             output = _build_with_temp_packaged_config(
                 tmp,
-                env={
-                    "BALUFFO_SYNC_BUILD_APP_ID": "123456",
-                    "BALUFFO_SYNC_BUILD_INSTALLATION_ID": "999999",
-                    "BALUFFO_SYNC_BUILD_REPO": "owner/repo",
-                    "BALUFFO_SYNC_BUILD_PRIVATE_KEY_PATH": str(private_key_path),
-                },
+                env=make_test_build_ship_bundle_213(str, private_key_path),
             )
         packaged_config = json.loads(
             (
@@ -314,12 +310,7 @@ def test_bundle_rejects_invalid_private_key_from_build_env() -> None:
             with pytest.raises(RuntimeError, match="Invalid packaged sync private key"):
                 _build_with_temp_packaged_config(
                     tmp,
-                    env={
-                        "BALUFFO_SYNC_BUILD_APP_ID": "123456",
-                        "BALUFFO_SYNC_BUILD_INSTALLATION_ID": "999999",
-                        "BALUFFO_SYNC_BUILD_REPO": "owner/repo",
-                        "BALUFFO_SYNC_BUILD_PRIVATE_KEY_PATH": str(private_key_path),
-                    },
+                    env=make_test_build_ship_bundle_213(str, private_key_path),
                 )
 
 

@@ -1,0 +1,17 @@
+{
+  "runId": "fetch_new",
+  "status": "running",
+  "startedAt": "2026-07-02T10:10:00Z",
+  "finishedAt": "",
+  "summary": {
+    "outputCount": 9
+  },
+  "taskProgress": {
+    "active": true,
+    "phaseKey": "executing_sources",
+    "counts": {
+      "sourceCount": 9,
+      "outputCount": 9
+    }
+  }
+}

@@ -15,6 +15,10 @@ from src.bridge.storage_health import (
     get_storage_store,
 )
 from src.storage.source_registry_runtime import SourceRegistryRuntimeStore
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_registry_service_38,
+    make_bridge_test_registry_service_47,
+)
 
 
 def _write_json(path: Path, payload: object) -> None:
@@ -35,21 +39,8 @@ def test_registry_service_auto_heals_duplicate_active_pending_source_id(
     pending_path = tmp_path / "source-registry-pending.json"
     rejected_path = tmp_path / "source-registry-rejected.json"
     duplicate_id = "greenhouse:slug:guerrilla-games"
-    active_row = {
-        "id": duplicate_id,
-        "name": "Guerrilla Games",
-        "adapter": "greenhouse",
-        "slug": "guerrilla-games",
-        "registryState": "active",
-        "stateChangedAt": "2026-05-01T00:00:00+00:00",
-        "stateChangedBy": "test",
-    }
-    pending_row = {
-        **active_row,
-        "registryState": "pending",
-        "pendingReason": "discovery_candidate",
-        "stateChangedAt": "2026-05-02T00:00:00+00:00",
-    }
+    active_row = make_bridge_test_registry_service_38(duplicate_id)
+    pending_row = make_bridge_test_registry_service_47(active_row)
     _write_json(active_path, [active_row])
     _write_json(pending_path, [pending_row])
     _write_json(rejected_path, [])

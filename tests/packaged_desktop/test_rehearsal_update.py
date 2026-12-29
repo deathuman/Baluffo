@@ -1,6 +1,7 @@
 """Packaged desktop rehearsal tests for desktop update."""
 
 from src.ship.packaged_smoke import rehearsal_update as rehearsal_update_mod
+from tests.helpers.job_fixtures import _fixture_json
 
 from ._rehearsal_shared import (
     Path,
@@ -391,13 +392,7 @@ def test_repair_rehearsal_runs_the_snapshot_lane_and_requires_the_snapshot_remov
     with mock.patch.object(
         rehearsal_update_mod,
         "_run_desktop_repair_rehearsal",
-        return_value={
-            "status": "passed",
-            "details": {
-                "repair": {"action": "restore-snapshot", "snapshotRemoved": True},
-                "relaunchHealth": {"startupReady": True},
-            },
-        },
+        return_value=_fixture_json("inline/packaged_desktop/test_rehearsal_update_394.json"),
     ) as run_mock:
         result = rehearsal_update_mod.run_desktop_update_repair_rehearsal(
             exe_path=Path("Baluffo.exe"),
@@ -459,13 +454,7 @@ def test_reextract_rehearsal_fails_when_the_repair_used_the_snapshot_lane() -> N
     with mock.patch.object(
         rehearsal_update_mod,
         "_run_desktop_repair_rehearsal",
-        return_value={
-            "status": "passed",
-            "details": {
-                "repair": {"action": "restore-snapshot", "snapshotRemoved": True},
-                "relaunchHealth": {"startupReady": True},
-            },
-        },
+        return_value=_fixture_json("inline/packaged_desktop/test_rehearsal_update_394.json"),
     ):
         result = rehearsal_update_mod.run_desktop_update_reextract_rehearsal(
             exe_path=Path("Baluffo.exe"),

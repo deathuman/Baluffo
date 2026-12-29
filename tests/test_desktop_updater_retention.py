@@ -8,6 +8,9 @@ from unittest import mock
 from src.ship import desktop_update_shared as du_shared
 from src.ship import desktop_update_state as update_state
 from src.ship import desktop_updater_install as updater_install
+from tests.helpers.inline_root_builders import (
+    make_test_desktop_update_appimage_install_149,
+)
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -46,10 +49,9 @@ def test_finalize_success_leaves_data_backups_by_default() -> None:
             paths, {"targetVersion": "1.4.0"}, paths.rollback_root / "1.4.0"
         )
 
-        assert [path.name for path in sorted((data_dir / "backups").glob("data-backup-*.zip"))] == [
-            stale.name,
-            current.name,
-        ]
+        assert [
+            path.name for path in sorted((data_dir / "backups").glob("data-backup-*.zip"))
+        ] == make_test_desktop_update_appimage_install_149(stale, current)
 
 
 def test_finalize_success_prunes_data_backups_when_requested() -> None:
@@ -113,7 +115,4 @@ def test_recover_interrupted_install_does_not_prune_without_a_recorded_backup(
         assert completed is True
         assert [
             path.name for path in sorted((paths.data_dir / "backups").glob("data-backup-*.zip"))
-        ] == [
-            stale.name,
-            current.name,
-        ]
+        ] == make_test_desktop_update_appimage_install_149(stale, current)

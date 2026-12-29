@@ -4,27 +4,11 @@ import gzip
 import json
 
 from src import fetch_incremental_sanity_benchmark as benchmark
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def test_source_decision_matrix_markdown_is_written_next_to_summary(tmp_path) -> None:
-    payload = {
-        "sourceDecisionMatrix": [
-            {
-                "name": "static_source::maliyo",
-                "action": "timeout_or_network_budget",
-                "priority": 30,
-                "keptCount": 5,
-                "durationMs": 27072,
-                "decisionType": "slow_productive_static",
-                "recommendedFirstPass": "preserve_current_behavior",
-                "behaviorChangeAllowed": False,
-                "requiresExplicitDecision": False,
-                "evidence": {"flags": ["time_budget"]},
-                "nextDecision": "Inspect timeout.",
-            }
-        ],
-        "nextOptimizationTargets": [{"name": "static_source::maliyo"}],
-    }
+    payload = _fixture_json("inline/test_fetch_incremental_benchmark_outputs_10.json")
 
     (tmp_path / "benchmark-summary.json").write_text(
         json.dumps(payload, indent=2),
@@ -145,24 +129,7 @@ def test_source_decision_log_template_empty_state_is_useful() -> None:
 
 
 def test_static_outlier_artifact_family_includes_decision_log_template(tmp_path) -> None:
-    payload = {
-        "sourceDecisionMatrix": [
-            {
-                "name": "static_source::maliyo",
-                "action": "timeout_or_network_budget",
-                "priority": 30,
-                "keptCount": 5,
-                "durationMs": 27072,
-                "decisionType": "slow_productive_static",
-                "recommendedFirstPass": "preserve_current_behavior",
-                "behaviorChangeAllowed": False,
-                "requiresExplicitDecision": False,
-                "evidence": {"flags": ["time_budget"]},
-                "nextDecision": "Inspect timeout.",
-            }
-        ],
-        "nextOptimizationTargets": [{"name": "static_source::maliyo"}],
-    }
+    payload = _fixture_json("inline/test_fetch_incremental_benchmark_outputs_10.json")
     rows = [dict(row) for row in benchmark._as_list(payload.get("sourceDecisionMatrix"))]
 
     (tmp_path / "benchmark-summary.json").write_text(

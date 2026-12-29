@@ -17,6 +17,10 @@ from src.jobs.adapters.static_runtime_support import (
     StaticSourceRuntimeConfig,
     build_static_entry_report,
 )
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_static_test_static_listing_exception_ratchet_29,
+)
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _make_static_context(
@@ -26,11 +30,9 @@ def _make_static_context(
     try_playwright: Any = None,
 ) -> StaticSourceContext:
     source_name = "Static Ratchet Studio"
-    source = {
-        "name": source_name,
-        "company": source_name,
-        "pages": pages if pages is not None else ["https://example.com/careers"],
-    }
+    source = make_jobs_static_test_static_listing_exception_ratchet_29(
+        source_name, pages if pages is not None else ["https://example.com/careers"]
+    )
     run_deps = StaticRunDeps(
         fetch_text=lambda _url, _timeout: "",
         timeout_s=5,
@@ -301,15 +303,7 @@ def test_listing_result_records_expected_processing_failure(
     monkeypatch.setattr(runner, "_prepare_listing_htmls", prepare_listing_htmls)
 
     runner._process_listing_result(
-        {
-            "ok": True,
-            "url": "https://example.com/careers",
-            "payload": {
-                "domainProfile": {},
-                "sourceBudgetS": 30,
-            },
-            "text": "<html></html>",
-        }
+        _fixture_json("inline/jobs_static/test_static_listing_exception_ratchet_304.json")
     )
 
     assert ctx.errors == ["static:Static Ratchet Studio:https://example.com/careers: HTTP 500"]
@@ -328,15 +322,7 @@ def test_listing_result_does_not_swallow_unexpected_processing_bug(
 
     with pytest.raises(RuntimeError, match="unexpected listing processing bug"):
         runner._process_listing_result(
-            {
-                "ok": True,
-                "url": "https://example.com/careers",
-                "payload": {
-                    "domainProfile": {},
-                    "sourceBudgetS": 30,
-                },
-                "text": "<html></html>",
-            }
+            _fixture_json("inline/jobs_static/test_static_listing_exception_ratchet_304.json")
         )
 
 

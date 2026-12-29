@@ -1,0 +1,14 @@
+{
+  "runId": "fetch_1",
+  "startedAt": "2026-05-06T18:00:00+00:00",
+  "finishedAt": "2026-05-06T18:05:00+00:00",
+  "status": "ok",
+  "summary": {
+    "status": "ok",
+    "outputCount": 4
+  },
+  "taskProgress": {
+    "active": true,
+    "phaseKey": "done"
+  }
+}

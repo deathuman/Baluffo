@@ -5,6 +5,7 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 from unittest import mock
 
 import pytest
@@ -12,6 +13,7 @@ import pytest
 from src import admin_bridge
 from src.bridge import admin_entrypoint_runtime, admin_task_runtime, startup_work_budget
 from src.bridge.server import runtime_state
+from tests.helpers.job_fixtures import _fixture_json
 
 
 @pytest.fixture(autouse=True)
@@ -395,15 +397,7 @@ def test_on_bridge_started_records_each_startup_step_metric(
         mock.patch.object(
             admin_bridge._TASK_LIFECYCLE,  # noqa: SLF001
             "sync_compaction_hold",
-            return_value={
-                "hasActiveTask": True,
-                "held": True,
-                "changed": True,
-                "activeTaskCount": 1,
-                "activeTaskTypes": ["fetch"],
-                "activeRunIds": ["fetch_live"],
-                "error": "",
-            },
+            return_value=_fixture_json("inline/admin/test_admin_bridge_thin_wrappers_398.json"),
         ),
         mock.patch(
             "src.bridge.admin_task_runtime.cleanup_runtime_evidence_journals",
@@ -479,15 +473,10 @@ def test_on_bridge_started_seeds_the_compaction_hold_before_startup_steps(
 
     def hold() -> dict[str, object]:
         calls.append("hold")
-        return {
-            "hasActiveTask": True,
-            "held": True,
-            "changed": True,
-            "activeTaskCount": 1,
-            "activeTaskTypes": ["fetch"],
-            "activeRunIds": ["fetch_live"],
-            "error": "",
-        }
+        return cast(
+            dict[str, object],
+            _fixture_json("inline/admin/test_admin_bridge_thin_wrappers_398.json"),
+        )
 
     def runtime_cleanup(_data_dir) -> dict[str, object]:
         calls.append("runtime_cleanup")
@@ -679,15 +668,7 @@ def test_compaction_hold_seed_finished_row_hits_the_startup_journal(tmp_path) ->
     root.append_startup_metric = lambda event, payload=None: runtime_state.append_startup_metric(
         event, payload, now_iso=lambda: "2026-10-17T09:00:00+00:00"
     )
-    seed = {
-        "hasActiveTask": True,
-        "held": True,
-        "changed": True,
-        "activeTaskCount": 1,
-        "activeTaskTypes": ["fetch"],
-        "activeRunIds": ["fetch_live"],
-        "error": "",
-    }
+    seed = _fixture_json("inline/admin/test_admin_bridge_thin_wrappers_398.json")
     try:
         runtime_state.STARTUP_METRICS_PATH = metrics_path
         admin_task_runtime._run_startup_step(  # noqa: SLF001

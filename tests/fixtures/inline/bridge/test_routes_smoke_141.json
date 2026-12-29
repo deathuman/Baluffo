@@ -1,0 +1,16 @@
+{
+  "schemaVersion": "1.0",
+  "mode": "dynamic",
+  "startedAt": "2026-01-01T00:00:00Z",
+  "finishedAt": "2026-01-01T00:10:00Z",
+  "summary": {
+    "queuedCandidateCount": 0,
+    "foundEndpointCount": 0,
+    "probedCandidateCount": 0,
+    "failedProbeCount": 0
+  },
+  "candidates": [],
+  "failures": [],
+  "topFailures": [],
+  "outputs": {}
+}

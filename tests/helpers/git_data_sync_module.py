@@ -13,6 +13,11 @@ from collections.abc import Callable
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from tests.helpers.inline_root_builders import (
+    make_helpers_git_data_sync_module_89,
+    make_helpers_git_data_sync_module_167,
+)
+
 
 def _query_value(url: str, key: str, default: str = "") -> str:
     values = parse_qs(urlparse(url).query).get(key) or []
@@ -86,13 +91,7 @@ class GitDataSyncModule:
 
     def tree_entries(self, tree_sha: str) -> list[dict[str, Any]]:
         return [
-            {
-                "path": path,
-                "mode": "100644",
-                "type": "blob",
-                "sha": sha,
-                "size": len(self.blobs.get(sha, b"")),
-            }
+            make_helpers_git_data_sync_module_89(path, sha, len, self)
             for path, sha in sorted(self.tree_by_sha[tree_sha].items())
         ]
 
@@ -164,12 +163,9 @@ class GitDataSyncModule:
                 tree_sha = str(payload.get("tree") or "")
                 commit_sha = f"commit-{len(self.commits) + 1}"
                 self.commits.append(
-                    {
-                        "sha": commit_sha,
-                        "tree": tree_sha,
-                        "parents": parents,
-                        "message": str(payload.get("message") or ""),
-                    }
+                    make_helpers_git_data_sync_module_167(
+                        commit_sha, tree_sha, parents, str, payload.get("message") or ""
+                    )
                 )
                 self.commit_tree[commit_sha] = tree_sha
                 return 201, {"sha": commit_sha, "tree": {"sha": tree_sha}}, {}

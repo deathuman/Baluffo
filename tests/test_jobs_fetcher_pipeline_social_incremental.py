@@ -6,6 +6,10 @@ from unittest import mock
 
 from src import jobs_fetcher as jf
 from src.jobs.interfaces import SourceLoader
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_jobs_fetcher_pipeline_social_incremental_75,
+    make_test_jobs_fetcher_pipeline_social_incremental_220,
+)
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -71,17 +75,7 @@ def test_social_x_skips_fresh_query_without_fetching() -> None:
         },
     }
     now = jf.datetime.now(jf.timezone.utc)
-    state_rows = {
-        "x:game jobs": {
-            "lastAdapter": "social",
-            "lastStatus": "ok",
-            "lastSuccessAt": (now - jf.timedelta(minutes=5)).isoformat(),
-            "lastKeptCount": 2,
-            "nextEligibleCheckAt": (now + jf.timedelta(minutes=20)).isoformat(),
-            "cacheDecision": "skip_fresh",
-            "cacheDecisionReason": "within_freshness_window",
-        }
-    }
+    state_rows = {"x:game jobs": make_test_jobs_fetcher_pipeline_social_incremental_75(now, jf)}
 
     def failing_fetch(url: str, timeout: int) -> str:
         raise AssertionError("social_x fetch should be skipped for fresh query")
@@ -116,15 +110,9 @@ def test_social_mastodon_skips_fresh_instance_tag_without_fetching() -> None:
     }
     now = jf.datetime.now(jf.timezone.utc)
     state_rows = {
-        "mastodon:mastodon.example:#gamedevjobs": {
-            "lastAdapter": "social",
-            "lastStatus": "ok",
-            "lastSuccessAt": (now - jf.timedelta(minutes=5)).isoformat(),
-            "lastKeptCount": 2,
-            "nextEligibleCheckAt": (now + jf.timedelta(minutes=20)).isoformat(),
-            "cacheDecision": "skip_fresh",
-            "cacheDecisionReason": "within_freshness_window",
-        }
+        "mastodon:mastodon.example:#gamedevjobs": make_test_jobs_fetcher_pipeline_social_incremental_75(
+            now, jf
+        )
     }
 
     def failing_fetch(url: str, timeout: int) -> str:
@@ -217,18 +205,7 @@ def test_run_social_reddit_source_keeps_successful_rss_fallback_out_of_error_sta
 
     with mock.patch(
         "src.jobs.adapters.plugins.social.register._social_parsers.parse_reddit_rss_payload",
-        return_value=(
-            [
-                {
-                    "title": "Technical Artist",
-                    "company": "Nebula Games",
-                    "jobLink": "https://jobs.nebula.dev/ta",
-                    "sourceJobId": "reddit:gamedev:abc123",
-                    "source": "social_reddit",
-                }
-            ],
-            0,
-        ),
+        return_value=make_test_jobs_fetcher_pipeline_social_incremental_220(),
     ):
         rows = jf.run_social_reddit_source(
             fetch_text=fake_fetch,
@@ -315,18 +292,7 @@ def test_run_social_reddit_source_keeps_successful_old_reddit_html_fallback_out_
 
     with mock.patch(
         "src.jobs.adapters.plugins.social.register._social_parsers.parse_reddit_html_payload",
-        return_value=(
-            [
-                {
-                    "title": "Technical Artist",
-                    "company": "Nebula Games",
-                    "jobLink": "https://jobs.nebula.dev/ta",
-                    "sourceJobId": "reddit:gamedev:abc123",
-                    "source": "social_reddit",
-                }
-            ],
-            0,
-        ),
+        return_value=make_test_jobs_fetcher_pipeline_social_incremental_220(),
     ):
         rows = jf.run_social_reddit_source(
             fetch_text=fake_fetch,

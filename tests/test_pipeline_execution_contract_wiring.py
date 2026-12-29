@@ -9,6 +9,9 @@ from tests._pipeline_execution_shared import (
     _pipeline_status_payload,
     make_parse_iso,
 )
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_pipeline_execution_contract_wiring_113,
+)
 from tests.helpers.job_fixtures import _fixture_json
 
 
@@ -110,10 +113,7 @@ def test_pipeline_worker_completes_without_error_and_uses_report_loader(tmp_path
         wait_for_sync_completion=lambda x, y: {"status": "ok", "summary": {}},
         discovery_report_path=discovery_report_path,
         fetch_report_path=fetch_report_path,
-        trigger_discovery_task=lambda **kw: (
-            200,
-            {"started": True, "startedAt": "2026-03-22T12:00:00Z"},
-        ),
+        trigger_discovery_task=lambda **kw: make_test_pipeline_execution_contract_wiring_113(),
         start_fetcher_task=lambda x: {"started": True, "startedAt": "2026-03-22T12:00:01Z"},
         start_sync_task=lambda action, reason, automatic: {"started": True, "runId": "sync-123"},
         get_app_version=lambda: "1.0.0",

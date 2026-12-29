@@ -37,6 +37,9 @@ from src.storage.source_registry_runtime import (
     source_registry_state_hash,
     source_registry_tombstone_hash,
 )
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_registry_load_dedup_333,
+)
 
 
 def _paths(data_dir: Path) -> dict[str, Path]:
@@ -112,11 +115,7 @@ def test_one_time_move_publishes_json_state_reconciles_tombstones_and_switches(
 
     result = move_json_authority_to_sqlite(
         data_dir,
-        load_state=lambda: {
-            "active": load_json_array(paths["active"], []),
-            "pending": load_json_array(paths["pending"], []),
-            "rejected": load_json_array(paths["rejected"], []),
-        },
+        load_state=lambda: make_bridge_test_registry_load_dedup_333(load_json_array, paths),
         load_tombstones=lambda: load_json_object(paths["tombstones"], {}),
         now_iso="2026-12-24T10:00:00Z",
     )

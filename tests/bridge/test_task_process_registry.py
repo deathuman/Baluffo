@@ -6,6 +6,7 @@ import pytest
 
 from src.bridge import task_process_registry
 from src.bridge.task_process_registry import TaskProcessRegistry
+from tests.helpers.job_fixtures import _fixture_json
 
 
 class _FakeProcess:
@@ -68,17 +69,14 @@ def test_inspect_reports_exit_code_and_signal() -> None:
 
 def test_inspect_uses_unknown_for_missing_or_broken_identity() -> None:
     registry = TaskProcessRegistry()
-    assert registry.inspect("discovery", "missing") == {
-        "state": "unknown",
-        "identitySource": "unregistered",
-    }
+    assert registry.inspect("discovery", "missing") == _fixture_json(
+        "inline/bridge/test_task_process_registry_71.json"
+    )
 
     _register(registry, _BrokenProcess(41, None))
-    assert registry.inspect("discovery", "discovery_1") == {
-        "state": "unknown",
-        "pid": 41,
-        "identitySource": "registered_popen",
-    }
+    assert registry.inspect("discovery", "discovery_1") == _fixture_json(
+        "inline/bridge/test_task_process_registry_77.json"
+    )
 
 
 def test_inspect_uses_registered_handle_when_pid_is_reused() -> None:
@@ -98,11 +96,9 @@ def test_inspect_reports_unknown_for_overflowing_return_code() -> None:
     registry = TaskProcessRegistry()
     _register(registry, _OverflowProcess(41, None))
 
-    assert registry.inspect("discovery", "discovery_1") == {
-        "state": "unknown",
-        "pid": 41,
-        "identitySource": "registered_popen",
-    }
+    assert registry.inspect("discovery", "discovery_1") == _fixture_json(
+        "inline/bridge/test_task_process_registry_77.json"
+    )
 
 
 def test_terminate_windows_uses_taskkill_and_releases_entry(
@@ -123,10 +119,9 @@ def test_terminate_windows_uses_taskkill_and_releases_entry(
 
     assert result["exited"] is True
     assert calls == [("taskkill", "/PID", "41", "/T", "/F")]
-    assert registry.inspect("discovery", "discovery_1") == {
-        "state": "unknown",
-        "identitySource": "unregistered",
-    }
+    assert registry.inspect("discovery", "discovery_1") == _fixture_json(
+        "inline/bridge/test_task_process_registry_71.json"
+    )
 
 
 def test_terminate_posix_uses_process_group_signal(monkeypatch: pytest.MonkeyPatch) -> None:

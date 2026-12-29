@@ -18,6 +18,9 @@ from src.jobs.adapters.static_runtime_support import (
     pagination_budget_extension_s,
     static_pagination_budget_extension_enabled,
 )
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_static_test_static_pagination_budget_extension_103,
+)
 from tests.jobs_static.test_static_pagination_follow import (
     _BASE,
     _listing_html,
@@ -100,12 +103,9 @@ def test_extension_is_idempotent_for_same_page_count() -> None:
 
 
 def test_runner_earns_extension_when_discovering_pages() -> None:
-    pages_by_url = {
-        _BASE: _listing_html(1, job_ids=["0001"], extra_pages=[2, 3]),
-        f"{_BASE}?page=2": _pagination_pages_html(),
-        f"{_BASE}?page=3": _pagination_pages_html(),
-        f"{_BASE}/00001": "<html><body>Engineer 1 detail</body></html>",
-    }
+    pages_by_url = make_jobs_static_test_static_pagination_budget_extension_103(
+        _BASE, _listing_html, _pagination_pages_html
+    )
     runner, ctx, fetch_log = _make_runner(pages_by_url)
     started = ctx.source_started
 
@@ -152,12 +152,9 @@ def test_runner_kill_switch_disables_extension(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("BALUFFO_STATIC_PAGINATION_BUDGET_EXTENSION", "0")
-    pages_by_url = {
-        _BASE: _listing_html(1, job_ids=["0001"], extra_pages=[2, 3]),
-        f"{_BASE}?page=2": _pagination_pages_html(),
-        f"{_BASE}?page=3": _pagination_pages_html(),
-        f"{_BASE}/00001": "<html><body>Engineer 1 detail</body></html>",
-    }
+    pages_by_url = make_jobs_static_test_static_pagination_budget_extension_103(
+        _BASE, _listing_html, _pagination_pages_html
+    )
     runner, ctx, _fetch_log = _make_runner(pages_by_url)
     started = ctx.source_started
 

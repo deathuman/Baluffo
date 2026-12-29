@@ -27,6 +27,9 @@ from src.jobs.adapters.static_runtime_support import (
     StaticSourceRuntimeConfig,
     build_static_entry_report,
 )
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_static_test_static_listing_exception_ratchet_29,
+)
 from tests.helpers.timing import ScriptedClock, install_time_module
 
 
@@ -37,11 +40,9 @@ def _make_ctx(
     fetch_sleep_ms: int = 0,
 ) -> StaticSourceContext:
     source_name = "Stage Timing Studio"
-    source = {
-        "name": source_name,
-        "company": source_name,
-        "pages": pages if pages is not None else ["https://example.com/careers"],
-    }
+    source = make_jobs_static_test_static_listing_exception_ratchet_29(
+        source_name, pages if pages is not None else ["https://example.com/careers"]
+    )
     if fetch_text is None:
 
         def fetch_text(url: str, timeout: int) -> str:

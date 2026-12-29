@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from tests.helpers.guardrails import stub_other_compat_checks
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.json_files import write_text_file
 from tools.repo_health import desktop_update_root_dependency_inventory as inventory
 from tools.repo_health import repo_guardrails
@@ -81,10 +82,7 @@ def test_inventory_collects_direct_deps_attribute_references(
 def test_inventory_reports_dependency_count_drift(tmp_path: Path, monkeypatch) -> None:
     _write_tracked_modules(
         tmp_path,
-        shared="""
-        def path(deps):
-            return deps.os.name
-        """,
+        shared=_fixture_json("inline/test_desktop_update_root_dependency_inventory_84.json"),
     )
     monkeypatch.setattr(inventory, "EXPECTED_DEPENDENCY_COUNT", 2)
     monkeypatch.setattr(inventory, "EXPECTED_REFERENCE_COUNT", 1)
@@ -101,10 +99,7 @@ def test_inventory_reports_dependency_count_drift(tmp_path: Path, monkeypatch) -
 def test_inventory_reports_reference_count_drift(tmp_path: Path, monkeypatch) -> None:
     _write_tracked_modules(
         tmp_path,
-        shared="""
-        def path(deps):
-            return deps.os.name
-        """,
+        shared=_fixture_json("inline/test_desktop_update_root_dependency_inventory_84.json"),
     )
     monkeypatch.setattr(inventory, "EXPECTED_DEPENDENCY_COUNT", 1)
     monkeypatch.setattr(inventory, "EXPECTED_REFERENCE_COUNT", 2)
@@ -165,10 +160,7 @@ def test_inventory_rejects_stale_classification_without_reference(
 def test_inventory_rejects_unknown_category(tmp_path: Path, monkeypatch) -> None:
     _write_tracked_modules(
         tmp_path,
-        shared="""
-        def path(deps):
-            return deps.os.name
-        """,
+        shared=_fixture_json("inline/test_desktop_update_root_dependency_inventory_84.json"),
     )
     monkeypatch.setattr(inventory, "EXPECTED_DEPENDENCY_COUNT", 1)
     monkeypatch.setattr(inventory, "EXPECTED_REFERENCE_COUNT", 1)

@@ -11,6 +11,7 @@ from src.jobs.pipeline_runtime_summary import PipelineTaskRuntime
 from src.jobs.pipeline_runtime_writers import make_task_state_writer
 from src.pipeline_io import write_hot_text_if_changed
 from tests.helpers.bridge_api import FakeDesktopLocalDataStore, FakeHandler, make_stub_bridge_api
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.jobs_rows import task_row
 
 
@@ -129,20 +130,7 @@ def test_fetch_report_views_do_not_let_stale_active_task_shadow_newer_sidecar(
     store = FakeDesktopLocalDataStore()
     api = make_stub_bridge_api(tmp_path, store)
     (tmp_path / "jobs-fetch-report-summary.json").write_text(
-        json.dumps(
-            {
-                "runId": "fetch_new",
-                "status": "running",
-                "startedAt": "2026-07-02T10:10:00Z",
-                "finishedAt": "",
-                "summary": {"outputCount": 9},
-                "taskProgress": {
-                    "active": True,
-                    "phaseKey": "executing_sources",
-                    "counts": {"sourceCount": 9, "outputCount": 9},
-                },
-            }
-        ),
+        json.dumps(_fixture_json("inline/bridge/test_lightweight_startup_fetch_views_133.json")),
         encoding="utf-8",
     )
     (tmp_path / "jobs-fetch-tasks.json").write_text(
@@ -278,20 +266,7 @@ def test_fetch_report_views_prefer_newer_active_sidecar_over_older_terminal_task
     store = FakeDesktopLocalDataStore()
     api = make_stub_bridge_api(tmp_path, store)
     (tmp_path / "jobs-fetch-report-summary.json").write_text(
-        json.dumps(
-            {
-                "runId": "fetch_new",
-                "status": "running",
-                "startedAt": "2026-07-02T10:10:00Z",
-                "finishedAt": "",
-                "summary": {"outputCount": 9},
-                "taskProgress": {
-                    "active": True,
-                    "phaseKey": "executing_sources",
-                    "counts": {"sourceCount": 9, "outputCount": 9},
-                },
-            }
-        ),
+        json.dumps(_fixture_json("inline/bridge/test_lightweight_startup_fetch_views_133.json")),
         encoding="utf-8",
     )
     (tmp_path / "jobs-fetch-tasks.json").write_text(

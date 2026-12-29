@@ -30,6 +30,11 @@ from src.source_registry import (
 )
 from src.source_registry_authority_apply import apply_discovery_approval_to_authority
 from tests.bridge.test_discovery_service_hardening import _make_service
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_discovery_publish_registry_view_53,
+    make_bridge_test_discovery_registry_count_rule_241,
+    make_bridge_test_discovery_registry_count_rule_exact,
+)
 from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.pipeline_service_factory import make_pipeline_service
 
@@ -152,11 +157,7 @@ _STATIC_VARIANT_LOSER = {
 
 
 def _paths(tmp_path: Path) -> dict[str, Path]:
-    return {
-        "active": tmp_path / "source-registry-active.json",
-        "pending": tmp_path / "source-registry-pending.json",
-        "rejected": tmp_path / "source-registry-rejected.json",
-    }
+    return make_bridge_test_discovery_publish_registry_view_53(tmp_path)
 
 
 def _reader(tmp_path: Path) -> RegistryService:
@@ -238,11 +239,9 @@ def test_report_counts_match_the_summary_on_boundary_rows(tmp_path: Path) -> Non
     assert (exact["activeCount"], exact["pendingCount"]) != (3, 4), (
         "the fixture must exercise the read view, not just the stored buckets"
     )
-    assert (
-        finalization["activeCount"],
-        finalization["pendingCount"],
-        finalization["rejectedCount"],
-    ) == (exact["activeCount"], exact["pendingCount"], exact["rejectedCount"])
+    assert make_bridge_test_discovery_registry_count_rule_241(
+        finalization
+    ) == make_bridge_test_discovery_registry_count_rule_exact(exact)
 
     assert finalization["pendingParkedCount"] == exact["pendingParkedCount"]
     assert finalization["pendingReviewBacklogCount"] == exact["pendingReviewBacklogCount"]
@@ -428,11 +427,7 @@ def test_finalize_refresh_writes_read_view_counts_without_a_report_read(
 
     stored = json.loads(report_path.read_text(encoding="utf-8"))
     finalization = stored["runtime"]["registryFinalization"]
-    assert (
-        finalization["activeCount"],
-        finalization["pendingCount"],
-        finalization["rejectedCount"],
-    ) == (
+    assert make_bridge_test_discovery_registry_count_rule_241(finalization) == (
         live_exact["activeCount"],
         live_exact["pendingCount"],
         live_exact["rejectedCount"],
@@ -497,11 +492,9 @@ def test_report_counts_read_the_registry_after_a_merge(tmp_path: Path) -> None:
 
     exact = reader.get_exact_summary_payload()
     finalization = report["runtime"]["registryFinalization"]
-    assert (
-        finalization["activeCount"],
-        finalization["pendingCount"],
-        finalization["rejectedCount"],
-    ) == (exact["activeCount"], exact["pendingCount"], exact["rejectedCount"])
+    assert make_bridge_test_discovery_registry_count_rule_241(
+        finalization
+    ) == make_bridge_test_discovery_registry_count_rule_exact(exact)
     assert any(row.get("id") == restaged["id"] for row in reader.load_state()["pending"]), (
         "the restaged row must reach the authority"
     )

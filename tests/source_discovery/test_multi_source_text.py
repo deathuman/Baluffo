@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from src.source_discovery.multi_source_text import fetch_first_nonempty_text
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def test_fetch_first_nonempty_text_selects_first_success() -> None:
@@ -35,22 +36,16 @@ def test_fetch_first_nonempty_text_falls_back_after_empty_or_error() -> None:
         return "csv text"
 
     result = fetch_first_nonempty_text(
-        [
-            "https://sheet.example/empty",
-            "https://sheet.example/down",
-            "https://sheet.example/csv",
-        ],
+        _fixture_json("inline/source_discovery/test_multi_source_text_38.json"),
         timeout_s=5,
         fetcher=fake_fetch,
     )
 
     assert result.text == "csv text"
     assert result.selected_url == "https://sheet.example/csv"
-    assert result.attempted_urls == [
-        "https://sheet.example/empty",
-        "https://sheet.example/down",
-        "https://sheet.example/csv",
-    ]
+    assert result.attempted_urls == _fixture_json(
+        "inline/source_discovery/test_multi_source_text_38.json"
+    )
     assert result.last_error == "down"
 
 

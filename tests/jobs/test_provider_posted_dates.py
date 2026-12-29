@@ -21,6 +21,7 @@ from src.jobs.adapters.parsers.provider_html import (
 )
 from src.jobs.adapters.plugins.provider_api import html_board as html_board_runner
 from src.jobs.common.datetime_utils import parse_datetime, to_iso
+from tests.helpers.inline_jobs_builders import make_jobs_test_provider_posted_dates_92
 
 
 def test_recruitee_utc_suffix_parses_to_iso() -> None:
@@ -89,11 +90,11 @@ def test_workday_api_row_parses_compact_location_slugs() -> None:
             fallback_company="Tencent",
         )
         assert row is not None
-        assert (row["city"], row["country"], row["locationSummary"]) == (
-            city,
-            country,
-            summary,
-        ), location_text
+        assert (
+            row["city"],
+            row["country"],
+            row["locationSummary"],
+        ) == make_jobs_test_provider_posted_dates_92(city, country, summary), location_text
 
 
 def test_workday_api_row_parses_parenthetical_locations() -> None:

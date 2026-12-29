@@ -14,6 +14,7 @@ from src.source_registry_state import (
     REGISTRY_REASON_FETCH_FAILURE_RETIRE,
     transition_registry_to_active,
 )
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.startup_retirement import (
     _NOW,
     _dead_static_probe,
@@ -33,14 +34,7 @@ def test_shared_stuck_rule_retires_only_open_24h_static_past_threshold(
     expired = _static_active("https://expired.example/careers", "Expired (GameDevMap)")
     missing_failure_time = _static_active("https://unknown.example/careers", "Unknown (GameDevMap)")
     provider = _provider_active("greenhouse:slug:board", "Provider Board (Greenhouse)")
-    non_static = {
-        "id": "remote_ok:main",
-        "name": "Remote OK",
-        "adapter": "remote_ok",
-        "studio": "Remote OK",
-        "enabledByDefault": True,
-        "registryState": "active",
-    }
+    non_static = _fixture_json("inline/jobs/test_pipeline_startup_retirement_36.json")
     active_rows = [stuck, six, young, expired, missing_failure_time, provider, non_static]
     old_failure = "2026-12-13T02:00:00+00:00"
     open_until = "2026-12-20T02:00:00+00:00"
@@ -176,14 +170,7 @@ def test_start_of_run_retires_stuck_static_before_fetching_and_shows_in_report(
     six = _static_active("https://six.example/careers", "Six (GameDevMap)")
     young = _static_active("https://young.example/careers", "Young (GameDevMap)")
     provider = _provider_active("greenhouse:slug:board", "Provider Board (Greenhouse)")
-    non_static = {
-        "id": "remote_ok:main",
-        "name": "Remote OK",
-        "adapter": "remote_ok",
-        "studio": "Remote OK",
-        "enabledByDefault": True,
-        "registryState": "active",
-    }
+    non_static = _fixture_json("inline/jobs/test_pipeline_startup_retirement_36.json")
     old_failure = "2026-12-13T02:00:00+00:00"
     open_until = "2026-12-20T02:00:00+00:00"
     state_rows = {

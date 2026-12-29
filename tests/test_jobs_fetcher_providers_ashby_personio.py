@@ -275,15 +275,7 @@ def test_personio_429_with_stale_success_queues_feed_recheck() -> None:
     from src.jobs.adapters import provider_api
     from src.jobs.adapters import provider_personio as personio_module
 
-    source_rows = [
-        {
-            "name": "Welevel (Personio)",
-            "studio": "Welevel",
-            "adapter": "personio",
-            "feed_url": "https://welevel.jobs.personio.de/xml",
-            "enabledByDefault": True,
-        }
-    ]
+    source_rows = [_fixture_json("inline/test_jobs_fetcher_providers_ashby_personio_279.json")]
     stale = (jf.datetime.now(jf.timezone.utc) - jf.timedelta(days=30)).isoformat()
     with (
         mock.patch.object(provider_api, "registry_entries", return_value=source_rows),
@@ -348,15 +340,7 @@ def test_personio_429_cooldown_skip_queues_stale_feed() -> None:
     from src.jobs.adapters import provider_personio as personio_module
 
     now = jf.datetime.now(jf.timezone.utc)
-    source_rows = [
-        {
-            "name": "Welevel (Personio)",
-            "studio": "Welevel",
-            "adapter": "personio",
-            "feed_url": "https://welevel.jobs.personio.de/xml",
-            "enabledByDefault": True,
-        }
-    ]
+    source_rows = [_fixture_json("inline/test_jobs_fetcher_providers_ashby_personio_279.json")]
     stale = (now - jf.timedelta(days=30)).isoformat()
     with (
         mock.patch.object(provider_api, "registry_entries", return_value=source_rows),

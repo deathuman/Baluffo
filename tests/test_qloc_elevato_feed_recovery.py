@@ -14,6 +14,7 @@ from src.pipeline_io import write_pipeline_rows_sidecar
 from src.shared.json_io import read_json
 from src.storage.baluffo_store import BaluffoStore
 from src.storage.source_registry_runtime import SourceRegistryRuntimeStore
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 QLOC_SOURCE = "static_source::static:listing_url:https://qloc.elevato.net/en/"
@@ -176,12 +177,7 @@ def test_run_pipeline_default_loaders_use_output_dir_active_registry(monkeypatch
     with workspace_tmpdir("jobs-fetcher-output-dir-registry-static-loader") as tmp:
         out = Path(tmp)
         _write_qloc_active_registry(out)
-        legacy_row = {
-            "title": "Legacy Producer",
-            "company": "Other Studio",
-            "jobLink": "https://example.com/jobs/legacy-producer",
-            "source": "google_sheets",
-        }
+        legacy_row = _fixture_json("inline/test_qloc_elevato_feed_recovery_179.json")
         (out / "jobs-unified.json").write_text(json.dumps([legacy_row]), encoding="utf-8")
         write_pipeline_rows_sidecar(out / "jobs-unified.json", [legacy_row])
         _write_source_check_only_qloc_state(out)
@@ -324,12 +320,7 @@ def test_run_pipeline_refreshes_fresh_static_source_missing_from_published_feed(
 
     with workspace_tmpdir("jobs-fetcher-fresh-static-unpublished") as tmp:
         out = Path(tmp)
-        legacy_row = {
-            "title": "Legacy Producer",
-            "company": "Other Studio",
-            "jobLink": "https://example.com/jobs/legacy-producer",
-            "source": "google_sheets",
-        }
+        legacy_row = _fixture_json("inline/test_qloc_elevato_feed_recovery_179.json")
         (out / "jobs-unified.json").write_text(json.dumps([legacy_row]), encoding="utf-8")
         write_pipeline_rows_sidecar(out / "jobs-unified.json", [legacy_row])
         _write_fresh_qloc_source_state(out)

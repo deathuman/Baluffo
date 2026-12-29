@@ -8,6 +8,9 @@ from unittest import mock
 from src.ship import desktop_update_state as update_state
 from tests.helpers.desktop_update_leaf_namespace import du
 from tests.helpers.handoff_files import write_credible_handoff_request
+from tests.helpers.inline_root_builders import (
+    make_test_desktop_update_state_handoff_136,
+)
 from tests.helpers.json_files import write_required_root_html, write_required_version_tree
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -132,15 +135,7 @@ def test_load_desktop_update_public_keys_repairs_missing_current_pointer():
         (version_root / "src" / "admin_bridge.py").write_text("print('ok')\n", encoding="utf-8")
         _write_required_version_tree(version_root)
         (app_dir / "update-state.json").write_text(
-            json.dumps(
-                {
-                    "current_version": "0.1.0",
-                    "previous_version": "",
-                    "last_update_status": "ready",
-                    "last_error_code": "",
-                    "updated_at": du.iso_now(),
-                }
-            ),
+            json.dumps(make_test_desktop_update_state_handoff_136(du)),
             encoding="utf-8",
         )
         (packaging_dir / du.PUBLIC_KEYS_FILE).write_text(

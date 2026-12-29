@@ -19,6 +19,9 @@ from src.jobs.common.browser_fallback_policy import (
     is_http_5xx_error,
     is_json_api_url,
 )
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_static_test_static_browser_fallback_rules_38,
+)
 
 
 def test_static_browser_fallback_keeps_403_and_blocks_non_browser_failures() -> None:
@@ -35,14 +38,7 @@ def test_static_browser_fallback_keeps_403_and_blocks_non_browser_failures() -> 
         False,
         "http_5xx",
     )
-    for shape in (
-        "Request failed with 500",
-        "HTTPError: 502",
-        "upstream returned 503",
-        "HTTP response 500",
-        "upstream: 503",
-        "Error 500",
-    ):
+    for shape in make_jobs_static_test_static_browser_fallback_rules_38():
         assert is_http_5xx_error(shape)
         assert _should_try_listing_browser_fallback(url, shape) == (False, "http_5xx")
     assert _should_try_listing_browser_fallback(

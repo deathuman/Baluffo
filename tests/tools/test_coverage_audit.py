@@ -14,6 +14,8 @@ from types import ModuleType
 
 import pytest
 
+from tests.helpers.job_fixtures import _fixture_json
+
 _TOOL_PATH = Path(__file__).resolve().parents[2] / "tools" / "coverage_audit.py"
 _spec = importlib.util.spec_from_file_location("coverage_audit", _TOOL_PATH)
 assert _spec and _spec.loader
@@ -90,13 +92,7 @@ def test_bracket_prefixed_gji_titles_are_compared_without_it() -> None:
 
 
 def _gji(**overrides: object) -> dict[str, object]:
-    row: dict[str, object] = {
-        "title": "Technical Artist",
-        "company": "Example Studio",
-        "country": "FR",
-        "source_ats": "greenhouse",
-        "source_url": "https://job-boards.greenhouse.io/example/jobs/1",
-    }
+    row: dict[str, object] = _fixture_json("inline/tools/test_coverage_audit_93.json")
     row.update(overrides)
     return row
 

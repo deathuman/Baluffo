@@ -14,6 +14,9 @@ from src.storage.db_storage_diagnostic import (
     measure_storage_diagnostic,
     measure_storage_quick_check,
 )
+from tests.helpers.inline_discovery_builders import (
+    make_storage_test_db_storage_diagnostic_49,
+)
 
 
 def _seed(path: Path) -> None:
@@ -46,11 +49,7 @@ def _seed(path: Path) -> None:
         );
         """
     )
-    rows = [
-        ("gen-current", "job-a", 0, '{"title":"A"}', "2026-11-09T10:00:00Z"),
-        ("gen-current", "job-b", 0, '{"title":"B"}', "2026-11-09T10:01:00Z"),
-        ("gen-old", "job-c", 0, '{"title":"C"}', "2026-11-08T10:00:00Z"),
-    ]
+    rows = make_storage_test_db_storage_diagnostic_49()
     con.executemany(
         "INSERT INTO job_sources VALUES (?, ?, ?, ?, ?)",
         rows,
@@ -84,12 +83,7 @@ def test_exact_diagnostic_groups_job_sources_by_generation(tmp_path: Path) -> No
     assert job_sources["generationCount"] == 2
     assert job_sources["currentGeneration"] == "gen-current"
     assert job_sources["payloadBytes"] == sum(
-        len(row[3].encode("utf-8"))
-        for row in [
-            ("gen-current", "job-a", 0, '{"title":"A"}', "2026-11-09T10:00:00Z"),
-            ("gen-current", "job-b", 0, '{"title":"B"}', "2026-11-09T10:01:00Z"),
-            ("gen-old", "job-c", 0, '{"title":"C"}', "2026-11-08T10:00:00Z"),
-        ]
+        len(row[3].encode("utf-8")) for row in make_storage_test_db_storage_diagnostic_49()
     )
     by_generation = {row["generation"]: row for row in job_sources["byGeneration"]}
     assert by_generation["gen-current"]["rowCount"] == 2

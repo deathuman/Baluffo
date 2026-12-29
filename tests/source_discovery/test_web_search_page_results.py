@@ -4,17 +4,15 @@ import pytest
 
 import src.source_discovery.web_search_candidates as web_candidates
 from src.url_hosts import url_host_matches_domain
+from tests.helpers.inline_discovery_builders import (
+    make_source_discovery_test_container_audit_paths_35,
+)
 
 from ._helpers import workspace_tmpdir
 
 
 def _audit_config(audit_path: str) -> dict[str, object]:
-    return {
-        "webSearch": {
-            "activeAuditPath": audit_path,
-            "activeAuditTtlMinutes": 60,
-        }
-    }
+    return {"webSearch": make_source_discovery_test_container_audit_paths_35(audit_path)}
 
 
 def _seed() -> list[dict[str, object]]:

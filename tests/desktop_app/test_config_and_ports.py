@@ -8,6 +8,9 @@ import pytest
 
 from src.ship import desktop_app, linux_user_paths, windows_user_paths
 from src.ship.desktop_app import config as config_mod
+from tests.helpers.inline_root_builders import (
+    make_desktop_app_test_config_and_ports_519,
+)
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -516,11 +519,7 @@ def test_resolve_browser_session_root_falls_back_to_runtime_temp_when_standard_l
         temp_root = root / "temp"
         localappdata_root = root / "localappdata"
         xdg_root = root / "xdg-data"
-        env = {
-            "LOCALAPPDATA": str(localappdata_root),
-            "USERNAME": "tester",
-            "XDG_DATA_HOME": str(xdg_root),
-        }
+        env = make_desktop_app_test_config_and_ports_519(str, localappdata_root, xdg_root)
         local_candidate = (localappdata_root / "Baluffo").resolve()
         xdg_candidate = (xdg_root / "Baluffo").resolve()
         temp_candidate = (temp_root / "Baluffo-tester").resolve()

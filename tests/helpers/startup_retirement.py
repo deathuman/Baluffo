@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from src.jobs.common.http import HttpStatusError
+from tests.helpers.inline_root_builders import make_helpers_startup_retirement_43
 
 _NOW = "2026-12-16T02:00:00+00:00"
 STATIC_CONTROL_PROBE_URL = "https://job-boards.greenhouse.io/2k"
@@ -40,17 +41,7 @@ def _static_active(url: str, name: str = "Dead Studio (GameDevMap)") -> dict[str
 def _provider_active(
     source_id: str, name: str, *, slug: str = "board", adapter: str = "greenhouse"
 ) -> dict[str, Any]:
-    return {
-        "id": source_id,
-        "name": name,
-        "adapter": adapter,
-        "studio": name.split(" (")[0],
-        "slug": slug,
-        "api_url": f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true",
-        "careersUrl": f"https://boards.greenhouse.io/{slug}",
-        "enabledByDefault": True,
-        "registryState": "active",
-    }
+    return make_helpers_startup_retirement_43(source_id, name, adapter, slug)
 
 
 def _state_row(

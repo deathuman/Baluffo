@@ -5,6 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from src.jobs.reporting_summary import build_source_coverage
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_test_source_coverage_family_errors_23,
+)
 
 
 def _bamboohr_row(source_id: str, name: str) -> dict[str, Any]:
@@ -20,10 +23,7 @@ def _bamboohr_row(source_id: str, name: str) -> dict[str, Any]:
 
 
 def test_coverage_counts_unreported_active_provider_rows_failed_when_family_row_errors() -> None:
-    active = [
-        _bamboohr_row("bamboohr:good", "Good (bamboohr)"),
-        _bamboohr_row("bamboohr:bad", "Bad (bamboohr)"),
-    ]
+    active = make_jobs_test_source_coverage_family_errors_23(_bamboohr_row)
     report_rows: list[dict[str, Any]] = [
         {
             "name": "bamboohr_sources",
@@ -43,10 +43,7 @@ def test_coverage_counts_unreported_active_provider_rows_failed_when_family_row_
 
 
 def test_coverage_counts_each_provider_board_from_family_details() -> None:
-    active = [
-        _bamboohr_row("bamboohr:good", "Good (bamboohr)"),
-        _bamboohr_row("bamboohr:bad", "Bad (bamboohr)"),
-    ]
+    active = make_jobs_test_source_coverage_family_errors_23(_bamboohr_row)
     report_rows: list[dict[str, Any]] = [
         {
             "name": "bamboohr_sources",

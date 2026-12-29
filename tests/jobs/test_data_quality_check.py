@@ -16,18 +16,11 @@ from src.jobs.data_quality_check import (
     partial_data_quality_result,
 )
 from src.pipeline_io import write_pipeline_rows_sidecar
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _row(**overrides: Any) -> dict[str, Any]:
-    row: dict[str, Any] = {
-        "title": "Gameplay Engineer",
-        "company": "Acme Games",
-        "city": "Berlin",
-        "country": "Germany",
-        "locationSummary": "Berlin, Germany",
-        "locations": [{"city": "Berlin", "country": "Germany"}],
-        "jobLink": "https://example.test/jobs/1",
-    }
+    row: dict[str, Any] = _fixture_json("inline/bridge/test_data_quality_43.json")
     row.update(overrides)
     return row
 

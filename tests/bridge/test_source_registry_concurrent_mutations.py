@@ -33,6 +33,11 @@ from src.storage.source_registry_runtime import SourceRegistryRuntimeStore
 from tests.bridge.test_admin_post_route_capability import MinimalAdminPostRouteApi
 from tests.bridge.test_discovery_service_hardening import _make_service
 from tests.helpers.bridge_api import FakeHandler
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_discovery_publish_registry_view_53,
+    make_bridge_test_pending_merge_probe_status_20,
+)
+from tests.helpers.job_fixtures import _fixture_json
 
 _NOW = "2026-07-01T10:00:00+00:00"
 
@@ -52,14 +57,7 @@ _B_PENDING = {
     "careersUrl": "https://b.example/careers",
     "jobsFound": 3,
 }
-_X_ZERO_JOB_PENDING = {
-    "id": "x",
-    "adapter": "static",
-    "name": "Studio X",
-    "careersUrl": "https://x.example/careers",
-    "jobsFound": 0,
-    "deferCount": 0,
-}
+_X_ZERO_JOB_PENDING = _fixture_json("inline/bridge/test_discovery_registry_restage_26.json")
 _C_DELETED = {
     "id": "c",
     "adapter": "static",
@@ -70,11 +68,7 @@ _C_DELETED = {
 
 
 def _paths(tmp_path: Path) -> dict[str, Path]:
-    return {
-        "active": tmp_path / "source-registry-active.json",
-        "pending": tmp_path / "source-registry-pending.json",
-        "rejected": tmp_path / "source-registry-rejected.json",
-    }
+    return make_bridge_test_discovery_publish_registry_view_53(tmp_path)
 
 
 def _report() -> dict[str, Any]:
@@ -515,11 +509,7 @@ def test_stale_run_cannot_roll_back_observations_or_refill_blank_fields(
 
 def test_failed_probe_carries_error_without_overwriting_jobs_count(tmp_path: Path) -> None:
     try:
-        current = {
-            **_B_PENDING,
-            "jobsFound": 5,
-            "lastProbedAt": "2026-07-01T09:00:00+00:00",
-        }
+        current = make_bridge_test_pending_merge_probe_status_20(_B_PENDING)
         store = get_storage_store(tmp_path)
         SourceRegistryRuntimeStore(store).replace_state(
             state={"active": [], "pending": [current], "rejected": []},

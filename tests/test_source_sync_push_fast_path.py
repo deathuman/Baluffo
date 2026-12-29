@@ -5,6 +5,7 @@ import json
 
 from src import source_sync as sync
 from src.source_sync_shard import build_sharded_snapshot_bundle
+from tests.helpers.job_fixtures import _fixture_json
 from tests.source_sync_helpers import source_sync_test_root, v2_monolith_writes  # noqa: F401
 from tests.source_sync_http_fakes import FakeResponse, Recorder
 
@@ -23,11 +24,7 @@ def test_push_fast_path_reads_only_manifest_when_local_and_remote_unchanged(
     source_sync_test_root,
 ):
     source_sync_test_root.write_packaged_config()
-    local = {
-        "active": [{"adapter": "static", "listing_url": "https://fast.example/jobs"}],
-        "pending": [],
-        "rejected": [],
-    }
+    local = _fixture_json("inline/test_source_sync_push_fast_path_26.json")
     opener = _start_recorder()
     cfg = sync.resolve_sync_config(settings={"enabled": True}, env=source_sync_test_root.env)
     original_build_jwt = sync.build_app_jwt
@@ -82,11 +79,7 @@ def test_push_fast_path_reports_remote_counts_when_local_lacks_merged_rows(
     source_sync_test_root,
 ) -> None:
     source_sync_test_root.write_packaged_config()
-    local = {
-        "active": [{"adapter": "static", "listing_url": "https://fast.example/jobs"}],
-        "pending": [],
-        "rejected": [],
-    }
+    local = _fixture_json("inline/test_source_sync_push_fast_path_26.json")
     opener = _start_recorder()
     cfg = sync.resolve_sync_config(settings={"enabled": True}, env=source_sync_test_root.env)
     original_build_jwt = sync.build_app_jwt

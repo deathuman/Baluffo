@@ -6,6 +6,9 @@ from typing import Any
 
 from scripts.provider_migration_staging_refresh import refresh_provider_migration_staging
 from src.source_registry_io import load_json_array, load_runtime_evidence_array
+from tests.helpers.inline_discovery_builders import (
+    make_source_discovery_test_provider_migration_refresh_84,
+)
 from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.json_files import write_json
 
@@ -81,11 +84,7 @@ def test_provider_migration_refresh_dry_run_writes_only_audit(tmp_path: Path) ->
     )
     before = {
         path.name: path.read_text(encoding="utf-8")
-        for path in (
-            data_dir / "source-discovery-report.json",
-            data_dir / "source-discovery-candidates.json",
-            data_dir / "source-registry-pending.json",
-        )
+        for path in make_source_discovery_test_provider_migration_refresh_84(data_dir)
     }
 
     audit = refresh_provider_migration_staging(
@@ -97,11 +96,7 @@ def test_provider_migration_refresh_dry_run_writes_only_audit(tmp_path: Path) ->
 
     after = {
         path.name: path.read_text(encoding="utf-8")
-        for path in (
-            data_dir / "source-discovery-report.json",
-            data_dir / "source-discovery-candidates.json",
-            data_dir / "source-registry-pending.json",
-        )
+        for path in make_source_discovery_test_provider_migration_refresh_84(data_dir)
     }
     assert audit["summary"]["dryRun"] is True
     assert audit["summary"]["dataArtifactsWritten"] is False

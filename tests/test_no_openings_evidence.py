@@ -3,15 +3,16 @@ from __future__ import annotations
 from src.jobs.adapters.plugins.static import _heuristics
 from src.jobs.page_gating import classify_job_page
 from src.source_discovery import probe
+from tests.helpers.inline_root_builders_part2 import make_test_no_openings_evidence_12
 
 
 def test_visible_no_openings_marker_is_shared_across_callers() -> None:
     html = "<main><h1>Careers</h1><p>There are currently no open positions.</p></main>"
 
     assert _heuristics.detect_no_openings(html)
-    assert classify_job_page(html, "https://studio.example/careers") == (
-        False,
-        "no_openings",
+    assert (
+        classify_job_page(html, "https://studio.example/careers")
+        == make_test_no_openings_evidence_12()
     )
 
     evidence = probe.static_probe_evidence(html, "https://studio.example/careers")
@@ -71,7 +72,7 @@ def test_page_gating_rejects_visible_no_openings_before_stale_jsonld() -> None:
     </main>
     """
 
-    assert classify_job_page(html, "https://studio.example/careers") == (
-        False,
-        "no_openings",
+    assert (
+        classify_job_page(html, "https://studio.example/careers")
+        == make_test_no_openings_evidence_12()
     )

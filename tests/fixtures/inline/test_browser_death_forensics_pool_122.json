@@ -1,0 +1,15 @@
+{
+  "capturedAt": "2026-11-16T00:00:00Z",
+  "cgroup": {
+    "available": true,
+    "version": "v2",
+    "events": {
+      "oom_kill": 0
+    }
+  },
+  "shm": {
+    "available": true,
+    "path": "/dev/shm",
+    "freeBytes": 67000000
+  }
+}

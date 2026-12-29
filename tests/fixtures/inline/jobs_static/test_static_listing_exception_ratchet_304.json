@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "url": "https://example.com/careers",
+  "payload": {
+    "domainProfile": {},
+    "sourceBudgetS": 30
+  },
+  "text": "<html></html>"
+}

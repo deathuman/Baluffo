@@ -1,6 +1,8 @@
 """Tests for rendered cards and static plugins core plugin behavior."""
 
 # ruff: noqa: F401
+from tests.helpers.job_fixtures import _fixture_json
+
 from ._helpers import (
     FIXTURES_DIR,
     AdapterPluginContext,
@@ -392,13 +394,7 @@ def test_run_static_studio_pages_source_amanotes_plugin_extracts_next_data_posit
         retries=0,
         backoff_s=0,
         sources=[
-            {
-                "name": "Amanotes (Sheet)",
-                "studio": "Amanotes",
-                "company": "Amanotes",
-                "pages": ["https://www.careers.amanotes.com/jobs"],
-                "id": "static:listing_url:https://www.careers.amanotes.com/jobs",
-            }
+            _fixture_json("inline/jobs_static/test_rendered_cards_static_plugins_core_395.json")
         ],
     )
     assert [row["title"] for row in rows] == [
@@ -443,13 +439,7 @@ def test_run_static_studio_pages_source_amanotes_plugin_preserves_remote_as_work
         retries=0,
         backoff_s=0,
         sources=[
-            {
-                "name": "Amanotes (Sheet)",
-                "studio": "Amanotes",
-                "company": "Amanotes",
-                "pages": ["https://www.careers.amanotes.com/jobs"],
-                "id": "static:listing_url:https://www.careers.amanotes.com/jobs",
-            }
+            _fixture_json("inline/jobs_static/test_rendered_cards_static_plugins_core_395.json")
         ],
     )
     assert len(rows) == 1

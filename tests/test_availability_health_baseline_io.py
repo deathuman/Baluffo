@@ -18,6 +18,7 @@ from src.jobs.finalize_availability import (
     _previous_availability_health,
     write_availability_health_baseline,
 )
+from tests.helpers.job_fixtures import _fixture_json
 
 
 class _Paths:
@@ -39,20 +40,10 @@ def _write_summary(directory: Any, health: Any) -> Any:
 def test_previous_availability_health_reads_full_payload(tmp_path: Any) -> None:
     paths = _write_summary(
         tmp_path,
-        {
-            "status": "healthy",
-            "overdueCount": 289,
-            "overdueBySource": {"src_a": 53},
-            "overdueDelta": -3,
-        },
+        _fixture_json("inline/test_availability_health_baseline_io_42.json"),
     )
     health = _previous_availability_health(paths)
-    assert health == {
-        "status": "healthy",
-        "overdueCount": 289,
-        "overdueBySource": {"src_a": 53},
-        "overdueDelta": -3,
-    }
+    assert health == _fixture_json("inline/test_availability_health_baseline_io_42.json")
 
 
 def test_previous_availability_health_ignores_failed_run_payload(tmp_path: Any) -> None:

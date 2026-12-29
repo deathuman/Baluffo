@@ -5,6 +5,7 @@ from src.bridge.routes.get_pipeline_tasks import _PipelineTaskRouteApi, handle_p
 from src.bridge.routes.get_routes import handle_get
 from src.bridge.routes.post_routes import handle_post
 from tests.helpers.bridge_api import FakeDesktopLocalDataStore, FakeHandler, make_stub_bridge_api
+from tests.helpers.job_fixtures import _fixture_json
 
 
 class MinimalPipelineTaskApi:
@@ -18,11 +19,9 @@ class MinimalPipelineTaskApi:
 def test_pipeline_schedule_status(tmp_path: Path) -> None:
     store = FakeDesktopLocalDataStore()
     api = make_stub_bridge_api(tmp_path, store)
-    api.get_jobs_pipeline_schedule_payload = lambda: {
-        "ok": True,
-        "savedConfig": {"schemaVersion": 1, "enabled": True, "intervalHours": 24},
-        "status": {"enabled": True, "pending": False, "due": False},
-    }
+    api.get_jobs_pipeline_schedule_payload = lambda: _fixture_json(
+        "inline/bridge/test_pipeline_schedule_routes_21.json"
+    )
 
     handler = FakeHandler()
     result = handle_get(handler, api=api, path="/tasks/jobs-pipeline-schedule", query={})
@@ -92,11 +91,9 @@ def test_update_jobs_pipeline_schedule(tmp_path: Path) -> None:
 
     def update_schedule(payload: dict[str, object] | None) -> dict[str, object]:
         saved.update(payload or {})
-        return {
-            "ok": True,
-            "savedConfig": {"schemaVersion": 1, "enabled": True, "intervalHours": 24},
-            "status": {"enabled": True, "pending": False, "due": False},
-        }
+        return cast(
+            dict[str, object], _fixture_json("inline/bridge/test_pipeline_schedule_routes_21.json")
+        )
 
     api.update_jobs_pipeline_schedule = update_schedule
 

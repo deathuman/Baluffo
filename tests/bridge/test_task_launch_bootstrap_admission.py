@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from tests.bridge.test_task_launch_bootstrap import _save_json_atomic, _task_launch_api
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -25,11 +26,7 @@ def test_jobs_bootstrap_repairs_missing_feed_after_full_pipeline_success() -> No
             save_json_atomic=_save_json_atomic,
             schema_version=1,
             get_lifecycle_run_history_rows=lambda: [
-                {
-                    "type": "pipeline",
-                    "status": "ok",
-                    "finishedAt": "2026-05-17T13:00:00+00:00",
-                }
+                _fixture_json("inline/bridge/test_task_launch_bootstrap_370.json")
             ],
         )
 

@@ -17,6 +17,7 @@ from src.jobs.state_source_records import read_source_state, write_source_state
 from src.pipeline_io import write_atomic_if_changed
 from src.shared.json_io import existing_json_candidate, read_json
 from src.storage import BaluffoStore, JobRuntimeStore, SourceRuntimeStore
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -367,11 +368,7 @@ def test_jobs_bootstrap_rejects_after_full_pipeline_success_while_feed_is_servab
             save_json_atomic=_save_json_atomic,
             schema_version=1,
             get_lifecycle_run_history_rows=lambda: [
-                {
-                    "type": "pipeline",
-                    "status": "ok",
-                    "finishedAt": "2026-05-17T13:00:00+00:00",
-                }
+                _fixture_json("inline/bridge/test_task_launch_bootstrap_370.json")
             ],
         )
 

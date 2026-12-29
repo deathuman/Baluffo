@@ -1,0 +1,9 @@
+{
+  "checked": true,
+  "ok": true,
+  "likelyRemovedWithoutTombstone": 0,
+  "activeMissingFromDb": 0,
+  "archivedWithTombstone": 0,
+  "overdueOutsideDbWithTombstone": 0,
+  "reason": ""
+}

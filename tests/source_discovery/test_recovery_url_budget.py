@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import src.source_discovery.web_search_candidates as web_candidates
+from tests.helpers.inline_discovery_builders import (
+    make_source_discovery_test_recovery_url_budget_34,
+    make_source_discovery_test_recovery_url_budget_48,
+)
 from tests.helpers.report_state import fetch_from
 
 from ._helpers import sd, workspace_tmpdir
@@ -31,12 +35,7 @@ Limit Sheet Studio,yes,https://limit.example.com/
             sheet_id="sheet_test",
             gid="1",
             config={
-                "sheetDirectory": {
-                    "activeAuditRecoveryEnabled": True,
-                    "activeAuditRecoveryUrlLimit": 1,
-                    "activeAuditPath": str(audit_path),
-                    "activeAuditTtlMinutes": 60,
-                }
+                "sheetDirectory": make_source_discovery_test_recovery_url_budget_34(str, audit_path)
             },
             fetcher=_fetch_from(payloads),
         )
@@ -45,12 +44,7 @@ Limit Sheet Studio,yes,https://limit.example.com/
             sheet_id="sheet_test",
             gid="1",
             config={
-                "sheetDirectory": {
-                    "activeAuditRecoveryEnabled": True,
-                    "activeAuditRecoveryUrlLimit": 2,
-                    "activeAuditPath": str(audit_path),
-                    "activeAuditTtlMinutes": 60,
-                }
+                "sheetDirectory": make_source_discovery_test_recovery_url_budget_48(str, audit_path)
             },
             fetcher=_fetch_from(payloads),
         )
@@ -82,12 +76,7 @@ def test_web_search_recovery_url_limit_changes_attempts_and_signature() -> None:
             include_seed_careers=True,
             include_web_search=False,
             config={
-                "webSearch": {
-                    "activeAuditRecoveryEnabled": True,
-                    "activeAuditRecoveryUrlLimit": 1,
-                    "activeAuditPath": str(audit_path),
-                    "activeAuditTtlMinutes": 60,
-                }
+                "webSearch": make_source_discovery_test_recovery_url_budget_34(str, audit_path)
             },
             fetcher=_fetch_from(payloads),
         )
@@ -97,12 +86,7 @@ def test_web_search_recovery_url_limit_changes_attempts_and_signature() -> None:
             include_seed_careers=True,
             include_web_search=False,
             config={
-                "webSearch": {
-                    "activeAuditRecoveryEnabled": True,
-                    "activeAuditRecoveryUrlLimit": 2,
-                    "activeAuditPath": str(audit_path),
-                    "activeAuditTtlMinutes": 60,
-                }
+                "webSearch": make_source_discovery_test_recovery_url_budget_48(str, audit_path)
             },
             fetcher=_fetch_from(payloads),
         )

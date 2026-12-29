@@ -71,15 +71,9 @@ def test_pipeline_status_surfaces_background_cleanup_telemetry(
             )
             report = _fixture_json("bridge/pipeline_feed_report_fetch_new.json")
             service = make_pipeline_service(
-                pipeline_status={
-                    "active": False,
-                    "runId": "pipeline_1",
-                    "fetchRunId": "fetch_new",
-                    "stage": "completed",
-                    "progress": {"label": "Pipeline completed"},
-                    "feedProjection": {"phase": "complete"},
-                    "feedProjectionPhase": "complete",
-                },
+                pipeline_status=_fixture_json(
+                    "inline/bridge/test_pipeline_feed_cleanup_status_74.json"
+                ),
                 control_data_dir=data_dir,
             )
 
@@ -136,15 +130,9 @@ def test_background_cleanup_failure_is_not_reported_as_complete(
             )
             report = _fixture_json("bridge/pipeline_feed_report_fetch_new.json")
             service = make_pipeline_service(
-                pipeline_status={
-                    "active": False,
-                    "runId": "pipeline_1",
-                    "fetchRunId": "fetch_new",
-                    "stage": "completed",
-                    "progress": {"label": "Pipeline completed"},
-                    "feedProjection": {"phase": "complete"},
-                    "feedProjectionPhase": "complete",
-                },
+                pipeline_status=_fixture_json(
+                    "inline/bridge/test_pipeline_feed_cleanup_status_74.json"
+                ),
                 control_data_dir=data_dir,
             )
 

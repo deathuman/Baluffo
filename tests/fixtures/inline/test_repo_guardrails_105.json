@@ -1,0 +1,5 @@
+{
+  "path": "src/deferred_owner.py",
+  "max_lines": 3,
+  "rationale": "Intentional specialized owner."
+}

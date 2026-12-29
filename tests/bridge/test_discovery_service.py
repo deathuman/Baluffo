@@ -7,6 +7,7 @@ from typing import Any
 
 from src.bridge.admin_entrypoint_services import _matching_live_report_progress
 from src.bridge.discovery_service import DiscoveryDeps, DiscoveryPaths, DiscoveryService
+from tests.helpers.inline_bridge_builders import make_bridge_test_discovery_service_710
 from tests.helpers.mutation import append_and_return
 from tests.helpers.report_state import parse_iso_utc
 
@@ -707,11 +708,7 @@ def test_watch_discovery_run_auto_approves_healthy_pending_before_sync(tmp_path:
             save_json_atomic=save_json_atomic,
             run_background_script=lambda script_name, args=None, **kwargs: 1,
             normalize_discovery_report_contract=lambda payload: payload,
-            load_state=lambda: {
-                "active": list(state["active"]),
-                "pending": list(state["pending"]),
-                "rejected": list(state["rejected"]),
-            },
+            load_state=lambda: make_bridge_test_discovery_service_710(list, state),
             persist_state_and_auto_sync=persist_state_and_auto_sync,
             load_sync_runtime_state=lambda: {},
             maybe_trigger_auto_sync_push=lambda reason: append_and_return(sync_calls, reason, True),
@@ -888,11 +885,7 @@ def test_watch_discovery_run_respects_disabled_auto_approval(tmp_path: Path) -> 
             ),
             run_background_script=lambda script_name, args=None, **kwargs: 1,
             normalize_discovery_report_contract=lambda payload: payload,
-            load_state=lambda: {
-                "active": list(state["active"]),
-                "pending": list(state["pending"]),
-                "rejected": list(state["rejected"]),
-            },
+            load_state=lambda: make_bridge_test_discovery_service_710(list, state),
             persist_state_and_auto_sync=lambda next_state, **_kwargs: append_and_return(
                 persisted_states, json.loads(json.dumps(next_state)), next_state
             ),

@@ -1,0 +1,13 @@
+{
+  "active": false,
+  "runId": "pipeline_1",
+  "fetchRunId": "fetch_new",
+  "stage": "completed",
+  "progress": {
+    "label": "Pipeline completed"
+  },
+  "feedProjection": {
+    "phase": "complete"
+  },
+  "feedProjectionPhase": "complete"
+}

@@ -4,6 +4,10 @@ import json
 from typing import Any
 
 from src.url_hosts import url_host, url_host_matches_domain
+from tests.helpers.inline_discovery_builders import (
+    make_source_discovery_test_container_audit_paths_35,
+)
+from tests.helpers.job_fixtures import _fixture_json
 
 from ._helpers import discovery_orchestrator, mock, override_discovery_runtime, sd, workspace_tmpdir
 
@@ -28,10 +32,9 @@ def _stage_config(
         "gamedevmap": {"enabled": False},
     }
     if audit_path is not None:
-        web_search_config: dict[str, Any] = {
-            "activeAuditPath": audit_path,
-            "activeAuditTtlMinutes": 60,
-        }
+        web_search_config: dict[str, Any] = make_source_discovery_test_container_audit_paths_35(
+            audit_path
+        )
         config["webSearch"] = web_search_config
     return config
 
@@ -67,10 +70,7 @@ def test_run_discovery_default_web_search_audit_reuses_artifact() -> None:
         with override_discovery_runtime(
             root,
             studio_seeds=[
-                {
-                    "studio": "Seed Studio",
-                    "careersUrl": "https://seed.example/careers",
-                }
+                _fixture_json("inline/source_discovery/test_web_search_audit_flow_70.json")
             ],
             static_candidates=[],
         ) as paths:
@@ -159,10 +159,7 @@ def test_run_discovery_default_web_search_audit_respects_no_web_search() -> None
         with override_discovery_runtime(
             root,
             studio_seeds=[
-                {
-                    "studio": "Seed Studio",
-                    "careersUrl": "https://seed.example/careers",
-                }
+                _fixture_json("inline/source_discovery/test_web_search_audit_flow_70.json")
             ],
             static_candidates=[],
         ):

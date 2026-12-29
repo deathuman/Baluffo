@@ -10,6 +10,9 @@ from src.bridge.source_policy_migration_links import ADMIN_MIGRATION_LINK_ACTOR
 from src.jobs.common.contracts_provider_coverage import build_provider_coverage_summary
 from src.jobs.common.registry_defaults import REDUNDANT_STATIC_IF_PROVIDER
 from tests.helpers.bridge_api import FakeHandler
+from tests.helpers.inline_admin_builders import (
+    make_admin_test_admin_bridge_migration_identity_links_242,
+)
 
 STATIC_ID = "static:listing_url:https://studio.example/jobs"
 OTHER_STATIC_ID = "static:listing_url:https://other.example/jobs"
@@ -239,11 +242,7 @@ def test_clear_migration_identity_link_removes_only_backfill_metadata(
     static_before = _row_by_id(_read_json(admin_bridge.ACTIVE_PATH), STATIC_ID)
 
     response = _post(
-        {
-            "action": "clear_migration_identity_link",
-            "providerSourceId": PROVIDER_ID,
-            "staticSourceId": STATIC_ID,
-        }
+        make_admin_test_admin_bridge_migration_identity_links_242(PROVIDER_ID, STATIC_ID)
     )
 
     assert response["status"] == 200
@@ -277,11 +276,7 @@ def test_clear_migration_identity_link_rejects_non_owned_and_mismatched_links(
         ]
     )
     non_owned = _post(
-        {
-            "action": "clear_migration_identity_link",
-            "providerSourceId": PROVIDER_ID,
-            "staticSourceId": STATIC_ID,
-        }
+        make_admin_test_admin_bridge_migration_identity_links_242(PROVIDER_ID, STATIC_ID)
     )
     mismatched = _post(
         {

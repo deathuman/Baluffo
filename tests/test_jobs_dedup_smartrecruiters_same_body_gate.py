@@ -6,6 +6,9 @@ from src import jobs_fetcher as jf
 from src.jobs.common.dedup_evidence_bundle_report import build_dedup_evidence
 from src.jobs.dedup_gate import _merge_gate_tier
 from src.jobs.models import CanonicalJob
+from tests.helpers.inline_root_builders import (
+    make_test_jobs_dedup_smartrecruiters_same_body_gate_109,
+)
 
 _LIVE_LINK = "https://jobs.smartrecruiters.com/PeopleCanFly/744000149558319"
 _EXPIRED_LINK = "https://jobs.smartrecruiters.com/PeopleCanFly/744000168566939"
@@ -106,22 +109,7 @@ def test_title_location_alias_without_body_hash_is_monitor_not_blocking() -> Non
 
 
 def test_sparse_identity_same_body_pair_is_monitor() -> None:
-    existing = {
-        "title": "Senior Technical Animator",
-        "company": "People can Fly Studio",
-        "source": "smartrecruiters_sources",
-        "sourceJobId": "smartrecruiters:PeopleCanFly:744000168566939",
-        "jobLink": _EXPIRED_LINK,
-        "sourceBundle": [
-            {
-                "source": "smartrecruiters_sources",
-                "sourceJobId": "smartrecruiters:PeopleCanFly:744000168566939",
-                "jobLink": _EXPIRED_LINK,
-                "adapter": "smartrecruiters",
-                "bodyHash": "6425857643b0",
-            }
-        ],
-    }
+    existing = make_test_jobs_dedup_smartrecruiters_same_body_gate_109(_EXPIRED_LINK)
     incoming = {
         "title": "Senior Technical Animator",
         "company": "People can Fly Studio",
@@ -189,22 +177,7 @@ def test_non_smartrecruiters_same_body_pair_stays_blocking() -> None:
 
 
 def test_same_body_without_title_or_company_proof_stays_blocking() -> None:
-    existing = {
-        "title": "Senior Technical Animator",
-        "company": "People can Fly Studio",
-        "source": "smartrecruiters_sources",
-        "sourceJobId": "smartrecruiters:PeopleCanFly:744000168566939",
-        "jobLink": _EXPIRED_LINK,
-        "sourceBundle": [
-            {
-                "source": "smartrecruiters_sources",
-                "sourceJobId": "smartrecruiters:PeopleCanFly:744000168566939",
-                "jobLink": _EXPIRED_LINK,
-                "adapter": "smartrecruiters",
-                "bodyHash": "6425857643b0",
-            }
-        ],
-    }
+    existing = make_test_jobs_dedup_smartrecruiters_same_body_gate_109(_EXPIRED_LINK)
     incoming = {
         "title": "Different Role",
         "company": "Different Studio",

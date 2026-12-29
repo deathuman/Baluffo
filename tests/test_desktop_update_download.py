@@ -7,6 +7,7 @@ from unittest import mock
 
 from src.ship import desktop_update_service as du_service
 from tests.helpers.desktop_update_leaf_namespace import du
+from tests.helpers.inline_root_builders import make_test_desktop_update_download_22
 from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -19,25 +20,7 @@ def test_download_update_returns_structured_ready_failure() -> None:
         zip_path = paths.downloads_dir / "baluffo-portable-1.5.0.zip"
         zip_path.parent.mkdir(parents=True, exist_ok=True)
         zip_path.write_text("portable-zip", encoding="utf-8")
-        manifest = {
-            "schema_version": 2,
-            "key_id": "desktop-ed25519-test",
-            "channel": "stable",
-            "version": "1.5.0",
-            "published_at": "2026-04-15T12:00:00Z",
-            "release_notes_url": "https://example.com/release",
-            "min_desktop_updater_version": "2.0.0",
-            "min_supported_current_version": "0.1.0",
-            "data_schema_version": "2",
-            "rollback_allowed": True,
-            "portable_artifact": {
-                "url": "https://example.com/baluffo-portable-1.5.0.zip",
-                "sha256": du.compute_sha256(zip_path),
-                "size_bytes": int(zip_path.stat().st_size),
-            },
-            "migration_plan": [],
-            "signature": "ignored-for-test",
-        }
+        manifest = make_test_desktop_update_download_22(du, zip_path, int)
         du.write_json_atomic(
             paths.manifest_cache_path,
             {"cachedAt": du.iso_now(), "manifest": manifest},

@@ -17,6 +17,11 @@ from src.source_registry_review import (
     probe_evidence,
 )
 from tests.helpers.bridge_api import FakeHandler
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_registry_pending_review_101,
+    make_bridge_test_registry_pending_review_323,
+    make_bridge_test_registry_pending_review_356,
+)
 from tests.helpers.json_files import load_json_object_copy
 
 DIGITAL_LEGENDS_APEX = {
@@ -98,10 +103,9 @@ def test_static_root_domain_chains_apex_and_careers_without_merging() -> None:
     assert first["duplicateChain"]["signal"] == "same_root_domain"
     assert first["duplicateChain"]["chainId"] == second["duplicateChain"]["chainId"]
     assert first["duplicateChain"]["memberCount"] == 2
-    assert {member["id"] for member in first["duplicateChain"]["members"]} == {
-        DIGITAL_LEGENDS_APEX["id"],
-        DIGITAL_LEGENDS_CAREERS["id"],
-    }
+    assert {
+        member["id"] for member in first["duplicateChain"]["members"]
+    } == make_bridge_test_registry_pending_review_101(DIGITAL_LEGENDS_APEX, DIGITAL_LEGENDS_CAREERS)
     assert board_identity(DIGITAL_LEGENDS_APEX) != board_identity(DIGITAL_LEGENDS_CAREERS)
     assert index.exact_duplicate_count == 0
 
@@ -320,7 +324,7 @@ class _ReviewApi:
         self, rows: list[dict[str, Any]], ids: list[str]
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         selected = set(ids)
-        return (
+        return make_bridge_test_registry_pending_review_323(
             [dict(row) for row in rows if source_identity(row) in selected],
             [dict(row) for row in rows if source_identity(row) not in selected],
         )
@@ -353,11 +357,9 @@ class _ReviewApi:
 def test_chain_approve_touches_every_approvable_member(tmp_path: Path) -> None:
     api = _ReviewApi(
         tmp_path,
-        {
-            "active": [],
-            "pending": [dict(DIGITAL_LEGENDS_APEX), dict(DIGITAL_LEGENDS_CAREERS)],
-            "rejected": [],
-        },
+        make_bridge_test_registry_pending_review_356(
+            dict, DIGITAL_LEGENDS_APEX, DIGITAL_LEGENDS_CAREERS
+        ),
     )
     handler = FakeHandler()
     index = _index([DIGITAL_LEGENDS_APEX, DIGITAL_LEGENDS_CAREERS])
@@ -376,10 +378,9 @@ def test_chain_approve_touches_every_approvable_member(tmp_path: Path) -> None:
     assert sent["payload"]["chainMemberCount"] == 2
     assert sent["payload"]["skippedExactDuplicateCount"] == 0
     assert api.state["pending"] == []
-    assert {row["id"] for row in api.state["active"]} == {
-        DIGITAL_LEGENDS_APEX["id"],
-        DIGITAL_LEGENDS_CAREERS["id"],
-    }
+    assert {
+        row["id"] for row in api.state["active"]
+    } == make_bridge_test_registry_pending_review_101(DIGITAL_LEGENDS_APEX, DIGITAL_LEGENDS_CAREERS)
 
 
 def test_chain_approve_skips_an_exact_duplicate_member(tmp_path: Path) -> None:
@@ -413,11 +414,9 @@ def test_chain_approve_skips_an_exact_duplicate_member(tmp_path: Path) -> None:
 def test_chain_reject_touches_every_member(tmp_path: Path) -> None:
     api = _ReviewApi(
         tmp_path,
-        {
-            "active": [],
-            "pending": [dict(DIGITAL_LEGENDS_APEX), dict(DIGITAL_LEGENDS_CAREERS)],
-            "rejected": [],
-        },
+        make_bridge_test_registry_pending_review_356(
+            dict, DIGITAL_LEGENDS_APEX, DIGITAL_LEGENDS_CAREERS
+        ),
     )
     handler = FakeHandler()
     index = _index([DIGITAL_LEGENDS_APEX, DIGITAL_LEGENDS_CAREERS])
@@ -434,7 +433,6 @@ def test_chain_reject_touches_every_member(tmp_path: Path) -> None:
     assert sent["rejected"] == 2
     assert sent["chainMemberCount"] == 2
     assert api.state["pending"] == []
-    assert {row["id"] for row in api.state["rejected"]} == {
-        DIGITAL_LEGENDS_APEX["id"],
-        DIGITAL_LEGENDS_CAREERS["id"],
-    }
+    assert {
+        row["id"] for row in api.state["rejected"]
+    } == make_bridge_test_registry_pending_review_101(DIGITAL_LEGENDS_APEX, DIGITAL_LEGENDS_CAREERS)

@@ -9,6 +9,7 @@ from src.jobs.adapters.parsers.location import (
     parse_generic_location_fields,
 )
 from src.jobs.location_lookup import lookup_city_country, lookup_region_country
+from tests.helpers.inline_jobs_builders import make_jobs_test_provider_posted_dates_92
 
 
 @pytest.mark.parametrize(
@@ -151,11 +152,11 @@ def test_track_c_japanese_locations_resolve_to_city_and_japan() -> None:
     }
     for value, (city, country, summary) in cases.items():
         details = normalize_location_details(value)
-        assert (details["city"], details["country"], details["locationSummary"]) == (
-            city,
-            country,
-            summary,
-        ), value
+        assert (
+            details["city"],
+            details["country"],
+            details["locationSummary"],
+        ) == make_jobs_test_provider_posted_dates_92(city, country, summary), value
 
 
 def test_track_c_blank_unknown_remote_rules_never_invent_country() -> None:

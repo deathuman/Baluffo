@@ -1,7 +1,7 @@
 """Tests for jobs fetcher providers niche job boards."""
 
 from src import jobs_fetcher as jf
-from tests.helpers.job_fixtures import _fixture
+from tests.helpers.job_fixtures import _fixture, _fixture_json
 
 
 def _gamejobs_card(title: str, slug: str, company: str, location: str) -> str:
@@ -311,10 +311,7 @@ def test_run_gracklehq_source_follows_next_pages() -> None:
     rows = jf.run_gracklehq_source(fetch_text=fake_fetch_text, timeout_s=5, retries=0, backoff_s=0)
     assert len(rows) == 3
     assert any(row["title"] == "Gameplay Programmer" for row in rows)
-    assert seen_urls == [
-        "https://gracklehq.com/jobs",
-        "https://gracklehq.com/jobs?pageidx=2",
-    ]
+    assert seen_urls == _fixture_json("inline/test_jobs_fetcher_providers_niche_boards_314.json")
 
 
 def test_run_gracklehq_source_reports_a_failed_later_page_as_truncated() -> None:
@@ -450,7 +447,4 @@ def test_run_gracklehq_source_stops_on_repeated_next_page() -> None:
 
     rows = jf.run_gracklehq_source(fetch_text=fake_fetch_text, timeout_s=5, retries=0, backoff_s=0)
     assert len(rows) == 3
-    assert seen_urls == [
-        "https://gracklehq.com/jobs",
-        "https://gracklehq.com/jobs?pageidx=2",
-    ]
+    assert seen_urls == _fixture_json("inline/test_jobs_fetcher_providers_niche_boards_314.json")

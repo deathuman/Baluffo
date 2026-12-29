@@ -7,6 +7,9 @@ from unittest import mock
 import pytest
 
 from src import packaged_desktop_smoke as smoke
+from tests.helpers.inline_jobs_builders import (
+    make_packaged_desktop_test_rehearsal_completion_315,
+)
 from tests.helpers.temp_paths import workspace_tmpdir
 
 pytestmark = [pytest.mark.packaging, pytest.mark.slow]
@@ -91,14 +94,9 @@ def test_run_packaged_smoke_preserves_failure_metrics_on_runtime_timeout() -> No
             {"event": "desktop_site_ready", "fields": {"elapsedMs": 400}},
         ]
         args = smoke.parse_args(
-            [
-                "--exe-path",
-                str(exe_path),
-                "--report-path",
-                str(report_path),
-                "--artifacts-dir",
-                str(artifacts_dir),
-            ]
+            make_packaged_desktop_test_rehearsal_completion_315(
+                str, exe_path, report_path, artifacts_dir
+            )
         )
         with (
             mock.patch.object(smoke, "ensure_portable_exe", return_value=exe_path),

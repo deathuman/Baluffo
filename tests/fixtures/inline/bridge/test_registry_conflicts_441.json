@@ -1,0 +1,20 @@
+{
+  "active": [],
+  "pending": [
+    {
+      "id": "static:studio-a",
+      "name": "Studio Careers A",
+      "studio": "Studio",
+      "adapter": "static",
+      "registryState": "pending"
+    },
+    {
+      "id": "static:studio-b",
+      "name": "Studio Careers B",
+      "studio": "Studio",
+      "adapter": "static",
+      "registryState": "pending"
+    }
+  ],
+  "rejected": []
+}

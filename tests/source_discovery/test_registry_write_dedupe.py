@@ -32,6 +32,9 @@ from src.source_registry_board_identity import (
 from src.source_registry_identity import ensure_source_id, source_identity, unique_sources
 from src.source_registry_pending_merge import merge_run_pending_rows
 from tests.helpers.bridge_api import FakeHandler
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_registry_pending_review_323,
+)
 from tests.helpers.json_files import load_json_object_copy
 
 VOOODOO_BOARD = {
@@ -396,7 +399,7 @@ class _ApprovalApi:
         self, rows: list[dict[str, Any]], ids: list[str]
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         selected = set(ids)
-        return (
+        return make_bridge_test_registry_pending_review_323(
             [dict(row) for row in rows if source_identity(row) in selected],
             [dict(row) for row in rows if source_identity(row) not in selected],
         )

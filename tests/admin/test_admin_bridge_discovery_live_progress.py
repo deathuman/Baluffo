@@ -12,6 +12,10 @@ from tests.admin._runtime_helpers import (
     task_row,
     task_state_entry,
 )
+from tests.helpers.inline_admin_builders import (
+    make_admin_test_admin_bridge_discovery_live_progress_116,
+    make_admin_test_admin_bridge_discovery_live_progress_243,
+)
 
 pytestmark = pytest.mark.usefixtures("admin_bridge_entrypoint_root")
 
@@ -113,10 +117,9 @@ def test_discovery_live_payload_uses_stage_work_items_and_events() -> None:
     admin_bridge.save_json_atomic(
         admin_bridge.TASK_STATE_PATH,
         {
-            "discovery": {
-                **task_state_entry("discovery", run_id=run_id, started_at=started_at),
-                "heartbeatAt": heartbeat_at,
-            },
+            "discovery": make_admin_test_admin_bridge_discovery_live_progress_116(
+                task_state_entry, run_id, started_at, heartbeat_at
+            ),
         },
     )
     admin_bridge.save_json_atomic(
@@ -232,23 +235,16 @@ def test_discovery_live_payload_reports_gamedevmap_dry_run_fetch_event(
     admin_bridge.save_json_atomic(
         admin_bridge.TASK_STATE_PATH,
         {
-            "discovery": {
-                **task_state_entry("discovery", run_id=run_id, started_at=started_at),
-                "heartbeatAt": heartbeat_at,
-            },
+            "discovery": make_admin_test_admin_bridge_discovery_live_progress_116(
+                task_state_entry, run_id, started_at, heartbeat_at
+            ),
         },
     )
     admin_bridge.save_json_atomic(
         admin_bridge.DISCOVERY_REPORT_PATH,
-        {
-            **discovery_report(
-                run_id=run_id,
-                started_at=started_at,
-                summary={"stageIndex": 7, "stageTotal": 11},
-                task_progress=progress,
-            ),
-            "runtime": {"lifecycle": {"heartbeatAt": heartbeat_at}},
-        },
+        make_admin_test_admin_bridge_discovery_live_progress_243(
+            discovery_report, run_id, started_at, progress, heartbeat_at
+        ),
     )
     admin_bridge.start_lifecycle_run(
         run_id=run_id,
@@ -290,23 +286,16 @@ def test_discovery_live_payload_reports_gamedevmap_active_audit_event() -> None:
     admin_bridge.save_json_atomic(
         admin_bridge.TASK_STATE_PATH,
         {
-            "discovery": {
-                **task_state_entry("discovery", run_id=run_id, started_at=started_at),
-                "heartbeatAt": heartbeat_at,
-            },
+            "discovery": make_admin_test_admin_bridge_discovery_live_progress_116(
+                task_state_entry, run_id, started_at, heartbeat_at
+            ),
         },
     )
     admin_bridge.save_json_atomic(
         admin_bridge.DISCOVERY_REPORT_PATH,
-        {
-            **discovery_report(
-                run_id=run_id,
-                started_at=started_at,
-                summary={"stageIndex": 7, "stageTotal": 11},
-                task_progress=progress,
-            ),
-            "runtime": {"lifecycle": {"heartbeatAt": heartbeat_at}},
-        },
+        make_admin_test_admin_bridge_discovery_live_progress_243(
+            discovery_report, run_id, started_at, progress, heartbeat_at
+        ),
     )
     admin_bridge.start_lifecycle_run(
         run_id=run_id,
@@ -345,10 +334,9 @@ def test_discovery_live_payload_uses_bounded_report_read(monkeypatch) -> None:
     admin_bridge.save_json_atomic(
         admin_bridge.TASK_STATE_PATH,
         {
-            "discovery": {
-                **task_state_entry("discovery", run_id=run_id, started_at=started_at),
-                "heartbeatAt": heartbeat_at,
-            },
+            "discovery": make_admin_test_admin_bridge_discovery_live_progress_116(
+                task_state_entry, run_id, started_at, heartbeat_at
+            ),
         },
     )
     admin_bridge.save_json_atomic(

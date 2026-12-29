@@ -1,20 +1,14 @@
 import pytest
 
 from src import source_sync as sync
+from tests.helpers.inline_root_builders_part2 import make_test_source_sync_308
 from tests.source_sync_helpers import source_sync_test_root  # noqa: F401
 
 
 def test_machine_bound_packaged_key_does_not_swallow_unexpected_decrypt_bug(
     source_sync_test_root, monkeypatch
 ):
-    source_sync_test_root.write_packaged_config(
-        {
-            "keyDerivation": sync.KEY_DERIVATION_MACHINE,
-            "keySalt": sync._base64url_encode(b"unit-test-salt-999"),  # noqa: SLF001
-            "privateKeyPemEnc": "ciphertext",
-            "privateKeyPem": "",
-        }
-    )
+    source_sync_test_root.write_packaged_config(make_test_source_sync_308(sync))
 
     def fail_machine_decrypt(*args, **kwargs):  # noqa: ANN002,ANN003
         raise AttributeError("unexpected decrypt bug")

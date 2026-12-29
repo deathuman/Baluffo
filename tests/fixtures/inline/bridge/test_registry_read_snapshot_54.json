@@ -1,0 +1,11 @@
+{
+  "active": [
+    {
+      "id": "json-only",
+      "name": "JSON",
+      "adapter": "static"
+    }
+  ],
+  "pending": [],
+  "rejected": []
+}

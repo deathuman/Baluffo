@@ -2,6 +2,7 @@ import json
 import threading
 import time
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -9,6 +10,7 @@ import src.bridge.job_availability_service as availability_service_module
 from src.bridge.job_availability_service import JobAvailabilityService
 from src.jobs.state_lifecycle_normalization import write_job_lifecycle_state
 from tests.helpers.bridge_fakes import wait_for_terminal_status
+from tests.helpers.job_fixtures import _fixture_json
 
 _wait_for_terminal_status = wait_for_terminal_status
 
@@ -43,12 +45,7 @@ def test_duplicate_start_reuses_run_while_target_preparation_is_blocked(
 
     class Validator:
         def check(self, _url: str) -> dict:
-            return {
-                "kind": "direct_live",
-                "confidence": "unknown",
-                "checkedAt": "2026-07-18T10:00:00+00:00",
-                "source": "example.com",
-            }
+            return cast(dict, _fixture_json("inline/bridge/test_job_availability_async_46.json"))
 
     service = JobAvailabilityService(
         data_dir=data_dir,
@@ -103,12 +100,7 @@ def test_start_and_status_stay_responsive_while_apply_is_blocked(
 
     class Validator:
         def check(self, _url: str) -> dict:
-            return {
-                "kind": "direct_live",
-                "confidence": "unknown",
-                "checkedAt": "2026-07-18T10:00:00+00:00",
-                "source": "example.com",
-            }
+            return cast(dict, _fixture_json("inline/bridge/test_job_availability_async_46.json"))
 
     service = JobAvailabilityService(
         data_dir=data_dir,
@@ -159,12 +151,7 @@ def test_repeat_check_reuses_cached_identity_without_reparse(
 
     class Validator:
         def check(self, _url: str) -> dict:
-            return {
-                "kind": "direct_live",
-                "confidence": "definitive",
-                "checkedAt": "2026-07-18T10:00:00+00:00",
-                "source": "example.com",
-            }
+            return cast(dict, _fixture_json("inline/bridge/test_job_availability_async_162.json"))
 
     service = JobAvailabilityService(
         data_dir=data_dir,
@@ -212,12 +199,7 @@ def test_cache_invalidates_when_lifecycle_file_changes(
     class Validator:
         def check(self, url: str) -> dict:
             seen_urls.append(url)
-            return {
-                "kind": "direct_live",
-                "confidence": "definitive",
-                "checkedAt": "2026-07-18T10:00:00+00:00",
-                "source": "example.com",
-            }
+            return cast(dict, _fixture_json("inline/bridge/test_job_availability_async_162.json"))
 
     service = JobAvailabilityService(
         data_dir=data_dir,
@@ -273,12 +255,7 @@ def test_custom_saved_target_resolves_from_existing_manifest_without_rebuild(
     class Validator:
         def check(self, url: str) -> dict:
             seen_urls.append(url)
-            return {
-                "kind": "direct_live",
-                "confidence": "definitive",
-                "checkedAt": "2026-07-18T10:00:00+00:00",
-                "source": "example.com",
-            }
+            return cast(dict, _fixture_json("inline/bridge/test_job_availability_async_162.json"))
 
     service = JobAvailabilityService(
         data_dir=data_dir,

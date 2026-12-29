@@ -3,12 +3,16 @@ from __future__ import annotations
 import sqlite3
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from src.storage import BaluffoStore
 from src.storage.baluffo_store import DEFAULT_TABLE_SIZE_PARTIAL_CACHE_S
+from tests.helpers.inline_discovery_builders import (
+    make_storage_test_baluffo_store_table_sizes_cache_104,
+    make_storage_test_baluffo_store_table_sizes_cache_135,
+)
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -101,17 +105,14 @@ def test_a_successful_vacuum_drops_the_cached_breakdown(monkeypatch) -> None:
 
 
 def test_a_successful_compaction_drops_the_cached_breakdown(monkeypatch) -> None:
-    measured = [
-        _snapshot(status="ok", complete=True, captured_at="2026-11-20T10:00:00Z"),
-        _snapshot(status="ok", complete=True, captured_at="2026-11-20T10:05:00Z"),
-    ]
+    measured = make_storage_test_baluffo_store_table_sizes_cache_104(_snapshot)
     calls = 0
 
     def fake_measure(_path: Path) -> dict[str, Any]:
         nonlocal calls
         snapshot = measured[min(calls, len(measured) - 1)]
         calls += 1
-        return snapshot
+        return cast(dict[str, Any], snapshot)
 
     monkeypatch.setattr("src.storage.db_table_sizes.measure_table_sizes", fake_measure)
 
@@ -132,18 +133,14 @@ def test_a_successful_compaction_drops_the_cached_breakdown(monkeypatch) -> None
 
 def test_a_rebuilt_database_install_and_rollback_drop_the_cached_breakdown(monkeypatch) -> None:
     """Both swap-in paths replace the live file, so both must clear the cache."""
-    measured = [
-        _snapshot(status="ok", complete=True, captured_at="2026-11-20T10:00:00Z"),
-        _snapshot(status="ok", complete=True, captured_at="2026-11-20T10:05:00Z"),
-        _snapshot(status="ok", complete=True, captured_at="2026-11-20T10:10:00Z"),
-    ]
+    measured = make_storage_test_baluffo_store_table_sizes_cache_135(_snapshot)
     calls = 0
 
     def fake_measure(_path: Path) -> dict[str, Any]:
         nonlocal calls
         snapshot = measured[min(calls, len(measured) - 1)]
         calls += 1
-        return snapshot
+        return cast(dict[str, Any], snapshot)
 
     monkeypatch.setattr("src.storage.db_table_sizes.measure_table_sizes", fake_measure)
 
@@ -180,17 +177,14 @@ def test_a_rebuild_install_that_cannot_reopen_drops_the_cached_breakdown(
     monkeypatch,
 ) -> None:
     """The file is already the rebuild when the reopen fails, so the cache is stale."""
-    measured = [
-        _snapshot(status="ok", complete=True, captured_at="2026-11-20T10:00:00Z"),
-        _snapshot(status="ok", complete=True, captured_at="2026-11-20T10:05:00Z"),
-    ]
+    measured = make_storage_test_baluffo_store_table_sizes_cache_104(_snapshot)
     calls = 0
 
     def fake_measure(_path: Path) -> dict[str, Any]:
         nonlocal calls
         snapshot = measured[min(calls, len(measured) - 1)]
         calls += 1
-        return snapshot
+        return cast(dict[str, Any], snapshot)
 
     monkeypatch.setattr("src.storage.db_table_sizes.measure_table_sizes", fake_measure)
 
@@ -226,18 +220,14 @@ def test_a_rebuild_rollback_that_cannot_reopen_drops_the_cached_breakdown(
     monkeypatch,
 ) -> None:
     """The file is already the rollback when the reopen fails, so the cache is stale."""
-    measured = [
-        _snapshot(status="ok", complete=True, captured_at="2026-11-20T10:00:00Z"),
-        _snapshot(status="ok", complete=True, captured_at="2026-11-20T10:05:00Z"),
-        _snapshot(status="ok", complete=True, captured_at="2026-11-20T10:10:00Z"),
-    ]
+    measured = make_storage_test_baluffo_store_table_sizes_cache_135(_snapshot)
     calls = 0
 
     def fake_measure(_path: Path) -> dict[str, Any]:
         nonlocal calls
         snapshot = measured[min(calls, len(measured) - 1)]
         calls += 1
-        return snapshot
+        return cast(dict[str, Any], snapshot)
 
     monkeypatch.setattr("src.storage.db_table_sizes.measure_table_sizes", fake_measure)
 

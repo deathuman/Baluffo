@@ -6,6 +6,9 @@ from typing import Any
 
 from src.bridge.routes.get_registry import handle_registry_routes
 from tests.helpers.bridge_api import FakeHandler
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_admin_ops_tab_counts_route_capability_48,
+)
 from tests.helpers.json_files import load_json_object_or_default, write_json
 
 _write_json = write_json
@@ -77,11 +80,7 @@ class MinimalRegistryRouteApi:
         return {key: [dict(row) for row in rows] for key, rows in self.state.items()}
 
     def summarize_state(self, state: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
-        return {
-            "activeCount": len(state.get("active", [])),
-            "pendingCount": len(state.get("pending", [])),
-            "rejectedCount": len(state.get("rejected", [])),
-        }
+        return make_bridge_test_admin_ops_tab_counts_route_capability_48(len, state)
 
 
 def test_registry_get_routes_accept_minimal_capability_object(tmp_path: Path) -> None:

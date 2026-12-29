@@ -9,6 +9,9 @@ from src.bridge import ops_api_core as ops_api_core_module
 from src.bridge import ops_task_live as ops_task_live_module
 from src.bridge import storage_task_rows
 from src.bridge.active_task_snapshot import write_snapshot
+from tests.helpers.inline_admin_builders import (
+    make_admin_test_ops_api_lifecycle_cache_510,
+)
 from tests.helpers.ops_api import make_ops_api
 
 
@@ -507,10 +510,7 @@ def test_ops_dashboard_health_summary_registry_fallback_is_expected_failures_onl
     assert payload["kpis"]["pendingApprovalsCount"] == 0
 
     api._deps = ops_api_module.OpsDeps(
-        **{
-            **api._deps.__dict__,
-            "get_registry_summary_payload": mock.Mock(side_effect=RuntimeError("programmer bug")),
-        }
+        **make_admin_test_ops_api_lifecycle_cache_510(api, mock, RuntimeError)
     )
 
     with pytest.raises(RuntimeError, match="programmer bug"):
@@ -562,10 +562,7 @@ def test_ops_fetch_kpis_summary_registry_fallback_is_expected_failures_only(
     assert "pendingSourcesCount" not in payload["kpis"]
 
     api._deps = ops_api_module.OpsDeps(
-        **{
-            **api._deps.__dict__,
-            "get_registry_summary_payload": mock.Mock(side_effect=RuntimeError("programmer bug")),
-        }
+        **make_admin_test_ops_api_lifecycle_cache_510(api, mock, RuntimeError)
     )
 
     with pytest.raises(RuntimeError, match="programmer bug"):

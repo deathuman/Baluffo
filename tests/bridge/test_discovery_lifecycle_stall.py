@@ -14,6 +14,9 @@ from src.bridge.lifecycle_cleanup import DISCOVERY_STALL_CAP_SECONDS, HEARTBEAT_
 from src.bridge.task_admission import get_active_lifecycle_task_metadata
 from tests.bridge._lifecycle_reaper_support import reap_at as _reap_at
 from tests.bridge._lifecycle_reaper_support import write_task_lifecycle_rows as _write_rows
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_discovery_lifecycle_stall_469,
+)
 from tests.helpers.json_files import load_json_object_strict as _load_json_object
 from tests.helpers.report_state import parse_iso_utc
 
@@ -466,15 +469,7 @@ def test_progressing_discovery_report_beats_past_the_cap_and_completes(
 
 
 def _discovery_row(*, run_id: str, task_type: str, heartbeat_at: str) -> dict[str, Any]:
-    return {
-        "runId": run_id,
-        "taskType": task_type,
-        "status": "running",
-        "ownerKind": "process",
-        "ownerPid": 123,
-        "startedAt": heartbeat_at,
-        "heartbeatAt": heartbeat_at,
-    }
+    return make_bridge_test_discovery_lifecycle_stall_469(run_id, task_type, heartbeat_at)
 
 
 def _read_rows(tmp_path: Path) -> dict[str, dict[str, Any]]:

@@ -5,6 +5,9 @@ from pathlib import Path
 import src.source_discovery.web_search_candidates as web_candidates
 from src.source_discovery import audit_config
 from tests.helpers.discovery_fakes import seeds
+from tests.helpers.inline_discovery_builders import (
+    make_source_discovery_test_container_audit_paths_35,
+)
 from tests.helpers.jobs_rows import sheet_csv
 from tests.helpers.report_state import fetch_from
 
@@ -31,12 +34,7 @@ def _sheet_audit_config(audit_path: str) -> dict[str, object]:
 
 
 def _web_audit_config(audit_path: str) -> dict[str, object]:
-    return {
-        "webSearch": {
-            "activeAuditPath": audit_path,
-            "activeAuditTtlMinutes": 60,
-        }
-    }
+    return {"webSearch": make_source_discovery_test_container_audit_paths_35(audit_path)}
 
 
 def test_audit_config_container_mode_maps_relative_data_path_under_data_dir(

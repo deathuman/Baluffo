@@ -10,7 +10,8 @@ from src.exceptions import AdapterValidationError
 from src.jobs.adapters import provider_api
 from src.jobs.adapters.plugins.provider_api import html_board as html_board_runner
 from tests.helpers import jobs_reporting
-from tests.helpers.job_fixtures import _fixture
+from tests.helpers.inline_root_builders import make_helpers_job_fixtures_52
+from tests.helpers.job_fixtures import _fixture, _fixture_json
 
 
 class _FakeProviderDeps:
@@ -31,13 +32,9 @@ class _FakeProviderDeps:
         details: list,
         partial_errors: list,
     ) -> None:
-        self.source_diagnostics[name] = {
-            "adapter": adapter,
-            "studio": studio,
-            "providerUrl": provider_url,
-            "details": details,
-            "partialErrors": partial_errors,
-        }
+        self.source_diagnostics[name] = make_helpers_job_fixtures_52(
+            adapter, studio, provider_url, details, partial_errors
+        )
 
 
 @pytest.fixture()
@@ -175,13 +172,7 @@ def test_breezy_anti_bot_retry_uses_playwright_for_flagged_403(
     fake_provider_deps: _FakeProviderDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake_provider_deps.registry["breezy"] = [
-        {
-            "id": "breezy:board_url:https://lucky-vr.breezy.hr/",
-            "name": "Lucky VR (Sheet)",
-            "studio": "Lucky VR",
-            "board_url": "https://lucky-vr.breezy.hr/",
-            "antiBotBrowserRetry": True,
-        }
+        _fixture_json("inline/jobs_static/test_antibot_browser_retry_178.json")
     ]
     browser_calls: list[str] = []
 
@@ -222,13 +213,7 @@ def test_breezy_anti_bot_retry_exhaustion_emits_queue_compatible_diagnostics(
     fake_provider_deps: _FakeProviderDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake_provider_deps.registry["breezy"] = [
-        {
-            "id": "breezy:board_url:https://lucky-vr.breezy.hr/",
-            "name": "Lucky VR (Sheet)",
-            "studio": "Lucky VR",
-            "board_url": "https://lucky-vr.breezy.hr/",
-            "antiBotBrowserRetry": True,
-        }
+        _fixture_json("inline/jobs_static/test_antibot_browser_retry_178.json")
     ]
 
     def fake_fetch_with_retries(

@@ -27,6 +27,9 @@ from src.jobs.adapters.static_runtime_support import (
     StaticSourceRuntimeConfig,
     build_static_entry_report,
 )
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_static_test_provisional_card_fallback_41,
+)
 
 SHELL_HTML = (
     "<html><head><script>window.__NEXT_DATA__={};</script></head>"
@@ -37,13 +40,7 @@ SERVER_HTML = "<html><body><h1>Engine Programmer</h1></body></html>"
 
 def _make_static_context() -> StaticSourceContext:
     source_name = "Bandai (hrmos)"
-    source: dict[str, Any] = {
-        "name": source_name,
-        "company": source_name,
-        "studio": "Bandai Namco Studios",
-        "pages": ["https://www.bandainamcostudios.com/recruit/career"],
-        "id": "static:listing_url:https://www.bandainamcostudios.com/recruit/career",
-    }
+    source: dict[str, Any] = make_jobs_static_test_provisional_card_fallback_41(source_name)
     run_deps = StaticRunDeps(
         fetch_text=lambda _url, _timeout: "",
         timeout_s=5,

@@ -21,6 +21,7 @@ from tests.helpers.bridge_api import (
     FakeHandler,
     make_stub_bridge_api,
 )
+from tests.helpers.job_fixtures import _fixture_json
 
 
 class CountingSummaryApi:
@@ -176,11 +177,9 @@ def test_fetch_kpis_summary_refreshes_browser_health_when_sidecar_changes(
     # Both calls are inside the 15s TTL; the changed sidecar stat must invalidate.
     _write_browser_health(sidecar_path, {"ok": True, "stage": "navigation", "durationMs": 42})
     second = _drive(api, "/ops/fetch-kpis", "summary")
-    assert second["kpis"]["browserFallbackHealth"] == {
-        "ok": True,
-        "durationMs": 42,
-        "stage": "navigation",
-    }
+    assert second["kpis"]["browserFallbackHealth"] == _fixture_json(
+        "inline/bridge/test_ops_summary_route_caches_179.json"
+    )
 
 
 def test_fetch_kpis_summary_refreshes_after_sidecar_delete_and_recreate(
@@ -210,11 +209,9 @@ def test_fetch_kpis_summary_refreshes_after_sidecar_delete_and_recreate(
     # Recreating the sidecar changes the key again, even inside the TTL.
     _write_browser_health(sidecar_path, {"ok": True, "stage": "navigation", "durationMs": 42})
     recreated = _drive(api, "/ops/fetch-kpis", "summary")
-    assert recreated["kpis"]["browserFallbackHealth"] == {
-        "ok": True,
-        "durationMs": 42,
-        "stage": "navigation",
-    }
+    assert recreated["kpis"]["browserFallbackHealth"] == _fixture_json(
+        "inline/bridge/test_ops_summary_route_caches_179.json"
+    )
 
 
 def _dashboard_from_sidecars(api: Any) -> dict[str, Any]:

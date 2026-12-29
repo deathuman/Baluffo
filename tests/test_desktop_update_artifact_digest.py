@@ -12,6 +12,9 @@ import pytest
 from src.ship import desktop_update_state as update_state
 from src.ship.desktop_update_service import DesktopUpdateService
 from src.ship.desktop_update_shared import DesktopUpdatePaths, write_json_atomic
+from tests.helpers.inline_root_builders import (
+    make_test_desktop_update_artifact_digest_176,
+)
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -173,13 +176,7 @@ def test_status_reconciliation_ignores_a_leftover_artifact_for_the_running_versi
         payload = b"portable artifact bytes"
         artifact = paths.downloads_dir / "baluffo-portable-0.3.022.zip"
         artifact.write_bytes(payload)
-        manifest = {
-            "version": "0.3.022",
-            "portable_artifact": {
-                "url": "https://example.com/releases/baluffo-portable-0.3.022.zip",
-                "sha256": hashlib.sha256(payload).hexdigest(),
-            },
-        }
+        manifest = make_test_desktop_update_artifact_digest_176(hashlib, payload)
         prior = update_state.default_status_payload(current_version="0.3.022")
         prior.update(
             {
@@ -214,13 +211,7 @@ def test_status_reconciliation_still_reports_a_newer_running_version_artifact() 
         payload = b"portable artifact bytes"
         artifact = paths.downloads_dir / "baluffo-portable-0.3.022.zip"
         artifact.write_bytes(payload)
-        manifest = {
-            "version": "0.3.022",
-            "portable_artifact": {
-                "url": "https://example.com/releases/baluffo-portable-0.3.022.zip",
-                "sha256": hashlib.sha256(payload).hexdigest(),
-            },
-        }
+        manifest = make_test_desktop_update_artifact_digest_176(hashlib, payload)
 
         status = update_state._reconcile_downloaded_artifact_status(
             paths=paths,
@@ -247,15 +238,7 @@ def test_status_payload_does_not_offer_the_running_version_as_a_pending_install(
         artifact.write_bytes(payload)
         write_json_atomic(
             paths.manifest_cache_path,
-            {
-                "manifest": {
-                    "version": "0.3.022",
-                    "portable_artifact": {
-                        "url": "https://example.com/releases/baluffo-portable-0.3.022.zip",
-                        "sha256": hashlib.sha256(payload).hexdigest(),
-                    },
-                }
-            },
+            {"manifest": make_test_desktop_update_artifact_digest_176(hashlib, payload)},
         )
         update_state.save_status(
             paths,

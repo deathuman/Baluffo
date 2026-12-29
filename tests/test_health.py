@@ -8,6 +8,7 @@ from src.jobs.common.health import (
     get_top_slow_sources,
     get_top_zero_kept_sources,
 )
+from tests.helpers.inline_root_builders import make_test_health_84
 
 
 class TestGetTopFailingSources:
@@ -80,12 +81,7 @@ class TestGetQuarantinedSources:
         assert result == []
 
     def test_quarantined_by_failures(self):
-        state = {
-            "source1": {
-                "quarantinedUntilAt": self.QUARANTINED_UNTIL,
-                "consecutiveFailures": 3,
-            }
-        }
+        state = {"source1": make_test_health_84(self)}
         result = get_quarantined_sources(state, now=self.NOW)
         assert len(result) == 1
         assert result[0]["reason"] == "consecutive_failures"
@@ -102,22 +98,12 @@ class TestGetQuarantinedSources:
         assert result[0]["reason"] == "consecutive_zero_kept"
 
     def test_quarantine_expires_at_fixed_now(self):
-        state = {
-            "source1": {
-                "quarantinedUntilAt": self.QUARANTINED_UNTIL,
-                "consecutiveFailures": 3,
-            }
-        }
+        state = {"source1": make_test_health_84(self)}
         after_expiry = datetime(2027, 1, 1, tzinfo=UTC)
         assert get_quarantined_sources(state, now=after_expiry) == []
 
     def test_naive_fixed_now_is_utc(self):
-        state = {
-            "source1": {
-                "quarantinedUntilAt": self.QUARANTINED_UNTIL,
-                "consecutiveFailures": 3,
-            }
-        }
+        state = {"source1": make_test_health_84(self)}
         now = datetime(2026, 12, 15)
         result = get_quarantined_sources(state, now=now)
         assert [row["name"] for row in result] == ["source1"]

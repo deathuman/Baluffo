@@ -12,6 +12,13 @@ from src.jobs.common.contracts_static_suppression_policy import (
 )
 from src.jobs.common.registry_defaults import REDUNDANT_STATIC_IF_PROVIDER
 from src.jobs.pipeline_loader_selection import apply_dynamic_redundant_static_exclusions
+from tests.helpers.inline_root_builders import (
+    make_test_jobs_dynamic_static_suppression_20,
+)
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_jobs_dynamic_static_suppression_78,
+    make_test_jobs_dynamic_static_suppression_231,
+)
 from tests.helpers.jobs_rows import excluded_report
 from tests.helpers.source_loaders import make_provider_loader
 from tests.helpers.temp_paths import workspace_tmpdir
@@ -24,13 +31,7 @@ PROVIDER_SOURCE_NAME = "Studio Greenhouse"
 
 
 def _eligible_provider_state(**overrides):
-    row = {
-        "lastAdapter": "greenhouse",
-        "providerCoverageStatus": "validated_provider",
-        "providerCoverageConsecutiveSuccesses": 2,
-        "providerCoverageLatestKeptCount": 3,
-        "migrationSourceIdentity": MIGRATION_SOURCE_IDENTITY,
-    }
+    row = make_test_jobs_dynamic_static_suppression_20(MIGRATION_SOURCE_IDENTITY)
     row.update(overrides)
     return {PROVIDER_SOURCE_NAME: row}
 
@@ -59,10 +60,9 @@ def _prior_report(audit_status, *, static_only=0, reasons=None):
 
 def _apply_with_prior(prior_report=None):
     filtered, excluded, policy = apply_dynamic_redundant_static_exclusions(
-        [
-            ("greenhouse_boards", lambda **_: []),
-            (STATIC_SOURCE_NAME, lambda **_: []),
-        ],
+        make_test_jobs_dynamic_static_suppression_78(
+            lambda **_: [], STATIC_SOURCE_NAME, lambda **_: []
+        ),
         source_state_rows=_eligible_provider_state(),
         build_excluded_source_report=_excluded_report,
         source_report_meta={"greenhouse_boards": {"adapter": "greenhouse"}},
@@ -147,10 +147,9 @@ def test_pipeline_prior_pause_runs_static_without_dynamic_excluded_row_and_prese
             (out / "jobs-fetch-report.json").write_text(
                 json.dumps(_prior_report("needs_review")), encoding="utf-8"
             )
-            jf.default_source_loaders = lambda **_: [
-                ("greenhouse_boards", provider_loader),
-                (STATIC_SOURCE_NAME, static_loader),
-            ]
+            jf.default_source_loaders = lambda **_: make_test_jobs_dynamic_static_suppression_231(
+                provider_loader, STATIC_SOURCE_NAME, static_loader
+            )
 
             report = jf.run_pipeline(output_dir=out, show_progress=False, force_refresh_all=True)
 

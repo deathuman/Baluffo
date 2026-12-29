@@ -1,0 +1,11 @@
+{
+  "id": "pending-row",
+  "adapter": "static",
+  "name": "Pending Studio",
+  "careersUrl": "https://pending.example/careers",
+  "jobsFound": 3,
+  "sampleCount": 3,
+  "weakSignal": false,
+  "status": "healthy",
+  "candidateState": "validated"
+}

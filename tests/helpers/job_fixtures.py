@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from tests.helpers.inline_root_builders import make_helpers_job_fixtures_52
+
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
 
 
@@ -49,13 +51,9 @@ class SourceDiagnosticsMixin:
         partial_failure: dict[str, Any] | None = None,
         family_status: str = "",
     ) -> None:
-        payload: dict[str, Any] = {
-            "adapter": adapter,
-            "studio": studio,
-            "providerUrl": provider_url,
-            "details": details,
-            "partialErrors": partial_errors,
-        }
+        payload: dict[str, Any] = make_helpers_job_fixtures_52(
+            adapter, studio, provider_url, details, partial_errors
+        )
         if partial_failure:
             payload["partialFailure"] = partial_failure
         if family_status:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.helpers.job_fixtures import _fixture_json
+
 from ._helpers import Path, gamesmap_adapter, mock, sd, workspace_tmpdir
 
 
@@ -99,16 +101,14 @@ def test_gamesmap_audit_readiness_caps_entries_before_website_fetch_jobs() -> No
     assert provider_rows == []
     assert static_rows == []
     assert failures == []
-    assert [job["url"] for job in captured_jobs] == [
-        "https://studio-0.example.com",
-        "https://studio-1.example.com",
-    ]
+    assert [job["url"] for job in captured_jobs] == _fixture_json(
+        "inline/source_discovery/test_directory_audit_readiness_102.json"
+    )
     assert all(job["adapter"] == "gamesmap" for job in captured_jobs)
     assert all(job["failureStage"] == "website_fetch" for job in captured_jobs)
-    assert [job["name"] for job in captured_jobs] == [
-        "https://studio-0.example.com",
-        "https://studio-1.example.com",
-    ]
+    assert [job["name"] for job in captured_jobs] == _fixture_json(
+        "inline/source_discovery/test_directory_audit_readiness_102.json"
+    )
     assert captured_jobs[0]["payload"] == parsed_entries[0]
 
 

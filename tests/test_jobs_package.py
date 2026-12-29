@@ -9,6 +9,7 @@ from src.jobs import adapters, canonicalize, dedup, registry, transport
 from src.jobs import common as jobs_common
 from src.jobs.adapters.html_parsers import parse_jobpostings_from_html
 from src.jobs.models import CanonicalJob
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def test_transport_builds_headers_and_preserves_proxy_config() -> None:
@@ -114,10 +115,7 @@ def test_parsers_keep_extraction_raw_and_dedup_accepts_typed_records() -> None:
     )
     assert len(rows) == 1
     assert "profession" not in rows[0]
-    assert rows[0]["locations"] == [
-        {"city": "Utrecht", "country": "NL"},
-        {"city": "Guildford", "country": "GB"},
-    ]
+    assert rows[0]["locations"] == _fixture_json("inline/test_jobs_package_117.json")
     assert rows[0]["locationSummary"] == "Utrecht, NL | Guildford, GB"
 
     typed_rows = [
@@ -133,10 +131,7 @@ def test_parsers_keep_extraction_raw_and_dedup_accepts_typed_records() -> None:
     assert len(merged) == 1
     assert int(stats["outputCount"]) == 1
     assert isinstance(merged[0], CanonicalJob)
-    assert merged[0].locations == [
-        {"city": "Utrecht", "country": "NL"},
-        {"city": "Guildford", "country": "GB"},
-    ]
+    assert merged[0].locations == _fixture_json("inline/test_jobs_package_117.json")
     assert merged[0].locationSummary == "Utrecht, NL | Guildford, GB"
 
 

@@ -1,0 +1,9 @@
+{
+  "enabled": false,
+  "source": "none",
+  "switch": "unset",
+  "armed": false,
+  "reason": "not-armed",
+  "decidedAt": "",
+  "evidence": null
+}

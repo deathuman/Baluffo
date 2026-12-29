@@ -22,6 +22,10 @@ from typing import Any
 
 import pytest
 
+from tests.helpers.inline_discovery_builders import (
+    make_tools_test_corpus_birth_verification_327,
+)
+
 _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
@@ -324,19 +328,7 @@ def test_a_refused_certification_is_not_checked_at_birth(
     """There is no certification to test when the audit already refuses one."""
 
     corpus_dir = tmp_path / "corpus"
-    refused = {
-        "eligible": False,
-        "accepted": False,
-        "blocking": [
-            {
-                "reason": "redirect_pool",
-                "detail": "redirect candidates the record never requested",
-                "knob": truncation.KNOB_REDIRECT_POOL,
-            }
-        ],
-        "knobs": [truncation.KNOB_REDIRECT_POOL],
-        "notes": [],
-    }
+    refused = make_tools_test_corpus_birth_verification_327(truncation)
     monkeypatch.setattr(truncation, "referee_verdict", lambda *_, **__: refused)
 
     def must_not_run(*_: Any, **__: Any) -> dict[str, Any]:

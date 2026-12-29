@@ -11,6 +11,13 @@ from src import source_sync as sync
 from src import source_sync_crypto
 from src.bridge.registry_tombstones import add_tombstone
 from src.shared import github_https, tls_https
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_source_sync_308,
+    make_test_source_sync_438,
+    make_test_source_sync_616,
+    make_test_source_sync_681,
+)
+from tests.helpers.job_fixtures import _fixture_json
 from tests.source_sync_helpers import source_sync_test_root, v2_monolith_writes  # noqa: F401
 from tests.source_sync_http_fakes import FakeResponse as _FakeResponse
 from tests.source_sync_http_fakes import Recorder as _Recorder
@@ -304,14 +311,7 @@ def test_config_status_covers_supported_states(source_sync_test_root):
 
 
 def test_config_status_reports_machine_bound_packaged_key_error(source_sync_test_root, monkeypatch):
-    source_sync_test_root.write_packaged_config(
-        {
-            "keyDerivation": sync.KEY_DERIVATION_MACHINE,
-            "keySalt": sync._base64url_encode(b"unit-test-salt-999"),  # noqa: SLF001
-            "privateKeyPemEnc": "ciphertext",
-            "privateKeyPem": "",
-        }
-    )
+    source_sync_test_root.write_packaged_config(make_test_source_sync_308(sync))
 
     def fail_machine_decrypt(*args, **kwargs):  # noqa: ANN002,ANN003
         raise UnicodeDecodeError("utf-8", b"\xb4\x00", 0, 1, "invalid start byte")
@@ -434,12 +434,7 @@ def test_read_remote_snapshot_normalizes_legacy_rows_and_warns_on_extra_keys(
         "rejected": [],
     }
     encoded = base64.b64encode(json.dumps(snapshot).encode("utf-8")).decode("ascii")
-    opener = _Recorder(
-        [
-            _FakeResponse(201, {"token": "inst_token", "expires_at": "2099-03-10T10:00:00Z"}),
-            _FakeResponse(200, {"sha": "abc123", "content": encoded}),
-        ]
-    )
+    opener = _Recorder(make_test_source_sync_438(_FakeResponse, encoded))
     cfg = sync.resolve_sync_config(settings={"enabled": True}, env=source_sync_test_root.env)
     original_build_jwt = sync.build_app_jwt
     try:
@@ -474,12 +469,7 @@ def test_read_remote_snapshot_rejects_non_object_rows(source_sync_test_root, cap
         "rejected": [],
     }
     encoded = base64.b64encode(json.dumps(snapshot).encode("utf-8")).decode("ascii")
-    opener = _Recorder(
-        [
-            _FakeResponse(201, {"token": "inst_token", "expires_at": "2099-03-10T10:00:00Z"}),
-            _FakeResponse(200, {"sha": "abc123", "content": encoded}),
-        ]
-    )
+    opener = _Recorder(make_test_source_sync_438(_FakeResponse, encoded))
     cfg = sync.resolve_sync_config(settings={"enabled": True}, env=source_sync_test_root.env)
     original_build_jwt = sync.build_app_jwt
     try:
@@ -494,21 +484,9 @@ def test_read_remote_snapshot_rejects_non_object_rows(source_sync_test_root, cap
 
 def test_read_remote_snapshot_uses_github_api_base_override(source_sync_test_root, monkeypatch):
     source_sync_test_root.write_packaged_config()
-    snapshot = {
-        "schemaVersion": 1,
-        "generatedAt": "2026-03-09T10:00:00+00:00",
-        "source": {"name": "admin_bridge"},
-        "active": [],
-        "pending": [],
-        "rejected": [],
-    }
+    snapshot = _fixture_json("inline/test_source_sync_497.json")
     encoded = base64.b64encode(json.dumps(snapshot).encode("utf-8")).decode("ascii")
-    opener = _Recorder(
-        [
-            _FakeResponse(201, {"token": "inst_token", "expires_at": "2099-03-10T10:00:00Z"}),
-            _FakeResponse(200, {"sha": "abc123", "content": encoded}),
-        ]
-    )
+    opener = _Recorder(make_test_source_sync_438(_FakeResponse, encoded))
     cfg = sync.resolve_sync_config(settings={"enabled": True}, env=source_sync_test_root.env)
     monkeypatch.setenv(sync.GITHUB_API_BASE_ENV, "http://127.0.0.1:8765")
     original_build_jwt = sync.build_app_jwt
@@ -612,25 +590,7 @@ def test_merge_registry_state_keeps_newer_local_legacy_row():
 
 def test_push_sources_snapshot_serializes_expected_payload(source_sync_test_root):
     source_sync_test_root.write_packaged_config()
-    opener = _Recorder(
-        [
-            _FakeResponse(201, {"token": "inst_token", "expires_at": "2099-03-10T10:00:00Z"}),
-            HTTPError(
-                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync/manifest.json?ref=main",
-                code=404,
-                msg="Not Found",
-                hdrs={},
-                fp=None,
-            ),
-            HTTPError(
-                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync.json?ref=main",
-                code=404,
-                msg="Not Found",
-                hdrs={},
-                fp=None,
-            ),
-        ]
-    )
+    opener = _Recorder(make_test_source_sync_616(_FakeResponse, HTTPError))
     cfg = sync.resolve_sync_config(settings={"enabled": True}, env=source_sync_test_root.env)
     local = {
         "active": [{"adapter": "static", "listing_url": "https://a.com/jobs"}],
@@ -677,19 +637,7 @@ def test_push_sources_snapshot_preserves_remote_active_and_pending(source_sync_t
         "rejected": [],
     }
     encoded = base64.b64encode(json.dumps(remote_snapshot).encode("utf-8")).decode("ascii")
-    opener = _Recorder(
-        [
-            _FakeResponse(201, {"token": "inst_token", "expires_at": "2099-03-10T10:00:00Z"}),
-            HTTPError(
-                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync/manifest.json?ref=main",
-                code=404,
-                msg="Not Found",
-                hdrs={},
-                fp=None,
-            ),
-            _FakeResponse(200, {"sha": "s1", "content": encoded}),
-        ]
-    )
+    opener = _Recorder(make_test_source_sync_681(_FakeResponse, HTTPError, encoded))
     cfg = sync.resolve_sync_config(settings={"enabled": True}, env=source_sync_test_root.env)
     local = {"active": [], "pending": [], "rejected": []}
     original_build_jwt = sync.build_app_jwt
@@ -745,19 +693,7 @@ def test_push_sources_snapshot_allows_local_rejected_to_remove_remote_source(sou
         "rejected": [],
     }
     encoded = base64.b64encode(json.dumps(remote_snapshot).encode("utf-8")).decode("ascii")
-    opener = _Recorder(
-        [
-            _FakeResponse(201, {"token": "inst_token", "expires_at": "2099-03-10T10:00:00Z"}),
-            HTTPError(
-                url="https://api.github.com/repos/owner/repo/contents/baluffo/source-sync/manifest.json?ref=main",
-                code=404,
-                msg="Not Found",
-                hdrs={},
-                fp=None,
-            ),
-            _FakeResponse(200, {"sha": "s1", "content": encoded}),
-        ]
-    )
+    opener = _Recorder(make_test_source_sync_681(_FakeResponse, HTTPError, encoded))
     cfg = sync.resolve_sync_config(settings={"enabled": True}, env=source_sync_test_root.env)
     local = {
         "active": [],
@@ -959,14 +895,7 @@ def test_read_remote_snapshot_uses_ssl_context_for_default_runtime_opener(
     source_sync_test_root, monkeypatch
 ):
     source_sync_test_root.write_packaged_config()
-    snapshot = {
-        "schemaVersion": 1,
-        "generatedAt": "2026-03-09T10:00:00+00:00",
-        "source": {"name": "admin_bridge"},
-        "active": [],
-        "pending": [],
-        "rejected": [],
-    }
+    snapshot = _fixture_json("inline/test_source_sync_497.json")
     encoded = base64.b64encode(json.dumps(snapshot).encode("utf-8")).decode("ascii")
     seen: dict[str, object] = {}
 

@@ -12,6 +12,7 @@ from src.ship import desktop_updater_install as updater_install
 from src.ship import desktop_updater_release as updater_release
 from src.ship import desktop_updater_ui as updater_ui
 from src.ship.desktop_update_manifest import MANIFEST_CACHE_FILE
+from tests.helpers.inline_root_builders import make_test_desktop_updater_248
 from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
 from tests.helpers.temp_paths import workspace_tmpdir
@@ -234,26 +235,11 @@ def test_run_install_finishes_stale_verifying_state_when_target_is_already_healt
         plan = _write_install_plan(paths.install_plan_path, install_root, rollback_root, zip_path)
         du_shared.write_json_atomic(
             paths.manifest_cache_path,
-            {
-                "manifest": {
-                    "version": "1.4.0",
-                    "portable_artifact": {"sha256": "expected-zip-sha"},
-                    "signature": "ignored-for-test",
-                    "key_id": "desktop-ed25519-test",
-                }
-            },
+            {"manifest": _fixture_json("inline/test_desktop_updater_238.json")},
         )
         update_state.save_status(
             paths,
-            {
-                **update_state.default_status_payload(current_version="0.1.0"),
-                "installState": "verifying",
-                "installStage": "verifying",
-                "downloadState": "downloaded",
-                "downloadedZipPath": str(zip_path),
-                "rollbackPath": str(rollback_root),
-                "targetVersion": "1.4.0",
-            },
+            make_test_desktop_updater_248(update_state, str, zip_path, rollback_root),
         )
         wait_for_exit = mock.Mock()
         progress_cls = mock.Mock()
@@ -290,14 +276,7 @@ def test_run_install_uses_env_override_for_relaunch_verification_timeout(monkeyp
         _write_install_plan(paths.install_plan_path, install_root, rollback_root, zip_path)
         du_shared.write_json_atomic(
             paths.manifest_cache_path,
-            {
-                "manifest": {
-                    "version": "1.4.0",
-                    "portable_artifact": {"sha256": "expected-zip-sha"},
-                    "signature": "ignored-for-test",
-                    "key_id": "desktop-ed25519-test",
-                }
-            },
+            {"manifest": _fixture_json("inline/test_desktop_updater_238.json")},
         )
         zip_context = mock.MagicMock()
         zip_context.__enter__.return_value = zip_context

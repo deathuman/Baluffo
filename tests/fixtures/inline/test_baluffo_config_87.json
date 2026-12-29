@@ -1,0 +1,6 @@
+{
+  "data_dir": "custom-data",
+  "source_discovery_config_path": "config/discovery.json",
+  "source_discovery_log_path": "logs/discovery.log",
+  "social_sources_config_path": "config/social.json"
+}

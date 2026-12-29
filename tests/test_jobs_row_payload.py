@@ -32,6 +32,7 @@ from src.jobs.models import (
     CanonicalJob,
 )
 from src.jobs.row_payload import RowPayload, row_payload
+from tests.helpers.inline_root_builders_part2 import make_test_jobs_row_copy_on_write_37
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -39,23 +40,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 def _rich_row() -> CanonicalJob:
     """A row that exercises the container fields, unicode text and empty containers."""
 
-    return CanonicalJob.from_mapping(
-        {
-            "id": "row-1",
-            "title": "Senior ゲーム Engineer",
-            "company": "Studio Ltd.",
-            "city": "東京",
-            "country": "Japan",
-            "jobLink": "https://example.com/jobs/row-1",
-            "description": "A description long enough to be worth copying: " + ("x" * 500),
-            "source": "static_source::demo",
-            "sourceJobId": "demo-1",
-            "availabilityId": "avail-1",
-            "availabilityEvidence": {"checked": ["2026-10-10"], "code": 200},
-            "sourceBundle": [{"source": "static_source::demo", "url": "https://example.com/a"}],
-            "locations": [{"city": "東京", "country": "Japan"}],
-        }
-    )
+    return CanonicalJob.from_mapping(make_test_jobs_row_copy_on_write_37())
 
 
 def _empty_row() -> CanonicalJob:

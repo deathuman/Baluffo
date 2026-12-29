@@ -11,6 +11,7 @@ from src.jobs.common.smartrecruiters_identity import (
     smartrecruiters_active_flag,
     smartrecruiters_body_hash,
 )
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _detail_payload_row(
@@ -224,14 +225,9 @@ def test_smartrecruiters_plugin_fetches_detail_for_parsed_rows(monkeypatch) -> N
 
 
 def test_smartrecruiters_detail_fetch_ignores_mismatched_posting_id() -> None:
-    list_row: dict[str, object] = {
-        "sourceJobId": "smartrecruiters:PeopleCanFly:744000149558319",
-        "jobLink": "https://jobs.smartrecruiters.com/PeopleCanFly/744000149558319",
-        "title": "Senior Technical Animator",
-        "active": True,
-        "uuid": "",
-        "bodyHash": "",
-    }
+    list_row: dict[str, object] = _fixture_json(
+        "inline/test_jobs_smartrecruiters_posting_evidence_227.json"
+    )
     other_detail = {
         "id": "999999999999999",
         "active": False,
@@ -260,14 +256,9 @@ def test_smartrecruiters_detail_fetch_ignores_mismatched_posting_id() -> None:
 
 
 def test_smartrecruiters_detail_fetch_failure_keeps_list_row() -> None:
-    list_row: dict[str, object] = {
-        "sourceJobId": "smartrecruiters:PeopleCanFly:744000149558319",
-        "jobLink": "https://jobs.smartrecruiters.com/PeopleCanFly/744000149558319",
-        "title": "Senior Technical Animator",
-        "active": True,
-        "uuid": "",
-        "bodyHash": "",
-    }
+    list_row: dict[str, object] = _fixture_json(
+        "inline/test_jobs_smartrecruiters_posting_evidence_227.json"
+    )
 
     def fetch(_url: str, _timeout: int) -> str:
         raise OSError("detail unavailable")

@@ -1,0 +1,7 @@
+{
+  "name": "Welevel (Personio)",
+  "studio": "Welevel",
+  "adapter": "personio",
+  "feed_url": "https://welevel.jobs.personio.de/xml",
+  "enabledByDefault": true
+}

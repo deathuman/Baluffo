@@ -25,6 +25,9 @@ from src.jobs.adapters.static_runtime_support import (
     StaticSourceRuntimeConfig,
     build_static_entry_report,
 )
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_static_test_static_pagination_follow_122,
+)
 
 _BASE = "https://hrmos.example/pages/cygames/jobs"
 
@@ -119,10 +122,9 @@ def _make_runner(
 
 def test_pagination_anchors_from_real_shape() -> None:
     html = _pagination_pages_html(1, 2, 3)
-    assert pagination_anchors_for_html(html, _BASE) == [
-        f"{_BASE}?page=2",
-        f"{_BASE}?page=3",
-    ]
+    assert pagination_anchors_for_html(
+        html, _BASE
+    ) == make_jobs_static_test_static_pagination_follow_122(_BASE)
 
 
 def test_pagination_anchors_relative_href_and_dedup() -> None:
@@ -161,10 +163,9 @@ def test_pagination_anchors_default_has_no_fixed_page_cap() -> None:
     assert pagination_anchors_for_html(html, _BASE) == [
         f"{_BASE}?page={n}" for n in (2, 3, 4, 5, 6, 7, 8)
     ]
-    assert pagination_anchors_for_html(html, _BASE, max_pages=2) == [
-        f"{_BASE}?page=2",
-        f"{_BASE}?page=3",
-    ]
+    assert pagination_anchors_for_html(
+        html, _BASE, max_pages=2
+    ) == make_jobs_static_test_static_pagination_follow_122(_BASE)
 
 
 def test_pagination_anchors_malformed_html_never_raises() -> None:

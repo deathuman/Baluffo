@@ -35,6 +35,9 @@ from src.bridge.registry_conflicts_demotions import (
     _safe_demotion_applied_entry,
     _stamp_conflict_provenance,
 )
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_registry_conflict_demotion_provenance_96,
+)
 
 LOSER_ID = "static:listing_url:https://loser.test/careers"
 WINNER_ID = "static:listing_url:https://winner.test/careers"
@@ -93,12 +96,7 @@ def test_applying_a_demotion_end_to_end_leaves_the_stored_row_free_of_gates() ->
     assert demoted_moved == []
     assert [r["id"] for r in moved] == [LOSER_ID]
     assert applied == [
-        {
-            "id": LOSER_ID,
-            "familyKey": "static studio",
-            "action": "auto_demote_static_normalized_url_alias",
-            "winnerId": WINNER_ID,
-        }
+        make_bridge_test_registry_conflict_demotion_provenance_96(LOSER_ID, WINNER_ID)
     ]
     stored = moved[0]
     assert stored["registryState"] == "pending"
@@ -139,12 +137,7 @@ def test_a_card_without_a_winner_still_records_the_family() -> None:
 def test_applied_entry_names_the_winner() -> None:
     entry = _safe_demotion_applied_entry(LOSER_ID, _card())
 
-    assert entry == {
-        "id": LOSER_ID,
-        "familyKey": "static studio",
-        "action": "auto_demote_static_normalized_url_alias",
-        "winnerId": WINNER_ID,
-    }
+    assert entry == make_bridge_test_registry_conflict_demotion_provenance_96(LOSER_ID, WINNER_ID)
 
 
 def test_applied_entry_tolerates_a_card_with_no_winner() -> None:

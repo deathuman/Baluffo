@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from src.bridge import desktop_attention as attention
+from tests.helpers.job_fixtures import _fixture_json
 
 
 class FakeUser32:
@@ -153,12 +154,7 @@ def test_pipeline_attention_flashes_valid_saved_hwnd(monkeypatch) -> None:
     monkeypatch.setattr(
         attention,
         "_read_desktop_session",
-        lambda _env=None: {
-            "desktopSessionId": "session-1",
-            "windowHwnd": 101,
-            "windowPid": 202,
-            "browserPid": 303,
-        },
+        lambda _env=None: _fixture_json("inline/bridge/test_desktop_attention_156.json"),
     )
 
     result = attention.notify_pipeline_completion_attention(
@@ -183,12 +179,7 @@ def test_pipeline_attention_rejects_reused_hwnd_and_falls_back_by_pid(monkeypatc
     monkeypatch.setattr(
         attention,
         "_read_desktop_session",
-        lambda _env=None: {
-            "desktopSessionId": "session-1",
-            "windowHwnd": 101,
-            "windowPid": 202,
-            "browserPid": 303,
-        },
+        lambda _env=None: _fixture_json("inline/bridge/test_desktop_attention_156.json"),
     )
 
     result = attention.notify_pipeline_completion_attention(

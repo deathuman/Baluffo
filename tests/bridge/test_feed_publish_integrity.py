@@ -27,6 +27,7 @@ from src.jobs.feed_publish_integrity import (
 from src.pipeline_io import write_atomic_if_changed
 from src.shared.json_io import read_json
 from src.storage import BaluffoStore, JobRuntimeStore
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.pipeline_store_shapes import make_store_row
 
 
@@ -291,15 +292,9 @@ def test_persist_fetch_report_lifecycle_reconciliation_updates_report_and_summar
     assert persisted is True
     assert wrong_run is False
     report = read_json(report_path, {})
-    assert report["lifecycleReconciliation"] == {
-        "checked": True,
-        "ok": True,
-        "likelyRemovedWithoutTombstone": 0,
-        "activeMissingFromDb": 0,
-        "archivedWithTombstone": 0,
-        "overdueOutsideDbWithTombstone": 0,
-        "reason": "",
-    }
+    assert report["lifecycleReconciliation"] == _fixture_json(
+        "inline/bridge/test_feed_publish_integrity_294.json"
+    )
     summary = load_fetch_report_summary_artifact(report_path)
     assert summary["lifecycleReconciliation"] == report["lifecycleReconciliation"]
 
@@ -319,15 +314,9 @@ def test_fetch_report_normalizer_preserves_lifecycle_reconciliation() -> None:
             },
         }
     )
-    assert normalized["lifecycleReconciliation"] == {
-        "checked": True,
-        "ok": True,
-        "likelyRemovedWithoutTombstone": 0,
-        "activeMissingFromDb": 0,
-        "archivedWithTombstone": 0,
-        "overdueOutsideDbWithTombstone": 0,
-        "reason": "",
-    }
+    assert normalized["lifecycleReconciliation"] == _fixture_json(
+        "inline/bridge/test_feed_publish_integrity_294.json"
+    )
     assert "lifecycleReconciliation" not in normalize_fetch_report_payload({"runId": "fetch_plain"})
 
 

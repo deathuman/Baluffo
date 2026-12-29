@@ -25,6 +25,9 @@ from src.jobs.common.registry_defaults import (
     DEFAULT_STUDIO_SOURCE_REGISTRY,
     REDUNDANT_STATIC_IF_PROVIDER,
 )
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_test_provider_reclassification_rules_173,
+)
 
 LOCATOR_FIELD = {
     "greenhouse": "slug",
@@ -170,13 +173,7 @@ def test_reclassification_rule_fires_for_the_studio_host(case: dict[str, str]) -
 def test_mapped_static_row_is_suppressed_only_with_the_provider_row(
     case: dict[str, str],
 ) -> None:
-    static_row = {
-        "name": "studio-static",
-        "studio": "Studio",
-        "adapter": "static",
-        "pages": [case["url"]],
-        "enabledByDefault": True,
-    }
+    static_row = make_jobs_test_provider_reclassification_rules_173(case)
     with_provider = [*DEFAULT_STUDIO_SOURCE_REGISTRY, static_row]
     without_provider = [
         row for row in DEFAULT_STUDIO_SOURCE_REGISTRY if row.get("adapter") != case["adapter"]
@@ -202,13 +199,7 @@ def test_unrelated_provider_on_the_same_adapter_does_not_suppress_the_static_row
     case: dict[str, str],
 ) -> None:
     """A BambooHR row for another tenant must not make this host look provider-served."""
-    static_row = {
-        "name": "studio-static",
-        "studio": "Studio",
-        "adapter": "static",
-        "pages": [case["url"]],
-        "enabledByDefault": True,
-    }
+    static_row = make_jobs_test_provider_reclassification_rules_173(case)
     unrelated = [
         row for row in DEFAULT_STUDIO_SOURCE_REGISTRY if not _provider_row_matches(row, case)
     ] + [static_row]

@@ -16,6 +16,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from tests.helpers.job_fixtures import _fixture_json
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 from coverage_board_identity import (  # noqa: E402
@@ -88,11 +90,7 @@ def test_the_tenant_is_read_out_of_each_api_path_shape() -> None:
 def test_a_teamtailor_custom_domain_folds_onto_its_tenant_subdomain() -> None:
     """`careers.codewizards.io/jobs` is `codewizards.teamtailor.com`, one board."""
     custom = candidate_identity(
-        {
-            "adapter": "teamtailor",
-            "host": "careers.codewizards.io",
-            "tenant": "codewizards",
-        }
+        _fixture_json("inline/test_coverage_board_identity_api_hosts_91.json")
     )
     assert custom == ("teamtailor", "codewizards.teamtailor.com", "codewizards")
     assert custom == registry_identity(
@@ -102,11 +100,7 @@ def test_a_teamtailor_custom_domain_folds_onto_its_tenant_subdomain() -> None:
 
 def test_a_teamtailor_candidate_matches_both_spellings() -> None:
     identities = candidate_identities(
-        {
-            "adapter": "teamtailor",
-            "host": "careers.codewizards.io",
-            "tenant": "codewizards",
-        }
+        _fixture_json("inline/test_coverage_board_identity_api_hosts_91.json")
     )
 
     assert ("teamtailor", "careers.codewizards.io", "") in identities

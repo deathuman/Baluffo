@@ -5,6 +5,16 @@ from pathlib import Path
 from src import jobs_fetcher as jf
 from src.jobs.pipeline_loader_selection import apply_dynamic_redundant_static_exclusions
 from src.jobs.state_source_state import update_source_state_rows
+from tests.helpers.inline_root_builders import (
+    make_test_jobs_dynamic_static_suppression_20,
+    make_test_jobs_dynamic_static_suppression_117,
+    make_test_jobs_dynamic_static_suppression_132,
+    make_test_jobs_dynamic_static_suppression_149,
+)
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_jobs_dynamic_static_suppression_78,
+    make_test_jobs_dynamic_static_suppression_231,
+)
 from tests.helpers.jobs_rows import excluded_report
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -17,13 +27,7 @@ PROVIDER_SOURCE_NAME = "Studio Greenhouse"
 
 def _eligible_provider_state(**overrides):
     state = {
-        "Studio Greenhouse": {
-            "lastAdapter": "greenhouse",
-            "providerCoverageStatus": "validated_provider",
-            "providerCoverageConsecutiveSuccesses": 2,
-            "providerCoverageLatestKeptCount": 3,
-            "migrationSourceIdentity": MIGRATION_SOURCE_IDENTITY,
-        }
+        "Studio Greenhouse": make_test_jobs_dynamic_static_suppression_20(MIGRATION_SOURCE_IDENTITY)
     }
     state["Studio Greenhouse"].update(overrides)
     return state
@@ -75,10 +79,9 @@ def _apply_dynamic_suppression(source_state_rows):
 
 def test_dynamic_static_suppression_requires_repeated_provider_successes():
     filtered, excluded, policy = apply_dynamic_redundant_static_exclusions(
-        [
-            ("greenhouse_boards", lambda **_: []),
-            (STATIC_SOURCE_NAME, lambda **_: []),
-        ],
+        make_test_jobs_dynamic_static_suppression_78(
+            lambda **_: [], STATIC_SOURCE_NAME, lambda **_: []
+        ),
         source_state_rows=_eligible_provider_state(),
         build_excluded_source_report=_excluded_report,
         source_report_meta={"greenhouse_boards": {"adapter": "greenhouse"}},
@@ -114,27 +117,20 @@ def test_dynamic_static_suppression_does_not_apply_after_one_success_or_bad_stat
         )
     )
 
-    assert [name for name, _loader in one_success_filtered] == [
-        "greenhouse_boards",
-        STATIC_SOURCE_NAME,
-    ]
+    assert [
+        name for name, _loader in one_success_filtered
+    ] == make_test_jobs_dynamic_static_suppression_117(STATIC_SOURCE_NAME)
     assert one_success_excluded == []
     assert one_success_policy["eligibleCount"] == 0
-    assert [name for name, _loader in unstable_filtered] == [
-        "greenhouse_boards",
-        STATIC_SOURCE_NAME,
-    ]
+    assert [
+        name for name, _loader in unstable_filtered
+    ] == make_test_jobs_dynamic_static_suppression_117(STATIC_SOURCE_NAME)
     assert unstable_excluded == []
     assert unstable_policy["eligibleCount"] == 0
 
 
 def test_linked_provider_success_sequence_controls_dynamic_static_suppression():
-    static_registry_row = {
-        "id": MIGRATION_SOURCE_IDENTITY,
-        "adapter": "static",
-        "name": "Static Studio",
-        "pages": ["https://studio.example/jobs"],
-    }
+    static_registry_row = make_test_jobs_dynamic_static_suppression_132(MIGRATION_SOURCE_IDENTITY)
     original_static_registry_row = copy.deepcopy(static_registry_row)
 
     first = _update_source_state(
@@ -146,10 +142,9 @@ def test_linked_provider_success_sequence_controls_dynamic_static_suppression():
 
     assert first[PROVIDER_SOURCE_NAME]["providerCoverageStatus"] == "validated_provider"
     assert first[PROVIDER_SOURCE_NAME]["providerCoverageConsecutiveSuccesses"] == 1
-    assert [name for name, _loader in first_filtered] == [
-        PROVIDER_SOURCE_NAME,
-        STATIC_SOURCE_NAME,
-    ]
+    assert [
+        name for name, _loader in first_filtered
+    ] == make_test_jobs_dynamic_static_suppression_149(PROVIDER_SOURCE_NAME, STATIC_SOURCE_NAME)
     assert first_excluded == []
     assert first_policy["suppressedCount"] == 0
 
@@ -161,10 +156,9 @@ def test_linked_provider_success_sequence_controls_dynamic_static_suppression():
     skipped_filtered, skipped_excluded, skipped_policy = _apply_dynamic_suppression(skipped)
 
     assert skipped[PROVIDER_SOURCE_NAME]["providerCoverageConsecutiveSuccesses"] == 1
-    assert [name for name, _loader in skipped_filtered] == [
-        PROVIDER_SOURCE_NAME,
-        STATIC_SOURCE_NAME,
-    ]
+    assert [
+        name for name, _loader in skipped_filtered
+    ] == make_test_jobs_dynamic_static_suppression_149(PROVIDER_SOURCE_NAME, STATIC_SOURCE_NAME)
     assert skipped_excluded == []
     assert skipped_policy["suppressedCount"] == 0
 
@@ -188,12 +182,7 @@ def test_linked_provider_success_sequence_controls_dynamic_static_suppression():
 
 def test_run_pipeline_dynamically_suppresses_default_static_source_without_mutating_registry():
     calls = {"static": 0, "provider": 0}
-    static_registry_row = {
-        "id": MIGRATION_SOURCE_IDENTITY,
-        "adapter": "static",
-        "name": "Static Studio",
-        "pages": ["https://studio.example/jobs"],
-    }
+    static_registry_row = make_test_jobs_dynamic_static_suppression_132(MIGRATION_SOURCE_IDENTITY)
     original_static_registry_row = copy.deepcopy(static_registry_row)
 
     def provider_loader(**_: object):
@@ -228,10 +217,9 @@ def test_run_pipeline_dynamically_suppresses_default_static_source_without_mutat
                 "sources": sources,
             }
             (out / "jobs-source-state.json").write_text(json.dumps(source_state), encoding="utf-8")
-            jf.default_source_loaders = lambda **_: [
-                ("greenhouse_boards", provider_loader),
-                (STATIC_SOURCE_NAME, static_loader),
-            ]
+            jf.default_source_loaders = lambda **_: make_test_jobs_dynamic_static_suppression_231(
+                provider_loader, STATIC_SOURCE_NAME, static_loader
+            )
 
             report = jf.run_pipeline(output_dir=out, show_progress=False, force_refresh_all=True)
 

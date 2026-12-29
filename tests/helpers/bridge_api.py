@@ -8,6 +8,7 @@ from typing import Any
 from src.bridge import registry_tombstones
 from src.bridge.api import BridgeApi
 from src.bridge.storage_health import get_storage_health_payload
+from tests.helpers.job_fixtures import _fixture_json
 
 
 @dataclass
@@ -294,11 +295,9 @@ def make_stub_bridge_api(tmp_path: Path, store: FakeDesktopLocalDataStore) -> Br
     api.download_update = lambda: {"started": True, "status": api.get_update_status_payload()}
     api.install_update = lambda: {"started": True, "status": api.get_update_status_payload()}
     api.load_sync_runtime_state = lambda: {}
-    api.get_desktop_session_payload = lambda: {
-        "sessionId": "desktop-session-1",
-        "ownerToken": "desktop-owner-1",
-        "lastActivityAt": "2024-01-01T00:00:00Z",
-    }
+    api.get_desktop_session_payload = lambda: _fixture_json(
+        "inline/bridge/test_routes_smoke_90.json"
+    )
     api.update_desktop_session_lifecycle = lambda **kw: (
         200,
         {

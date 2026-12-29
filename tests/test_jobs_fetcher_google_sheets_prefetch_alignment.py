@@ -25,6 +25,7 @@ from src.jobs.canonicalize_google_sheets_title import (
 from src.jobs.canonicalize_redirects import (
     _google_sheet_title_hydration_candidate_link,
 )
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _resolver() -> Any:
@@ -54,11 +55,7 @@ def test_prefetch_gate_selects_rows_whose_title_cannot_be_derived_from_url() -> 
     """
     # Greenhouse link: a provider title target exists, and the generic
     # "Careers" title cannot be derived from the URL.
-    raw = {
-        "title": "Careers",
-        "company": "Example Games",
-        "jobLink": "https://job-boards.greenhouse.io/examplegames/jobs/12345",
-    }
+    raw = _fixture_json("inline/test_jobs_fetcher_google_sheets_prefetch_alignment_57.json")
 
     link = _candidate_link(raw)
 
@@ -120,11 +117,7 @@ def test_prefetch_gate_skips_non_google_sheets_sources() -> None:
 
 
 def test_prefetch_gate_skips_rows_missing_required_fields() -> None:
-    base = {
-        "title": "Careers",
-        "company": "Example Games",
-        "jobLink": "https://job-boards.greenhouse.io/examplegames/jobs/12345",
-    }
+    base = _fixture_json("inline/test_jobs_fetcher_google_sheets_prefetch_alignment_57.json")
     for missing in ("title", "company", "jobLink"):
         raw = {k: v for k, v in base.items() if k != missing}
         assert _candidate_link(raw) == "", f"missing {missing} must be rejected"

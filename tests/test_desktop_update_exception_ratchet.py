@@ -9,6 +9,7 @@ from src.ship import desktop_update_service as du_service
 from src.ship import desktop_update_shared as du_shared
 from src.ship import desktop_update_state as update_state
 from src.ship.desktop_update_manifest import DESKTOP_UPDATE_HELPER_NAME
+from tests.helpers.inline_root_builders import make_helpers_handoff_files_26
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -23,10 +24,7 @@ def _write_credible_handoff_request(
     session_root.mkdir(parents=True, exist_ok=True)
     update_state.write_json_atomic(
         session_root / "desktop-session.json",
-        {
-            "launcherPid": int(launcher_pid),
-            "launcherToken": str(launcher_token),
-        },
+        make_helpers_handoff_files_26(int, launcher_pid, str, launcher_token),
     )
     update_state.write_json_atomic(
         paths.install_plan_path,

@@ -14,6 +14,7 @@ from src.ship.update_manager_bootstrap import (
 )
 from src.ship.update_manager_paths import ShipPaths
 from src.ship.update_manager_recovery import recover_previous, startup_check
+from tests.helpers.inline_root_builders_part2 import make_test_ship_update_manager_126
 from tests.helpers.json_files import write_text_file_plain as _write
 from tests.helpers.ship_updates import build_update_bundle as _build_update_zip
 from tests.helpers.ship_updates import seed_ship_root as _seed_root
@@ -122,15 +123,7 @@ def test_ensure_state_repairs_missing_current_from_highest_healthy_version() -> 
         (root / "app" / "current.txt").unlink()
         _write(
             root / "app" / "update-state.json",
-            json.dumps(
-                {
-                    "current_version": "9.9.9",
-                    "previous_version": "8.8.8",
-                    "last_update_status": "ready",
-                    "last_error_code": "",
-                    "updated_at": update_state.iso_now(),
-                }
-            ),
+            json.dumps(make_test_ship_update_manager_126(update_state)),
         )
 
         paths = ShipPaths.from_root(root)
@@ -149,15 +142,7 @@ def test_ensure_state_raises_when_missing_current_has_no_healthy_recovery() -> N
         (broken / "src" / "admin_bridge.py").unlink()
         _write(
             root / "app" / "update-state.json",
-            json.dumps(
-                {
-                    "current_version": "9.9.9",
-                    "previous_version": "8.8.8",
-                    "last_update_status": "ready",
-                    "last_error_code": "",
-                    "updated_at": update_state.iso_now(),
-                }
-            ),
+            json.dumps(make_test_ship_update_manager_126(update_state)),
         )
 
         paths = ShipPaths.from_root(root)

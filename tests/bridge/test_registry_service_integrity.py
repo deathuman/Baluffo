@@ -20,6 +20,10 @@ import pytest
 from src.bridge import registry_service as registry_service_module
 from src.bridge.registry_service import RegistryPaths, RegistryService
 from src.source_registry import SourceRegistryCorruptError
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_registry_service_38,
+    make_bridge_test_registry_service_47,
+)
 
 
 def _write_json(path: Path, payload: object) -> None:
@@ -75,21 +79,8 @@ def _service(
 def test_load_state_reports_normalization_without_rewriting_the_files(tmp_path: Path) -> None:
     paths = _paths(tmp_path)
     duplicate_id = "greenhouse:slug:guerrilla-games"
-    active_row = {
-        "id": duplicate_id,
-        "name": "Guerrilla Games",
-        "adapter": "greenhouse",
-        "slug": "guerrilla-games",
-        "registryState": "active",
-        "stateChangedAt": "2026-05-01T00:00:00+00:00",
-        "stateChangedBy": "test",
-    }
-    pending_row = {
-        **active_row,
-        "registryState": "pending",
-        "pendingReason": "discovery_candidate",
-        "stateChangedAt": "2026-05-02T00:00:00+00:00",
-    }
+    active_row = make_bridge_test_registry_service_38(duplicate_id)
+    pending_row = make_bridge_test_registry_service_47(active_row)
     _write_json(paths.active, [active_row])
     _write_json(paths.pending, [pending_row])
     _write_json(paths.rejected, [])

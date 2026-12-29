@@ -14,6 +14,9 @@ import sys
 
 import pytest
 
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_repo_health_split_fidelity_346,
+)
 from tools.repo_health.bin import verify_split_fidelity as vf
 
 # Fixture source modeled on a real pre-split module: functions, a class, and an
@@ -343,14 +346,7 @@ def test_cli_snapshot_path_exits_zero_on_complete_split(tmp_path, monkeypatch) -
     monkeypatch.setattr(
         sys,
         "argv",
-        [
-            "verify_split_fidelity.py",
-            "original.py",
-            "--snapshot",
-            str(original),
-            "--leaves",
-            str(leaf),
-        ],
+        make_test_repo_health_split_fidelity_346(str, original, leaf),
     )
     with pytest.raises(SystemExit) as excinfo:
         vf.main()
@@ -366,14 +362,7 @@ def test_cli_snapshot_path_exits_one_on_missing(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(
         sys,
         "argv",
-        [
-            "verify_split_fidelity.py",
-            "original.py",
-            "--snapshot",
-            str(original),
-            "--leaves",
-            str(leaf),
-        ],
+        make_test_repo_health_split_fidelity_346(str, original, leaf),
     )
     with pytest.raises(SystemExit) as excinfo:
         vf.main()

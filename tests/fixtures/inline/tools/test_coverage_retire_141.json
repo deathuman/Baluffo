@@ -1,0 +1,14 @@
+{
+  "https://dead.example/": {
+    "ok": false,
+    "status": 0,
+    "final_url": "",
+    "error": "URLError"
+  },
+  "http://dead.example/": {
+    "ok": false,
+    "status": 0,
+    "final_url": "",
+    "error": "URLError"
+  }
+}

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from src import admin_bridge
+from tests.helpers.job_fixtures import _fixture_json
 
 from ._admin_bridge_live_payloads_shared import (
     active_progress,
@@ -50,11 +51,7 @@ def test_get_task_live_payload_fetch_does_not_adopt_superseded_report_counts() -
         {"name": "Old Source", "status": "ok", "keptCount": 34081, "fetchedCount": 34081}
     ]
     previous_report["recentEvents"] = [
-        {
-            "timestamp": "2026-03-01T00:05:00+00:00",
-            "level": "info",
-            "message": "Old run completed with raw kept 34081 (pre-dedup)",
-        }
+        _fixture_json("inline/admin/test_admin_bridge_fetch_superseded_report_53.json")
     ]
     previous_report["runtime"] = {"lifecycle": {"heartbeatAt": "2026-03-01T00:05:00+00:00"}}
     admin_bridge.save_json_atomic(admin_bridge.JOBS_FETCH_REPORT_PATH, previous_report)
@@ -137,11 +134,7 @@ def test_get_task_live_payload_fetch_ignores_superseded_report_before_task_artif
         {"name": "Old Source", "status": "ok", "keptCount": 34081, "fetchedCount": 34081}
     ]
     previous_report["recentEvents"] = [
-        {
-            "timestamp": "2026-03-01T00:05:00+00:00",
-            "level": "info",
-            "message": "Old run completed with raw kept 34081 (pre-dedup)",
-        }
+        _fixture_json("inline/admin/test_admin_bridge_fetch_superseded_report_53.json")
     ]
     previous_report["runtime"] = {"lifecycle": {"heartbeatAt": "2026-03-01T00:05:00+00:00"}}
     admin_bridge.save_json_atomic(admin_bridge.JOBS_FETCH_REPORT_PATH, previous_report)

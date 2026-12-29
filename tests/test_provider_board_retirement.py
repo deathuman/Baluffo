@@ -21,6 +21,9 @@ from src.jobs.state_source_records import (
 )
 from src.source_registry_io import load_json_array
 from src.source_registry_state import REGISTRY_REASON_FETCH_FAILURE_RETIRE
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_provider_board_retirement_192,
+)
 from tests.test_pipeline_finalize_terminal_harness import _run_finalize
 
 _NOW = "2026-06-21T10:00:00+00:00"
@@ -189,10 +192,7 @@ def test_provider_board_failing_under_24_hours_stays_active_and_skips_probe(
         paths=type(
             "Paths",
             (),
-            {
-                "output_dir": tmp_path,
-                "pending_registry_path": tmp_path / "source-registry-pending.json",
-            },
+            make_test_provider_board_retirement_192(tmp_path),
         )(),
         view_before={"active": [row], "pending": [], "rejected": []},
         active_rows=[row],
@@ -340,10 +340,7 @@ def test_provider_retirement_never_runs_without_a_final_probe(tmp_path: Path) ->
         paths=type(
             "Paths",
             (),
-            {
-                "output_dir": tmp_path,
-                "pending_registry_path": tmp_path / "source-registry-pending.json",
-            },
+            make_test_provider_board_retirement_192(tmp_path),
         )(),
         view_before={"active": [row], "pending": [], "rejected": []},
         active_rows=[row],

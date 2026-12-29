@@ -16,6 +16,7 @@ from src.storage.reclaim_policy import (
     auto_arm_decision,
     reclaim_verdict,
 )
+from tests.helpers.job_fixtures import _fixture_json
 
 DECIDED_AT = "2026-11-16T10:00:00Z"
 
@@ -164,15 +165,9 @@ def test_the_verdict_says_when_nothing_has_armed_the_host() -> None:
         ReclaimContext(free_space_bytes=32 * 1024**3, auto_enabled=False, auto_switch=None)
     )
 
-    assert result["autoStart"] == {
-        "enabled": False,
-        "source": "none",
-        "switch": "unset",
-        "armed": False,
-        "reason": "not-armed",
-        "decidedAt": "",
-        "evidence": None,
-    }
+    assert result["autoStart"] == _fixture_json(
+        "inline/bridge/test_storage_reclaim_auto_arm_105.json"
+    )
     assert "auto-disabled" in result["blockers"]
 
 

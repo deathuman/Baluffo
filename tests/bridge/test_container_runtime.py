@@ -19,6 +19,7 @@ from src.jobs.common.contracts_source_policy_review_state import (
 )
 from src.runtime_seed import seed_runtime_data
 from tests.helpers.bridge_api import FakeDesktopLocalDataStore, FakeHandler, make_stub_bridge_api
+from tests.helpers.inline_bridge_builders import make_bridge_test_container_runtime_143
 from tests.helpers.local_http_server import served_http_server as _served
 
 
@@ -139,15 +140,7 @@ def test_container_handler_backfills_missing_startup_feed_from_light_feed(
     root.mkdir(parents=True)
     data_dir.mkdir(parents=True)
     (root / "index.html").write_text("<html>index</html>\n", encoding="utf-8")
-    rows = [
-        {
-            "id": f"job-{index}",
-            "title": f"Role {index}",
-            "company": "Studio",
-            "description": "not in light startup output",
-        }
-        for index in range(12)
-    ]
+    rows = [make_bridge_test_container_runtime_143(index) for index in range(12)]
     (data_dir / "jobs-unified-light.json").write_text(json.dumps(rows), encoding="utf-8")
 
     with _served(_make_container_handler(root, data_dir)) as base_url:
@@ -281,15 +274,7 @@ def test_container_handler_repairs_oversized_existing_startup_feed(tmp_path: Pat
     data_dir.mkdir(parents=True)
     (root / "index.html").write_text("<html>index</html>\n", encoding="utf-8")
     oversized_rows = [{"id": f"old-{index}"} for index in range(12)]
-    backing_rows = [
-        {
-            "id": f"job-{index}",
-            "title": f"Role {index}",
-            "company": "Studio",
-            "description": "not in light startup output",
-        }
-        for index in range(12)
-    ]
+    backing_rows = [make_bridge_test_container_runtime_143(index) for index in range(12)]
     (data_dir / "jobs-unified-startup.json").write_text(
         json.dumps(oversized_rows),
         encoding="utf-8",

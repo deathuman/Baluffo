@@ -1,0 +1,7 @@
+{
+  "id": "active-row",
+  "adapter": "static",
+  "name": "Active Authority",
+  "careersUrl": "https://active.example/careers",
+  "jobsFound": 2
+}

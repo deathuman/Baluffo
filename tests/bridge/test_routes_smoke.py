@@ -11,6 +11,7 @@ from src.bridge.registry_service import RegistryPaths, RegistryService
 from src.bridge.routes.get_routes import handle_get
 from src.bridge.routes.post_routes import handle_post
 from src.bridge.server.handler import make_handler
+from tests.helpers.job_fixtures import _fixture_json
 
 
 @dataclass
@@ -87,11 +88,9 @@ def _make_api(tmp_path: Path) -> BridgeApi:
         STARTUP_METRICS_PATH=tmp_path / "startup-metrics.jsonl",
     )
     api.desktop_local_data_store = lambda: store
-    api.get_desktop_session_payload = lambda: {
-        "sessionId": "desktop-session-1",
-        "ownerToken": "desktop-owner-1",
-        "lastActivityAt": "2024-01-01T00:00:00Z",
-    }
+    api.get_desktop_session_payload = lambda: _fixture_json(
+        "inline/bridge/test_routes_smoke_90.json"
+    )
     api.load_state = load_state
     api.summarize_state = summarize_state
     api.get_registry_summary_payload = lambda: {
@@ -138,22 +137,7 @@ def test_get_routes_discovery_report_success_and_json_serializable(tmp_path: Pat
     # Minimal report payload that matches the normalizer expectations.
     (api.DISCOVERY_REPORT_PATH).write_text(
         json.dumps(
-            {
-                "schemaVersion": "1.0",
-                "mode": "dynamic",
-                "startedAt": "2026-01-01T00:00:00Z",
-                "finishedAt": "2026-01-01T00:10:00Z",
-                "summary": {
-                    "queuedCandidateCount": 0,
-                    "foundEndpointCount": 0,
-                    "probedCandidateCount": 0,
-                    "failedProbeCount": 0,
-                },
-                "candidates": [],
-                "failures": [],
-                "topFailures": [],
-                "outputs": {},
-            },
+            _fixture_json("inline/bridge/test_routes_smoke_141.json"),
             ensure_ascii=False,
         ),
         encoding="utf-8",
@@ -230,22 +214,7 @@ def test_handler_swallows_client_disconnect_for_bytes_get_response(tmp_path: Pat
     api.bridge_log = bridge_log
     (api.DISCOVERY_REPORT_PATH).write_text(
         json.dumps(
-            {
-                "schemaVersion": "1.0",
-                "mode": "dynamic",
-                "startedAt": "2026-01-01T00:00:00Z",
-                "finishedAt": "2026-01-01T00:10:00Z",
-                "summary": {
-                    "queuedCandidateCount": 0,
-                    "foundEndpointCount": 0,
-                    "probedCandidateCount": 0,
-                    "failedProbeCount": 0,
-                },
-                "candidates": [],
-                "failures": [],
-                "topFailures": [],
-                "outputs": {},
-            },
+            _fixture_json("inline/bridge/test_routes_smoke_141.json"),
             ensure_ascii=False,
         ),
         encoding="utf-8",

@@ -1,0 +1,13 @@
+{
+  "hasActiveTask": true,
+  "held": true,
+  "changed": true,
+  "activeTaskCount": 1,
+  "activeTaskTypes": [
+    "fetch"
+  ],
+  "activeRunIds": [
+    "fetch_live"
+  ],
+  "error": ""
+}

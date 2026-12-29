@@ -4,20 +4,11 @@ import copy
 from typing import Any
 
 from src.jobs.pipeline_finalize import _apply_final_location_quality_guardrail
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _row(**overrides: Any) -> dict[str, Any]:
-    row: dict[str, Any] = {
-        "title": "Technical Artist",
-        "company": "Example Studio",
-        "city": "",
-        "country": "",
-        "locations": [],
-        "locationSummary": "",
-        "workType": "Onsite",
-        "source": "static_source::example",
-        "jobLink": "https://example.com/jobs/1",
-    }
+    row: dict[str, Any] = _fixture_json("inline/test_jobs_location_guardrail_pipe_cleanup_12.json")
     row.update(overrides)
     return row
 

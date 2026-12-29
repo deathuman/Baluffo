@@ -14,7 +14,7 @@ from src.jobs.adapters.plugins.provider_api import json_feed as json_feed_runner
 from src.jobs.pipeline_source_results import _apply_partial_errors_and_low_confidence
 from src.jobs.state_incremental import get_incremental_cache_decision
 from src.jobs.state_source_state import normalize_source_state_payload, update_source_state_rows
-from tests.helpers.job_fixtures import _fixture
+from tests.helpers.job_fixtures import _fixture, _fixture_json
 
 
 class _NoopPacer:
@@ -248,10 +248,7 @@ def test_workable_rate_limit_quarantine_reason_is_consistent_for_both_error_shap
         adapter="workable",
         respect_quarantine=True,
     )
-    assert decision == {
-        "cacheDecision": "cooldown_skip",
-        "cacheDecisionReason": "rate_limit_cooldown",
-    }
+    assert decision == _fixture_json("inline/test_workable_429_board_cooldown_251.json")
 
 
 def test_workable_cooldown_reason_survives_reload_without_429_error_text() -> None:
@@ -274,7 +271,4 @@ def test_workable_cooldown_reason_survives_reload_without_429_error_text() -> No
         adapter="workable",
         respect_quarantine=True,
     )
-    assert decision == {
-        "cacheDecision": "cooldown_skip",
-        "cacheDecisionReason": "rate_limit_cooldown",
-    }
+    assert decision == _fixture_json("inline/test_workable_429_board_cooldown_251.json")

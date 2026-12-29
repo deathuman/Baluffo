@@ -24,6 +24,7 @@ from src.jobs.state_lifecycle_normalization import (
 )
 from src.shared.json_io import gzip_backed_json_storage_path, read_json
 from src.storage import BaluffoStore, JobRuntimeStore
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.pipeline_store_shapes import make_store_row
 
 
@@ -289,12 +290,7 @@ def test_startup_repair_closes_missing_db_rows_and_fixes_tombstones_once(
         "archivedWithTombstone": 2,
         "overdueOutsideDbWithTombstone": 0,
     }
-    assert result["countsAfter"] == {
-        "likelyRemovedWithoutTombstone": 0,
-        "activeMissingFromDb": 0,
-        "archivedWithTombstone": 0,
-        "overdueOutsideDbWithTombstone": 0,
-    }
+    assert result["countsAfter"] == _fixture_json("inline/test_lifecycle_removal_owner_292.json")
     assert result["closedCount"] == 1
     assert result["tombstonesWritten"] == 2
     assert result["tombstonesRemoved"] == 2
@@ -336,12 +332,7 @@ def test_startup_repair_closes_missing_db_rows_and_fixes_tombstones_once(
     assert second["closedCount"] == 0
     assert second["tombstonesWritten"] == 0
     assert second["backupDir"] == ""
-    assert second["countsAfter"] == {
-        "likelyRemovedWithoutTombstone": 0,
-        "activeMissingFromDb": 0,
-        "archivedWithTombstone": 0,
-        "overdueOutsideDbWithTombstone": 0,
-    }
+    assert second["countsAfter"] == _fixture_json("inline/test_lifecycle_removal_owner_292.json")
     assert {path: path.read_bytes() for path in repaired_bytes} == repaired_bytes
     assert len(list(data_dir.glob("lifecycle-tombstone-repair-backup-*"))) == 1
 

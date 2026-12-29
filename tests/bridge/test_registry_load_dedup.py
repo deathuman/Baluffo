@@ -40,6 +40,11 @@ from tests.bridge.test_discovery_service_hardening import _make_service
 from tests.bridge.test_registry_conflict_auto_demote_route import _safe_auto_demote_state
 from tests.bridge.test_sync_service import _FakeSourceSync
 from tests.helpers.bridge_api import FakeHandler
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_registry_load_dedup_333,
+    make_bridge_test_registry_load_dedup_561,
+)
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.registry_state import registry_paths as _paths
 from tests.helpers.registry_state import write_registry_state as _write_state
 from tests.helpers.startup_retirement import (
@@ -160,11 +165,7 @@ def test_load_state_shares_sidecar_tombstone_and_source_state_reads(
     assert len(sidecar_reads) == 1
     assert len(tombstone_reads) == 1
     assert len(source_state_reads) == 1
-    assert sorted(bucket_reads) == [
-        "source-registry-active.json",
-        "source-registry-pending.json",
-        "source-registry-rejected.json",
-    ]
+    assert sorted(bucket_reads) == _fixture_json("inline/bridge/test_registry_load_dedup_163.json")
     assert paths["active"].exists()
 
 
@@ -330,11 +331,7 @@ def test_discovery_publish_reuses_shared_current_state(tmp_path: Path) -> None:
             "rejected": [],
         },
     )
-    shared_state = {
-        "active": load_json_array(paths["active"], []),
-        "pending": load_json_array(paths["pending"], []),
-        "rejected": load_json_array(paths["rejected"], []),
-    }
+    shared_state = make_bridge_test_registry_load_dedup_333(load_json_array, paths)
     signature = registry_storage_signature(paths["active"], paths["pending"], paths["rejected"])
     loaded: list[Path] = []
 
@@ -558,11 +555,7 @@ def test_sync_pull_summarizes_without_second_registry_load(tmp_path: Path) -> No
 
     def summarize_state(state: dict[str, list[dict[str, Any]]]) -> dict[str, int]:
         summarized.append(copy.deepcopy(state))
-        return {
-            "activeCount": len(state["active"]),
-            "pendingCount": len(state["pending"]),
-            "rejectedCount": len(state["rejected"]),
-        }
+        return make_bridge_test_registry_load_dedup_561(len, state)
 
     service = SyncService(
         data_dir=tmp_path,

@@ -1,0 +1,12 @@
+[
+  {
+    "id": "dup1",
+    "listing_url": "https://t.example/jobs",
+    "pages": []
+  },
+  {
+    "id": "dup2",
+    "listing_url": "https://www.t.example/jobs/",
+    "pages": []
+  }
+]

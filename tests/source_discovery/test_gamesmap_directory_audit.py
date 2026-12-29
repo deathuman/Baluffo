@@ -7,6 +7,9 @@ from typing import Any, cast
 
 from src.source_discovery import directory_audit, orchestrator_generation
 from src.source_discovery.orchestrator_runtime import DiscoveryRunDeps, DiscoveryRunState
+from tests.helpers.inline_discovery_builders import (
+    make_source_discovery_test_container_audit_paths_35,
+)
 from tests.helpers.report_state import fetch_from
 
 from ._helpers import _gamesmap_next_payload_html, sd, workspace_tmpdir
@@ -58,12 +61,7 @@ def _gamesmap_config(audit_path: str | None = None) -> dict[str, Any]:
         "blockedCategoryTokens": [],
     }
     if audit_path is not None:
-        cfg.update(
-            {
-                "activeAuditPath": audit_path,
-                "activeAuditTtlMinutes": 60,
-            }
-        )
+        cfg.update(make_source_discovery_test_container_audit_paths_35(audit_path))
     return {"gamesmap": cfg}
 
 

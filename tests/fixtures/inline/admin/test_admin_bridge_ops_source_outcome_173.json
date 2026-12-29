@@ -1,0 +1,12 @@
+{
+  "taskType": "fetch",
+  "runId": "fetch_active",
+  "startedAt": "2026-07-02T10:00:00Z",
+  "status": "running",
+  "active": true,
+  "taskProgress": {
+    "active": true,
+    "phaseKey": "executing_sources",
+    "counts": {}
+  }
+}

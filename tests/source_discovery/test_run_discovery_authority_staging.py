@@ -22,6 +22,7 @@ from src.storage.source_registry_runtime import (
     source_registry_state_hash,
     source_registry_tombstone_hash,
 )
+from tests.helpers.inline_root_builders import make_helpers_discovery_runtime_88
 from tests.helpers.sqlite_fixtures import copy_database as _copy_database
 
 from ._helpers import (
@@ -393,12 +394,7 @@ def _pinned_discovery_config(root: Path, **overrides: Any) -> dict[str, Any]:
     }
     config_overrides.update(overrides)
     config = discovery_config_without_generator_stages(**config_overrides)
-    for section, filename in (
-        ("sheetDirectory", "sheet-directory-discovery-audit.json"),
-        ("webSearch", "web-search-discovery-audit.json"),
-        ("gamesmap", "gamesmap-discovery-audit.json"),
-        ("gameprog", "gameprog-discovery-audit.json"),
-    ):
+    for section, filename in make_helpers_discovery_runtime_88():
         config[section] = {
             **(config.get(section) or {}),
             "enabled": False,

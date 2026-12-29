@@ -8,6 +8,10 @@ from src.jobs.common.contracts_source_policy_recommendations import (
     read_source_policy_recommendations_artifact,
 )
 from src.jobs.common.registry_defaults import REDUNDANT_STATIC_IF_PROVIDER
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_jobs_redundant_static_proposals_240,
+    make_test_jobs_redundant_static_proposals_258,
+)
 from tests.helpers.source_loaders import make_provider_loader
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -191,19 +195,9 @@ def test_pipeline_exports_recommendations_without_mutating_policy_or_sources():
                 json.dumps(pending_registry_payload),
                 encoding="utf-8",
             )
-            source_state = {
-                "schemaVersion": jf.SCHEMA_VERSION,
-                "sources": {
-                    PROVIDER_SOURCE_NAME: {
-                        "lastAdapter": "greenhouse",
-                        "providerCoverageStatus": "validated_provider",
-                        "providerCoverageConsecutiveSuccesses": 2,
-                        "providerCoverageLatestKeptCount": 3,
-                        "migrationSourceIdentity": STATIC_SOURCE_ID,
-                    },
-                    STATIC_SOURCE_NAME: {"lastKeptCount": 2},
-                },
-            }
+            source_state = make_test_jobs_redundant_static_proposals_240(
+                jf, PROVIDER_SOURCE_NAME, STATIC_SOURCE_ID, STATIC_SOURCE_NAME
+            )
             (out / "jobs-source-state.json").write_text(json.dumps(source_state), encoding="utf-8")
             (out / "jobs-fetch-report.json").write_text(
                 json.dumps(
@@ -228,10 +222,9 @@ def test_pipeline_exports_recommendations_without_mutating_policy_or_sources():
                 ),
                 encoding="utf-8",
             )
-            jf.default_source_loaders = lambda **_: [
-                ("greenhouse_boards", provider_loader),
-                (STATIC_SOURCE_NAME, lambda **_: []),
-            ]
+            jf.default_source_loaders = lambda **_: make_test_jobs_redundant_static_proposals_258(
+                provider_loader, STATIC_SOURCE_NAME, lambda **_: []
+            )
 
             report = jf.run_pipeline(output_dir=out, show_progress=False, force_refresh_all=True)
             artifact = json.loads(

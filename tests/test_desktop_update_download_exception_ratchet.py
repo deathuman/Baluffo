@@ -4,6 +4,9 @@ from unittest import mock
 import pytest
 
 from src.ship import desktop_update_service as du_service
+from tests.helpers.inline_root_builders import (
+    make_test_desktop_update_download_exception_ratchet_17,
+)
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -14,14 +17,7 @@ def test_run_download_worker_does_not_suppress_unexpected_download_failures() ->
             data_dir=data_dir,
             current_version_getter=lambda: "0.1.0",
         )
-        manifest = {
-            "version": "1.4.0",
-            "portable_artifact": {
-                "url": "https://example.com/baluffo-portable-1.4.0.zip",
-                "sha256": "a" * 64,
-                "size_bytes": 123,
-            },
-        }
+        manifest = make_test_desktop_update_download_exception_ratchet_17()
 
         with (
             mock.patch.object(

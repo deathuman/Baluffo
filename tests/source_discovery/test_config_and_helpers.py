@@ -2,6 +2,7 @@
 from typing import Any
 
 from tests.helpers.concurrency import BlockingActiveCounter
+from tests.helpers.job_fixtures import _fixture_json as _shared_fixture_json
 
 from ._helpers import (
     FIXTURES_DIR,
@@ -403,12 +404,9 @@ def test_fetch_directory_pages_preserves_order_and_respects_concurrency_limits()
         progress_every=2,
     )
 
-    assert [str((row.get("payload") or {}).get("id") or "") for row in results] == [
-        "a-slow",
-        "a-fast",
-        "b-fast",
-        "c-fail",
-    ]
+    assert [
+        str((row.get("payload") or {}).get("id") or "") for row in results
+    ] == _shared_fixture_json("inline/source_discovery/test_config_and_helpers_406.json")
     assert [bool(row.get("ok")) for row in results] == [True, True, True, False]
     assert str(results[0].get("text") or "").startswith("<html>")
     assert "boom" in str(results[3].get("error") or "")

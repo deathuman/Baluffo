@@ -10,6 +10,9 @@ import pytest
 
 from src.storage import BaluffoStore, EvidenceArchiveStore, SourceRuntimeStore
 from src.storage import evidence_archive as evidence_archive_mod
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_task_launch_source_runs_128,
+)
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -68,16 +71,7 @@ def test_source_runtime_parity_read_can_cross_live_row_cap() -> None:
                 row_limit=500,
                 batch_size=1000,
             )
-            rows = [
-                {
-                    "name": f"Studio {index}",
-                    "status": "ok",
-                    "adapter": "static",
-                    "fetchStrategy": "http",
-                    "keptCount": index,
-                }
-                for index in range(501)
-            ]
+            rows = [make_bridge_test_task_launch_source_runs_128(index) for index in range(501)]
 
             assert runtime.upsert_source_runs(run_id="fetch_parity", rows=rows) == 501
             assert len(runtime.source_runs(run_id="fetch_parity")) == 500

@@ -1,6 +1,13 @@
 from __future__ import annotations
 
 import json
+from typing import cast
+
+from tests.helpers.inline_discovery_builders import (
+    make_source_discovery_test_directory_audit_report_visibility_40,
+    make_source_discovery_test_directory_audit_report_visibility_88,
+    make_source_discovery_test_directory_audit_report_visibility_346,
+)
 
 from ._helpers import (
     _gamesmap_next_payload_html,
@@ -37,14 +44,7 @@ def test_run_discovery_reports_opt_in_gameprog_directory_audit_summary() -> None
             audit_path = root / "gameprog-audit.json"
             config = _stage_config(
                 "gameprog",
-                {
-                    "enabled": True,
-                    "activeAuditPath": str(audit_path),
-                    "activeAuditTtlMinutes": 60,
-                    "teamsUrl": "https://gameprog.it/teams.json",
-                    "websiteOnlyFallback": False,
-                    "maxStudios": 1,
-                },
+                make_source_discovery_test_directory_audit_report_visibility_40(str, audit_path),
             )
             payloads = {
                 "https://gameprog.it/teams.json": json.dumps(
@@ -85,13 +85,7 @@ def test_run_discovery_reuses_default_gameprog_directory_audit_artifact() -> Non
             audit_path = root / "gameprog-audit.json"
             config = _stage_config(
                 "gameprog",
-                {
-                    "enabled": True,
-                    "activeAuditPath": str(audit_path),
-                    "activeAuditTtlMinutes": 60,
-                    "teamsUrl": "https://gameprog.it/teams.json",
-                    "maxStudios": 0,
-                },
+                make_source_discovery_test_directory_audit_report_visibility_88(str, audit_path),
             )
 
             sd.run_discovery(
@@ -127,13 +121,7 @@ def test_run_discovery_report_totals_browser_rescues_from_audit_summaries() -> N
             audit_path = root / "gameprog-audit.json"
             config = _stage_config(
                 "gameprog",
-                {
-                    "enabled": True,
-                    "activeAuditPath": str(audit_path),
-                    "activeAuditTtlMinutes": 60,
-                    "teamsUrl": "https://gameprog.it/teams.json",
-                    "maxStudios": 0,
-                },
+                make_source_discovery_test_directory_audit_report_visibility_88(str, audit_path),
             )
             with mock.patch.object(
                 gamedevmap_active_dry_run, "LAST_GAMEDEVMAP_AUDIT_REPORT_SUMMARY", {}
@@ -343,13 +331,9 @@ def test_run_discovery_configured_sheet_directory_reports_audit_summary_and_reus
             provider_api = (
                 "https://boards-api.greenhouse.io/v1/boards/examplestudio/jobs?content=true"
             )
-            payloads = {
-                sheet_url: """x,x,x,x
-x,Studio,Hiring Location,Roles open,Link
-x,Example Studio,Remote,yes,https://boards.greenhouse.io/examplestudio
-""",
-                provider_api: json.dumps({"jobs": [{}, {}]}),
-            }
+            payloads = make_source_discovery_test_directory_audit_report_visibility_346(
+                sheet_url, provider_api, json
+            )
 
             first_report = sd.run_discovery(
                 timeout_s=5,
@@ -371,7 +355,7 @@ x,Example Studio,Remote,yes,https://boards.greenhouse.io/examplestudio
 
             def fetch_without_sheet(url: str, _timeout: int) -> str:
                 if url == provider_api:
-                    return payloads[provider_api]
+                    return cast(str, payloads[provider_api])
                 raise AssertionError("fresh sheet audit artifact should bypass CSV fetch")
 
             second_report = sd.run_discovery(
@@ -513,13 +497,9 @@ def test_run_discovery_sheet_directory_uses_audit_path() -> None:
             provider_api = (
                 "https://boards-api.greenhouse.io/v1/boards/examplestudio/jobs?content=true"
             )
-            payloads = {
-                sheet_url: """x,x,x,x
-x,Studio,Hiring Location,Roles open,Link
-x,Example Studio,Remote,yes,https://boards.greenhouse.io/examplestudio
-""",
-                provider_api: json.dumps({"jobs": [{}, {}]}),
-            }
+            payloads = make_source_discovery_test_directory_audit_report_visibility_346(
+                sheet_url, provider_api, json
+            )
 
             with mock.patch.object(
                 discovery_orchestrator,

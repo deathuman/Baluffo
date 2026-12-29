@@ -10,6 +10,10 @@ from tests.admin._runtime_helpers import (
     task_state_entry,
 )
 from tests.helpers.desktop_update_leaf_namespace import du
+from tests.helpers.inline_admin_builders import (
+    make_admin__admin_bridge_live_payloads_shared_320,
+)
+from tests.helpers.inline_root_builders import make_helpers_handoff_files_26
 
 
 def write_credible_handoff_request(
@@ -23,10 +27,7 @@ def write_credible_handoff_request(
     session_root.mkdir(parents=True, exist_ok=True)
     du.write_json_atomic(
         session_root / "desktop-session.json",
-        {
-            "launcherPid": int(launcher_pid),
-            "launcherToken": str(launcher_token),
-        },
+        make_helpers_handoff_files_26(int, launcher_pid, str, launcher_token),
     )
     du.write_json_atomic(
         paths.install_plan_path,
@@ -86,15 +87,7 @@ def setup_report_finished_while_owner_active() -> None:
     )
     admin_bridge.save_json_atomic(
         admin_bridge.JOBS_FETCH_TASKS_PATH,
-        {
-            "runId": run_id,
-            "startedAt": started_at,
-            "finishedAt": "",
-            "heartbeatAt": started_at,
-            "taskProgress": {"active": True},
-            "summary": {"queued": 0, "running": 1, "ok": 0, "error": 0},
-            "tasks": [],
-        },
+        make_admin__admin_bridge_live_payloads_shared_320(run_id, started_at),
     )
     admin_bridge.save_json_atomic(
         admin_bridge.OPS_HISTORY_PATH,

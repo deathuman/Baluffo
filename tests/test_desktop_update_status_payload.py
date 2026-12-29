@@ -12,6 +12,12 @@ from src.ship import desktop_update_state as update_state
 from src.ship.desktop_app import config as desktop_app_config
 from tests.helpers.desktop_update_leaf_namespace import du
 from tests.helpers.handoff_files import write_credible_handoff_request
+from tests.helpers.inline_root_builders import (
+    make_desktop_app_test_config_and_ports_519,
+    make_test_desktop_update_download_22,
+    make_test_desktop_update_state_handoff_136,
+    make_test_desktop_update_status_payload_45,
+)
 from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.json_files import write_required_root_html, write_required_version_tree
 from tests.helpers.temp_paths import workspace_tmpdir
@@ -42,14 +48,7 @@ def test_status_reconciliation_preserves_a_terminal_rollback_failure() -> None:
         )
         du.save_status(
             paths,
-            {
-                **du.default_status_payload(current_version="0.1.0"),
-                "installState": "failed",
-                "installStage": "rollback_failed",
-                "lastError": "install_restore_failed: install is locked",
-                "rollbackPath": str(paths.rollback_root / "1.4.0-20260414-120000"),
-                "rollbackVerified": False,
-            },
+            make_test_desktop_update_status_payload_45(du, str, paths),
         )
         service = du.DesktopUpdateService(
             data_dir=data_dir,
@@ -72,14 +71,7 @@ def test_check_for_update_preserves_a_terminal_rollback_error() -> None:
         paths = du.DesktopUpdatePaths.from_data_dir(data_dir)
         du.save_status(
             paths,
-            {
-                **du.default_status_payload(current_version="0.1.0"),
-                "installState": "failed",
-                "installStage": "rollback_failed",
-                "lastError": "install_restore_failed: install is locked",
-                "rollbackPath": str(paths.rollback_root / "1.4.0-20260414-120000"),
-                "rollbackVerified": False,
-            },
+            make_test_desktop_update_status_payload_45(du, str, paths),
         )
         service = du.DesktopUpdateService(
             data_dir=data_dir,
@@ -131,15 +123,7 @@ def test_resolve_release_repo_repairs_missing_current_pointer() -> None:
         (version_root / "src" / "admin_bridge.py").write_text("print('ok')\n", encoding="utf-8")
         _write_required_version_tree(version_root)
         (app_dir / "update-state.json").write_text(
-            json.dumps(
-                {
-                    "current_version": "0.1.0",
-                    "previous_version": "",
-                    "last_update_status": "ready",
-                    "last_error_code": "",
-                    "updated_at": du.iso_now(),
-                }
-            ),
+            json.dumps(make_test_desktop_update_state_handoff_136(du)),
             encoding="utf-8",
         )
         (packaging_dir / "desktop-update-config.json").write_text(
@@ -221,11 +205,7 @@ def test_resolve_desktop_session_root_falls_back_to_runtime_temp_when_standard_l
         temp_root = root / "temp"
         localappdata_root = root / "localappdata"
         xdg_root = root / "xdg-data"
-        env = {
-            "LOCALAPPDATA": str(localappdata_root),
-            "USERNAME": "tester",
-            "XDG_DATA_HOME": str(xdg_root),
-        }
+        env = make_desktop_app_test_config_and_ports_519(str, localappdata_root, xdg_root)
         local_candidate = (localappdata_root / "Baluffo").resolve()
         xdg_candidate = (xdg_root / "Baluffo").resolve()
         temp_candidate = (temp_root / "Baluffo-tester").resolve()
@@ -292,25 +272,7 @@ def test_get_status_payload_promotes_completed_stale_download_to_ready() -> None
         zip_path = paths.downloads_dir / "baluffo-portable-1.5.0.zip"
         zip_path.parent.mkdir(parents=True, exist_ok=True)
         zip_path.write_text("portable-zip", encoding="utf-8")
-        manifest = {
-            "schema_version": 2,
-            "key_id": "desktop-ed25519-test",
-            "channel": "stable",
-            "version": "1.5.0",
-            "published_at": "2026-04-15T12:00:00Z",
-            "release_notes_url": "https://example.com/release",
-            "min_desktop_updater_version": "2.0.0",
-            "min_supported_current_version": "0.1.0",
-            "data_schema_version": "2",
-            "rollback_allowed": True,
-            "portable_artifact": {
-                "url": "https://example.com/baluffo-portable-1.5.0.zip",
-                "sha256": du.compute_sha256(zip_path),
-                "size_bytes": int(zip_path.stat().st_size),
-            },
-            "migration_plan": [],
-            "signature": "ignored-for-test",
-        }
+        manifest = make_test_desktop_update_download_22(du, zip_path, int)
         du.write_json_atomic(
             paths.manifest_cache_path,
             {"cachedAt": du.iso_now(), "manifest": manifest},

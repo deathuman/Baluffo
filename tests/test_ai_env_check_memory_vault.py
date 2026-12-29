@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from scripts import ai_env_check
+from tests.helpers.inline_root_builders import make_test_ai_env_check_memory_vault_46
 
 
 def _fake_git(responses: Mapping[tuple[str, ...], str | None], calls: list[tuple[str, ...]]):
@@ -43,11 +44,7 @@ def test_memory_vault_absent_skips_check(monkeypatch, tmp_path: Path) -> None:
 
 def test_memory_vault_reports_ok_when_clean_and_pushed(monkeypatch, tmp_path: Path) -> None:
     _install_vault(monkeypatch, tmp_path)
-    responses = {
-        ("rev-parse", "--is-inside-work-tree"): "true\n",
-        ("status", "--porcelain"): "",
-        ("rev-list", "--count", "origin/main..HEAD"): "0\n",
-    }
+    responses = make_test_ai_env_check_memory_vault_46()
     monkeypatch.setattr(ai_env_check.subprocess, "run", _fake_git(responses, []))
 
     check = ai_env_check._check_memory_vault()
@@ -121,11 +118,7 @@ def test_memory_vault_warns_when_git_is_unavailable(monkeypatch, tmp_path: Path)
 def test_memory_vault_check_is_appended_to_the_run(monkeypatch, tmp_path: Path) -> None:
     """The check must actually run as part of the normal preflight."""
     _install_vault(monkeypatch, tmp_path)
-    responses = {
-        ("rev-parse", "--is-inside-work-tree"): "true\n",
-        ("status", "--porcelain"): "",
-        ("rev-list", "--count", "origin/main..HEAD"): "0\n",
-    }
+    responses = make_test_ai_env_check_memory_vault_46()
     monkeypatch.setattr(ai_env_check.subprocess, "run", _fake_git(responses, []))
     monkeypatch.setattr(
         ai_env_check, "_check_python", lambda: ai_env_check.Check("python", "ok", "x")

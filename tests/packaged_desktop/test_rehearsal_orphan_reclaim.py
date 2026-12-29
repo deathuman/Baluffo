@@ -1,5 +1,9 @@
 """Packaged desktop rehearsal tests for orphan reclaim."""
 
+from tests.helpers.inline_jobs_builders import (
+    make_packaged_desktop_test_rehearsal_orphan_reclaim_41,
+)
+
 from ._rehearsal_shared import (
     Path,
     json,
@@ -38,10 +42,9 @@ def test_run_packaged_orphan_reclaim_rehearsal_passes_when_metrics_prove_reclaim
             mock.patch.object(
                 smoke,
                 "launch_packaged_desktop_child",
-                side_effect=[
-                    (stale_site_process, handle_a, handle_b),
-                    (stale_bridge_process, handle_c, handle_d),
-                ],
+                side_effect=make_packaged_desktop_test_rehearsal_orphan_reclaim_41(
+                    stale_site_process, handle_a, handle_b, stale_bridge_process, handle_c, handle_d
+                ),
             ),
             mock.patch.object(smoke, "wait_for_packaged_child_runtime"),
             mock.patch.object(
@@ -113,10 +116,9 @@ def test_run_packaged_orphan_reclaim_rehearsal_fails_when_site_reclaim_metric_is
             mock.patch.object(
                 smoke,
                 "launch_packaged_desktop_child",
-                side_effect=[
-                    (stale_site_process, handle_a, handle_b),
-                    (stale_bridge_process, handle_c, handle_d),
-                ],
+                side_effect=make_packaged_desktop_test_rehearsal_orphan_reclaim_41(
+                    stale_site_process, handle_a, handle_b, stale_bridge_process, handle_c, handle_d
+                ),
             ),
             mock.patch.object(smoke, "wait_for_packaged_child_runtime"),
             mock.patch.object(
@@ -179,10 +181,9 @@ def test_run_packaged_orphan_reclaim_rehearsal_fails_when_runtime_retries_ports(
             mock.patch.object(
                 smoke,
                 "launch_packaged_desktop_child",
-                side_effect=[
-                    (stale_site_process, handle_a, handle_b),
-                    (stale_bridge_process, handle_c, handle_d),
-                ],
+                side_effect=make_packaged_desktop_test_rehearsal_orphan_reclaim_41(
+                    stale_site_process, handle_a, handle_b, stale_bridge_process, handle_c, handle_d
+                ),
             ),
             mock.patch.object(smoke, "wait_for_packaged_child_runtime"),
             mock.patch.object(

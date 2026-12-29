@@ -21,6 +21,9 @@ from src.source_discovery.orchestrator_runtime import DiscoveryRunDeps, Discover
 from src.source_registry import load_json_array, save_json_atomic, save_registry_state_atomic
 from src.source_registry_authority_apply import apply_discovery_approval_to_authority
 from src.source_registry_identity import source_identity
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_discovery_publish_registry_view_53,
+)
 from tests.helpers.job_fixtures import _fixture_json
 
 _NOW = "2026-12-14T13:18:00+00:00"
@@ -50,11 +53,7 @@ class _JsonAuthorityRuntime:
 
 
 def _paths(tmp_path: Path) -> dict[str, Path]:
-    return {
-        "active": tmp_path / "source-registry-active.json",
-        "pending": tmp_path / "source-registry-pending.json",
-        "rejected": tmp_path / "source-registry-rejected.json",
-    }
+    return make_bridge_test_discovery_publish_registry_view_53(tmp_path)
 
 
 def _write_state(
