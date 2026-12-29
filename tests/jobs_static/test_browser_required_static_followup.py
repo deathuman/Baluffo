@@ -6,6 +6,7 @@ from src.jobs.adapters.plugins.static._rendered_cards import (
     run_rendered_cards_plugin,
 )
 from src.jobs.adapters.plugins.types import AdapterPluginContext
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def test_ncsoft_plugin_uses_detail_page_title_and_location() -> None:
@@ -38,11 +39,9 @@ def test_ncsoft_plugin_uses_detail_page_title_and_location() -> None:
         retries=0,
         backoff_s=0,
         pages=[listing_url],
-        source_row={
-            "id": "static:listing_url:https://nca.ncsoft.com/en-us/careers",
-            "name": "NCSoft (Sheet)",
-            "company": "NCSoft",
-        },
+        source_row=_fixture_json(
+            "inline/jobs_static/test_browser_required_static_followup_41.json"
+        ),
     )
 
     assert len(rows) == 1
@@ -74,11 +73,9 @@ def test_ncsoft_plugin_uses_browser_listing_before_detail_fetch() -> None:
         retries=0,
         backoff_s=0,
         pages=[listing_url],
-        source_row={
-            "id": "static:listing_url:https://nca.ncsoft.com/en-us/careers",
-            "name": "NCSoft (Sheet)",
-            "company": "NCSoft",
-        },
+        source_row=_fixture_json(
+            "inline/jobs_static/test_browser_required_static_followup_41.json"
+        ),
         try_playwright=fake_browser,
     )
 
@@ -99,11 +96,9 @@ def test_ncsoft_plugin_does_not_swallow_unexpected_listing_fetch_bug() -> None:
             retries=0,
             backoff_s=0,
             pages=[listing_url],
-            source_row={
-                "id": "static:listing_url:https://nca.ncsoft.com/en-us/careers",
-                "name": "NCSoft (Sheet)",
-                "company": "NCSoft",
-            },
+            source_row=_fixture_json(
+                "inline/jobs_static/test_browser_required_static_followup_41.json"
+            ),
         )
 
 
@@ -126,20 +121,14 @@ def test_ncsoft_plugin_does_not_swallow_unexpected_detail_fetch_bug() -> None:
             retries=0,
             backoff_s=0,
             pages=[listing_url],
-            source_row={
-                "id": "static:listing_url:https://nca.ncsoft.com/en-us/careers",
-                "name": "NCSoft (Sheet)",
-                "company": "NCSoft",
-            },
+            source_row=_fixture_json(
+                "inline/jobs_static/test_browser_required_static_followup_41.json"
+            ),
         )
 
 
 def test_rollic_rendered_cards_plugin_uses_browser_after_blocked_http() -> None:
-    source_row = {
-        "id": "static:listing_url:https://www.rollicgames.com/jobs",
-        "name": "Rollic Games (Sheet)",
-        "company": "Rollic Games",
-    }
+    source_row = _fixture_json("inline/jobs_static/test_browser_required_static_followup_138.json")
     browser_calls: list[str] = []
 
     def blocked_fetch(_url: str, _timeout: int) -> str:
@@ -181,11 +170,7 @@ def test_rollic_rendered_cards_plugin_uses_browser_after_blocked_http() -> None:
 
 
 def test_rendered_cards_plugin_fetch_fallback_does_not_swallow_unexpected_runtime_bug() -> None:
-    source_row = {
-        "id": "static:listing_url:https://www.rollicgames.com/jobs",
-        "name": "Rollic Games (Sheet)",
-        "company": "Rollic Games",
-    }
+    source_row = _fixture_json("inline/jobs_static/test_browser_required_static_followup_138.json")
 
     def broken_fetch(_url: str, _timeout: int) -> str:
         raise RuntimeError("unexpected rendered-card fetch bug")

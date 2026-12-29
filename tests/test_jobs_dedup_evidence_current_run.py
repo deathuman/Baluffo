@@ -2,29 +2,12 @@ from __future__ import annotations
 
 from src.jobs.common.contracts_fetch_report import normalize_fetch_report_payload
 from src.jobs.common.dedup_evidence_bundle_report import build_dedup_evidence
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def test_dedup_evidence_marks_known_mirror_pair_current_run_examples_non_blocking() -> None:
     evidence = build_dedup_evidence(
-        {
-            "mergedCount": 1,
-            "mergedByKnownMirrorPair": 1,
-            "collisionSamplesCount": 1,
-            "collisionSamples": [
-                {
-                    "reason": "known_mirror_pair",
-                    "existingDedupKey": "guerrilla-key-1",
-                    "incomingSource": (
-                        "static_source::static:listing_url:https://www.gamesjobsdirect.com/jobs-with-8608_guerrilla-games?page=1"
-                    ),
-                    "incomingTitle": "Senior Foundational Tools Programmer",
-                    "incomingCompany": "Guerrilla Games",
-                    "incomingJobLink": (
-                        "https://www.gamesjobsdirect.com/job/senior-foundational-tools-programmer/12345"
-                    ),
-                }
-            ],
-        },
+        _fixture_json("inline/test_jobs_dedup_audit_gate_122.json"),
         [],
     )
 

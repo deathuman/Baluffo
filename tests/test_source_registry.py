@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any
 
 from src import source_registry as sr
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -43,10 +44,7 @@ def test_save_json_atomic_and_load_array() -> None:
 def test_save_json_atomic_and_load_object() -> None:
     with workspace_tmpdir("source-registry") as tmp:
         path = Path(tmp) / "source-approval-state.json"
-        payload = {
-            "approvedSinceLastRun": 1,
-            "updatedAt": "2026-04-01T00:00:00+00:00",
-        }
+        payload = _fixture_json("inline/test_source_registry_46.json")
         sr.save_json_atomic(path, payload)
         journal_path = Path(tmp) / "source-approval-state.jsonl"
         assert not journal_path.exists()

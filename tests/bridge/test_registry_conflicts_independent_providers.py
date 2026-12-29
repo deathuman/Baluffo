@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 from src.bridge.registry_conflicts import derive_registry_conflict_queue
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_registry_conflicts_independent_providers_149,
+)
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _sony_greenhouse_state() -> dict[str, list[dict]]:
@@ -146,13 +150,7 @@ def test_registry_conflicts_suppresses_adjudicated_independent_provider_boards()
 def test_registry_conflicts_suppresses_current_fetch_independent_greenhouse_boards() -> None:
     payload = derive_registry_conflict_queue(
         _sony_greenhouse_state(),
-        job_rows=[
-            _greenhouse_job_row("siei", "100001"),
-            _greenhouse_job_row("siei", "100002"),
-            _greenhouse_job_row("pdi", "200001"),
-            _greenhouse_job_row("naughtydog", "300001"),
-            _greenhouse_job_row("haven", "400001"),
-        ],
+        job_rows=make_bridge_test_registry_conflicts_independent_providers_149(_greenhouse_job_row),
     )
 
     assert payload["conflicts"] == []
@@ -182,10 +180,9 @@ def test_registry_conflicts_keeps_overlapping_greenhouse_boards_for_review() -> 
 
     assert payload["summary"]["conflictCount"] == 1
     assert payload["conflicts"][0]["reviewQueue"] == "p0_multi_active_provider"
-    assert payload["suppressedIndependentProviderBoards"]["summary"] == {
-        "familyCount": 0,
-        "rowCount": 0,
-    }
+    assert payload["suppressedIndependentProviderBoards"]["summary"] == _fixture_json(
+        "inline/bridge/test_registry_conflicts_independent_providers_185.json"
+    )
 
 
 def test_registry_conflicts_keeps_unadjudicated_multiple_provider_boards() -> None:

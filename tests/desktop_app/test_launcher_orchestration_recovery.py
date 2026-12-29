@@ -16,6 +16,7 @@ from tests.desktop_app._helpers import (
     isolate_desktop_startup_side_effects,
 )
 from tests.helpers.desktop_launcher import browser_launch_result
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
 
 
@@ -54,12 +55,9 @@ def test_launch_desktop_app_spawns_update_helper_from_launcher_on_install_reques
         mock.patch.object(
             desktop_app,
             "launch_browser_for_url",
-            return_value={
-                "mode": "chromium-app",
-                "browserName": "msedge",
-                "browserPath": "C:/Edge/msedge.exe",
-                "process": None,
-            },
+            return_value=_fixture_json(
+                "inline/desktop_app/test_launcher_orchestration_recovery_57.json"
+            ),
         ),
         mock.patch.object(desktop_app, "save_session_state"),
         mock.patch.object(
@@ -190,10 +188,7 @@ def test_launch_desktop_app_attempts_one_browser_relaunch_when_active_work_loses
         mock.patch.object(
             desktop_app,
             "get_baluffo_bridge_health",
-            side_effect=[
-                {"service": "baluffo-bridge", "desktopMode": True, "owner": {"token": "live"}},
-                {"service": "baluffo-bridge", "desktopMode": True, "owner": {"token": "live"}},
-            ],
+            side_effect=_fixture_json("inline/desktop_app/test_browser_session_watch_210.json"),
         ),
         mock.patch.object(desktop_app, "_bridge_health_matches_owner_session", return_value=True),
         mock.patch.object(
@@ -387,10 +382,7 @@ def test_launch_desktop_app_enters_background_recovery_after_recovery_budget_is_
             mock.patch.object(
                 desktop_app,
                 "get_baluffo_bridge_health",
-                side_effect=[
-                    {"service": "baluffo-bridge", "desktopMode": True, "owner": {"token": "live"}},
-                    {"service": "baluffo-bridge", "desktopMode": True, "owner": {"token": "live"}},
-                ],
+                side_effect=_fixture_json("inline/desktop_app/test_browser_session_watch_210.json"),
             ),
             mock.patch.object(
                 desktop_app, "_bridge_health_matches_owner_session", return_value=True
@@ -461,11 +453,9 @@ def test_launch_desktop_app_enters_background_recovery_for_process_exit() -> Non
             mock.patch.object(
                 desktop_app,
                 "get_baluffo_bridge_health",
-                return_value={
-                    "service": "baluffo-bridge",
-                    "desktopMode": True,
-                    "owner": {"token": "live"},
-                },
+                return_value=_fixture_json(
+                    "inline/desktop_app/test_completion_attention_session_state_138.json"
+                ),
             ),
             mock.patch.object(
                 desktop_app, "_bridge_health_matches_owner_session", return_value=True

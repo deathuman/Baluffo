@@ -1,0 +1,5 @@
+{
+  "adapter": "greenhouse",
+  "slug": "example",
+  "api_url": "https://boards-api.greenhouse.io/v1/boards/example/jobs?content=true"
+}

@@ -25,29 +25,14 @@ from src.storage.current_feed_rebuild import (
     update_rebuild_journal,
     write_rebuild_journal,
 )
+from tests.helpers.inline_bridge_builders import make_bridge_test_storage_rebuild_33
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.storage_rebuild import wait_for_terminal_rebuild as _wait_for_terminal
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
 def _row(index: int) -> dict[str, object]:
-    return {
-        "id": index,
-        "title": f"Job {index}",
-        "company": "Studio",
-        "city": "Amsterdam",
-        "country": "Netherlands",
-        "workType": "Hybrid",
-        "contractType": "Full-time",
-        "jobLink": f"https://example.test/jobs/{index}",
-        "source": "Example",
-        "sourceJobId": f"job-{index}",
-        "status": "active",
-        "firstSeenAt": "2026-05-12T10:00:00Z",
-        "lastSeenAt": "2026-05-12T10:00:00Z",
-        "sourceBundle": [
-            {"sourceName": "Example", "sourceId": "example", "sourceJobId": f"job-{index}"}
-        ],
-    }
+    return make_bridge_test_storage_rebuild_33(index)
 
 
 def _wait_for_delete_terminal(data_dir, *, timeout_s: float = 30.0) -> dict[str, Any]:
@@ -152,11 +137,7 @@ def test_rebuild_reports_checkpoint_busy_without_claiming_superseded(monkeypatch
         )
         monkeypatch.setattr(
             "src.bridge.storage_rebuild.database_feed_state",
-            lambda _path: {
-                "currentGeneration": "generation-test",
-                "jobRowCount": 1,
-                "sourceRowCount": 1,
-            },
+            lambda _path: _fixture_json("inline/bridge/test_storage_rebuild_155.json"),
         )
         monkeypatch.setattr(
             "src.bridge.storage_rebuild.rebuild_current_feed_database",
@@ -521,12 +502,7 @@ def test_missing_backup_without_a_live_database_is_not_marked_deleted() -> None:
         job = StorageRebuildJob(data_dir)
         write_rebuild_journal(
             job.journal_path,
-            {
-                "status": "complete",
-                "currentGeneration": "jobs_test",
-                "runId": "current_feed_rebuild_test",
-                "backupBytes": 123,
-            },
+            _fixture_json("inline/bridge/test_storage_rebuild_524.json"),
         )
 
         snapshot = job.snapshot()
@@ -544,12 +520,7 @@ def test_status_read_skips_reconciliation_while_an_operation_owns_the_backup() -
         job.db_path.write_bytes(b"live")
         write_rebuild_journal(
             job.journal_path,
-            {
-                "status": "complete",
-                "currentGeneration": "jobs_test",
-                "runId": "current_feed_rebuild_test",
-                "backupBytes": 123,
-            },
+            _fixture_json("inline/bridge/test_storage_rebuild_524.json"),
         )
         job._hydrate_from_journal()
 
@@ -630,12 +601,7 @@ def test_a_restart_settles_a_running_delete_started_by_the_worker(monkeypatch) -
         job.backup_path.write_bytes(b"b" * 123)
         write_rebuild_journal(
             job.journal_path,
-            {
-                "status": "complete",
-                "currentGeneration": "jobs_test",
-                "runId": "current_feed_rebuild_test",
-                "backupBytes": 123,
-            },
+            _fixture_json("inline/bridge/test_storage_rebuild_524.json"),
         )
         job = StorageRebuildJob(data_dir)
         started_worker = threading.Event()
@@ -687,12 +653,7 @@ def test_a_second_job_leaves_a_live_delete_alone(monkeypatch) -> None:
         job.backup_path.write_bytes(b"b" * 123)
         write_rebuild_journal(
             job.journal_path,
-            {
-                "status": "complete",
-                "currentGeneration": "jobs_test",
-                "runId": "current_feed_rebuild_test",
-                "backupBytes": 123,
-            },
+            _fixture_json("inline/bridge/test_storage_rebuild_524.json"),
         )
         started_worker = threading.Event()
         release_worker = threading.Event()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from src.jobs.common.dedup_evidence_bundle_report import build_dedup_evidence
+from tests.helpers.job_fixtures import _fixture_json
 from tests.test_jobs_dedup_audit_gate import _row
 
 
@@ -13,24 +14,8 @@ def test_dedup_audit_gate_warns_when_carried_title_company_collision_is_only_loc
             _row(
                 title="Concept Artist / Illustrator",
                 sourceBundleCount=2,
-                sourceBundle=[
-                    {
-                        "source": "greenhouse:slug:studio-one",
-                        "sourceJobId": "gh-1",
-                        "jobLink": "https://provider.example/jobs/1",
-                        "adapter": "greenhouse",
-                    },
-                    {
-                        "source": "static_source::static:listing_url:https://studio.example/careers",
-                        "sourceJobId": "static-1",
-                        "jobLink": "https://static.example/jobs/2",
-                        "adapter": "static",
-                    },
-                ],
-                locations=[
-                    {"city": "Illustrator", "country": ""},
-                    {"city": "Salem", "country": "US"},
-                ],
+                sourceBundle=_fixture_json("inline/test_jobs_dedup_audit_gate_217.json"),
+                locations=_fixture_json("inline/jobs/adapters/parsers/test_location_249.json"),
             )
         ],
         seeded_from_existing_output=True,

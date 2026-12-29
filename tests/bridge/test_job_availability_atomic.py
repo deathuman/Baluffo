@@ -98,14 +98,7 @@ def test_pipeline_mirror_waits_for_complete_direct_transition(
     data_dir.mkdir()
     write_job_lifecycle_state(
         data_dir / "jobs-lifecycle-state.json",
-        {
-            "job-1": {
-                "status": "active",
-                "availabilityId": "availability_1",
-                "availabilityStatus": "available",
-                "jobLink": "https://example.com/jobs/1",
-            }
-        },
+        {"job-1": _fixture_json("inline/bridge/test_job_availability_atomic_102.json")},
     )
     (data_dir / "jobs-unified.json").write_text(
         json.dumps([_canonical_feed_row()]), encoding="utf-8"
@@ -193,14 +186,7 @@ def test_direct_transition_reloads_lifecycle_after_waiting_for_pipeline(
     state_path = data_dir / "jobs-lifecycle-state.json"
     write_job_lifecycle_state(
         state_path,
-        {
-            "job-1": {
-                "status": "active",
-                "availabilityId": "availability_1",
-                "availabilityStatus": "available",
-                "jobLink": "https://example.com/jobs/1",
-            }
-        },
+        {"job-1": _fixture_json("inline/bridge/test_job_availability_atomic_102.json")},
     )
 
     class Validator:

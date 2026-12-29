@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from src.source_discovery import gamedevmap_active_dry_run as dry_run
+from tests.helpers.job_fixtures import _fixture_json
 
 from .gamedevmap_test_helpers import INDEX_URL
 
@@ -100,11 +101,7 @@ def test_gamedevmap_page_outcome_explicit_careers_beats_generic_static(monkeypat
 
 def test_gamedevmap_page_outcome_no_candidate_returns_false(monkeypatch) -> None:
     def analyze_page(**_kwargs):
-        return {
-            "provider_candidates": [],
-            "explicit_careers_url": "",
-            "generic_static_candidate": None,
-        }
+        return _fixture_json("inline/source_discovery/test_gamedevmap_page_outcomes_103.json")
 
     monkeypatch.setattr(dry_run, "analyze_fetched_page", analyze_page)
     provider_rows: list[dict[str, object]] = []

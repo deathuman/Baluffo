@@ -24,6 +24,7 @@ from src.jobs.state_source_records import (
     apply_rendered_empty_state,
     normalized_rendered_empty_confirmations,
 )
+from tests.helpers.job_fixtures import _fixture_json
 from tests.jobs_static.test_static_zero_kept_guard import (
     _make_konami_shaped_context,
     _make_static_context,
@@ -136,10 +137,9 @@ def test_state_accumulates_distinct_stamps_and_dedupes_within_run() -> None:
     apply_rendered_empty_state(entry, report=first, finished_at="t1")
     assert entry["renderedEmptyConfirmationsAt"] == ["2026-09-11T10:00:00+00:00"]
     apply_rendered_empty_state(entry, report=second, finished_at="t2")
-    assert entry["renderedEmptyConfirmationsAt"] == [
-        "2026-09-11T10:00:00+00:00",
-        "2026-09-12T10:00:00+00:00",
-    ]
+    assert entry["renderedEmptyConfirmationsAt"] == _fixture_json(
+        "inline/jobs_static/test_rendered_empty_confirmations_139.json"
+    )
     # A second applier pass over the same report (retry/replay) must not
     # fabricate a second stamp.
     apply_rendered_empty_state(entry, report=rerun, finished_at="t2")
@@ -176,10 +176,9 @@ def test_guard_promotes_big_moxi_shape_on_two_confirmations() -> None:
     promote ok/0 and the report becomes drain-eligible."""
     ctx = _make_static_context(fetch_text=lambda _url, _timeout: _RENDERED_EMPTY_SHELL)
     ctx.state_entry = {
-        "renderedEmptyConfirmationsAt": [
-            "2026-09-11T15:35:20+00:00",
-            "2026-09-12T15:35:20+00:00",
-        ],
+        "renderedEmptyConfirmationsAt": _fixture_json(
+            "inline/jobs_static/test_rendered_empty_confirmations_179.json"
+        ),
     }
     ctx.entry_report["stats"]["listing_browser_fallbacks"] = 2
 
@@ -199,10 +198,9 @@ def test_guard_generic_finish_promotes_with_browser_fallbacks_and_stamps() -> No
     _finish_generic_source without any error stamp."""
     ctx = _make_static_context(fetch_text=lambda _url, _timeout: _RENDERED_EMPTY_SHELL)
     ctx.state_entry = {
-        "renderedEmptyConfirmationsAt": [
-            "2026-09-11T15:35:20+00:00",
-            "2026-09-12T15:35:20+00:00",
-        ],
+        "renderedEmptyConfirmationsAt": _fixture_json(
+            "inline/jobs_static/test_rendered_empty_confirmations_179.json"
+        ),
     }
 
     _finish_generic_source(ctx, StaticListingStageState(browser_fallbacks=2))
@@ -231,10 +229,9 @@ def test_guard_never_relaxes_challenge_classification_or_diagnosis() -> None:
     for classification in ("anti_bot_or_challenge", "blocked_or_challenge"):
         ctx = _make_konami_shaped_context()
         ctx.state_entry = {
-            "renderedEmptyConfirmationsAt": [
-                "2026-09-11T10:00:00+00:00",
-                "2026-09-12T10:00:00+00:00",
-            ],
+            "renderedEmptyConfirmationsAt": _fixture_json(
+                "inline/jobs_static/test_rendered_empty_confirmations_139.json"
+            ),
         }
         ctx.entry_report["classification"] = classification
 

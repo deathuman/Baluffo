@@ -7,6 +7,7 @@ from unittest import mock
 
 from src.shared.dead_listing import DEAD_LISTING_ERROR
 from src.source_discovery import probe_failure_memory as pfm
+from tests.helpers.job_fixtures import _fixture_json
 
 from ._helpers import workspace_tmpdir
 
@@ -175,12 +176,7 @@ def test_dead_listing_state_rows_are_quarantined_and_persisted() -> None:
             },
         }
         stats = pfm.quarantine_dead_listing_state_rows(rows, data_dir=root)
-        assert stats == {
-            "deadListingRows": 1,
-            "quarantined": 1,
-            "newlyQuarantined": 1,
-            "storeEntries": 1,
-        }
+        assert stats == _fixture_json("inline/source_discovery/test_probe_failure_memory_178.json")
         next_run = pfm.ProbeFailureMemory(pfm.store_path(root))
         index = next_run.quarantine_index()
         assert set(index) == {"static:listing_url:https://dead.example/careers"}

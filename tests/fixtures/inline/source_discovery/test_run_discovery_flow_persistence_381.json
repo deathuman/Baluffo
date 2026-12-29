@@ -1,0 +1,11 @@
+{
+  "name": "Asia Studio",
+  "studio": "Asia Studio",
+  "adapter": "static",
+  "listing_url": "https://asia.example/jobs",
+  "evidenceScore": 88,
+  "jobsFound": 4,
+  "hqRegion": "Asia",
+  "discoveryMethod": "seed",
+  "discoveryStage": "curated_seed"
+}

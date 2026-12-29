@@ -14,6 +14,7 @@ from src.jobs.page_gating import (
     looks_like_server_template_artifact,
     looks_like_static_parser_noise_title,
 )
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _write_json(path: object, rows: list[dict[str, str]]) -> None:
@@ -23,16 +24,7 @@ def _write_json(path: object, rows: list[dict[str, str]]) -> None:
 
 @pytest.mark.parametrize(
     "title",
-    [
-        ".css-ttson6{font-family:Roboto}",
-        'const t="undefined"!=typeof HTMLImageElement',
-        "REQUIREMENTS",
-        "On-site",
-        "Odpowiedz na ofertę",
-        "Register",
-        "홈",
-        "重置",
-    ],
+    _fixture_json("inline/jobs_static/test_static_parser_noise_titles_26.json"),
 )
 def test_jobs_artifact_quality_gate_blocks_static_parser_noise_titles(
     tmp_path: object, title: str
@@ -218,16 +210,7 @@ def test_jobs_artifact_quality_gate_keeps_single_brace_token_titles(tmp_path: ob
 
 @pytest.mark.parametrize(
     "title",
-    [
-        ".css-ttson6{font-family:Roboto}",
-        'const t="undefined"!=typeof HTMLImageElement',
-        "REQUIREMENTS",
-        "On-site",
-        "Odpowiedz na ofertę",
-        "Register",
-        "홈",
-        "重置",
-    ],
+    _fixture_json("inline/jobs_static/test_static_parser_noise_titles_26.json"),
 )
 def test_static_parser_noise_classifier_flags_audit_evidence_titles(title: str) -> None:
     assert looks_like_static_parser_noise_title(title)
@@ -270,10 +253,7 @@ def test_static_scrapy_normalization_rejects_itch_inherited_title_mismatch() -> 
                 "jobLink": "https://itch.io/j/30/senior-systems-designer",
                 "sourceJobId": "itch-30",
             },
-            {
-                "name": "static_source::static:listing_url:https://itch.io/jobs",
-                "studio": "itch.io",
-            },
+            _fixture_json("inline/jobs_static/test_static_parser_noise_titles_273.json"),
         )
         is None
     )
@@ -287,10 +267,7 @@ def test_static_scrapy_normalization_keeps_itch_title_matching_slug() -> None:
             "jobLink": "https://itch.io/j/30/senior-systems-designer",
             "sourceJobId": "itch-30",
         },
-        {
-            "name": "static_source::static:listing_url:https://itch.io/jobs",
-            "studio": "itch.io",
-        },
+        _fixture_json("inline/jobs_static/test_static_parser_noise_titles_273.json"),
     )
 
     assert row is not None
@@ -342,10 +319,7 @@ def test_static_scrapy_normalization_rejects_static_container_artifact_row() -> 
                 "jobLink": "https://example.com/careers/creative",
                 "sourceJobId": "example-creative",
             },
-            {
-                "name": "static_source::static:listing_url:https://example.com/careers",
-                "studio": "Example Studio",
-            },
+            _fixture_json("inline/jobs_static/test_static_parser_noise_titles_345.json"),
         )
         is None
     )
@@ -359,10 +333,7 @@ def test_static_scrapy_normalization_keeps_real_role_with_container_word() -> No
             "jobLink": "https://example.com/careers/creative-producer",
             "sourceJobId": "example-creative-producer",
         },
-        {
-            "name": "static_source::static:listing_url:https://example.com/careers",
-            "studio": "Example Studio",
-        },
+        _fixture_json("inline/jobs_static/test_static_parser_noise_titles_345.json"),
     )
 
     assert row is not None

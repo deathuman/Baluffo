@@ -7,6 +7,7 @@ from unittest import mock
 import pytest
 
 from src import packaged_desktop_smoke as smoke
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 pytestmark = [pytest.mark.packaging, pytest.mark.slow]
@@ -152,11 +153,7 @@ def test_generate_packaged_smoke_run_token_is_collision_safe_with_entropy() -> N
 
 
 def test_select_startup_probe_browser_prefers_chrome_then_brave_then_edge() -> None:
-    candidates = [
-        {"name": "chrome", "path": "C:/Chrome/chrome.exe"},
-        {"name": "brave", "path": "C:/Brave/brave.exe"},
-        {"name": "msedge", "path": "C:/Edge/msedge.exe"},
-    ]
+    candidates = _fixture_json("inline/packaged_desktop/test_portable_build_and_env_155.json")
     with (
         mock.patch.object(
             smoke.desktop_app_mod,
@@ -167,10 +164,7 @@ def test_select_startup_probe_browser_prefers_chrome_then_brave_then_edge() -> N
     ):
         selected = smoke.select_startup_probe_browser({})
 
-    assert selected == {
-        "browserName": "chrome",
-        "browserPath": "C:/Chrome/chrome.exe",
-    }
+    assert selected == _fixture_json("inline/packaged_desktop/test_portable_build_and_env_170.json")
 
 
 def test_select_startup_probe_browser_prefers_explicit_browser_path() -> None:
@@ -216,11 +210,7 @@ def test_resolve_playwright_chromium_uses_host_env_when_runtime_localappdata_is_
 
 
 def test_select_startup_probe_browser_uses_edge_only_when_other_candidates_unavailable() -> None:
-    candidates = [
-        {"name": "chrome", "path": "C:/Chrome/chrome.exe"},
-        {"name": "brave", "path": "C:/Brave/brave.exe"},
-        {"name": "msedge", "path": "C:/Edge/msedge.exe"},
-    ]
+    candidates = _fixture_json("inline/packaged_desktop/test_portable_build_and_env_155.json")
 
     def fake_supported(candidate, env=None):  # noqa: ANN001, ANN202
         return str(candidate.get("name")) == "msedge"
@@ -239,10 +229,7 @@ def test_select_startup_probe_browser_uses_edge_only_when_other_candidates_unava
     ):
         selected = smoke.select_startup_probe_browser({"BALUFFO_DESKTOP_ALLOW_EDGE_APP_MODE": "1"})
 
-    assert selected == {
-        "browserName": "msedge",
-        "browserPath": "C:/Edge/msedge.exe",
-    }
+    assert selected == _fixture_json("inline/packaged_desktop/test_portable_build_and_env_242.json")
 
 
 def test_select_startup_probe_browser_fails_when_no_supported_candidate_exists() -> None:
@@ -360,11 +347,9 @@ def test_collect_packaged_smoke_env_diagnostics_reports_paths_and_elevation() ->
             mock.patch.object(
                 smoke,
                 "portable_build_status",
-                return_value={
-                    "status": "fresh",
-                    "expectedFingerprint": "expected-fingerprint",
-                    "actualFingerprint": "actual-fingerprint",
-                },
+                return_value=_fixture_json(
+                    "inline/packaged_desktop/test_portable_build_and_env_363.json"
+                ),
             ),
             mock.patch.object(
                 smoke,
@@ -440,11 +425,9 @@ def test_collect_packaged_smoke_env_diagnostics_reports_rebuilt_default_dist() -
             mock.patch.object(
                 smoke,
                 "portable_build_status",
-                return_value={
-                    "status": "fresh",
-                    "expectedFingerprint": "expected-fingerprint",
-                    "actualFingerprint": "actual-fingerprint",
-                },
+                return_value=_fixture_json(
+                    "inline/packaged_desktop/test_portable_build_and_env_363.json"
+                ),
             ),
             mock.patch.object(
                 smoke,
@@ -510,20 +493,12 @@ def test_packaged_first_run_bootstrap_smoke_mode_is_script_scoped() -> None:
         == "controlled-heartbeat-success"
     )
     assert smoke.packaged_bootstrap_smoke_mode(smoke.DEFAULT_NODE_SMOKE_SCRIPT) == ""
-    assert smoke.packaged_runtime_env_overrides(smoke.FIRST_RUN_JOBS_NODE_SMOKE_SCRIPT) == {
-        "BALUFFO_SYNC_DISABLE": "1",
-        "BALUFFO_PACKAGED_SMOKE_BOOTSTRAP_DELAY_MS": "12000",
-        "BALUFFO_PACKAGED_SMOKE_BOOTSTRAP_HEARTBEAT_MS": "1000",
-        "BALUFFO_PACKAGED_SMOKE_BOOTSTRAP_MODE": "controlled-heartbeat-success",
-        "BALUFFO_PACKAGED_SMOKE_RUNTIME": "1",
-    }
-    assert smoke.packaged_runtime_env_overrides(admin_active_run_script) == {
-        "BALUFFO_SYNC_DISABLE": "1",
-        "BALUFFO_PACKAGED_SMOKE_BOOTSTRAP_DELAY_MS": "12000",
-        "BALUFFO_PACKAGED_SMOKE_BOOTSTRAP_HEARTBEAT_MS": "1000",
-        "BALUFFO_PACKAGED_SMOKE_BOOTSTRAP_MODE": "controlled-heartbeat-success",
-        "BALUFFO_PACKAGED_SMOKE_RUNTIME": "1",
-    }
+    assert smoke.packaged_runtime_env_overrides(
+        smoke.FIRST_RUN_JOBS_NODE_SMOKE_SCRIPT
+    ) == _fixture_json("inline/packaged_desktop/test_portable_build_and_env_513.json")
+    assert smoke.packaged_runtime_env_overrides(admin_active_run_script) == _fixture_json(
+        "inline/packaged_desktop/test_portable_build_and_env_513.json"
+    )
     assert smoke.packaged_runtime_env_overrides(smoke.DEFAULT_NODE_SMOKE_SCRIPT) == {}
 
 

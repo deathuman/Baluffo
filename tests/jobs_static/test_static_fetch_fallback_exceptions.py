@@ -6,6 +6,11 @@ from src.jobs.adapters.static_runtime_support import (
     is_static_fetch_fallback_exception,
 )
 from src.jobs.common.http import HttpStatusError
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_static_test_static_browser_fallback_rules_38,
+    make_jobs_static_test_static_fetch_fallback_exceptions_39,
+)
+from tests.helpers.job_fixtures import _fixture_json
 
 from ._helpers import jf
 
@@ -36,9 +41,9 @@ def test_ssl_hostname_mismatch_is_classified_separately_from_timeout() -> None:
         "failed: Hostname mismatch, certificate is not valid for 'careers.liquidswords.com'"
     )
 
-    assert classify_static_fetch_exception(exc, target_url=url) == (
-        "ssl_certificate_error",
-        False,
+    assert (
+        classify_static_fetch_exception(exc, target_url=url)
+        == make_jobs_static_test_static_fetch_fallback_exceptions_39()
     ), "a certificate mismatch cannot be repaired by retrying or a browser"
 
 
@@ -68,9 +73,9 @@ def test_expired_certificate_is_not_a_browser_fallback_candidate() -> None:
         "certificate has expired (_ssl.c:1032)"
     )
 
-    assert classify_static_fetch_exception(exc, target_url=url) == (
-        "ssl_certificate_error",
-        False,
+    assert (
+        classify_static_fetch_exception(exc, target_url=url)
+        == make_jobs_static_test_static_fetch_fallback_exceptions_39()
     )
 
 
@@ -78,14 +83,7 @@ def test_static_fetch_fallback_predicate_keeps_unexpected_runtime_errors_visible
     assert is_static_fetch_fallback_exception(RuntimeError("HTTP 429 Too Many Requests"))
     assert is_static_fetch_fallback_exception(RuntimeError("Network error for https://example.com"))
     assert is_static_fetch_fallback_exception(TimeoutError("timed out"))
-    for shape in (
-        "Request failed with 500",
-        "HTTPError: 502",
-        "upstream returned 503",
-        "HTTP response 500",
-        "upstream: 503",
-        "Error 500",
-    ):
+    for shape in make_jobs_static_test_static_browser_fallback_rules_38():
         assert is_static_fetch_fallback_exception(RuntimeError(shape))
     assert not is_static_fetch_fallback_exception(RuntimeError("Unexpected URL"))
 
@@ -121,11 +119,9 @@ def test_blizzard_plugin_detail_fetch_fallback_is_expected_fetch_failures_only()
         retries=0,
         backoff_s=0,
         pages=["https://careers.blizzard.com/global/en"],
-        source_row={
-            "name": "Blizzard Entertainment",
-            "company": "Blizzard Entertainment",
-            "id": "blizzard",
-        },
+        source_row=_fixture_json(
+            "inline/jobs_static/test_static_fetch_fallback_exceptions_124.json"
+        ),
         parse_jobpostings_from_html=lambda *_args, **_kwargs: [],
     )
 
@@ -145,11 +141,9 @@ def test_blizzard_plugin_detail_fetch_fallback_is_expected_fetch_failures_only()
             retries=0,
             backoff_s=0,
             pages=["https://careers.blizzard.com/global/en"],
-            source_row={
-                "name": "Blizzard Entertainment",
-                "company": "Blizzard Entertainment",
-                "id": "blizzard",
-            },
+            source_row=_fixture_json(
+                "inline/jobs_static/test_static_fetch_fallback_exceptions_124.json"
+            ),
             parse_jobpostings_from_html=lambda *_args, **_kwargs: [],
         )
 
@@ -170,11 +164,9 @@ def test_littlechicken_plugin_detail_fetch_fallback_is_expected_fetch_failures_o
         retries=0,
         backoff_s=0,
         pages=["https://www.littlechicken.nl/jobs/"],
-        source_row={
-            "name": "Little Chicken",
-            "company": "Little Chicken",
-            "id": "littlechicken",
-        },
+        source_row=_fixture_json(
+            "inline/jobs_static/test_static_fetch_fallback_exceptions_173.json"
+        ),
         parse_jobpostings_from_html=jf.parse_jobpostings_from_html,
     )
 
@@ -192,11 +184,9 @@ def test_littlechicken_plugin_detail_fetch_fallback_is_expected_fetch_failures_o
             retries=0,
             backoff_s=0,
             pages=["https://www.littlechicken.nl/jobs/"],
-            source_row={
-                "name": "Little Chicken",
-                "company": "Little Chicken",
-                "id": "littlechicken",
-            },
+            source_row=_fixture_json(
+                "inline/jobs_static/test_static_fetch_fallback_exceptions_173.json"
+            ),
             parse_jobpostings_from_html=jf.parse_jobpostings_from_html,
         )
 
@@ -239,11 +229,9 @@ def test_kojima_dynamic_listing_fallback_is_expected_fetch_failures_only() -> No
         retries=0,
         backoff_s=0,
         pages=["https://www.kojimaproductions.jp/en/careers"],
-        source_row={
-            "name": "Kojima Productions",
-            "company": "Kojima Productions",
-            "id": "kojima",
-        },
+        source_row=_fixture_json(
+            "inline/jobs_static/test_static_fetch_fallback_exceptions_242.json"
+        ),
         parse_jobpostings_from_html=lambda *_args, **_kwargs: [],
         maybe_fetch_kojima_job_listing_html=http_failure_dynamic,
     )
@@ -260,11 +248,9 @@ def test_kojima_dynamic_listing_fallback_is_expected_fetch_failures_only() -> No
             retries=0,
             backoff_s=0,
             pages=["https://www.kojimaproductions.jp/en/careers"],
-            source_row={
-                "name": "Kojima Productions",
-                "company": "Kojima Productions",
-                "id": "kojima",
-            },
+            source_row=_fixture_json(
+                "inline/jobs_static/test_static_fetch_fallback_exceptions_242.json"
+            ),
             parse_jobpostings_from_html=lambda *_args, **_kwargs: [],
             maybe_fetch_kojima_job_listing_html=unexpected_dynamic,
         )

@@ -32,6 +32,7 @@ from src.source_discovery.active_audit_runtime import (
     select_rerun_rows,
     validated_active_candidates_from_artifact,
 )
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 
 
@@ -127,12 +128,7 @@ def test_active_homepage_batch_no_candidate_queues_recovery_without_rejection() 
     result = run_active_homepage_batch(
         batch_rows=[],
         homepage_fetch_results=[
-            {
-                "url": "https://quiet.example",
-                "payload": {"name": "Quiet", "url": "https://quiet.example"},
-                "ok": True,
-                "text": "<html>No jobs</html>",
-            }
+            _fixture_json("inline/source_discovery/test_active_audit_runtime_130.json")
         ],
         row_url=_row_url,
         infer_direct_provider=lambda row: None,
@@ -155,12 +151,7 @@ def test_active_homepage_batch_no_candidate_can_reject_when_recovery_not_queued(
     result = run_active_homepage_batch(
         batch_rows=[],
         homepage_fetch_results=[
-            {
-                "url": "https://quiet.example",
-                "payload": {"name": "Quiet", "url": "https://quiet.example"},
-                "ok": True,
-                "text": "<html>No jobs</html>",
-            }
+            _fixture_json("inline/source_discovery/test_active_audit_runtime_130.json")
         ],
         row_url=_row_url,
         infer_direct_provider=lambda row: None,
@@ -248,14 +239,10 @@ def test_merge_active_audit_batch_artifact_updates_uses_configured_buckets() -> 
 
     merge_active_audit_batch_artifact_updates(
         artifact,
-        all_candidates=[
-            {"url": "https://old.example", "updated": True},
-            {"url": "https://new.example"},
-        ],
-        browser_recovery_rows=[
-            {"url": "https://shell.example", "updated": True},
-            {"url": "https://new-shell.example"},
-        ],
+        all_candidates=_fixture_json("inline/source_discovery/test_active_audit_runtime_251.json"),
+        browser_recovery_rows=_fixture_json(
+            "inline/source_discovery/test_active_audit_runtime_255.json"
+        ),
         homepage_failures=[{"stage": "homepage_fetch", "error": "timeout"}],
         recovery_failures=[{"stage": "recovery_fetch", "error": "dns"}],
         rejected_rows=[{"reason": "new"}],
@@ -266,14 +253,12 @@ def test_merge_active_audit_batch_artifact_updates_uses_configured_buckets() -> 
         failure_sample_limit=5,
     )
 
-    assert artifact["allRows"] == [
-        {"url": "https://old.example", "updated": True},
-        {"url": "https://new.example"},
-    ]
-    assert artifact["browserRows"] == [
-        {"url": "https://shell.example", "updated": True},
-        {"url": "https://new-shell.example"},
-    ]
+    assert artifact["allRows"] == _fixture_json(
+        "inline/source_discovery/test_active_audit_runtime_251.json"
+    )
+    assert artifact["browserRows"] == _fixture_json(
+        "inline/source_discovery/test_active_audit_runtime_255.json"
+    )
     assert artifact["rejections"] == [{"reason": "old"}, {"reason": "new"}]
     assert artifact["failureCounts"] == {"homepage_fetch": 1, "recovery_fetch": 1}
 
@@ -635,11 +620,7 @@ def test_select_and_prune_rerun_rows_preserves_unrelated_rejections() -> None:
             {"reason": "zero_jobs", "url": "https://two.example"},
         ]
     }
-    rows = [
-        {"url": "https://one.example"},
-        {"url": "https://two.example"},
-        {"url": "https://three.example"},
-    ]
+    rows = _fixture_json("inline/source_discovery/test_active_audit_runtime_638.json")
 
     selected, keys = select_rerun_rows(
         artifact,

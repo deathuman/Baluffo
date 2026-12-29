@@ -92,10 +92,9 @@ class TestPipelineServiceStages:
             fetch_report_path=tmp_path / "fetch-report.json",
             trigger_discovery_task=lambda **kw: (200, {"started": True}),
             start_fetcher_task=lambda x: {"started": True, "startedAt": "2026-03-22T12:00:00Z"},
-            start_sync_task=lambda action, reason, automatic: {
-                "started": True,
-                "runId": "sync-123",
-            },
+            start_sync_task=lambda action, reason, automatic: _fixture_json(
+                "inline/test_pipeline_execution_metrics_44.json"
+            ),
             get_app_version=lambda: "1.0.0",
         )
 

@@ -1,4 +1,8 @@
 # ruff: noqa: F401
+from typing import cast
+
+from tests.helpers.job_fixtures import _fixture_json as _shared_fixture_json
+
 from ._helpers import (
     FIXTURES_DIR,
     DiscoveryReportSummarySchema,
@@ -92,11 +96,7 @@ def test_async_fetch_text_httpx_enables_redirect_following() -> None:
 
 
 def test_async_probe_candidate_mirrors_sync_probe_count() -> None:
-    greenhouse = {
-        "adapter": "greenhouse",
-        "slug": "example",
-        "api_url": "https://boards-api.greenhouse.io/v1/boards/example/jobs?content=true",
-    }
+    greenhouse = _shared_fixture_json("inline/source_discovery/test_candidate_generation_95.json")
 
     async def fake_async_fetch(url: str, _timeout: int) -> str:
         assert url.split("/", 3)[2] == "boards-api.greenhouse.io"
@@ -504,12 +504,7 @@ def test_classify_static_suppression_suppresses_weak_repeat_low_yield_static_can
 def test_web_audit_seed_careers_builds_static_candidate_without_web_search() -> None:
     with override_discovery_config(
         studio_seeds=[
-            {
-                "studio": "Example Studio",
-                "aliases": ["example-studio"],
-                "nlPriority": False,
-                "careersUrl": "https://example.com/careers",
-            }
+            _shared_fixture_json("inline/source_discovery/test_candidate_generation_507.json")
         ]
     ):
         providers, static_rows, failures = web_audit_rows(
@@ -535,12 +530,7 @@ def test_web_audit_seed_careers_builds_static_candidate_without_web_search() -> 
 def test_web_audit_seed_careers_infers_provider_without_web_search() -> None:
     with override_discovery_config(
         studio_seeds=[
-            {
-                "studio": "Example Studio",
-                "aliases": ["example-studio"],
-                "nlPriority": False,
-                "careersUrl": "https://example.com/careers",
-            }
+            _shared_fixture_json("inline/source_discovery/test_candidate_generation_507.json")
         ]
     ):
         providers, static_rows, failures = web_audit_rows(
@@ -574,11 +564,8 @@ def test_web_audit_seed_careers_prefers_explicit_careers_links() -> None:
         providers, static_rows, failures = web_audit_rows(
             name="candidate-generation-seed-explicit-careers",
             studio_seeds=discovery_config_module.STUDIO_SEEDS,
-            fetcher=lambda *_: (
-                """
-            <a href="/careers">Careers</a>
-            <a href="/jobs/rendering-engineer">Rendering Engineer</a>
-            """
+            fetcher=lambda *_: _shared_fixture_json(
+                "inline/source_discovery/test_candidate_generation_578.json"
             ),
             include_seed_careers=True,
             include_web_search=False,
@@ -633,10 +620,10 @@ def test_web_audit_web_search_prefers_explicit_careers_links_from_result_pages()
         if url.split("/", 3)[2] == "duckduckgo.com":
             return '<a href="https://example.com/jobs">Example Studio</a>'
         if url == "https://example.com/jobs":
-            return """
-            <a href="/careers">Careers</a>
-            <a href="/jobs/rendering-engineer">Rendering Engineer</a>
-            """
+            return cast(
+                str,
+                _shared_fixture_json("inline/source_discovery/test_candidate_generation_578.json"),
+            )
         raise RuntimeError(f"unexpected URL: {url}")
 
     providers, static_rows, failures = web_audit_rows(
@@ -746,11 +733,7 @@ def test_infer_provider_candidates_from_html_detects_provider_from_page_url() ->
 
 
 def test_probe_candidate_maps_jobs_found_for_greenhouse_and_teamtailor() -> None:
-    greenhouse = {
-        "adapter": "greenhouse",
-        "slug": "example",
-        "api_url": "https://boards-api.greenhouse.io/v1/boards/example/jobs?content=true",
-    }
+    greenhouse = _shared_fixture_json("inline/source_discovery/test_candidate_generation_95.json")
     ok, count, error = sd.probe_candidate(
         greenhouse,
         timeout_s=5,
@@ -803,11 +786,7 @@ def test_probe_candidate_maps_jobs_found_for_recruitee_and_pinpoint() -> None:
 
 
 def test_probe_candidate_uses_fallback_when_primary_fails() -> None:  # 403: see probe_failures
-    greenhouse = {
-        "adapter": "greenhouse",
-        "slug": "example",
-        "api_url": "https://boards-api.greenhouse.io/v1/boards/example/jobs?content=true",
-    }
+    greenhouse = _shared_fixture_json("inline/source_discovery/test_candidate_generation_95.json")
 
     def fake_fetch(url: str, _: int) -> str:
         if url.split("/", 3)[2] == "boards-api.greenhouse.io":

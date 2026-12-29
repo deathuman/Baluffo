@@ -150,12 +150,7 @@ def test_dashboard_health_uses_json_summary_without_full_state() -> None:
 def test_compute_ops_health_reports_alerts(admin_bridge_entrypoint_root):
     admin_bridge.save_json_atomic(
         admin_bridge.JOBS_FETCH_REPORT_PATH,
-        {
-            "startedAt": "2026-03-01T00:00:00+00:00",
-            "finishedAt": "2026-03-01T00:10:00+00:00",
-            "summary": {"outputCount": 100, "failedSources": 3, "sourceCount": 4},
-            "sources": [],
-        },
+        _fixture_json("inline/admin/test_admin_bridge_ops_health_153.json"),
     )
     health = admin_bridge.compute_ops_dashboard_health()
     assert health["service"] == "baluffo-bridge"
@@ -232,17 +227,7 @@ def test_fetch_kpis_summary_alert_is_critical_for_a_real_integrity_failure(
     monkeypatch.setattr(
         "src.bridge.ops_api_health._storage_health.get_storage_health_payload",
         lambda _data_dir: _storage_health_payload(
-            {
-                "healthy": False,
-                "quickCheck": "*** in database main ***",
-                "quickCheckDeferred": False,
-                "unhealthyReason": {
-                    "code": "integrity_check",
-                    "message": "malformed database",
-                    "at": "2026-11-15T10:51:49+00:00",
-                },
-                "walMaintenance": {"status": "ok"},
-            }
+            _fixture_json("inline/admin/test_admin_bridge_ops_health_235.json")
         ),
     )
 
@@ -622,21 +607,7 @@ def test_compute_ops_health_exposes_dedup_review_state_summary(admin_bridge_entr
         _fixture_json("admin/jobs_fetch_report_dedup_health.json"),
     )
     admin_bridge.DEDUP_REVIEW_STATE_PATH.write_text(
-        """
-{
-  "pairs": {
-    "review-key": {
-      "disagreementClassification": "same_job_different_urls",
-      "providerSourceJobIds": ["lever:animoca:123"],
-      "staticSourceJobIds": ["static:animoca:123"],
-      "dedupKey": "animoca-key-1",
-      "reviewStatus": "reviewed_safe",
-      "reviewedAt": "2026-05-02T10:00:00Z",
-      "reviewedBy": "admin"
-    }
-  }
-}
-        """.strip(),
+        _fixture_json("inline/admin/test_admin_bridge_ops_health_625.json").strip(),
         encoding="utf-8",
     )
 
@@ -675,12 +646,7 @@ def test_compute_ops_health_reports_missing_dedup_review_state_artifact(
 def test_alert_ack_suppresses_visible_alert(admin_bridge_entrypoint_root):
     admin_bridge.save_json_atomic(
         admin_bridge.JOBS_FETCH_REPORT_PATH,
-        {
-            "startedAt": "2026-03-01T00:00:00+00:00",
-            "finishedAt": "2026-03-01T00:10:00+00:00",
-            "summary": {"outputCount": 100, "failedSources": 3, "sourceCount": 4},
-            "sources": [],
-        },
+        _fixture_json("inline/admin/test_admin_bridge_ops_health_153.json"),
     )
     initial = admin_bridge.compute_ops_dashboard_health()
     alert_ids = [row["id"] for row in initial.get("alerts", [])]

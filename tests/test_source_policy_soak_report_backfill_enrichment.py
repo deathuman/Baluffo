@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts import source_policy_soak_report as soak
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.json_files import write_json
 
 _write_json = write_json
@@ -53,17 +54,7 @@ def test_source_state_resolves_active_successful_static(tmp_path: Path) -> None:
     )
     _write_json(
         data_dir / "source-registry-pending.json",
-        [
-            {
-                "id": "static:cdpr-hidden",
-                "name": "CDPR Hidden Static",
-                "adapter": "static",
-                "listing_url": "https://www.cdprojektred.com/en/jobs",
-                "hiddenFromDefault": True,
-                "duplicateOfSourceId": "static:cdpr-active",
-                "pendingReason": "duplicate_family_weaker_variant",
-            }
-        ],
+        [_fixture_json("inline/test_source_policy_backfill_source_state_evidence_143.json")],
     )
 
     report = soak.build_soak_report(data_dir)
@@ -314,17 +305,7 @@ def test_source_state_without_success_threshold_stays_blocked(tmp_path: Path) ->
     )
     _write_json(
         data_dir / "source-registry-pending.json",
-        [
-            {
-                "id": "static:cdpr-hidden",
-                "name": "CDPR Hidden Static",
-                "adapter": "static",
-                "listing_url": "https://www.cdprojektred.com/en/jobs",
-                "hiddenFromDefault": True,
-                "duplicateOfSourceId": "static:cdpr-active",
-                "pendingReason": "duplicate_family_weaker_variant",
-            }
-        ],
+        [_fixture_json("inline/test_source_policy_backfill_source_state_evidence_143.json")],
     )
 
     report = soak.build_soak_report(data_dir)

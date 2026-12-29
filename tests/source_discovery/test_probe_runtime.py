@@ -7,6 +7,7 @@ import pytest
 
 from src.source_discovery import probe as probe_module
 from src.source_discovery import probe_runtime
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _static_candidate(url: str = "https://studio.example/careers") -> dict[str, object]:
@@ -100,15 +101,7 @@ def test_probe_candidate_does_not_count_greenhouse_open_application_only_board()
         "slug": "azragamesoa",
         "api_url": "https://boards-api.greenhouse.io/v1/boards/azragamesoa/jobs?content=true",
     }
-    payload = {
-        "jobs": [
-            {
-                "id": 4345814007,
-                "title": "Open Applications",
-                "absolute_url": "https://job-boards.greenhouse.io/azragamesoa/jobs/4345814007",
-            }
-        ]
-    }
+    payload = {"jobs": [_fixture_json("inline/bridge/test_source_probe_evidence_233.json")]}
 
     ok, count, error = probe_module.probe_candidate(
         greenhouse, timeout_s=5, fetcher=lambda *_: json.dumps(payload)

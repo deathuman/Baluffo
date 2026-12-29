@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 from src.jobs.common.dedup_evidence_bundle_report import build_dedup_evidence
+from tests.helpers.inline_root_builders import (
+    make_test_jobs_dedup_evidence_google_sheets_23,
+)
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.jobs_rows import lifecycle_row
 
 _row = lifecycle_row
@@ -20,10 +24,7 @@ def test_dedup_evidence_reports_google_sheets_single_location_many_urls() -> Non
         {"mergedCount": 0},
         [
             _row(
-                sourceBundle=[
-                    _sheet_item("sheet-row-1", "https://studio.example/jobs/1"),
-                    _sheet_item("sheet-row-2", "https://studio.example/jobs/2"),
-                ],
+                sourceBundle=make_test_jobs_dedup_evidence_google_sheets_23(_sheet_item),
             )
         ],
     )
@@ -262,14 +263,8 @@ def test_dedup_evidence_reports_google_sheets_multi_location_many_urls() -> None
         {"mergedCount": 0},
         [
             _row(
-                locations=[
-                    {"city": "Amsterdam", "country": "NL"},
-                    {"city": "Berlin", "country": "DE"},
-                ],
-                sourceBundle=[
-                    _sheet_item("sheet-row-1", "https://studio.example/jobs/1"),
-                    _sheet_item("sheet-row-2", "https://studio.example/jobs/2"),
-                ],
+                locations=_fixture_json("inline/test_jobs_dedup_evidence_247.json"),
+                sourceBundle=make_test_jobs_dedup_evidence_google_sheets_23(_sheet_item),
             )
         ],
     )

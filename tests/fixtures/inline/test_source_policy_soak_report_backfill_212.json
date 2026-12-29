@@ -1,0 +1,6 @@
+{
+  "id": "workable:account:selfstudio",
+  "name": "Self Studio Provider",
+  "adapter": "workable",
+  "account": "selfstudio"
+}

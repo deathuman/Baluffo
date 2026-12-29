@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from src.jobs import pipeline_finalize
 from src.jobs.preserved_run_identity import read_preserved_run_identity
 from src.jobs.state_lifecycle_normalization import read_job_lifecycle_archive_state
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def test_final_source_rows_skips_blank_names_and_dedupes_source_reports() -> None:
@@ -133,11 +134,9 @@ def test_read_preserved_run_identity_uses_the_report_and_carries_the_sidecar_cha
         encoding="utf-8",
     )
 
-    assert read_preserved_run_identity(report) == {
-        "runId": "empty_run",
-        "startedAt": "s1",
-        "finishedAt": "f1",
-    }
+    assert read_preserved_run_identity(report) == _fixture_json(
+        "inline/test_pipeline_finalize_edge_functions_136.json"
+    )
 
     (tmp_path / "jobs-fetch-report-summary.json").write_text(
         json.dumps(
@@ -166,28 +165,13 @@ def test_read_preserved_run_identity_reads_the_report_chain_without_a_sidecar(
 ) -> None:
     report = tmp_path / "jobs-fetch-report.json"
     report.write_text(
-        json.dumps(
-            {
-                "runId": "empty_run",
-                "startedAt": "s1",
-                "finishedAt": "f1",
-                "status": "ok",
-                "summary": {
-                    "preservedPreviousOutput": True,
-                    "preservedRunId": "fetch_original",
-                    "preservedRunStartedAt": "s0",
-                    "preservedRunFinishedAt": "f0",
-                },
-            }
-        ),
+        json.dumps(_fixture_json("inline/test_pipeline_finalize_edge_functions_170.json")),
         encoding="utf-8",
     )
 
-    assert read_preserved_run_identity(report) == {
-        "runId": "fetch_original",
-        "startedAt": "s0",
-        "finishedAt": "f0",
-    }
+    assert read_preserved_run_identity(report) == _fixture_json(
+        "inline/test_pipeline_finalize_edge_functions_186.json"
+    )
 
 
 def test_read_preserved_run_identity_report_chain_beats_a_stale_sidecar(
@@ -195,20 +179,7 @@ def test_read_preserved_run_identity_report_chain_beats_a_stale_sidecar(
 ) -> None:
     report = tmp_path / "jobs-fetch-report.json"
     report.write_text(
-        json.dumps(
-            {
-                "runId": "empty_run",
-                "startedAt": "s1",
-                "finishedAt": "f1",
-                "status": "ok",
-                "summary": {
-                    "preservedPreviousOutput": True,
-                    "preservedRunId": "fetch_original",
-                    "preservedRunStartedAt": "s0",
-                    "preservedRunFinishedAt": "f0",
-                },
-            }
-        ),
+        json.dumps(_fixture_json("inline/test_pipeline_finalize_edge_functions_170.json")),
         encoding="utf-8",
     )
     (tmp_path / "jobs-fetch-report-summary.json").write_text(
@@ -227,11 +198,9 @@ def test_read_preserved_run_identity_report_chain_beats_a_stale_sidecar(
         encoding="utf-8",
     )
 
-    assert read_preserved_run_identity(report) == {
-        "runId": "fetch_original",
-        "startedAt": "s0",
-        "finishedAt": "f0",
-    }
+    assert read_preserved_run_identity(report) == _fixture_json(
+        "inline/test_pipeline_finalize_edge_functions_186.json"
+    )
 
 
 def test_read_preserved_run_identity_ignores_a_sidecar_from_another_run(tmp_path: Path) -> None:
@@ -253,11 +222,9 @@ def test_read_preserved_run_identity_ignores_a_sidecar_from_another_run(tmp_path
         encoding="utf-8",
     )
 
-    assert read_preserved_run_identity(report) == {
-        "runId": "empty_run",
-        "startedAt": "s1",
-        "finishedAt": "f1",
-    }
+    assert read_preserved_run_identity(report) == _fixture_json(
+        "inline/test_pipeline_finalize_edge_functions_136.json"
+    )
 
 
 def test_read_preserved_run_identity_uses_the_success_sidecar_behind_a_bridge_shell(
@@ -271,23 +238,13 @@ def test_read_preserved_run_identity_uses_the_success_sidecar_behind_a_bridge_sh
         encoding="utf-8",
     )
     (tmp_path / "jobs-fetch-report-summary.json").write_text(
-        json.dumps(
-            {
-                "runId": "fetch_prev",
-                "status": "ok",
-                "startedAt": "s1",
-                "finishedAt": "f1",
-                "summary": {"preservedPreviousOutput": False},
-            }
-        ),
+        json.dumps(_fixture_json("inline/test_pipeline_finalize_edge_functions_275.json")),
         encoding="utf-8",
     )
 
-    assert read_preserved_run_identity(report) == {
-        "runId": "fetch_prev",
-        "startedAt": "s1",
-        "finishedAt": "f1",
-    }
+    assert read_preserved_run_identity(report) == _fixture_json(
+        "inline/test_pipeline_finalize_edge_functions_286.json"
+    )
 
 
 def test_read_preserved_run_identity_carries_the_sidecar_chain_behind_a_shell(
@@ -316,11 +273,9 @@ def test_read_preserved_run_identity_carries_the_sidecar_chain_behind_a_shell(
         encoding="utf-8",
     )
 
-    assert read_preserved_run_identity(report) == {
-        "runId": "fetch_original",
-        "startedAt": "s0",
-        "finishedAt": "f0",
-    }
+    assert read_preserved_run_identity(report) == _fixture_json(
+        "inline/test_pipeline_finalize_edge_functions_186.json"
+    )
 
 
 def test_read_preserved_run_identity_ignores_a_failed_sidecar_behind_a_shell(
@@ -374,11 +329,9 @@ def test_read_preserved_run_identity_carries_a_failed_sidecar_chain_behind_a_she
         encoding="utf-8",
     )
 
-    assert read_preserved_run_identity(report) == {
-        "runId": "fetch_original",
-        "startedAt": "s0",
-        "finishedAt": "f0",
-    }
+    assert read_preserved_run_identity(report) == _fixture_json(
+        "inline/test_pipeline_finalize_edge_functions_186.json"
+    )
 
 
 def test_read_preserved_run_identity_refuses_a_stale_success_after_output_replaced(

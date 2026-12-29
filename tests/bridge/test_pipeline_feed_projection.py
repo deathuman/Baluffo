@@ -5,6 +5,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 from tests.helpers.pipeline_service_factory import make_pipeline_service
 
@@ -92,11 +93,9 @@ def test_pipeline_worker_projects_feed_before_sync_and_records_completion_eviden
     service = make_pipeline_service(
         pipeline_status=_status(),
         current_fetch_output_count=lambda: 42,
-        start_fetcher_task=lambda _payload: {
-            "started": True,
-            "runId": "fetch_1",
-            "startedAt": "2026-05-06T18:00:00Z",
-        },
+        start_fetcher_task=lambda _payload: _fixture_json(
+            "inline/bridge/test_pipeline_feed_projection_95.json"
+        ),
         project_feed=project_feed,
         finish_lifecycle_run=lambda run_id, task_type, **kwargs: append_and_return(
             finished_runs, {"runId": run_id, "taskType": task_type, **kwargs}, {}
@@ -105,12 +104,9 @@ def test_pipeline_worker_projects_feed_before_sync_and_records_completion_eviden
         pipeline_completion_notifier=record_completion,
     )
     service._run_discovery_stage = lambda run_id: None  # type: ignore[method-assign]
-    service._wait_for_child_report = lambda **_kwargs: {  # type: ignore[method-assign]
-        "runId": "fetch_1",
-        "startedAt": "2026-05-06T18:00:00Z",
-        "finishedAt": "2026-05-06T18:20:00Z",
-        "summary": {"outputCount": 42},
-    }
+    service._wait_for_child_report = lambda **_kwargs: _fixture_json(  # type: ignore[method-assign]
+        "inline/bridge/test_pipeline_feed_projection_108.json"
+    )
     service._run_registry_conflict_adjudication_stage = lambda run_id: None  # type: ignore[method-assign]
     service._run_sync_push_stage = sync_stage  # type: ignore[assignment]
 
@@ -188,11 +184,9 @@ def test_pipeline_warns_with_three_feed_counts_on_publish_mismatch() -> None:
     service = make_pipeline_service(
         pipeline_status=_status(),
         current_fetch_output_count=lambda: 11020,
-        start_fetcher_task=lambda _payload: {
-            "started": True,
-            "runId": "fetch_1",
-            "startedAt": "2026-05-06T18:00:00Z",
-        },
+        start_fetcher_task=lambda _payload: _fixture_json(
+            "inline/bridge/test_pipeline_feed_projection_95.json"
+        ),
         project_feed=project_feed,
         bridge_log=lambda *args, **_kwargs: logs.append(args),
         finish_lifecycle_run=lambda run_id, task_type, **kwargs: append_and_return(
@@ -246,23 +240,18 @@ def test_pipeline_worker_does_not_complete_or_sync_when_feed_projection_fails() 
     service = make_pipeline_service(
         pipeline_status=_status(),
         current_fetch_output_count=lambda: 42,
-        start_fetcher_task=lambda _payload: {
-            "started": True,
-            "runId": "fetch_1",
-            "startedAt": "2026-05-06T18:00:00Z",
-        },
+        start_fetcher_task=lambda _payload: _fixture_json(
+            "inline/bridge/test_pipeline_feed_projection_95.json"
+        ),
         project_feed=project_feed,
         fail_lifecycle_run=lambda run_id, task_type, **kwargs: append_and_return(
             failed_runs, {"runId": run_id, "taskType": task_type, **kwargs}, {}
         ),
     )
     service._run_discovery_stage = lambda run_id: None  # type: ignore[method-assign]
-    service._wait_for_child_report = lambda **_kwargs: {  # type: ignore[method-assign]
-        "runId": "fetch_1",
-        "startedAt": "2026-05-06T18:00:00Z",
-        "finishedAt": "2026-05-06T18:20:00Z",
-        "summary": {"outputCount": 42},
-    }
+    service._wait_for_child_report = lambda **_kwargs: _fixture_json(  # type: ignore[method-assign]
+        "inline/bridge/test_pipeline_feed_projection_108.json"
+    )
     service._run_registry_conflict_adjudication_stage = lambda run_id: None  # type: ignore[method-assign]
     service._run_sync_push_stage = sync_stage  # type: ignore[assignment]
 

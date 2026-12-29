@@ -627,15 +627,9 @@ def test_stage_preflight_blocks_browser_lanes_when_two_probes_cannot_render(monk
     assert capture_calls == [("", ENVIRONMENT_BLOCKED_ERROR_TEXT, [])]
     assert runtime_payload["browserFallbackEnvironmentBlocked"] is True
     assert runtime_payload["browserFallbackHealth"]["stage"] == "launch"
-    assert runtime_payload["browserFallbackDemand"] == {
-        "attempts": 0,
-        "refused": 0,
-        "pages": 0,
-        "servedWithHtml": 0,
-        "servedEmpty": 0,
-        "servedEmptyEnvironment": 0,
-        "servedEmptyPage": 0,
-    }
+    assert runtime_payload["browserFallbackDemand"] == _fixture_json(
+        "inline/test_browser_fallback_demand_accounting_170.json"
+    )
 
 
 def test_stage_preflight_retries_once_then_allows_browser_fallback(monkeypatch) -> None:

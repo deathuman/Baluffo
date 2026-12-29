@@ -32,20 +32,7 @@ def test_dedup_audit_gate_warns_on_carried_historical_collisions() -> None:
         [
             _row(
                 sourceBundleCount=2,
-                sourceBundle=[
-                    {
-                        "source": "greenhouse:slug:studio-one",
-                        "sourceJobId": "gh-1",
-                        "jobLink": "https://example.com/jobs/1",
-                        "adapter": "greenhouse",
-                    },
-                    {
-                        "source": "greenhouse:slug:studio-one",
-                        "sourceJobId": "gh-1",
-                        "jobLink": "https://example.com/jobs/1",
-                        "adapter": "greenhouse",
-                    },
-                ],
+                sourceBundle=_fixture_json("inline/test_jobs_dedup_audit_gate_35.json"),
             )
         ],
         seeded_from_existing_output=True,
@@ -68,20 +55,7 @@ def test_dedup_audit_gate_warns_on_carried_google_sheets_role_buckets() -> None:
                 title="Product-management",
                 company="eBay",
                 sourceBundleCount=2,
-                sourceBundle=[
-                    {
-                        "source": "google_sheets",
-                        "sourceJobId": "sheet-1",
-                        "jobLink": "https://example.com/jobs/1",
-                        "adapter": "google_sheets",
-                    },
-                    {
-                        "source": "google_sheets",
-                        "sourceJobId": "sheet-2",
-                        "jobLink": "https://example.com/jobs/2",
-                        "adapter": "google_sheets",
-                    },
-                ],
+                sourceBundle=_fixture_json("inline/test_jobs_dedup_audit_gate_71.json"),
             )
         ],
         seeded_from_existing_output=True,
@@ -119,25 +93,7 @@ def test_dedup_audit_gate_does_not_block_when_only_current_run_merges_are_known_
     None
 ):
     evidence = build_dedup_evidence(
-        {
-            "mergedCount": 1,
-            "mergedByKnownMirrorPair": 1,
-            "collisionSamplesCount": 1,
-            "collisionSamples": [
-                {
-                    "reason": "known_mirror_pair",
-                    "existingDedupKey": "guerrilla-key-1",
-                    "incomingSource": (
-                        "static_source::static:listing_url:https://www.gamesjobsdirect.com/jobs-with-8608_guerrilla-games?page=1"
-                    ),
-                    "incomingTitle": "Senior Foundational Tools Programmer",
-                    "incomingCompany": "Guerrilla Games",
-                    "incomingJobLink": (
-                        "https://www.gamesjobsdirect.com/job/senior-foundational-tools-programmer/12345"
-                    ),
-                }
-            ],
-        },
+        _fixture_json("inline/test_jobs_dedup_audit_gate_122.json"),
         [],
     )
 
@@ -214,24 +170,8 @@ def test_dedup_audit_gate_blocks_carried_real_multi_location_provider_static_con
         [
             _row(
                 sourceBundleCount=2,
-                sourceBundle=[
-                    {
-                        "source": "greenhouse:slug:studio-one",
-                        "sourceJobId": "gh-1",
-                        "jobLink": "https://provider.example/jobs/1",
-                        "adapter": "greenhouse",
-                    },
-                    {
-                        "source": "static_source::static:listing_url:https://studio.example/careers",
-                        "sourceJobId": "static-1",
-                        "jobLink": "https://static.example/jobs/2",
-                        "adapter": "static",
-                    },
-                ],
-                locations=[
-                    {"city": "Amsterdam", "country": "NL"},
-                    {"city": "Rotterdam", "country": "NL"},
-                ],
+                sourceBundle=_fixture_json("inline/test_jobs_dedup_audit_gate_217.json"),
+                locations=_fixture_json("inline/test_jobs_dedup_audit_gate_231.json"),
             )
         ],
         seeded_from_existing_output=True,
@@ -311,20 +251,7 @@ def test_dedup_audit_gate_counts_fresh_collisions_as_current_run() -> None:
         [
             _row(
                 sourceBundleCount=2,
-                sourceBundle=[
-                    {
-                        "source": "greenhouse:slug:studio-one",
-                        "sourceJobId": "gh-1",
-                        "jobLink": "https://example.com/jobs/1",
-                        "adapter": "greenhouse",
-                    },
-                    {
-                        "source": "greenhouse:slug:studio-one",
-                        "sourceJobId": "gh-1",
-                        "jobLink": "https://example.com/jobs/1",
-                        "adapter": "greenhouse",
-                    },
-                ],
+                sourceBundle=_fixture_json("inline/test_jobs_dedup_audit_gate_35.json"),
             )
         ],
     )

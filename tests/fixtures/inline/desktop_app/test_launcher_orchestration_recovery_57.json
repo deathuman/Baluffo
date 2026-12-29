@@ -1,0 +1,6 @@
+{
+  "mode": "chromium-app",
+  "browserName": "msedge",
+  "browserPath": "C:/Edge/msedge.exe",
+  "process": null
+}

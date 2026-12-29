@@ -61,11 +61,7 @@ def test_windows_try_reclaim_stale_bridge_process_kills_strong_listener() -> Non
         mock.patch.object(
             desktop_app,
             "get_baluffo_bridge_health",
-            return_value={
-                "service": "baluffo-bridge",
-                "desktopMode": True,
-                "owner": {"token": "owner-token"},
-            },
+            return_value=_fixture_json("inline/desktop_app/test_browser_reclaim_windows_64.json"),
         ),
         mock.patch.object(desktop_app, "_windows_process_image_matches", return_value=True),
         mock.patch.object(
@@ -102,11 +98,7 @@ def test_windows_try_reclaim_stale_bridge_process_accepts_listener_clear_after_f
         mock.patch.object(
             desktop_app,
             "get_baluffo_bridge_health",
-            return_value={
-                "service": "baluffo-bridge",
-                "desktopMode": True,
-                "owner": {"token": "owner-token"},
-            },
+            return_value=_fixture_json("inline/desktop_app/test_browser_reclaim_windows_64.json"),
         ),
         mock.patch.object(desktop_app, "_windows_process_image_matches", return_value=True),
         mock.patch.object(
@@ -191,11 +183,7 @@ def test_windows_try_reclaim_stale_site_process_kills_when_stored_pid_matches() 
         ),
     ):
         result = desktop_app._windows_try_reclaim_stale_site_process(
-            {
-                "sitePort": 8080,
-                "sitePid": 101,
-                "exePath": "C:/tmp/Baluffo.exe",
-            },
+            _fixture_json("inline/desktop_app/test_browser_reclaim_windows_194.json"),
             bridge_confirmed=False,
             data_dir=Path("C:/tmp/baluffo-ship/data"),
         )
@@ -226,11 +214,7 @@ def test_windows_try_reclaim_stale_site_process_accepts_listener_clear_after_for
         ),
     ):
         result = desktop_app._windows_try_reclaim_stale_site_process(
-            {
-                "sitePort": 8080,
-                "sitePid": 101,
-                "exePath": "C:/tmp/Baluffo.exe",
-            },
+            _fixture_json("inline/desktop_app/test_browser_reclaim_windows_194.json"),
             bridge_confirmed=False,
             data_dir=Path("C:/tmp/baluffo-ship/data"),
         )
@@ -260,10 +244,7 @@ def test_windows_try_reclaim_stale_site_process_requires_bridge_confirmation_wit
         ),
     ):
         result = desktop_app._windows_try_reclaim_stale_site_process(
-            {
-                "sitePort": 8080,
-                "exePath": "C:/tmp/Baluffo.exe",
-            },
+            _fixture_json("inline/desktop_app/test_browser_reclaim_windows_263.json"),
             bridge_confirmed=False,
             data_dir=Path("C:/tmp/baluffo-ship/data"),
         )
@@ -295,10 +276,7 @@ def test_windows_try_reclaim_stale_site_process_can_reclaim_without_pid_after_br
         ),
     ):
         result = desktop_app._windows_try_reclaim_stale_site_process(
-            {
-                "sitePort": 8080,
-                "exePath": "C:/tmp/Baluffo.exe",
-            },
+            _fixture_json("inline/desktop_app/test_browser_reclaim_windows_263.json"),
             bridge_confirmed=True,
             data_dir=Path("C:/tmp/baluffo-ship/data"),
         )

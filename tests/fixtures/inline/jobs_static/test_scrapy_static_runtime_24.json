@@ -1,0 +1,9 @@
+{
+  "name": "Scrapy Test Studio",
+  "studio": "Scrapy Test Studio",
+  "adapter": "scrapy_static",
+  "pages": [
+    "https://example.com/jobs"
+  ],
+  "enabledByDefault": true
+}

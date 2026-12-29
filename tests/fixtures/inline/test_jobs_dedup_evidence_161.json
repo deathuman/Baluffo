@@ -1,0 +1,14 @@
+[
+  {
+    "source": "source-a",
+    "sourceJobId": "",
+    "jobLink": "",
+    "adapter": "custom"
+  },
+  {
+    "source": "source-b",
+    "sourceJobId": "",
+    "jobLink": "",
+    "adapter": "custom"
+  }
+]

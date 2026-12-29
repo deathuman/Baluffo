@@ -12,6 +12,7 @@ from src.jobs.adapters import provider_api
 from src.jobs.adapters import provider_structured_listing as structured_runner
 from src.jobs.common.http import HttpStatusError
 from tests.helpers.concurrency import BlockingActiveCounter
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -135,22 +136,7 @@ def test_provider_family_json_sources_refresh_only_stale_boards() -> None:
 def test_bamboohr_family_report_keeps_board_rows_when_one_board_401s(
     monkeypatch: Any,
 ) -> None:
-    boards = [
-        {
-            "id": "bamboohr:api_url:https://good.bamboohr.com/careers/list",
-            "name": "good.bamboohr.com (bamboohr)",
-            "studio": "good.bamboohr.com",
-            "adapter": "bamboohr",
-            "listing_url": "https://good.bamboohr.com/careers",
-        },
-        {
-            "id": "bamboohr:api_url:https://mrsw.bamboohr.com/careers/list",
-            "name": "mrsw.bamboohr.com (bamboohr)",
-            "studio": "mrsw.bamboohr.com",
-            "adapter": "bamboohr",
-            "listing_url": "https://mrsw.bamboohr.com/careers",
-        },
-    ]
+    boards = _fixture_json("inline/test_bamboohr_provider_fields_234.json")
 
     def fake_urlopen(request: Any, timeout: int) -> _BambooResponse:
         assert request.full_url == "https://good.bamboohr.com/careers/list"

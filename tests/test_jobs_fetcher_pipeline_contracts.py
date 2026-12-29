@@ -106,15 +106,9 @@ def test_pipeline_default_source_mix_smoke_excludes_wellfound_and_includes_guerr
     breezy_html = _fixture("breezy_jobs.html")
     jazzhr_html = _fixture("jazzhr_jobs.html")
     personio_xml = _fixture("personio_feed.xml")
-    littlechicken_source = {
-        "name": "Little Chicken (Manual Website)",
-        "studio": "Little Chicken",
-        "adapter": "static",
-        "company": "Little Chicken",
-        "pages": ["https://www.littlechicken.nl/jobs/"],
-        "enabledByDefault": True,
-        "id": "static:listing_url:https://www.littlechicken.nl/jobs/",
-    }
+    littlechicken_source = _fixture_json(
+        "inline/jobs_static/test_rendered_cards_static_plugins_more_196.json"
+    )
     littlechicken_loader_name = static_adapter.static_source_name_for_registry_row(
         littlechicken_source
     )

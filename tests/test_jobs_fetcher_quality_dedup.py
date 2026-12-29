@@ -3,6 +3,7 @@
 import pytest
 
 from src import jobs_fetcher as jf
+from tests.helpers.job_fixtures import _fixture_json
 
 
 @pytest.mark.parametrize(
@@ -69,8 +70,7 @@ def test_deduplicate_jobs_merges_sparse_stellar_variants_into_richer_rows(
     assert payload["company"] == "Stellar Entertainment"
     assert payload["city"] == "Guildford"
     assert payload["country"] == "GB"
-    assert payload["locations"] == [
-        {"city": "Guildford", "country": "GB"},
-        {"city": "Utrecht", "country": "NL"},
-    ]
+    assert payload["locations"] == _fixture_json(
+        "inline/jobs_static/test_rendered_cards_extraction_240.json"
+    )
     assert payload["locationSummary"] == "Guildford, GB | Utrecht, NL"

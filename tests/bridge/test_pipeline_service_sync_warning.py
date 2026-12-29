@@ -106,16 +106,12 @@ def test_pipeline_completes_with_warning_for_fetch_failures_and_snapshot_size() 
     service = make_pipeline_service(
         pipeline_status=status,
         current_fetch_output_count=lambda: 42,
-        start_fetcher_task=lambda _payload: {
-            "started": True,
-            "runId": "fetch_1",
-            "startedAt": "2026-05-06T18:00:00Z",
-        },
-        start_sync_task=lambda _action, **_kwargs: {
-            "started": True,
-            "runId": "sync_1",
-            "startedAt": "2026-05-06T18:40:00Z",
-        },
+        start_fetcher_task=lambda _payload: _fixture_json(
+            "inline/bridge/test_pipeline_feed_projection_95.json"
+        ),
+        start_sync_task=lambda _action, **_kwargs: _fixture_json(
+            "inline/bridge/test_pipeline_fetch_warning_split_77.json"
+        ),
         wait_for_sync_completion=lambda _run_id, _timeout_s: {
             "status": "ok",
             "summary": {
@@ -166,16 +162,12 @@ def test_sharded_push_with_small_changed_bytes_is_not_completed_with_warnings() 
     service = make_pipeline_service(
         pipeline_status=status,
         current_fetch_output_count=lambda: 42,
-        start_fetcher_task=lambda _payload: {
-            "started": True,
-            "runId": "fetch_1",
-            "startedAt": "2026-05-06T18:00:00Z",
-        },
-        start_sync_task=lambda _action, **_kwargs: {
-            "started": True,
-            "runId": "sync_1",
-            "startedAt": "2026-05-06T18:40:00Z",
-        },
+        start_fetcher_task=lambda _payload: _fixture_json(
+            "inline/bridge/test_pipeline_feed_projection_95.json"
+        ),
+        start_sync_task=lambda _action, **_kwargs: _fixture_json(
+            "inline/bridge/test_pipeline_fetch_warning_split_77.json"
+        ),
         wait_for_sync_completion=lambda _run_id, _timeout_s: {
             "status": "ok",
             "summary": {
@@ -212,15 +204,7 @@ def test_sharded_push_with_small_changed_bytes_is_not_completed_with_warnings() 
 def test_status_payload_recovers_inactive_pipeline_worker_after_snapshot_size_warning() -> None:
     finished_runs: list[dict[str, Any]] = []
     service = make_pipeline_service(
-        pipeline_status={
-            "active": True,
-            "runId": "pipeline_1",
-            "stage": "sync_push",
-            "progress": {"currentStep": 3, "totalSteps": 3, "label": "Running sync push..."},
-            "startedAt": "2026-05-06T18:00:00Z",
-            "finishedAt": "",
-            "error": "",
-        },
+        pipeline_status=_fixture_json("inline/bridge/test_pipeline_service_sync_warning_215.json"),
         current_fetch_output_count=lambda: 42,
         get_projected_run_history=lambda: LifecycleProjection(
             rows=[],
@@ -318,15 +302,7 @@ def test_status_payload_recovers_inactive_pipeline_worker_after_recoverable_sync
     finished_runs: list[dict[str, Any]] = []
     conflict = "sha does not match"
     service = make_pipeline_service(
-        pipeline_status={
-            "active": True,
-            "runId": "pipeline_1",
-            "stage": "sync_push",
-            "progress": {"currentStep": 3, "totalSteps": 3, "label": "Running sync push..."},
-            "startedAt": "2026-05-06T18:00:00Z",
-            "finishedAt": "",
-            "error": "",
-        },
+        pipeline_status=_fixture_json("inline/bridge/test_pipeline_service_sync_warning_215.json"),
         current_fetch_output_count=lambda: 42,
         get_projected_run_history=lambda: LifecycleProjection(
             rows=[],

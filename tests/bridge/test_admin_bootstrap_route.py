@@ -11,6 +11,7 @@ from src.bridge.routes import get_admin_bootstrap
 from src.bridge.routes.get_admin_bootstrap import handle_admin_bootstrap_routes
 from src.bridge.routes.get_routes import handle_get
 from tests.helpers.bridge_api import FakeDesktopLocalDataStore, FakeHandler, make_stub_bridge_api
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _overview_summary(store: FakeDesktopLocalDataStore, detail: str) -> dict[str, Any]:
@@ -158,12 +159,9 @@ def test_admin_bootstrap_uses_bounded_control_plane_inputs(tmp_path: Path) -> No
     api = make_stub_bridge_api(tmp_path, store)
     api.app_version = "9.9.9"
     api.sync_config_status = lambda: {"ready": True, "enabled": True, "credentialsPackaged": True}
-    api.load_sync_runtime_state = lambda: {
-        "lastPullAt": "2026-06-11T21:39:53Z",
-        "lastPushAt": "2026-06-04T17:27:36Z",
-        "lastAction": "pull",
-        "lastResult": "ok",
-    }
+    api.load_sync_runtime_state = lambda: _fixture_json(
+        "inline/bridge/test_admin_bootstrap_route_161.json"
+    )
     api.compute_ops_health_ready = lambda: {
         "schedule": {
             "pipeline": {

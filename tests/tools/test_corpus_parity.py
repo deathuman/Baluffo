@@ -23,6 +23,8 @@ from typing import Any
 
 import pytest
 
+from tests.helpers.job_fixtures import _fixture_json
+
 _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
@@ -91,12 +93,9 @@ def test_run_pipeline_record_then_replay_is_row_and_identity_parity(tmp_path: Pa
 
     assert guard.blocked == 0, f"replay reached a socket: {guard.targets}"
     assert replay_ledger.misses == 0
-    assert run_fetch.parity_matches(recorded_summary, replayed_summary) == {
-        "rowCount": True,
-        "identityDigest": True,
-        "rowProjectionDigest": True,
-        "sourceStatusCounts": True,
-    }
+    assert run_fetch.parity_matches(recorded_summary, replayed_summary) == _fixture_json(
+        "inline/tools/test_corpus_determinism_82.json"
+    )
     # Row-for-row equality is *not* the bar: ``id``/``fetchedAt``/``firstSeenAt`` differ
     # between any two real runs. The field projection is, and it must be non-empty, so this
     # cannot pass vacuously on a replay that wrote no rows.
@@ -324,20 +323,12 @@ def test_guard_blocked_sources_are_named_from_the_report() -> None:
 
 
 def test_parity_comparison_needs_every_unit_to_match() -> None:
-    recorded = {
-        "rowCount": 3,
-        "identityDigest": "abc",
-        "rowProjectionDigest": "p1",
-        "sourceStatusCounts": {"ok": 1},
-    }
+    recorded = _fixture_json("inline/tools/test_corpus_determinism_24.json")
     same = dict(recorded)
 
-    assert run_fetch.parity_matches(recorded, same) == {
-        "rowCount": True,
-        "identityDigest": True,
-        "rowProjectionDigest": True,
-        "sourceStatusCounts": True,
-    }
+    assert run_fetch.parity_matches(recorded, same) == _fixture_json(
+        "inline/tools/test_corpus_determinism_82.json"
+    )
     # Same count, different jobs: the case a row-count-only check would wave through.
     assert run_fetch.parity_matches(recorded, dict(same, identityDigest="def")) == {
         "rowCount": True,

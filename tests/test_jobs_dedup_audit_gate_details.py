@@ -51,20 +51,7 @@ def test_dedup_audit_gate_details_warn_for_carried_monitor_causes() -> None:
                 title="Product-management",
                 company="eBay",
                 sourceBundleCount=2,
-                sourceBundle=[
-                    {
-                        "source": "google_sheets",
-                        "sourceJobId": "sheet-1",
-                        "jobLink": "https://example.com/jobs/1",
-                        "adapter": "google_sheets",
-                    },
-                    {
-                        "source": "google_sheets",
-                        "sourceJobId": "sheet-2",
-                        "jobLink": "https://example.com/jobs/2",
-                        "adapter": "google_sheets",
-                    },
-                ],
+                sourceBundle=_fixture_json("inline/test_jobs_dedup_audit_gate_71.json"),
             )
         ],
         seeded_from_existing_output=True,

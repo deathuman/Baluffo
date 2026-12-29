@@ -12,6 +12,7 @@ from src.jobs.common.contracts_source_policy_review_state import (
 )
 from src.jobs.pipeline_run_setup import prepare_pipeline_run
 from src.pipeline_io import write_pipeline_rows_sidecar
+from tests.helpers.job_fixtures import _fixture_json
 
 
 class _NoopRedirectResolver:
@@ -196,13 +197,7 @@ def test_prepare_pipeline_run_captures_preserved_identity_before_overwriting_rep
     tmp_path: Path,
 ) -> None:
     (tmp_path / "jobs-fetch-report.json").write_text(
-        json.dumps(
-            {
-                "runId": "original_run",
-                "startedAt": "2026-07-01T09:00:00+00:00",
-                "finishedAt": "2026-07-01T09:05:00+00:00",
-            }
-        ),
+        json.dumps(_fixture_json("inline/test_pipeline_run_setup_200.json")),
         encoding="utf-8",
     )
     (tmp_path / "jobs-fetch-report-summary.json").write_text(
@@ -212,11 +207,9 @@ def test_prepare_pipeline_run_captures_preserved_identity_before_overwriting_rep
 
     setup = _prepare_pipeline_run(tmp_path)
     try:
-        assert setup.previous_run_identity == {
-            "runId": "original_run",
-            "startedAt": "2026-07-01T09:00:00+00:00",
-            "finishedAt": "2026-07-01T09:05:00+00:00",
-        }
+        assert setup.previous_run_identity == _fixture_json(
+            "inline/test_pipeline_run_setup_200.json"
+        )
         # Setup's progress write replaced that terminal report afterwards.
         active_report = json.loads(setup.paths.report_path.read_text(encoding="utf-8"))
         assert active_report["runId"] == "fetch_prep_1"
@@ -237,25 +230,15 @@ def test_prepare_pipeline_run_uses_the_success_sidecar_behind_a_bridge_shell(
         encoding="utf-8",
     )
     (tmp_path / "jobs-fetch-report-summary.json").write_text(
-        json.dumps(
-            {
-                "runId": "fetch_prev",
-                "status": "ok",
-                "startedAt": "s1",
-                "finishedAt": "f1",
-                "summary": {"preservedPreviousOutput": False},
-            }
-        ),
+        json.dumps(_fixture_json("inline/test_pipeline_finalize_edge_functions_275.json")),
         encoding="utf-8",
     )
 
     setup = _prepare_pipeline_run(tmp_path)
     try:
-        assert setup.previous_run_identity == {
-            "runId": "fetch_prev",
-            "startedAt": "s1",
-            "finishedAt": "f1",
-        }
+        assert setup.previous_run_identity == _fixture_json(
+            "inline/test_pipeline_finalize_edge_functions_286.json"
+        )
     finally:
         setup.stop_progress_reporter()
 

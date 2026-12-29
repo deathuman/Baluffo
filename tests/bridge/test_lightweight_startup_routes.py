@@ -10,6 +10,7 @@ import pytest
 from src.bridge.routes import get_fetch_report as get_fetch_report_route
 from src.bridge.routes.get_routes import handle_get
 from tests.helpers.bridge_api import FakeDesktopLocalDataStore, FakeHandler, make_stub_bridge_api
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def test_discovery_report_summary_returns_bounded_payload(tmp_path: Path) -> None:
@@ -440,18 +441,12 @@ def test_sync_status_summary_uses_config_only(tmp_path: Path) -> None:
     api.get_sync_status_payload = lambda: (_ for _ in ()).throw(
         AssertionError("summary view must not build full sync status")
     )
-    api.sync_config_status = lambda: {
-        "enabled": True,
-        "ready": True,
-        "repo": "deathuman/Baluffo",
-        "credentialsPackaged": True,
-    }
-    api.load_sync_runtime_state = lambda: {
-        "lastPullAt": "2026-06-11T21:39:53Z",
-        "lastPushAt": "2026-06-04T17:27:36Z",
-        "lastAction": "pull",
-        "lastResult": "ok",
-    }
+    api.sync_config_status = lambda: _fixture_json(
+        "inline/bridge/test_lightweight_startup_routes_443.json"
+    )
+    api.load_sync_runtime_state = lambda: _fixture_json(
+        "inline/bridge/test_admin_bootstrap_route_161.json"
+    )
 
     handler = FakeHandler()
     result = handle_get(handler, api=api, path="/sync/status", query={"view": ["summary"]})
@@ -479,12 +474,9 @@ def test_sync_status_summary_runtime_fallback_is_expected_failures_only(
     api.get_sync_status_payload = lambda: (_ for _ in ()).throw(
         AssertionError("summary view must not build full sync status")
     )
-    api.sync_config_status = lambda: {
-        "enabled": True,
-        "ready": True,
-        "repo": "deathuman/Baluffo",
-        "credentialsPackaged": True,
-    }
+    api.sync_config_status = lambda: _fixture_json(
+        "inline/bridge/test_lightweight_startup_routes_443.json"
+    )
     api.load_sync_runtime_state = lambda: (_ for _ in ()).throw(
         OSError("runtime state unavailable")
     )

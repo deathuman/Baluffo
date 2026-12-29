@@ -1,0 +1,7 @@
+{
+  "name": "greenhouse_boards",
+  "adapter": "greenhouse",
+  "status": "ok",
+  "failureBucket": "site_changed",
+  "providerUrl": "https://boards-api.greenhouse.io/v1/boards/guerrillagames/jobs?content=true"
+}

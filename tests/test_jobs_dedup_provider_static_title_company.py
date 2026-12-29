@@ -34,10 +34,7 @@ def test_dedup_evidence_reports_title_company_collision_examples() -> None:
         {"mergedCount": 1},
         [
             _provider_static_row(
-                locations=[
-                    {"city": "Amsterdam", "country": "NL"},
-                    {"city": "Rotterdam", "country": "NL"},
-                ],
+                locations=_fixture_json("inline/test_jobs_dedup_audit_gate_231.json"),
             )
         ],
     )
@@ -45,11 +42,9 @@ def test_dedup_evidence_reports_title_company_collision_examples() -> None:
     assert evidence["providerStaticDisagreementExamples"][0]["disagreementClassification"] == (
         "title_company_collision"
     )
-    assert evidence["providerStaticTitleCompanyCollisionCounts"] == {
-        "total": 1,
-        "currentRun": 1,
-        "carried": 0,
-    }
+    assert evidence["providerStaticTitleCompanyCollisionCounts"] == _fixture_json(
+        "inline/test_jobs_dedup_provider_static_disagreement_21.json"
+    )
     collision = evidence["providerStaticTitleCompanyCollisionExamples"][0]
     assert collision["title"] == "Senior Engineer"
     assert collision["company"] == "Studio One"
@@ -81,10 +76,7 @@ def test_dedup_evidence_warns_on_current_same_city_location_variant() -> None:
                         "adapter": "static",
                     },
                 ],
-                locations=[
-                    {"city": "Vancouver", "country": "CA"},
-                    {"city": "Vancouver", "country": ""},
-                ],
+                locations=_fixture_json("inline/jobs/adapters/parsers/test_location_235.json"),
             )
         ],
     )
@@ -115,10 +107,7 @@ def test_dedup_evidence_warns_on_current_role_token_location_pollution() -> None
                         "adapter": "static",
                     },
                 ],
-                locations=[
-                    {"city": "Illustrator", "country": ""},
-                    {"city": "Salem", "country": "US"},
-                ],
+                locations=_fixture_json("inline/jobs/adapters/parsers/test_location_249.json"),
             )
         ],
     )
@@ -135,20 +124,15 @@ def test_dedup_evidence_tracks_carried_title_company_collision_counts() -> None:
         {"mergedCount": 0},
         [
             _provider_static_row(
-                locations=[
-                    {"city": "Amsterdam", "country": "NL"},
-                    {"city": "Rotterdam", "country": "NL"},
-                ],
+                locations=_fixture_json("inline/test_jobs_dedup_audit_gate_231.json"),
             )
         ],
         seeded_from_existing_output=True,
     )
 
-    assert evidence["providerStaticTitleCompanyCollisionCounts"] == {
-        "total": 1,
-        "currentRun": 0,
-        "carried": 1,
-    }
+    assert evidence["providerStaticTitleCompanyCollisionCounts"] == _fixture_json(
+        "inline/test_jobs_dedup_provider_static_disagreement_56.json"
+    )
     assert (
         evidence["providerStaticTitleCompanyCollisionExamples"][0]["bundleEvidenceOrigin"]
         == "carried_from_existing_output"
@@ -191,10 +175,7 @@ def test_dedup_evidence_audits_carried_location_pollution_from_title_overlap() -
         [
             _provider_static_row(
                 title="Concept Artist / Illustrator",
-                locations=[
-                    {"city": "Illustrator", "country": ""},
-                    {"city": "Salem", "country": "US"},
-                ],
+                locations=_fixture_json("inline/jobs/adapters/parsers/test_location_249.json"),
             )
         ],
         seeded_from_existing_output=True,
@@ -268,10 +249,7 @@ def test_dedup_evidence_audits_carried_real_multi_location_conflict() -> None:
         {"mergedCount": 0},
         [
             _provider_static_row(
-                locations=[
-                    {"city": "Amsterdam", "country": "NL"},
-                    {"city": "Rotterdam", "country": "NL"},
-                ],
+                locations=_fixture_json("inline/test_jobs_dedup_audit_gate_231.json"),
             )
         ],
         seeded_from_existing_output=True,

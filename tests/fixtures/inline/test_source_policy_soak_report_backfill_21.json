@@ -1,0 +1,14 @@
+[
+  {
+    "id": "smartrecruiters:company_id:cdprojektred",
+    "name": "CDPR Provider",
+    "adapter": "smartrecruiters",
+    "company_id": "CDPROJEKTRED"
+  },
+  {
+    "id": "static:cdpr",
+    "name": "CDPR Static",
+    "adapter": "static",
+    "listing_url": "https://www.cdprojektred.com/en/jobs"
+  }
+]

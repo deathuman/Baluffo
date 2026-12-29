@@ -191,10 +191,9 @@ def test_a_304_at_streak_one_is_the_confirmation_and_earns_the_empty_window() ->
     )
     assert rows[name]["cacheDecisionReason"] == "not_modified_304"
     assert rows[name]["consecutiveZeroKept"] == 1, "a probe is not a read; the streak stays put"
-    assert si.get_incremental_cache_decision(name, rows, adapter="static") == {
-        "cacheDecision": "skip_fresh",
-        "cacheDecisionReason": "static_empty_fresh",
-    }, "the 304 satisfies the empty window instead of being followed by the read"
+    assert si.get_incremental_cache_decision(name, rows, adapter="static") == _fixture_json(
+        "inline/jobs_static/test_static_revalidation_cycle_259.json"
+    ), "the 304 satisfies the empty window instead of being followed by the read"
 
     # The window still expires into another HEAD, never into a read.
     rows[name]["lastSuccessAt"] = (now - timedelta(hours=13)).isoformat()
@@ -283,10 +282,7 @@ def test_a_304_kept_board_waits_out_the_listing_window_before_probing_again() ->
         {"static_source::test": entry},
         adapter="static",
     )
-    assert decision == {
-        "cacheDecision": "skip_fresh",
-        "cacheDecisionReason": "static_revalidated_fresh",
-    }
+    assert decision == _fixture_json("inline/jobs_static/test_static_read_validator_seed_653.json")
 
     due = {
         **entry,

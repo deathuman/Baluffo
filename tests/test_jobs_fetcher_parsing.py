@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest import mock
 
 import pytest
@@ -11,7 +11,7 @@ import pytest
 from src import jobs_fetcher as jf
 from src.jobs.adapters.html_parsers import parse_jobposting_location_details
 from src.scrapers import runner as scrapy_runner
-from tests.helpers.job_fixtures import _fixture
+from tests.helpers.job_fixtures import _fixture, _fixture_json
 from tests.helpers.mutation import append_and_return
 
 
@@ -212,36 +212,12 @@ def test_social_parsers_allow_explicit_hiring_with_company_root_apply_link() -> 
 
 
 def test_run_social_x_source_uses_rss_fallback_without_credentials() -> None:
-    social_cfg = {
-        "enabled": True,
-        "minConfidence": 20,
-        "rejectForHirePosts": True,
-        "x": {
-            "enabled": True,
-            "queries": ["#gamedevjobs"],
-            "maxPostsPerQuery": 5,
-            "api": {
-                "enabled": True,
-                "endpoint": "https://api.x.com/2/tweets/search/recent",
-                "bearerTokenEnv": "BALUFFO_X_BEARER_TOKEN",
-            },
-            "scraperFallback": {"enabled": False, "endpoint": ""},
-            "rssFallback": {"enabled": True, "instances": ["https://nitter.net"]},
-        },
-    }
-    rss = """<?xml version="1.0" encoding="UTF-8"?>
-<rss><channel>
-  <item>
-    <title>We're hiring a Technical Artist at Nova Studio</title>
-    <link>https://nitter.net/nova/status/42</link>
-    <description>Apply https://careers.nova.dev/ta</description>
-    <pubDate>Mon, 09 Mar 2026 11:05:00 GMT</pubDate>
-  </item>
-</channel></rss>"""
+    social_cfg = _fixture_json("inline/test_jobs_fetcher_parsing_215.json")
+    rss = _fixture_json("inline/test_jobs_fetcher_parsing_232.json")
 
     def fake_fetch(url: str, _: int) -> str:
         if "nitter.net/search/rss" in url:
-            return rss
+            return cast(str, rss)
         raise RuntimeError(f"Unhandled URL: {url}")
 
     rows = jf.run_social_x_source(

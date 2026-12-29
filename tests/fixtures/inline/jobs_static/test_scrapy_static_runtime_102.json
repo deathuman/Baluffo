@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "jobs": [],
+  "details": [
+    {
+      "status": "ok",
+      "keptCount": 0,
+      "fetchedCount": 0
+    }
+  ],
+  "partialErrors": []
+}

@@ -1,0 +1,13 @@
+{
+  "active": true,
+  "runId": "pipeline_1",
+  "stage": "sync_push",
+  "progress": {
+    "currentStep": 3,
+    "totalSteps": 3,
+    "label": "Running sync push..."
+  },
+  "startedAt": "2026-05-06T18:00:00Z",
+  "finishedAt": "",
+  "error": ""
+}

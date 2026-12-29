@@ -1,0 +1,9 @@
+{
+  "status": "failed",
+  "classification": "metrics incomplete",
+  "missingEvents": [
+    "jobs_first_render",
+    "jobs_first_interactive"
+  ],
+  "stages": []
+}

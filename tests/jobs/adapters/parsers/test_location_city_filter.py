@@ -12,6 +12,7 @@ from src.jobs.text_utils import (
     invalid_location_reason,
     sanitize_location_text,
 )
+from tests.helpers.job_fixtures import _fixture_json
 
 
 @pytest.mark.parametrize(
@@ -86,10 +87,9 @@ def test_normalize_location_details_splits_same_country_compound_city() -> None:
     details = normalize_location_details("Tokyo or Fukuoka, Japan")
     assert details["city"] == "Tokyo"
     assert details["country"] == "JP"
-    assert details["locations"] == [
-        {"city": "Tokyo", "country": "JP"},
-        {"city": "Fukuoka", "country": "JP"},
-    ]
+    assert details["locations"] == _fixture_json(
+        "inline/jobs/adapters/parsers/test_location_city_filter_89.json"
+    )
     assert details["locationSummary"] == "Tokyo, JP | Fukuoka, JP"
 
 

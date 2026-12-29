@@ -7,6 +7,10 @@ from typing import cast
 from src import jobs_fetcher as jf
 from src.jobs.common.dedup_evidence_bundle_report import build_dedup_evidence
 from src.jobs.models import CanonicalJob
+from tests.helpers.inline_root_builders import (
+    make_test_jobs_dedup_posting_evidence_targeting_26,
+)
+from tests.helpers.job_fixtures import _fixture_json
 
 _LIVE_LINK = "https://jobs.smartrecruiters.com/PeopleCanFly/744000149558319"
 _EXPIRED_LINK = "https://jobs.smartrecruiters.com/PeopleCanFly/744000168566939"
@@ -23,13 +27,9 @@ def _sr_row(
     posted_at: str = "2026-09-15T10:02:22.685Z",
     extra_bundle: list[dict[str, object]] | None = None,
 ) -> CanonicalJob:
-    entry: dict[str, object] = {
-        "source": "smartrecruiters_sources",
-        "sourceJobId": source_job_id,
-        "jobLink": link,
-        "postedAt": posted_at,
-        "adapter": "smartrecruiters",
-    }
+    entry: dict[str, object] = make_test_jobs_dedup_posting_evidence_targeting_26(
+        source_job_id, link, posted_at
+    )
     bundle = [entry, *(extra_bundle or [])]
     return CanonicalJob.from_mapping(
         {
@@ -54,13 +54,7 @@ def _sr_row(
 def _sr_bundle_entry(
     *, link: str, source_job_id: str, posted_at: str = "2026-09-15T10:02:22.685Z"
 ) -> dict[str, object]:
-    return {
-        "source": "smartrecruiters_sources",
-        "sourceJobId": source_job_id,
-        "jobLink": link,
-        "postedAt": posted_at,
-        "adapter": "smartrecruiters",
-    }
+    return make_test_jobs_dedup_posting_evidence_targeting_26(source_job_id, link, posted_at)
 
 
 def _canonical_sr(
@@ -317,30 +311,12 @@ def test_greenhouse_same_posting_identity_merges_different_locations() -> None:
 
 def test_google_sheets_category_label_does_not_merge_provider_by_identity() -> None:
     gs = jf.canonicalize_job(
-        {
-            "title": "Animator",
-            "company": "Unknown company",
-            "city": "Remote",
-            "country": "Unknown",
-            "locations": [{"city": "Remote", "country": "Unknown"}],
-            "jobLink": "https://job-boards.greenhouse.io/scopely/jobs/8490814002",
-            "sector": "Game",
-            "sourceJobId": "sheet-5000",
-        },
+        _fixture_json("inline/test_jobs_dedup_google_sheets_guard_88.json"),
         source="google_sheets",
         fetched_at="2026-03-20T00:00:00Z",
     )
     provider = jf.canonicalize_job(
-        {
-            "title": "Senior Product Manager Economy Monopoly GO",
-            "company": "Scopely",
-            "city": "Culver City",
-            "country": "United States",
-            "locations": [{"city": "Culver City", "country": "United States"}],
-            "jobLink": "https://job-boards.eu.greenhouse.io/scopely/jobs/8490814002",
-            "sector": "Game",
-            "sourceJobId": "greenhouse:scopely:8490814002",
-        },
+        _fixture_json("inline/test_jobs_dedup_google_sheets_guard_102.json"),
         source="greenhouse_boards",
         fetched_at="2026-03-20T00:00:00Z",
     )

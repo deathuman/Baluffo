@@ -7,6 +7,7 @@ from src import source_discovery as sd
 from src.source_discovery import browser_queue_drain as drain_module
 from src.source_discovery import browser_recovery as browser_recovery_helpers
 from src.source_discovery import orchestrator as discovery_orchestrator
+from tests.helpers.job_fixtures import _fixture_json
 
 from ._helpers import (
     discovery_config_without_generator_stages,
@@ -24,12 +25,7 @@ JOB_PAGE = '<html><a href="/jobs/rendering-engineer">Rendering Engineer</a></htm
 
 
 def _config(**overrides: Any) -> dict[str, Any]:
-    defaults = {
-        "blockedCategories": [],
-        "activeAuditTtlMinutes": 360,
-        "validatedStaticQueueCap": 500,
-        "validatedStaticDomainCap": 8,
-    }
+    defaults = _fixture_json("inline/source_discovery/test_browser_queue_drain_27.json")
     defaults.update(overrides)
     return gamedevmap_config(allowed_categories=["Developer"], **defaults)
 

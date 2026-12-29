@@ -8,6 +8,7 @@ import pytest
 from src.jobs.adapters import provider_api
 from src.jobs.adapters import provider_structured_listing as provider_structured_listing_runner
 from src.jobs.common.http import HttpStatusError
+from tests.helpers.job_fixtures import _fixture_json
 from tests.test_provider_migration import _bind_fake_deps, _FakeDeps
 
 
@@ -31,15 +32,7 @@ def test_bamboohr_provider_reads_ats_location_location_type_and_site_name(
     deps = _FakeDeps({})
     deps.set_registry_entries(
         "bamboohr",
-        [
-            {
-                "name": "gamepoint.bamboohr.com (BambooHR)",
-                "studio": "gamepoint.bamboohr.com",
-                "adapter": "bamboohr",
-                "listing_url": "https://gamepoint.bamboohr.com/careers",
-                "enabledByDefault": True,
-            }
-        ],
+        [_fixture_json("inline/test_bamboohr_provider_fields_35.json")],
     )
     _bind_fake_deps(monkeypatch, deps)
     payload = {
@@ -126,15 +119,7 @@ def test_bamboohr_provider_repairs_hostname_company_without_site_name(
     deps = _FakeDeps({})
     deps.set_registry_entries(
         "bamboohr",
-        [
-            {
-                "name": "gamepoint.bamboohr.com (BambooHR)",
-                "studio": "gamepoint.bamboohr.com",
-                "adapter": "bamboohr",
-                "listing_url": "https://gamepoint.bamboohr.com/careers",
-                "enabledByDefault": True,
-            }
-        ],
+        [_fixture_json("inline/test_bamboohr_provider_fields_35.json")],
     )
     _bind_fake_deps(monkeypatch, deps)
     payload = {
@@ -231,22 +216,7 @@ def test_bamboohr_family_keeps_each_board_when_one_board_401s(
     deps = _FakeDeps({})
     deps.set_registry_entries(
         "bamboohr",
-        [
-            {
-                "id": "bamboohr:api_url:https://good.bamboohr.com/careers/list",
-                "name": "good.bamboohr.com (bamboohr)",
-                "studio": "good.bamboohr.com",
-                "adapter": "bamboohr",
-                "listing_url": "https://good.bamboohr.com/careers",
-            },
-            {
-                "id": "bamboohr:api_url:https://mrsw.bamboohr.com/careers/list",
-                "name": "mrsw.bamboohr.com (bamboohr)",
-                "studio": "mrsw.bamboohr.com",
-                "adapter": "bamboohr",
-                "listing_url": "https://mrsw.bamboohr.com/careers",
-            },
-        ],
+        _fixture_json("inline/test_bamboohr_provider_fields_234.json"),
     )
     _bind_fake_deps(monkeypatch, deps)
 

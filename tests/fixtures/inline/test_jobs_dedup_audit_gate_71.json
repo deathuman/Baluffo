@@ -1,0 +1,14 @@
+[
+  {
+    "source": "google_sheets",
+    "sourceJobId": "sheet-1",
+    "jobLink": "https://example.com/jobs/1",
+    "adapter": "google_sheets"
+  },
+  {
+    "source": "google_sheets",
+    "sourceJobId": "sheet-2",
+    "jobLink": "https://example.com/jobs/2",
+    "adapter": "google_sheets"
+  }
+]

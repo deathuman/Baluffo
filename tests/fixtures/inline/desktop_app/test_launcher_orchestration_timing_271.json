@@ -1,0 +1,7 @@
+{
+  "mode": "chromium-app",
+  "browserName": "chrome",
+  "browserPath": "C:/Chrome/chrome.exe",
+  "process": null,
+  "windowShownAtMonotonic": 101.0
+}

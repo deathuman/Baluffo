@@ -4,6 +4,11 @@
 from typing import Any
 
 from src.url_hosts import url_host
+from tests.helpers.inline_discovery_builders import (
+    make_source_discovery_test_run_discovery_flow_deferrals_69,
+    make_source_discovery_test_run_discovery_flow_deferrals_363,
+)
+from tests.helpers.job_fixtures import _fixture_json as _shared_fixture_json
 
 from ._helpers import (
     FIXTURES_DIR,
@@ -67,14 +72,10 @@ def test_run_discovery_does_not_auto_approve_weak_pending_only_rows() -> None:
                     _directory_audit_result()
                 )
                 discovery_orchestrator.discover_gamesmap_candidates = lambda *args, **kwargs: (
-                    [],
-                    [],
-                    [],
+                    make_source_discovery_test_run_discovery_flow_deferrals_69()
                 )
                 discovery_orchestrator.discover_gameprog_candidates = lambda *args, **kwargs: (
-                    [],
-                    [],
-                    [],
+                    make_source_discovery_test_run_discovery_flow_deferrals_69()
                 )
                 discovery_orchestrator.run_web_search_directory_audit = lambda *_a, **_k: (
                     _directory_audit_result()
@@ -205,13 +206,9 @@ def test_run_discovery_pattern_candidates_below_reinforced_threshold_are_skipped
         with override_discovery_runtime(
             root,
             studio_seeds=[
-                {
-                    "studio": "Example Studio",
-                    "aliases": ["example-studio"],
-                    "nlPriority": False,
-                    "likelyProviders": ["teamtailor"],
-                    "careersUrl": "https://example.com/careers",
-                }
+                _shared_fixture_json(
+                    "inline/source_discovery/test_run_discovery_flow_deferrals_208.json"
+                )
             ],
             static_candidates=[],
         ):
@@ -360,10 +357,9 @@ def test_run_discovery_persists_deferred_candidates_in_candidates_file() -> None
                     top_n=0,
                     mode="dynamic",
                     include_web_search=False,
-                    discovery_config={
-                        **GENERATOR_DISABLED_DISCOVERY_CONFIG,
-                        "sheetDirectory": {"sheetId": "sheet_test", "gid": "1"},
-                    },
+                    discovery_config=make_source_discovery_test_run_discovery_flow_deferrals_363(
+                        GENERATOR_DISABLED_DISCOVERY_CONFIG
+                    ),
                     fetcher=fake_fetch,
                 )
 

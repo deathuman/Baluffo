@@ -1,0 +1,6 @@
+{
+  "id": "greenhouse:slug:kambi",
+  "adapter": "greenhouse",
+  "slug": "kambi",
+  "host": "job-boards.eu.greenhouse.io"
+}

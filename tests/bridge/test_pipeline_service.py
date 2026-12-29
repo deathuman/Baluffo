@@ -8,6 +8,7 @@ import pytest
 from src.bridge.lifecycle_cleanup import DISCOVERY_STALL_CAP_SECONDS
 from src.bridge.pipeline_service import PipelineRuntime
 from src.bridge.run_history_api import ChildTaskSnapshot, LifecycleProjection
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 from tests.helpers.pipeline_service_factory import make_pipeline_service
 
@@ -55,13 +56,7 @@ def test_wait_for_report_completion_refreshes_pipeline_child_heartbeat(tmp_path:
 def test_wait_for_report_completion_finalizes_terminal_child_before_parent_abort() -> None:
     runtime = PipelineRuntime(abort_requests={"pipeline_1": {"reason": "test_abort"}})
     finished_children: list[dict[str, Any]] = []
-    report = {
-        "runId": "fetch_1",
-        "startedAt": "2026-05-06T18:00:00Z",
-        "finishedAt": "2026-05-06T18:05:00Z",
-        "summary": {"outputCount": 4},
-        "taskProgress": {"active": True, "phaseKey": "done"},
-    }
+    report = _fixture_json("inline/bridge/test_pipeline_service_58.json")
     service = make_pipeline_service(
         pipeline_status={"active": True, "runId": "pipeline_1", "stage": "fetch"},
         runtime=runtime,
@@ -88,13 +83,7 @@ def test_wait_for_report_completion_finalizes_terminal_child_before_parent_abort
 
 def test_wait_for_report_completion_does_not_finalize_abort_requested_child() -> None:
     finished_children: list[dict[str, Any]] = []
-    report = {
-        "runId": "fetch_1",
-        "startedAt": "2026-05-06T18:00:00Z",
-        "finishedAt": "2026-05-06T18:05:00Z",
-        "summary": {"outputCount": 4},
-        "taskProgress": {"active": True, "phaseKey": "done"},
-    }
+    report = _fixture_json("inline/bridge/test_pipeline_service_58.json")
     service = make_pipeline_service(
         pipeline_status={"active": True, "runId": "pipeline_1", "stage": "fetch"},
         load_json_object=lambda _path, _default: dict(report),
@@ -209,17 +198,7 @@ def test_pipeline_completion_uses_normalized_lifecycle_progress() -> None:
 
 def test_pipeline_abort_marks_canceled_lifecycle() -> None:
     canceled_runs: list[dict[str, Any]] = []
-    status: dict[str, Any] = {
-        "active": True,
-        "runId": "pipeline_1",
-        "stage": "fetch",
-        "progress": {"currentStep": 2, "totalSteps": 3, "percent": 67, "label": "Running fetch..."},
-        "startedAt": "2026-05-06T18:00:00Z",
-        "finishedAt": "",
-        "error": "",
-        "baselineOutputCount": 0,
-        "jobsPageLoadedCount": 0,
-    }
+    status: dict[str, Any] = _fixture_json("inline/bridge/test_pipeline_service_212.json")
     runtime = PipelineRuntime(active_run_id="pipeline_1")
     service = make_pipeline_service(
         pipeline_status=status,
@@ -577,14 +556,7 @@ def test_pipeline_completion_notifier_fires_once_for_long_terminal_run() -> None
             calls, payload, {"notified": True, "reason": "notified", "hwnd": 101}
         ),
     )
-    service._status.update(
-        {
-            "runId": "pipeline_1",
-            "startedAt": "2026-05-06T19:00:00Z",
-            "baselineOutputCount": 0,
-            "jobsPageLoadedCount": 0,
-        }
-    )
+    service._status.update(_fixture_json("inline/bridge/test_pipeline_service_581.json"))
 
     service._set_completed(status="ok", final_output_count=5)
     service._set_completed(status="ok", final_output_count=5)
@@ -632,14 +604,7 @@ def test_pipeline_completion_notifier_skips_short_terminal_run() -> None:
         now_iso=lambda: "2026-05-06T19:00:59Z",
         pipeline_completion_notifier=lambda payload: calls.append(payload),
     )
-    service._status.update(
-        {
-            "runId": "pipeline_1",
-            "startedAt": "2026-05-06T19:00:00Z",
-            "baselineOutputCount": 0,
-            "jobsPageLoadedCount": 0,
-        }
-    )
+    service._status.update(_fixture_json("inline/bridge/test_pipeline_service_581.json"))
 
     service._set_completed(status="ok", final_output_count=5)
 
@@ -718,12 +683,9 @@ def test_run_fetch_stage_refreshes_discovery_report_counts_after_terminal_report
     service = make_pipeline_service(
         pipeline_status={"runId": "pipeline_1", "stage": "fetch"},
         control_data_dir=tmp_path,
-        start_fetcher_task=lambda _payload: {
-            "started": True,
-            "runId": "fetch_1",
-            "startedAt": "2026-05-06T18:00:00Z",
-            "pid": 4321,
-        },
+        start_fetcher_task=lambda _payload: _fixture_json(
+            "inline/bridge/test_pipeline_service_721.json"
+        ),
         refresh_discovery_report_counts=refresh,
     )
     service._attach_lifecycle_child_row = lambda **kwargs: None  # type: ignore[method-assign]
@@ -740,12 +702,9 @@ def test_run_fetch_stage_records_child_owner_pid(tmp_path: Path) -> None:
     service = make_pipeline_service(
         pipeline_status={"runId": "pipeline_1", "stage": "fetch"},
         control_data_dir=tmp_path,
-        start_fetcher_task=lambda _payload: {
-            "started": True,
-            "runId": "fetch_1",
-            "startedAt": "2026-05-06T18:00:00Z",
-            "pid": 4321,
-        },
+        start_fetcher_task=lambda _payload: _fixture_json(
+            "inline/bridge/test_pipeline_service_721.json"
+        ),
     )
     service._attach_lifecycle_child_row = lambda **kwargs: append_and_return(  # type: ignore[method-assign]
         attached, kwargs, None

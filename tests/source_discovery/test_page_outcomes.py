@@ -11,6 +11,7 @@ from src.source_discovery.page_outcomes import (
     classify_recovery_page_with_strategy,
     static_page_outcome_builders,
 )
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _context() -> FetchedPageContext:
@@ -168,11 +169,7 @@ def test_static_page_outcome_builders_create_common_callbacks() -> None:
 
 def test_page_outcome_no_candidate_can_emit_recovery_request_and_fallback() -> None:
     def analyze_page(**_kwargs):
-        return {
-            "provider_candidates": [],
-            "explicit_careers_url": "",
-            "generic_static_candidate": None,
-        }
+        return _fixture_json("inline/source_discovery/test_gamedevmap_page_outcomes_103.json")
 
     outcome = classify_fetched_page(
         _context(),
@@ -188,20 +185,13 @@ def test_page_outcome_no_candidate_can_emit_recovery_request_and_fallback() -> N
     assert outcome.static_candidates == []
     assert outcome.recovery_requests == [{"url": "https://studio.example.com/"}]
     assert outcome.fallback_static_candidates == [
-        {
-            "key": "https://studio.example.com/",
-            "candidate": {"adapter": "static", "listing_url": "https://studio.example.com/"},
-        }
+        _fixture_json("inline/source_discovery/test_page_outcomes_191.json")
     ]
 
 
 def test_page_outcome_strategy_preserves_callbacks_and_recovery_flow() -> None:
     def analyze_page(**_kwargs):
-        return {
-            "provider_candidates": [],
-            "explicit_careers_url": "",
-            "generic_static_candidate": None,
-        }
+        return _fixture_json("inline/source_discovery/test_gamedevmap_page_outcomes_103.json")
 
     strategy = PageOutcomeStrategy(
         provider_rows=_provider_rows,
@@ -220,10 +210,7 @@ def test_page_outcome_strategy_preserves_callbacks_and_recovery_flow() -> None:
 
     assert outcome.recovery_requests == [{"url": "https://studio.example.com/"}]
     assert outcome.fallback_static_candidates == [
-        {
-            "key": "https://studio.example.com/",
-            "candidate": {"adapter": "static", "listing_url": "https://studio.example.com/"},
-        }
+        _fixture_json("inline/source_discovery/test_page_outcomes_191.json")
     ]
 
 
@@ -256,11 +243,7 @@ def test_page_outcome_strategy_preserves_custom_analysis_and_bad_provider_filter
 
 def test_recovery_page_outcome_never_emits_fallback_candidates() -> None:
     def analyze_page(**_kwargs):
-        return {
-            "provider_candidates": [],
-            "explicit_careers_url": "",
-            "generic_static_candidate": None,
-        }
+        return _fixture_json("inline/source_discovery/test_gamedevmap_page_outcomes_103.json")
 
     outcome = classify_recovery_page(
         _context(),
@@ -277,11 +260,7 @@ def test_recovery_page_outcome_never_emits_fallback_candidates() -> None:
 
 def test_recovery_page_outcome_strategy_never_uses_fallback_or_recovery_request() -> None:
     def analyze_page(**_kwargs):
-        return {
-            "provider_candidates": [],
-            "explicit_careers_url": "",
-            "generic_static_candidate": None,
-        }
+        return _fixture_json("inline/source_discovery/test_gamedevmap_page_outcomes_103.json")
 
     outcome = classify_recovery_page_with_strategy(
         _context(),

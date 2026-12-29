@@ -1,0 +1,14 @@
+[
+  {
+    "source": "greenhouse:slug:studio-one",
+    "sourceJobId": "gh-1",
+    "jobLink": "https://example.com/jobs/1",
+    "adapter": "greenhouse"
+  },
+  {
+    "source": "greenhouse:slug:studio-one",
+    "sourceJobId": "gh-1",
+    "jobLink": "https://example.com/jobs/1",
+    "adapter": "greenhouse"
+  }
+]

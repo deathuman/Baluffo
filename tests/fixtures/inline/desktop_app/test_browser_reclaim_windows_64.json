@@ -1,0 +1,7 @@
+{
+  "service": "baluffo-bridge",
+  "desktopMode": true,
+  "owner": {
+    "token": "owner-token"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "Next Level Games (Manual Website)",
+  "studio": "Next Level Games",
+  "adapter": "static",
+  "pages": [
+    "https://nextlevelgames.com/jobs-at-next-level-games-subsidiary-of-nintendo-co-ltd/"
+  ],
+  "enabledByDefault": true
+}

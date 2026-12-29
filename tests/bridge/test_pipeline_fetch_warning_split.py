@@ -74,11 +74,9 @@ def test_pipeline_completes_without_fetch_warning_for_one_error_in_large_run() -
             "runId": "fetch_1",
             "startedAt": "2026-05-06T18:05:00Z",
         },
-        start_sync_task=lambda _action, **_kwargs: {
-            "started": True,
-            "runId": "sync_1",
-            "startedAt": "2026-05-06T18:40:00Z",
-        },
+        start_sync_task=lambda _action, **_kwargs: _fixture_json(
+            "inline/bridge/test_pipeline_fetch_warning_split_77.json"
+        ),
         wait_for_sync_completion=lambda _run_id, _timeout_s: {"status": "ok", "summary": {}},
         finish_lifecycle_run=lambda run_id, task_type, **kwargs: append_and_return(
             finished_runs, {"runId": run_id, "taskType": task_type, **kwargs}, {}

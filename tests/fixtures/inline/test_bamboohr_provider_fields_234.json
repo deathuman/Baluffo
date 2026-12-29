@@ -1,0 +1,16 @@
+[
+  {
+    "id": "bamboohr:api_url:https://good.bamboohr.com/careers/list",
+    "name": "good.bamboohr.com (bamboohr)",
+    "studio": "good.bamboohr.com",
+    "adapter": "bamboohr",
+    "listing_url": "https://good.bamboohr.com/careers"
+  },
+  {
+    "id": "bamboohr:api_url:https://mrsw.bamboohr.com/careers/list",
+    "name": "mrsw.bamboohr.com (bamboohr)",
+    "studio": "mrsw.bamboohr.com",
+    "adapter": "bamboohr",
+    "listing_url": "https://mrsw.bamboohr.com/careers"
+  }
+]

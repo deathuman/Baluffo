@@ -1,0 +1,9 @@
+{
+  "runId": "fetch_prev",
+  "status": "ok",
+  "startedAt": "s1",
+  "finishedAt": "f1",
+  "summary": {
+    "preservedPreviousOutput": false
+  }
+}

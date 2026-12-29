@@ -161,15 +161,7 @@ def test_provider_migration_pending_candidates_without_fetch_warns(tmp_path: Pat
     _write_json(data_dir / "source-registry-active.json", [])
     _write_json(
         data_dir / "source-registry-pending.json",
-        [
-            {
-                "id": "provider:not-fetched",
-                "name": "Not Fetched Provider",
-                "adapter": "greenhouse",
-                "pendingReason": "provider_migration_candidate",
-                "migrationSourceIdentity": "static:not-fetched",
-            }
-        ],
+        [_fixture_json("inline/test_source_policy_soak_report_provider_activation_165.json")],
     )
 
     report = soak.build_soak_report(data_dir)
@@ -233,10 +225,7 @@ def test_provider_migration_activation_computes_stale_report_staging_diagnostics
     _write_json(data_dir / "source-registry-pending.json", [])
     _write_json(
         data_dir / "source-discovery-report.json",
-        {
-            "summary": {"queuedCandidateCount": 1},
-            "candidateReview": {},
-        },
+        _fixture_json("inline/test_source_policy_soak_report_provider_activation_236.json"),
     )
     _write_json(
         data_dir / "source-discovery-candidates.json",
@@ -277,10 +266,7 @@ def test_provider_coverage_next_action_prioritizes_stale_staging_over_review_can
     _write_json(data_dir / "jobs-fetch-report.json", {})
     _write_json(
         data_dir / "source-discovery-report.json",
-        {
-            "summary": {"queuedCandidateCount": 1},
-            "candidateReview": {},
-        },
+        _fixture_json("inline/test_source_policy_soak_report_provider_activation_236.json"),
     )
     _write_json(
         data_dir / "source-discovery-candidates.json",
@@ -288,20 +274,7 @@ def test_provider_coverage_next_action_prioritizes_stale_staging_over_review_can
     )
     _write_json(
         data_dir / "source-registry-active.json",
-        [
-            {
-                "id": "smartrecruiters:company_id:cdprojektred",
-                "name": "CDPR Provider",
-                "adapter": "smartrecruiters",
-                "company_id": "CDPROJEKTRED",
-            },
-            {
-                "id": "static:cdpr",
-                "name": "CDPR Static",
-                "adapter": "static",
-                "listing_url": "https://www.cdprojektred.com/en/jobs",
-            },
-        ],
+        _fixture_json("inline/test_source_policy_soak_report_backfill_21.json"),
     )
     _write_json(data_dir / "source-registry-pending.json", [])
 
@@ -404,15 +377,7 @@ def test_provider_coverage_next_action_fetches_unfetched_pending_candidates(
     _write_json(data_dir / "source-registry-active.json", [])
     _write_json(
         data_dir / "source-registry-pending.json",
-        [
-            {
-                "id": "provider:not-fetched",
-                "name": "Not Fetched Provider",
-                "adapter": "greenhouse",
-                "pendingReason": "provider_migration_candidate",
-                "migrationSourceIdentity": "static:not-fetched",
-            }
-        ],
+        [_fixture_json("inline/test_source_policy_soak_report_provider_activation_165.json")],
     )
 
     report = soak.build_soak_report(data_dir)

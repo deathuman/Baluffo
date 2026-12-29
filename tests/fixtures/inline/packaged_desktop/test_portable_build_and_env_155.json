@@ -1,0 +1,14 @@
+[
+  {
+    "name": "chrome",
+    "path": "C:/Chrome/chrome.exe"
+  },
+  {
+    "name": "brave",
+    "path": "C:/Brave/brave.exe"
+  },
+  {
+    "name": "msedge",
+    "path": "C:/Edge/msedge.exe"
+  }
+]

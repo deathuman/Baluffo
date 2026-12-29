@@ -11,6 +11,7 @@ import pytest
 from src.jobs import finalize_reports, pipeline_finalize
 from src.jobs.finalize_availability import _previous_availability_health
 from src.jobs.pipeline_bootstrap import build_pipeline_paths
+from tests.helpers.job_fixtures import _fixture_json
 
 
 @dataclass(frozen=True)
@@ -441,12 +442,9 @@ def test_finalize_records_dead_listing_quarantine_and_reports_counts(
         },
     )
 
-    assert report["deadListingQuarantine"] == {
-        "deadListingRows": 1,
-        "quarantined": 1,
-        "newlyQuarantined": 1,
-        "storeEntries": 1,
-    }
+    assert report["deadListingQuarantine"] == _fixture_json(
+        "inline/source_discovery/test_probe_failure_memory_178.json"
+    )
     store = json.loads(
         (tmp_path / "source-discovery-probe-failures.json").read_text(encoding="utf-8")
     )
@@ -499,12 +497,9 @@ def test_finalize_pipeline_run_writes_terminal_outputs_and_report_shape(
     assert json.loads(paths.report_path.read_text(encoding="utf-8")) == report
     # The failed report reads these flags, so the success path records them;
     # without this it would report that a failed run replaced nothing.
-    assert calls["task_runtime"].written_outputs == {
-        "json": True,
-        "lightJson": True,
-        "availabilityHistory": True,
-        "availabilitySweepPlan": True,
-    }
+    assert calls["task_runtime"].written_outputs == _fixture_json(
+        "inline/test_pipeline_finalize_terminal_harness_502.json"
+    )
 
     assert report["schemaVersion"] == pipeline_finalize.SCHEMA_VERSION
     assert report["runId"] == "fetch_1"
@@ -576,12 +571,9 @@ def test_finalize_pipeline_run_writes_terminal_outputs_and_report_shape(
     assert sidecar["sources"][0]["name"] == "source_1"
     assert report["sourceFamilies"][0]["loss"]["finalOutput"] == 1
     assert report["sourceFamilies"][0]["loss"]["dedupMerged"] == 0
-    assert report["outputs"]["changed"] == {
-        "json": True,
-        "lightJson": True,
-        "availabilityHistory": True,
-        "availabilitySweepPlan": True,
-    }
+    assert report["outputs"]["changed"] == _fixture_json(
+        "inline/test_pipeline_finalize_terminal_harness_502.json"
+    )
     assert report["dedupReviewStateExport"] == {
         "status": "ok",
         "artifactPath": str(paths.dedup_review_state_path),
@@ -757,12 +749,9 @@ def test_finalize_pipeline_run_restores_prior_provider_overlap_state_for_dynamic
             }
         ],
         source_state_rows={
-            "dynamic_provider": {
-                "name": "dynamic_provider",
-                "provider": "greenhouse",
-                "lastKeptCount": 12,
-                "prior": True,
-            }
+            "dynamic_provider": _fixture_json(
+                "inline/test_pipeline_finalize_terminal_harness_760.json"
+            )
         },
         detailed_source_rows=[
             {
@@ -785,9 +774,6 @@ def test_finalize_pipeline_run_restores_prior_provider_overlap_state_for_dynamic
 
     assert report["providerStaticOverlap"] == {"overlapCount": 1}
     assert captured["source_rows"][0]["name"] == "dynamic_provider"
-    assert captured["source_state_rows"]["dynamic_provider"] == {
-        "name": "dynamic_provider",
-        "provider": "greenhouse",
-        "lastKeptCount": 12,
-        "prior": True,
-    }
+    assert captured["source_state_rows"]["dynamic_provider"] == _fixture_json(
+        "inline/test_pipeline_finalize_terminal_harness_760.json"
+    )

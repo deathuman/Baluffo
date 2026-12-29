@@ -8,6 +8,11 @@ from src import admin_bridge
 from src.bridge import ops_task_fetch_live as ops_task_fetch_live_mod
 from src.bridge.task_abort_evidence import repair_fetch_canceled_evidence
 from tests.admin._runtime_helpers import active_progress, fetch_report, task_live_payload
+from tests.helpers.inline_admin_builders import (
+    make_admin_test_admin_bridge_task_live_summary_157,
+    make_admin_test_admin_bridge_task_live_summary_508,
+)
+from tests.helpers.job_fixtures import _fixture_json
 
 pytestmark = pytest.mark.usefixtures("admin_bridge_entrypoint_root")
 
@@ -129,23 +134,9 @@ def test_get_task_live_payload_prefers_writing_outputs_summary_sidecar() -> None
     stale_progress = active_progress(
         "execute_sources",
         "Executing sources",
-        {
-            "resolvedSources": 10,
-            "sourceCount": 10,
-            "runningTasks": 0,
-            "queuedTasks": 0,
-            "outputCount": 100,
-            "failedSources": 0,
-            "completedTasks": 10,
-        },
+        _fixture_json("inline/admin/test_admin_bridge_task_live_summary_132.json"),
     )
-    summary = {
-        "successfulSources": 10,
-        "failedSources": 0,
-        "excludedSources": 0,
-        "outputCount": 100,
-        "sourceCount": 10,
-    }
+    summary = _fixture_json("inline/admin/test_admin_bridge_task_live_summary_142.json")
     _start_fetch_lifecycle(
         run_id=run_id,
         started_at=started_at,
@@ -154,16 +145,7 @@ def test_get_task_live_payload_prefers_writing_outputs_summary_sidecar() -> None
     )
     admin_bridge.save_json_atomic(
         admin_bridge.JOBS_FETCH_TASKS_PATH,
-        {
-            "taskType": "fetch",
-            "runId": run_id,
-            "startedAt": started_at,
-            "status": "running",
-            "active": True,
-            "taskProgress": stale_progress,
-            "workItems": [],
-            "recentEvents": [],
-        },
+        make_admin_test_admin_bridge_task_live_summary_157(run_id, started_at, stale_progress),
     )
     admin_bridge.save_json_atomic(
         admin_bridge.JOBS_FETCH_REPORT_PATH.with_name("jobs-fetch-report-summary.json"),
@@ -199,23 +181,9 @@ def test_get_task_live_payload_prefers_finalizing_sources_summary_sidecar() -> N
     stale_progress = active_progress(
         "executing_sources",
         "Executing sources",
-        {
-            "resolvedSources": 10,
-            "sourceCount": 10,
-            "runningTasks": 0,
-            "queuedTasks": 0,
-            "outputCount": 100,
-            "failedSources": 0,
-            "completedTasks": 10,
-        },
+        _fixture_json("inline/admin/test_admin_bridge_task_live_summary_132.json"),
     )
-    summary = {
-        "successfulSources": 10,
-        "failedSources": 0,
-        "excludedSources": 0,
-        "outputCount": 100,
-        "sourceCount": 10,
-    }
+    summary = _fixture_json("inline/admin/test_admin_bridge_task_live_summary_142.json")
     _start_fetch_lifecycle(
         run_id=run_id,
         started_at=started_at,
@@ -224,16 +192,7 @@ def test_get_task_live_payload_prefers_finalizing_sources_summary_sidecar() -> N
     )
     admin_bridge.save_json_atomic(
         admin_bridge.JOBS_FETCH_TASKS_PATH,
-        {
-            "taskType": "fetch",
-            "runId": run_id,
-            "startedAt": started_at,
-            "status": "running",
-            "active": True,
-            "taskProgress": stale_progress,
-            "workItems": [],
-            "recentEvents": [],
-        },
+        make_admin_test_admin_bridge_task_live_summary_157(run_id, started_at, stale_progress),
     )
     admin_bridge.save_json_atomic(
         admin_bridge.JOBS_FETCH_REPORT_PATH.with_name("jobs-fetch-report-summary.json"),
@@ -505,17 +464,9 @@ def test_get_task_live_payload_fetch_terminal_failed_reports_partial_output_and_
     )
     admin_bridge.save_json_atomic(
         admin_bridge.JOBS_FETCH_TASKS_PATH,
-        {
-            "taskType": "fetch",
-            "runId": run_id,
-            "startedAt": started_at,
-            "status": "failed",
-            "active": False,
-            "finishedAt": finished_at,
-            "heartbeatAt": terminal_heartbeat_at,
-            "summary": summary,
-            "taskProgress": terminal_progress,
-        },
+        make_admin_test_admin_bridge_task_live_summary_508(
+            run_id, started_at, finished_at, terminal_heartbeat_at, summary, terminal_progress
+        ),
     )
 
     for payload in (task_live_payload("fetch", summary=True), task_live_payload("fetch")):
@@ -602,17 +553,9 @@ def test_get_task_live_payload_fetch_terminal_failed_without_output_discards_sta
     )
     admin_bridge.save_json_atomic(
         admin_bridge.JOBS_FETCH_TASKS_PATH,
-        {
-            "taskType": "fetch",
-            "runId": run_id,
-            "startedAt": started_at,
-            "status": "failed",
-            "active": False,
-            "finishedAt": finished_at,
-            "heartbeatAt": terminal_heartbeat_at,
-            "summary": summary,
-            "taskProgress": terminal_progress,
-        },
+        make_admin_test_admin_bridge_task_live_summary_508(
+            run_id, started_at, finished_at, terminal_heartbeat_at, summary, terminal_progress
+        ),
     )
 
     for payload in (task_live_payload("fetch", summary=True), task_live_payload("fetch")):

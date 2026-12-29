@@ -1,6 +1,7 @@
 import pytest
 
 from src.jobs.adapters.plugins.static import nintendo_csod
+from tests.helpers.job_fixtures import _fixture_json
 
 from ._helpers import ats_wrappers, frontier, jf, sheet_studios
 
@@ -51,12 +52,7 @@ def test_sheet_studios_uses_shared_static_fetch_helper_for_listing_and_details()
         retries=0,
         backoff_s=0.0,
         pages=["https://www.tetherstudios.com/careers"],
-        source_row={
-            "name": "Tether Studios (Sheet)",
-            "studio": "Tether Studios",
-            "company": "Tether Studios",
-            "id": "static:listing_url:https://www.tetherstudios.com/careers",
-        },
+        source_row=_fixture_json("inline/jobs_static/test_rendered_cards_sheet_studios_113.json"),
         parse_jobpostings_from_html=jf.parse_jobpostings_from_html,
         fetch_html_cached=fake_fetch_html_cached,
     )
@@ -108,12 +104,9 @@ def test_static_listing_plugin_fetch_fallback_does_not_swallow_unexpected_runtim
 
 
 def test_sheet_studios_fetch_fallback_does_not_swallow_unexpected_runtime_bug() -> None:
-    source_row: dict[str, object] = {
-        "name": "Tether Studios (Sheet)",
-        "studio": "Tether Studios",
-        "company": "Tether Studios",
-        "id": "static:listing_url:https://www.tetherstudios.com/careers",
-    }
+    source_row: dict[str, object] = _fixture_json(
+        "inline/jobs_static/test_rendered_cards_sheet_studios_113.json"
+    )
 
     def broken_fetch(_url: str, _timeout_s: int) -> str:
         raise RuntimeError("unexpected sheet studios fetch bug")

@@ -16,20 +16,12 @@ from src.pipeline_io import write_atomic_if_changed
 from src.shared.json_io import read_json
 from src.storage import BaluffoStore, JobRuntimeStore
 from src.storage.job_runtime import jobs_feed_content_hash
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
-_REFRESH_JOB: dict[str, object] = {
-    "title": "Engine Programmer",
-    "company": "Refresh Studio",
-    "city": "Remote",
-    "country": "Remote",
-    "workType": "Remote",
-    "contractType": "Full-time",
-    "jobLink": "https://example.com/refresh/engine-programmer",
-    "sector": "Game",
-    "sourceJobId": "refresh-1",
-    "postedAt": "2026-03-01",
-}
+_REFRESH_JOB: dict[str, object] = _fixture_json(
+    "inline/test_jobs_fetcher_pipeline_incremental_21.json"
+)
 
 
 def _once_loader(calls: dict[str, int], job: dict[str, object] = _REFRESH_JOB) -> SourceLoader:
@@ -179,20 +171,7 @@ def test_run_pipeline_force_refresh_all_bypasses_incremental_skip() -> None:
 
     def ok_loader(**_: object):
         calls["count"] += 1
-        return [
-            {
-                "title": "Engine Programmer",
-                "company": "Refresh Studio",
-                "city": "Remote",
-                "country": "Remote",
-                "workType": "Remote",
-                "contractType": "Full-time",
-                "jobLink": "https://example.com/refresh/engine-programmer",
-                "sector": "Game",
-                "sourceJobId": "refresh-1",
-                "postedAt": "2026-03-01",
-            }
-        ]
+        return [_fixture_json("inline/test_jobs_fetcher_pipeline_incremental_21.json")]
 
     with workspace_tmpdir("jobs-fetcher-force-refresh") as tmp:
         out = Path(tmp)
@@ -421,10 +400,9 @@ def test_real_pipeline_unchanged_feed_keeps_the_same_sqlite_generation() -> None
             first_hash = jobs_feed_content_hash(runtime.current_rows())
             first_sqlite_last_seen = runtime.current_rows()[0]["lastSeenAt"]
             assert generation
-            assert [item["code"] for item in diagnostics if item["surface"] == "jobsFeed"] == [
-                "jobs_feed_sqlite_export_written",
-                "jobs_feed_projection_match",
-            ]
+            assert [
+                item["code"] for item in diagnostics if item["surface"] == "jobsFeed"
+            ] == _fixture_json("inline/bridge/test_task_launch_jobs_feed_219.json")
 
             diagnostics.clear()
             loader_rows = [_pipeline_feed_row(1, last_seen="2026-05-12T11:00:00Z")]

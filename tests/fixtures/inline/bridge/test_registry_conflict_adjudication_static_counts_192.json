@@ -1,0 +1,6 @@
+{
+  "id": "static:listing_url:https://studio.example/work-with-us",
+  "adapter": "static",
+  "listing_url": "https://studio.example/work-with-us",
+  "name": "Studio"
+}

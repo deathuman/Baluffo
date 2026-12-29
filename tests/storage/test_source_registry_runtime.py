@@ -10,6 +10,7 @@ from src.storage.source_registry_runtime import (
     source_registry_state_hash,
     source_registry_tombstone_hash,
 )
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -178,11 +179,9 @@ def test_source_registry_empty_state_summary_and_publish_guard() -> None:
             assert runtime.current_generation() == ""
             assert runtime.current_state() == {"active": [], "pending": [], "rejected": []}
             assert runtime.current_tombstones() == {}
-            assert runtime.state_for_generation("") == {
-                "active": [],
-                "pending": [],
-                "rejected": [],
-            }
+            assert runtime.state_for_generation("") == _fixture_json(
+                "inline/bridge/test_sync_service_14.json"
+            )
             assert runtime.tombstones_for_generation("") == {}
             assert runtime.current_summary() == {
                 "generation": "",

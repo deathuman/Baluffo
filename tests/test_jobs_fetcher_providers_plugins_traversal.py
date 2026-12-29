@@ -4,6 +4,8 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from tests.helpers.job_fixtures import _fixture_json
+
 
 def test_hrmos_plugin_extracts_listing_rows_without_detail_fetch() -> None:
     from src.jobs.adapters.plugins.static import hrmos
@@ -228,12 +230,7 @@ def test_choose_detail_traversal_mode_static_detail_policy_cases() -> None:
     from src.jobs.adapters.static_runtime_support import build_static_source_runtime_config
 
     climax_state_rows = {
-        "static_source::climax": {
-            "lastDetailPagesVisited": 42,
-            "lastKeptCount": 1,
-            "lastDurationMs": 52000,
-            "lastDetailYieldPct": 2,
-        }
+        "static_source::climax": _fixture_json("inline/test_jobs_fetcher_637.json")
     }
     cases = [
         (

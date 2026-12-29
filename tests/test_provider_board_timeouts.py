@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -21,29 +21,13 @@ from src.shared.fetch_report_normalization_detail import normalize_jobs_fetch_re
 from src.shared.fetch_report_normalization_primitives import (
     normalize_jobs_fetch_report_source_row_base,
 )
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _workable_entries() -> list[dict[str, object]]:
-    return [
-        {
-            "id": "workable:slow",
-            "name": "slow-board (Workable)",
-            "studio": "Slow Studio",
-            "api_url": "https://apply.workable.com/api/v1/widget/accounts/slow?details=true",
-        },
-        {
-            "id": "workable:fast-a",
-            "name": "fast-a (Workable)",
-            "studio": "Fast A",
-            "api_url": "https://apply.workable.com/api/v1/widget/accounts/fast-a?details=true",
-        },
-        {
-            "id": "workable:fast-b",
-            "name": "fast-b (Workable)",
-            "studio": "Fast B",
-            "api_url": "https://apply.workable.com/api/v1/widget/accounts/fast-b?details=true",
-        },
-    ]
+    return cast(
+        list[dict[str, object]], _fixture_json("inline/test_provider_board_family_details_15.json")
+    )
 
 
 def _bamboohr_entries() -> list[dict[str, object]]:
@@ -377,7 +361,4 @@ def test_repeated_provider_board_error_parks_by_existing_circuit_breaker() -> No
         adapter="bamboohr",
         respect_quarantine=True,
     )
-    assert decision == {
-        "cacheDecision": "cooldown_skip",
-        "cacheDecisionReason": "circuit_breaker_active",
-    }
+    assert decision == _fixture_json("inline/jobs/test_per_board_results_206.json")

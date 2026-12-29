@@ -15,6 +15,7 @@ from typing import Any
 
 from src import admin_bridge
 from src.bridge import storage_health
+from tests.helpers.job_fixtures import _fixture_json
 
 # The container gateway replaces a summary slower than this with its degraded stub.
 _GATEWAY_CONTROL_CUTOFF_S = 0.75
@@ -96,17 +97,7 @@ def test_dashboard_summary_keeps_the_storage_alert_and_matches_fetch_kpis(
     _seed_recent_runs()
     _patch_storage(
         monkeypatch,
-        {
-            "healthy": False,
-            "quickCheck": "*** in database main ***",
-            "quickCheckDeferred": False,
-            "unhealthyReason": {
-                "code": "integrity_check",
-                "message": "malformed database",
-                "at": "2026-11-15T10:51:49+00:00",
-            },
-            "walMaintenance": {"status": "ok"},
-        },
+        _fixture_json("inline/admin/test_admin_bridge_ops_health_235.json"),
     )
     _patch_browser_health(monkeypatch, {})
 

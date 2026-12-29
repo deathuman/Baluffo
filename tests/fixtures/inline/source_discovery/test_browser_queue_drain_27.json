@@ -1,0 +1,6 @@
+{
+  "blockedCategories": [],
+  "activeAuditTtlMinutes": 360,
+  "validatedStaticQueueCap": 500,
+  "validatedStaticDomainCap": 8
+}

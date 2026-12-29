@@ -25,6 +25,8 @@ from typing import Any
 
 import pytest
 
+from tests.helpers.job_fixtures import _fixture_json
+
 _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
@@ -208,13 +210,7 @@ def test_a_page_the_source_lists_is_named_as_page_work() -> None:
 def test_a_detail_cap_is_declared_with_counts_and_no_urls() -> None:
     """Unity's real numbers from the 1800s-clock epoch: a cap drop is a count, not a URL."""
 
-    row = _static_row(
-        stats={
-            "candidate_links_found": 136,
-            "detail_pages_visited": 19,
-            "detail_pages_skipped_by_adaptive_stop": 1197,
-        }
-    )
+    row = _static_row(stats=_fixture_json("inline/tools/test_corpus_referee_verdict_145.json"))
     report = truncation.audit(rows=[], requested_urls=[], sources=[row])
 
     (finding,) = report["staticSources"]

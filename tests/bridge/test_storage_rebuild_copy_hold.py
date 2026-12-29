@@ -7,6 +7,10 @@ from pathlib import Path
 from src.bridge import storage_reclaim_space
 from src.bridge.storage_rebuild import StorageRebuildJob
 from src.storage.current_feed_rebuild import CurrentFeedRebuildError
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_storage_rebuild_copy_hold_43,
+)
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -40,23 +44,11 @@ def test_rebuild_holds_maintenance_for_the_copy(monkeypatch) -> None:
     )
     monkeypatch.setattr(
         "src.bridge.storage_rebuild.space_for_copy",
-        lambda *_args, **_kwargs: {
-            "requiredBytes": 1,
-            "measuredRequiredBytes": 1,
-            "freeBytes": 10 * 1024 * 1024 * 1024,
-            "relievedBytes": 0,
-            "artifactsRemoved": 0,
-            "databaseBytes": 1024,
-            "enough": True,
-        },
+        lambda *_args, **_kwargs: make_bridge_test_storage_rebuild_copy_hold_43(),
     )
     monkeypatch.setattr(
         "src.bridge.storage_rebuild.database_feed_state",
-        lambda _path: {
-            "currentGeneration": "generation-test",
-            "jobRowCount": 1,
-            "sourceRowCount": 1,
-        },
+        lambda _path: _fixture_json("inline/bridge/test_storage_rebuild_155.json"),
     )
     monkeypatch.setattr(
         "src.bridge.storage_rebuild.rebuild_current_feed_database",
@@ -146,23 +138,11 @@ def test_rebuild_teardown_surfaces_hold_failure_and_clears_thread_when_cleanup_f
     )
     monkeypatch.setattr(
         "src.bridge.storage_rebuild.space_for_copy",
-        lambda *_args, **_kwargs: {
-            "requiredBytes": 1,
-            "measuredRequiredBytes": 1,
-            "freeBytes": 10 * 1024 * 1024 * 1024,
-            "relievedBytes": 0,
-            "artifactsRemoved": 0,
-            "databaseBytes": 1024,
-            "enough": True,
-        },
+        lambda *_args, **_kwargs: make_bridge_test_storage_rebuild_copy_hold_43(),
     )
     monkeypatch.setattr(
         "src.bridge.storage_rebuild.database_feed_state",
-        lambda _path: {
-            "currentGeneration": "generation-test",
-            "jobRowCount": 1,
-            "sourceRowCount": 1,
-        },
+        lambda _path: _fixture_json("inline/bridge/test_storage_rebuild_155.json"),
     )
     monkeypatch.setattr(
         "src.bridge.storage_rebuild.rebuild_current_feed_database",

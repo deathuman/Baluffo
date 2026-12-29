@@ -11,6 +11,7 @@ from src import source_registry_io as srio
 from src import source_registry_io_journal as srio_journal
 from src import source_registry_io_paths as srio_paths
 from src.jobs.common.sources import load_registry_from_file
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -91,30 +92,7 @@ def test_registry_writes_target_runtime_file_without_mutating_seed() -> None:
 def test_save_json_atomic_splits_lean_registry_storage() -> None:
     with workspace_tmpdir("source-registry") as tmp:
         path = Path(tmp) / "source-registry-active.json"
-        payload = [
-            {
-                "id": "smartrecruiters:company_id:Gameloft",
-                "name": "Gameloft",
-                "adapter": "smartrecruiters",
-                "studio": "Gameloft",
-                "registryState": "active",
-                "pendingReason": "",
-                "stateChangedAt": "2026-04-01T00:00:00+00:00",
-                "stateChangedBy": "registry_migration_v2",
-                "lastPromotedAt": "2026-04-01T00:00:00+00:00",
-                "lastDemotedAt": "",
-                "candidateState": "live",
-                "enabledByDefault": True,
-                "approvedAt": "2026-04-01T00:00:00+00:00",
-                "approvedBy": "registry_migration_v2",
-                "liveAt": "2026-04-01T00:00:00+00:00",
-                "promotionLane": "structured_batch",
-                "promotionReason": "structured_batch_family",
-                "rankScore": 61,
-                "rankReasons": ["high_confidence"],
-                "company_id": "Gameloft",
-            }
-        ]
+        payload = [_fixture_json("inline/test_source_registry_seed_runtime_95.json")]
 
         sr.save_json_atomic(path, payload)
 
@@ -168,30 +146,7 @@ def test_save_json_atomic_skips_unchanged_lean_registry_payload(
 ) -> None:
     with workspace_tmpdir("source-registry") as tmp:
         path = Path(tmp) / "source-registry-active.json"
-        payload = [
-            {
-                "id": "smartrecruiters:company_id:Gameloft",
-                "name": "Gameloft",
-                "adapter": "smartrecruiters",
-                "studio": "Gameloft",
-                "registryState": "active",
-                "pendingReason": "",
-                "stateChangedAt": "2026-04-01T00:00:00+00:00",
-                "stateChangedBy": "registry_migration_v2",
-                "lastPromotedAt": "2026-04-01T00:00:00+00:00",
-                "lastDemotedAt": "",
-                "candidateState": "live",
-                "enabledByDefault": True,
-                "approvedAt": "2026-04-01T00:00:00+00:00",
-                "approvedBy": "registry_migration_v2",
-                "liveAt": "2026-04-01T00:00:00+00:00",
-                "promotionLane": "structured_batch",
-                "promotionReason": "structured_batch_family",
-                "rankScore": 61,
-                "rankReasons": ["high_confidence"],
-                "company_id": "Gameloft",
-            }
-        ]
+        payload = [_fixture_json("inline/test_source_registry_seed_runtime_95.json")]
 
         sr.save_json_atomic(path, payload)
 
@@ -218,10 +173,7 @@ def test_save_json_atomic_skips_unchanged_plain_object_payload(
 ) -> None:
     with workspace_tmpdir("source-registry") as tmp:
         path = Path(tmp) / "source-approval-state.json"
-        payload = {
-            "approvedSinceLastRun": 1,
-            "updatedAt": "2026-04-01T00:00:00+00:00",
-        }
+        payload = _fixture_json("inline/test_source_registry_46.json")
 
         sr.save_json_atomic(path, payload)
 
@@ -307,10 +259,7 @@ def test_required_json_snapshot_replace_retries_and_succeeds(
 ) -> None:
     with workspace_tmpdir("source-registry") as tmp:
         path = Path(tmp) / "source-approval-state.json"
-        payload = {
-            "approvedSinceLastRun": 1,
-            "updatedAt": "2026-04-01T00:00:00+00:00",
-        }
+        payload = _fixture_json("inline/test_source_registry_46.json")
         real_replace = srio.os.replace
         calls = 0
 
@@ -338,10 +287,7 @@ def test_required_json_snapshot_replace_persistent_failure_raises(
 ) -> None:
     with workspace_tmpdir("source-registry") as tmp:
         path = Path(tmp) / "source-approval-state.json"
-        payload = {
-            "approvedSinceLastRun": 1,
-            "updatedAt": "2026-04-01T00:00:00+00:00",
-        }
+        payload = _fixture_json("inline/test_source_registry_46.json")
 
         monkeypatch.setattr(srio_paths, "_WRITE_RETRY_ATTEMPTS", 1)
         monkeypatch.setattr(srio_paths, "_WRITE_RETRY_BACKOFF_BASE_S", 0)

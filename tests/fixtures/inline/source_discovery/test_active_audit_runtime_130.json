@@ -1,0 +1,9 @@
+{
+  "url": "https://quiet.example",
+  "payload": {
+    "name": "Quiet",
+    "url": "https://quiet.example"
+  },
+  "ok": true,
+  "text": "<html>No jobs</html>"
+}

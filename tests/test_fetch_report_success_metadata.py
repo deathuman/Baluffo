@@ -17,6 +17,7 @@ from src.bridge.fetch_report_summary import (
 from src.shared import fetch_report_identity as identity_module
 from src.shared.fetch_report_identity import FETCH_REPORT_IDENTITY_PREFIX_BYTES
 from src.ship import jobs_first_run_state as feed_state
+from tests.helpers.job_fixtures import _fixture_json
 
 SUCCESS_SUMMARY = {"outputCount": 3, "sourceCount": 1}
 RUN_ID = "run-1"
@@ -429,15 +430,9 @@ def test_compact_summary_carries_environment_blocked_and_demand() -> None:
     assert compact["runtime"]["browserFallbackEnvironmentBlocked"] is True
     assert compact["runtime"]["browserFallbackEnvironmentBlockedSources"] == 7
     assert compact["runtime"]["browserFallbackQueueCount"] == 16
-    assert compact["runtime"]["browserFallbackDemand"] == {
-        "attempts": 0,
-        "refused": 0,
-        "pages": 0,
-        "servedWithHtml": 0,
-        "servedEmpty": 0,
-        "servedEmptyEnvironment": 0,
-        "servedEmptyPage": 0,
-    }
+    assert compact["runtime"]["browserFallbackDemand"] == _fixture_json(
+        "inline/test_browser_fallback_demand_accounting_170.json"
+    )
 
 
 def test_compact_summary_omits_absent_browser_fallback_health() -> None:

@@ -6,6 +6,7 @@ import pytest
 
 from src import admin_bridge
 from src.bridge import ops_task_fetch_live as fetch_live_mod
+from tests.helpers.job_fixtures import _fixture_json
 
 from ._admin_bridge_live_payloads_shared import (
     _setup_sparse_fetch_task_artifact_keeps_owner_active,
@@ -292,13 +293,7 @@ def test_get_task_live_payload_fetch_ignores_stale_task_artifact_and_uses_curren
             "completedTasks": 10,
         },
     )
-    summary = {
-        "successfulSources": 10,
-        "failedSources": 0,
-        "excludedSources": 0,
-        "outputCount": 34081,
-        "sourceCount": 551,
-    }
+    summary = _fixture_json("inline/admin/test_admin_bridge_live_fetch_payloads_295.json")
     admin_bridge.save_json_atomic(
         admin_bridge.TASK_STATE_PATH,
         {
@@ -313,14 +308,7 @@ def test_get_task_live_payload_fetch_ignores_stale_task_artifact_and_uses_curren
         task_progress=progress,
     )
     current_report["sources"] = [
-        {
-            "name": "Studio A",
-            "status": "running",
-            "adapter": "static",
-            "studio": "Studio A",
-            "keptCount": 17,
-            "durationMs": 26000,
-        }
+        _fixture_json("inline/admin/test_admin_bridge_live_fetch_payloads_316.json")
     ]
     admin_bridge.save_json_atomic(admin_bridge.JOBS_FETCH_REPORT_PATH, current_report)
     start_lifecycle_for_task(
@@ -388,13 +376,7 @@ def test_get_task_live_payload_fetch_supplements_current_run_detail_when_task_ar
             "completedTasks": 10,
         },
     )
-    summary = {
-        "successfulSources": 10,
-        "failedSources": 0,
-        "excludedSources": 0,
-        "outputCount": 34081,
-        "sourceCount": 551,
-    }
+    summary = _fixture_json("inline/admin/test_admin_bridge_live_fetch_payloads_295.json")
     admin_bridge.save_json_atomic(
         admin_bridge.TASK_STATE_PATH,
         {
@@ -409,14 +391,7 @@ def test_get_task_live_payload_fetch_supplements_current_run_detail_when_task_ar
         task_progress=progress,
     )
     report["sources"] = [
-        {
-            "name": "Studio A",
-            "status": "running",
-            "adapter": "static",
-            "studio": "Studio A",
-            "keptCount": 17,
-            "durationMs": 26000,
-        }
+        _fixture_json("inline/admin/test_admin_bridge_live_fetch_payloads_316.json")
     ]
     admin_bridge.save_json_atomic(admin_bridge.JOBS_FETCH_REPORT_PATH, report)
     start_lifecycle_for_task(

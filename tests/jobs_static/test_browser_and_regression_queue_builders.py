@@ -8,6 +8,7 @@ import pytest
 
 from src.exceptions import AdapterValidationError
 from src.jobs.browser_fallback import BrowserFallbackCircuitBreaker
+from tests.helpers.job_fixtures import _fixture_json
 
 from ._helpers import (
     FIXTURES_DIR,
@@ -597,15 +598,7 @@ def test_build_parser_regression_queue_uses_provider_url_for_greenhouse_boards()
             return url
 
     rows = jobs_reporting.build_parser_regression_queue(
-        [
-            {
-                "name": "greenhouse_boards",
-                "adapter": "greenhouse",
-                "status": "ok",
-                "failureBucket": "site_changed",
-                "providerUrl": "https://boards-api.greenhouse.io/v1/boards/guerrillagames/jobs?content=true",
-            }
-        ],
+        [_fixture_json("inline/jobs_static/test_browser_and_regression_queue_builders_601.json")],
         generated_at="2026-03-28T12:00:00+00:00",
         resolve_redirect_url=DummyRedirectResolver().resolve,
     )

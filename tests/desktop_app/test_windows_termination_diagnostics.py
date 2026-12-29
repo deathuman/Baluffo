@@ -64,11 +64,7 @@ def test_stale_bridge_reclaim_failure_includes_termination_diagnostics() -> None
         mock.patch.object(
             desktop_app,
             "get_baluffo_bridge_health",
-            return_value={
-                "service": "baluffo-bridge",
-                "desktopMode": True,
-                "owner": {"token": "owner-token"},
-            },
+            return_value=_fixture_json("inline/desktop_app/test_browser_reclaim_windows_64.json"),
         ),
         mock.patch.object(desktop_app, "_windows_process_image_matches", return_value=True),
         mock.patch.object(

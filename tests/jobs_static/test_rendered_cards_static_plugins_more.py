@@ -1,6 +1,8 @@
 """Tests for rendered cards and static plugins additional plugin behavior."""
 
 # ruff: noqa: F401
+from tests.helpers.job_fixtures import _fixture_json
+
 from ._helpers import (
     FIXTURES_DIR,
     AdapterPluginContext,
@@ -193,15 +195,7 @@ def test_run_static_studio_pages_source_globalstep_listing_only() -> None:
 def test_run_static_studio_pages_source_littlechicken_plugin_extracts_listing_cards() -> None:
     prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
     jobs_registry.STUDIO_SOURCE_REGISTRY = [
-        {
-            "name": "Little Chicken (Manual Website)",
-            "studio": "Little Chicken",
-            "adapter": "static",
-            "company": "Little Chicken",
-            "pages": ["https://www.littlechicken.nl/jobs/"],
-            "enabledByDefault": True,
-            "id": "static:listing_url:https://www.littlechicken.nl/jobs/",
-        }
+        _fixture_json("inline/jobs_static/test_rendered_cards_static_plugins_more_196.json")
     ]
     listing_html = """
         <article><h2>3D Artist Internship</h2><a href="/job/3d-artist-internship/">Read more</a></article>

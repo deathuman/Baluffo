@@ -1,0 +1,5 @@
+{
+  "id": "static:listing_url:https://studio.example/jobs",
+  "adapter": "static",
+  "listing_url": "https://studio.example/jobs"
+}

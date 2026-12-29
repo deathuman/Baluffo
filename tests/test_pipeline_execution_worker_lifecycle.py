@@ -15,6 +15,10 @@ from tests._pipeline_execution_shared import (
     make_parse_iso,
 )
 from tests.admin.conftest import admin_bridge_entrypoint_root  # noqa: F401
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_pipeline_execution_worker_lifecycle_47,
+    make_test_pipeline_execution_worker_lifecycle_96,
+)
 from tests.helpers.job_fixtures import _fixture_json
 
 
@@ -37,21 +41,10 @@ def test_run_worker_completes_after_long_active_fetch_wait(monkeypatch, tmp_path
 
     def load_json_object(path: Path, default: Any) -> Any:
         if path == discovery_report_path:
-            return {
-                "runId": "discovery_1",
-                "startedAt": "2026-03-22T12:00:00Z",
-                "finishedAt": "2026-03-22T12:00:01Z",
-            }
+            return _fixture_json("inline/test_pipeline_execution_worker_lifecycle_40.json")
         if path == fetch_report_path:
             report = fetch_reports.pop(0) if len(fetch_reports) > 1 else fetch_reports[0]
-            return {
-                **report,
-                "taskProgress": {
-                    "active": True,
-                    "phaseKey": "executing_sources",
-                    "counts": {"completedTasks": len(fetch_reports)},
-                },
-            }
+            return make_test_pipeline_execution_worker_lifecycle_47(report, len, fetch_reports)
         return default
 
     def get_projected_run_history():
@@ -93,15 +86,10 @@ def test_run_worker_completes_after_long_active_fetch_wait(monkeypatch, tmp_path
         wait_for_sync_completion=lambda x, y: {"status": "ok", "summary": {}},
         discovery_report_path=discovery_report_path,
         fetch_report_path=fetch_report_path,
-        trigger_discovery_task=lambda **kw: (
-            200,
-            {"started": True, "runId": "discovery_1", "startedAt": "2026-03-22T12:00:00Z"},
+        trigger_discovery_task=lambda **kw: make_test_pipeline_execution_worker_lifecycle_96(),
+        start_fetcher_task=lambda x: _fixture_json(
+            "inline/test_pipeline_execution_worker_lifecycle_100.json"
         ),
-        start_fetcher_task=lambda x: {
-            "started": True,
-            "runId": "fetch_1",
-            "startedAt": "2026-03-22T12:00:01Z",
-        },
         start_sync_task=lambda action, reason, automatic: {"started": True, "runId": "sync-123"},
         get_app_version=lambda: "1.0.0",
         get_projected_run_history=get_projected_run_history,
@@ -269,21 +257,10 @@ def test_run_worker_keeps_waiting_for_attached_fetch_child_while_live_evidence_r
 
     def load_json_object(path: Path, default: Any) -> Any:
         if path == discovery_report_path:
-            return {
-                "runId": "discovery_1",
-                "startedAt": "2026-03-22T12:00:00Z",
-                "finishedAt": "2026-03-22T12:00:01Z",
-            }
+            return _fixture_json("inline/test_pipeline_execution_worker_lifecycle_40.json")
         if path == fetch_report_path:
             report = fetch_reports.pop(0) if len(fetch_reports) > 1 else fetch_reports[0]
-            return {
-                **report,
-                "taskProgress": {
-                    "active": True,
-                    "phaseKey": "executing_sources",
-                    "counts": {"completedTasks": len(fetch_reports)},
-                },
-            }
+            return make_test_pipeline_execution_worker_lifecycle_47(report, len, fetch_reports)
         return default
 
     def bridge_log(level: str, message: str, **fields: Any) -> None:
@@ -302,10 +279,7 @@ def test_run_worker_keeps_waiting_for_attached_fetch_child_while_live_evidence_r
         wait_for_sync_completion=lambda x, y: {"status": "ok", "summary": {}},
         discovery_report_path=discovery_report_path,
         fetch_report_path=fetch_report_path,
-        trigger_discovery_task=lambda **kw: (
-            200,
-            {"started": True, "runId": "discovery_1", "startedAt": "2026-03-22T12:00:00Z"},
-        ),
+        trigger_discovery_task=lambda **kw: make_test_pipeline_execution_worker_lifecycle_96(),
         start_fetcher_task=lambda x: {
             "started": False,
             "alreadyRunning": True,
@@ -358,11 +332,7 @@ def test_run_worker_errors_when_fetch_owner_goes_inactive_without_terminal_repor
 
     def load_json_object(path: Path, default: Any) -> Any:
         if path == discovery_report_path:
-            return {
-                "runId": "discovery_1",
-                "startedAt": "2026-03-22T12:00:00Z",
-                "finishedAt": "2026-03-22T12:00:01Z",
-            }
+            return _fixture_json("inline/test_pipeline_execution_worker_lifecycle_40.json")
         if path == fetch_report_path:
             return {"runId": "fetch_1", "startedAt": "2026-03-22T12:00:01Z", "finishedAt": ""}
         return default
@@ -397,15 +367,10 @@ def test_run_worker_errors_when_fetch_owner_goes_inactive_without_terminal_repor
         wait_for_sync_completion=lambda x, y: {"status": "ok", "summary": {}},
         discovery_report_path=discovery_report_path,
         fetch_report_path=fetch_report_path,
-        trigger_discovery_task=lambda **kw: (
-            200,
-            {"started": True, "runId": "discovery_1", "startedAt": "2026-03-22T12:00:00Z"},
+        trigger_discovery_task=lambda **kw: make_test_pipeline_execution_worker_lifecycle_96(),
+        start_fetcher_task=lambda x: _fixture_json(
+            "inline/test_pipeline_execution_worker_lifecycle_100.json"
         ),
-        start_fetcher_task=lambda x: {
-            "started": True,
-            "runId": "fetch_1",
-            "startedAt": "2026-03-22T12:00:01Z",
-        },
         start_sync_task=lambda action, reason, automatic: {"started": True, "runId": "sync-123"},
         get_app_version=lambda: "1.0.0",
         get_projected_run_history=get_projected_run_history,

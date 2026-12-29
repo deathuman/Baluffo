@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from tests.helpers.guardrails import stub_other_compat_checks
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.json_files import write_text_file
 from tools.repo_health import desktop_updater_root_dependency_inventory as inventory
 from tools.repo_health import repo_guardrails
@@ -113,10 +114,7 @@ def test_inventory_classifies_facade_monkeypatch_compatibility(
 ) -> None:
     _write_tracked_modules(
         tmp_path,
-        release="""
-        def path(module):
-            return module.fetch_json("https://example.invalid")
-        """,
+        release=_fixture_json("inline/test_desktop_updater_root_dependency_inventory_116.json"),
     )
     _write(
         tmp_path,
@@ -152,10 +150,7 @@ def test_inventory_ignores_unrelated_updater_monkeypatches(
 ) -> None:
     _write_tracked_modules(
         tmp_path,
-        release="""
-        def path(module):
-            return module.fetch_json("https://example.invalid")
-        """,
+        release=_fixture_json("inline/test_desktop_updater_root_dependency_inventory_116.json"),
     )
     _write(
         tmp_path,
@@ -245,10 +240,7 @@ def test_inventory_classifies_facade_and_helper_monkeypatch_compatibility(
 def test_inventory_reports_dependency_count_drift(tmp_path: Path, monkeypatch) -> None:
     _write_tracked_modules(
         tmp_path,
-        install="""
-        def path(module):
-            return module.time.monotonic()
-        """,
+        install=_fixture_json("inline/test_desktop_updater_root_dependency_inventory_248.json"),
     )
     monkeypatch.setattr(inventory, "EXPECTED_DEPENDENCY_COUNT", 2)
     monkeypatch.setattr(inventory, "EXPECTED_REFERENCE_COUNT", 1)
@@ -270,10 +262,7 @@ def test_inventory_reports_dependency_count_drift(tmp_path: Path, monkeypatch) -
 def test_inventory_reports_reference_count_drift(tmp_path: Path, monkeypatch) -> None:
     _write_tracked_modules(
         tmp_path,
-        install="""
-        def path(module):
-            return module.time.monotonic()
-        """,
+        install=_fixture_json("inline/test_desktop_updater_root_dependency_inventory_248.json"),
     )
     monkeypatch.setattr(inventory, "EXPECTED_DEPENDENCY_COUNT", 1)
     monkeypatch.setattr(inventory, "EXPECTED_REFERENCE_COUNT", 2)
@@ -338,10 +327,7 @@ def test_inventory_rejects_stale_classification_without_reference(
 def test_inventory_rejects_unknown_category(tmp_path: Path, monkeypatch) -> None:
     _write_tracked_modules(
         tmp_path,
-        install="""
-        def path(module):
-            return module.time.monotonic()
-        """,
+        install=_fixture_json("inline/test_desktop_updater_root_dependency_inventory_248.json"),
     )
     monkeypatch.setattr(inventory, "EXPECTED_DEPENDENCY_COUNT", 1)
     monkeypatch.setattr(inventory, "EXPECTED_REFERENCE_COUNT", 1)

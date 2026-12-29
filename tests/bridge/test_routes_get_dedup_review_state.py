@@ -10,6 +10,7 @@ from tests.bridge.test_routes_get import (
     FakeHandler,
     make_stub_bridge_api,
 )
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _write_fetch_report(api: Any, payload: Any) -> None:
@@ -93,21 +94,7 @@ def test_ops_fetch_report_merges_dedup_review_state_at_read_time(tmp_path: Path)
     }
     _write_fetch_report(api, fetch_report)
     api.DEDUP_REVIEW_STATE_PATH.write_text(
-        """
-{
-  "pairs": {
-    "review-key": {
-      "disagreementClassification": "same_job_different_urls",
-      "providerSourceJobIds": ["lever:animoca:123"],
-      "staticSourceJobIds": ["static:animoca:123"],
-      "dedupKey": "animoca-key-1",
-      "reviewStatus": "reviewed_safe",
-      "reviewedAt": "2026-05-02T10:00:00Z",
-      "reviewedBy": "admin"
-    }
-  }
-}
-        """.strip(),
+        _fixture_json("inline/admin/test_admin_bridge_ops_health_625.json").strip(),
         encoding="utf-8",
     )
 

@@ -34,6 +34,10 @@ from src.jobs.adapters.static_runtime_support import (
 )
 from src.jobs.state_source_state import update_source_state_rows
 from src.jobs.transport import PROBE_RETIRE_RECHECK_S, default_fetch_text
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_static_test_static_read_validator_seed_124,
+    make_jobs_static_test_static_read_validator_seed_308,
+)
 from tests.helpers.job_fixtures import _fixture_json
 from tests.jobs_static._helpers import move_clock_back as _move_clock_back
 
@@ -121,14 +125,7 @@ def _listing_server(
 
 def _source(name: str, listing_url: str | list[str]) -> dict[str, object]:
     pages = [listing_url] if isinstance(listing_url, str) else list(listing_url)
-    return {
-        "name": name,
-        "studio": name,
-        "company": name,
-        "adapter": "static",
-        "pages": pages,
-        "id": f"static:listing_url:{pages[0]}",
-    }
+    return make_jobs_static_test_static_read_validator_seed_124(name, pages)
 
 
 def _parsed_row(listing_url: str, name: str) -> dict[str, object]:
@@ -305,10 +302,9 @@ def test_a_multi_page_read_seeds_every_pages_own_tag() -> None:
             first = _run(name, pages, rows)
 
         assert sorted(requests) == [("GET", "/one", ""), ("GET", "/two", "")]
-        assert first["httpPageValidators"] == {
-            pages[0]: {"etag": ETAG, "lastModified": ""},
-            pages[1]: {"etag": SECOND_ETAG, "lastModified": ""},
-        }, "the read must seed each page's own validator, not page 1's for all of them"
+        assert first["httpPageValidators"] == make_jobs_static_test_static_read_validator_seed_308(
+            pages, ETAG, SECOND_ETAG
+        ), "the read must seed each page's own validator, not page 1's for all of them"
         rows = _apply(rows, first)
         assert rows[name]["lastHttpPageValidators"] == first["httpPageValidators"]
 
@@ -381,10 +377,9 @@ def test_a_page_that_did_not_answer_keeps_the_validator_it_had() -> None:
             report = _run(name, pages, rows, force_refresh=True)
 
         assert sorted(requests) == [("GET", "/one", ""), ("GET", "/two", "")]
-        assert report["httpPageValidators"] == {
-            pages[0]: {"etag": ETAG, "lastModified": ""},
-            pages[1]: {"etag": SECOND_ETAG, "lastModified": ""},
-        }, "the answered page is updated; the failed page keeps the tag it had"
+        assert report["httpPageValidators"] == make_jobs_static_test_static_read_validator_seed_308(
+            pages, ETAG, SECOND_ETAG
+        ), "the answered page is updated; the failed page keeps the tag it had"
 
         rows = _apply(rows, report)
         assert rows[name]["lastHttpPageValidators"][pages[1]]["etag"] == SECOND_ETAG
@@ -650,10 +645,9 @@ def test_a_304_reported_on_the_entry_keeps_the_loader_row_asleep() -> None:
     assert loader["nextEligibleCheckAt"] == deadline_before, (
         "a 304 fetched nothing new, so it must not slide the deadline"
     )
-    assert _decision(name, rows) == {
-        "cacheDecision": "skip_fresh",
-        "cacheDecisionReason": "static_revalidated_fresh",
-    }, "the 304's own window is what keeps the board asleep"
+    assert _decision(name, rows) == _fixture_json(
+        "inline/jobs_static/test_static_read_validator_seed_653.json"
+    ), "the 304's own window is what keeps the board asleep"
 
     _expire_listing_window(rows, name)
     assert _decision(name, rows) == _fixture_json("jobs/static_cache_decision_revalidate.json")

@@ -4,6 +4,7 @@ from typing import Any
 
 from src.jobs.dedup import deduplicate_jobs
 from src.jobs.models import CanonicalJob
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.timing import assert_sublinear_growth
 
 # Four times the rows must cost about four times the CPU. Both merges measured 4.0x-4.9x
@@ -143,8 +144,7 @@ def test_deduplicate_jobs_filters_carried_compound_city_locations() -> None:
 
     assert stats["mergedCount"] == 1
     assert len(merged) == 1
-    assert merged[0].locations == [
-        {"city": "Tokyo", "country": "JP"},
-        {"city": "Fukuoka", "country": "JP"},
-    ]
+    assert merged[0].locations == _fixture_json(
+        "inline/jobs/adapters/parsers/test_location_city_filter_89.json"
+    )
     assert merged[0].locationSummary == "Tokyo, JP | Fukuoka, JP"

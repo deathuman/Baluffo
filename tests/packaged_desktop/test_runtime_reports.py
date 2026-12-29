@@ -7,6 +7,12 @@ from unittest import mock
 import pytest
 
 from src import packaged_desktop_smoke as smoke
+from tests.helpers.inline_jobs_builders import (
+    make_packaged_desktop_test_runtime_probe_classification_24,
+    make_packaged_desktop_test_runtime_reports_226,
+    make_packaged_desktop_test_runtime_reports_449,
+)
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 pytestmark = [pytest.mark.packaging, pytest.mark.slow]
@@ -25,16 +31,9 @@ def test_run_packaged_smoke_profile_only_waits_for_jobs_startup_events() -> None
         stdout_handle = mock.Mock()
         stderr_handle = mock.Mock()
         args = smoke.parse_args(
-            [
-                "--exe-path",
-                str(exe_path),
-                "--report-path",
-                str(report_path),
-                "--artifacts-dir",
-                str(artifacts_dir),
-                "--startup-probe",
-                "--profile-only",
-            ]
+            make_packaged_desktop_test_runtime_probe_classification_24(
+                str, exe_path, report_path, artifacts_dir
+            )
         )
         captured_env: dict[str, str] = {}
         startup_metrics = [
@@ -57,10 +56,9 @@ def test_run_packaged_smoke_profile_only_waits_for_jobs_startup_events() -> None
             mock.patch.object(
                 smoke,
                 "select_startup_probe_browser",
-                return_value={
-                    "browserName": "chrome",
-                    "browserPath": "C:/Chrome/chrome.exe",
-                },
+                return_value=_fixture_json(
+                    "inline/packaged_desktop/test_portable_build_and_env_170.json"
+                ),
             ),
             mock.patch.object(smoke, "ensure_portable_exe", return_value=exe_path),
             mock.patch.object(smoke, "launch_packaged_exe", side_effect=fake_launch_packaged_exe),
@@ -97,13 +95,7 @@ def test_run_packaged_smoke_profile_only_waits_for_jobs_startup_events() -> None
             mock.patch.object(
                 smoke,
                 "summarize_startup_metrics",
-                return_value={
-                    "status": "passed",
-                    "classification": "ok",
-                    "firstUsableEvent": "jobs_first_interactive",
-                    "firstUsableMs": 2100,
-                    "stages": [],
-                },
+                return_value=_fixture_json("inline/packaged_desktop/test_runtime_reports_100.json"),
             ),
             mock.patch.object(smoke, "write_startup_summary"),
             mock.patch.object(smoke, "terminate_process_tree"),
@@ -211,10 +203,9 @@ def test_run_packaged_smoke_writes_success_report_and_artifacts() -> None:
             mock.patch.object(
                 smoke,
                 "select_startup_probe_browser",
-                return_value={
-                    "browserName": "chrome",
-                    "browserPath": "C:/Chrome/chrome.exe",
-                },
+                return_value=_fixture_json(
+                    "inline/packaged_desktop/test_portable_build_and_env_170.json"
+                ),
             ),
             mock.patch.object(smoke, "ensure_portable_exe", return_value=exe_path),
             mock.patch.object(
@@ -223,11 +214,7 @@ def test_run_packaged_smoke_writes_success_report_and_artifacts() -> None:
             mock.patch.object(
                 smoke,
                 "wait_for_packaged_runtime",
-                return_value={
-                    "health": {"ok": True},
-                    "session": {"ok": True, "user": None},
-                    "startupMetrics": startup_metrics,
-                },
+                return_value=make_packaged_desktop_test_runtime_reports_226(startup_metrics),
             ),
             mock.patch.object(
                 smoke,
@@ -327,10 +314,9 @@ def test_run_packaged_smoke_fail_on_threshold_sets_startup_failure() -> None:
             mock.patch.object(
                 smoke,
                 "select_startup_probe_browser",
-                return_value={
-                    "browserName": "chrome",
-                    "browserPath": "C:/Chrome/chrome.exe",
-                },
+                return_value=_fixture_json(
+                    "inline/packaged_desktop/test_portable_build_and_env_170.json"
+                ),
             ),
             mock.patch.object(smoke, "ensure_portable_exe", return_value=exe_path),
             mock.patch.object(
@@ -339,11 +325,7 @@ def test_run_packaged_smoke_fail_on_threshold_sets_startup_failure() -> None:
             mock.patch.object(
                 smoke,
                 "wait_for_packaged_runtime",
-                return_value={
-                    "health": {"ok": True},
-                    "session": {"ok": True, "user": None},
-                    "startupMetrics": startup_metrics,
-                },
+                return_value=make_packaged_desktop_test_runtime_reports_226(startup_metrics),
             ),
             mock.patch.object(smoke, "wait_for_runtime_events", return_value=startup_metrics),
             mock.patch.object(smoke, "capture_runtime_snapshot", return_value={}),
@@ -434,10 +416,9 @@ def test_run_packaged_smoke_profile_record_only_keeps_thresholds_informational()
             mock.patch.object(
                 smoke,
                 "select_startup_probe_browser",
-                return_value={
-                    "browserName": "chrome",
-                    "browserPath": "C:/Chrome/chrome.exe",
-                },
+                return_value=_fixture_json(
+                    "inline/packaged_desktop/test_portable_build_and_env_170.json"
+                ),
             ),
             mock.patch.object(smoke, "ensure_portable_exe", return_value=exe_path),
             mock.patch.object(
@@ -446,11 +427,7 @@ def test_run_packaged_smoke_profile_record_only_keeps_thresholds_informational()
             mock.patch.object(
                 smoke,
                 "wait_for_packaged_runtime",
-                return_value={
-                    "health": {"ok": True},
-                    "session": {"ok": True},
-                    "startupMetrics": startup_metrics,
-                },
+                return_value=make_packaged_desktop_test_runtime_reports_449(startup_metrics),
             ),
             mock.patch.object(smoke, "wait_for_runtime_events", return_value=startup_metrics),
             mock.patch.object(

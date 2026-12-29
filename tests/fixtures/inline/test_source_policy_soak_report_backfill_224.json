@@ -1,0 +1,12 @@
+{
+  "sourceIdentity": "workable:account:selfstudio",
+  "providerStagingSourceIdentity": "workable:account:selfstudio",
+  "name": "Self Studio Provider",
+  "adapter": "workable",
+  "currentAdapter": "workable",
+  "currentUrl": "https://apply.workable.com/selfstudio/",
+  "detectedProviderFamily": "workable",
+  "detectedProviderId": "selfstudio",
+  "recommendedAction": "already_covered_by_provider",
+  "duplicateOfActiveSource": true
+}

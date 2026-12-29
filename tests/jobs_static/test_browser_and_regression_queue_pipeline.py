@@ -9,6 +9,7 @@ import pytest
 from src.exceptions import AdapterValidationError
 from src.jobs import pipeline as pipeline_mod
 from src.jobs.browser_fallback import BrowserFallbackCircuitBreaker
+from tests.helpers.job_fixtures import _fixture_json
 
 from ._helpers import (
     FIXTURES_DIR,
@@ -229,15 +230,7 @@ def test_run_pipeline_writes_parser_regression_queue_for_top_level_site_changed_
 
 
 def test_site_changed_provider_url_reconciliation_counts_align() -> None:
-    rows = [
-        {
-            "name": "greenhouse_boards",
-            "adapter": "greenhouse",
-            "status": "ok",
-            "failureBucket": "site_changed",
-            "providerUrl": "https://boards-api.greenhouse.io/v1/boards/guerrillagames/jobs?content=true",
-        }
-    ]
+    rows = [_fixture_json("inline/jobs_static/test_browser_and_regression_queue_builders_601.json")]
 
     assert jobs_reporting.count_site_changed_diagnosed_sources(rows) == 1
     assert jobs_reporting.count_site_changed_missing_old_url_sources(rows) == 0

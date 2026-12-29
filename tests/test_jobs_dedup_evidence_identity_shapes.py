@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from src.jobs.common.dedup_evidence_bundle_report import build_dedup_evidence
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.jobs_rows import lifecycle_row
 
 _row = lifecycle_row
@@ -195,20 +196,7 @@ def test_dedup_evidence_review_queue_counts_provider_static_disagreement() -> No
         {"mergedCount": 0},
         [
             _row(
-                sourceBundle=[
-                    {
-                        "source": "greenhouse:slug:studio-one",
-                        "sourceJobId": "",
-                        "jobLink": "https://provider.example/jobs/1",
-                        "adapter": "greenhouse",
-                    },
-                    {
-                        "source": "static_source::static:listing_url:https://studio.example/careers",
-                        "sourceJobId": "",
-                        "jobLink": "https://static.example/jobs/1",
-                        "adapter": "static",
-                    },
-                ],
+                sourceBundle=_fixture_json("inline/test_jobs_dedup_evidence_83.json"),
             )
         ],
     )
@@ -347,8 +335,6 @@ def test_dedup_evidence_review_queue_is_capped_and_stable() -> None:
 
     assert evidence["reviewQueueCounts"]["monitor"] == 12
     assert len(evidence["reviewQueue"]) == 10
-    assert [row["dedupKey"] for row in evidence["reviewQueue"][:3]] == [
-        "key-00",
-        "key-01",
-        "key-02",
-    ]
+    assert [row["dedupKey"] for row in evidence["reviewQueue"][:3]] == _fixture_json(
+        "inline/test_jobs_dedup_evidence_176.json"
+    )

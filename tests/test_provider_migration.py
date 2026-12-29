@@ -14,7 +14,7 @@ from src.jobs.adapters import provider_structured_listing as provider_structured
 from src.jobs.adapters.plugins import default_registry
 from src.jobs.adapters.plugins.provider_api import ensure_registered as ensure_provider_plugins
 from src.jobs.adapters.plugins.types import AdapterPluginContext
-from tests.helpers.job_fixtures import SourceDiagnosticsMixin, _fixture
+from tests.helpers.job_fixtures import SourceDiagnosticsMixin, _fixture, _fixture_json
 from tests.helpers.json_files import write_json
 
 _write_json = write_json
@@ -206,20 +206,8 @@ def test_provider_plugin_registry_selects_bamboohr_and_workday_plugins() -> None
 
 
 def test_registry_entries_bamboohr_derives_from_static_and_suppresses_redundant_static() -> None:
-    static_row = {
-        "name": "Wolcen Studios (Manual Website)",
-        "studio": "Wolcen Studios",
-        "adapter": "static",
-        "pages": ["https://wolcenstudios.bamboohr.com/jobs/"],
-        "enabledByDefault": True,
-    }
-    provider_row = {
-        "name": "Wolcen Studios BambooHR",
-        "studio": "Wolcen Studios",
-        "adapter": "bamboohr",
-        "listing_url": "https://wolcenstudios.bamboohr.com/careers",
-        "enabledByDefault": True,
-    }
+    static_row = _fixture_json("inline/test_jobs_fetcher_88.json")
+    provider_row = _fixture_json("inline/test_jobs_fetcher_95.json")
 
     with mock.patch.object(jobs_registry, "STUDIO_SOURCE_REGISTRY", [static_row, provider_row]):
         bamboohr_entries = jobs_registry.registry_entries("bamboohr")

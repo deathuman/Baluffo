@@ -14,6 +14,8 @@ import pytest
 from src.app_version import APP_VERSION
 from src.ship import runtime_launcher as rl
 from src.ship import startup_telemetry as telemetry
+from tests.helpers.inline_root_builders_part2 import make_test_runtime_launcher_829
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.json_files import write_text_file_plain
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
 from tests.helpers.ship_updates import seed_ship_root
@@ -56,12 +58,7 @@ def test_quarantine_preserves_jobs_rows_with_successful_report() -> None:
         data_dir = Path(tmp) / "data"
         _write(
             data_dir / "jobs-fetch-report.json",
-            json.dumps(
-                {
-                    "finishedAt": "2026-05-17T10:00:00+00:00",
-                    "summary": {"status": "ok", "outputCount": 1},
-                }
-            ),
+            json.dumps(_fixture_json("inline/test_runtime_launcher_60.json")),
         )
         _write(data_dir / "jobs-unified.json", "[{}]")
         _write(data_dir / "jobs-unified-light.json", "[{}]")
@@ -826,10 +823,7 @@ def test_run_site_server_emits_bootstrap_trace_events_for_startup_probe() -> Non
         with (
             mock.patch.dict(
                 rl.os.environ,
-                {
-                    "BALUFFO_STARTUP_PROBE": "1",
-                    "BALUFFO_DATA_DIR": str(data_dir),
-                },
+                make_test_runtime_launcher_829(str, data_dir),
                 clear=False,
             ),
             mock.patch.object(rl, "_DesktopSiteServer", return_value=server),
@@ -1033,10 +1027,7 @@ def test_run_bridge_server_emits_bootstrap_trace_events_for_startup_probe() -> N
             with (
                 mock.patch.dict(
                     rl.os.environ,
-                    {
-                        "BALUFFO_STARTUP_PROBE": "1",
-                        "BALUFFO_DATA_DIR": str(data_dir),
-                    },
+                    make_test_runtime_launcher_829(str, data_dir),
                     clear=False,
                 ),
                 mock.patch.object(rl.runpy, "run_path", side_effect=_capture_run_path),

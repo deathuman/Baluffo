@@ -1,0 +1,24 @@
+{
+  "id": "smartrecruiters:company_id:Gameloft",
+  "name": "Gameloft",
+  "adapter": "smartrecruiters",
+  "studio": "Gameloft",
+  "registryState": "active",
+  "pendingReason": "",
+  "stateChangedAt": "2026-04-01T00:00:00+00:00",
+  "stateChangedBy": "registry_migration_v2",
+  "lastPromotedAt": "2026-04-01T00:00:00+00:00",
+  "lastDemotedAt": "",
+  "candidateState": "live",
+  "enabledByDefault": true,
+  "approvedAt": "2026-04-01T00:00:00+00:00",
+  "approvedBy": "registry_migration_v2",
+  "liveAt": "2026-04-01T00:00:00+00:00",
+  "promotionLane": "structured_batch",
+  "promotionReason": "structured_batch_family",
+  "rankScore": 61,
+  "rankReasons": [
+    "high_confidence"
+  ],
+  "company_id": "Gameloft"
+}

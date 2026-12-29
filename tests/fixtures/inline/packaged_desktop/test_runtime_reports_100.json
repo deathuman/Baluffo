@@ -1,0 +1,7 @@
+{
+  "status": "passed",
+  "classification": "ok",
+  "firstUsableEvent": "jobs_first_interactive",
+  "firstUsableMs": 2100,
+  "stages": []
+}

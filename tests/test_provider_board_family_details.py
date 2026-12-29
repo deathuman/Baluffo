@@ -3,35 +3,19 @@
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from src.jobs.adapters.plugins.provider_api import json_feed
 from src.jobs.common import config as common_config
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _workable_entries() -> list[dict[str, object]]:
-    return [
-        {
-            "id": "workable:slow",
-            "name": "slow-board (Workable)",
-            "studio": "Slow Studio",
-            "api_url": "https://apply.workable.com/api/v1/widget/accounts/slow?details=true",
-        },
-        {
-            "id": "workable:fast-a",
-            "name": "fast-a (Workable)",
-            "studio": "Fast A",
-            "api_url": "https://apply.workable.com/api/v1/widget/accounts/fast-a?details=true",
-        },
-        {
-            "id": "workable:fast-b",
-            "name": "fast-b (Workable)",
-            "studio": "Fast B",
-            "api_url": "https://apply.workable.com/api/v1/widget/accounts/fast-b?details=true",
-        },
-    ]
+    return cast(
+        list[dict[str, object]], _fixture_json("inline/test_provider_board_family_details_15.json")
+    )
 
 
 def test_slow_progress_writes_cannot_abandon_family_ceiling_details(

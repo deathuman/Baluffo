@@ -1,11 +1,15 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 from xml.sax.saxutils import escape as xml_escape
 
 from src.jobs.adapters.plugins.static import gamejobs_work
 from src.jobs.adapters.plugins.types import AdapterPluginContext
 from tests.helpers.fetchers import make_pages_fetcher
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_adapters_plugins_static_test_gamejobs_work_141,
+)
+from tests.helpers.job_fixtures import _fixture_json
 
 _HOMEPAGE_HTML = """
 <html><body>
@@ -111,12 +115,10 @@ _RSS_XML = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 def _source_row() -> dict[str, Any]:
-    return {
-        "id": "static:listing_url:https://gamejobs.work/category/environment-artist",
-        "name": "Game Jobs (Manual Website)",
-        "studio": "Game Jobs",
-        "company": "Game Jobs",
-    }
+    return cast(
+        dict[str, Any],
+        _fixture_json("inline/jobs/adapters/plugins/static/test_gamejobs_work_114.json"),
+    )
 
 
 def _fetch_text(pages: dict[str, str], errors: dict[str, Exception] | None = None):
@@ -138,10 +140,7 @@ def _run_plugin(pages: dict[str, str], errors: dict[str, Exception] | None = Non
 
 def test_gamejobs_plugin_reads_rss_fields_and_merges_card_contract() -> None:
     rows, source_row = _run_plugin(
-        {
-            "https://gamejobs.work/jobs.rss": _RSS_XML,
-            "https://gamejobs.work/": _HOMEPAGE_HTML,
-        }
+        make_jobs_adapters_plugins_static_test_gamejobs_work_141(_RSS_XML, _HOMEPAGE_HTML)
     )
     by_link = {row["jobLink"]: row for row in rows}
     assert len(by_link) == 7
@@ -275,10 +274,7 @@ def test_gamejobs_plugin_claims_gamejobs_host() -> None:
 def test_full_static_source_flow_keeps_gamejobs_art_roles_without_game_keyword() -> None:
     from src.jobs.adapters import static as static_adapter
 
-    pages = {
-        "https://gamejobs.work/jobs.rss": _RSS_XML,
-        "https://gamejobs.work/": _HOMEPAGE_HTML,
-    }
+    pages = make_jobs_adapters_plugins_static_test_gamejobs_work_141(_RSS_XML, _HOMEPAGE_HTML)
     rows = static_adapter.run_static_source_entry_source(
         source_row={
             "name": "Game Jobs (Manual Website)",

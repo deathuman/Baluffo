@@ -1,0 +1,1 @@
+"\n        def path(module):\n            return module.time.monotonic()\n        "

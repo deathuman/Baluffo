@@ -3,6 +3,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from src.ship import runtime_launcher as rl
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.json_files import write_text_file_plain
 from tests.helpers.local_http_server import served_http_server as _site_server
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
@@ -14,12 +15,7 @@ _write = write_text_file_plain
 def _write_successful_jobs_runtime(data_dir: Path) -> None:
     _write(
         data_dir / "jobs-fetch-report.json",
-        json.dumps(
-            {
-                "finishedAt": "2026-05-17T10:00:00+00:00",
-                "summary": {"status": "ok", "outputCount": 1},
-            }
-        ),
+        json.dumps(_fixture_json("inline/test_runtime_launcher_60.json")),
     )
     job = '[{"id":"job-1","title":"Tools Programmer"}]\n'
     _write(data_dir / "jobs-unified.json", job)
@@ -81,13 +77,7 @@ def test_frontend_runtime_config_skips_cold_start_when_feed_survives_failed_repo
         data_dir = Path(tmp) / "data"
         _write(
             data_dir / "jobs-fetch-report.json",
-            json.dumps(
-                {
-                    "status": "error",
-                    "finishedAt": "2026-06-14T19:39:35+00:00",
-                    "summary": {"outputCount": 49528},
-                }
-            ),
+            json.dumps(_fixture_json("inline/test_runtime_launcher_cold_start_gate_85.json")),
         )
         job = '[{"id":"job-1","title":"Tools Programmer"}]\n'
         _write(data_dir / "jobs-unified.json", job)

@@ -1,0 +1,1 @@
+"\n        def path(module):\n            return module.fetch_json(\"https://example.invalid\")\n        "

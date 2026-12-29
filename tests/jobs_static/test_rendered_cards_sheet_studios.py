@@ -1,6 +1,13 @@
 """Tests for rendered cards and static plugins sheet studio behavior."""
 
 # ruff: noqa: F401
+from typing import cast
+
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_static_test_rendered_cards_extraction_213,
+)
+from tests.helpers.job_fixtures import _fixture_json
+
 from ._helpers import (
     FIXTURES_DIR,
     AdapterPluginContext,
@@ -46,26 +53,7 @@ from ._helpers import (
 
 
 def test_sheet_studios_enriches_generic_category_rows_from_jobposting_details() -> None:
-    listing_html = """
-        <html>
-          <body>
-            <div class="job-category tech">
-              <a href="https://www.tetherstudios.com/job/tech"></a>
-              <div class="hiring">
-                <h1>Tech</h1>
-                <h2>1 Open Position</h2>
-              </div>
-            </div>
-            <div class="job-category art">
-              <a href="https://www.tetherstudios.com/job/art"></a>
-              <div class="hiring">
-                <h1>Art</h1>
-                <h2>1 Open Position</h2>
-              </div>
-            </div>
-          </body>
-        </html>
-        """
+    listing_html = _fixture_json("inline/jobs_static/test_rendered_cards_extraction_183.json")
     detail_htmls = {
         "https://www.tetherstudios.com/careers": listing_html,
         "https://www.tetherstudios.com/job/tech": """
@@ -102,7 +90,7 @@ def test_sheet_studios_enriches_generic_category_rows_from_jobposting_details() 
 
     def fake_fetch(url: str, timeout_s: int) -> str:
         assert timeout_s == 5
-        return detail_htmls[url]
+        return cast(str, detail_htmls[url])
 
     rows = sheet_studios.run(
         fetch_text=fake_fetch,
@@ -110,21 +98,13 @@ def test_sheet_studios_enriches_generic_category_rows_from_jobposting_details() 
         retries=0,
         backoff_s=0.0,
         pages=["https://www.tetherstudios.com/careers"],
-        source_row={
-            "name": "Tether Studios (Sheet)",
-            "studio": "Tether Studios",
-            "company": "Tether Studios",
-            "id": "static:listing_url:https://www.tetherstudios.com/careers",
-        },
+        source_row=_fixture_json("inline/jobs_static/test_rendered_cards_sheet_studios_113.json"),
         parse_jobpostings_from_html=jf.parse_jobpostings_from_html,
     )
 
     assert len(rows) == 2
     assert {row["title"] for row in rows} == {"Software Engineers", "UI Artist"}
-    assert {row["jobLink"] for row in rows} == {
-        "https://www.tetherstudios.com/job/tech",
-        "https://www.tetherstudios.com/job/art",
-    }
+    assert {row["jobLink"] for row in rows} == make_jobs_static_test_rendered_cards_extraction_213()
 
 
 def test_sheet_studios_preserves_existing_multi_location_payloads() -> None:
@@ -177,10 +157,9 @@ def test_sheet_studios_preserves_existing_multi_location_payloads() -> None:
     row = rows[0]
     assert row["city"] == "Guildford"
     assert row["country"] == "GB"
-    assert row["locations"] == [
-        {"city": "Guildford", "country": "GB"},
-        {"city": "Utrecht", "country": "NL"},
-    ]
+    assert row["locations"] == _fixture_json(
+        "inline/jobs_static/test_rendered_cards_extraction_240.json"
+    )
     assert row["locationSummary"] == "Guildford, GB | Utrecht, NL"
 
 

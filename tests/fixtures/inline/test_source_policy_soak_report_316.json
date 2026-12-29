@@ -1,0 +1,10 @@
+{
+  "id": "static:listing_url:https://example.com/jobs",
+  "name": "Example",
+  "adapter": "static",
+  "listing_url": "https://example.com/jobs",
+  "pages": [
+    "https://example.com/jobs",
+    "https://ats.example/jobs/1"
+  ]
+}

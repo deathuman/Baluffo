@@ -5,6 +5,7 @@ from typing import Any
 from scripts import source_policy_soak_report as soak
 from src import source_registry
 from src.shared.json_io import read_json
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.json_files import write_json
 
 _write_json = write_json
@@ -312,15 +313,7 @@ def test_static_registry_scope_conflicts_classifies_needs_split_source(
     source_name = "static_source::static:listing_url:https://example.com/jobs"
     _write_scope_conflict_runtime(
         data_dir,
-        [
-            {
-                "id": "static:listing_url:https://example.com/jobs",
-                "name": "Example",
-                "adapter": "static",
-                "listing_url": "https://example.com/jobs",
-                "pages": ["https://example.com/jobs", "https://ats.example/jobs/1"],
-            }
-        ],
+        [_fixture_json("inline/test_source_policy_soak_report_316.json")],
         [{"source": source_name, "jobLink": "https://ats.example/jobs/1"}],
     )
 
@@ -400,21 +393,8 @@ def test_static_registry_scope_conflict_markdown_renders_guardrails(
     data_dir = tmp_path / "data"
     _write_scope_conflict_runtime(
         data_dir,
-        [
-            {
-                "id": "static:listing_url:https://example.com/jobs",
-                "name": "Example",
-                "adapter": "static",
-                "listing_url": "https://example.com/jobs",
-                "pages": ["https://example.com/jobs", "https://ats.example/jobs/1"],
-            }
-        ],
-        [
-            {
-                "source": "static_source::static:listing_url:https://example.com/jobs",
-                "jobLink": "https://ats.example/jobs/1",
-            }
-        ],
+        [_fixture_json("inline/test_source_policy_soak_report_316.json")],
+        [_fixture_json("inline/test_source_policy_soak_report_413.json")],
     )
 
     markdown = soak.render_markdown_report(soak.build_soak_report(data_dir))
@@ -457,12 +437,7 @@ def test_apply_static_scope_proposal_narrows_runtime_active_registry(
                 "pages": ["https://www.stillfront.com/en/career/join-the-team/"],
             },
         ],
-        [
-            {
-                "source": "static_source::static:listing_url:https://www.superluckycasino.com",
-                "jobLink": "https://www.stillfront.com/en/career/join-the-team",
-            }
-        ],
+        [_fixture_json("inline/test_source_policy_soak_report_461.json")],
     )
 
     report = soak.build_soak_report(data_dir)
@@ -522,12 +497,7 @@ def test_apply_static_scope_proposal_refuses_non_shadowed_conflict(
                 "pages": ["https://example.com/jobs", "https://ats.example/jobs/1"],
             }
         ],
-        [
-            {
-                "source": "static_source::static:listing_url:https://example.com/jobs",
-                "jobLink": "https://ats.example/jobs/1",
-            }
-        ],
+        [_fixture_json("inline/test_source_policy_soak_report_413.json")],
     )
 
     report = soak.build_soak_report(data_dir)
@@ -573,12 +543,7 @@ def test_apply_static_scope_proposal_refuses_duplicate_active_rows(
                 "pages": ["https://www.stillfront.com/en/career/join-the-team/"],
             },
         ],
-        [
-            {
-                "source": "static_source::static:listing_url:https://www.superluckycasino.com",
-                "jobLink": "https://www.stillfront.com/en/career/join-the-team",
-            }
-        ],
+        [_fixture_json("inline/test_source_policy_soak_report_461.json")],
     )
 
     report = soak.build_soak_report(data_dir)
@@ -620,12 +585,7 @@ def test_apply_static_scope_proposal_refuses_empty_page_sets(tmp_path: Path) -> 
                 "pages": ["https://www.stillfront.com/en/career/join-the-team/"],
             },
         ],
-        [
-            {
-                "source": "static_source::static:listing_url:https://www.superluckycasino.com",
-                "jobLink": "https://www.stillfront.com/en/career/join-the-team",
-            }
-        ],
+        [_fixture_json("inline/test_source_policy_soak_report_461.json")],
     )
     report = soak.build_soak_report(data_dir)
     report["sections"]["staticRegistryScopeConflicts"]["patchProposals"][0]["keepPages"] = []

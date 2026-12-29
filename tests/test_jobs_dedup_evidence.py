@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from src.jobs.common.dedup_evidence_bundle_report import build_dedup_evidence
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.jobs_rows import dedup_row
 
 _row = dedup_row
@@ -80,24 +81,8 @@ def test_dedup_evidence_flags_risky_location_and_provider_static_disagreement() 
         [
             _row(
                 sourceBundleCount=2,
-                sourceBundle=[
-                    {
-                        "source": "greenhouse:slug:studio-one",
-                        "sourceJobId": "",
-                        "jobLink": "https://provider.example/jobs/1",
-                        "adapter": "greenhouse",
-                    },
-                    {
-                        "source": "static_source::static:listing_url:https://studio.example/careers",
-                        "sourceJobId": "",
-                        "jobLink": "https://static.example/jobs/1",
-                        "adapter": "static",
-                    },
-                ],
-                locations=[
-                    {"city": "Amsterdam", "country": "NL"},
-                    {"city": "Rotterdam", "country": "NL"},
-                ],
+                sourceBundle=_fixture_json("inline/test_jobs_dedup_evidence_83.json"),
+                locations=_fixture_json("inline/test_jobs_dedup_audit_gate_231.json"),
             )
         ],
     )
@@ -158,10 +143,7 @@ def test_dedup_evidence_caps_samples_deterministically() -> None:
             title=f"Role {index:02d}",
             company=f"Studio {index:02d}",
             sourceBundleCount=2,
-            sourceBundle=[
-                {"source": "source-a", "sourceJobId": "", "jobLink": "", "adapter": "custom"},
-                {"source": "source-b", "sourceJobId": "", "jobLink": "", "adapter": "custom"},
-            ],
+            sourceBundle=_fixture_json("inline/test_jobs_dedup_evidence_161.json"),
         )
         for index in range(12)
     ]
@@ -173,16 +155,12 @@ def test_dedup_evidence_caps_samples_deterministically() -> None:
     assert len(evidence["riskyMergeExamples"]) == 10
     assert len(evidence["topSourceBundleOutliers"]) == 10
     assert evidence["outlierReasonCounts"]["sparse_title_company_bundle"] == 12
-    assert [row["dedupKey"] for row in evidence["riskyMergeExamples"][:3]] == [
-        "key-00",
-        "key-01",
-        "key-02",
-    ]
-    assert [row["dedupKey"] for row in evidence["topSourceBundleOutliers"][:3]] == [
-        "key-00",
-        "key-01",
-        "key-02",
-    ]
+    assert [row["dedupKey"] for row in evidence["riskyMergeExamples"][:3]] == _fixture_json(
+        "inline/test_jobs_dedup_evidence_176.json"
+    )
+    assert [row["dedupKey"] for row in evidence["topSourceBundleOutliers"][:3]] == _fixture_json(
+        "inline/test_jobs_dedup_evidence_176.json"
+    )
 
 
 def test_dedup_evidence_reports_carried_bundle_collisions_without_current_merges() -> None:
@@ -244,10 +222,7 @@ def test_dedup_evidence_classifies_multi_location_strong_identity() -> None:
                         "adapter": "greenhouse",
                     },
                 ],
-                locations=[
-                    {"city": "Amsterdam", "country": "NL"},
-                    {"city": "Berlin", "country": "DE"},
-                ],
+                locations=_fixture_json("inline/test_jobs_dedup_evidence_247.json"),
             )
         ],
     )
@@ -266,14 +241,8 @@ def test_dedup_evidence_classifies_location_divergence_without_strong_identity()
         [
             _row(
                 sourceBundleCount=2,
-                sourceBundle=[
-                    {"source": "source-a", "sourceJobId": "", "jobLink": "", "adapter": "custom"},
-                    {"source": "source-b", "sourceJobId": "", "jobLink": "", "adapter": "custom"},
-                ],
-                locations=[
-                    {"city": "Amsterdam", "country": "NL"},
-                    {"city": "Berlin", "country": "DE"},
-                ],
+                sourceBundle=_fixture_json("inline/test_jobs_dedup_evidence_161.json"),
+                locations=_fixture_json("inline/test_jobs_dedup_evidence_247.json"),
             )
         ],
     )

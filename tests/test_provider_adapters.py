@@ -95,15 +95,7 @@ def _setup_breezy(deps: _FakeDeps) -> None:
 def _setup_jazzhr(deps: _FakeDeps) -> None:
     deps.set_registry_entries(
         "jazzhr",
-        [
-            {
-                "name": "Lost Boys Interactive (JazzHR)",
-                "studio": "Lost Boys Interactive",
-                "adapter": "jazzhr",
-                "board_url": "https://lostboysinteractive.applytojob.com/apply",
-                "enabledByDefault": True,
-            }
-        ],
+        [_fixture_json("inline/test_jobs_fetcher_153.json")],
     )
 
 

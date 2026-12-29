@@ -1,0 +1,20 @@
+[
+  {
+    "id": "workable:slow",
+    "name": "slow-board (Workable)",
+    "studio": "Slow Studio",
+    "api_url": "https://apply.workable.com/api/v1/widget/accounts/slow?details=true"
+  },
+  {
+    "id": "workable:fast-a",
+    "name": "fast-a (Workable)",
+    "studio": "Fast A",
+    "api_url": "https://apply.workable.com/api/v1/widget/accounts/fast-a?details=true"
+  },
+  {
+    "id": "workable:fast-b",
+    "name": "fast-b (Workable)",
+    "studio": "Fast B",
+    "api_url": "https://apply.workable.com/api/v1/widget/accounts/fast-b?details=true"
+  }
+]

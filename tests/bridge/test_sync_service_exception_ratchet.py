@@ -9,13 +9,12 @@ from unittest import mock
 import pytest
 
 from src.bridge.sync_service import SyncService
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
-_EMPTY_REGISTRY_STATE: dict[str, list[dict[str, Any]]] = {
-    "active": [],
-    "pending": [],
-    "rejected": [],
-}
+_EMPTY_REGISTRY_STATE: dict[str, list[dict[str, Any]]] = _fixture_json(
+    "inline/bridge/test_sync_service_14.json"
+)
 
 
 class _ReadySourceSync:

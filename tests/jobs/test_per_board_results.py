@@ -21,6 +21,8 @@ from src.jobs.reporting_board_results import (
 from src.jobs.state_incremental import get_incremental_cache_decision
 from src.jobs.state_source_records import apply_circuit_breaker_exclusions
 from src.jobs.state_source_state import update_source_state_rows
+from tests.helpers.inline_jobs_builders import make_jobs_test_per_board_results_231
+from tests.helpers.job_fixtures import _fixture_json
 
 FAMILY = "greenhouse_boards"
 GOOD = "2K (greenhouse)"
@@ -203,10 +205,7 @@ def test_family_loader_is_not_excluded_but_a_board_quarantine_is() -> None:
         adapter="greenhouse",
         respect_quarantine=True,
     )
-    assert decision == {
-        "cacheDecision": "cooldown_skip",
-        "cacheDecisionReason": "circuit_breaker_active",
-    }
+    assert decision == _fixture_json("inline/jobs/test_per_board_results_206.json")
 
     entry: dict[str, Any] = {
         "cacheDecision": "run_now",
@@ -228,14 +227,7 @@ def test_family_loader_is_not_excluded_but_a_board_quarantine_is() -> None:
 
 def test_breaker_skipped_board_is_counted_separately() -> None:
     report = _family(
-        [
-            _detail(GOOD, kept=2),
-            {
-                **_detail(BAD, status="excluded", kept=0),
-                "error": "circuit_breaker_active",
-                "exclusionReason": "cache_circuit_breaker_active",
-            },
-        ],
+        make_jobs_test_per_board_results_231(_detail, GOOD, BAD),
         kept=2,
     )
 
@@ -250,14 +242,7 @@ def test_breaker_skipped_board_is_counted_separately() -> None:
 
 def test_merge_board_state_keeps_breaker_failure_visible() -> None:
     report = _family(
-        [
-            _detail(GOOD, kept=2),
-            {
-                **_detail(BAD, status="excluded", kept=0),
-                "error": "circuit_breaker_active",
-                "exclusionReason": "cache_circuit_breaker_active",
-            },
-        ],
+        make_jobs_test_per_board_results_231(_detail, GOOD, BAD),
         kept=2,
     )
     state = {
@@ -286,10 +271,9 @@ def test_provider_family_is_not_skipped_as_one_cache_unit() -> None:
         incremental_cache_enabled=True,
         force_refresh_all=False,
         source_state_rows={"bamboohr_boards": _quarantined()},
-        get_incremental_cache_decision=lambda *args, **kwargs: {
-            "cacheDecision": "cooldown_skip",
-            "cacheDecisionReason": "circuit_breaker_active",
-        },
+        get_incremental_cache_decision=lambda *args, **kwargs: _fixture_json(
+            "inline/jobs/test_per_board_results_206.json"
+        ),
         build_excluded_source_report=lambda name, reason: {"name": name, "reason": reason},
         source_report_meta={"bamboohr_boards": {"adapter": "bamboohr"}},
     )

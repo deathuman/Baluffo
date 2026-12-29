@@ -13,17 +13,12 @@ from src.source_discovery.provider_migration_advisory import (
     stage_provider_candidates_from_advisories,
     stage_provider_candidates_with_diagnostics,
 )
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def test_provider_migration_advisory_recommends_supported_provider_source() -> None:
     row = enrich_provider_migration_metadata(
-        {
-            "name": "Static Studio",
-            "adapter": "static",
-            "pages": ["https://studio.example/careers"],
-            "atsLinks": ["https://boards.greenhouse.io/staticstudio"],
-            "jobsFound": 3,
-        }
+        _fixture_json("inline/source_discovery/test_provider_migration_advisory_20.json")
     )
 
     assert row["detectedProviderFamily"] == "greenhouse"
@@ -219,13 +214,7 @@ def test_provider_migration_payload_tracks_staged_provider_candidates() -> None:
 
 def test_stage_provider_candidate_keeps_discovery_and_registry_state_separate() -> None:
     staged, diagnostic = provider_staging_decision_for_advisory(
-        {
-            "name": "Static Studio",
-            "adapter": "static",
-            "pages": ["https://studio.example/careers"],
-            "atsLinks": ["https://boards.greenhouse.io/staticstudio"],
-            "jobsFound": 3,
-        },
+        _fixture_json("inline/source_discovery/test_provider_migration_advisory_20.json"),
         at="2026-04-30T12:00:00+00:00",
     )
 
@@ -281,12 +270,7 @@ def test_stage_provider_candidate_blocks_unsafe_workday_root_url() -> None:
 
 
 def test_stage_provider_candidates_blocks_active_pending_and_weak_actions() -> None:
-    strong = {
-        "name": "Static Studio",
-        "adapter": "static",
-        "atsLinks": ["https://boards.greenhouse.io/staticstudio"],
-        "jobsFound": 2,
-    }
+    strong = _fixture_json("inline/source_discovery/test_provider_migration_advisory_284.json")
     unsupported = {
         "name": "Unsupported",
         "adapter": "static",
@@ -320,12 +304,7 @@ def test_stage_provider_candidates_blocks_active_pending_and_weak_actions() -> N
 
 
 def test_provider_staging_diagnostics_explain_active_and_pending_duplicates() -> None:
-    strong = {
-        "name": "Static Studio",
-        "adapter": "static",
-        "atsLinks": ["https://boards.greenhouse.io/staticstudio"],
-        "jobsFound": 2,
-    }
+    strong = _fixture_json("inline/source_discovery/test_provider_migration_advisory_284.json")
 
     active = stage_provider_candidates_with_diagnostics(
         [strong],
@@ -383,11 +362,7 @@ def test_provider_staging_allows_static_like_generic_static_evidence() -> None:
 
 def test_provider_staging_reports_adapter_mismatch_for_provider_rows() -> None:
     candidate, diagnostic = provider_staging_decision_for_advisory(
-        {
-            "name": "Provider Row",
-            "adapter": "greenhouse",
-            "api_url": "https://boards-api.greenhouse.io/v1/boards/providerrow/jobs?content=true",
-        },
+        _fixture_json("inline/source_discovery/test_provider_migration_advisory_386.json"),
         at="2026-04-30T12:00:00+00:00",
     )
 
@@ -416,13 +391,7 @@ def test_provider_staging_original_static_identity_does_not_block_provider_ident
 
 def test_provider_migration_payload_includes_staging_blocker_counts() -> None:
     payload = build_provider_migration_payload(
-        [
-            {
-                "name": "Provider Row",
-                "adapter": "greenhouse",
-                "api_url": "https://boards-api.greenhouse.io/v1/boards/providerrow/jobs?content=true",
-            }
-        ]
+        [_fixture_json("inline/source_discovery/test_provider_migration_advisory_386.json")]
     )
 
     assert payload["stagingSkippedCount"] == 1

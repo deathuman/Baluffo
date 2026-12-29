@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 from scripts import source_policy_soak_report as soak
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.json_files import write_json
 
 _write_json = write_json
@@ -63,32 +64,12 @@ def test_provider_shaped_self_link_is_non_actionable_and_not_next_action(
     _write_json(data_dir / "jobs-fetch-report.json", {})
     _write_json(
         data_dir / "source-registry-active.json",
-        [
-            {
-                "id": "workable:account:selfstudio",
-                "name": "Self Studio Provider",
-                "adapter": "workable",
-                "account": "selfstudio",
-            }
-        ],
+        [_fixture_json("inline/test_source_policy_soak_report_backfill_212.json")],
     )
     _write_json(data_dir / "source-registry-pending.json", [])
     _write_json(
         data_dir / "source-discovery-candidates.json",
-        [
-            {
-                "sourceIdentity": "workable:account:selfstudio",
-                "providerStagingSourceIdentity": "workable:account:selfstudio",
-                "name": "Self Studio Provider",
-                "adapter": "workable",
-                "currentAdapter": "workable",
-                "currentUrl": "https://apply.workable.com/selfstudio/",
-                "detectedProviderFamily": "workable",
-                "detectedProviderId": "selfstudio",
-                "recommendedAction": "already_covered_by_provider",
-                "duplicateOfActiveSource": True,
-            }
-        ],
+        [_fixture_json("inline/test_source_policy_soak_report_backfill_224.json")],
     )
 
     report = soak.build_soak_report(data_dir)
@@ -110,26 +91,7 @@ def test_ambiguous_static_match_remains_actionable_when_registry_backed(
     _write_json(data_dir / "jobs-fetch-report.json", {})
     _write_json(
         data_dir / "source-registry-active.json",
-        [
-            {
-                "id": "smartrecruiters:company_id:cdprojektred",
-                "name": "CDPR Provider",
-                "adapter": "smartrecruiters",
-                "company_id": "CDPROJEKTRED",
-            },
-            {
-                "id": "static:cdpr-one",
-                "name": "CDPR Static One",
-                "adapter": "static",
-                "listing_url": "https://cdprojektred.com/jobs",
-            },
-            {
-                "id": "static:cdpr-two",
-                "name": "CDPR Static Two",
-                "adapter": "static",
-                "listing_url": "https://www.cdprojektred.com/en/jobs",
-            },
-        ],
+        _fixture_json("inline/test_source_policy_soak_report_backfill_436.json"),
     )
     _write_json(data_dir / "source-registry-pending.json", [])
 
@@ -176,15 +138,9 @@ def test_provider_coverage_backfill_reads_lean_registry_metadata_links(
 
 
 def test_provider_coverage_backfill_dedupes_duplicate_advisory_links() -> None:
-    advisory = {
-        "id": "static:ubisoft",
-        "name": "Ubisoft Static",
-        "adapter": "static",
-        "listing_url": "https://www.ubisoft.com/en-us/company/careers/",
-        "recommendedAction": "already_covered_by_provider",
-        "existingProviderSourceId": "smartrecruiters:company_id:ubisoft2",
-        "migrationSourceIdentity": "static:ubisoft",
-    }
+    advisory = _fixture_json(
+        "inline/test_source_policy_soak_report_backfill_actionability_179.json"
+    )
 
     section, _gates = soak._provider_coverage_link_backfill_section(
         active_rows=[
@@ -214,15 +170,9 @@ def test_provider_coverage_backfill_dedupes_duplicate_advisory_links() -> None:
 
 
 def test_provider_coverage_backfill_withholds_api_payload_without_registry_static() -> None:
-    advisory = {
-        "id": "static:ubisoft",
-        "name": "Ubisoft Static",
-        "adapter": "static",
-        "listing_url": "https://www.ubisoft.com/en-us/company/careers/",
-        "recommendedAction": "already_covered_by_provider",
-        "existingProviderSourceId": "smartrecruiters:company_id:ubisoft2",
-        "migrationSourceIdentity": "static:ubisoft",
-    }
+    advisory = _fixture_json(
+        "inline/test_source_policy_soak_report_backfill_actionability_179.json"
+    )
 
     section, _gates = soak._provider_coverage_link_backfill_section(
         active_rows=[

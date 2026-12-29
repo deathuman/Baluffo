@@ -5,6 +5,11 @@ import pytest
 
 from src.bridge.fetch_report_summary import write_fetch_report_summary_artifact
 from src.ship import runtime_launcher as rl
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_runtime_launcher_jobs_row_quarantine_203,
+    make_test_runtime_launcher_jobs_row_quarantine_293,
+)
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.json_files import write_text_file_plain
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -188,23 +193,13 @@ def test_quarantine_preserves_runtime_rows_newer_than_migration_report() -> None
         _write_windows_migration_report(data_dir, created_at="2026-05-31T08:18:52+00:00")
         _write(
             data_dir / "jobs-fetch-report.json",
-            json.dumps(
-                {
-                    "status": "error",
-                    "finishedAt": "2026-06-14T19:39:35+00:00",
-                    "summary": {"outputCount": 49528},
-                }
-            ),
+            json.dumps(_fixture_json("inline/test_runtime_launcher_cold_start_gate_85.json")),
         )
         _write(data_dir / "jobs-unified.json", '[{"id":"job-1"}]')
         _write(data_dir / "jobs-unified-light.json", '[{"id":"job-1"}]')
         _write(data_dir / "jobs-unified.csv", "id,title\njob-1,Role\n")
         runtime_timestamp = rl.datetime(2026, 6, 14, 19, 39, 35, tzinfo=rl.UTC).timestamp()
-        for path in (
-            data_dir / "jobs-unified.json",
-            data_dir / "jobs-unified-light.json",
-            data_dir / "jobs-unified.csv",
-        ):
+        for path in make_test_runtime_launcher_jobs_row_quarantine_203(data_dir):
             _set_mtime(path, runtime_timestamp)
 
         result = rl.quarantine_stale_jobs_row_artifacts(data_dir)
@@ -222,13 +217,7 @@ def test_quarantine_ignores_newer_startup_artifact_when_runtime_feed_is_older() 
         _write_windows_migration_report(data_dir, created_at="2026-05-31T08:18:52+00:00")
         _write(
             data_dir / "jobs-fetch-report.json",
-            json.dumps(
-                {
-                    "status": "error",
-                    "finishedAt": "2026-06-14T19:39:35+00:00",
-                    "summary": {"outputCount": 49528},
-                }
-            ),
+            json.dumps(_fixture_json("inline/test_runtime_launcher_cold_start_gate_85.json")),
         )
         _write(data_dir / "jobs-unified-startup.json", '[{"id":"runtime-startup"}]')
         _write(data_dir / "jobs-unified.json", '[{"id":"old-seed"}]')
@@ -237,11 +226,7 @@ def test_quarantine_ignores_newer_startup_artifact_when_runtime_feed_is_older() 
         startup_timestamp = rl.datetime(2026, 6, 14, 19, 39, 35, tzinfo=rl.UTC).timestamp()
         seed_timestamp = rl.datetime(2026, 5, 1, 0, 0, 0, tzinfo=rl.UTC).timestamp()
         _set_mtime(data_dir / "jobs-unified-startup.json", startup_timestamp)
-        for path in (
-            data_dir / "jobs-unified.json",
-            data_dir / "jobs-unified-light.json",
-            data_dir / "jobs-unified.csv",
-        ):
+        for path in make_test_runtime_launcher_jobs_row_quarantine_203(data_dir):
             _set_mtime(path, seed_timestamp)
 
         result = rl.quarantine_stale_jobs_row_artifacts(data_dir)
@@ -278,23 +263,13 @@ def test_quarantine_restores_false_quarantined_runtime_rows_from_backup() -> Non
         )
         _write(
             data_dir / "jobs-fetch-report.json",
-            json.dumps(
-                {
-                    "status": "error",
-                    "finishedAt": "2026-06-14T19:39:35+00:00",
-                    "summary": {"outputCount": 49528},
-                }
-            ),
+            json.dumps(_fixture_json("inline/test_runtime_launcher_cold_start_gate_85.json")),
         )
         _write(backup_dir / "jobs-unified.json", '[{"id":"job-1"}]')
         _write(backup_dir / "jobs-unified-light.json", '[{"id":"job-1"}]')
         _write(backup_dir / "jobs-unified.csv", "id,title\njob-1,Role\n")
         runtime_timestamp = rl.datetime(2026, 6, 14, 19, 39, 35, tzinfo=rl.UTC).timestamp()
-        for path in (
-            backup_dir / "jobs-unified.json",
-            backup_dir / "jobs-unified-light.json",
-            backup_dir / "jobs-unified.csv",
-        ):
+        for path in make_test_runtime_launcher_jobs_row_quarantine_293(backup_dir):
             _set_mtime(path, runtime_timestamp)
 
         result = rl.quarantine_stale_jobs_row_artifacts(data_dir)
@@ -339,11 +314,7 @@ def test_quarantine_does_not_restore_when_only_startup_backup_is_newer() -> None
         startup_timestamp = rl.datetime(2026, 6, 14, 19, 39, 35, tzinfo=rl.UTC).timestamp()
         seed_timestamp = rl.datetime(2026, 5, 1, 0, 0, 0, tzinfo=rl.UTC).timestamp()
         _set_mtime(backup_dir / "jobs-unified-startup.json", startup_timestamp)
-        for path in (
-            backup_dir / "jobs-unified.json",
-            backup_dir / "jobs-unified-light.json",
-            backup_dir / "jobs-unified.csv",
-        ):
+        for path in make_test_runtime_launcher_jobs_row_quarantine_293(backup_dir):
             _set_mtime(path, seed_timestamp)
 
         result = rl.quarantine_stale_jobs_row_artifacts(data_dir)
@@ -377,11 +348,7 @@ def test_quarantine_does_not_restore_packaged_rows_older_than_migration_report()
         _write(backup_dir / "jobs-unified-light.json", '[{"id":"seed-job"}]')
         _write(backup_dir / "jobs-unified.csv", "id,title\nseed-job,Role\n")
         seed_timestamp = rl.datetime(2026, 5, 1, 0, 0, 0, tzinfo=rl.UTC).timestamp()
-        for path in (
-            backup_dir / "jobs-unified.json",
-            backup_dir / "jobs-unified-light.json",
-            backup_dir / "jobs-unified.csv",
-        ):
+        for path in make_test_runtime_launcher_jobs_row_quarantine_293(backup_dir):
             _set_mtime(path, seed_timestamp)
 
         result = rl.quarantine_stale_jobs_row_artifacts(data_dir)

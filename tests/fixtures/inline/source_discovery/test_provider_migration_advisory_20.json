@@ -1,0 +1,11 @@
+{
+  "name": "Static Studio",
+  "adapter": "static",
+  "pages": [
+    "https://studio.example/careers"
+  ],
+  "atsLinks": [
+    "https://boards.greenhouse.io/staticstudio"
+  ],
+  "jobsFound": 3
+}

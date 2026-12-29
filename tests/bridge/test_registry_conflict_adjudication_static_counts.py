@@ -5,6 +5,7 @@ from src.bridge.registry_conflict_adjudication_core import _endpoint_url
 from src.bridge.registry_conflict_adjudication_probe import _parse_jobs, _probe_row
 from src.bridge.source_probe_evidence import ProbeFetchResponse, probe_source_evidence
 from src.url_hosts import url_host_matches_domain
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def test_conflict_adjudication_provider_probe_reconstructs_compact_source_id(
@@ -37,11 +38,7 @@ def test_conflict_adjudication_provider_probe_reconstructs_compact_source_id(
     )
 
     probe = _probe_row(
-        {
-            "id": "smartrecruiters:company_id:cdprojektred",
-            "adapter": "smartrecruiters",
-            "name": "CD PROJEKT RED (SmartRecruiters)",
-        },
+        _fixture_json("inline/bridge/test_registry_conflict_adjudication_static_counts_40.json"),
         5,
     )
 
@@ -189,12 +186,7 @@ def test_conflict_adjudication_static_probe_counts_same_listing_detail_pages() -
     """
 
     valid, jobs = _parse_jobs(
-        {
-            "id": "static:listing_url:https://studio.example/work-with-us",
-            "adapter": "static",
-            "listing_url": "https://studio.example/work-with-us",
-            "name": "Studio",
-        },
+        _fixture_json("inline/bridge/test_registry_conflict_adjudication_static_counts_192.json"),
         html,
         "https://studio.example/work-with-us",
     )
@@ -231,12 +223,7 @@ def test_conflict_adjudication_static_probe_uses_browser_fallback_for_rendered_j
     )
 
     probe = _probe_row(
-        {
-            "id": "static:listing_url:https://studio.example/work-with-us",
-            "adapter": "static",
-            "listing_url": "https://studio.example/work-with-us",
-            "name": "Studio",
-        },
+        _fixture_json("inline/bridge/test_registry_conflict_adjudication_static_counts_192.json"),
         5,
     )
 
@@ -247,22 +234,12 @@ def test_conflict_adjudication_static_probe_uses_browser_fallback_for_rendered_j
 def test_conflict_adjudication_static_probe_counts_embedded_lever_board(
     monkeypatch,
 ) -> None:
-    page_html = """
-    <h1>Open Positions</h1>
-    <ul class="list"></ul>
-    <div id="lever-no-results" style="display: none;">No results</div>
-    <script>window.leverJobsOptions = {accountName: 'skyboxlabs'};</script>
-    """
-    lever_payload = """
-    [
-      {
-        "id": "abc123",
-        "text": "Senior Gameplay Programmer",
-        "hostedUrl": "https://jobs.lever.co/skyboxlabs/abc123",
-        "categories": {"team": "Engineering", "location": "Remote"}
-      }
-    ]
-    """
+    page_html = _fixture_json(
+        "inline/bridge/test_registry_conflict_adjudication_static_counts_250.json"
+    )
+    lever_payload = _fixture_json(
+        "inline/bridge/test_registry_conflict_adjudication_static_counts_256.json"
+    )
 
     def fake_fetch(url: str, _timeout_s: int, **_kwargs) -> ProbeFetchResponse:
         if url_host_matches_domain(url, "api.lever.co"):
@@ -300,15 +277,9 @@ def test_conflict_adjudication_static_probe_counts_embedded_lever_board(
 def test_conflict_adjudication_static_probe_counts_ubisoft_algolia_search(
     monkeypatch,
 ) -> None:
-    page_html = """
-    <section id="jobsSearch"></section>
-    <script>
-      window.__config = {
-        "AlgoliaAppId": "AVCVYSEJS1",
-        "AlgoliaApiKey": "d2ec5782c4eb549092cfa4ed5062599a"
-      };
-    </script>
-    """
+    page_html = _fixture_json(
+        "inline/bridge/test_registry_conflict_adjudication_static_counts_303.json"
+    )
     algolia_payload = """
     {
       "nbHits": 136,
@@ -359,12 +330,7 @@ def test_conflict_adjudication_static_probe_counts_ubisoft_algolia_search(
 
 def test_conflict_adjudication_reconstructs_the_eu_endpoint_for_an_eu_board() -> None:
     endpoint = _endpoint_url(
-        {
-            "id": "greenhouse:slug:kambi",
-            "adapter": "greenhouse",
-            "slug": "kambi",
-            "host": "job-boards.eu.greenhouse.io",
-        }
+        _fixture_json("inline/bridge/test_registry_conflict_adjudication_static_counts_362.json")
     )
 
     assert endpoint == ("https://boards.eu.greenhouse.io/v1/boards/kambi/jobs?content=true")

@@ -1,0 +1,16 @@
+{
+  "active": true,
+  "runId": "pipeline_1",
+  "stage": "fetch",
+  "progress": {
+    "currentStep": 2,
+    "totalSteps": 3,
+    "percent": 67,
+    "label": "Running fetch..."
+  },
+  "startedAt": "2026-05-06T18:00:00Z",
+  "finishedAt": "",
+  "error": "",
+  "baselineOutputCount": 0,
+  "jobsPageLoadedCount": 0
+}

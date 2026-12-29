@@ -24,6 +24,11 @@ from src.storage.source_registry_runtime import (
     source_registry_tombstone_hash,
 )
 from tests.helpers.bridge_api import FakeHandler, build_admin_bridge_api
+from tests.helpers.inline_admin_builders import (
+    make_admin_test_admin_bridge_ops_registry_86,
+    make_admin_test_admin_bridge_ops_registry_590,
+)
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.sqlite_fixtures import copy_database as _copy_database
 
 
@@ -83,10 +88,7 @@ def test_add_manual_source_routes_eu_lever_to_the_eu_api(admin_bridge_entrypoint
 
 @pytest.mark.parametrize(
     ("url", "tenant"),
-    [
-        ("https://careers.codewizards.io/jobs", "codewizards"),
-        ("https://careers.fingersoft.com/jobs", "fingersoft"),
-    ],
+    make_admin_test_admin_bridge_ops_registry_86(),
 )
 def test_add_manual_source_routes_a_measured_teamtailor_custom_domain(
     admin_bridge_entrypoint_root,
@@ -496,10 +498,9 @@ def test_trigger_source_check_refuses_sqlite_only_tombstone_without_probe_or_wri
     response = _post_source_check(api, source_id)
 
     assert response["status"] == 400
-    assert response["payload"] == {
-        "started": False,
-        "error": "Source is deleted locally. Restore it first.",
-    }
+    assert response["payload"] == _fixture_json(
+        "inline/admin/test_admin_bridge_ops_registry_499.json"
+    )
     assert calls == {"probe": [], "persist": [], "sync": []}
     assert registry_tombstones.load_tombstones(tombstone_path) == {}
     assert _sqlite_identity(root) == before
@@ -564,10 +565,9 @@ def test_trigger_source_check_refuses_indeterminate_tombstone_read(
     response = _post_source_check(api, source_id)
 
     assert response["status"] == 400
-    assert response["payload"] == {
-        "started": False,
-        "error": "Could not verify source deletion status. Try again.",
-    }
+    assert response["payload"] == _fixture_json(
+        "inline/admin/test_admin_bridge_ops_registry_567.json"
+    )
     assert calls == {"probe": [], "persist": [], "sync": []}
     assert _sqlite_identity(root) == before
 
@@ -587,19 +587,15 @@ def test_trigger_source_check_refuses_unreadable_json_tombstone_when_file_author
     close_storage_stores()
     calls = _install_source_check_spies(monkeypatch)
     api = build_admin_bridge_api()
-    for path in (
-        root / "source-registry-tombstones.json.gz",
-        root / "source-registry-tombstones.json",
-    ):
+    for path in make_admin_test_admin_bridge_ops_registry_590(root):
         path.write_text("{broken", encoding="utf-8")
 
     response = _post_source_check(api, source_id)
 
     assert response["status"] == 400
-    assert response["payload"] == {
-        "started": False,
-        "error": "Could not verify source deletion status. Try again.",
-    }
+    assert response["payload"] == _fixture_json(
+        "inline/admin/test_admin_bridge_ops_registry_567.json"
+    )
     assert calls == {"probe": [], "persist": [], "sync": []}
 
 
@@ -618,19 +614,15 @@ def test_trigger_source_check_refuses_corrupt_tombstone_before_fresh_sqlite_seed
     close_storage_stores()
     calls = _install_source_check_spies(monkeypatch)
     api = build_admin_bridge_api()
-    for path in (
-        root / "source-registry-tombstones.json.gz",
-        root / "source-registry-tombstones.json",
-    ):
+    for path in make_admin_test_admin_bridge_ops_registry_590(root):
         path.write_text("{broken", encoding="utf-8")
 
     response = _post_source_check(api, source_id)
 
     assert response["status"] == 400
-    assert response["payload"] == {
-        "started": False,
-        "error": "Could not verify source deletion status. Try again.",
-    }
+    assert response["payload"] == _fixture_json(
+        "inline/admin/test_admin_bridge_ops_registry_567.json"
+    )
     assert calls == {"probe": [], "persist": [], "sync": []}
     close_storage_stores()
     with BaluffoStore(root, defer_maintenance=True) as check_store:
@@ -749,10 +741,9 @@ def test_manual_check_uses_authoritative_tombstones(
     deleted_response = _post_source_check(api, deleted_id)
 
     assert deleted_response["status"] == 400
-    assert deleted_response["payload"] == {
-        "started": False,
-        "error": "Source is deleted locally. Restore it first.",
-    }
+    assert deleted_response["payload"] == _fixture_json(
+        "inline/admin/test_admin_bridge_ops_registry_499.json"
+    )
     assert calls == {"probe": [], "persist": [], "sync": []}
     assert _sqlite_identity(root) == before
     assert not list(root.glob("source-registry-*.json*"))

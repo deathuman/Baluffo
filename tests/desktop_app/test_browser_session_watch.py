@@ -4,6 +4,7 @@ from unittest import mock
 
 from src.ship import desktop_app
 from src.ship.desktop_app import session as desktop_session
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
 
 
@@ -207,10 +208,7 @@ def test_watch_browser_session_background_recovery_waits_for_active_work_to_fini
         mock.patch.object(
             desktop_app,
             "get_baluffo_bridge_health",
-            side_effect=[
-                {"service": "baluffo-bridge", "desktopMode": True, "owner": {"token": "live"}},
-                {"service": "baluffo-bridge", "desktopMode": True, "owner": {"token": "live"}},
-            ],
+            side_effect=_fixture_json("inline/desktop_app/test_browser_session_watch_210.json"),
         ),
         mock.patch.object(desktop_app, "_bridge_health_matches_owner_session", return_value=True),
         mock.patch.object(

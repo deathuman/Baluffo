@@ -15,6 +15,7 @@ from tests.desktop_app._helpers import (
     desktop_runtime_config,
     isolate_desktop_startup_side_effects,
 )
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
 
@@ -268,13 +269,7 @@ def test_launch_desktop_app_waits_for_bridge_ready_before_browser_launch() -> No
             side_effect=lambda *args, **kwargs: append_and_return(
                 call_log,
                 "launch_browser",
-                {
-                    "mode": "chromium-app",
-                    "browserName": "chrome",
-                    "browserPath": "C:/Chrome/chrome.exe",
-                    "process": None,
-                    "windowShownAtMonotonic": 101.0,
-                },
+                _fixture_json("inline/desktop_app/test_launcher_orchestration_timing_271.json"),
             ),
         ) as launch_browser_mock,
         mock.patch.object(desktop_app, "save_session_state"),
@@ -323,13 +318,9 @@ def test_launch_desktop_app_uses_tighter_site_ready_polling_for_startup_probe() 
         mock.patch.object(
             desktop_app,
             "launch_browser_for_url",
-            return_value={
-                "mode": "chromium-app",
-                "browserName": "chrome",
-                "browserPath": "C:/Chrome/chrome.exe",
-                "process": None,
-                "windowShownAtMonotonic": 101.0,
-            },
+            return_value=_fixture_json(
+                "inline/desktop_app/test_launcher_orchestration_timing_271.json"
+            ),
         ),
         mock.patch.object(desktop_app, "save_session_state"),
         mock.patch.object(desktop_app, "watch_browser_session", return_value="heartbeat_timeout"),
@@ -456,12 +447,9 @@ def test_launch_desktop_app_retries_default_ports_after_bind_race() -> None:
         mock.patch.object(
             desktop_app,
             "launch_browser_for_url",
-            return_value={
-                "mode": "chromium-app",
-                "browserName": "msedge",
-                "browserPath": "C:/Edge/msedge.exe",
-                "process": None,
-            },
+            return_value=_fixture_json(
+                "inline/desktop_app/test_launcher_orchestration_recovery_57.json"
+            ),
         ),
         mock.patch.object(desktop_app, "save_session_state") as save_mock,
         mock.patch.object(

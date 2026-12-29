@@ -315,13 +315,7 @@ def test_background_live_check_restores_row_missing_from_feed(tmp_path: Path) ->
 
     class Validator:
         def check(self, _url: str):
-            return {
-                "kind": "direct_live",
-                "confidence": "definitive",
-                "checkedAt": "2026-07-10T10:00:00+00:00",
-                "source": "example.com",
-                "httpStatus": 200,
-            }
+            return _fixture_json("inline/bridge/test_job_availability_routes_318.json")
 
     class Store:
         def project_availability_transition(self, _entry):
@@ -354,12 +348,7 @@ def test_json_reconciliation_missing_private_feed_fails_without_state_changes(
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     state_path = data_dir / "jobs-lifecycle-state.json"
-    original = {
-        "status": "active",
-        "availabilityId": "availability_1",
-        "availabilityStatus": "available",
-        "jobLink": "https://example.com/jobs/1",
-    }
+    original = _fixture_json("inline/bridge/test_job_availability_atomic_102.json")
     sl_norm.write_job_lifecycle_state(state_path, {"job-1": original})
     original_state = sl_norm.read_job_lifecycle_state(state_path)
 
@@ -406,13 +395,7 @@ def test_live_reopening_without_canonical_tombstone_fails_closed(tmp_path: Path)
 
     class Validator:
         def check(self, _url: str):
-            return {
-                "kind": "direct_live",
-                "confidence": "definitive",
-                "checkedAt": "2026-07-10T10:00:00+00:00",
-                "source": "example.com",
-                "httpStatus": 200,
-            }
+            return _fixture_json("inline/bridge/test_job_availability_routes_318.json")
 
     service = JobAvailabilityService(
         data_dir=data_dir,
@@ -433,13 +416,7 @@ def test_duplicate_background_checks_reuse_the_active_run(tmp_path: Path) -> Non
     data_dir.mkdir()
     sl_norm.write_job_lifecycle_state(
         data_dir / "jobs-lifecycle-state.json",
-        {
-            "job-1": {
-                "availabilityId": "availability_1",
-                "availabilityStatus": "available",
-                "jobLink": "https://example.com/jobs/1",
-            }
-        },
+        {"job-1": _fixture_json("inline/bridge/test_job_availability_routes_437.json")},
     )
     entered = threading.Event()
     release = threading.Event()
@@ -448,12 +425,7 @@ def test_duplicate_background_checks_reuse_the_active_run(tmp_path: Path) -> Non
         def check(self, _url: str):
             entered.set()
             assert release.wait(1.0)
-            return {
-                "kind": "direct_live",
-                "confidence": "definitive",
-                "checkedAt": "2026-07-10T10:00:00+00:00",
-                "source": "example.com",
-            }
+            return _fixture_json("inline/bridge/test_job_availability_routes_451.json")
 
     service = JobAvailabilityService(
         data_dir=data_dir,
@@ -490,12 +462,7 @@ def test_older_direct_evidence_cannot_overwrite_newer_lifecycle_state(tmp_path: 
         def check(self, _url: str):
             entered.set()
             assert release.wait(1.0)
-            return {
-                "kind": "direct_live",
-                "confidence": "definitive",
-                "checkedAt": "2026-07-10T10:00:00+00:00",
-                "source": "example.com",
-            }
+            return _fixture_json("inline/bridge/test_job_availability_routes_451.json")
 
     service = JobAvailabilityService(
         data_dir=data_dir,
@@ -570,13 +537,7 @@ def test_post_pipeline_publication_still_starts_sweep_when_projection_fails(
     data_dir.mkdir()
     sl_norm.write_job_lifecycle_state(
         data_dir / "jobs-lifecycle-state.json",
-        {
-            "job-1": {
-                "availabilityId": "availability_1",
-                "availabilityStatus": "available",
-                "jobLink": "https://example.com/jobs/1",
-            }
-        },
+        {"job-1": _fixture_json("inline/bridge/test_job_availability_routes_437.json")},
     )
     (data_dir / "jobs-availability-sweep-plan.json").write_text(
         '{"rows":[{"availabilityId":"availability_1"}]}', encoding="utf-8"
@@ -753,12 +714,7 @@ def test_shadow_live_check_does_not_restore_profile_reports(tmp_path: Path) -> N
 
     class Validator:
         def check(self, _url: str):
-            return {
-                "kind": "direct_live",
-                "confidence": "definitive",
-                "checkedAt": "2026-07-10T10:00:00+00:00",
-                "source": "example.com",
-            }
+            return _fixture_json("inline/bridge/test_job_availability_routes_451.json")
 
     class Store:
         def __init__(self) -> None:

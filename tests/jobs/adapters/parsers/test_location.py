@@ -17,6 +17,10 @@ from src.jobs.adapters.parsers.location import (
     _looks_like_country_token as parser_looks_like_country_token,
 )
 from src.jobs.text_utils import sanitize_location_text
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_adapters_parsers_test_location_45,
+)
+from tests.helpers.job_fixtures import _fixture_json
 
 CORPUS_PATH = Path(__file__).resolve().parents[3] / "fixtures" / "city_regression_corpus.json"
 CORPUS = json.loads(CORPUS_PATH.read_text(encoding="utf-8"))
@@ -42,11 +46,9 @@ def test_is_plausibly_location_candidate_accepts_legitimate_location_candidates(
 
 @pytest.mark.parametrize("entry", CORPUS["shouldAccept"])
 def test_parse_generic_location_fields_keeps_legitimate_locations(entry: dict[str, str]) -> None:
-    assert parse_generic_location_fields(entry["input"]) == (
-        entry["expectedCity"],
-        entry["expectedCountry"],
-        entry["expectedWorkType"],
-    )
+    assert parse_generic_location_fields(
+        entry["input"]
+    ) == make_jobs_adapters_parsers_test_location_45(entry)
 
 
 @pytest.mark.parametrize(
@@ -54,10 +56,8 @@ def test_parse_generic_location_fields_keeps_legitimate_locations(entry: dict[st
     CORPUS["shouldAccept"],
 )
 def test_parse_greenhouse_location_matches_generic_location_parsing(entry: dict[str, str]) -> None:
-    assert parse_greenhouse_location(entry["input"]) == (
-        entry["expectedCity"],
-        entry["expectedCountry"],
-        entry["expectedWorkType"],
+    assert parse_greenhouse_location(entry["input"]) == make_jobs_adapters_parsers_test_location_45(
+        entry
     )
 
 
@@ -232,10 +232,7 @@ def test_normalize_location_details_deduplicates_bilingual_location_variants() -
 
 def test_normalize_location_details_deduplicates_countryless_same_city_after_country() -> None:
     details = normalize_location_details(
-        [
-            {"city": "Vancouver", "country": "CA"},
-            {"city": "Vancouver", "country": ""},
-        ]
+        _fixture_json("inline/jobs/adapters/parsers/test_location_235.json")
     )
 
     assert details["locations"] == [{"city": "Vancouver", "country": "CA"}]
@@ -246,10 +243,7 @@ def test_normalize_location_details_rejects_illustrator_role_token() -> None:
     assert parse_generic_location_fields("Illustrator") == ("", "", "")
 
     details = normalize_location_details(
-        [
-            {"city": "Illustrator", "country": ""},
-            {"city": "Salem", "country": "US"},
-        ]
+        _fixture_json("inline/jobs/adapters/parsers/test_location_249.json")
     )
 
     assert details["locations"] == [{"city": "Salem", "country": "US"}]

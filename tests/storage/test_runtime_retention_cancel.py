@@ -9,6 +9,7 @@ from src.storage import BaluffoStore, JobRuntimeStore
 from src.storage.baluffo_store import DEFAULT_BULK_DELETE_WAL_AUTOCHECKPOINT_PAGES
 from src.storage.retention_cancel import RetentionCancelled
 from src.storage.runtime_retention import run_runtime_retention
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -364,12 +365,9 @@ def test_post_serve_does_not_reuse_a_previous_cancelled_status(
             monkeypatch.setattr(
                 store, "_run_compaction_when_idle", lambda **_: calls.append("compact")
             )
-            store.file_sizes = lambda: {  # type: ignore[method-assign]
-                "databaseBytes": 1000,
-                "walBytes": 0,
-                "shmBytes": 0,
-                "freelistBytes": 900,
-            }
+            store.file_sizes = lambda: _fixture_json(  # type: ignore[method-assign]
+                "inline/storage/test_baluffo_store_maintenance_85.json"
+            )
 
             store._run_post_serve_maintenance(reason="test", grace_s=0.0)
 

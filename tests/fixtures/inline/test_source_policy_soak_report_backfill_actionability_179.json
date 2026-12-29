@@ -1,0 +1,9 @@
+{
+  "id": "static:ubisoft",
+  "name": "Ubisoft Static",
+  "adapter": "static",
+  "listing_url": "https://www.ubisoft.com/en-us/company/careers/",
+  "recommendedAction": "already_covered_by_provider",
+  "existingProviderSourceId": "smartrecruiters:company_id:ubisoft2",
+  "migrationSourceIdentity": "static:ubisoft"
+}

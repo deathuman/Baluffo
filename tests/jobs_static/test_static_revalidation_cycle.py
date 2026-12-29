@@ -30,6 +30,9 @@ from src import jobs_fetcher as jf
 from src.jobs import state_incremental as si
 from src.jobs.common.http import default_fetch_text
 from src.jobs.state_source_state import update_source_state_rows
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_static_test_static_read_validator_seed_124,
+)
 from tests.helpers.job_fixtures import _fixture_json
 from tests.jobs_static._helpers import move_clock_back as _move_clock_back
 
@@ -95,14 +98,7 @@ def _conditional_server(
 
 def _source(name: str, listing_url: str | list[str]) -> dict[str, object]:
     pages = [listing_url] if isinstance(listing_url, str) else list(listing_url)
-    return {
-        "name": name,
-        "studio": name,
-        "company": name,
-        "adapter": "static",
-        "pages": pages,
-        "id": f"static:listing_url:{pages[0]}",
-    }
+    return make_jobs_static_test_static_read_validator_seed_124(name, pages)
 
 
 def _parsed_row(listing_url: str, name: str) -> dict[str, object]:
@@ -211,10 +207,9 @@ def test_a_kept_board_probes_once_then_waits_out_its_listing_window() -> None:
         rows = _apply(rows, report)
         assert rows[name]["lastHttpStatus"] == 304
         assert rows[name]["cacheDecisionReason"] == "not_modified_304"
-        assert _decision(name, rows) == {
-            "cacheDecision": "skip_fresh",
-            "cacheDecisionReason": "static_revalidated_fresh",
-        }
+        assert _decision(name, rows) == _fixture_json(
+            "inline/jobs_static/test_static_read_validator_seed_653.json"
+        )
 
         requests.clear()
         skipped = _run(name, listing_url, rows)
@@ -223,10 +218,9 @@ def test_a_kept_board_probes_once_then_waits_out_its_listing_window() -> None:
         assert skipped["status"] == "excluded"
         assert skipped["exclusionReason"] == "cache_static_revalidated_fresh"
         rows = _apply(rows, skipped)
-        assert _decision(name, rows) == {
-            "cacheDecision": "skip_fresh",
-            "cacheDecisionReason": "static_revalidated_fresh",
-        }, "a skip is not a check: it must not restart the window"
+        assert _decision(name, rows) == _fixture_json(
+            "inline/jobs_static/test_static_read_validator_seed_653.json"
+        ), "a skip is not a check: it must not restart the window"
 
         requests.clear()
         still_fresh = _run(name, listing_url, rows)
@@ -256,10 +250,9 @@ def test_a_zero_kept_board_waits_out_its_empty_window_before_asking_again() -> N
         assert requests == [("HEAD", ETAG)]
         assert report["exclusionReason"] == "cache_not_modified_304"
         rows = _apply(rows, report)
-        assert _decision(name, rows) == {
-            "cacheDecision": "skip_fresh",
-            "cacheDecisionReason": "static_empty_fresh",
-        }
+        assert _decision(name, rows) == _fixture_json(
+            "inline/jobs_static/test_static_revalidation_cycle_259.json"
+        )
 
         requests.clear()
         skipped = _run(name, listing_url, rows)
@@ -269,10 +262,9 @@ def test_a_zero_kept_board_waits_out_its_empty_window_before_asking_again() -> N
 
         # The listing window has expired; the empty window has not. Still no request.
         _move_clock_back(rows, name, minutes=si.DEFAULT_INCREMENTAL_STATIC_LISTING_MINUTES + 10)
-        assert _decision(name, rows) == {
-            "cacheDecision": "skip_fresh",
-            "cacheDecisionReason": "static_empty_fresh",
-        }
+        assert _decision(name, rows) == _fixture_json(
+            "inline/jobs_static/test_static_revalidation_cycle_259.json"
+        )
         requests.clear()
         still_fresh = _run(name, listing_url, rows)
         assert requests == []
@@ -411,10 +403,9 @@ def test_a_multi_page_board_seeds_every_page_then_skips_only_when_all_are_unchan
         assert skipped["bodyFetches"] == [], "all pages unchanged means no page is downloaded"
 
         rows = _apply(rows, skipped)
-        assert _decision(name, rows) == {
-            "cacheDecision": "skip_fresh",
-            "cacheDecisionReason": "static_revalidated_fresh",
-        }, "the per-page map earns the same window a single-page pair does"
+        assert _decision(name, rows) == _fixture_json(
+            "inline/jobs_static/test_static_read_validator_seed_653.json"
+        ), "the per-page map earns the same window a single-page pair does"
 
         requests.clear()
         idle = _run(name, pages, rows)
@@ -726,10 +717,9 @@ def test_a_tagless_board_asks_with_its_read_clock_and_a_304_satisfies_the_empty_
         rows = _apply(rows, report)
         assert not rows[name].get("lastHttpLastModified")
         assert not rows[name].get("lastHttpEtag")
-        assert _decision(name, rows) == {
-            "cacheDecision": "skip_fresh",
-            "cacheDecisionReason": "static_empty_fresh",
-        }
+        assert _decision(name, rows) == _fixture_json(
+            "inline/jobs_static/test_static_revalidation_cycle_259.json"
+        )
 
 
 def test_a_tagless_board_that_ignores_the_clock_reads_exactly_as_before() -> None:

@@ -1,0 +1,10 @@
+{
+  "active": [
+    {
+      "adapter": "static",
+      "listing_url": "https://a.com/jobs"
+    }
+  ],
+  "pending": [],
+  "rejected": []
+}

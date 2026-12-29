@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from src import jobs_fetcher as jf
 from src.jobs.common.dedup_evidence_bundle_report import build_dedup_evidence
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _google_sheets_job(*, title: str, company: str, link: str, source_job_id: str):
@@ -85,30 +86,12 @@ def test_deduplicate_jobs_keeps_google_sheets_generic_role_bucket_detail_urls_se
 
 def test_deduplicate_jobs_blocks_google_sheets_category_label_into_provider_merge() -> None:
     gs = jf.canonicalize_job(
-        {
-            "title": "Animator",
-            "company": "Unknown company",
-            "city": "Remote",
-            "country": "Unknown",
-            "locations": [{"city": "Remote", "country": "Unknown"}],
-            "jobLink": "https://job-boards.greenhouse.io/scopely/jobs/8490814002",
-            "sector": "Game",
-            "sourceJobId": "sheet-5000",
-        },
+        _fixture_json("inline/test_jobs_dedup_google_sheets_guard_88.json"),
         source="google_sheets",
         fetched_at="2026-03-20T00:00:00Z",
     )
     provider = jf.canonicalize_job(
-        {
-            "title": "Senior Product Manager Economy Monopoly GO",
-            "company": "Scopely",
-            "city": "Culver City",
-            "country": "United States",
-            "locations": [{"city": "Culver City", "country": "United States"}],
-            "jobLink": "https://job-boards.eu.greenhouse.io/scopely/jobs/8490814002",
-            "sector": "Game",
-            "sourceJobId": "greenhouse:scopely:8490814002",
-        },
+        _fixture_json("inline/test_jobs_dedup_google_sheets_guard_102.json"),
         source="greenhouse_boards",
         fetched_at="2026-03-20T00:00:00Z",
     )

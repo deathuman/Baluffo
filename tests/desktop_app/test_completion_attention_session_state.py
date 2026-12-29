@@ -9,6 +9,10 @@ import pytest
 from src.app_version import APP_VERSION
 from src.ship import desktop_app
 from tests.desktop_app._helpers import desktop_runtime_config
+from tests.helpers.inline_root_builders import (
+    make_desktop_app_test_completion_attention_session_state_64,
+)
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
 
 
@@ -61,16 +65,7 @@ def _patch_desktop_launch(config, *, launch_result, watch_result="heartbeat_time
 def test_launch_desktop_app_saves_attention_window_identity_and_session_root() -> None:
     config = desktop_runtime_config(data_dir=Path("C:/tmp/baluffo-ship/data"))
     browser_process = mock.Mock(spec=subprocess.Popen)
-    launch_result = {
-        "mode": "chromium-app",
-        "browserName": "msedge",
-        "browserPath": "C:/Edge/msedge.exe",
-        "browserPid": 303,
-        "process": browser_process,
-        "windowPid": 303,
-        "windowHwnd": 1001,
-        "windowTitle": "Baluffo",
-    }
+    launch_result = make_desktop_app_test_completion_attention_session_state_64(browser_process)
 
     stack, launch_mock, save_mock, watch_mock = _patch_desktop_launch(
         config, launch_result=launch_result, watch_result="process_exit"
@@ -105,16 +100,7 @@ def test_launch_desktop_app_refreshes_attention_identity_after_browser_relaunch(
     config = desktop_runtime_config(data_dir=Path("C:/tmp/baluffo-ship/data"))
     browser_process = mock.Mock(spec=subprocess.Popen)
     recovered_browser_process = mock.Mock(spec=subprocess.Popen)
-    launch_result = {
-        "mode": "chromium-app",
-        "browserName": "msedge",
-        "browserPath": "C:/Edge/msedge.exe",
-        "browserPid": 303,
-        "process": browser_process,
-        "windowPid": 303,
-        "windowHwnd": 1001,
-        "windowTitle": "Baluffo",
-    }
+    launch_result = make_desktop_app_test_completion_attention_session_state_64(browser_process)
     recovered_launch_result = {
         "mode": "chromium-app",
         "browserName": "msedge",
@@ -135,11 +121,9 @@ def test_launch_desktop_app_refreshes_attention_identity_after_browser_relaunch(
             mock.patch.object(
                 desktop_app,
                 "get_baluffo_bridge_health",
-                return_value={
-                    "service": "baluffo-bridge",
-                    "desktopMode": True,
-                    "owner": {"token": "live"},
-                },
+                return_value=_fixture_json(
+                    "inline/desktop_app/test_completion_attention_session_state_138.json"
+                ),
             )
         )
         stack.enter_context(

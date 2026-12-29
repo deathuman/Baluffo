@@ -15,6 +15,9 @@ from tests._pipeline_execution_shared import (
     pytest,
     threading,
 )
+from tests.helpers.inline_root_builders_part2 import (
+    make_test_pipeline_execution_report_wait_185,
+)
 from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 
@@ -128,10 +131,9 @@ def test_wait_for_report_completion_records_the_actual_child_type_in_the_boundar
         fetch_report_path=tmp_path / "fetch-report.json",
         trigger_discovery_task=lambda **kw: (200, {"started": True}),
         start_fetcher_task=lambda x: {"started": True, "runId": "fetch_1"},
-        start_sync_task=lambda action, reason, automatic: {
-            "started": True,
-            "runId": "sync-123",
-        },
+        start_sync_task=lambda action, reason, automatic: _fixture_json(
+            "inline/test_pipeline_execution_metrics_44.json"
+        ),
         get_app_version=lambda: "1.0.0",
         get_projected_run_history=lambda: _projection_snapshot(
             task_type="discovery", run_id="discovery_1", active=False
@@ -163,13 +165,7 @@ def test_wait_for_report_completion_survives_timeout_while_projected_child_stays
     projection_states = [True] * 11 + [False]
     fetch_reports = [
         {"runId": "fetch_1", "startedAt": "2026-03-22T12:00:01Z", "finishedAt": ""}
-    ] * 11 + [
-        {
-            "runId": "fetch_1",
-            "startedAt": "2026-03-22T12:00:01Z",
-            "finishedAt": "2026-03-22T12:00:15Z",
-        }
-    ]
+    ] * 11 + [_fixture_json("inline/test_pipeline_execution_report_wait_167.json")]
 
     def get_projected_run_history():
         active = projection_states.pop(0) if projection_states else False
@@ -182,11 +178,7 @@ def test_wait_for_report_completion_survives_timeout_while_projected_child_stays
         payload: dict[str, Any] = {**report}
         # A live child must still move its counters; liveness alone cannot keep
         # the wait alive under the no-progress guard.
-        payload["taskProgress"] = {
-            "active": True,
-            "phaseKey": "executing_sources",
-            "counts": {"completedTasks": len(fetch_reports)},
-        }
+        payload["taskProgress"] = make_test_pipeline_execution_report_wait_185(len, fetch_reports)
         return payload
 
     service = PipelineService(
@@ -233,13 +225,7 @@ def test_wait_for_report_completion_survives_timeout_while_child_liveness_callba
     child_live_states = [True] * 11 + [False]
     fetch_reports = [
         {"runId": "fetch_1", "startedAt": "2026-03-22T12:00:01Z", "finishedAt": ""}
-    ] * 11 + [
-        {
-            "runId": "fetch_1",
-            "startedAt": "2026-03-22T12:00:01Z",
-            "finishedAt": "2026-03-22T12:00:15Z",
-        }
-    ]
+    ] * 11 + [_fixture_json("inline/test_pipeline_execution_report_wait_167.json")]
 
     def load_fetch_report(path: Path, default: dict[str, Any]) -> dict[str, Any]:
         if Path(path).name != "fetch-report.json":
@@ -248,11 +234,7 @@ def test_wait_for_report_completion_survives_timeout_while_child_liveness_callba
         payload: dict[str, Any] = {**report}
         # A live child must still move its counters; liveness alone cannot keep
         # the wait alive under the no-progress guard.
-        payload["taskProgress"] = {
-            "active": True,
-            "phaseKey": "executing_sources",
-            "counts": {"completedTasks": len(fetch_reports)},
-        }
+        payload["taskProgress"] = make_test_pipeline_execution_report_wait_185(len, fetch_reports)
         return payload
 
     service = PipelineService(

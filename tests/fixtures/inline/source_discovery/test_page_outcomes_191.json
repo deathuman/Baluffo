@@ -1,0 +1,7 @@
+{
+  "key": "https://studio.example.com/",
+  "candidate": {
+    "adapter": "static",
+    "listing_url": "https://studio.example.com/"
+  }
+}

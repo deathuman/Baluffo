@@ -22,18 +22,16 @@ from tests.bridge.test_registry_conflicts_independent_providers import (
     _greenhouse_job_row,
     _sony_greenhouse_state,
 )
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_registry_conflicts_independent_providers_149,
+)
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _write_feed(path: Path) -> None:
     path.write_text(
         json.dumps(
-            [
-                _greenhouse_job_row("siei", "100001"),
-                _greenhouse_job_row("siei", "100002"),
-                _greenhouse_job_row("pdi", "200001"),
-                _greenhouse_job_row("naughtydog", "300001"),
-                _greenhouse_job_row("haven", "400001"),
-            ]
+            make_bridge_test_registry_conflicts_independent_providers_149(_greenhouse_job_row)
         ),
         encoding="utf-8",
     )
@@ -72,10 +70,9 @@ def test_payload_reads_a_bounded_prefix_of_the_jobs_feed(tmp_path: Path, monkeyp
         "stale": False,
     }
     assert payload["conflicts"] == []
-    assert payload["suppressedIndependentProviderBoards"]["summary"] == {
-        "familyCount": 1,
-        "rowCount": 4,
-    }
+    assert payload["suppressedIndependentProviderBoards"]["summary"] == _fixture_json(
+        "inline/bridge/test_registry_conflicts_job_feed_read_75.json"
+    )
     assert "jobs_feed_row_limit_exceeded" not in payload.get("warnings", [])
 
 
@@ -90,10 +87,9 @@ def test_truncated_prefix_keeps_conflicts_instead_of_suppressing(
     payload = _payload(source_state_path)
 
     assert payload["summary"]["conflictCount"] == 1
-    assert payload["suppressedIndependentProviderBoards"]["summary"] == {
-        "familyCount": 0,
-        "rowCount": 0,
-    }
+    assert payload["suppressedIndependentProviderBoards"]["summary"] == _fixture_json(
+        "inline/bridge/test_registry_conflicts_independent_providers_185.json"
+    )
     assert "jobs_feed_row_limit_exceeded" in payload["warnings"]
     assert payload["jobEvidence"] == {
         "source": "jobs_feed_prefix",
@@ -111,13 +107,7 @@ def test_published_sqlite_feed_reads_only_the_conflict_sources(tmp_path: Path) -
         store.set_authority_mode("jobsFeed", "sqlite", reason="test")
         JobRuntimeStore(store).replace_feed(
             run_id="seed",
-            rows=[
-                _greenhouse_job_row("siei", "100001"),
-                _greenhouse_job_row("siei", "100002"),
-                _greenhouse_job_row("pdi", "200001"),
-                _greenhouse_job_row("naughtydog", "300001"),
-                _greenhouse_job_row("haven", "400001"),
-            ],
+            rows=make_bridge_test_registry_conflicts_independent_providers_149(_greenhouse_job_row),
         )
 
     payload = _payload(source_state_path)
@@ -129,8 +119,7 @@ def test_published_sqlite_feed_reads_only_the_conflict_sources(tmp_path: Path) -
     assert payload["jobEvidence"]["stale"] is False
     assert payload["jobEvidence"]["feedPublishedAt"]
     assert payload["conflicts"] == []
-    assert payload["suppressedIndependentProviderBoards"]["summary"] == {
-        "familyCount": 1,
-        "rowCount": 4,
-    }
+    assert payload["suppressedIndependentProviderBoards"]["summary"] == _fixture_json(
+        "inline/bridge/test_registry_conflicts_job_feed_read_75.json"
+    )
     assert "jobs_feed_row_limit_exceeded" not in payload.get("warnings", [])

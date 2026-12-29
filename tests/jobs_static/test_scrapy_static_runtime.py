@@ -6,6 +6,7 @@ from typing import Any
 from unittest import mock
 
 from tests.helpers.concurrency import BlockingActiveCounter
+from tests.helpers.job_fixtures import _fixture_json
 
 from ._helpers import (
     Path,
@@ -21,13 +22,7 @@ from ._helpers import (
 def test_run_scrapy_static_source_handles_malformed_json() -> None:
     prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
     jobs_registry.STUDIO_SOURCE_REGISTRY = [
-        {
-            "name": "Scrapy Test Studio",
-            "studio": "Scrapy Test Studio",
-            "adapter": "scrapy_static",
-            "pages": ["https://example.com/jobs"],
-            "enabledByDefault": True,
-        }
+        _fixture_json("inline/jobs_static/test_scrapy_static_runtime_24.json")
     ]
     fake_result = mock.Mock()
     fake_result.stdout = b"not json"
@@ -89,22 +84,11 @@ def test_run_scrapy_static_source_timeout_is_not_requeued() -> None:
 def test_run_scrapy_static_source_uses_child_script_command_when_frozen() -> None:
     prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
     jobs_registry.STUDIO_SOURCE_REGISTRY = [
-        {
-            "name": "Scrapy Test Studio",
-            "studio": "Scrapy Test Studio",
-            "adapter": "scrapy_static",
-            "pages": ["https://example.com/jobs"],
-            "enabledByDefault": True,
-        }
+        _fixture_json("inline/jobs_static/test_scrapy_static_runtime_24.json")
     ]
     fake_result = mock.Mock()
     fake_result.stdout = json.dumps(
-        {
-            "ok": True,
-            "jobs": [],
-            "details": [{"status": "ok", "keptCount": 0, "fetchedCount": 0}],
-            "partialErrors": [],
-        }
+        _fixture_json("inline/jobs_static/test_scrapy_static_runtime_102.json")
     ).encode("utf-8")
     fake_result.stderr = b""
     fake_result.returncode = 0
@@ -150,22 +134,11 @@ def test_run_scrapy_static_source_uses_child_script_command_when_frozen() -> Non
 def test_run_scrapy_static_source_uses_python_runner_command_when_not_frozen() -> None:
     prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
     jobs_registry.STUDIO_SOURCE_REGISTRY = [
-        {
-            "name": "Scrapy Test Studio",
-            "studio": "Scrapy Test Studio",
-            "adapter": "scrapy_static",
-            "pages": ["https://example.com/jobs"],
-            "enabledByDefault": True,
-        }
+        _fixture_json("inline/jobs_static/test_scrapy_static_runtime_24.json")
     ]
     fake_result = mock.Mock()
     fake_result.stdout = json.dumps(
-        {
-            "ok": True,
-            "jobs": [],
-            "details": [{"status": "ok", "keptCount": 0, "fetchedCount": 0}],
-            "partialErrors": [],
-        }
+        _fixture_json("inline/jobs_static/test_scrapy_static_runtime_102.json")
     ).encode("utf-8")
     fake_result.stderr = b""
     fake_result.returncode = 0
@@ -244,12 +217,7 @@ def test_run_scrapy_static_source_processes_queue_with_bounded_parallelism() -> 
                     raise subprocess.TimeoutExpired(cmd="runner", timeout=20)
                 result = mock.Mock()
                 result.stdout = json.dumps(
-                    {
-                        "ok": True,
-                        "jobs": [],
-                        "details": [{"status": "ok", "keptCount": 0, "fetchedCount": 0}],
-                        "partialErrors": [],
-                    }
+                    _fixture_json("inline/jobs_static/test_scrapy_static_runtime_102.json")
                 ).encode("utf-8")
                 result.stderr = b""
                 result.returncode = 0
@@ -313,12 +281,7 @@ def test_run_scrapy_static_source_emits_heartbeat_while_waiting_for_queue_child(
     try:
         result = mock.Mock()
         result.stdout = json.dumps(
-            {
-                "ok": True,
-                "jobs": [],
-                "details": [{"status": "ok", "keptCount": 0, "fetchedCount": 0}],
-                "partialErrors": [],
-            }
+            _fixture_json("inline/jobs_static/test_scrapy_static_runtime_102.json")
         ).encode("utf-8")
         result.stderr = b""
         result.returncode = 0

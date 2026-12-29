@@ -16,6 +16,7 @@ from src.jobs.adapters.static_detail_heuristics import (
     source_detail_retries_for,
 )
 from src.jobs.common import config as jobs_common_config
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.pipeline_setup import make_pipeline_setup
 
 
@@ -85,20 +86,8 @@ def test_registry_entries_static_filters_redundant_when_provider_present() -> No
 def test_registry_entries_bamboohr_derives_static_rows_and_suppresses_static_when_provider_exists() -> (
     None
 ):
-    static_bamboohr = {
-        "name": "Wolcen Studios (Manual Website)",
-        "studio": "Wolcen Studios",
-        "adapter": "static",
-        "pages": ["https://wolcenstudios.bamboohr.com/jobs/"],
-        "enabledByDefault": True,
-    }
-    bamboohr_provider = {
-        "name": "Wolcen Studios BambooHR",
-        "studio": "Wolcen Studios",
-        "adapter": "bamboohr",
-        "listing_url": "https://wolcenstudios.bamboohr.com/careers",
-        "enabledByDefault": True,
-    }
+    static_bamboohr = _fixture_json("inline/test_jobs_fetcher_88.json")
+    bamboohr_provider = _fixture_json("inline/test_jobs_fetcher_95.json")
     with mock.patch.object(
         jobs_registry, "STUDIO_SOURCE_REGISTRY", [static_bamboohr, bamboohr_provider]
     ):
@@ -116,15 +105,7 @@ def test_registry_entries_bamboohr_derives_static_rows_and_suppresses_static_whe
 
 
 def test_registry_entries_suppresses_nextlevelgames_static_when_jazzhr_provider_exists() -> None:
-    static_nextlevel = {
-        "name": "Next Level Games (Manual Website)",
-        "studio": "Next Level Games",
-        "adapter": "static",
-        "pages": [
-            "https://nextlevelgames.com/jobs-at-next-level-games-subsidiary-of-nintendo-co-ltd/"
-        ],
-        "enabledByDefault": True,
-    }
+    static_nextlevel = _fixture_json("inline/test_jobs_fetcher_119.json")
     jazzhr_provider = {
         "name": "Next Level Games (JazzHR)",
         "studio": "Next Level Games",
@@ -141,22 +122,8 @@ def test_registry_entries_suppresses_nextlevelgames_static_when_jazzhr_provider_
 
 
 def test_registry_entries_keeps_nextlevelgames_static_for_other_jazzhr_provider() -> None:
-    static_nextlevel = {
-        "name": "Next Level Games (Manual Website)",
-        "studio": "Next Level Games",
-        "adapter": "static",
-        "pages": [
-            "https://nextlevelgames.com/jobs-at-next-level-games-subsidiary-of-nintendo-co-ltd/"
-        ],
-        "enabledByDefault": True,
-    }
-    jazzhr_provider = {
-        "name": "Lost Boys Interactive (JazzHR)",
-        "studio": "Lost Boys Interactive",
-        "adapter": "jazzhr",
-        "board_url": "https://lostboysinteractive.applytojob.com/apply",
-        "enabledByDefault": True,
-    }
+    static_nextlevel = _fixture_json("inline/test_jobs_fetcher_119.json")
+    jazzhr_provider = _fixture_json("inline/test_jobs_fetcher_153.json")
     with mock.patch.object(
         jobs_registry, "STUDIO_SOURCE_REGISTRY", [static_nextlevel, jazzhr_provider]
     ):
@@ -634,12 +601,7 @@ def test_source_detail_limit_for_caps_chronic_low_yield_sources() -> None:
     limit = source_detail_limit_for(
         "Climax (Manual Website)",
         source_state_rows={
-            "Climax (Manual Website)": {
-                "lastDetailPagesVisited": 42,
-                "lastKeptCount": 1,
-                "lastDurationMs": 52000,
-                "lastDetailYieldPct": 2,
-            }
+            "Climax (Manual Website)": _fixture_json("inline/test_jobs_fetcher_637.json")
         },
         discovered_links=28,
         listing_jobs_found=0,
@@ -672,13 +634,7 @@ def test_source_detail_limit_for_tails_off_from_detail_fetch_history() -> None:
     limit = source_detail_limit_for(
         "Stillfront (Sheet)",
         source_state_rows={
-            "Stillfront (Sheet)": {
-                "lastDetailPagesVisited": 54,
-                "lastKeptCount": 21,
-                "lastDurationMs": 145137,
-                "lastDetailYieldPct": 39,
-                "lastStageTimingsMs": {"detailFetch": 217029},
-            }
+            "Stillfront (Sheet)": _fixture_json("inline/test_jobs_fetcher_675.json")
         },
         discovered_links=54,
         listing_jobs_found=21,
@@ -690,12 +646,7 @@ def test_source_detail_limit_for_tails_off_from_detail_fetch_history() -> None:
 
 def test_source_detail_limit_for_uncapped_zero_caps_disables_low_yield_truncation() -> None:
     source_state_rows = {
-        "Climax (Manual Website)": {
-            "lastDetailPagesVisited": 42,
-            "lastKeptCount": 1,
-            "lastDurationMs": 52000,
-            "lastDetailYieldPct": 2,
-        }
+        "Climax (Manual Website)": _fixture_json("inline/test_jobs_fetcher_637.json")
     }
     regular_limit = source_detail_limit_for(
         "Climax (Manual Website)",
@@ -722,13 +673,7 @@ def test_source_detail_retries_for_reduces_tail_retry_pressure() -> None:
     retries = source_detail_retries_for(
         "Stillfront (Sheet)",
         source_state_rows={
-            "Stillfront (Sheet)": {
-                "lastDetailPagesVisited": 54,
-                "lastKeptCount": 21,
-                "lastDurationMs": 145137,
-                "lastDetailYieldPct": 39,
-                "lastStageTimingsMs": {"detailFetch": 217029},
-            }
+            "Stillfront (Sheet)": _fixture_json("inline/test_jobs_fetcher_675.json")
         },
         base_retries=2,
     )
@@ -749,13 +694,7 @@ def test_source_detail_retries_for_uncapped_deep_static_keeps_base_retries() -> 
     retries = source_detail_retries_for(
         "Stillfront (Sheet)",
         source_state_rows={
-            "Stillfront (Sheet)": {
-                "lastDetailPagesVisited": 54,
-                "lastKeptCount": 21,
-                "lastDurationMs": 145137,
-                "lastDetailYieldPct": 39,
-                "lastStageTimingsMs": {"detailFetch": 217029},
-            }
+            "Stillfront (Sheet)": _fixture_json("inline/test_jobs_fetcher_675.json")
         },
         base_retries=2,
         uncapped_deep_static=True,

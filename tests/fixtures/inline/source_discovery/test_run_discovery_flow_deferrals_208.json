@@ -1,0 +1,11 @@
+{
+  "studio": "Example Studio",
+  "aliases": [
+    "example-studio"
+  ],
+  "nlPriority": false,
+  "likelyProviders": [
+    "teamtailor"
+  ],
+  "careersUrl": "https://example.com/careers"
+}

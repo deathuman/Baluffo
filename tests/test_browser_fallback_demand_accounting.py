@@ -17,6 +17,7 @@ import pytest
 
 from src.jobs.browser_fallback import BrowserFallbackCircuitBreaker
 from src.jobs.common.contracts_runtime import normalize_runtime_payload
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _breaker(**kwargs: Any) -> BrowserFallbackCircuitBreaker:
@@ -167,15 +168,9 @@ def test_runtime_payload_stamping_shape() -> None:
 
     # Absent block → zeroed block (allowlist shape, not Optional).
     normalized_absent = normalize_runtime_payload({"maxWorkers": 4}, selected_source_count=3)
-    assert normalized_absent["browserFallbackDemand"] == {
-        "attempts": 0,
-        "refused": 0,
-        "pages": 0,
-        "servedWithHtml": 0,
-        "servedEmpty": 0,
-        "servedEmptyEnvironment": 0,
-        "servedEmptyPage": 0,
-    }
+    assert normalized_absent["browserFallbackDemand"] == _fixture_json(
+        "inline/test_browser_fallback_demand_accounting_170.json"
+    )
 
     # Junk values clamp to 0, unknown keys dropped.
     normalized_junk = normalize_runtime_payload(

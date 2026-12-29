@@ -1,19 +1,18 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from src.jobs.adapters.plugins.static import gamejobs_work
 from tests.helpers.fetchers import make_pages_fetcher
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _source_row() -> dict[str, Any]:
-    return {
-        "id": "static:listing_url:https://gamejobs.work/category/environment-artist",
-        "name": "Game Jobs (Manual Website)",
-        "studio": "Game Jobs",
-        "company": "Game Jobs",
-    }
+    return cast(
+        dict[str, Any],
+        _fixture_json("inline/jobs/adapters/plugins/static/test_gamejobs_work_114.json"),
+    )
 
 
 def _run_plugin(pages: dict[str, str], errors: dict[str, Exception] | None = None):

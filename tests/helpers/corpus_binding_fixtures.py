@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from tests.helpers.job_fixtures import _fixture_json
 from tools.measurements.corpus import conflicts
 from tools.measurements.corpus import epoch as epoch_mod
 
@@ -148,13 +149,7 @@ def epoch_dir(root: Path, name: str, *, record_run: Path | None) -> Path:
         counts={"entries": 1, "uniqueBodies": 1},
         extra={"recordedRunDir": str(record_run) if record_run is not None else ""},
     )
-    manifest["deltaReferee"] = {
-        "eligible": True,
-        "accepted": False,
-        "blocking": [],
-        "knobs": [],
-        "notes": [],
-    }
+    manifest["deltaReferee"] = _fixture_json("inline/helpers/corpus_binding_fixtures_151.json")
     epoch_mod.write_epoch(directory, manifest)
     return directory
 

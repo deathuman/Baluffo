@@ -1,0 +1,12 @@
+{
+  "runId": "empty_run",
+  "startedAt": "s1",
+  "finishedAt": "f1",
+  "status": "ok",
+  "summary": {
+    "preservedPreviousOutput": true,
+    "preservedRunId": "fetch_original",
+    "preservedRunStartedAt": "s0",
+    "preservedRunFinishedAt": "f0"
+  }
+}

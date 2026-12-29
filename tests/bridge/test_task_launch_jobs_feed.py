@@ -216,10 +216,9 @@ def test_fetch_lifecycle_close_writes_exports_when_jobs_feed_is_authoritative() 
             assert startup_rows == light_rows[:10]
             assert not (data_dir / "jobs-unified.csv").exists()
             assert store.get_authority_modes()["jobsFeed"] == "sqlite"
-            assert [row["code"] for row in diagnostics if row["surface"] == "jobsFeed"] == [
-                "jobs_feed_sqlite_export_written",
-                "jobs_feed_projection_match",
-            ]
+            assert [
+                row["code"] for row in diagnostics if row["surface"] == "jobsFeed"
+            ] == _fixture_json("inline/bridge/test_task_launch_jobs_feed_219.json")
 
 
 def test_fetch_finalization_skips_an_unchanged_content_generation() -> None:
@@ -250,12 +249,7 @@ def test_fetch_finalization_skips_an_unchanged_content_generation() -> None:
                 data_dir / "jobs-unified.json",
                 serialize_rows_for_json([reobserved_row], list(reobserved_row.keys())),
             )
-            second_report = {
-                "runId": "fetch_jobs_2",
-                "finishedAt": "2026-05-12T13:00:00+00:00",
-                "summary": {"outputCount": 1},
-                "sources": [],
-            }
+            second_report = _fixture_json("inline/bridge/test_task_launch_jobs_feed_253.json")
 
             assert _close_fetch(api, second_report) is True
 
@@ -319,12 +313,7 @@ def test_sqlite_fetch_finalization_skips_unchanged_content_without_rewriting_exp
                     data_dir / name,
                     serialize_rows_for_json([reobserved_row], list(reobserved_row.keys())),
                 )
-            second_report = {
-                "runId": "fetch_jobs_2",
-                "finishedAt": "2026-05-12T13:00:00+00:00",
-                "summary": {"outputCount": 1},
-                "sources": [],
-            }
+            second_report = _fixture_json("inline/bridge/test_task_launch_jobs_feed_253.json")
 
             assert _close_fetch(api, second_report) is True
 
@@ -372,21 +361,15 @@ def test_sqlite_fetch_finalization_falls_back_to_staging_when_hash_read_fails(
                 data_dir / "jobs-unified.json",
                 serialize_rows_for_json([reobserved_row], list(reobserved_row.keys())),
             )
-            second_report = {
-                "runId": "fetch_jobs_2",
-                "finishedAt": "2026-05-12T13:00:00+00:00",
-                "summary": {"outputCount": 1},
-                "sources": [],
-            }
+            second_report = _fixture_json("inline/bridge/test_task_launch_jobs_feed_253.json")
 
             assert _close_fetch(api, second_report) is True
 
             assert runtime.current_generation() != generation, diagnostics
             assert runtime.current_rows()[0]["lastSeenAt"] == "2026-05-12T13:00:00+00:00"
-            assert [row["code"] for row in diagnostics] == [
-                "jobs_feed_sqlite_export_written",
-                "jobs_feed_projection_match",
-            ]
+            assert [row["code"] for row in diagnostics] == _fixture_json(
+                "inline/bridge/test_task_launch_jobs_feed_219.json"
+            )
             assert (
                 store.execute_scalar("SELECT feed_generation FROM job_feed_generation_stats")
                 == runtime.current_generation()
@@ -504,12 +487,7 @@ def test_project_jobs_feed_for_pipeline_returns_published_generation_evidence() 
                 serialize_rows_for_json([reobserved_row], list(reobserved_row.keys())),
             )
             second = api._project_jobs_feed_for_pipeline(  # noqa: SLF001
-                {
-                    "runId": "fetch_jobs_2",
-                    "finishedAt": "2026-05-12T13:00:00+00:00",
-                    "summary": {"outputCount": 1},
-                    "sources": [],
-                }
+                _fixture_json("inline/bridge/test_task_launch_jobs_feed_253.json")
             )
 
             assert second["ok"] is True

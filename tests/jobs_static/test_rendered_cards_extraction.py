@@ -5,6 +5,10 @@ import time
 import pytest
 
 from src.jobs.adapters.plugins.static import _rendered_cards as rendered_cards_module
+from tests.helpers.inline_jobs_builders import (
+    make_jobs_static_test_rendered_cards_extraction_213,
+)
+from tests.helpers.job_fixtures import _fixture_json
 
 # ruff: noqa: F401
 from ._helpers import (
@@ -180,26 +184,7 @@ def test_extract_rendered_card_jobs_handles_table_row_manual_website_cards() -> 
 
 
 def test_extract_rendered_card_jobs_keeps_tether_category_openings() -> None:
-    html = """
-        <html>
-          <body>
-            <div class="job-category tech">
-              <a href="https://www.tetherstudios.com/job/tech"></a>
-              <div class="hiring">
-                <h1>Tech</h1>
-                <h2>1 Open Position</h2>
-              </div>
-            </div>
-            <div class="job-category art">
-              <a href="https://www.tetherstudios.com/job/art"></a>
-              <div class="hiring">
-                <h1>Art</h1>
-                <h2>1 Open Position</h2>
-              </div>
-            </div>
-          </body>
-        </html>
-        """
+    html = _fixture_json("inline/jobs_static/test_rendered_cards_extraction_183.json")
 
     rows = extract_rendered_card_jobs(
         html,
@@ -210,10 +195,7 @@ def test_extract_rendered_card_jobs_keeps_tether_category_openings() -> None:
     )
     assert len(rows) == 2
     assert {row["title"] for row in rows} == {"Tech", "Art"}
-    assert {row["jobLink"] for row in rows} == {
-        "https://www.tetherstudios.com/job/tech",
-        "https://www.tetherstudios.com/job/art",
-    }
+    assert {row["jobLink"] for row in rows} == make_jobs_static_test_rendered_cards_extraction_213()
 
 
 def test_extract_rendered_card_jobs_parses_stellar_structured_anchor_cells() -> None:
@@ -237,10 +219,9 @@ def test_extract_rendered_card_jobs_parses_stellar_structured_anchor_cells() -> 
     assert row["title"] == "Technical Artist"
     assert row["city"] == "Guildford"
     assert row["country"] == "GB"
-    assert row["locations"] == [
-        {"city": "Guildford", "country": "GB"},
-        {"city": "Utrecht", "country": "NL"},
-    ]
+    assert row["locations"] == _fixture_json(
+        "inline/jobs_static/test_rendered_cards_extraction_240.json"
+    )
     assert row["locationSummary"] == "Guildford, GB | Utrecht, NL"
     assert (
         row["jobLink"]

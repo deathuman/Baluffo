@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from src.jobs import state_incremental as si
 from src.jobs.state_source_records import apply_excluded_source_state
 from src.jobs.state_source_state import _apply_status_state
+from tests.helpers.job_fixtures import _fixture_json
 
 _SOURCE = "static_source::static:listing_url:https://example.test/careers"
 _FINISHED_AT = "2026-10-04T12:00:00+00:00"
@@ -159,10 +160,9 @@ def test_a_304_through_the_status_applier_backs_the_board_off() -> None:
     )
 
     assert entry["lastSuccessAt"] == finished_at
-    assert si.get_incremental_cache_decision(_SOURCE, {_SOURCE: entry}, adapter="static") == {
-        "cacheDecision": "skip_fresh",
-        "cacheDecisionReason": "static_empty_fresh",
-    }
+    assert si.get_incremental_cache_decision(
+        _SOURCE, {_SOURCE: entry}, adapter="static"
+    ) == _fixture_json("inline/jobs_static/test_static_revalidation_cycle_259.json")
 
 
 def test_a_freshness_skip_still_leaves_the_success_clock_alone() -> None:
@@ -245,10 +245,9 @@ def test_static_empty_fresh_window_expires_after_12_hours() -> None:
     assert minutes == 12 * 60
     entry["lastSuccessAt"] = (datetime.now(UTC) - timedelta(minutes=minutes - 1)).isoformat()
     before_window = si.get_incremental_cache_decision(_SOURCE, {_SOURCE: entry}, adapter="static")
-    assert before_window == {
-        "cacheDecision": "skip_fresh",
-        "cacheDecisionReason": "static_empty_fresh",
-    }
+    assert before_window == _fixture_json(
+        "inline/jobs_static/test_static_revalidation_cycle_259.json"
+    )
     entry["lastSuccessAt"] = (datetime.now(UTC) - timedelta(minutes=minutes + 1)).isoformat()
     after_window = si.get_incremental_cache_decision(_SOURCE, {_SOURCE: entry}, adapter="static")
     assert after_window["cacheDecision"] != "skip_fresh"

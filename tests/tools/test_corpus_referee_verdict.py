@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers.job_fixtures import _fixture_json
+
 _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
@@ -45,13 +47,9 @@ def test_a_clean_record_is_certified_silently() -> None:
     links = [PRIMARY_LINK.format(index=index) for index in range(3)]
     report = truncation.audit(rows=_rows(links), requested_urls=links, pool=16)
 
-    assert truncation.referee_verdict(report) == {
-        "eligible": True,
-        "accepted": False,
-        "blocking": [],
-        "knobs": [],
-        "notes": [],
-    }
+    assert truncation.referee_verdict(report) == _fixture_json(
+        "inline/helpers/corpus_binding_fixtures_151.json"
+    )
     assert truncation.referee_lines(report) == []
 
 
@@ -141,13 +139,7 @@ def test_a_declared_cap_alone_does_not_refuse_the_certification() -> None:
     the override every time, which is how a certification stops meaning anything.
     """
 
-    row = _static_row(
-        stats={
-            "candidate_links_found": 136,
-            "detail_pages_visited": 19,
-            "detail_pages_skipped_by_adaptive_stop": 1197,
-        }
-    )
+    row = _static_row(stats=_fixture_json("inline/tools/test_corpus_referee_verdict_145.json"))
     report = truncation.audit(rows=[], requested_urls=[], sources=[row])
 
     verdict = truncation.referee_verdict(report)

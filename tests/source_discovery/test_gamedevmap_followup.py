@@ -5,6 +5,7 @@ from typing import Any
 
 from src.source_discovery import gamedevmap
 from src.source_discovery import gamedevmap_active_dry_run as dry_run
+from tests.helpers.job_fixtures import _fixture_json
 
 from ._helpers import (
     discovery_config_without_generator_stages,
@@ -23,12 +24,7 @@ from .gamedevmap_test_helpers import (
 
 
 def _config(**overrides) -> dict[str, object]:
-    defaults = {
-        "blockedCategories": [],
-        "activeAuditTtlMinutes": 360,
-        "validatedStaticQueueCap": 500,
-        "validatedStaticDomainCap": 8,
-    }
+    defaults = _fixture_json("inline/source_discovery/test_browser_queue_drain_27.json")
     defaults.update(overrides)
     return gamedevmap_config(
         allowed_categories=["Developer"],

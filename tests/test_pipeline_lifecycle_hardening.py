@@ -13,6 +13,7 @@ from src.jobs.pipeline_runtime_summary import (
     build_fetch_live_task_payload,
     build_fetch_task_progress_payload,
 )
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 from tests.helpers.report_state import make_parse_iso
 
@@ -148,11 +149,7 @@ def test_run_worker_skips_registry_adjudication_before_sync_by_default(
 
     def load_json_object(path: Path, default: Any) -> Any:
         if path == discovery_report_path:
-            return {
-                "runId": "discovery_1",
-                "startedAt": "2026-03-22T12:00:00Z",
-                "finishedAt": "2026-03-22T12:00:01Z",
-            }
+            return _fixture_json("inline/test_pipeline_execution_worker_lifecycle_40.json")
         if path == fetch_report_path:
             return {
                 "runId": "fetch_1",

@@ -9,6 +9,7 @@ from src.bridge.source_probe_evidence import (
     probe_source_evidence,
 )
 from src.url_hosts import url_host_matches_domain
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def test_static_probe_uses_browser_like_headers_for_krafton_style_403() -> None:
@@ -25,11 +26,7 @@ def test_static_probe_uses_browser_like_headers_for_krafton_style_403() -> None:
         return ProbeFetchResponse(200, url, html)
 
     evidence = probe_source_evidence(
-        {
-            "id": "static:listing_url:https://www.krafton.com/careers/jobs/",
-            "adapter": "static",
-            "listing_url": "https://www.krafton.com/careers/jobs/",
-        },
+        _fixture_json("inline/bridge/test_source_probe_evidence_28.json"),
         5,
         fetcher=fake_fetch,
     )
@@ -42,11 +39,7 @@ def test_static_probe_uses_browser_like_headers_for_krafton_style_403() -> None:
 
 def test_static_probe_evidence_reports_high_confidence_no_openings() -> None:
     evidence = probe_source_evidence(
-        {
-            "id": "static:listing_url:https://studio.example/jobs",
-            "adapter": "static",
-            "listing_url": "https://studio.example/jobs",
-        },
+        _fixture_json("inline/bridge/test_source_probe_evidence_45.json"),
         5,
         fetcher=lambda url, _timeout_s, **_kwargs: ProbeFetchResponse(
             200, url, "<html><body>Currently no open positions</body></html>"
@@ -67,11 +60,7 @@ def test_static_probe_evidence_keeps_jsonld_only_weak() -> None:
     """
 
     evidence = probe_source_evidence(
-        {
-            "id": "static:listing_url:https://studio.example/jobs",
-            "adapter": "static",
-            "listing_url": "https://studio.example/jobs",
-        },
+        _fixture_json("inline/bridge/test_source_probe_evidence_45.json"),
         5,
         fetcher=lambda url, _timeout_s, **_kwargs: ProbeFetchResponse(200, url, html),
     )
@@ -87,11 +76,7 @@ def test_static_probe_403_without_browser_returns_fallback_recommended() -> None
         raise HTTPError(url, 403, "Forbidden", Message(), None)
 
     evidence = probe_source_evidence(
-        {
-            "id": "static:listing_url:https://www.krafton.com/careers/jobs/",
-            "adapter": "static",
-            "listing_url": "https://www.krafton.com/careers/jobs/",
-        },
+        _fixture_json("inline/bridge/test_source_probe_evidence_28.json"),
         5,
         fetcher=blocked,
     )
@@ -106,11 +91,7 @@ def test_static_probe_403_can_use_playwright_fallback() -> None:
         raise HTTPError(url, 403, "Forbidden", Message(), None)
 
     evidence = probe_source_evidence(
-        {
-            "id": "static:listing_url:https://www.krafton.com/careers/jobs/",
-            "adapter": "static",
-            "listing_url": "https://www.krafton.com/careers/jobs/",
-        },
+        _fixture_json("inline/bridge/test_source_probe_evidence_28.json"),
         5,
         fetcher=blocked,
         try_playwright=lambda _url, _timeout_s: (
@@ -125,22 +106,12 @@ def test_static_probe_403_can_use_playwright_fallback() -> None:
 
 
 def test_static_probe_counts_embedded_lever_board_before_no_jobs() -> None:
-    page_html = """
-    <h1>Open Positions</h1>
-    <ul class="list"></ul>
-    <div id="lever-no-results" style="display: none;">No results</div>
-    <script>window.leverJobsOptions = {accountName: 'skyboxlabs'};</script>
-    """
-    lever_payload = """
-    [
-      {
-        "id": "abc123",
-        "text": "Senior Gameplay Programmer",
-        "hostedUrl": "https://jobs.lever.co/skyboxlabs/abc123",
-        "categories": {"team": "Engineering", "location": "Remote"}
-      }
-    ]
-    """
+    page_html = _fixture_json(
+        "inline/bridge/test_registry_conflict_adjudication_static_counts_250.json"
+    )
+    lever_payload = _fixture_json(
+        "inline/bridge/test_registry_conflict_adjudication_static_counts_256.json"
+    )
     seen_urls: list[str] = []
 
     def fake_fetch(url: str, _timeout_s: int, **_kwargs):
@@ -175,15 +146,9 @@ def test_static_probe_counts_embedded_lever_board_before_no_jobs() -> None:
 
 
 def test_static_probe_counts_ubisoft_algolia_search_page() -> None:
-    page_html = """
-    <section id="jobsSearch"></section>
-    <script>
-      window.__config = {
-        "AlgoliaAppId": "AVCVYSEJS1",
-        "AlgoliaApiKey": "d2ec5782c4eb549092cfa4ed5062599a"
-      };
-    </script>
-    """
+    page_html = _fixture_json(
+        "inline/bridge/test_registry_conflict_adjudication_static_counts_303.json"
+    )
     algolia_payload = """
     {
       "nbHits": 136,
@@ -228,15 +193,7 @@ def test_static_probe_counts_ubisoft_algolia_search_page() -> None:
 
 
 def test_greenhouse_probe_evidence_ignores_open_application_only_board() -> None:
-    payload = {
-        "jobs": [
-            {
-                "id": 4345814007,
-                "title": "Open Applications",
-                "absolute_url": "https://job-boards.greenhouse.io/azragamesoa/jobs/4345814007",
-            }
-        ]
-    }
+    payload = {"jobs": [_fixture_json("inline/bridge/test_source_probe_evidence_233.json")]}
 
     evidence = probe_source_evidence(
         {

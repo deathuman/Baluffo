@@ -15,18 +15,15 @@ from typing import Any
 
 import pytest
 
+from tests.helpers.job_fixtures import _fixture_json
+
 _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from tools.measurements.corpus import determinism as det  # noqa: E402
 
-RECORDED: dict[str, Any] = {
-    "rowCount": 3,
-    "identityDigest": "abc",
-    "rowProjectionDigest": "p1",
-    "sourceStatusCounts": {"ok": 1},
-}
+RECORDED: dict[str, Any] = _fixture_json("inline/tools/test_corpus_determinism_24.json")
 
 
 def _sample(
@@ -79,12 +76,9 @@ def test_spread_metrics_ignores_unreadable_walls_and_can_be_unusable() -> None:
 
 
 def test_compare_units_requires_every_unit_and_treats_absence_as_mismatch() -> None:
-    assert det.compare_units(RECORDED, dict(RECORDED)) == {
-        "rowCount": True,
-        "identityDigest": True,
-        "rowProjectionDigest": True,
-        "sourceStatusCounts": True,
-    }
+    assert det.compare_units(RECORDED, dict(RECORDED)) == _fixture_json(
+        "inline/tools/test_corpus_determinism_82.json"
+    )
     # A unit nobody measured does not count as matching, on either side.
     assert det.compare_units(RECORDED, {"rowCount": 3})["identityDigest"] is False
     assert det.compare_units({}, {})["sourceStatusCounts"] is False

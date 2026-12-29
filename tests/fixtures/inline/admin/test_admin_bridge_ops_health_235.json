@@ -1,0 +1,13 @@
+{
+  "healthy": false,
+  "quickCheck": "*** in database main ***",
+  "quickCheckDeferred": false,
+  "unhealthyReason": {
+    "code": "integrity_check",
+    "message": "malformed database",
+    "at": "2026-11-15T10:51:49+00:00"
+  },
+  "walMaintenance": {
+    "status": "ok"
+  }
+}

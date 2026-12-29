@@ -1,0 +1,9 @@
+{
+  "id": "static:cdpr-hidden",
+  "name": "CDPR Hidden Static",
+  "adapter": "static",
+  "listing_url": "https://www.cdprojektred.com/en/jobs",
+  "hiddenFromDefault": true,
+  "duplicateOfSourceId": "static:cdpr-active",
+  "pendingReason": "duplicate_family_weaker_variant"
+}

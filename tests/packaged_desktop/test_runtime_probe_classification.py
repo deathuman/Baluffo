@@ -8,6 +8,10 @@ from unittest import mock
 import pytest
 
 from src import packaged_desktop_smoke as smoke
+from tests.helpers.inline_jobs_builders import (
+    make_packaged_desktop_test_runtime_probe_classification_24,
+)
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 pytestmark = [pytest.mark.packaging, pytest.mark.slow]
@@ -21,16 +25,9 @@ def test_run_packaged_smoke_fails_startup_probe_when_no_managed_browser_is_avail
         exe_path = root / "Baluffo.exe"
         exe_path.write_text("exe", encoding="utf-8")
         args = smoke.parse_args(
-            [
-                "--exe-path",
-                str(exe_path),
-                "--report-path",
-                str(report_path),
-                "--artifacts-dir",
-                str(artifacts_dir),
-                "--startup-probe",
-                "--profile-only",
-            ]
+            make_packaged_desktop_test_runtime_probe_classification_24(
+                str, exe_path, report_path, artifacts_dir
+            )
         )
         with (
             mock.patch.object(
@@ -68,16 +65,9 @@ def test_run_packaged_smoke_classifies_default_browser_launch_as_non_authoritati
         stdout_handle = mock.Mock()
         stderr_handle = mock.Mock()
         args = smoke.parse_args(
-            [
-                "--exe-path",
-                str(exe_path),
-                "--report-path",
-                str(report_path),
-                "--artifacts-dir",
-                str(artifacts_dir),
-                "--startup-probe",
-                "--profile-only",
-            ]
+            make_packaged_desktop_test_runtime_probe_classification_24(
+                str, exe_path, report_path, artifacts_dir
+            )
         )
         partial_metrics = [
             {
@@ -93,10 +83,9 @@ def test_run_packaged_smoke_classifies_default_browser_launch_as_non_authoritati
             mock.patch.object(
                 smoke,
                 "select_startup_probe_browser",
-                return_value={
-                    "browserName": "msedge",
-                    "browserPath": "C:/Edge/msedge.exe",
-                },
+                return_value=_fixture_json(
+                    "inline/packaged_desktop/test_portable_build_and_env_242.json"
+                ),
             ),
             mock.patch.object(smoke, "ensure_portable_exe", return_value=exe_path),
             mock.patch.object(
@@ -115,12 +104,9 @@ def test_run_packaged_smoke_classifies_default_browser_launch_as_non_authoritati
             mock.patch.object(
                 smoke,
                 "summarize_startup_metrics",
-                return_value={
-                    "status": "failed",
-                    "classification": "metrics incomplete",
-                    "missingEvents": ["jobs_first_render", "jobs_first_interactive"],
-                    "stages": [],
-                },
+                return_value=_fixture_json(
+                    "inline/packaged_desktop/test_runtime_probe_classification_118.json"
+                ),
             ),
             mock.patch.object(smoke, "write_startup_summary"),
             mock.patch.object(smoke, "terminate_process_tree"),
@@ -149,16 +135,9 @@ def test_run_packaged_smoke_classifies_chromium_app_crash_before_jobs_markers() 
         stdout_handle = mock.Mock()
         stderr_handle = mock.Mock()
         args = smoke.parse_args(
-            [
-                "--exe-path",
-                str(exe_path),
-                "--report-path",
-                str(report_path),
-                "--artifacts-dir",
-                str(artifacts_dir),
-                "--startup-probe",
-                "--profile-only",
-            ]
+            make_packaged_desktop_test_runtime_probe_classification_24(
+                str, exe_path, report_path, artifacts_dir
+            )
         )
         partial_metrics = [
             {"event": "desktop_launch_start", "fields": {"elapsedMs": 0}},
@@ -180,10 +159,9 @@ def test_run_packaged_smoke_classifies_chromium_app_crash_before_jobs_markers() 
             mock.patch.object(
                 smoke,
                 "select_startup_probe_browser",
-                return_value={
-                    "browserName": "chrome",
-                    "browserPath": "C:/Chrome/chrome.exe",
-                },
+                return_value=_fixture_json(
+                    "inline/packaged_desktop/test_portable_build_and_env_170.json"
+                ),
             ),
             mock.patch.object(smoke, "ensure_portable_exe", return_value=exe_path),
             mock.patch.object(
@@ -199,12 +177,9 @@ def test_run_packaged_smoke_classifies_chromium_app_crash_before_jobs_markers() 
             mock.patch.object(
                 smoke,
                 "summarize_startup_metrics",
-                return_value={
-                    "status": "failed",
-                    "classification": "metrics incomplete",
-                    "missingEvents": ["jobs_first_render", "jobs_first_interactive"],
-                    "stages": [],
-                },
+                return_value=_fixture_json(
+                    "inline/packaged_desktop/test_runtime_probe_classification_118.json"
+                ),
             ),
             mock.patch.object(smoke, "write_startup_summary"),
             mock.patch.object(smoke, "terminate_process_tree"),

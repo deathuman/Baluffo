@@ -1,0 +1,7 @@
+{
+  "id": "provider:not-fetched",
+  "name": "Not Fetched Provider",
+  "adapter": "greenhouse",
+  "pendingReason": "provider_migration_candidate",
+  "migrationSourceIdentity": "static:not-fetched"
+}

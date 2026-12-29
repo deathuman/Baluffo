@@ -1,0 +1,9 @@
+[
+  {
+    "url": "https://old.example",
+    "updated": true
+  },
+  {
+    "url": "https://new.example"
+  }
+]

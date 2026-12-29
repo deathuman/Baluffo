@@ -1,0 +1,9 @@
+{
+  "name": "Wolcen Studios (Manual Website)",
+  "studio": "Wolcen Studios",
+  "adapter": "static",
+  "pages": [
+    "https://wolcenstudios.bamboohr.com/jobs/"
+  ],
+  "enabledByDefault": true
+}

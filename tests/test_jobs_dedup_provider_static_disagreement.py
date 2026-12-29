@@ -18,11 +18,9 @@ def test_dedup_evidence_reports_provider_static_disagreement_examples() -> None:
         ],
     )
 
-    assert evidence["providerStaticDisagreementCounts"] == {
-        "total": 1,
-        "currentRun": 1,
-        "carried": 0,
-    }
+    assert evidence["providerStaticDisagreementCounts"] == _fixture_json(
+        "inline/test_jobs_dedup_provider_static_disagreement_21.json"
+    )
     assert (
         evidence["providerStaticDisagreementClassificationCounts"]["same_job_different_urls"] == 1
     )
@@ -53,11 +51,9 @@ def test_dedup_evidence_tracks_carried_provider_static_disagreement() -> None:
         seeded_from_existing_output=True,
     )
 
-    assert evidence["providerStaticDisagreementCounts"] == {
-        "total": 1,
-        "currentRun": 0,
-        "carried": 1,
-    }
+    assert evidence["providerStaticDisagreementCounts"] == _fixture_json(
+        "inline/test_jobs_dedup_provider_static_disagreement_56.json"
+    )
     assert (
         evidence["providerStaticDisagreementClassificationCounts"]["same_job_different_urls"] == 1
     )

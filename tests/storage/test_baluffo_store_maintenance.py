@@ -5,6 +5,7 @@ import time
 import pytest
 
 from src.storage import BaluffoStore
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 from tests.helpers.timing import forbid
 
@@ -82,12 +83,9 @@ def test_post_serve_vacuum_waits_for_a_quiet_write_path(
             store.vacuum_idle_s = 5.0
             store.vacuum_idle_max_wait_s = 30.0
             store.vacuum_idle_poll_s = 0.05
-            store.file_sizes = lambda: {  # type: ignore[method-assign]
-                "databaseBytes": 1000,
-                "walBytes": 0,
-                "shmBytes": 0,
-                "freelistBytes": 900,
-            }
+            store.file_sizes = lambda: _fixture_json(  # type: ignore[method-assign]
+                "inline/storage/test_baluffo_store_maintenance_85.json"
+            )
             store._last_write_monotonic = time.monotonic()
 
             assert store.resume_maintenance_after_serving(reason="serve", grace_s=0.0) is True
@@ -121,12 +119,9 @@ def test_busy_store_records_skipped_vacuum_instead_of_stalling_writers(
             store.vacuum_idle_s = 30.0
             store.vacuum_idle_max_wait_s = 0.2
             store.vacuum_idle_poll_s = 0.05
-            store.file_sizes = lambda: {  # type: ignore[method-assign]
-                "databaseBytes": 2000,
-                "walBytes": 0,
-                "shmBytes": 0,
-                "freelistBytes": 1800,
-            }
+            store.file_sizes = lambda: _fixture_json(  # type: ignore[method-assign]
+                "inline/storage/test_baluffo_store_maintenance_124.json"
+            )
             store._last_write_monotonic = time.monotonic()
 
             assert store._run_compaction_when_idle(reason="write") is False
@@ -179,12 +174,9 @@ def test_large_database_requires_the_raised_freelist_ratio(
             assert store.schedule_compaction_if_needed(reason="write") is False
             assert calls == []
 
-            store.file_sizes = lambda: {  # type: ignore[method-assign]
-                "databaseBytes": 2000,
-                "walBytes": 0,
-                "shmBytes": 0,
-                "freelistBytes": 1200,
-            }
+            store.file_sizes = lambda: _fixture_json(  # type: ignore[method-assign]
+                "inline/storage/test_baluffo_store_maintenance_182.json"
+            )
             assert store.schedule_compaction_if_needed(reason="write") is True
             thread = store._maintenance_thread
             assert thread is not None
@@ -227,12 +219,9 @@ def test_large_database_gate_wait_is_reported_on_skip(
             vacuum_idle_max_wait_s=0.05,
             vacuum_idle_poll_s=0.05,
         ) as store:
-            store.file_sizes = lambda: {  # type: ignore[method-assign]
-                "databaseBytes": 2000,
-                "walBytes": 0,
-                "shmBytes": 0,
-                "freelistBytes": 1800,
-            }
+            store.file_sizes = lambda: _fixture_json(  # type: ignore[method-assign]
+                "inline/storage/test_baluffo_store_maintenance_124.json"
+            )
             store._last_write_monotonic = time.monotonic()
 
             assert store._run_compaction_when_idle(reason="write") is False
@@ -264,12 +253,9 @@ def test_deferred_compaction_record_uses_the_effective_ratio(
             vacuum_large_database_bytes=1000,
             vacuum_large_database_ratio=0.5,
         ) as store:
-            store.file_sizes = lambda: {  # type: ignore[method-assign]
-                "databaseBytes": 2000,
-                "walBytes": 0,
-                "shmBytes": 0,
-                "freelistBytes": 1200,
-            }
+            store.file_sizes = lambda: _fixture_json(  # type: ignore[method-assign]
+                "inline/storage/test_baluffo_store_maintenance_182.json"
+            )
 
             assert store.schedule_compaction_if_needed(reason="write") is False
             status = store.compaction_status()

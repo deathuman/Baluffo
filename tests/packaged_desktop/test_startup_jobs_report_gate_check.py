@@ -14,6 +14,11 @@ from src.ship.jobs_first_run_state import (
 )
 from src.ship.packaged_smoke import startup_metrics
 from src.ship.startup_telemetry import read_startup_metrics
+from tests.helpers.inline_jobs_builders import (
+    make_packaged_desktop_test_runtime_reports_449,
+    make_packaged_desktop_test_startup_jobs_report_gate_check_168,
+)
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 pytestmark = [pytest.mark.packaging]
@@ -165,12 +170,7 @@ def test_real_launch_gate_row_settles_the_seeded_fixture_via_sidecar(
         assert [row["fields"]["reader"] for row in rows] == ["summary-sidecar"] * 2
         assert [row["fields"]["process"] for row in rows] == ["site", "bridge"]
 
-        report: dict[str, Any] = {
-            "ok": True,
-            "failure": None,
-            "scenarios": [],
-            "startupMetrics": rows,
-        }
+        report: dict[str, Any] = make_packaged_desktop_test_startup_jobs_report_gate_check_168(rows)
         assert (
             smoke.packaged_smoke_orchestrator_mod._apply_jobs_report_gate_check(  # noqa: SLF001
                 report, require_row=True
@@ -209,12 +209,7 @@ def test_real_crashed_quarantine_is_reported_by_its_own_error(
             "quarantineFailureProcesses": ["bridge", "site"],
         }
 
-        report: dict[str, Any] = {
-            "ok": True,
-            "failure": None,
-            "scenarios": [],
-            "startupMetrics": rows,
-        }
+        report: dict[str, Any] = make_packaged_desktop_test_startup_jobs_report_gate_check_168(rows)
         assert (
             smoke.packaged_smoke_orchestrator_mod._apply_jobs_report_gate_check(  # noqa: SLF001
                 report
@@ -247,12 +242,7 @@ def test_real_launch_without_artifacts_journals_a_skip_from_both_processes(
         assert [row["fields"]["process"] for row in rows] == ["site", "bridge"]
         assert {str(row["fields"]["reason"]) for row in rows} == {"no_artifacts"}
 
-        report: dict[str, Any] = {
-            "ok": True,
-            "failure": None,
-            "scenarios": [],
-            "startupMetrics": rows,
-        }
+        report: dict[str, Any] = make_packaged_desktop_test_startup_jobs_report_gate_check_168(rows)
         assert (
             smoke.packaged_smoke_orchestrator_mod._apply_jobs_report_gate_check(  # noqa: SLF001
                 report
@@ -279,12 +269,7 @@ def test_real_launch_gate_row_fails_the_smoke_without_the_sidecar(
         rows = read_startup_metrics(data_dir)
 
         assert {str(row["fields"]["reader"]) for row in rows} == {"full-report"}
-        report: dict[str, Any] = {
-            "ok": True,
-            "failure": None,
-            "scenarios": [],
-            "startupMetrics": rows,
-        }
+        report: dict[str, Any] = make_packaged_desktop_test_startup_jobs_report_gate_check_168(rows)
         assert (
             smoke.packaged_smoke_orchestrator_mod._apply_jobs_report_gate_check(  # noqa: SLF001
                 report, require_row=True
@@ -511,24 +496,14 @@ def _run_profile_smoke(*, record_only: bool, startup_metrics: list[dict[str, obj
             mock.patch.object(
                 smoke,
                 "wait_for_packaged_runtime",
-                return_value={
-                    "health": {"ok": True},
-                    "session": {"ok": True},
-                    "startupMetrics": startup_metrics,
-                },
+                return_value=make_packaged_desktop_test_runtime_reports_449(startup_metrics),
             ),
             mock.patch.object(smoke, "wait_for_runtime_events", return_value=startup_metrics),
             mock.patch.object(smoke, "capture_performance_profile_snapshot", return_value={}),
             mock.patch.object(
                 smoke,
                 "summarize_startup_metrics",
-                return_value={
-                    "status": "passed",
-                    "classification": "ok",
-                    "firstUsableEvent": "jobs_first_interactive",
-                    "firstUsableMs": 2100,
-                    "stages": [],
-                },
+                return_value=_fixture_json("inline/packaged_desktop/test_runtime_reports_100.json"),
             ),
             mock.patch.object(smoke, "write_startup_summary"),
             mock.patch.object(smoke, "terminate_process_tree"),

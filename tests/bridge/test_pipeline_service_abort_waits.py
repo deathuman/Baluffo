@@ -4,6 +4,10 @@ from pathlib import Path
 from typing import Any
 
 from src.bridge.pipeline_service import PipelineAbortRequested, PipelineRuntime
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_pipeline_service_abort_waits_39,
+)
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 from tests.helpers.pipeline_service_factory import make_pipeline_service
 
@@ -36,10 +40,7 @@ def test_pipeline_abort_during_discovery_wait_finishes_canceled() -> None:
     service = make_pipeline_service(
         pipeline_status=status,
         runtime=runtime,
-        trigger_discovery_task=lambda **_kwargs: (
-            200,
-            {"started": True, "runId": "discovery_1", "startedAt": "2026-05-06T18:00:05Z"},
-        ),
+        trigger_discovery_task=lambda **_kwargs: make_bridge_test_pipeline_service_abort_waits_39(),
         refresh_child_task_heartbeat=refresh_child,
         cancel_lifecycle_run=lambda run_id, task_type, **kwargs: append_and_return(
             canceled_runs, {"runId": run_id, "taskType": task_type, **kwargs}, {}
@@ -57,17 +58,7 @@ def test_pipeline_abort_during_discovery_wait_finishes_canceled() -> None:
 
 def test_pipeline_abort_during_fetch_wait_finishes_canceled() -> None:
     canceled_runs: list[dict[str, Any]] = []
-    status: dict[str, Any] = {
-        "active": True,
-        "runId": "pipeline_1",
-        "stage": "fetch",
-        "progress": {"currentStep": 2, "totalSteps": 3, "percent": 67, "label": "Running fetch..."},
-        "startedAt": "2026-05-06T18:00:00Z",
-        "finishedAt": "",
-        "error": "",
-        "baselineOutputCount": 0,
-        "jobsPageLoadedCount": 0,
-    }
+    status: dict[str, Any] = _fixture_json("inline/bridge/test_pipeline_service_212.json")
     runtime = PipelineRuntime(active_run_id="pipeline_1", abort_requests={})
 
     def load_runtime(path: Any, default: Any = None) -> dict[str, Any]:
@@ -90,10 +81,7 @@ def test_pipeline_abort_during_fetch_wait_finishes_canceled() -> None:
         pipeline_status=status,
         runtime=runtime,
         load_runtime_evidence=load_runtime,
-        trigger_discovery_task=lambda **_kwargs: (
-            200,
-            {"started": True, "runId": "discovery_1", "startedAt": "2026-05-06T18:00:05Z"},
-        ),
+        trigger_discovery_task=lambda **_kwargs: make_bridge_test_pipeline_service_abort_waits_39(),
         start_fetcher_task=lambda _payload: {
             "started": True,
             "runId": "fetch_1",

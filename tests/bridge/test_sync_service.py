@@ -3,19 +3,21 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 from src.bridge.sync_service import SyncService
 from src.bridge.sync_state import ACTIVE_SYNC_RUNS, ACTIVE_SYNC_THREADS, SYNC_STATE_LOCK
 from src.storage import BaluffoStore, TaskRuntimeStore
+from tests.helpers.inline_bridge_builders import (
+    make_bridge_test_registry_load_dedup_561,
+    make_bridge_test_sync_service_687,
+)
 from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
-_EMPTY_REGISTRY_STATE: dict[str, list[dict[str, Any]]] = {
-    "active": [],
-    "pending": [],
-    "rejected": [],
-}
+_EMPTY_REGISTRY_STATE: dict[str, list[dict[str, Any]]] = _fixture_json(
+    "inline/bridge/test_sync_service_14.json"
+)
 
 
 class _FakeSourceSync:
@@ -191,11 +193,7 @@ def test_sync_service_pull_delegates_and_persists() -> None:
         lifecycle = _TaskLifecycle()
         ops_lock = threading.RLock()
 
-        persisted: dict[str, Any] = {
-            "active": [{"adapter": "static", "listing_url": "https://a.com/jobs"}],
-            "pending": [],
-            "rejected": [],
-        }
+        persisted: dict[str, Any] = _fixture_json("inline/bridge/test_sync_service_194.json")
         persist_calls = 0
 
         def load_state() -> dict[str, list[dict[str, Any]]]:
@@ -216,11 +214,7 @@ def test_sync_service_pull_delegates_and_persists() -> None:
             return load_state()
 
         def summarize_state(state: dict[str, list[dict[str, Any]]]) -> dict[str, int]:
-            return {
-                "activeCount": len(state["active"]),
-                "pendingCount": len(state["pending"]),
-                "rejectedCount": len(state["rejected"]),
-            }
+            return make_bridge_test_registry_load_dedup_561(len, state)
 
         def bridge_log(level: str, message: str, **fields: Any) -> None:
             return
@@ -371,11 +365,10 @@ def test_sync_service_push_returns_and_persists_timing() -> None:
         logs: list[tuple[str, str, dict[str, Any]]] = []
 
         def load_state() -> dict[str, list[dict[str, Any]]]:
-            return {
-                "active": [{"adapter": "static", "listing_url": "https://a.com/jobs"}],
-                "pending": [],
-                "rejected": [],
-            }
+            return cast(
+                dict[str, list[dict[str, Any]]],
+                _fixture_json("inline/bridge/test_sync_service_194.json"),
+            )
 
         def persist_state(
             state: dict[str, list[dict[str, Any]]],
@@ -383,11 +376,7 @@ def test_sync_service_push_returns_and_persists_timing() -> None:
             return state
 
         def summarize_state(state: dict[str, list[dict[str, Any]]]) -> dict[str, int]:
-            return {
-                "activeCount": len(state["active"]),
-                "pendingCount": len(state["pending"]),
-                "rejectedCount": len(state["rejected"]),
-            }
+            return make_bridge_test_registry_load_dedup_561(len, state)
 
         svc = SyncService(
             data_dir=data_dir,
@@ -466,11 +455,7 @@ def test_sync_service_push_noop_returns_size_fields() -> None:
             bridge_log=lambda level, message, **fields: None,
             load_state=lambda: _EMPTY_REGISTRY_STATE,
             persist_state=lambda state: state,
-            summarize_state=lambda state: {
-                "activeCount": len(state["active"]),
-                "pendingCount": len(state["pending"]),
-                "rejectedCount": len(state["rejected"]),
-            },
+            summarize_state=lambda state: make_bridge_test_registry_load_dedup_561(len, state),
             ops_state_lock=threading.RLock(),
             get_security_defaults=lambda: {"github_app_enabled_default": True},
         )
@@ -514,11 +499,7 @@ def test_sync_service_push_forwards_remote_progress_callback() -> None:
             bridge_log=lambda level, message, **fields: None,
             load_state=lambda: _EMPTY_REGISTRY_STATE,
             persist_state=lambda state: state,
-            summarize_state=lambda state: {
-                "activeCount": len(state["active"]),
-                "pendingCount": len(state["pending"]),
-                "rejectedCount": len(state["rejected"]),
-            },
+            summarize_state=lambda state: make_bridge_test_registry_load_dedup_561(len, state),
             ops_state_lock=threading.RLock(),
             get_security_defaults=lambda: {"github_app_enabled_default": True},
         )
@@ -562,11 +543,7 @@ def test_sync_service_push_forwards_dry_run_preview_without_status_write() -> No
             bridge_log=lambda level, message, **fields: None,
             load_state=lambda: _EMPTY_REGISTRY_STATE,
             persist_state=lambda state: state,
-            summarize_state=lambda state: {
-                "activeCount": len(state["active"]),
-                "pendingCount": len(state["pending"]),
-                "rejectedCount": len(state["rejected"]),
-            },
+            summarize_state=lambda state: make_bridge_test_registry_load_dedup_561(len, state),
             ops_state_lock=threading.RLock(),
             get_security_defaults=lambda: {"github_app_enabled_default": True},
         )
@@ -603,11 +580,7 @@ def test_sync_service_push_persists_manifest_sha_and_local_revision() -> None:
             bridge_log=lambda level, message, **fields: None,
             load_state=lambda: _EMPTY_REGISTRY_STATE,
             persist_state=lambda state: state,
-            summarize_state=lambda state: {
-                "activeCount": len(state["active"]),
-                "pendingCount": len(state["pending"]),
-                "rejectedCount": len(state["rejected"]),
-            },
+            summarize_state=lambda state: make_bridge_test_registry_load_dedup_561(len, state),
             ops_state_lock=threading.RLock(),
             get_security_defaults=lambda: {"github_app_enabled_default": True},
         )
@@ -684,15 +657,7 @@ def test_sync_service_push_task_summary_includes_shard_fields() -> None:
             ACTIVE_SYNC_RUNS.clear()
             ACTIVE_SYNC_THREADS.clear()
         source_sync = _FakeSourceSync()
-        source_sync.push_result_extra = {
-            "snapshotFormat": "sharded-v3",
-            "shardCount": 2,
-            "changedShardCount": 1,
-            "shardsPushedBytes": 2048,
-            "manifestSizeBytes": 512,
-            "shardCapBytes": 10 * 1024 * 1024,
-            "shardHashes": {"shard-path": "sha"},
-        }
+        source_sync.push_result_extra = make_bridge_test_sync_service_687()
         lifecycle = _TaskLifecycle()
 
         svc = SyncService(
@@ -727,15 +692,7 @@ def test_sync_service_shadow_writes_sync_events_and_runs() -> None:
             ACTIVE_SYNC_RUNS.clear()
             ACTIVE_SYNC_THREADS.clear()
         source_sync = _FakeSourceSync()
-        source_sync.push_result_extra = {
-            "snapshotFormat": "sharded-v3",
-            "shardCount": 2,
-            "changedShardCount": 1,
-            "shardsPushedBytes": 2048,
-            "manifestSizeBytes": 512,
-            "shardCapBytes": 10 * 1024 * 1024,
-            "shardHashes": {"shard-path": "sha"},
-        }
+        source_sync.push_result_extra = make_bridge_test_sync_service_687()
 
         with BaluffoStore(data_dir) as store:
             store.set_authority_mode("taskEvents", "shadow", reason="test-shadow")

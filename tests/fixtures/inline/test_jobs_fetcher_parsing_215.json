@@ -1,0 +1,27 @@
+{
+  "enabled": true,
+  "minConfidence": 20,
+  "rejectForHirePosts": true,
+  "x": {
+    "enabled": true,
+    "queries": [
+      "#gamedevjobs"
+    ],
+    "maxPostsPerQuery": 5,
+    "api": {
+      "enabled": true,
+      "endpoint": "https://api.x.com/2/tweets/search/recent",
+      "bearerTokenEnv": "BALUFFO_X_BEARER_TOKEN"
+    },
+    "scraperFallback": {
+      "enabled": false,
+      "endpoint": ""
+    },
+    "rssFallback": {
+      "enabled": true,
+      "instances": [
+        "https://nitter.net"
+      ]
+    }
+  }
+}

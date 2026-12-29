@@ -9,6 +9,7 @@ from src.bridge import html_extractor, source_checker
 from src.bridge.source_check_api import _reconstruct_probe_candidate
 from src.jobs.adapters.html_parsers import parse_jobpostings_from_html
 from src.source_registry import source_identity
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _check_static_source_for_html(
@@ -37,11 +38,7 @@ def _check_static_source_for_html(
 
 
 def test_provider_source_check_reconstructs_endpoint_from_compact_source_id() -> None:
-    row = {
-        "id": "smartrecruiters:company_id:cdprojektred",
-        "adapter": "smartrecruiters",
-        "name": "CD PROJEKT RED (SmartRecruiters)",
-    }
+    row = _fixture_json("inline/bridge/test_registry_conflict_adjudication_static_counts_40.json")
 
     reconstructed = _reconstruct_probe_candidate(row)
 
@@ -53,12 +50,7 @@ def test_provider_source_check_reconstructs_endpoint_from_compact_source_id() ->
 
 
 def test_provider_source_check_reconstructs_eu_endpoint_for_an_eu_board() -> None:
-    row = {
-        "id": "greenhouse:slug:kambi",
-        "adapter": "greenhouse",
-        "slug": "kambi",
-        "host": "job-boards.eu.greenhouse.io",
-    }
+    row = _fixture_json("inline/bridge/test_registry_conflict_adjudication_static_counts_362.json")
 
     reconstructed = _reconstruct_probe_candidate(row)
 

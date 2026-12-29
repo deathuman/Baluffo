@@ -1,0 +1,11 @@
+{
+  "name": "Little Chicken (Manual Website)",
+  "studio": "Little Chicken",
+  "adapter": "static",
+  "company": "Little Chicken",
+  "pages": [
+    "https://www.littlechicken.nl/jobs/"
+  ],
+  "enabledByDefault": true,
+  "id": "static:listing_url:https://www.littlechicken.nl/jobs/"
+}

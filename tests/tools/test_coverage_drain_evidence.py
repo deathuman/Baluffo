@@ -31,6 +31,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.tool_loader import load_tool_module
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -47,15 +48,7 @@ cd = _load()
 
 
 def _source(**fields):
-    row = {
-        "adapter": "static",
-        "durationMs": 0,
-        "fetchedCount": 0,
-        "keptCount": 0,
-        "details": [],
-        "error": "",
-        "name": "static_source::static:listing_url:https://example.test",
-    }
+    row = _fixture_json("inline/tools/test_coverage_drain_collected_state_33.json")
     row.update(fields)
     return row
 

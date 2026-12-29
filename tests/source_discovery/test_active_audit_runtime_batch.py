@@ -12,6 +12,10 @@ from src.source_discovery.active_audit_runtime import (
     run_active_audit_batch,
     run_active_audit_loop,
 )
+from tests.helpers.inline_discovery_builders import (
+    make_source_discovery_test_active_audit_runtime_batch_77,
+)
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 
 
@@ -74,13 +78,9 @@ def test_active_audit_batch_sequences_recovery_probe_and_progress() -> None:
             recovery_homepage_key=lambda job: str(job.get("payload", {}).get("homepageUrl") or ""),
             merge_candidates=lambda direct, provider, static, recovery_provider, recovery_static: (
                 ActiveAuditCandidateMergeResult(
-                    candidates=[
-                        *direct,
-                        *provider,
-                        *static,
-                        *recovery_provider,
-                        *recovery_static,
-                    ],
+                    candidates=make_source_discovery_test_active_audit_runtime_batch_77(
+                        direct, provider, static, recovery_provider, recovery_static
+                    ),
                     rejected_rows=[{"reason": "bad_provider"}],
                 )
             ),
@@ -443,11 +443,7 @@ def test_active_audit_loop_stops_after_max_batches_and_writes_incomplete() -> No
 
     result = run_active_audit_loop(
         artifact=artifact,
-        source_rows=[
-            {"url": "https://one.example"},
-            {"url": "https://two.example"},
-            {"url": "https://three.example"},
-        ],
+        source_rows=_fixture_json("inline/source_discovery/test_active_audit_runtime_638.json"),
         completed_identities=completed,
         batch_size=2,
         max_batches=1,
@@ -501,13 +497,9 @@ def test_active_audit_batch_strategy_builder_wires_callbacks() -> None:
                 events,
                 "merge",
                 ActiveAuditCandidateMergeResult(
-                    candidates=[
-                        *direct,
-                        *provider,
-                        *static,
-                        *recovery_provider,
-                        *recovery_static,
-                    ]
+                    candidates=make_source_discovery_test_active_audit_runtime_batch_77(
+                        direct, provider, static, recovery_provider, recovery_static
+                    )
                 ),
             )
         ),
