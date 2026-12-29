@@ -162,7 +162,6 @@ generatedCountByStage  # contract/model field read as dict key or JSON; not an a
 get_full_url  # http.cookiejar protocol override invoked by jar dispatch
 get_host  # http.cookiejar protocol override invoked by jar dispatch
 get_type  # http.cookiejar protocol override invoked by jar dispatch
-github_app_auth_get_installation_token  # source_sync_runtime helper; no in-repo caller, kept pending removal decision
 gone  # unused unpacked loop value in stale-runtime cleanup scan
 googleSheetsBucketIntent  # contract/model field read as dict key or JSON; not an attribute read
 googleSheetsBucketIntentCounts  # contract/model field read as dict key or JSON; not an attribute read

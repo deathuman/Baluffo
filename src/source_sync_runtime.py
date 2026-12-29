@@ -492,19 +492,6 @@ def github_app_auth_refresh_installation_token(
     return token
 
 
-def github_app_auth_get_installation_token(
-    root_mod: Any,
-    auth: Any,
-    *,
-    opener: Callable[..., Any],
-    force_refresh: bool = False,
-) -> str:
-    with auth._lock:
-        if not force_refresh and github_app_auth_token_is_fresh(root_mod, auth):
-            return str(auth._token)
-        return github_app_auth_refresh_installation_token(root_mod, auth, opener=opener)
-
-
 def auth_manager_key(config: Any) -> str:
     packaged = config.packaged_config
     if not packaged:
