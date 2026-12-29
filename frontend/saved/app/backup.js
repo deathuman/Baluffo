@@ -4,6 +4,14 @@
  */
 import { buildBackupZipBlob, parseBackupInputFile } from "../data-source.js";
 
+function startBlobDownload(blob, filename) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
 /**
  * @param {object} deps
  * @param {object|null} deps.currentUser
@@ -16,10 +24,14 @@ export async function runExportBackup(deps) {
   if (!currentUser || !savedPageService?.isAvailable()) return;
 
   try {
+    const date = new Date().toISOString().slice(0, 10);
+    const filename = `baluffo-backup-${currentUser.uid}-${date}.${includeFiles ? "zip" : "json"}`;
     const directExportUrl = savedPageService.getBackupExportUrl(currentUser.uid, { includeFiles });
     if (directExportUrl) {
-      window.open(directExportUrl, "_blank", "noopener,noreferrer");
-      showToast("Backup export started.", "success", { durationMs: 2600 });
+      const response = await fetch(directExportUrl);
+      if (!response.ok) throw new Error("Could not export backup.");
+      startBlobDownload(await response.blob(), filename);
+      showToast("Backup download requested. Check your browser downloads.", "success");
       return;
     }
     const payloadResult = await savedPageService.exportProfileData(currentUser.uid, {
@@ -27,25 +39,14 @@ export async function runExportBackup(deps) {
     });
     if (!payloadResult.ok) throw new Error(payloadResult.error || "Could not export backup.");
     const payload = payloadResult.data || {};
-    const date = new Date().toISOString().slice(0, 10);
     let blob;
-    let filename;
     if (includeFiles) {
       blob = await buildBackupZipBlob(payload);
-      filename = `baluffo-backup-${currentUser.uid}-${date}.zip`;
     } else {
       const text = JSON.stringify(payload, null, 2);
       blob = new Blob([text], { type: "application/json" });
-      filename = `baluffo-backup-${currentUser.uid}-${date}.json`;
     }
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    startBlobDownload(blob, filename);
     const counts = payload?.counts || {};
     const schemaVersion = payload?.schemaVersion ?? payload?.version ?? "?";
     const jobsCount = Number(counts.savedJobs) || 0;
