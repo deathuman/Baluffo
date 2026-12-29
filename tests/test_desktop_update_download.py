@@ -7,6 +7,7 @@ from unittest import mock
 
 from src.ship import desktop_update_service as du_service
 from tests.helpers.desktop_update_leaf_namespace import du
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -68,25 +69,7 @@ def test_download_update_returns_structured_start_failure() -> None:
         data_dir = Path(tmp) / "portable" / "ship" / "data"
         paths = du.DesktopUpdatePaths.from_data_dir(data_dir)
         service = du.DesktopUpdateService(data_dir=data_dir, current_version_getter=lambda: "0.1.0")
-        manifest = {
-            "schema_version": 2,
-            "key_id": "desktop-ed25519-test",
-            "channel": "stable",
-            "version": "1.5.0",
-            "published_at": "2026-04-15T12:00:00Z",
-            "release_notes_url": "https://example.com/release",
-            "min_desktop_updater_version": "2.0.0",
-            "min_supported_current_version": "0.1.0",
-            "data_schema_version": "2",
-            "rollback_allowed": True,
-            "portable_artifact": {
-                "url": "https://example.com/baluffo-portable-1.5.0.zip",
-                "sha256": "a" * 64,
-                "size_bytes": 123,
-            },
-            "migration_plan": [],
-            "signature": "ignored-for-test",
-        }
+        manifest = _fixture_json("desktop_update/manifest_1_5_0_download.json")
         du.write_json_atomic(
             paths.manifest_cache_path,
             {"cachedAt": du.iso_now(), "manifest": manifest},
@@ -118,25 +101,7 @@ def test_get_status_payload_preserves_failed_download_error_after_reconciliation
         data_dir = Path(tmp) / "portable" / "ship" / "data"
         paths = du.DesktopUpdatePaths.from_data_dir(data_dir)
         service = du.DesktopUpdateService(data_dir=data_dir, current_version_getter=lambda: "0.1.0")
-        manifest = {
-            "schema_version": 2,
-            "key_id": "desktop-ed25519-test",
-            "channel": "stable",
-            "version": "1.5.0",
-            "published_at": "2026-04-15T12:00:00Z",
-            "release_notes_url": "https://example.com/release",
-            "min_desktop_updater_version": "2.0.0",
-            "min_supported_current_version": "0.1.0",
-            "data_schema_version": "2",
-            "rollback_allowed": True,
-            "portable_artifact": {
-                "url": "https://example.com/baluffo-portable-1.5.0.zip",
-                "sha256": "a" * 64,
-                "size_bytes": 123,
-            },
-            "migration_plan": [],
-            "signature": "ignored-for-test",
-        }
+        manifest = _fixture_json("desktop_update/manifest_1_5_0_download.json")
         du.write_json_atomic(
             paths.manifest_cache_path,
             {"cachedAt": du.iso_now(), "manifest": manifest},

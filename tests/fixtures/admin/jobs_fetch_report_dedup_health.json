@@ -1,0 +1,68 @@
+{
+  "startedAt": "2026-05-02T00:00:00+00:00",
+  "finishedAt": "2026-05-02T00:10:00+00:00",
+  "summary": {
+    "outputCount": 8,
+    "failedSources": 0,
+    "sourceCount": 1
+  },
+  "dedupEvidence": {
+    "providerStaticDisagreementGateCounts": {
+      "blocked": 1,
+      "warning": 0,
+      "currentRunBlocked": 0,
+      "carriedBlocked": 1,
+      "carriedWarning": 0,
+      "autoSafeWarning": 0,
+      "locationPollutionWarning": 0,
+      "reviewedSafeWarning": 0,
+      "confirmedBlocking": 0
+    },
+    "providerStaticDisagreementExamples": [
+      {
+        "title": "Executive Assistant",
+        "company": "Animoca Brands",
+        "dedupKey": "animoca-key-1",
+        "bundleEvidenceOrigin": "carried_from_existing_output",
+        "sourceBundleCount": 2,
+        "providerSourceJobIds": [
+          "lever:animoca:123"
+        ],
+        "staticSourceJobIds": [
+          "static:animoca:123"
+        ],
+        "providerSources": [
+          "lever:animoca"
+        ],
+        "staticSources": [
+          "static_source::animoca"
+        ],
+        "providerUrls": [
+          "https://jobs.lever.co/animocabrands/123"
+        ],
+        "staticUrls": [
+          "https://careers.animoca.com/jobs/123"
+        ],
+        "providerUrlHosts": [
+          "jobs.lever.co"
+        ],
+        "staticUrlHosts": [
+          "careers.animoca.com"
+        ],
+        "sharedIdentifierTokens": [
+          "123"
+        ],
+        "distinctLocationCount": 1,
+        "sampleLocations": [
+          "hong kong"
+        ],
+        "identityQuality": "provider_id_strong",
+        "disagreementClassification": "same_job_different_urls",
+        "disagreementGateDisposition": "blocked",
+        "disagreementGateEvidence": [
+          "carried_same_job_different_urls_requires_review"
+        ]
+      }
+    ]
+  }
+}

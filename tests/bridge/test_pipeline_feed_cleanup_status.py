@@ -11,6 +11,7 @@ from src.bridge.feed_cleanup_telemetry import (
 from src.pipeline_io import serialize_rows_for_json, write_atomic_if_changed
 from src.storage import BaluffoStore, JobRuntimeStore
 from tests.bridge.test_task_launch_jobs_feed import _content_row, _task_launch_api
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.pipeline_service_factory import make_pipeline_service
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -68,12 +69,7 @@ def test_pipeline_status_surfaces_background_cleanup_telemetry(
                 data_dir / "jobs-unified.json",
                 serialize_rows_for_json([new_row], list(new_row.keys())),
             )
-            report = {
-                "runId": "fetch_new",
-                "finishedAt": "2026-05-12T13:00:00+00:00",
-                "summary": {"outputCount": 1},
-                "sources": [],
-            }
+            report = _fixture_json("bridge/pipeline_feed_report_fetch_new.json")
             service = make_pipeline_service(
                 pipeline_status={
                     "active": False,
@@ -138,12 +134,7 @@ def test_background_cleanup_failure_is_not_reported_as_complete(
                 data_dir / "jobs-unified.json",
                 serialize_rows_for_json([new_row], list(new_row.keys())),
             )
-            report = {
-                "runId": "fetch_new",
-                "finishedAt": "2026-05-12T13:00:00+00:00",
-                "summary": {"outputCount": 1},
-                "sources": [],
-            }
+            report = _fixture_json("bridge/pipeline_feed_report_fetch_new.json")
             service = make_pipeline_service(
                 pipeline_status={
                     "active": False,

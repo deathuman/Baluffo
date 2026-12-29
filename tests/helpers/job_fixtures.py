@@ -15,6 +15,23 @@ def _fixture_json(name: str):
     return json.loads(_fixture(name))
 
 
+def storage_reclaim_row(index: int) -> dict[str, object]:
+    return {
+        "id": index,
+        "title": f"Job {index}",
+        "company": "Studio",
+        "city": "Amsterdam",
+        "country": "Netherlands",
+        "jobLink": f"https://example.test/jobs/{index}",
+        "source": "Example",
+        "sourceJobId": f"job-{index}",
+        "status": "active",
+        "firstSeenAt": "2026-11-15T10:00:00Z",
+        "lastSeenAt": "2026-11-15T10:00:00Z",
+        "sourceBundle": [],
+    }
+
+
 class SourceDiagnosticsMixin:
     """Record per-source diagnostics on a fake adapter deps object."""
 

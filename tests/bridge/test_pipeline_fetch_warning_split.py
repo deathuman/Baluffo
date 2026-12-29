@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 from tests.helpers.pipeline_service_factory import make_pipeline_service
 
@@ -63,18 +64,7 @@ def test_pipeline_fetch_warning_threshold_stays_unchanged() -> None:
 
 
 def test_pipeline_completes_without_fetch_warning_for_one_error_in_large_run() -> None:
-    status: dict[str, Any] = {
-        "active": True,
-        "runId": "pipeline_1",
-        "stage": "starting",
-        "progress": {},
-        "startedAt": "2026-05-06T18:00:00Z",
-        "finishedAt": "",
-        "error": "",
-        "baselineOutputCount": 10,
-        "finalOutputCount": 0,
-        "jobsPageLoadedCount": 10,
-    }
+    status: dict[str, Any] = _fixture_json("pipeline/status_starting_empty_progress.json")
     finished_runs: list[dict[str, Any]] = []
     service = make_pipeline_service(
         pipeline_status=status,

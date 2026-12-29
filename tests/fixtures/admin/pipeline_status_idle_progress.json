@@ -1,0 +1,13 @@
+{
+  "active": false,
+  "runId": "",
+  "stage": "idle",
+  "startedAt": "",
+  "finishedAt": "",
+  "progress": {
+    "currentStep": 0,
+    "totalSteps": 3,
+    "percent": 0,
+    "label": "Idle"
+  }
+}

@@ -17,6 +17,7 @@ from tests.admin._runtime_helpers import (
     task_state_entry,
 )
 from tests.helpers.handoff_files import setup_report_finished_while_owner_active
+from tests.helpers.job_fixtures import _fixture_json
 
 _setup_report_finished_while_owner_active = setup_report_finished_while_owner_active
 
@@ -183,14 +184,7 @@ def _setup_active_tasks_projection() -> Callable[[], None]:
     def cleanup() -> None:
         admin_bridge.SyncState.remove_active_sync_run("sync_1")
         admin_bridge.bridge_runtime_state.PIPELINE_STATUS.update(
-            {
-                "active": False,
-                "runId": "",
-                "stage": "idle",
-                "startedAt": "",
-                "finishedAt": "",
-                "progress": {"currentStep": 0, "totalSteps": 3, "percent": 0, "label": "Idle"},
-            }
+            _fixture_json("admin/pipeline_status_idle_progress.json")
         )
 
     return cleanup

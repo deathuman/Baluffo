@@ -12,6 +12,7 @@ from src.ship import desktop_updater_install as updater_install
 from src.ship import desktop_updater_release as updater_release
 from src.ship import desktop_updater_ui as updater_ui
 from src.ship.desktop_update_manifest import MANIFEST_CACHE_FILE
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -341,15 +342,7 @@ def test_run_install_recovers_manifest_cache_from_release_metadata(monkeypatch) 
         zip_path.write_text("zip", encoding="utf-8")
         rollback_root = paths.rollback_root / "1.4.0-20260414-120000"
         _write_install_plan(paths.install_plan_path, install_root, rollback_root, zip_path)
-        manifest_payload = {
-            "version": "1.4.0",
-            "portable_artifact": {
-                "url": "https://example.com/baluffo-portable-1.4.0.zip",
-                "sha256": "expected-zip-sha",
-            },
-            "signature": "ignored-for-test",
-            "key_id": "desktop-ed25519-test",
-        }
+        manifest_payload = _fixture_json("desktop_update/updater_manifest_1_4_0.json")
         release_payload = [
             {
                 "tag_name": "v1.4.0",
@@ -415,17 +408,7 @@ def test_run_install_redownloads_zip_when_cached_artifact_is_missing(monkeypatch
         _write_install_plan(paths.install_plan_path, install_root, rollback_root, zip_path)
         du_shared.write_json_atomic(
             paths.manifest_cache_path,
-            {
-                "manifest": {
-                    "version": "1.4.0",
-                    "portable_artifact": {
-                        "url": "https://example.com/baluffo-portable-1.4.0.zip",
-                        "sha256": "expected-zip-sha",
-                    },
-                    "signature": "ignored-for-test",
-                    "key_id": "desktop-ed25519-test",
-                }
-            },
+            {"manifest": _fixture_json("desktop_update/updater_manifest_1_4_0.json")},
         )
         zip_context = mock.MagicMock()
         zip_context.__enter__.return_value = zip_context
@@ -471,17 +454,7 @@ def test_run_install_records_zip_reverification_failure_after_redownload(monkeyp
         _write_install_plan(paths.install_plan_path, install_root, rollback_root, zip_path)
         du_shared.write_json_atomic(
             paths.manifest_cache_path,
-            {
-                "manifest": {
-                    "version": "1.4.0",
-                    "portable_artifact": {
-                        "url": "https://example.com/baluffo-portable-1.4.0.zip",
-                        "sha256": "expected-zip-sha",
-                    },
-                    "signature": "ignored-for-test",
-                    "key_id": "desktop-ed25519-test",
-                }
-            },
+            {"manifest": _fixture_json("desktop_update/updater_manifest_1_4_0.json")},
         )
 
         _patch_release_validation(monkeypatch, sha="wrong-zip-sha")

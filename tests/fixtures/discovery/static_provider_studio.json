@@ -1,0 +1,8 @@
+{
+  "sourceIdentity": "static:studio",
+  "name": "Static Studio",
+  "adapter": "static",
+  "listing_url": "https://studio.example/careers",
+  "detectedProviderUrl": "https://boards.greenhouse.io/staticstudio",
+  "jobsFound": 3
+}

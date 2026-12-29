@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from src.jobs.common.dedup_evidence_bundle_report import build_dedup_evidence
+from tests.helpers.job_fixtures import _fixture_json
 from tests.test_jobs_dedup_provider_static_disagreement import _row
 
 
@@ -76,20 +77,7 @@ def test_dedup_evidence_downgrades_current_run_static_parser_variant_to_warning(
         [
             _row(
                 sourceBundleCount=2,
-                sourceBundle=[
-                    {
-                        "source": "greenhouse:slug:studio-one",
-                        "sourceJobId": "greenhouse:studio-one:4022147009",
-                        "jobLink": "https://job-boards.greenhouse.io/studioone/jobs/4022147009",
-                        "adapter": "greenhouse",
-                    },
-                    {
-                        "source": "static_source::static:listing_url:https://studio.example/careers",
-                        "sourceJobId": "static-1",
-                        "jobLink": "https://studio.example/work-with-us/4022147009",
-                        "adapter": "static",
-                    },
-                ],
+                sourceBundle=_fixture_json("jobs/dedup_static_url_variant_source_bundle.json"),
             )
         ],
     )
@@ -214,20 +202,7 @@ def test_dedup_evidence_confirmed_blocking_overrides_current_run_auto_safe_varia
         [
             _row(
                 sourceBundleCount=2,
-                sourceBundle=[
-                    {
-                        "source": "greenhouse:slug:studio-one",
-                        "sourceJobId": "greenhouse:studio-one:4022147009",
-                        "jobLink": "https://job-boards.greenhouse.io/studioone/jobs/4022147009",
-                        "adapter": "greenhouse",
-                    },
-                    {
-                        "source": "static_source::static:listing_url:https://studio.example/careers",
-                        "sourceJobId": "static-1",
-                        "jobLink": "https://studio.example/work-with-us/4022147009",
-                        "adapter": "static",
-                    },
-                ],
+                sourceBundle=_fixture_json("jobs/dedup_static_url_variant_source_bundle.json"),
             )
         ],
         review_state=review_state,
@@ -249,20 +224,7 @@ def test_dedup_evidence_downgrades_carried_static_parser_variant_to_warning() ->
         [
             _row(
                 sourceBundleCount=2,
-                sourceBundle=[
-                    {
-                        "source": "greenhouse:slug:studio-one",
-                        "sourceJobId": "greenhouse:studio-one:4022147009",
-                        "jobLink": "https://job-boards.greenhouse.io/studioone/jobs/4022147009",
-                        "adapter": "greenhouse",
-                    },
-                    {
-                        "source": "static_source::static:listing_url:https://studio.example/careers",
-                        "sourceJobId": "static-1",
-                        "jobLink": "https://studio.example/work-with-us/4022147009",
-                        "adapter": "static",
-                    },
-                ],
+                sourceBundle=_fixture_json("jobs/dedup_static_url_variant_source_bundle.json"),
             )
         ],
         seeded_from_existing_output=True,
@@ -297,20 +259,7 @@ def test_dedup_evidence_reviewed_safe_downgrades_targeted_row_only() -> None:
         [
             _row(
                 sourceBundleCount=2,
-                sourceBundle=[
-                    {
-                        "source": "greenhouse:slug:studio-one",
-                        "sourceJobId": "gh-1",
-                        "jobLink": "https://provider.example/jobs/1",
-                        "adapter": "greenhouse",
-                    },
-                    {
-                        "source": "static_source::static:listing_url:https://studio.example/careers",
-                        "sourceJobId": "static-1",
-                        "jobLink": "https://static.example/jobs/1",
-                        "adapter": "static",
-                    },
-                ],
+                sourceBundle=_fixture_json("jobs/dedup_provider_static_source_bundle.json"),
             ),
             _row(
                 dedupKey="key-2",
@@ -365,20 +314,7 @@ def test_dedup_evidence_confirmed_blocking_preserves_blocker_metadata() -> None:
         [
             _row(
                 sourceBundleCount=2,
-                sourceBundle=[
-                    {
-                        "source": "greenhouse:slug:studio-one",
-                        "sourceJobId": "gh-1",
-                        "jobLink": "https://provider.example/jobs/1",
-                        "adapter": "greenhouse",
-                    },
-                    {
-                        "source": "static_source::static:listing_url:https://studio.example/careers",
-                        "sourceJobId": "static-1",
-                        "jobLink": "https://static.example/jobs/1",
-                        "adapter": "static",
-                    },
-                ],
+                sourceBundle=_fixture_json("jobs/dedup_provider_static_source_bundle.json"),
             )
         ],
         seeded_from_existing_output=True,

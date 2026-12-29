@@ -33,6 +33,7 @@ from src.pipeline_io import write_atomic_if_changed
 from src.shared.json_io import read_json
 from src.storage import BaluffoStore, JobRuntimeStore
 from tests.helpers.bridge_fakes import wait_for_terminal_status
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.jobs_rows import canonical_feed_row
 from tests.helpers.pipeline_store_shapes import wait_for_sweep
 
@@ -134,13 +135,7 @@ def test_pipeline_mirror_waits_for_complete_direct_transition(
 
     class Validator:
         def check(self, _url: str):
-            return {
-                "kind": "direct_closed",
-                "confidence": "definitive",
-                "checkedAt": "2026-07-10T10:00:00+00:00",
-                "source": "example.com",
-                "httpStatus": 410,
-            }
+            return _fixture_json("bridge/job_availability_direct_closed.json")
 
     service = JobAvailabilityService(
         data_dir=data_dir,
@@ -210,13 +205,7 @@ def test_direct_transition_reloads_lifecycle_after_waiting_for_pipeline(
 
     class Validator:
         def check(self, _url: str):
-            return {
-                "kind": "direct_closed",
-                "confidence": "definitive",
-                "checkedAt": "2026-07-10T10:00:00+00:00",
-                "source": "example.com",
-                "httpStatus": 410,
-            }
+            return _fixture_json("bridge/job_availability_direct_closed.json")
 
     service = JobAvailabilityService(
         data_dir=data_dir,

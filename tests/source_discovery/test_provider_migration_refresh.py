@@ -6,6 +6,7 @@ from typing import Any
 
 from scripts.provider_migration_staging_refresh import refresh_provider_migration_staging
 from src.source_registry_io import load_json_array, load_runtime_evidence_array
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.json_files import write_json
 
 _write_json = write_json
@@ -35,16 +36,7 @@ def test_provider_migration_refresh_updates_stale_report_and_pending(
     )
     _write_json(
         data_dir / "source-discovery-candidates.json",
-        [
-            {
-                "sourceIdentity": "static:studio",
-                "name": "Static Studio",
-                "adapter": "static",
-                "listing_url": "https://studio.example/careers",
-                "detectedProviderUrl": "https://boards.greenhouse.io/staticstudio",
-                "jobsFound": 3,
-            }
-        ],
+        [_fixture_json("discovery/static_provider_studio.json")],
     )
 
     audit = refresh_provider_migration_staging(
@@ -85,16 +77,7 @@ def test_provider_migration_refresh_dry_run_writes_only_audit(tmp_path: Path) ->
     )
     _write_json(
         data_dir / "source-discovery-candidates.json",
-        [
-            {
-                "sourceIdentity": "static:studio",
-                "name": "Static Studio",
-                "adapter": "static",
-                "listing_url": "https://studio.example/careers",
-                "detectedProviderUrl": "https://boards.greenhouse.io/staticstudio",
-                "jobsFound": 3,
-            }
-        ],
+        [_fixture_json("discovery/static_provider_studio.json")],
     )
     before = {
         path.name: path.read_text(encoding="utf-8")

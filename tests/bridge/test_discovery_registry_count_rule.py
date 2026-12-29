@@ -30,34 +30,15 @@ from src.source_registry import (
 )
 from src.source_registry_authority_apply import apply_discovery_approval_to_authority
 from tests.bridge.test_discovery_service_hardening import _make_service
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.pipeline_service_factory import make_pipeline_service
 
 _NOW = "2026-12-14T18:08:00+00:00"
 
-_PROVIDER = {
-    "id": "greenhouse:slug:studio",
-    "name": "Studio Provider",
-    "studio": "Studio",
-    "adapter": "greenhouse",
-    "slug": "studio",
-    "api_url": "https://boards-api.greenhouse.io/v1/boards/studio/jobs",
-    "registryState": "active",
-    "candidateState": "live",
-    "jobsFound": 4,
-}
+_PROVIDER = _fixture_json("discovery/greenhouse_provider_studio.json")
 
 # A weaker static copy on the provider's host: the read view demotes it to pending.
-_STATIC_TWIN = {
-    "id": "static:listing_url:https://studio.example/careers",
-    "name": "Studio Static",
-    "studio": "Studio",
-    "adapter": "static",
-    "listing_url": "https://studio.example/careers",
-    "pages": ["https://studio.example/careers"],
-    "registryState": "active",
-    "candidateState": "live",
-    "jobsFound": 0,
-}
+_STATIC_TWIN = _fixture_json("discovery/static_source_studio.json")
 
 # An active row and a pending row flagged as its duplicate. The pending row is
 # not a second copy of the active one; the duplicate flag only marks it in the

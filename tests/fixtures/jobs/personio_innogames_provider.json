@@ -1,0 +1,7 @@
+{
+  "name": "InnoGames (Personio)",
+  "studio": "InnoGames",
+  "adapter": "personio",
+  "feed_url": "https://innogames.jobs.personio.de/xml",
+  "enabledByDefault": true
+}

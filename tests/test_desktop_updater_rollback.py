@@ -18,6 +18,7 @@ import pytest
 from src.ship import desktop_update_shared as du_shared
 from src.ship import desktop_update_state as update_state
 from src.ship import desktop_updater_install as updater_install
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 from tests.test_desktop_updater import (
     _patch_release_validation,
@@ -436,17 +437,7 @@ def test_run_install_records_specific_failure_when_relaunch_verification_fails(
         _write_install_plan(paths.install_plan_path, install_root, rollback_root, zip_path)
         du_shared.write_json_atomic(
             paths.manifest_cache_path,
-            {
-                "manifest": {
-                    "version": "1.4.0",
-                    "portable_artifact": {
-                        "url": "https://example.com/baluffo-portable-1.4.0.zip",
-                        "sha256": "expected-zip-sha",
-                    },
-                    "signature": "ignored-for-test",
-                    "key_id": "desktop-ed25519-test",
-                }
-            },
+            {"manifest": _fixture_json("desktop_update/updater_manifest_1_4_0.json")},
         )
         zip_context = mock.MagicMock()
         zip_context.__enter__.return_value = zip_context

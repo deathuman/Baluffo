@@ -16,6 +16,7 @@ from src.jobs.browser_fallback import (
 )
 from src.jobs.pipeline_source_loop import SourceExecutionStageConfig, run_source_execution_stage
 from tests.helpers.concurrency import BlockingActiveCounter
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 from tests.helpers.source_loaders import empty_loader
 
@@ -87,18 +88,7 @@ def _run_preflight_stage(
         fetch_text_limited=lambda _url, _timeout: "",
         source_state_rows={},
         redirect_resolver=type("Resolver", (), {"resolve": staticmethod(lambda url: url)})(),
-        task_rows={
-            "preflight_source": {
-                "status": "pending",
-                "startedAt": "",
-                "finishedAt": "",
-                "heartbeatAt": "",
-                "durationMs": 0,
-                "error": "",
-                "_startedMonotonic": 0.0,
-                "_slowWarned": False,
-            }
-        },
+        task_rows={"preflight_source": _fixture_json("pipeline/source_status_pending.json")},
         task_lock=threading.Lock(),
         thread_local=_ThreadLocal(),
         write_task_state=lambda **_kwargs: None,
@@ -123,16 +113,7 @@ def test_stage_progress_logging_is_windows_console_safe(monkeypatch) -> None:
     monkeypatch.setattr("sys.stdout", stdout)
 
     task_rows: dict[str, Any] = {
-        "emoji_source": {
-            "status": "pending",
-            "startedAt": "",
-            "finishedAt": "",
-            "heartbeatAt": "",
-            "durationMs": 0,
-            "error": "",
-            "_startedMonotonic": 0.0,
-            "_slowWarned": False,
-        }
+        "emoji_source": _fixture_json("pipeline/source_status_pending.json")
     }
     progress_calls: list[str] = []
     task_state_calls: list[bool] = []
@@ -220,26 +201,8 @@ def test_stage_enables_browser_for_static_sources_and_not_non_static_sources(mon
         return []
 
     task_rows = {
-        "static_source": {
-            "status": "pending",
-            "startedAt": "",
-            "finishedAt": "",
-            "heartbeatAt": "",
-            "durationMs": 0,
-            "error": "",
-            "_startedMonotonic": 0.0,
-            "_slowWarned": False,
-        },
-        "greenhouse_source": {
-            "status": "pending",
-            "startedAt": "",
-            "finishedAt": "",
-            "heartbeatAt": "",
-            "durationMs": 0,
-            "error": "",
-            "_startedMonotonic": 0.0,
-            "_slowWarned": False,
-        },
+        "static_source": _fixture_json("pipeline/source_status_pending.json"),
+        "greenhouse_source": _fixture_json("pipeline/source_status_pending.json"),
     }
 
     run_source_execution_stage(
@@ -311,16 +274,7 @@ def test_stage_caps_browser_fallback_concurrency_to_max_workers(monkeypatch) -> 
         return []
 
     task_rows = {
-        name: {
-            "status": "pending",
-            "startedAt": "",
-            "finishedAt": "",
-            "heartbeatAt": "",
-            "durationMs": 0,
-            "error": "",
-            "_startedMonotonic": 0.0,
-            "_slowWarned": False,
-        }
+        name: _fixture_json("pipeline/source_status_pending.json")
         for name in ("eligible_a", "eligible_b")
     }
 
@@ -394,16 +348,7 @@ def test_stage_persists_browser_fallback_circuit_breaker_state(monkeypatch) -> N
         }
     }
     task_rows: dict[str, Any] = {
-        "eligible_source": {
-            "status": "pending",
-            "startedAt": "",
-            "finishedAt": "",
-            "heartbeatAt": "",
-            "durationMs": 0,
-            "error": "",
-            "_startedMonotonic": 0.0,
-            "_slowWarned": False,
-        }
+        "eligible_source": _fixture_json("pipeline/source_status_pending.json")
     }
 
     run_source_execution_stage(
@@ -559,56 +504,13 @@ def test_stage_passes_heartbeat_to_any_loader_that_accepts_it_without_breaking_p
         return []
 
     task_rows = {
-        "google_sheets": {
-            "status": "pending",
-            "startedAt": "",
-            "finishedAt": "",
-            "heartbeatAt": "",
-            "durationMs": 0,
-            "error": "",
-            "_startedMonotonic": 0.0,
-            "_slowWarned": False,
-        },
-        "social_reddit": {
-            "status": "pending",
-            "startedAt": "",
-            "finishedAt": "",
-            "heartbeatAt": "",
-            "durationMs": 0,
-            "error": "",
-            "_startedMonotonic": 0.0,
-            "_slowWarned": False,
-        },
-        "static_source::static:listing_url:https://example.com/jobs": {
-            "status": "pending",
-            "startedAt": "",
-            "finishedAt": "",
-            "heartbeatAt": "",
-            "durationMs": 0,
-            "error": "",
-            "_startedMonotonic": 0.0,
-            "_slowWarned": False,
-        },
-        "remote_generic": {
-            "status": "pending",
-            "startedAt": "",
-            "finishedAt": "",
-            "heartbeatAt": "",
-            "durationMs": 0,
-            "error": "",
-            "_startedMonotonic": 0.0,
-            "_slowWarned": False,
-        },
-        "remote_plain": {
-            "status": "pending",
-            "startedAt": "",
-            "finishedAt": "",
-            "heartbeatAt": "",
-            "durationMs": 0,
-            "error": "",
-            "_startedMonotonic": 0.0,
-            "_slowWarned": False,
-        },
+        "google_sheets": _fixture_json("pipeline/source_status_pending.json"),
+        "social_reddit": _fixture_json("pipeline/source_status_pending.json"),
+        "static_source::static:listing_url:https://example.com/jobs": _fixture_json(
+            "pipeline/source_status_pending.json"
+        ),
+        "remote_generic": _fixture_json("pipeline/source_status_pending.json"),
+        "remote_plain": _fixture_json("pipeline/source_status_pending.json"),
     }
 
     run_source_execution_stage(
@@ -670,18 +572,7 @@ def test_stage_reclassifies_zero_kept_static_manual_no_jobs_sources(monkeypatch)
         browser_fallback_cooldown_minutes=30,
     )
 
-    task_rows = {
-        source_name: {
-            "status": "pending",
-            "startedAt": "",
-            "finishedAt": "",
-            "heartbeatAt": "",
-            "durationMs": 0,
-            "error": "",
-            "_startedMonotonic": 0.0,
-            "_slowWarned": False,
-        }
-    }
+    task_rows = {source_name: _fixture_json("pipeline/source_status_pending.json")}
 
     source_reports: list[dict[str, object]] = []
 

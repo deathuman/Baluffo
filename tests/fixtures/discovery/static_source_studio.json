@@ -1,0 +1,13 @@
+{
+  "id": "static:listing_url:https://studio.example/careers",
+  "name": "Studio Static",
+  "studio": "Studio",
+  "adapter": "static",
+  "listing_url": "https://studio.example/careers",
+  "pages": [
+    "https://studio.example/careers"
+  ],
+  "registryState": "active",
+  "candidateState": "live",
+  "jobsFound": 0
+}

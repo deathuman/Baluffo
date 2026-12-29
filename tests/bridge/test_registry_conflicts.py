@@ -13,6 +13,7 @@ from src.bridge.registry_conflicts import (
 from src.bridge.registry_conflicts_summary import write_registry_conflicts_full_cache
 from src.bridge.routes.get_routes import handle_get
 from tests.helpers.bridge_api import FakeDesktopLocalDataStore, FakeHandler, make_stub_bridge_api
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def test_registry_conflicts_route_joins_source_health_aliases(tmp_path: Path) -> None:
@@ -49,31 +50,7 @@ def test_registry_conflicts_route_joins_source_health_aliases(tmp_path: Path) ->
         ),
         encoding="utf-8",
     )
-    api.load_state = lambda: {
-        "active": [
-            {
-                "id": "winner-1",
-                "name": "Winner Source",
-                "studio": "Studio",
-                "adapter": "greenhouse",
-                "registryState": "active",
-                "candidateState": "live",
-                "status": "ok",
-            }
-        ],
-        "pending": [
-            {
-                "id": "loser-1",
-                "name": "Loser Source",
-                "studio": "Studio",
-                "adapter": "static",
-                "registryState": "pending",
-                "candidateState": "validated",
-                "status": "ok",
-            }
-        ],
-        "rejected": [],
-    }
+    api.load_state = lambda: _fixture_json("bridge/registry_conflicts_winner_state.json")
 
     adjudication = api.load_registry_conflict_adjudication()
     cache_key = build_registry_conflicts_summary_cache_key(

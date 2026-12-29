@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "key_id": "desktop-ed25519-test",
+  "channel": "stable",
+  "version": "1.5.0",
+  "published_at": "2026-04-15T12:00:00Z",
+  "release_notes_url": "https://example.com/release",
+  "min_desktop_updater_version": "2.0.0",
+  "min_supported_current_version": "0.1.0",
+  "data_schema_version": "2",
+  "rollback_allowed": true,
+  "portable_artifact": {
+    "url": "https://example.com/baluffo-portable-1.5.0.zip",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "size_bytes": 123
+  },
+  "migration_plan": [],
+  "signature": "ignored-for-test"
+}

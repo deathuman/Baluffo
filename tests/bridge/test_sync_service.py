@@ -8,6 +8,7 @@ from typing import Any
 from src.bridge.sync_service import SyncService
 from src.bridge.sync_state import ACTIVE_SYNC_RUNS, ACTIVE_SYNC_THREADS, SYNC_STATE_LOCK
 from src.storage import BaluffoStore, TaskRuntimeStore
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 _EMPTY_REGISTRY_STATE: dict[str, list[dict[str, Any]]] = {
@@ -163,11 +164,7 @@ def test_sync_service_status_exposes_rate_limit_payload() -> None:
             bridge_log=lambda level, message, **fields: None,
             load_state=lambda: _EMPTY_REGISTRY_STATE,
             persist_state=lambda state: state,
-            summarize_state=lambda _state: {
-                "activeCount": 0,
-                "pendingCount": 0,
-                "rejectedCount": 0,
-            },
+            summarize_state=lambda _state: _fixture_json("bridge/registry_counts_zero.json"),
             ops_state_lock=threading.RLock(),
             get_security_defaults=lambda: {"github_app_enabled_default": True},
             get_registry_auto_heal_report=lambda: {
@@ -318,11 +315,7 @@ def test_sync_task_heartbeats_its_lifecycle_row_while_the_action_progresses(
             bridge_log=lambda level, message, **fields: None,
             load_state=lambda: dict(_EMPTY_REGISTRY_STATE),
             persist_state=lambda state: state,
-            summarize_state=lambda _state: {
-                "activeCount": 0,
-                "pendingCount": 0,
-                "rejectedCount": 0,
-            },
+            summarize_state=lambda _state: _fixture_json("bridge/registry_counts_zero.json"),
             ops_state_lock=threading.RLock(),
             get_security_defaults=lambda: {"github_app_enabled_default": True},
             task_lifecycle=lifecycle,
@@ -708,11 +701,7 @@ def test_sync_service_push_task_summary_includes_shard_fields() -> None:
             bridge_log=lambda level, message, **fields: None,
             load_state=lambda: _EMPTY_REGISTRY_STATE,
             persist_state=lambda state: state,
-            summarize_state=lambda _state: {
-                "activeCount": 0,
-                "pendingCount": 0,
-                "rejectedCount": 0,
-            },
+            summarize_state=lambda _state: _fixture_json("bridge/registry_counts_zero.json"),
             ops_state_lock=threading.RLock(),
             get_security_defaults=lambda: {"github_app_enabled_default": True},
             task_lifecycle=lifecycle,
@@ -758,11 +747,7 @@ def test_sync_service_shadow_writes_sync_events_and_runs() -> None:
                 bridge_log=lambda level, message, **fields: None,
                 load_state=lambda: _EMPTY_REGISTRY_STATE,
                 persist_state=lambda state: state,
-                summarize_state=lambda _state: {
-                    "activeCount": 0,
-                    "pendingCount": 0,
-                    "rejectedCount": 0,
-                },
+                summarize_state=lambda _state: _fixture_json("bridge/registry_counts_zero.json"),
                 ops_state_lock=threading.RLock(),
                 get_security_defaults=lambda: {"github_app_enabled_default": True},
                 task_runtime_store=lambda: runtime,

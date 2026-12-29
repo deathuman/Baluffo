@@ -5,37 +5,14 @@ from typing import Any
 
 from src.bridge.routes.get_registry_conflicts import handle_registry_conflict_routes
 from tests.helpers.bridge_api import FakeHandler
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.json_files import load_json_object_if_present
 
 
 class MinimalRegistryConflictsRouteApi:
     def __init__(self, root: Path) -> None:
         self.JOBS_FETCH_REPORT_PATH = root / "jobs-fetch-report.json"
-        self._state = {
-            "active": [
-                {
-                    "id": "winner-1",
-                    "name": "Winner Source",
-                    "studio": "Studio",
-                    "adapter": "greenhouse",
-                    "registryState": "active",
-                    "candidateState": "live",
-                    "status": "ok",
-                }
-            ],
-            "pending": [
-                {
-                    "id": "loser-1",
-                    "name": "Loser Source",
-                    "studio": "Studio",
-                    "adapter": "static",
-                    "registryState": "pending",
-                    "candidateState": "validated",
-                    "status": "ok",
-                }
-            ],
-            "rejected": [],
-        }
+        self._state: dict[str, Any] = _fixture_json("bridge/registry_conflicts_winner_state.json")
 
     def get_registry_auto_heal_report(self) -> dict[str, Any]:
         return {"ok": True, "applied": []}

@@ -8,6 +8,7 @@ from typing import Any
 
 from src.source_discovery import browser_recovery
 from tests.helpers.concurrency import BlockingActiveCounter
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def test_default_browser_fetcher_returns_fallback_when_bridge_unavailable(monkeypatch) -> None:
@@ -40,18 +41,7 @@ def test_browser_recovery_candidate_row_reproduces_web_search_shape() -> None:
         error="",
     )
 
-    assert row == {
-        "name": "Studio (Browser Recovery)",
-        "studio": "Studio",
-        "company": "Studio",
-        "url": "https://studio.example/jobs",
-        "sourceDirectoryEntryUrl": "https://studio.example/jobs",
-        "nlPriority": True,
-        "discoveryMethod": "web_search",
-        "adapter": "web_search",
-        "reasonDetail": "js_shell",
-        "error": "",
-    }
+    assert row == _fixture_json("discovery/browser_recovery_source.json")
 
 
 def test_browser_recovery_candidate_row_reproduces_gamedevmap_shape() -> None:
@@ -118,20 +108,7 @@ def test_append_browser_recovery_candidate_row_validates_and_preserves_shape() -
         is False
     )
 
-    assert rows == [
-        {
-            "name": "Studio (Browser Recovery)",
-            "studio": "Studio",
-            "company": "Studio",
-            "url": "https://studio.example/jobs",
-            "sourceDirectoryEntryUrl": "https://studio.example/jobs",
-            "nlPriority": True,
-            "discoveryMethod": "web_search",
-            "adapter": "web_search",
-            "reasonDetail": "js_shell",
-            "error": "",
-        }
-    ]
+    assert rows == [_fixture_json("discovery/browser_recovery_source.json")]
 
 
 def test_browser_recovery_summary_counts_reason_breakdown() -> None:

@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from scripts import build_ship_bundle
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 SHIP_BUNDLE_VERSION = "1.2.3"
@@ -14,15 +15,6 @@ SHIP_BUNDLE_VERSION = "1.2.3"
 _PACKAGED_SYNC_CONFIG_TEMPLATE_PATH = (
     build_ship_bundle.ROOT / "packaging" / "github-app-sync-config.template.json"
 )
-_PACKAGED_SYNC_CONFIG_PAYLOAD = {
-    "schemaVersion": 1,
-    "appId": "123456",
-    "installationId": "999999",
-    "repo": "owner/repo",
-    "branch": "main",
-    "path": "baluffo/source-sync.json",
-    "privateKeyPem": "-----BEGIN RSA PRIVATE KEY-----\nTEST\n-----END RSA PRIVATE KEY-----",
-}
 # Staged next to the build output so the "no startup preview from local job rows"
 # guard builds while local rows are on disk.
 _LOCAL_JOB_ROWS = [{"title": f"Role {index}", "company": "Studio"} for index in range(300)]
@@ -66,7 +58,9 @@ def write_packaged_sync_config(root: Path) -> Path:
     """Write the packaged sync config the build copies into a bundle."""
     config_path = Path(root) / "packaging" / "github-app-sync-config.json"
     config_path.parent.mkdir(parents=True, exist_ok=True)
-    config_path.write_text(json.dumps(_PACKAGED_SYNC_CONFIG_PAYLOAD), encoding="utf-8")
+    config_path.write_text(
+        json.dumps(_fixture_json("admin/packaged_sync_config.json")), encoding="utf-8"
+    )
     return config_path
 
 

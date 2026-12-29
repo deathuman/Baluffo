@@ -10,6 +10,7 @@ from tests.admin._runtime_helpers import (
     task_row,
     task_state_entry,
 )
+from tests.helpers.job_fixtures import _fixture_json
 
 pytestmark = pytest.mark.usefixtures("admin_bridge_entrypoint_root")
 
@@ -202,14 +203,7 @@ def test_task_state_pipeline_uses_active_child_progress_label() -> None:
             payload = current_task_payload()
     finally:
         admin_bridge.bridge_runtime_state.PIPELINE_STATUS.update(
-            {
-                "active": False,
-                "runId": "",
-                "stage": "idle",
-                "startedAt": "",
-                "finishedAt": "",
-                "progress": {"currentStep": 0, "totalSteps": 3, "percent": 0, "label": "Idle"},
-            }
+            _fixture_json("admin/pipeline_status_idle_progress.json")
         )
 
     pipeline_row = task_row(payload, "pipeline")
@@ -297,14 +291,7 @@ def test_task_state_ignores_stale_discovery_report_after_pipeline_advances_to_fe
         payload = current_task_payload()
     finally:
         admin_bridge.bridge_runtime_state.PIPELINE_STATUS.update(
-            {
-                "active": False,
-                "runId": "",
-                "stage": "idle",
-                "startedAt": "",
-                "finishedAt": "",
-                "progress": {"currentStep": 0, "totalSteps": 3, "percent": 0, "label": "Idle"},
-            }
+            _fixture_json("admin/pipeline_status_idle_progress.json")
         )
 
     task_types = {str(row.get("taskType") or "") for row in payload.get("tasks") or []}
@@ -359,14 +346,7 @@ def test_task_state_filters_pipeline_owned_child_when_parent_stage_mismatches() 
         payload = current_task_payload()
     finally:
         admin_bridge.bridge_runtime_state.PIPELINE_STATUS.update(
-            {
-                "active": False,
-                "runId": "",
-                "stage": "idle",
-                "startedAt": "",
-                "finishedAt": "",
-                "progress": {"currentStep": 0, "totalSteps": 3, "percent": 0, "label": "Idle"},
-            }
+            _fixture_json("admin/pipeline_status_idle_progress.json")
         )
 
     task_types = {str(row.get("taskType") or "") for row in payload.get("tasks") or []}
@@ -416,14 +396,7 @@ def test_task_state_keeps_aborting_pipeline_child_when_parent_is_inactive() -> N
         summary_payload = api.get_current_task_state_summary_payload()
     finally:
         admin_bridge.bridge_runtime_state.PIPELINE_STATUS.update(
-            {
-                "active": False,
-                "runId": "",
-                "stage": "idle",
-                "startedAt": "",
-                "finishedAt": "",
-                "progress": {"currentStep": 0, "totalSteps": 3, "percent": 0, "label": "Idle"},
-            }
+            _fixture_json("admin/pipeline_status_idle_progress.json")
         )
 
     assert {str(row.get("taskType") or "") for row in full_payload.get("tasks") or []} == {"fetch"}

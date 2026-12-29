@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from src.jobs import state_incremental as si
 from src.jobs.state_source_records import apply_excluded_source_state
 from src.jobs.state_source_state import update_source_state_rows
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def _entry(**overrides: object) -> dict:
@@ -77,10 +78,7 @@ def test_kept_static_board_past_the_listing_window_revalidates_first() -> None:
         {"static_source::test": entry},
         adapter="static",
     )
-    assert decision == {
-        "cacheDecision": "revalidate_only",
-        "cacheDecisionReason": "static_revalidate_due",
-    }
+    assert decision == _fixture_json("jobs/static_cache_decision_revalidate.json")
 
 
 def test_kept_static_board_inside_the_listing_window_stays_listing_only() -> None:
@@ -114,10 +112,7 @@ def test_empty_static_board_past_the_empty_window_asks_before_it_downloads() -> 
         {"static_source::test": entry},
         adapter="static",
     )
-    assert decision == {
-        "cacheDecision": "revalidate_only",
-        "cacheDecisionReason": "static_empty_revalidate_due",
-    }
+    assert decision == _fixture_json("jobs/static_cache_decision_empty_revalidate.json")
 
 
 def test_a_single_zero_kept_run_with_a_validator_asks_before_the_streak_is_confirmed() -> None:
@@ -136,10 +131,7 @@ def test_a_single_zero_kept_run_with_a_validator_asks_before_the_streak_is_confi
         lastSuccessAt=(datetime.now(UTC) - timedelta(hours=20)).isoformat(),
     )
     decision = si.get_incremental_cache_decision(name, {name: entry}, adapter="static")
-    assert decision == {
-        "cacheDecision": "revalidate_only",
-        "cacheDecisionReason": "static_empty_revalidate_due",
-    }
+    assert decision == _fixture_json("jobs/static_cache_decision_empty_revalidate.json")
 
 
 def test_a_single_zero_kept_run_without_a_validator_is_still_read_in_full() -> None:
@@ -172,10 +164,9 @@ def test_a_304_at_streak_one_is_the_confirmation_and_earns_the_empty_window() ->
             lastSuccessAt=(now - timedelta(hours=13)).isoformat(),
         )
     }
-    assert si.get_incremental_cache_decision(name, rows, adapter="static") == {
-        "cacheDecision": "revalidate_only",
-        "cacheDecisionReason": "static_empty_revalidate_due",
-    }
+    assert si.get_incremental_cache_decision(name, rows, adapter="static") == _fixture_json(
+        "jobs/static_cache_decision_empty_revalidate.json"
+    )
 
     rows = update_source_state_rows(
         source_state_rows=rows,
@@ -207,10 +198,9 @@ def test_a_304_at_streak_one_is_the_confirmation_and_earns_the_empty_window() ->
 
     # The window still expires into another HEAD, never into a read.
     rows[name]["lastSuccessAt"] = (now - timedelta(hours=13)).isoformat()
-    assert si.get_incremental_cache_decision(name, rows, adapter="static") == {
-        "cacheDecision": "revalidate_only",
-        "cacheDecisionReason": "static_empty_revalidate_due",
-    }
+    assert si.get_incremental_cache_decision(name, rows, adapter="static") == _fixture_json(
+        "jobs/static_cache_decision_empty_revalidate.json"
+    )
 
 
 def test_empty_static_board_whose_last_run_failed_is_fetched_again() -> None:
@@ -265,10 +255,7 @@ def test_a_304_backs_a_zero_kept_board_off_for_its_empty_window() -> None:
     }
     assert si.get_incremental_cache_decision(
         "static_source::test", {"static_source::test": expired}, adapter="static"
-    ) == {
-        "cacheDecision": "revalidate_only",
-        "cacheDecisionReason": "static_empty_revalidate_due",
-    }
+    ) == _fixture_json("jobs/static_cache_decision_empty_revalidate.json")
 
 
 def test_a_304_kept_board_waits_out_the_listing_window_before_probing_again() -> None:

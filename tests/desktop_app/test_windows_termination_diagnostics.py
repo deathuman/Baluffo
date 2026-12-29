@@ -6,6 +6,7 @@ from unittest import mock
 import pytest
 
 from src.ship import desktop_app
+from tests.helpers.job_fixtures import _fixture_json
 
 from ._helpers import _patch_windows_compat_facade, _patch_windows_desktop_app
 
@@ -77,12 +78,7 @@ def test_stale_bridge_reclaim_failure_includes_termination_diagnostics() -> None
         ),
     ):
         result = desktop_app._windows_try_reclaim_stale_bridge_process(
-            {
-                "bridgePort": 8877,
-                "bridgePid": 202,
-                "desktopOwnerToken": "owner-token",
-                "exePath": "C:/tmp/Baluffo.exe",
-            },
+            _fixture_json("desktop_app/browser_reclaim_payload.json"),
             data_dir=Path("C:/tmp/baluffo-ship/data"),
         )
 

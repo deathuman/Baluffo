@@ -15,6 +15,7 @@ from src.bridge.task_launch_api import (
 from src.pipeline_io import serialize_rows_for_json, write_atomic_if_changed
 from src.shared.json_io import read_json
 from src.storage import BaluffoStore, JobRuntimeStore
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -137,12 +138,7 @@ def test_fetch_lifecycle_close_shadow_writes_jobs_feed() -> None:
                 data_dir / "jobs-unified.json",
                 serialize_rows_for_json(rows, list(rows[0].keys())),
             )
-            report = {
-                "runId": "fetch_jobs_1",
-                "finishedAt": "2026-05-12T12:00:00+00:00",
-                "summary": {"outputCount": 1},
-                "sources": [],
-            }
+            report = _fixture_json("bridge/task_launch_fetch_report.json")
 
             assert _close_fetch(api, report) is True
 
@@ -172,12 +168,7 @@ def test_fetch_lifecycle_close_rolls_jobs_feed_back_on_shadow_failure() -> None:
                 data_dir / "jobs-unified.json",
                 serialize_rows_for_json([_job_row()], list(_job_row().keys())),
             )
-            report = {
-                "runId": "fetch_jobs_1",
-                "finishedAt": "2026-05-12T12:00:00+00:00",
-                "summary": {"outputCount": 1},
-                "sources": [],
-            }
+            report = _fixture_json("bridge/task_launch_fetch_report.json")
 
             assert _close_fetch(api, report) is True
 
@@ -209,12 +200,7 @@ def test_fetch_lifecycle_close_writes_exports_when_jobs_feed_is_authoritative() 
                 data_dir / "jobs-unified.json",
                 serialize_rows_for_json(rows, list(rows[0].keys())),
             )
-            report = {
-                "runId": "fetch_jobs_1",
-                "finishedAt": "2026-05-12T12:00:00+00:00",
-                "summary": {"outputCount": 1},
-                "sources": [],
-            }
+            report = _fixture_json("bridge/task_launch_fetch_report.json")
 
             assert _close_fetch(api, report) is True
 
@@ -252,12 +238,7 @@ def test_fetch_finalization_skips_an_unchanged_content_generation() -> None:
                 data_dir / "jobs-unified.json",
                 serialize_rows_for_json([base_row], list(base_row.keys())),
             )
-            first_report = {
-                "runId": "fetch_jobs_1",
-                "finishedAt": "2026-05-12T12:00:00+00:00",
-                "summary": {"outputCount": 1},
-                "sources": [],
-            }
+            first_report = _fixture_json("bridge/task_launch_fetch_report.json")
 
             assert _close_fetch(api, first_report) is True
             generation = runtime.current_generation()
@@ -323,12 +304,7 @@ def test_sqlite_fetch_finalization_skips_unchanged_content_without_rewriting_exp
                 data_dir / "jobs-unified.json",
                 serialize_rows_for_json([base_row], list(base_row.keys())),
             )
-            first_report = {
-                "runId": "fetch_jobs_1",
-                "finishedAt": "2026-05-12T12:00:00+00:00",
-                "summary": {"outputCount": 1},
-                "sources": [],
-            }
+            first_report = _fixture_json("bridge/task_launch_fetch_report.json")
 
             assert _close_fetch(api, first_report) is True
             generation = runtime.current_generation()
@@ -382,12 +358,7 @@ def test_sqlite_fetch_finalization_falls_back_to_staging_when_hash_read_fails(
                 data_dir / "jobs-unified.json",
                 serialize_rows_for_json([base_row], list(base_row.keys())),
             )
-            first_report = {
-                "runId": "fetch_jobs_1",
-                "finishedAt": "2026-05-12T12:00:00+00:00",
-                "summary": {"outputCount": 1},
-                "sources": [],
-            }
+            first_report = _fixture_json("bridge/task_launch_fetch_report.json")
             assert _close_fetch(api, first_report) is True
             generation = runtime.current_generation()
             assert generation
@@ -447,12 +418,7 @@ def test_fetch_lifecycle_close_rolls_back_jobs_feed_when_sqlite_export_fails(
             monkeypatch.setattr(
                 "src.bridge.task_launch_jobs_feed.write_atomic_if_changed", fail_export
             )
-            report = {
-                "runId": "fetch_jobs_1",
-                "finishedAt": "2026-05-12T12:00:00+00:00",
-                "summary": {"outputCount": 1},
-                "sources": [],
-            }
+            report = _fixture_json("bridge/task_launch_fetch_report.json")
 
             assert _close_fetch(api, report) is True
 
@@ -506,12 +472,7 @@ def test_project_jobs_feed_for_pipeline_returns_published_generation_evidence() 
 
             progress: list[dict[str, Any]] = []
             first = api._project_jobs_feed_for_pipeline(  # noqa: SLF001
-                {
-                    "runId": "fetch_jobs_1",
-                    "finishedAt": "2026-05-12T12:00:00+00:00",
-                    "summary": {"outputCount": 1},
-                    "sources": [],
-                },
+                _fixture_json("bridge/task_launch_fetch_report.json"),
                 on_progress=progress.append,
             )
 
@@ -576,12 +537,7 @@ def test_mirror_jobs_feed_rows_reports_cleanup_phase_progress() -> None:
                 data_dir / "jobs-unified.json",
                 serialize_rows_for_json([new_row], list(new_row.keys())),
             )
-            report = {
-                "runId": "fetch_new",
-                "finishedAt": "2026-05-12T13:00:00+00:00",
-                "summary": {"outputCount": 1},
-                "sources": [],
-            }
+            report = _fixture_json("bridge/pipeline_feed_report_fetch_new.json")
             progress: list[dict[str, Any]] = []
 
             assert api._mirror_jobs_feed_rows(  # noqa: SLF001
@@ -640,12 +596,7 @@ def test_mirror_jobs_feed_rows_schedules_cleanup_without_blocking(
                 data_dir / "jobs-unified.json",
                 serialize_rows_for_json([new_row], list(new_row.keys())),
             )
-            report = {
-                "runId": "fetch_new",
-                "finishedAt": "2026-05-12T13:00:00+00:00",
-                "summary": {"outputCount": 1},
-                "sources": [],
-            }
+            report = _fixture_json("bridge/pipeline_feed_report_fetch_new.json")
             progress: list[dict[str, Any]] = []
 
             def record_progress(update: dict[str, Any]) -> None:
@@ -716,12 +667,7 @@ def test_fetch_lifecycle_finishes_before_background_cleanup_completes(
                 data_dir / "jobs-unified.json",
                 serialize_rows_for_json([new_row], list(new_row.keys())),
             )
-            report = {
-                "runId": "fetch_new",
-                "finishedAt": "2026-05-12T13:00:00+00:00",
-                "summary": {"outputCount": 1},
-                "sources": [],
-            }
+            report = _fixture_json("bridge/pipeline_feed_report_fetch_new.json")
 
             def finish_lifecycle(_run_id: str, _task_type: str, **kwargs: Any) -> dict[str, Any]:
                 finished_calls.append(dict(kwargs))

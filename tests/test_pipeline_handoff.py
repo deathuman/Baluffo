@@ -4,11 +4,12 @@ import datetime as datetime_module
 import threading
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from src.bridge.pipeline_service import PipelineRuntime, PipelineService
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.report_state import make_parse_iso
 
 make_parse_iso = make_parse_iso
@@ -53,25 +54,7 @@ def install_fake_wait_clock(
 
 
 def pipeline_status() -> dict[str, Any]:
-    return {
-        "active": True,
-        "runId": "pipeline_1",
-        "stage": "starting",
-        "progress": {
-            "currentStep": 0,
-            "totalSteps": 3,
-            "percent": 0,
-            "label": "Starting pipeline...",
-        },
-        "startedAt": "2026-03-22T12:00:00Z",
-        "finishedAt": "",
-        "error": "",
-        "updatesFound": False,
-        "refreshRecommended": False,
-        "baselineOutputCount": 0,
-        "finalOutputCount": 0,
-        "jobsPageLoadedCount": 0,
-    }
+    return cast(dict[str, Any], _fixture_json("pipeline/status_starting.json"))
 
 
 def make_service(

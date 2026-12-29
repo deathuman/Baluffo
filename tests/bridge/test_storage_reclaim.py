@@ -32,25 +32,9 @@ from src.storage.current_feed_rebuild import (
     rebuild_backup_path,
 )
 from src.storage.runtime_retention import preview_runtime_retention
+from tests.helpers.job_fixtures import storage_reclaim_row as _row
 from tests.helpers.temp_paths import workspace_tmpdir
 from tests.helpers.timing import wait_until
-
-
-def _row(index: int) -> dict[str, object]:
-    return {
-        "id": index,
-        "title": f"Job {index}",
-        "company": "Studio",
-        "city": "Amsterdam",
-        "country": "Netherlands",
-        "jobLink": f"https://example.test/jobs/{index}",
-        "source": "Example",
-        "sourceJobId": f"job-{index}",
-        "status": "active",
-        "firstSeenAt": "2026-11-15T10:00:00Z",
-        "lastSeenAt": "2026-11-15T10:00:00Z",
-        "sourceBundle": [],
-    }
 
 
 def _seed(data_dir: Path, *, generations: int = 2) -> None:

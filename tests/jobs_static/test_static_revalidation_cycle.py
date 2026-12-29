@@ -30,6 +30,7 @@ from src import jobs_fetcher as jf
 from src.jobs import state_incremental as si
 from src.jobs.common.http import default_fetch_text
 from src.jobs.state_source_state import update_source_state_rows
+from tests.helpers.job_fixtures import _fixture_json
 from tests.jobs_static._helpers import move_clock_back as _move_clock_back
 
 ETAG = '"listing-v1"'
@@ -197,10 +198,7 @@ def test_a_kept_board_probes_once_then_waits_out_its_listing_window() -> None:
     with _conditional_server() as (base, requests):
         listing_url = f"{base}/careers"
         rows = {name: _stored_row(listing_url, kept=12, zero_kept_streak=0)}
-        assert _decision(name, rows) == {
-            "cacheDecision": "revalidate_only",
-            "cacheDecisionReason": "static_revalidate_due",
-        }
+        assert _decision(name, rows) == _fixture_json("jobs/static_cache_decision_revalidate.json")
 
         report = _run(name, listing_url, rows)
         assert requests == [("HEAD", ETAG)], "the probe must be one conditional HEAD"
@@ -236,10 +234,7 @@ def test_a_kept_board_probes_once_then_waits_out_its_listing_window() -> None:
         assert still_fresh["exclusionReason"] == "cache_static_revalidated_fresh"
 
         _move_clock_back(rows, name, minutes=si.DEFAULT_INCREMENTAL_STATIC_LISTING_MINUTES + 10)
-        assert _decision(name, rows) == {
-            "cacheDecision": "revalidate_only",
-            "cacheDecisionReason": "static_revalidate_due",
-        }
+        assert _decision(name, rows) == _fixture_json("jobs/static_cache_decision_revalidate.json")
 
         requests.clear()
         reopened = _run(name, listing_url, rows)
@@ -253,10 +248,9 @@ def test_a_zero_kept_board_waits_out_its_empty_window_before_asking_again() -> N
     with _conditional_server() as (base, requests):
         listing_url = f"{base}/openings"
         rows = {name: _stored_row(listing_url, kept=0, zero_kept_streak=3)}
-        assert _decision(name, rows) == {
-            "cacheDecision": "revalidate_only",
-            "cacheDecisionReason": "static_empty_revalidate_due",
-        }
+        assert _decision(name, rows) == _fixture_json(
+            "jobs/static_cache_decision_empty_revalidate.json"
+        )
 
         report = _run(name, listing_url, rows)
         assert requests == [("HEAD", ETAG)]
@@ -285,10 +279,9 @@ def test_a_zero_kept_board_waits_out_its_empty_window_before_asking_again() -> N
         assert still_fresh["exclusionReason"] == "cache_static_empty_fresh"
 
         _move_clock_back(rows, name, minutes=si.DEFAULT_INCREMENTAL_EMPTY_SOURCE_MINUTES + 10)
-        assert _decision(name, rows) == {
-            "cacheDecision": "revalidate_only",
-            "cacheDecisionReason": "static_empty_revalidate_due",
-        }
+        assert _decision(name, rows) == _fixture_json(
+            "jobs/static_cache_decision_empty_revalidate.json"
+        )
 
         requests.clear()
         reopened = _run(name, listing_url, rows)
@@ -387,10 +380,7 @@ def test_a_multi_page_board_seeds_every_page_then_skips_only_when_all_are_unchan
     with _conditional_server(page_etags={"/one": ETAG, "/two": NEW_ETAG}) as (base, requests):
         pages = [f"{base}/one", f"{base}/two"]
         rows = {name: _stored_paged_row(pages)}
-        assert _decision(name, rows) == {
-            "cacheDecision": "revalidate_only",
-            "cacheDecisionReason": "static_revalidate_due",
-        }
+        assert _decision(name, rows) == _fixture_json("jobs/static_cache_decision_revalidate.json")
 
         with mock.patch(
             "src.jobs.adapters.html_parsers.parse_jobpostings_from_html",
@@ -412,10 +402,7 @@ def test_a_multi_page_board_seeds_every_page_then_skips_only_when_all_are_unchan
         assert rows[name]["lastHttpPageValidators"] == seeded["pageValidators"]
 
         _move_clock_back(rows, name, minutes=si.DEFAULT_INCREMENTAL_STATIC_LISTING_MINUTES + 10)
-        assert _decision(name, rows) == {
-            "cacheDecision": "revalidate_only",
-            "cacheDecisionReason": "static_revalidate_due",
-        }
+        assert _decision(name, rows) == _fixture_json("jobs/static_cache_decision_revalidate.json")
 
         requests.clear()
         skipped = _run(name, pages, rows)
@@ -720,10 +707,9 @@ def test_a_tagless_board_asks_with_its_read_clock_and_a_304_satisfies_the_empty_
     with _tagless_server(modified_at=datetime(2026, 6, 1, 12, 0, tzinfo=UTC)) as (base, requests):
         listing_url = f"{base}/openings"
         rows = {name: _tagless_stored_row(listing_url, streak=3)}
-        assert _decision(name, rows) == {
-            "cacheDecision": "revalidate_only",
-            "cacheDecisionReason": "static_empty_revalidate_due",
-        }
+        assert _decision(name, rows) == _fixture_json(
+            "jobs/static_cache_decision_empty_revalidate.json"
+        )
 
         report = _run(name, listing_url, rows)
 

@@ -12,6 +12,7 @@ from src.ship import desktop_update_state as update_state
 from src.ship.desktop_app import config as desktop_app_config
 from tests.helpers.desktop_update_leaf_namespace import du
 from tests.helpers.handoff_files import write_credible_handoff_request
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.json_files import write_required_root_html, write_required_version_tree
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -267,25 +268,7 @@ def test_check_for_update_clears_stale_downloaded_state_for_newer_manifest() -> 
             },
         )
         service = du.DesktopUpdateService(data_dir=data_dir, current_version_getter=lambda: "0.1.0")
-        manifest = {
-            "schema_version": 2,
-            "key_id": "desktop-ed25519-test",
-            "channel": "stable",
-            "version": "1.5.0",
-            "published_at": "2026-04-15T12:00:00Z",
-            "release_notes_url": "https://example.com/release",
-            "min_desktop_updater_version": "2.0.0",
-            "min_supported_current_version": "0.1.0",
-            "data_schema_version": "2",
-            "rollback_allowed": True,
-            "portable_artifact": {
-                "url": "https://example.com/baluffo-portable-1.5.0.zip",
-                "sha256": "a" * 64,
-                "size_bytes": 123,
-            },
-            "migration_plan": [],
-            "signature": "ignored-for-test",
-        }
+        manifest = _fixture_json("desktop_update/manifest_1_5_0_download.json")
 
         with (
             mock.patch.object(
@@ -425,25 +408,7 @@ def test_get_status_payload_marks_interrupted_download_as_failed() -> None:
         data_dir = Path(tmp) / "portable" / "ship" / "data"
         paths = du.DesktopUpdatePaths.from_data_dir(data_dir)
         service = du.DesktopUpdateService(data_dir=data_dir, current_version_getter=lambda: "0.1.0")
-        manifest = {
-            "schema_version": 2,
-            "key_id": "desktop-ed25519-test",
-            "channel": "stable",
-            "version": "1.5.0",
-            "published_at": "2026-04-15T12:00:00Z",
-            "release_notes_url": "https://example.com/release",
-            "min_desktop_updater_version": "2.0.0",
-            "min_supported_current_version": "0.1.0",
-            "data_schema_version": "2",
-            "rollback_allowed": True,
-            "portable_artifact": {
-                "url": "https://example.com/baluffo-portable-1.5.0.zip",
-                "sha256": "a" * 64,
-                "size_bytes": 123,
-            },
-            "migration_plan": [],
-            "signature": "ignored-for-test",
-        }
+        manifest = _fixture_json("desktop_update/manifest_1_5_0_download.json")
         du.write_json_atomic(
             paths.manifest_cache_path,
             {"cachedAt": du.iso_now(), "manifest": manifest},
@@ -512,25 +477,7 @@ def test_check_for_update_persists_release_notes_metadata_from_release_payload()
             "published_at": "2026-04-15T12:00:00Z",
             "html_url": "https://example.com/releases/v1.5.0",
         }
-        manifest = {
-            "schema_version": 2,
-            "key_id": "desktop-ed25519-test",
-            "channel": "stable",
-            "version": "1.5.0",
-            "published_at": "2026-04-15T12:00:00Z",
-            "release_notes_url": "https://example.com/releases/v1.5.0",
-            "min_desktop_updater_version": "2.0.0",
-            "min_supported_current_version": "0.1.0",
-            "data_schema_version": "2",
-            "rollback_allowed": True,
-            "portable_artifact": {
-                "url": "https://example.com/baluffo-portable-1.5.0.zip",
-                "sha256": "a" * 64,
-                "size_bytes": 123,
-            },
-            "migration_plan": [],
-            "signature": "ignored-for-test",
-        }
+        manifest = _fixture_json("desktop_update/manifest_1_5_0_status.json")
 
         with (
             mock.patch.object(service, "_resolve_latest_release", return_value=release),
@@ -559,25 +506,7 @@ def test_check_for_update_throttle_reuses_cached_release_notes() -> None:
         data_dir = Path(tmp) / "portable" / "ship" / "data"
         paths = du.DesktopUpdatePaths.from_data_dir(data_dir)
         service = du.DesktopUpdateService(data_dir=data_dir, current_version_getter=lambda: "0.1.0")
-        manifest = {
-            "schema_version": 2,
-            "key_id": "desktop-ed25519-test",
-            "channel": "stable",
-            "version": "1.5.0",
-            "published_at": "2026-04-15T12:00:00Z",
-            "release_notes_url": "https://example.com/releases/v1.5.0",
-            "min_desktop_updater_version": "2.0.0",
-            "min_supported_current_version": "0.1.0",
-            "data_schema_version": "2",
-            "rollback_allowed": True,
-            "portable_artifact": {
-                "url": "https://example.com/baluffo-portable-1.5.0.zip",
-                "sha256": "a" * 64,
-                "size_bytes": 123,
-            },
-            "migration_plan": [],
-            "signature": "ignored-for-test",
-        }
+        manifest = _fixture_json("desktop_update/manifest_1_5_0_status.json")
         du.write_json_atomic(
             paths.manifest_cache_path,
             {
@@ -619,25 +548,7 @@ def test_get_status_payload_backfills_release_notes_from_cache() -> None:
         data_dir = Path(tmp) / "portable" / "ship" / "data"
         paths = du.DesktopUpdatePaths.from_data_dir(data_dir)
         service = du.DesktopUpdateService(data_dir=data_dir, current_version_getter=lambda: "0.1.0")
-        manifest = {
-            "schema_version": 2,
-            "key_id": "desktop-ed25519-test",
-            "channel": "stable",
-            "version": "1.5.0",
-            "published_at": "2026-04-15T12:00:00Z",
-            "release_notes_url": "https://example.com/releases/v1.5.0",
-            "min_desktop_updater_version": "2.0.0",
-            "min_supported_current_version": "0.1.0",
-            "data_schema_version": "2",
-            "rollback_allowed": True,
-            "portable_artifact": {
-                "url": "https://example.com/baluffo-portable-1.5.0.zip",
-                "sha256": "a" * 64,
-                "size_bytes": 123,
-            },
-            "migration_plan": [],
-            "signature": "ignored-for-test",
-        }
+        manifest = _fixture_json("desktop_update/manifest_1_5_0_status.json")
         du.write_json_atomic(
             paths.manifest_cache_path,
             {

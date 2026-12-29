@@ -1,0 +1,12 @@
+{
+  "name": "Studio (Browser Recovery)",
+  "studio": "Studio",
+  "company": "Studio",
+  "url": "https://studio.example/jobs",
+  "sourceDirectoryEntryUrl": "https://studio.example/jobs",
+  "nlPriority": true,
+  "discoveryMethod": "web_search",
+  "adapter": "web_search",
+  "reasonDetail": "js_shell",
+  "error": ""
+}

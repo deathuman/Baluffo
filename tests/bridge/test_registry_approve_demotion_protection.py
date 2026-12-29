@@ -16,32 +16,13 @@ from typing import Any, cast
 
 from src.bridge.registry_conflicts import apply_registry_conflict_safe_demotions
 from src.bridge.registry_service import RegistryPaths, RegistryService
+from tests.helpers.job_fixtures import _fixture_json
 
-PROVIDER_ROW = {
-    "id": "greenhouse:slug:studio",
-    "name": "Studio Provider",
-    "studio": "Studio",
-    "adapter": "greenhouse",
-    "slug": "studio",
-    "api_url": "https://boards-api.greenhouse.io/v1/boards/studio/jobs",
-    "registryState": "active",
-    "candidateState": "live",
-    "jobsFound": 4,
-}
+PROVIDER_ROW = _fixture_json("discovery/greenhouse_provider_studio.json")
 
 
 def _static_row(*, approved_by: str = "", state_changed_by: str = "") -> dict[str, Any]:
-    row: dict[str, Any] = {
-        "id": "static:listing_url:https://studio.example/careers",
-        "name": "Studio Static",
-        "studio": "Studio",
-        "adapter": "static",
-        "listing_url": "https://studio.example/careers",
-        "pages": ["https://studio.example/careers"],
-        "registryState": "active",
-        "candidateState": "live",
-        "jobsFound": 0,
-    }
+    row: dict[str, Any] = _fixture_json("discovery/static_source_studio.json")
     if approved_by:
         row["approvedBy"] = approved_by
         row["approvedAt"] = "2026-12-13T20:00:00+00:00"

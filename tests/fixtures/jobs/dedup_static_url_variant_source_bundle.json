@@ -1,0 +1,14 @@
+[
+  {
+    "source": "greenhouse:slug:studio-one",
+    "sourceJobId": "greenhouse:studio-one:4022147009",
+    "jobLink": "https://job-boards.greenhouse.io/studioone/jobs/4022147009",
+    "adapter": "greenhouse"
+  },
+  {
+    "source": "static_source::static:listing_url:https://studio.example/careers",
+    "sourceJobId": "static-1",
+    "jobLink": "https://studio.example/work-with-us/4022147009",
+    "adapter": "static"
+  }
+]

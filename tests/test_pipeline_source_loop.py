@@ -11,6 +11,7 @@ from src.jobs import pipeline_source_loop
 from src.jobs.browser_fallback import BrowserFallbackCircuitBreaker
 from src.jobs.pipeline_runtime_summary import PipelineTaskRuntime, update_fetch_work_item_progress
 from src.jobs.pipeline_runtime_writers import _FetchTextLimiter
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def test_emit_browser_fallback_status_reports_disabled_when_helper_missing(
@@ -692,16 +693,7 @@ def test_stage_source_ceiling_keeps_the_timed_out_source_counted(
     monkeypatch.setattr(pipeline_source_loop, "browser_pool_enabled", lambda: False)
 
     task_rows = {
-        name: {
-            "status": "pending",
-            "startedAt": "",
-            "finishedAt": "",
-            "heartbeatAt": "",
-            "durationMs": 0,
-            "error": "",
-            "_startedMonotonic": 0.0,
-            "_slowWarned": False,
-        }
+        name: _fixture_json("pipeline/source_status_pending.json")
         for name in ("hung_source", "fast_source")
     }
     source_reports: list[dict[str, Any]] = []

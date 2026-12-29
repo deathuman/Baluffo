@@ -9,6 +9,7 @@ from tests._pipeline_execution_shared import (
     load_json_object_stub,
     make_parse_iso,
 )
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 
 
@@ -17,20 +18,7 @@ class TestPipelineMetricsTimestamps:
 
     def test_pipeline_records_timing_metadata(self, tmp_path: Path) -> None:
         """Test pipeline records accurate timing metadata."""
-        status: dict[str, Any] = {
-            "active": False,
-            "runId": "",
-            "stage": "idle",
-            "progress": {"currentStep": 0, "totalSteps": 3, "percent": 0, "label": "Idle"},
-            "startedAt": "",
-            "finishedAt": "",
-            "error": "",
-            "updatesFound": False,
-            "refreshRecommended": False,
-            "baselineOutputCount": 0,
-            "finalOutputCount": 0,
-            "jobsPageLoadedCount": 0,
-        }
+        status: dict[str, Any] = _fixture_json("pipeline/status_idle.json")
 
         runtime = PipelineRuntime()
         lifecycle_starts: list[dict[str, Any]] = []
@@ -89,20 +77,7 @@ class TestPipelineMetricsTimestamps:
 
     def test_pipeline_status_shows_baseline_count(self, tmp_path: Path) -> None:
         """Test pipeline status includes baseline output count."""
-        status: dict[str, Any] = {
-            "active": False,
-            "runId": "",
-            "stage": "idle",
-            "progress": {"currentStep": 0, "totalSteps": 3, "percent": 0, "label": "Idle"},
-            "startedAt": "",
-            "finishedAt": "",
-            "error": "",
-            "updatesFound": False,
-            "refreshRecommended": False,
-            "baselineOutputCount": 0,
-            "finalOutputCount": 0,
-            "jobsPageLoadedCount": 0,
-        }
+        status: dict[str, Any] = _fixture_json("pipeline/status_idle.json")
 
         runtime = PipelineRuntime()
 
@@ -134,20 +109,7 @@ class TestPipelineMetricsTimestamps:
 
     def test_pipeline_completion_shows_updates_found(self, tmp_path: Path) -> None:
         """Test pipeline completion correctly identifies updates found."""
-        status: dict[str, Any] = {
-            "active": False,
-            "runId": "",
-            "stage": "idle",
-            "progress": {"currentStep": 0, "totalSteps": 3, "percent": 0, "label": "Idle"},
-            "startedAt": "",
-            "finishedAt": "",
-            "error": "",
-            "updatesFound": False,
-            "refreshRecommended": False,
-            "baselineOutputCount": 0,
-            "finalOutputCount": 0,
-            "jobsPageLoadedCount": 0,
-        }
+        status: dict[str, Any] = _fixture_json("pipeline/status_idle.json")
 
         runtime = PipelineRuntime()
 

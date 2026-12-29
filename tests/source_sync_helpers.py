@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from src import source_sync as sync
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def v2_monolith_writes(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -49,15 +50,7 @@ def source_sync_test_root(make_test_root, monkeypatch):
         sync._RATE_LIMIT_STATE["until"] = None  # noqa: SLF001
 
     def write_packaged_config(payload: dict | None = None) -> None:
-        base = {
-            "schemaVersion": 1,
-            "appId": "123456",
-            "installationId": "999999",
-            "repo": "owner/repo",
-            "branch": "main",
-            "path": "baluffo/source-sync.json",
-            "privateKeyPem": "-----BEGIN RSA PRIVATE KEY-----\nTEST\n-----END RSA PRIVATE KEY-----",
-        }
+        base = _fixture_json("admin/packaged_sync_config.json")
         if payload:
             base.update(payload)
         config_path.write_text(json.dumps(base), encoding="utf-8")

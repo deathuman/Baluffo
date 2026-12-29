@@ -15,28 +15,11 @@ from tests._pipeline_execution_shared import (
     make_parse_iso,
 )
 from tests.admin.conftest import admin_bridge_entrypoint_root  # noqa: F401
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def test_run_worker_completes_after_long_active_fetch_wait(monkeypatch, tmp_path: Path) -> None:
-    status: dict[str, Any] = {
-        "active": True,
-        "runId": "pipeline_1",
-        "stage": "starting",
-        "progress": {
-            "currentStep": 0,
-            "totalSteps": 3,
-            "percent": 0,
-            "label": "Starting pipeline...",
-        },
-        "startedAt": "2026-03-22T12:00:00Z",
-        "finishedAt": "",
-        "error": "",
-        "updatesFound": False,
-        "refreshRecommended": False,
-        "baselineOutputCount": 0,
-        "finalOutputCount": 0,
-        "jobsPageLoadedCount": 0,
-    }
+    status: dict[str, Any] = _fixture_json("pipeline/status_starting.json")
     upserts: list[dict[str, Any]] = []
     bridge_events: list[tuple[str, dict[str, Any]]] = []
     clock, waits = _install_fake_wait_clock(monkeypatch, start_at="2026-03-22T12:00:00Z")
@@ -184,25 +167,7 @@ def test_sleep_count_is_not_the_quiet_window() -> None:
 
 
 def test_run_worker_attaches_to_existing_child_tasks_on_conflict(tmp_path: Path) -> None:
-    status: dict[str, Any] = {
-        "active": True,
-        "runId": "pipeline_1",
-        "stage": "starting",
-        "progress": {
-            "currentStep": 0,
-            "totalSteps": 3,
-            "percent": 0,
-            "label": "Starting pipeline...",
-        },
-        "startedAt": "2026-03-22T12:00:00Z",
-        "finishedAt": "",
-        "error": "",
-        "updatesFound": False,
-        "refreshRecommended": False,
-        "baselineOutputCount": 0,
-        "finalOutputCount": 0,
-        "jobsPageLoadedCount": 0,
-    }
+    status: dict[str, Any] = _fixture_json("pipeline/status_starting.json")
     bridge_events: list[tuple[str, dict[str, Any]]] = []
     discovery_report_path = tmp_path / "discovery-report.json"
     fetch_report_path = tmp_path / "fetch-report.json"
@@ -285,25 +250,7 @@ def test_run_worker_attaches_to_existing_child_tasks_on_conflict(tmp_path: Path)
 def test_run_worker_keeps_waiting_for_attached_fetch_child_while_live_evidence_remains(
     monkeypatch, tmp_path: Path
 ) -> None:
-    status: dict[str, Any] = {
-        "active": True,
-        "runId": "pipeline_1",
-        "stage": "starting",
-        "progress": {
-            "currentStep": 0,
-            "totalSteps": 3,
-            "percent": 0,
-            "label": "Starting pipeline...",
-        },
-        "startedAt": "2026-03-22T12:00:00Z",
-        "finishedAt": "",
-        "error": "",
-        "updatesFound": False,
-        "refreshRecommended": False,
-        "baselineOutputCount": 0,
-        "finalOutputCount": 0,
-        "jobsPageLoadedCount": 0,
-    }
+    status: dict[str, Any] = _fixture_json("pipeline/status_starting.json")
     upserts: list[dict[str, Any]] = []
     bridge_events: list[tuple[str, dict[str, Any]]] = []
     clock, waits = _install_fake_wait_clock(monkeypatch, start_at="2026-03-22T12:00:00Z")
@@ -403,25 +350,7 @@ def test_run_worker_keeps_waiting_for_attached_fetch_child_while_live_evidence_r
 def test_run_worker_errors_when_fetch_owner_goes_inactive_without_terminal_report(
     monkeypatch, tmp_path: Path
 ) -> None:
-    status: dict[str, Any] = {
-        "active": True,
-        "runId": "pipeline_1",
-        "stage": "starting",
-        "progress": {
-            "currentStep": 0,
-            "totalSteps": 3,
-            "percent": 0,
-            "label": "Starting pipeline...",
-        },
-        "startedAt": "2026-03-22T12:00:00Z",
-        "finishedAt": "",
-        "error": "",
-        "updatesFound": False,
-        "refreshRecommended": False,
-        "baselineOutputCount": 0,
-        "finalOutputCount": 0,
-        "jobsPageLoadedCount": 0,
-    }
+    status: dict[str, Any] = _fixture_json("pipeline/status_starting.json")
     upserts: list[dict[str, Any]] = []
     clock, waits = _install_fake_wait_clock(monkeypatch, start_at="2026-03-22T12:00:00Z")
     discovery_report_path = tmp_path / "discovery-report.json"
@@ -494,20 +423,7 @@ def test_run_worker_errors_when_fetch_owner_goes_inactive_without_terminal_repor
 
 
 def test_pipeline_start_allows_live_fetch_to_attach_later(tmp_path: Path) -> None:
-    status: dict[str, Any] = {
-        "active": False,
-        "runId": "",
-        "stage": "idle",
-        "progress": {"currentStep": 0, "totalSteps": 3, "percent": 0, "label": "Idle"},
-        "startedAt": "",
-        "finishedAt": "",
-        "error": "",
-        "updatesFound": False,
-        "refreshRecommended": False,
-        "baselineOutputCount": 0,
-        "finalOutputCount": 0,
-        "jobsPageLoadedCount": 0,
-    }
+    status: dict[str, Any] = _fixture_json("pipeline/status_idle.json")
 
     runtime = PipelineRuntime()
 

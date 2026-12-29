@@ -5,23 +5,13 @@ from typing import Any
 import pytest
 
 from src.bridge.run_history_api import ChildTaskSnapshot, LifecycleProjection
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 from tests.helpers.pipeline_service_factory import make_pipeline_service
 
 
 def test_pipeline_completes_with_warning_for_recoverable_sync_conflict() -> None:
-    status: dict[str, Any] = {
-        "active": True,
-        "runId": "pipeline_1",
-        "stage": "starting",
-        "progress": {},
-        "startedAt": "2026-05-06T18:00:00Z",
-        "finishedAt": "",
-        "error": "",
-        "baselineOutputCount": 10,
-        "finalOutputCount": 0,
-        "jobsPageLoadedCount": 10,
-    }
+    status: dict[str, Any] = _fixture_json("pipeline/status_starting_empty_progress.json")
     finished_runs: list[dict[str, Any]] = []
     conflict = (
         "is at a8f0ae858e0e7c8ecafe671bf9825f6e7328dd97 "
@@ -111,18 +101,7 @@ def test_fetch_failure_warning_uses_three_percent_rounded_up(
 
 
 def test_pipeline_completes_with_warning_for_fetch_failures_and_snapshot_size() -> None:
-    status: dict[str, Any] = {
-        "active": True,
-        "runId": "pipeline_1",
-        "stage": "starting",
-        "progress": {},
-        "startedAt": "2026-05-06T18:00:00Z",
-        "finishedAt": "",
-        "error": "",
-        "baselineOutputCount": 10,
-        "finalOutputCount": 0,
-        "jobsPageLoadedCount": 10,
-    }
+    status: dict[str, Any] = _fixture_json("pipeline/status_starting_empty_progress.json")
     finished_runs: list[dict[str, Any]] = []
     service = make_pipeline_service(
         pipeline_status=status,
@@ -182,18 +161,7 @@ def test_pipeline_completes_with_warning_for_fetch_failures_and_snapshot_size() 
 
 
 def test_sharded_push_with_small_changed_bytes_is_not_completed_with_warnings() -> None:
-    status: dict[str, Any] = {
-        "active": True,
-        "runId": "pipeline_1",
-        "stage": "starting",
-        "progress": {},
-        "startedAt": "2026-05-06T18:00:00Z",
-        "finishedAt": "",
-        "error": "",
-        "baselineOutputCount": 10,
-        "finalOutputCount": 0,
-        "jobsPageLoadedCount": 10,
-    }
+    status: dict[str, Any] = _fixture_json("pipeline/status_starting_empty_progress.json")
     finished_runs: list[dict[str, Any]] = []
     service = make_pipeline_service(
         pipeline_status=status,

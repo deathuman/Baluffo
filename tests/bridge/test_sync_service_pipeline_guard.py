@@ -9,6 +9,7 @@ from tests.bridge.test_sync_service import (
     _FakeSourceSync,
     _TaskLifecycle,
 )
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
@@ -25,11 +26,7 @@ def test_sync_service_start_refuses_manual_sync_while_pipeline_active() -> None:
             bridge_log=lambda level, message, **fields: None,
             load_state=lambda: _EMPTY_REGISTRY_STATE,
             persist_state=lambda state: state,
-            summarize_state=lambda _state: {
-                "activeCount": 0,
-                "pendingCount": 0,
-                "rejectedCount": 0,
-            },
+            summarize_state=lambda _state: _fixture_json("bridge/registry_counts_zero.json"),
             ops_state_lock=threading.RLock(),
             get_security_defaults=lambda: {"github_app_enabled_default": True},
             task_lifecycle=lifecycle,

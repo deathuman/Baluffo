@@ -14,7 +14,7 @@ from src.jobs.adapters.plugins.provider_api import html_board as html_board_runn
 from src.jobs.adapters.plugins.provider_api import json_feed as json_feed_runner
 from src.jobs.adapters.plugins.provider_api import oracle_hcm as oracle_hcm_runner
 from src.jobs.adapters.plugins.types import AdapterPluginContext
-from tests.helpers.job_fixtures import SourceDiagnosticsMixin, _fixture
+from tests.helpers.job_fixtures import SourceDiagnosticsMixin, _fixture, _fixture_json
 from tests.helpers.mutation import call_and_return
 
 
@@ -288,19 +288,7 @@ def test_personio_plugin_dispatch_uses_shared_helper_and_fixture(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ensure_provider_plugins()
-    deps = _FakeDeps(
-        {
-            "personio": [
-                {
-                    "name": "InnoGames (Personio)",
-                    "studio": "InnoGames",
-                    "adapter": "personio",
-                    "feed_url": "https://innogames.jobs.personio.de/xml",
-                    "enabledByDefault": True,
-                }
-            ]
-        }
-    )
+    deps = _FakeDeps({"personio": [_fixture_json("jobs/personio_innogames_provider.json")]})
 
     def fetch_text(url: str, _timeout: int) -> str:
         assert url == "https://innogames.jobs.personio.de/xml"

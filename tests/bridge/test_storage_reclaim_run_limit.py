@@ -18,29 +18,13 @@ from src.bridge import storage_health, storage_rebuild, storage_reclaim
 from src.bridge.storage_health import storage_reclaim_hold_status
 from src.bridge.storage_rebuild import close_storage_rebuild_jobs
 from src.storage import BaluffoStore, JobRuntimeStore
+from tests.helpers.job_fixtures import storage_reclaim_row as _row
 from tests.helpers.temp_paths import workspace_tmpdir
 from tests.helpers.timing import wait_until
 
 MIB = 1024 * 1024
 GIB = 1024 * MIB
 TERMINAL = storage_reclaim.RECLAIM_TERMINAL_STATUSES
-
-
-def _row(index: int) -> dict[str, object]:
-    return {
-        "id": index,
-        "title": f"Job {index}",
-        "company": "Studio",
-        "city": "Amsterdam",
-        "country": "Netherlands",
-        "jobLink": f"https://example.test/jobs/{index}",
-        "source": "Example",
-        "sourceJobId": f"job-{index}",
-        "status": "active",
-        "firstSeenAt": "2026-11-15T10:00:00Z",
-        "lastSeenAt": "2026-11-15T10:00:00Z",
-        "sourceBundle": [],
-    }
 
 
 def _bloat_verdict() -> dict[str, Any]:

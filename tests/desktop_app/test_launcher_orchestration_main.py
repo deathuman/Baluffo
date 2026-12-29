@@ -15,6 +15,7 @@ from tests.desktop_app._helpers import (
     launcher_session,
     stale_launcher_session,
 )
+from tests.helpers.desktop_launcher import browser_launch_result
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -274,12 +275,7 @@ def test_launch_desktop_app_starts_children_saves_session_and_watches_browser() 
         mock.patch.object(
             desktop_app,
             "launch_browser_for_url",
-            return_value={
-                "mode": "chromium-app",
-                "browserName": "msedge",
-                "browserPath": "C:/Edge/msedge.exe",
-                "process": fake_browser_process,
-            },
+            return_value=browser_launch_result(fake_browser_process),
         ) as launch_browser_mock,
         mock.patch.object(desktop_app, "_windows_try_assign_pid_to_job") as assign_mock,
         mock.patch.object(desktop_app, "save_session_state") as save_mock,

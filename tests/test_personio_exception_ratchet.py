@@ -6,18 +6,11 @@ from unittest import mock
 import pytest
 
 from src.jobs.adapters import provider_personio
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def test_personio_expected_source_failure_remains_adapter_error() -> None:
-    source_rows = [
-        {
-            "name": "InnoGames (Personio)",
-            "studio": "InnoGames",
-            "adapter": "personio",
-            "feed_url": "https://innogames.jobs.personio.de/xml",
-            "enabledByDefault": True,
-        }
-    ]
+    source_rows = [_fixture_json("jobs/personio_innogames_provider.json")]
 
     diagnostics: dict[str, dict] = {}
     with (
@@ -53,15 +46,7 @@ def test_personio_expected_source_failure_remains_adapter_error() -> None:
 
 
 def test_personio_unexpected_runtime_failure_propagates() -> None:
-    source_rows = [
-        {
-            "name": "InnoGames (Personio)",
-            "studio": "InnoGames",
-            "adapter": "personio",
-            "feed_url": "https://innogames.jobs.personio.de/xml",
-            "enabledByDefault": True,
-        }
-    ]
+    source_rows = [_fixture_json("jobs/personio_innogames_provider.json")]
 
     with mock.patch.object(
         provider_personio,

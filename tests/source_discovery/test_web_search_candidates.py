@@ -10,6 +10,7 @@ from src.source_discovery import web_search_config
 from src.source_discovery.directory_page_recovery import http_recovery_request_from_context
 from src.source_discovery.page_outcomes import FetchedPageContext
 from src.url_hosts import url_host_matches_domain
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
 from ._helpers import web_audit_rows
@@ -157,20 +158,7 @@ def test_web_browser_recovery_append_preserves_shape_and_skips_incomplete_rows()
         reason_detail="js_shell",
     )
 
-    assert rows == [
-        {
-            "name": "Studio (Browser Recovery)",
-            "studio": "Studio",
-            "company": "Studio",
-            "url": "https://studio.example/jobs",
-            "sourceDirectoryEntryUrl": "https://studio.example/jobs",
-            "nlPriority": True,
-            "discoveryMethod": "web_search",
-            "adapter": "web_search",
-            "reasonDetail": "js_shell",
-            "error": "",
-        }
-    ]
+    assert rows == [_fixture_json("discovery/browser_recovery_source.json")]
 
 
 def test_build_web_search_queries_skips_blank_seeds_adds_site_queries_and_caps_results() -> None:

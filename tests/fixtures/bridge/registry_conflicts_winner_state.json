@@ -1,0 +1,25 @@
+{
+  "active": [
+    {
+      "id": "winner-1",
+      "name": "Winner Source",
+      "studio": "Studio",
+      "adapter": "greenhouse",
+      "registryState": "active",
+      "candidateState": "live",
+      "status": "ok"
+    }
+  ],
+  "pending": [
+    {
+      "id": "loser-1",
+      "name": "Loser Source",
+      "studio": "Studio",
+      "adapter": "static",
+      "registryState": "pending",
+      "candidateState": "validated",
+      "status": "ok"
+    }
+  ],
+  "rejected": []
+}

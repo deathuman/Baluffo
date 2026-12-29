@@ -22,6 +22,7 @@ from pathlib import Path
 from unittest import mock
 
 from src import jobs_fetcher as jf
+from tests.helpers.job_fixtures import _fixture_json
 
 _THAT_GAME_JOB_ID = "7ea5dd25-3fcb-4d42-8217-89dd9b6f5083"
 
@@ -126,15 +127,7 @@ def test_run_ashby_sources_source_normalizes_stale_jobs_url_to_the_board_slug() 
 def test_run_personio_sources_source_classifies_dead_marketing_redirect() -> None:
     from src.jobs.adapters import provider_personio as personio_module
 
-    source_rows = [
-        {
-            "name": "InnoGames (Personio)",
-            "studio": "InnoGames",
-            "adapter": "personio",
-            "feed_url": "https://innogames.jobs.personio.de/xml",
-            "enabledByDefault": True,
-        }
-    ]
+    source_rows = [_fixture_json("jobs/personio_innogames_provider.json")]
     with (
         mock.patch("src.jobs.adapters.provider_api.registry_entries", return_value=source_rows),
         mock.patch.object(
@@ -196,15 +189,7 @@ def test_personio_append_feed_recheck_queue_is_bounded_and_failure_tolerant(tmp_
 def test_run_personio_sources_source_classifies_rate_limited_errors() -> None:
     from src.jobs.adapters import provider_personio as personio_module
 
-    source_rows = [
-        {
-            "name": "InnoGames (Personio)",
-            "studio": "InnoGames",
-            "adapter": "personio",
-            "feed_url": "https://innogames.jobs.personio.de/xml",
-            "enabledByDefault": True,
-        }
-    ]
+    source_rows = [_fixture_json("jobs/personio_innogames_provider.json")]
     with (
         mock.patch("src.jobs.adapters.provider_api.registry_entries", return_value=source_rows),
         mock.patch.object(

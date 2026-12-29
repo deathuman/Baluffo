@@ -9,6 +9,7 @@ import pytest
 from src.ship import desktop_update_service as du_service
 from src.ship import desktop_update_state as update_state
 from tests.helpers.desktop_update_leaf_namespace import du
+from tests.helpers.desktop_update_manifests import desktop_update_install_manifest
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -32,27 +33,7 @@ def _prepare_ready_install(
     download_path.write_text("zip", encoding="utf-8")
     du.write_json_atomic(
         paths.manifest_cache_path,
-        {
-            "manifest": {
-                "schema_version": 2,
-                "key_id": "desktop-ed25519-test",
-                "channel": "stable",
-                "version": "1.4.0",
-                "published_at": "2026-04-14T12:00:00Z",
-                "release_notes_url": "https://example.com/release",
-                "min_desktop_updater_version": "2.0.0",
-                "min_supported_current_version": "0.1.0",
-                "data_schema_version": "2",
-                "rollback_allowed": True,
-                "portable_artifact": {
-                    "url": "https://example.com/baluffo-portable-1.4.0.zip",
-                    "sha256": du.compute_sha256(download_path),
-                    "size_bytes": int(download_path.stat().st_size),
-                },
-                "migration_plan": [],
-                "signature": "ignored-for-test",
-            }
-        },
+        {"manifest": desktop_update_install_manifest(download_path)},
     )
     du.save_status(
         paths,
@@ -121,27 +102,7 @@ def test_request_install_writes_plan_and_launches_helper() -> None:
         download_path.write_text("zip", encoding="utf-8")
         du.write_json_atomic(
             paths.manifest_cache_path,
-            {
-                "manifest": {
-                    "schema_version": 2,
-                    "key_id": "desktop-ed25519-test",
-                    "channel": "stable",
-                    "version": "1.4.0",
-                    "published_at": "2026-04-14T12:00:00Z",
-                    "release_notes_url": "https://example.com/release",
-                    "min_desktop_updater_version": "2.0.0",
-                    "min_supported_current_version": "0.1.0",
-                    "data_schema_version": "2",
-                    "rollback_allowed": True,
-                    "portable_artifact": {
-                        "url": "https://example.com/baluffo-portable-1.4.0.zip",
-                        "sha256": du.compute_sha256(download_path),
-                        "size_bytes": int(download_path.stat().st_size),
-                    },
-                    "migration_plan": [],
-                    "signature": "ignored-for-test",
-                }
-            },
+            {"manifest": desktop_update_install_manifest(download_path)},
         )
         du.save_status(
             paths,
@@ -267,27 +228,7 @@ def test_request_install_returns_handoff_unconfirmed_when_post_write_verificatio
         download_path.write_text("zip", encoding="utf-8")
         du.write_json_atomic(
             paths.manifest_cache_path,
-            {
-                "manifest": {
-                    "schema_version": 2,
-                    "key_id": "desktop-ed25519-test",
-                    "channel": "stable",
-                    "version": "1.4.0",
-                    "published_at": "2026-04-14T12:00:00Z",
-                    "release_notes_url": "https://example.com/release",
-                    "min_desktop_updater_version": "2.0.0",
-                    "min_supported_current_version": "0.1.0",
-                    "data_schema_version": "2",
-                    "rollback_allowed": True,
-                    "portable_artifact": {
-                        "url": "https://example.com/baluffo-portable-1.4.0.zip",
-                        "sha256": du.compute_sha256(download_path),
-                        "size_bytes": int(download_path.stat().st_size),
-                    },
-                    "migration_plan": [],
-                    "signature": "ignored-for-test",
-                }
-            },
+            {"manifest": desktop_update_install_manifest(download_path)},
         )
         du.save_status(
             paths,

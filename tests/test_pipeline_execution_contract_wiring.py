@@ -9,6 +9,7 @@ from tests._pipeline_execution_shared import (
     _pipeline_status_payload,
     make_parse_iso,
 )
+from tests.helpers.job_fixtures import _fixture_json
 
 
 def test_pipeline_status_matches_frontend_contract(tmp_path: Path) -> None:
@@ -74,20 +75,7 @@ def test_pipeline_status_matches_frontend_contract(tmp_path: Path) -> None:
 
 
 def test_pipeline_worker_completes_without_error_and_uses_report_loader(tmp_path: Path) -> None:
-    status: dict[str, Any] = {
-        "active": False,
-        "runId": "",
-        "stage": "idle",
-        "progress": {"currentStep": 0, "totalSteps": 3, "percent": 0, "label": "Idle"},
-        "startedAt": "",
-        "finishedAt": "",
-        "error": "",
-        "updatesFound": False,
-        "refreshRecommended": False,
-        "baselineOutputCount": 0,
-        "finalOutputCount": 0,
-        "jobsPageLoadedCount": 0,
-    }
+    status: dict[str, Any] = _fixture_json("pipeline/status_idle.json")
     runtime = PipelineRuntime()
     discovery_report_path = tmp_path / "discovery-report.json"
     fetch_report_path = tmp_path / "fetch-report.json"

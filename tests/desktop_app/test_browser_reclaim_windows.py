@@ -5,6 +5,7 @@ from unittest import mock
 import pytest
 
 from src.ship import desktop_app
+from tests.helpers.job_fixtures import _fixture_json
 
 from ._helpers import _patch_windows_compat_facade
 
@@ -36,12 +37,7 @@ def test_windows_try_reclaim_stale_bridge_process_returns_not_found_without_list
         mock.patch.object(desktop_app, "_pids_listening_on_tcp_port_windows", return_value=set()),
     ):
         result = desktop_app._windows_try_reclaim_stale_bridge_process(
-            {
-                "bridgePort": 8877,
-                "bridgePid": 202,
-                "desktopOwnerToken": "owner-token",
-                "exePath": "C:/tmp/Baluffo.exe",
-            },
+            _fixture_json("desktop_app/browser_reclaim_payload.json"),
             data_dir=Path("C:/tmp/baluffo-ship/data"),
         )
 
@@ -79,12 +75,7 @@ def test_windows_try_reclaim_stale_bridge_process_kills_strong_listener() -> Non
         ),
     ):
         result = desktop_app._windows_try_reclaim_stale_bridge_process(
-            {
-                "bridgePort": 8877,
-                "bridgePid": 202,
-                "desktopOwnerToken": "owner-token",
-                "exePath": "C:/tmp/Baluffo.exe",
-            },
+            _fixture_json("desktop_app/browser_reclaim_payload.json"),
             data_dir=Path("C:/tmp/baluffo-ship/data"),
         )
 
@@ -125,12 +116,7 @@ def test_windows_try_reclaim_stale_bridge_process_accepts_listener_clear_after_f
         ),
     ):
         result = desktop_app._windows_try_reclaim_stale_bridge_process(
-            {
-                "bridgePort": 8877,
-                "bridgePid": 202,
-                "desktopOwnerToken": "owner-token",
-                "exePath": "C:/tmp/Baluffo.exe",
-            },
+            _fixture_json("desktop_app/browser_reclaim_payload.json"),
             data_dir=Path("C:/tmp/baluffo-ship/data"),
         )
 
@@ -158,12 +144,7 @@ def test_windows_try_reclaim_stale_bridge_process_skips_when_listener_is_ambiguo
         ),
     ):
         result = desktop_app._windows_try_reclaim_stale_bridge_process(
-            {
-                "bridgePort": 8877,
-                "bridgePid": 202,
-                "desktopOwnerToken": "owner-token",
-                "exePath": "C:/tmp/Baluffo.exe",
-            },
+            _fixture_json("desktop_app/browser_reclaim_payload.json"),
             data_dir=Path("C:/tmp/baluffo-ship/data"),
         )
 

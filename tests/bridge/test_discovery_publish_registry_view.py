@@ -21,33 +21,14 @@ from src.source_discovery.orchestrator_runtime import DiscoveryRunDeps, Discover
 from src.source_registry import load_json_array, save_json_atomic, save_registry_state_atomic
 from src.source_registry_authority_apply import apply_discovery_approval_to_authority
 from src.source_registry_identity import source_identity
+from tests.helpers.job_fixtures import _fixture_json
 
 _NOW = "2026-12-14T13:18:00+00:00"
 
 # A provider board and a weaker static copy on the same host. The read view
 # demotes the static copy; the stored rows keep both active.
-_PROVIDER = {
-    "id": "greenhouse:slug:studio",
-    "name": "Studio Provider",
-    "studio": "Studio",
-    "adapter": "greenhouse",
-    "slug": "studio",
-    "api_url": "https://boards-api.greenhouse.io/v1/boards/studio/jobs",
-    "registryState": "active",
-    "candidateState": "live",
-    "jobsFound": 4,
-}
-_STATIC_TWIN = {
-    "id": "static:listing_url:https://studio.example/careers",
-    "name": "Studio Static",
-    "studio": "Studio",
-    "adapter": "static",
-    "listing_url": "https://studio.example/careers",
-    "pages": ["https://studio.example/careers"],
-    "registryState": "active",
-    "candidateState": "live",
-    "jobsFound": 0,
-}
+_PROVIDER = _fixture_json("discovery/greenhouse_provider_studio.json")
+_STATIC_TWIN = _fixture_json("discovery/static_source_studio.json")
 _RUN_PENDING = {
     "id": "static:listing_url:https://other.example/careers",
     "name": "Other Static",

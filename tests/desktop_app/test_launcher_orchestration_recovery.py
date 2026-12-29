@@ -15,6 +15,7 @@ from tests.desktop_app._helpers import (
     desktop_runtime_config,
     isolate_desktop_startup_side_effects,
 )
+from tests.helpers.desktop_launcher import browser_launch_result
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
 
 
@@ -109,12 +110,7 @@ def test_launch_desktop_app_does_not_recover_to_default_browser_after_process_ex
         mock.patch.object(
             desktop_app,
             "launch_browser_for_url",
-            return_value={
-                "mode": "chromium-app",
-                "browserName": "msedge",
-                "browserPath": "C:/Edge/msedge.exe",
-                "process": fake_browser_process,
-            },
+            return_value=browser_launch_result(fake_browser_process),
         ),
         mock.patch.object(desktop_app, "_windows_try_assign_pid_to_job"),
         mock.patch.object(desktop_app, "save_session_state") as save_mock,
@@ -182,12 +178,7 @@ def test_launch_desktop_app_attempts_one_browser_relaunch_when_active_work_loses
         mock.patch.object(
             desktop_app,
             "launch_browser_for_url",
-            return_value={
-                "mode": "chromium-app",
-                "browserName": "msedge",
-                "browserPath": "C:/Edge/msedge.exe",
-                "process": fake_browser_process,
-            },
+            return_value=browser_launch_result(fake_browser_process),
         ),
         mock.patch.object(desktop_app, "_windows_try_assign_pid_to_job"),
         mock.patch.object(desktop_app, "save_session_state"),
@@ -288,12 +279,7 @@ def test_launch_desktop_app_skips_active_work_relaunch_after_confirmed_close() -
             mock.patch.object(
                 desktop_app,
                 "launch_browser_for_url",
-                return_value={
-                    "mode": "chromium-app",
-                    "browserName": "msedge",
-                    "browserPath": "C:/Edge/msedge.exe",
-                    "process": fake_browser_process,
-                },
+                return_value=browser_launch_result(fake_browser_process),
             )
         )
         stack.enter_context(mock.patch.object(desktop_app, "_windows_try_assign_pid_to_job"))
@@ -390,12 +376,7 @@ def test_launch_desktop_app_enters_background_recovery_after_recovery_budget_is_
             mock.patch.object(
                 desktop_app,
                 "launch_browser_for_url",
-                return_value={
-                    "mode": "chromium-app",
-                    "browserName": "msedge",
-                    "browserPath": "C:/Edge/msedge.exe",
-                    "process": fake_browser_process,
-                },
+                return_value=browser_launch_result(fake_browser_process),
             ),
             mock.patch.object(desktop_app, "save_session_state"),
             mock.patch.object(
@@ -469,12 +450,7 @@ def test_launch_desktop_app_enters_background_recovery_for_process_exit() -> Non
             mock.patch.object(
                 desktop_app,
                 "launch_browser_for_url",
-                return_value={
-                    "mode": "chromium-app",
-                    "browserName": "msedge",
-                    "browserPath": "C:/Edge/msedge.exe",
-                    "process": fake_browser_process,
-                },
+                return_value=browser_launch_result(fake_browser_process),
             ),
             mock.patch.object(desktop_app, "save_session_state"),
             mock.patch.object(

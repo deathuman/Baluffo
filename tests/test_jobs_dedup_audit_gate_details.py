@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from src.jobs.common.dedup_evidence_bundle_report import build_dedup_evidence
+from tests.helpers.job_fixtures import _fixture_json
 from tests.test_jobs_dedup_audit_gate import _row
 
 
@@ -13,20 +14,7 @@ def test_dedup_audit_gate_details_cover_all_current_blocker_families() -> None:
         [
             _row(
                 sourceBundleCount=2,
-                sourceBundle=[
-                    {
-                        "source": "greenhouse:slug:studio-one",
-                        "sourceJobId": "gh-1",
-                        "jobLink": "https://provider.example/jobs/1",
-                        "adapter": "greenhouse",
-                    },
-                    {
-                        "source": "static_source::static:listing_url:https://studio.example/careers",
-                        "sourceJobId": "static-1",
-                        "jobLink": "https://static.example/jobs/1",
-                        "adapter": "static",
-                    },
-                ],
+                sourceBundle=_fixture_json("jobs/dedup_provider_static_source_bundle.json"),
             )
         ],
     )
@@ -44,20 +32,7 @@ def test_dedup_audit_gate_details_do_not_duplicate_provider_static_in_review_que
         [
             _row(
                 sourceBundleCount=2,
-                sourceBundle=[
-                    {
-                        "source": "greenhouse:slug:studio-one",
-                        "sourceJobId": "gh-1",
-                        "jobLink": "https://provider.example/jobs/1",
-                        "adapter": "greenhouse",
-                    },
-                    {
-                        "source": "static_source::static:listing_url:https://studio.example/careers",
-                        "sourceJobId": "static-1",
-                        "jobLink": "https://static.example/jobs/1",
-                        "adapter": "static",
-                    },
-                ],
+                sourceBundle=_fixture_json("jobs/dedup_provider_static_source_bundle.json"),
             )
         ],
     )

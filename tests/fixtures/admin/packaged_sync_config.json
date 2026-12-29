@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "appId": "123456",
+  "installationId": "999999",
+  "repo": "owner/repo",
+  "branch": "main",
+  "path": "baluffo/source-sync.json",
+  "privateKeyPem": "-----BEGIN RSA PRIVATE KEY-----\nTEST\n-----END RSA PRIVATE KEY-----"
+}

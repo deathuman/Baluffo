@@ -13,6 +13,7 @@ from scripts.build_ship_bundle import build_bundle
 from src import source_sync
 from src.app_version import APP_VERSION
 from src.shared.json_io import read_json
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.ship_bundle import (
     copy_minimal_app_version,
     copy_ship_bundle,
@@ -237,17 +238,7 @@ def test_bundle_embeds_desktop_update_public_keys_from_build_env() -> None:
         config_path = Path(tmp) / "packaging" / "github-app-sync-config.json"
         config_path.parent.mkdir(parents=True, exist_ok=True)
         config_path.write_text(
-            json.dumps(
-                {
-                    "schemaVersion": 1,
-                    "appId": "123456",
-                    "installationId": "999999",
-                    "repo": "owner/repo",
-                    "branch": "main",
-                    "path": "baluffo/source-sync.json",
-                    "privateKeyPem": "-----BEGIN RSA PRIVATE KEY-----\nTEST\n-----END RSA PRIVATE KEY-----",
-                }
-            ),
+            json.dumps(_fixture_json("admin/packaged_sync_config.json")),
             encoding="utf-8",
         )
         with (
@@ -287,17 +278,7 @@ def test_bundle_writes_desktop_update_repo_config_from_build_env() -> None:
         config_path = Path(tmp) / "packaging" / "github-app-sync-config.json"
         config_path.parent.mkdir(parents=True, exist_ok=True)
         config_path.write_text(
-            json.dumps(
-                {
-                    "schemaVersion": 1,
-                    "appId": "123456",
-                    "installationId": "999999",
-                    "repo": "owner/repo",
-                    "branch": "main",
-                    "path": "baluffo/source-sync.json",
-                    "privateKeyPem": "-----BEGIN RSA PRIVATE KEY-----\nTEST\n-----END RSA PRIVATE KEY-----",
-                }
-            ),
+            json.dumps(_fixture_json("admin/packaged_sync_config.json")),
             encoding="utf-8",
         )
         with (
@@ -523,17 +504,7 @@ def test_bundle_derives_desktop_update_repo_from_git_remote() -> None:
         config_path = Path(tmp) / "packaging" / "github-app-sync-config.json"
         config_path.parent.mkdir(parents=True, exist_ok=True)
         config_path.write_text(
-            json.dumps(
-                {
-                    "schemaVersion": 1,
-                    "appId": "123456",
-                    "installationId": "999999",
-                    "repo": "owner/repo",
-                    "branch": "main",
-                    "path": "baluffo/source-sync.json",
-                    "privateKeyPem": "-----BEGIN RSA PRIVATE KEY-----\nTEST\n-----END RSA PRIVATE KEY-----",
-                }
-            ),
+            json.dumps(_fixture_json("admin/packaged_sync_config.json")),
             encoding="utf-8",
         )
         with (

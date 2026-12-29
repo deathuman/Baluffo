@@ -15,26 +15,14 @@ from tests._pipeline_execution_shared import (
     pytest,
     threading,
 )
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
 
 
 def test_wait_for_report_completion_returns_terminal_report_even_while_projected_child_is_active(
     monkeypatch, tmp_path: Path
 ) -> None:
-    status: dict[str, Any] = {
-        "active": True,
-        "runId": "pipeline_1",
-        "stage": "fetch",
-        "progress": {"currentStep": 2, "totalSteps": 3, "percent": 67, "label": "Running fetch..."},
-        "startedAt": "2026-03-22T12:00:00Z",
-        "finishedAt": "",
-        "error": "",
-        "updatesFound": False,
-        "refreshRecommended": False,
-        "baselineOutputCount": 0,
-        "finalOutputCount": 0,
-        "jobsPageLoadedCount": 0,
-    }
+    status: dict[str, Any] = _fixture_json("pipeline/status_fetch_waiting.json")
     waits: list[float] = []
 
     class FakeEvent:
@@ -169,20 +157,7 @@ def test_wait_for_report_completion_records_the_actual_child_type_in_the_boundar
 def test_wait_for_report_completion_survives_timeout_while_projected_child_stays_active(
     monkeypatch, tmp_path: Path
 ) -> None:
-    status: dict[str, Any] = {
-        "active": True,
-        "runId": "pipeline_1",
-        "stage": "fetch",
-        "progress": {"currentStep": 2, "totalSteps": 3, "percent": 67, "label": "Running fetch..."},
-        "startedAt": "2026-03-22T12:00:00Z",
-        "finishedAt": "",
-        "error": "",
-        "updatesFound": False,
-        "refreshRecommended": False,
-        "baselineOutputCount": 0,
-        "finalOutputCount": 0,
-        "jobsPageLoadedCount": 0,
-    }
+    status: dict[str, Any] = _fixture_json("pipeline/status_fetch_waiting.json")
     clock, waits = _install_fake_wait_clock(monkeypatch, start_at="2026-03-22T12:00:00Z")
 
     projection_states = [True] * 11 + [False]
@@ -252,20 +227,7 @@ def test_wait_for_report_completion_survives_timeout_while_projected_child_stays
 def test_wait_for_report_completion_survives_timeout_while_child_liveness_callback_stays_true(
     monkeypatch, tmp_path: Path
 ) -> None:
-    status: dict[str, Any] = {
-        "active": True,
-        "runId": "pipeline_1",
-        "stage": "fetch",
-        "progress": {"currentStep": 2, "totalSteps": 3, "percent": 67, "label": "Running fetch..."},
-        "startedAt": "2026-03-22T12:00:00Z",
-        "finishedAt": "",
-        "error": "",
-        "updatesFound": False,
-        "refreshRecommended": False,
-        "baselineOutputCount": 0,
-        "finalOutputCount": 0,
-        "jobsPageLoadedCount": 0,
-    }
+    status: dict[str, Any] = _fixture_json("pipeline/status_fetch_waiting.json")
     clock, waits = _install_fake_wait_clock(monkeypatch, start_at="2026-03-22T12:00:00Z")
 
     child_live_states = [True] * 11 + [False]
@@ -338,20 +300,7 @@ def test_wait_for_report_completion_survives_timeout_while_child_liveness_callba
 def test_wait_for_report_completion_does_not_trust_active_snapshot_when_child_dead(
     monkeypatch, tmp_path: Path
 ) -> None:
-    status: dict[str, Any] = {
-        "active": True,
-        "runId": "pipeline_1",
-        "stage": "fetch",
-        "progress": {"currentStep": 2, "totalSteps": 3, "percent": 67, "label": "Running fetch..."},
-        "startedAt": "2026-03-22T12:00:00Z",
-        "finishedAt": "",
-        "error": "",
-        "updatesFound": False,
-        "refreshRecommended": False,
-        "baselineOutputCount": 0,
-        "finalOutputCount": 0,
-        "jobsPageLoadedCount": 0,
-    }
+    status: dict[str, Any] = _fixture_json("pipeline/status_fetch_waiting.json")
     clock, waits = _install_fake_wait_clock(monkeypatch, start_at="2026-03-22T12:00:00Z")
 
     def load_fetch_report(_path: Path, _default: Any) -> dict[str, Any]:

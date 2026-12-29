@@ -1,0 +1,19 @@
+{
+  "active": false,
+  "runId": "",
+  "stage": "idle",
+  "progress": {
+    "currentStep": 0,
+    "totalSteps": 3,
+    "percent": 0,
+    "label": "Idle"
+  },
+  "startedAt": "",
+  "finishedAt": "",
+  "error": "",
+  "updatesFound": false,
+  "refreshRecommended": false,
+  "baselineOutputCount": 0,
+  "finalOutputCount": 0,
+  "jobsPageLoadedCount": 0
+}

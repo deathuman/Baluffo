@@ -1,0 +1,10 @@
+{
+  "status": "pending",
+  "startedAt": "",
+  "finishedAt": "",
+  "heartbeatAt": "",
+  "durationMs": 0,
+  "error": "",
+  "_startedMonotonic": 0.0,
+  "_slowWarned": false
+}

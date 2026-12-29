@@ -1,0 +1,11 @@
+{
+  "id": "greenhouse:slug:studio",
+  "name": "Studio Provider",
+  "studio": "Studio",
+  "adapter": "greenhouse",
+  "slug": "studio",
+  "api_url": "https://boards-api.greenhouse.io/v1/boards/studio/jobs",
+  "registryState": "active",
+  "candidateState": "live",
+  "jobsFound": 4
+}

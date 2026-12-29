@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts import source_policy_soak_report as soak
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.json_files import write_json
 
 _write_json = write_json
@@ -239,16 +240,7 @@ def test_provider_migration_activation_computes_stale_report_staging_diagnostics
     )
     _write_json(
         data_dir / "source-discovery-candidates.json",
-        [
-            {
-                "sourceIdentity": "static:studio",
-                "name": "Static Studio",
-                "adapter": "static",
-                "listing_url": "https://studio.example/careers",
-                "detectedProviderUrl": "https://boards.greenhouse.io/staticstudio",
-                "jobsFound": 3,
-            }
-        ],
+        [_fixture_json("discovery/static_provider_studio.json")],
     )
 
     report = soak.build_soak_report(data_dir)
@@ -292,16 +284,7 @@ def test_provider_coverage_next_action_prioritizes_stale_staging_over_review_can
     )
     _write_json(
         data_dir / "source-discovery-candidates.json",
-        [
-            {
-                "sourceIdentity": "static:studio",
-                "name": "Static Studio",
-                "adapter": "static",
-                "listing_url": "https://studio.example/careers",
-                "detectedProviderUrl": "https://boards.greenhouse.io/staticstudio",
-                "jobsFound": 3,
-            }
-        ],
+        [_fixture_json("discovery/static_provider_studio.json")],
     )
     _write_json(
         data_dir / "source-registry-active.json",

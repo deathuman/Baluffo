@@ -34,6 +34,7 @@ from src.jobs.adapters.static_runtime_support import (
 )
 from src.jobs.state_source_state import update_source_state_rows
 from src.jobs.transport import PROBE_RETIRE_RECHECK_S, default_fetch_text
+from tests.helpers.job_fixtures import _fixture_json
 from tests.jobs_static._helpers import move_clock_back as _move_clock_back
 
 ETAG = '"read-v1"'
@@ -252,10 +253,7 @@ def test_a_full_read_stores_the_etag_so_the_first_window_already_revalidates() -
         assert rows[name]["lastHttpEtag"] == ETAG
 
         _expire_listing_window(rows, name)
-        assert _decision(name, rows) == {
-            "cacheDecision": "revalidate_only",
-            "cacheDecisionReason": "static_revalidate_due",
-        }
+        assert _decision(name, rows) == _fixture_json("jobs/static_cache_decision_revalidate.json")
 
         requests.clear()
         second = _run(name, listing_url, rows)
@@ -658,10 +656,7 @@ def test_a_304_reported_on_the_entry_keeps_the_loader_row_asleep() -> None:
     }, "the 304's own window is what keeps the board asleep"
 
     _expire_listing_window(rows, name)
-    assert _decision(name, rows) == {
-        "cacheDecision": "revalidate_only",
-        "cacheDecisionReason": "static_revalidate_due",
-    }
+    assert _decision(name, rows) == _fixture_json("jobs/static_cache_decision_revalidate.json")
 
 
 def test_a_board_that_ignores_its_validator_is_read_without_a_probe() -> None:

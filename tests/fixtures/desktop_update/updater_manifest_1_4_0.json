@@ -1,0 +1,9 @@
+{
+  "version": "1.4.0",
+  "portable_artifact": {
+    "url": "https://example.com/baluffo-portable-1.4.0.zip",
+    "sha256": "expected-zip-sha"
+  },
+  "signature": "ignored-for-test",
+  "key_id": "desktop-ed25519-test"
+}

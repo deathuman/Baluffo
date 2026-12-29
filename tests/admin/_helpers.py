@@ -8,6 +8,7 @@ from typing import Any
 from src import admin_bridge, source_registry_io
 from src.bridge import ACTIVE_SYNC_RUNS, ACTIVE_SYNC_THREADS, SYNC_STATE_LOCK
 from src.bridge.storage_health import close_storage_stores
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.ports import ADMIN_BRIDGE_TEST_PORT
 
 _ADMIN_BRIDGE_RUNTIME_ATTRS = (
@@ -156,17 +157,7 @@ def reset_admin_bridge_services(monkeypatch: Any) -> None:
 
 def write_admin_bridge_packaged_sync_config(paths: AdminBridgeTestPaths) -> None:
     paths.packaged_sync_config.write_text(
-        json.dumps(
-            {
-                "schemaVersion": 1,
-                "appId": "123456",
-                "installationId": "999999",
-                "repo": "owner/repo",
-                "branch": "main",
-                "path": "baluffo/source-sync.json",
-                "privateKeyPem": "-----BEGIN RSA PRIVATE KEY-----\nTEST\n-----END RSA PRIVATE KEY-----",
-            }
-        ),
+        json.dumps(_fixture_json("admin/packaged_sync_config.json")),
         encoding="utf-8",
     )
 

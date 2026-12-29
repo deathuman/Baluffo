@@ -20,6 +20,7 @@ from src.shared.json_io import read_json
 from src.storage import BaluffoStore, JobRuntimeStore
 from tests.helpers.bridge_api import FakeDesktopLocalDataStore, FakeHandler, make_stub_bridge_api
 from tests.helpers.bridge_fakes import wait_for_terminal_status
+from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.jobs_rows import canonical_feed_row
 
 _canonical_feed_row = canonical_feed_row
@@ -170,13 +171,7 @@ def test_background_check_removes_closed_row_and_projects_saved_transition(tmp_p
     class Validator:
         def check(self, _url: str):
             completed.set()
-            return {
-                "kind": "direct_closed",
-                "confidence": "definitive",
-                "checkedAt": "2026-07-10T10:00:00+00:00",
-                "source": "example.com",
-                "httpStatus": 410,
-            }
+            return _fixture_json("bridge/job_availability_direct_closed.json")
 
     class Store:
         def __init__(self) -> None:
@@ -247,13 +242,7 @@ def test_failed_lifecycle_commit_restores_sqlite_generation_and_feed_artifacts(
 
     class Validator:
         def check(self, _url: str):
-            return {
-                "kind": "direct_closed",
-                "confidence": "definitive",
-                "checkedAt": "2026-07-10T10:00:00+00:00",
-                "source": "example.com",
-                "httpStatus": 410,
-            }
+            return _fixture_json("bridge/job_availability_direct_closed.json")
 
     real_write = sl_norm.write_job_lifecycle_state
     calls = 0
@@ -376,13 +365,7 @@ def test_json_reconciliation_missing_private_feed_fails_without_state_changes(
 
     class Validator:
         def check(self, _url: str):
-            return {
-                "kind": "direct_closed",
-                "confidence": "definitive",
-                "checkedAt": "2026-07-10T10:00:00+00:00",
-                "source": "example.com",
-                "httpStatus": 410,
-            }
+            return _fixture_json("bridge/job_availability_direct_closed.json")
 
     projected: list[dict] = []
 
