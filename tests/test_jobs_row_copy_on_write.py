@@ -170,8 +170,8 @@ def test_the_published_row_guardrail_assigns_fresh_containers_instead_of_mutatin
 ):
     """Site C's one writer: the published payload shares the row's containers.
 
-    The final location guardrail is the only thing downstream of the sector gate that changes a
-    published row, so with a shallow payload it must *replace* the container it fixes. An in-place
+    The final location guardrail is the only thing downstream of the quality audits that changes
+    a published row, so with a shallow payload it must *replace* the container it fixes. An in-place
     edit would reach back into the row the view points at -- and the deep copies these rows used to
     be made of would have hidden that, which is why the property is pinned rather than assumed.
     """

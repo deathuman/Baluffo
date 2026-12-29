@@ -299,27 +299,3 @@ def test_pure_provider_bundle_provenance_is_unaffected_by_scoping() -> None:
     }
     assert has_game_source_provenance(row["source"], row["source_bundle"], row["company"])
     assert has_positive_game_evidence(**row)
-
-
-def test_strict_sector_gate_drops_reclassified_rows_but_keeps_game_rows() -> None:
-    """End to end through the BALUFFO_STRICT_GAME_ONLY seam the sweep flagged."""
-    import src.jobs.pipeline_finalize as pipeline_finalize
-
-    game_row = {
-        "title": "Senior Gameplay Programmer",
-        "company": "Studio Other",
-        "source": "google_sheets",
-        "sector": "Game",
-    }
-    apple_output_row = {**APPLE_ROW, "sector": normalize_sector("Game", **APPLE_ROW)}
-    assert apple_output_row["sector"] == "Tech"
-
-    original = pipeline_finalize.STRICT_GAME_ONLY_ENABLED
-    try:
-        pipeline_finalize.STRICT_GAME_ONLY_ENABLED = True
-        kept, dropped = pipeline_finalize._apply_sector_gate([apple_output_row, dict(game_row)], [])
-    finally:
-        pipeline_finalize.STRICT_GAME_ONLY_ENABLED = original
-
-    assert dropped == 1
-    assert [row["company"] for row in kept] == ["Studio Other"]

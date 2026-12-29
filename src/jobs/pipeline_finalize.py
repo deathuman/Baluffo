@@ -1,7 +1,7 @@
 """Jobs pipeline finalization coordinator.
 
 AI boundary owns: pipeline output finalization orchestration, the finalization-phase
-conductor, sector gating, and the public report writer surface.
+conductor, and the public report writer surface.
 AI boundary implement in: this file for the conductor and public entry points; location
 guardrails, lifecycle/timing, report writing, output shaping, and availability/feed
 finalization live in the sibling ``finalize_{locations,lifecycle,reports,failure_report,output,availability}``
@@ -54,7 +54,7 @@ from src.jobs.availability_tombstones import (
 from src.jobs.common.browser_fallback_policy import (
     configured_browser_fallback_cooldown_minutes,
 )
-from src.jobs.common.config import DEFAULT_TIMEOUT_S, STRICT_GAME_ONLY_ENABLED
+from src.jobs.common.config import DEFAULT_TIMEOUT_S
 from src.jobs.common.contracts_dedup_review_state import read_dedup_review_state_artifact
 from src.jobs.common.contracts_fetch_report import normalize_fetch_report_payload
 from src.jobs.common.contracts_provider_coverage import build_provider_coverage_summary
@@ -165,9 +165,6 @@ from .finalize_availability import (
 )
 from .finalize_availability import (
     capture_removed_dedupe_rows as capture_removed_dedupe_rows,
-)
-from .finalize_availability import (
-    capture_sector_removed_rows as capture_sector_removed_rows,
 )
 from .finalize_availability import (
     close_available_lifecycle_rows_missing_from_feed as close_available_lifecycle_rows_missing_from_feed,
@@ -396,54 +393,6 @@ def _merge_source_health_report_payload(
     report_payload["boardHealth"] = normalize_source_health_payload(
         report_payload.get("boardHealth"), board_rows
     )
-
-
-def _record_sector_gate_loss(
-    source_reports: list[dict[str, Any]],
-    non_game_by_source: Counter[str],
-) -> None:
-    for report in source_reports:
-        if not isinstance(report, dict):
-            continue
-        loss = report.get("loss")
-        if not isinstance(loss, dict):
-            continue
-        source_name = clean_text(report.get("name"))
-        source_dropped = non_game_by_source.get(source_name, 0)
-        if source_dropped:
-            drop_reasons = loss.setdefault("canonicalDropReasons", {})
-            drop_reasons["sector_gate_filtered"] = (
-                int(drop_reasons.get("sector_gate_filtered") or 0) + source_dropped
-            )
-
-
-def _apply_sector_gate(
-    deduped_payload_rows: Sequence[Mapping[str, Any]],
-    source_reports: list[dict[str, Any]],
-) -> tuple[list[Mapping[str, Any]], int]:
-    """The rows this gate keeps, read through the payload view: it writes nothing.
-
-    It is the first consumer of the published row list, so reading here is what lets the whole
-    list stay a list of views until the rows that survive have to be written to.
-    """
-
-    if not STRICT_GAME_ONLY_ENABLED:
-        return list(deduped_payload_rows), 0
-    game_rows: list[Mapping[str, Any]] = []
-    non_game_by_source: Counter[str] = Counter()
-    for row in deduped_payload_rows:
-        if not isinstance(row, Mapping):
-            continue
-        if row.get("sector") == "Game":
-            game_rows.append(row)
-        else:
-            source = clean_text(row.get("source"))
-            if source:
-                non_game_by_source[source] += 1
-    dropped = len(deduped_payload_rows) - len(game_rows)
-    if dropped:
-        _record_sector_gate_loss(source_reports, non_game_by_source)
-    return game_rows, dropped
 
 
 def _preserve_finalize_candidate(
@@ -1040,11 +989,10 @@ def finalize_pipeline_run(
     _return_freed_memory_to_os()
 
     # Read, not copied: the published row list stays a list of payload views (this line used to
-    # build ~30k whole-row payloads up front) and is materialised -- shallowly, once -- right
-    # after the sector gate, for the rows that survive it. The gate and the audits only read, and
-    # the one writer below that has to change a row (the location guardrail) assigns a fresh
-    # container rather than mutating the one it was handed, so nothing that follows reaches back
-    # into the rows these views point at.
+    # build ~30k whole-row payloads up front) and is materialised -- shallowly, once -- before
+    # the quality audits. The audits only read, and the one writer below that has to change a
+    # row (the location guardrail) assigns a fresh container rather than mutating the one it was
+    # handed, so nothing that follows reaches back into the rows these views point at.
     row_views: list[Mapping[str, Any]] = (
         [row.to_dict() for row in deduped_rows]
         if LEGACY_ROW_COPY_ON_WRITE
@@ -1059,17 +1007,8 @@ def finalize_pipeline_run(
         write_task_state=write_task_state,
         timings=finalization_timings,
     ):
-        gated_rows, _sector_gate_dropped = _apply_sector_gate(row_views, source_reports)
-        sector_removed_ids = capture_sector_removed_rows(
-            row_views,
-            gated_rows,
-            removed_canonical_rows_by_id,
-            dropped=_sector_gate_dropped,
-        )
-        deduped_payload_rows: list[dict[str, Any]] = [mutable_payload(row) for row in gated_rows]
+        deduped_payload_rows: list[dict[str, Any]] = [mutable_payload(row) for row in row_views]
         dedup_stats["outputCount"] = len(deduped_payload_rows)
-        if _sector_gate_dropped:
-            dedup_stats["sectorGateFiltered"] = _sector_gate_dropped
         (
             location_quality_audit,
             sector_quality_audit,
@@ -1135,7 +1074,6 @@ def finalize_pipeline_run(
                 deduped_payload_rows,
                 observed_availability_ids=observed_availability_ids,
                 dedupe_input_availability_ids=dedupe_input_ids,
-                extra_removed_availability_ids=sector_removed_ids,
                 tombstones=existing_tombstones,
                 canonical_rows_by_id=removed_canonical_rows_by_id,
                 finished_at=lifecycle_finished_at,
@@ -1215,7 +1153,7 @@ def finalize_pipeline_run(
     tail_marks.append(("tailTimingSummary", time.perf_counter()))
     final_source_rows = _final_source_rows(detailed_source_rows, source_reports)
     board_result_rows = build_board_result_rows(source_reports)
-    # Summary counts read the same post-sector-gate rows that were published.
+    # Summary counts read the same published rows that were written.
     summary_payload = build_pipeline_summary(
         dedup_stats,
         deduped_payload_rows,

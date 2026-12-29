@@ -41,7 +41,6 @@ def _install_terminal_harness(
     dedup_stats: dict[str, Any] | None = None,
     detailed_source_rows: list[dict[str, Any]] | None = None,
     preserved_previous: bool = False,
-    sector_gate_dropped: int = 0,
     dedup_warning: str = "",
     redirect_cache: dict[str, str] | None = None,
     updated_source_state_rows: dict[str, dict[str, Any]] | None = None,
@@ -86,11 +85,6 @@ def _install_terminal_harness(
             {"2026": [{"id": "job-1"}]},
             {"active": 1},
         ),
-    )
-    monkeypatch.setattr(
-        pipeline_finalize,
-        "_apply_sector_gate",
-        lambda rows, _: (rows[: max(0, len(rows) - sector_gate_dropped)], sector_gate_dropped),
     )
     monkeypatch.setattr(
         pipeline_finalize,
@@ -647,7 +641,7 @@ def test_finalize_pipeline_run_writes_dedicated_health_baseline(
     assert _previous_availability_health(paths) == baseline
 
 
-def test_finalize_pipeline_run_records_preserved_previous_and_sector_gate_drop(
+def test_finalize_pipeline_run_records_preserved_previous(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     report, _calls, _paths, _progress_phase = _run_finalize(
@@ -655,11 +649,10 @@ def test_finalize_pipeline_run_records_preserved_previous_and_sector_gate_drop(
         monkeypatch,
         deduped_rows=[_base_job("source_1"), _base_job("source_2"), _base_job("source_3")],
         preserved_previous=True,
-        sector_gate_dropped=2,
     )
     assert report["summary"]["preservedPrevious"] is True
-    assert (report["summary"]["outputCount"], report["summary"]["finalOutput"]) == (1, 1)
-    assert report["taskProgress"]["counts"]["outputCount"] == 1
+    assert (report["summary"]["outputCount"], report["summary"]["finalOutput"]) == (3, 3)
+    assert report["taskProgress"]["counts"]["outputCount"] == 3
 
 
 def test_finalize_pipeline_run_exports_dedup_review_warning(

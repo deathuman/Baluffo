@@ -191,12 +191,6 @@ AVAILABILITY_OVERDUE_FAILURE_COUNT = 2
 AVAILABILITY_OVERDUE_DAYS = 7
 AVAILABILITY_HISTORY_DAYS = 30
 
-STRICT_GAME_ONLY_ENABLED = os.environ.get("BALUFFO_STRICT_GAME_ONLY", "").strip() in (
-    "1",
-    "true",
-    "yes",
-)
-
 # Origin-aware guest-view junk guard (hold-tail 2026-09-13, Fusebox/Konami
 # junk class): static sources whose registry origin is NOT LinkedIn keep
 # harvesting LinkedIn guest-view URLs that can never re-verify for the

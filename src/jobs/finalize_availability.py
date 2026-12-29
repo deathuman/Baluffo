@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
@@ -69,36 +69,12 @@ def capture_removed_dedupe_rows(
     return captured
 
 
-def capture_sector_removed_rows(
-    row_views: list[Mapping[str, Any]],
-    gated_rows: list[Any],
-    captured: dict[str, dict[str, Any]],
-    *,
-    dropped: Any,
-) -> set[str]:
-    """Capture canonical payloads and ids for rows removed by the sector gate."""
-    if not dropped:
-        return set()
-    gated_ids = {clean_text(row_payload(row).get("availabilityId")) for row in gated_rows} - {""}
-    removed_ids = {
-        availability_id
-        for availability_id in (clean_text(row.get("availabilityId")) for row in row_views)
-        if availability_id and availability_id not in gated_ids
-    }
-    for row in row_views:
-        availability_id = clean_text(row.get("availabilityId"))
-        if availability_id in removed_ids and availability_id not in captured:
-            captured[availability_id] = dict(row)
-    return removed_ids
-
-
 def close_available_lifecycle_rows_missing_from_feed(
     lifecycle_rows: dict[str, dict[str, Any]],
     payload_rows: list[dict[str, Any]],
     *,
     observed_availability_ids: set[str],
     dedupe_input_availability_ids: set[str] | None = None,
-    extra_removed_availability_ids: set[str] | None = None,
     tombstones: dict[str, dict[str, Any]] | None = None,
     canonical_rows_by_id: dict[str, Any] | None = None,
     finished_at: str,
@@ -110,11 +86,7 @@ def close_available_lifecycle_rows_missing_from_feed(
     lifecycle entry must not stay available: the sweep would otherwise try to
     restore it against a feed/tombstone pair that has no row.
     """
-    removed_availability_ids = (
-        observed_availability_ids
-        | set(dedupe_input_availability_ids or ())
-        | set(extra_removed_availability_ids or ())
-    )
+    removed_availability_ids = observed_availability_ids | set(dedupe_input_availability_ids or ())
     feed_ids = {
         clean_text(row.get("availabilityId"))
         for row in payload_rows
