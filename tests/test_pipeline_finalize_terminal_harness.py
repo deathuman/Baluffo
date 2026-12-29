@@ -90,7 +90,7 @@ def _install_terminal_harness(
     monkeypatch.setattr(
         pipeline_finalize,
         "_apply_sector_gate",
-        lambda payload_rows, _source_reports: (list(payload_rows), sector_gate_dropped),
+        lambda rows, _: (rows[: max(0, len(rows) - sector_gate_dropped)], sector_gate_dropped),
     )
     monkeypatch.setattr(
         pipeline_finalize,
@@ -144,6 +144,7 @@ def _install_terminal_harness(
             "failedSources": 0,
             "excludedSources": 0,
             "outputCount": int(args[0].get("outputCount") or 0),
+            "finalOutput": len(args[1]),
             "jsonBytes": kwargs["json_bytes"],
             "lightJsonBytes": kwargs["light_json_bytes"],
             "preservedPrevious": bool(args[4]),
@@ -652,12 +653,12 @@ def test_finalize_pipeline_run_records_preserved_previous_and_sector_gate_drop(
     report, _calls, _paths, _progress_phase = _run_finalize(
         tmp_path,
         monkeypatch,
+        deduped_rows=[_base_job("source_1"), _base_job("source_2"), _base_job("source_3")],
         preserved_previous=True,
         sector_gate_dropped=2,
     )
-
     assert report["summary"]["preservedPrevious"] is True
-    assert report["summary"]["outputCount"] == 1
+    assert (report["summary"]["outputCount"], report["summary"]["finalOutput"]) == (1, 1)
     assert report["taskProgress"]["counts"]["outputCount"] == 1
 
 

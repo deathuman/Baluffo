@@ -78,7 +78,7 @@ def _has_ok_warning(row: dict[str, Any]) -> bool:
 
 def build_pipeline_summary(
     dedup_stats: dict[str, int],
-    deduped_rows: Sequence[CanonicalJob],
+    deduped_rows: Sequence[CanonicalJob | Mapping[str, Any]],
     source_reports: Sequence[dict[str, Any]],
     canonical_count: int,
     preserved_previous: bool,
@@ -94,7 +94,9 @@ def build_pipeline_summary(
     non_job_rows_removed: int = 0,
     non_job_rows_removed_by_group: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    deduped_payload = [row_payload(row) for row in deduped_rows]
+    deduped_payload = [
+        row if isinstance(row, Mapping) else row_payload(row) for row in deduped_rows
+    ]
     lifecycle = lifecycle_counts_map or {}
     cache_rows = _cache_rows(source_reports)
     cache_decision_counts: dict[str, int] = {}

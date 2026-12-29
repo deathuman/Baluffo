@@ -1215,9 +1215,10 @@ def finalize_pipeline_run(
     tail_marks.append(("tailTimingSummary", time.perf_counter()))
     final_source_rows = _final_source_rows(detailed_source_rows, source_reports)
     board_result_rows = build_board_result_rows(source_reports)
+    # Summary counts read the same post-sector-gate rows that were published.
     summary_payload = build_pipeline_summary(
         dedup_stats,
-        deduped_rows,
+        deduped_payload_rows,
         source_reports,
         canonical_rows_count,
         preserved_previous,
