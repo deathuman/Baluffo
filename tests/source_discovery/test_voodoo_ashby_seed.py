@@ -6,7 +6,8 @@ Voodoo's Lever board was deleted -- both ``api.lever.co/v0/postings/voodoo`` and
 ``lever`` in two independent seed surfaces and ``likely_providers_for_seed``
 treats an explicit list as exhaustive. These tests pin both surfaces.
 
-The registration side of this move is covered by ``tests/test_ashby_registry_refresh.py``.
+The registration side of this move is pinned by
+``tests/source_discovery/test_curated_ashby_seed_rows.py``.
 """
 
 import json

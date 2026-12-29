@@ -2,6 +2,7 @@
 > - **Trigger:** Voodoo's careers ATS moved from Lever to Ashby; `lever:account:voodoo` now 404s, so job `13968523-e0f2-4cdb-81a1-4ac338bd5e0a` (published 2026-10-01) is absent from the feed
 > - **Verified against:** be26a0f0 (diagnosis); 64fd27b2 (still missing on v0.3.014, root cause found)
 > - **Status:** items 1-4 implemented but **not effective**; the probe/fetch reader defect is fixed 2026-10-08, release + live verification deferred
+> - **Closeout (2026-12-29):** the unwired `src/ashby_registry_refresh.py` CLI was deleted and its `CURATED_ASHBY_ROWS` moved into `data/defaults/source-registry-active.seed.json`, pinned by `tests/source_discovery/test_curated_ashby_seed_rows.py`.
 
 # Voodoo Ashby board migration
 
@@ -49,9 +50,10 @@ stayed absent through every release since. Verified on live Umbrel v0.3.014
 | Live registry, all three buckets | no `ashby:…/voodoo` row; `lever:account:voodoo` still active and 404ing |
 | Discovery report | `{"name":"Voodoo (Ashby)","stage":"probe_quarantined","dropReason":"zero_jobs"}` — consecutive=3 |
 
-So item 1 never ran on the box: `refresh_active_ashby_registry()` is reachable only
-from `src/ashby_registry_refresh.py`'s own `main()`, and nothing in the runtime,
-pipeline, or bridge calls it. A curated row in a test is not a board in a registry.
+So item 1 never ran on the box: `refresh_active_ashby_registry()` was reachable only
+from the then-existing `src/ashby_registry_refresh.py`'s own `main()` (removed
+2026-12-29), and nothing in the runtime, pipeline, or bridge called it. A curated row
+in a test is not a board in a registry.
 
 The deeper cause is a **reader defect, not a registration defect**. Ashby serves
 `jobs.ashbyhq.com/<slug>` client-rendered with zero `/job/` anchors, and both readers
@@ -77,7 +79,7 @@ fetch run keeping the job — on the box, after a release.
 
 | # | Item | Where it is handled | Pinned by | Status |
 |---|---|---|---|---|
-| 1 | Register Voodoo's Ashby board | `src/ashby_registry_refresh.py` `CURATED_ASHBY_ROWS` | `tests/test_ashby_registry_refresh.py` | **landed `37e79f19`, but ineffective** — the curator runs only from its own `main()`, and the probe quarantined the candidate anyway |
+| 1 | Register Voodoo's Ashby board | `data/defaults/source-registry-active.seed.json` (`CURATED_ASHBY_ROWS`) | `tests/source_discovery/test_curated_ashby_seed_rows.py` | **landed `37e79f19`, but ineffective** — the curator ran only from its own `main()` (removed 2026-12-29), and the probe quarantined the candidate anyway |
 | 2 | Repoint Voodoo discovery seed | `src/discovery_seed_catalog.json:32`, `src/source_discovery/config.py:424` | `tests/source_discovery/test_voodoo_ashby_seed.py` | implemented |
 | 3 | Treat explicit `likelyProviders` as a prior, not a ceiling | `src/source_discovery/provider_patterns.py:37` `likely_providers_for_seed` | `tests/source_discovery/test_provider_prior_not_ceiling.py` | implemented |
 | 4 | Surface provider-family child 404s in source health | `src/jobs/common/contracts_source_health.py:190` `derive_source_health`, `_provider_child_rows` | `tests/test_provider_child_failures.py` | implemented |
@@ -93,8 +95,9 @@ Verifying item 1 against a copy of the live registry surfaced two real bugs in
   candidate key read `board_url`/`careersUrl` only, so all 9 existing Ashby boards
   validated as `invalid`/`missing board_url` and were dropped — thatgamecompany
   (40 jobs), k-ID, Sleeper and six more. Resolved from the source id now, scoped to
-  `src/ashby_registry_refresh.py`; `provider_fields_from_source_id` also feeds
-  conflict adjudication, so extending its map would have widened the change.
+  the then-existing `src/ashby_registry_refresh.py` (removed 2026-12-29);
+  `provider_fields_from_source_id` also feeds conflict adjudication, so extending
+  its map would have widened the change.
 - **Duplicate rows.** `source_identity` lowercases values when building `id`, so a
   curated `.../Joyteractive` and a persisted `.../joyteractive` were two candidates
   that both wrote the same lowercase `id` — two rows for one board, double-counting
@@ -125,9 +128,9 @@ Item 5 is **not** an existing behaviour that needs enabling. Verified absent:
   not failure-based.
 - No provider plugin retires a dead board.
 
-The one automatic dead-board retirement that does exist is **Ashby-only**:
-`src/ashby_registry_refresh.py:320-328` drops any Ashby row whose board probe does not
-return `ok_with_jobs`. Item 4 therefore delivers the **visibility** that item 5 would need;
+The one automatic dead-board retirement that did exist is **Ashby-only**: the removed
+`src/ashby_registry_refresh.py` (lines 320-328) dropped any Ashby row whose board probe
+did not return `ok_with_jobs`. Item 4 therefore delivers the **visibility** that item 5 would need;
 item 5 itself stays deferred and is not in this plan's scope.
 
 ### Provider-child 404s are currently invisible

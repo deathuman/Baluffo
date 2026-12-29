@@ -100,8 +100,6 @@ APP_RUNTIME_SCRIPTS: tuple[str, ...] = (
 # build-time seeding, container entrypoints, and dev-audit / benchmark tooling. Keep
 # this the narrow exception set. A genuinely runtime module does not belong here.
 NON_SHIPPING_TOP_LEVEL_MODULES: tuple[str, ...] = (
-    "adapter_audit.py",
-    "ashby_registry_refresh.py",
     "container_entrypoint.py",
     "container_gateway.py",
     "container_server.py",
@@ -110,7 +108,6 @@ NON_SHIPPING_TOP_LEVEL_MODULES: tuple[str, ...] = (
     "fetch_incremental_sanity_benchmark.py",
     "packaged_desktop_smoke.py",
     "pipeline_audit.py",
-    "release_repeatability.py",
     "runtime_seed.py",
     "source_audit_sweep.py",
     "source_sync_checkpoint_tags.py",

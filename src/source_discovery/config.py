@@ -550,7 +550,7 @@ STATIC_DISCOVERY_CANDIDATES: list[dict[str, Any]] = [
     },
     {
         # Voodoo's board moved from Lever to Ashby; both Lever endpoints 404. The
-        # Ashby board is registered via ashby_registry_refresh.CURATED_ASHBY_ROWS.
+        # Ashby board is registered in data/defaults/source-registry-active.seed.json.
         "name": "Voodoo (Ashby)",
         "studio": "Voodoo",
         "adapter": "ashby",

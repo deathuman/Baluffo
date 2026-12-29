@@ -144,7 +144,7 @@ def _make_sources_runner(
 
 
 # Compatibility surface: each name stays bound in this module for jobs_fetcher
-# re-export and adapter_audit call sites.
+# re-export call sites.
 run_greenhouse_boards_source = _make_sources_runner("greenhouse_boards")
 run_teamtailor_sources_source = _make_sources_runner("teamtailor_sources")
 run_lever_sources_source = _make_sources_runner("lever_sources")
