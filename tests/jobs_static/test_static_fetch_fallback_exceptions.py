@@ -170,7 +170,7 @@ def test_littlechicken_plugin_detail_fetch_fallback_is_expected_fetch_failures_o
         parse_jobpostings_from_html=jf.parse_jobpostings_from_html,
     )
 
-    assert [row["title"] for row in rows] == ["Read more"]
+    assert [row["title"] for row in rows] == ["3D Artist Internship"]
 
     def unexpected_fetch(url: str, _: int) -> str:
         if url == "https://www.littlechicken.nl/jobs/":
