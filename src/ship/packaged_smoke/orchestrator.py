@@ -402,6 +402,26 @@ def _run_reclaim_rehearsal_mode_if_requested(
     return None
 
 
+def _apply_desktop_update_rehearsal_result(
+    report: dict[str, Any],
+    rehearsal: dict[str, Any],
+    *,
+    failure_step: str,
+    failure_message: str,
+) -> dict[str, Any]:
+    return _apply_rehearsal_result(
+        report,
+        rehearsal,
+        artifact_mappings=(
+            ("helperStdoutLog", "helperStdout"),
+            ("helperStderrLog", "helperStderr"),
+            ("helperDiagnosticsLog", "helperDiagnostics"),
+        ),
+        failure_step=failure_step,
+        failure_message=failure_message,
+    )
+
+
 def _run_rehearsal_mode_if_requested(
     *,
     args: argparse.Namespace,
@@ -417,14 +437,9 @@ def _run_rehearsal_mode_if_requested(
             artifacts_dir=artifacts_dir,
             runtime_timeout_s=runtime_timeout_s,
         )
-        return _apply_rehearsal_result(
+        return _apply_desktop_update_rehearsal_result(
             report,
             rehearsal,
-            artifact_mappings=(
-                ("helperStdoutLog", "helperStdout"),
-                ("helperStderrLog", "helperStderr"),
-                ("helperDiagnosticsLog", "helperDiagnostics"),
-            ),
             failure_step="desktop-update-rehearsal",
             failure_message="Packaged desktop update rehearsal failed.",
         )
@@ -434,14 +449,9 @@ def _run_rehearsal_mode_if_requested(
             artifacts_dir=artifacts_dir,
             runtime_timeout_s=runtime_timeout_s,
         )
-        return _apply_rehearsal_result(
+        return _apply_desktop_update_rehearsal_result(
             report,
             rehearsal,
-            artifact_mappings=(
-                ("helperStdoutLog", "helperStdout"),
-                ("helperStderrLog", "helperStderr"),
-                ("helperDiagnosticsLog", "helperDiagnostics"),
-            ),
             failure_step="desktop-update-path-rehearsal",
             failure_message="Packaged desktop update path rehearsal failed.",
         )
@@ -451,14 +461,9 @@ def _run_rehearsal_mode_if_requested(
             artifacts_dir=artifacts_dir,
             runtime_timeout_s=runtime_timeout_s,
         )
-        return _apply_rehearsal_result(
+        return _apply_desktop_update_rehearsal_result(
             report,
             rehearsal,
-            artifact_mappings=(
-                ("helperStdoutLog", "helperStdout"),
-                ("helperStderrLog", "helperStderr"),
-                ("helperDiagnosticsLog", "helperDiagnostics"),
-            ),
             failure_step="desktop-update-rollback-rehearsal",
             failure_message="Packaged desktop update rollback rehearsal failed.",
         )
@@ -468,14 +473,9 @@ def _run_rehearsal_mode_if_requested(
             artifacts_dir=artifacts_dir,
             runtime_timeout_s=runtime_timeout_s,
         )
-        return _apply_rehearsal_result(
+        return _apply_desktop_update_rehearsal_result(
             report,
             rehearsal,
-            artifact_mappings=(
-                ("helperStdoutLog", "helperStdout"),
-                ("helperStderrLog", "helperStderr"),
-                ("helperDiagnosticsLog", "helperDiagnostics"),
-            ),
             failure_step="desktop-update-repair-rehearsal",
             failure_message="Packaged desktop update repair rehearsal failed.",
         )
@@ -485,14 +485,9 @@ def _run_rehearsal_mode_if_requested(
             artifacts_dir=artifacts_dir,
             runtime_timeout_s=runtime_timeout_s,
         )
-        return _apply_rehearsal_result(
+        return _apply_desktop_update_rehearsal_result(
             report,
             rehearsal,
-            artifact_mappings=(
-                ("helperStdoutLog", "helperStdout"),
-                ("helperStderrLog", "helperStderr"),
-                ("helperDiagnosticsLog", "helperDiagnostics"),
-            ),
             failure_step="desktop-update-reextract-rehearsal",
             failure_message="Packaged desktop update re-extract rehearsal failed.",
         )
