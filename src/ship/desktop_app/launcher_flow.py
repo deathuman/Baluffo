@@ -238,6 +238,26 @@ def _maybe_start_parallel_bridge(
     )
 
 
+def _launcher_elapsed_ms(api: Any, started_mono: float) -> int:
+    return int((api.time.perf_counter() - started_mono) * 1000)
+
+
+def _record_browser_launch_trace(
+    api: Any,
+    started_mono: float,
+    data_dir: Path,
+    event: str,
+    event_mono: float,
+    fields: dict[str, object],
+) -> None:
+    api._append_startup_trace(
+        data_dir,
+        event,
+        elapsedMs=max(0, int((float(event_mono) - started_mono) * 1000)),
+        **fields,
+    )
+
+
 def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
     api = desktop_api()
     launcher_token = uuid.uuid4().hex
@@ -262,6 +282,15 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
         bridgePort=int(config.bridge_port),
         shipRoot=str(config.ship_root),
     )
+
+    def _trace(event: str, elapsed_ms: int, **fields: object) -> None:
+        api._append_startup_trace(
+            config.data_dir,
+            event,
+            elapsedMs=elapsed_ms,
+            **fields,
+        )
+
     try:
         launcher_recovery_mod.reconcile_session_state_before_launch(
             config,
@@ -271,10 +300,9 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
         config = api.resolve_runtime_ports(config)
         session_root = api.resolve_browser_session_root()
         session_root_info = api.last_session_root_resolution()
-        api._append_startup_trace(
-            config.data_dir,
+        _trace(
             "desktop_session_root_resolved",
-            elapsedMs=int((api.time.perf_counter() - started_mono) * 1000),
+            _launcher_elapsed_ms(api, started_mono),
             sessionRoot=str(session_root),
             strategy=str(session_root_info.get("strategy") or ""),
         )
@@ -289,10 +317,9 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
                 api.ensure_runtime_ports(config)
                 # Kill-on-close job ensures all child processes terminate on launcher exit.
                 desktop_job = api._windows_create_kill_on_close_job()
-                api._append_startup_trace(
-                    config.data_dir,
+                _trace(
                     "desktop_ports_available",
-                    elapsedMs=int((api.time.perf_counter() - started_mono) * 1000),
+                    _launcher_elapsed_ms(api, started_mono),
                     sitePort=int(config.site_port),
                     bridgePort=int(config.bridge_port),
                 )
@@ -308,10 +335,9 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
                     extra_env=child_env,
                     job_handle=desktop_job,
                 )
-                api._append_startup_trace(
-                    config.data_dir,
+                _trace(
                     "desktop_site_spawned",
-                    elapsedMs=int((api.time.perf_counter() - started_mono) * 1000),
+                    _launcher_elapsed_ms(api, started_mono),
                     pid=int(site_process.pid) if site_process else 0,
                 )
 
@@ -341,17 +367,11 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
                     trace_data_dir=config.data_dir if config.startup_probe else None,
                 )
                 site_ready_elapsed_ms = int((api.time.perf_counter() - started_mono) * 1000)
-                api._append_startup_trace(
-                    config.data_dir,
-                    "desktop_site_ready",
-                    elapsedMs=site_ready_elapsed_ms,
-                    url=str(open_url),
-                )
+                _trace("desktop_site_ready", site_ready_elapsed_ms, url=str(open_url))
                 if bridge_process is None:
-                    api._append_startup_trace(
-                        config.data_dir,
+                    _trace(
                         "desktop_bridge_spawn_deferred_until_site_ready",
-                        elapsedMs=site_ready_elapsed_ms,
+                        site_ready_elapsed_ms,
                         url=str(open_url),
                     )
                     bridge_process = _start_desktop_bridge_process(
@@ -366,10 +386,9 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
                     )
                 strict_startup_gate = _strict_startup_gate(api, config)
                 gate_timeout_s = _bridge_gate_timeout_s(strict=strict_startup_gate)
-                api._append_startup_trace(
-                    config.data_dir,
+                _trace(
                     "desktop_bridge_startup_ready_wait_started",
-                    elapsedMs=int((api.time.perf_counter() - started_mono) * 1000),
+                    _launcher_elapsed_ms(api, started_mono),
                     bridgePort=int(config.bridge_port),
                     gateTimeoutMs=int(gate_timeout_s * 1000),
                     strict=bool(strict_startup_gate),
@@ -392,10 +411,9 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
                     )
                     if strict_startup_gate:
                         bridge_gate_state = "timeout"
-                        api._append_startup_trace(
-                            config.data_dir,
+                        _trace(
                             "desktop_bridge_startup_timeout",
-                            elapsedMs=int((api.time.perf_counter() - started_mono) * 1000),
+                            _launcher_elapsed_ms(api, started_mono),
                             reason=str(exc.reason or ""),
                             bridgePort=int(config.bridge_port),
                             url=str(open_url),
@@ -410,52 +428,33 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
                         )
                         raise
                     bridge_gate_state = "deferred"
-                    api._append_startup_trace(
-                        config.data_dir,
+                    _trace(
                         "desktop_bridge_gate_deferred",
-                        elapsedMs=int((api.time.perf_counter() - started_mono) * 1000),
+                        _launcher_elapsed_ms(api, started_mono),
                         reason=str(exc.reason or ""),
                         bridgePort=int(config.bridge_port),
                         gateTimeoutMs=int(gate_timeout_s * 1000),
                         url=str(open_url),
                         startupPhaseCount=len(phases),
                     )
-                api._append_startup_trace(
-                    config.data_dir,
+                _trace(
                     "desktop_bridge_startup_ready_wait_finished",
-                    elapsedMs=int((api.time.perf_counter() - started_mono) * 1000),
+                    _launcher_elapsed_ms(api, started_mono),
                     bridgePort=int(config.bridge_port),
                     state=str(bridge_gate_state),
                 )
-                api._append_startup_trace(
-                    config.data_dir,
+                _trace(
                     "desktop_bridge_ready_before_window"
                     if bridge_gate_state == "ready"
                     else "desktop_window_open_bridge_deferred",
-                    elapsedMs=int((api.time.perf_counter() - started_mono) * 1000),
+                    _launcher_elapsed_ms(api, started_mono),
                     bridgePort=int(config.bridge_port),
                 )
-                api._append_startup_trace(
-                    config.data_dir,
-                    "desktop_window_create_started",
-                    elapsedMs=site_ready_elapsed_ms,
+                _trace("desktop_window_create_started", site_ready_elapsed_ms)
+
+                record_browser_launch_trace = partial(
+                    _record_browser_launch_trace, api, started_mono, config.data_dir
                 )
-
-                trace_data_dir = config.data_dir
-
-                def _record_browser_launch_trace(
-                    event: str,
-                    event_mono: float,
-                    fields: dict[str, object],
-                    *,
-                    data_dir: Path = trace_data_dir,
-                ) -> None:
-                    api._append_startup_trace(
-                        data_dir,
-                        event,
-                        elapsedMs=max(0, int((float(event_mono) - started_mono) * 1000)),
-                        **fields,
-                    )
 
                 if config.no_browser:
                     launch_result = {
@@ -470,10 +469,9 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
                         "windowHwnd": 0,
                         "windowTitle": "",
                     }
-                    api._append_startup_trace(
-                        config.data_dir,
+                    _trace(
                         "desktop_browser_launch_selected",
-                        elapsedMs=int((api.time.perf_counter() - started_mono) * 1000),
+                        _launcher_elapsed_ms(api, started_mono),
                         mode="no-browser",
                         browser="",
                         browserPath="",
@@ -491,7 +489,7 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
                             env=browser_env,
                             data_dir=config.data_dir,
                             started_mono=started_mono,
-                            trace_hook=_record_browser_launch_trace,
+                            trace_hook=record_browser_launch_trace,
                         )
                         browser_process = (
                             launch_result.get("process")
@@ -522,10 +520,9 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
                 )
                 if not retry_ports:
                     raise
-                api._append_startup_trace(
-                    config.data_dir,
+                _trace(
                     "desktop_runtime_port_retry",
-                    elapsedMs=int((api.time.perf_counter() - started_mono) * 1000),
+                    _launcher_elapsed_ms(api, started_mono),
                     sitePort=int(config.site_port),
                     bridgePort=int(config.bridge_port),
                     error=str(exc),
@@ -549,10 +546,9 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
         if isinstance(spawn_started_at_mono, (int, float)):
             spawn_elapsed_ms = max(0, int((float(spawn_started_at_mono) - started_mono) * 1000))
         if isinstance(spawn_started_at_mono, (int, float)) and not launch_trace_events_emitted:
-            api._append_startup_trace(
-                config.data_dir,
+            _trace(
                 "desktop_browser_process_spawn_started",
-                elapsedMs=spawn_elapsed_ms,
+                spawn_elapsed_ms,
                 mode=launch_mode,
                 browser=str(launch_result.get("browserName") or ""),
                 browserPath=str(launch_result.get("browserPath") or ""),
@@ -584,15 +580,10 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
                 0, int((float(launch_accepted_at_mono) - started_mono) * 1000)
             )
         if not launch_trace_events_emitted:
-            api._append_startup_trace(
-                config.data_dir,
-                "desktop_window_created",
-                elapsedMs=accepted_elapsed_ms,
-            )
-            api._append_startup_trace(
-                config.data_dir,
+            _trace("desktop_window_created", accepted_elapsed_ms)
+            _trace(
                 "desktop_browser_launch_accepted",
-                elapsedMs=accepted_elapsed_ms,
+                accepted_elapsed_ms,
                 mode=launch_mode,
                 browser=str(launch_result.get("browserName") or ""),
                 browserPath=str(launch_result.get("browserPath") or ""),
@@ -604,18 +595,16 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
                 int(shell_window_shown_elapsed_ms),
             )
         if not config.no_browser and not launch_trace_events_emitted:
-            api._append_startup_trace(
-                config.data_dir,
+            _trace(
                 "desktop_browser_launch_selected",
-                elapsedMs=browser_launch_selected_elapsed_ms,
+                browser_launch_selected_elapsed_ms,
                 mode=launch_mode,
                 browser=str(launch_result.get("browserName") or ""),
                 browserPath=str(launch_result.get("browserPath") or ""),
             )
-        api._append_startup_trace(
-            config.data_dir,
+        _trace(
             "desktop_browser_launch_phase_diagnostics",
-            elapsedMs=shell_window_shown_elapsed_ms,
+            shell_window_shown_elapsed_ms,
             mode=launch_mode,
             browser=str(launch_result.get("browserName") or ""),
             browserPath=str(launch_result.get("browserPath") or ""),
@@ -659,10 +648,9 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
             timeout_s=0.5,
             require_desktop_mode=True,
         )
-        api._append_startup_trace(
-            config.data_dir,
+        _trace(
             "desktop_bridge_ready" if bridge_ready else "desktop_bridge_ready_deferred",
-            elapsedMs=int((api.time.perf_counter() - started_mono) * 1000),
+            _launcher_elapsed_ms(api, started_mono),
             bridgePort=int(config.bridge_port),
         )
         api.publish_success_marker_when_ready_async(
@@ -677,10 +665,9 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
                 launch_result.get("shellWindowEvent") or "desktop_shell_window_shown_inferred"
             )
         if not shell_window_event_emitted:
-            api._append_startup_trace(
-                config.data_dir,
+            _trace(
                 shell_window_event,
-                elapsedMs=shell_window_shown_elapsed_ms,
+                shell_window_shown_elapsed_ms,
                 mode=launch_mode,
                 browser=str(launch_result.get("browserName") or ""),
                 browserPath=str(launch_result.get("browserPath") or ""),
@@ -729,17 +716,15 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
             if not active_tasks:
                 break
             if _confirmed_active_work_shutdown_requested(config.data_dir, desktop_session_id):
-                api._append_startup_trace(
-                    config.data_dir,
+                _trace(
                     "desktop_confirmed_active_work_shutdown_requested",
-                    elapsedMs=int((api.time.perf_counter() - started_mono) * 1000),
+                    _launcher_elapsed_ms(api, started_mono),
                     desktopSessionId=desktop_session_id,
                     source="launcher_browser_loss",
                 )
-                api._append_startup_trace(
-                    config.data_dir,
+                _trace(
                     "desktop_confirmed_active_work_shutdown_cleanup",
-                    elapsedMs=int((api.time.perf_counter() - started_mono) * 1000),
+                    _launcher_elapsed_ms(api, started_mono),
                     reason=str(stop_reason or ""),
                     desktopSessionId=desktop_session_id,
                     activeTasks=active_tasks,
@@ -814,10 +799,9 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
                 f"Artifacts: {config.data_dir}\n"
                 f"Diagnostics: {diagnostics_path}\n"
             )
-            api._append_startup_trace(
-                config.data_dir,
+            _trace(
                 "desktop_runtime_fatal",
-                elapsedMs=int((api.time.perf_counter() - started_mono) * 1000),
+                _launcher_elapsed_ms(api, started_mono),
                 reason=stop_reason,
                 activeTasks=active_tasks,
                 bridgeHealthy=bool(bridge_healthy),
@@ -826,12 +810,7 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
             api._write_launch_diagnostics(config.data_dir, diagnostics_path.name, fatal_message)
             api.show_native_message("Baluffo closed unexpectedly", fatal_message)
             break
-        api._append_startup_trace(
-            config.data_dir,
-            "desktop_window_closed",
-            elapsedMs=int((api.time.perf_counter() - started_mono) * 1000),
-            reason=stop_reason,
-        )
+        _trace("desktop_window_closed", _launcher_elapsed_ms(api, started_mono), reason=stop_reason)
         # Launches BaluffoUpdater.exe on session stop — updater helper handoff.
         if stop_reason == "update_install_requested":
             api.launch_staged_update_helper(
@@ -848,10 +827,9 @@ def launch_desktop_app(config: DesktopRuntimeConfig) -> None:
             )
             api.write_startup_summary(config.data_dir / "startup-probe-summary.json", summary)
     except BaseException as exc:
-        api._append_startup_trace(
-            config.data_dir,
+        _trace(
             "desktop_launch_error",
-            elapsedMs=int((api.time.perf_counter() - started_mono) * 1000),
+            _launcher_elapsed_ms(api, started_mono),
             error=str(exc),
             errorType=type(exc).__name__,
         )
