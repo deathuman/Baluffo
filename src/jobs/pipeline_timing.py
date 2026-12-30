@@ -74,6 +74,87 @@ def percentile_ms(values: list[int], percentile: float) -> int:
     return int(ordered[index])
 
 
+_ADAPTER_FIELDS = "sourceCount durationMs fetchedCount keptCount errorCount zeroKeptCount".split()
+_LISTING_TIMEOUT_REASONS = frozenset(
+    {"listing_budget_exhausted", "listing_timeout", "listing_timeout_after_browser_fallback"}
+)
+
+
+def _raw_int(value: Any) -> int:
+    return int(value or 0)
+
+
+def _row_int(row: dict[str, Any], key: str) -> int:
+    return max(0, _raw_int(row.get(key)))
+
+
+def _detail_row_value(row: dict[str, Any], key: str) -> int:
+    return _raw_int(_detail_stats(_first_dict(row.get("details"))).get(key))
+
+
+def _detail_fetch_ms(row: dict[str, Any]) -> int:
+    return _raw_int(as_json_object(row.get("stageTimingsMs")).get("detailFetch"))
+
+
+def _source_row(row: dict[str, Any], clean_fn, *, detail_ms: int | None = None) -> dict[str, Any]:
+    return {
+        "name": clean_fn(row.get("name")),
+        "adapter": clean_fn(row.get("adapter")),
+        "durationMs": _row_int(row, "durationMs"),
+        **({"detailFetchMs": detail_ms} if detail_ms is not None else {}),
+        "keptCount": _row_int(row, "keptCount"),
+    }
+
+
+def _adapter_timing_row(
+    item: dict[str, int | str], rows: list[dict[str, Any]], clean_text_fn, percentile_ms_fn
+) -> dict[str, Any]:
+    adapter = str(item.get("adapter") or "custom")
+    return {
+        "adapter": adapter,
+        "sourceCount": _raw_int(item.get("sourceCount")),
+        "durationMs": _raw_int(item.get("durationMs")),
+        "medianDurationMs": percentile_ms_fn(
+            [
+                _row_int(row, "durationMs")
+                for row in rows
+                if (clean_text_fn(row.get("adapter")) or "custom") == adapter
+            ],
+            0.5,
+        ),
+        "fetchedCount": _raw_int(item.get("fetchedCount")),
+        "keptCount": _raw_int(item.get("keptCount")),
+        "errorCount": _raw_int(item.get("errorCount")),
+        "zeroKeptCount": _raw_int(item.get("zeroKeptCount")),
+    }
+
+
+def _static_detail_timing_summary(details: list[dict[str, Any]]) -> dict[str, int]:
+    waits, batches, fallbacks = (
+        sum(_detail_stat_int(detail, key) for detail in details)
+        for key in ("domain_gate_wait_ms", "detail_batch_count", "listing_browser_fallbacks")
+    )
+    adaptive_stops = sum(
+        1
+        for detail in details
+        if _detail_stat_int(detail, "detail_pages_skipped_by_adaptive_stop") > 0
+    )
+    timeout_stops = sum(
+        1
+        for detail in details
+        if str(_detail_stats(detail).get("listing_terminal_reason") or "").strip()
+        in _LISTING_TIMEOUT_REASONS
+    )
+    return {
+        "staticDomainGateWaitMs": int(waits),
+        "staticDetailBatchCount": int(batches),
+        "staticAdaptiveStops": int(adaptive_stops),
+        "staticListingTimeoutStops": int(timeout_stops),
+        # The detail key keeps its old name; the number it carries is attempts taken.
+        "staticListingBrowserFallbackAttempts": int(fallbacks),
+    }
+
+
 def build_runtime_timing_summary(
     source_reports: list[dict[str, Any]],
     *,
@@ -83,7 +164,7 @@ def build_runtime_timing_summary(
     percentile_ms_fn,
 ) -> dict[str, Any]:
     rows = json_object_rows(source_reports)
-    durations = [max(0, int(row.get("durationMs") or 0)) for row in rows]
+    durations = [_row_int(row, "durationMs") for row in rows]
     stage_keys = [
         "fetchAndParse",
         "listingFetch",
@@ -101,77 +182,37 @@ def build_runtime_timing_summary(
     for row in rows:
         stage_timings = as_json_object(row.get("stageTimingsMs"))
         for key in stage_keys:
-            stage_totals[key] += max(0, int(stage_timings.get(key) or 0))
+            stage_totals[key] += _row_int(stage_timings, key)
     adapter_totals: dict[str, dict[str, int | str]] = {}
     for row in rows:
         adapter_name = clean_text_fn(row.get("adapter")) or "custom"
         adapter_row = adapter_totals.setdefault(
-            adapter_name,
-            {
-                "adapter": adapter_name,
-                "sourceCount": 0,
-                "durationMs": 0,
-                "fetchedCount": 0,
-                "keptCount": 0,
-                "errorCount": 0,
-                "zeroKeptCount": 0,
-            },
+            adapter_name, {"adapter": adapter_name, **{key: 0 for key in _ADAPTER_FIELDS}}
         )
-        kept_count = max(0, int(row.get("keptCount") or 0))
-        adapter_row["sourceCount"] = int(adapter_row.get("sourceCount") or 0) + 1
-        adapter_row["durationMs"] = int(adapter_row.get("durationMs") or 0) + max(
-            0, int(row.get("durationMs") or 0)
-        )
-        adapter_row["fetchedCount"] = int(adapter_row.get("fetchedCount") or 0) + max(
-            0, int(row.get("fetchedCount") or 0)
-        )
-        adapter_row["keptCount"] = int(adapter_row.get("keptCount") or 0) + kept_count
-        if norm_text_fn(row.get("status")) == "error":
-            adapter_row["errorCount"] = int(adapter_row.get("errorCount") or 0) + 1
-        if kept_count <= 0:
-            adapter_row["zeroKeptCount"] = int(adapter_row.get("zeroKeptCount") or 0) + 1
-    adapter_timings = [
-        {
-            "adapter": str(item.get("adapter") or "custom"),
-            "sourceCount": int(item.get("sourceCount") or 0),
-            "durationMs": int(item.get("durationMs") or 0),
-            "medianDurationMs": percentile_ms_fn(
-                [
-                    max(0, int(row.get("durationMs") or 0))
-                    for row in rows
-                    if (clean_text_fn(row.get("adapter")) or "custom")
-                    == str(item.get("adapter") or "custom")
-                ],
-                0.5,
-            ),
-            "fetchedCount": int(item.get("fetchedCount") or 0),
-            "keptCount": int(item.get("keptCount") or 0),
-            "errorCount": int(item.get("errorCount") or 0),
-            "zeroKeptCount": int(item.get("zeroKeptCount") or 0),
+        kept_count = _row_int(row, "keptCount")
+        increments = {
+            "sourceCount": 1,
+            "durationMs": _row_int(row, "durationMs"),
+            "fetchedCount": _row_int(row, "fetchedCount"),
+            "keptCount": kept_count,
+            "errorCount": int(norm_text_fn(row.get("status")) == "error"),
+            "zeroKeptCount": int(kept_count <= 0),
         }
+        for key, increment in increments.items():
+            adapter_row[key] = _raw_int(adapter_row.get(key)) + increment
+
+    adapter_timings = [
+        _adapter_timing_row(item, rows, clean_text_fn, percentile_ms_fn)
         for item in adapter_totals.values()
     ]
     adapter_timings.sort(key=lambda item: int(item.get("durationMs") or 0), reverse=True)
     slowest_sources = [
         {
-            "name": clean_text_fn(row.get("name")),
-            "adapter": clean_text_fn(row.get("adapter")),
-            "durationMs": max(0, int(row.get("durationMs") or 0)),
-            "keptCount": max(0, int(row.get("keptCount") or 0)),
-            "detailPagesVisited": int(
-                as_json_object(_first_dict(row.get("details")).get("stats")).get(
-                    "detail_pages_visited"
-                )
-                or 0
-            ),
-            "detailYieldPct": int(
-                as_json_object(_first_dict(row.get("details")).get("stats")).get(
-                    "detail_yield_percent"
-                )
-                or 0
-            ),
+            **_source_row(row, clean_text_fn),
+            "detailPagesVisited": _detail_row_value(row, "detail_pages_visited"),
+            "detailYieldPct": _detail_row_value(row, "detail_yield_percent"),
         }
-        for row in sorted(rows, key=lambda item: int(item.get("durationMs") or 0), reverse=True)[
+        for row in sorted(rows, key=lambda item: _raw_int(item.get("durationMs")), reverse=True)[
             :10
         ]
     ]
@@ -181,47 +222,22 @@ def build_runtime_timing_summary(
         if int(value) > 0
     ][:5]
     high_cost_low_yield = [
-        {
-            "name": clean_text_fn(row.get("name")),
-            "adapter": clean_text_fn(row.get("adapter")),
-            "durationMs": max(0, int(row.get("durationMs") or 0)),
-            "keptCount": max(0, int(row.get("keptCount") or 0)),
-        }
+        _source_row(row, clean_text_fn)
         for row in sorted(
             [
                 row
                 for row in rows
-                if max(0, int(row.get("durationMs") or 0)) >= 20_000
-                and max(0, int(row.get("keptCount") or 0)) <= 1
+                if _row_int(row, "durationMs") >= 20_000 and _row_int(row, "keptCount") <= 1
             ],
-            key=lambda item: int(item.get("durationMs") or 0),
+            key=lambda item: _raw_int(item.get("durationMs")),
             reverse=True,
         )[:5]
     ]
     detail_heavy_sources = [
-        {
-            "name": clean_text_fn(row.get("name")),
-            "adapter": clean_text_fn(row.get("adapter")),
-            "durationMs": max(0, int(row.get("durationMs") or 0)),
-            "detailFetchMs": max(
-                0,
-                int(as_json_object(row.get("stageTimingsMs")).get("detailFetch") or 0),
-            ),
-            "keptCount": max(0, int(row.get("keptCount") or 0)),
-        }
+        _source_row(row, clean_text_fn, detail_ms=max(0, _detail_fetch_ms(row)))
         for row in sorted(
-            [
-                row
-                for row in rows
-                if max(
-                    0,
-                    int(as_json_object(row.get("stageTimingsMs")).get("detailFetch") or 0),
-                )
-                > 0
-            ],
-            key=lambda item: int(
-                as_json_object(item.get("stageTimingsMs")).get("detailFetch") or 0
-            ),
+            [row for row in rows if max(0, _detail_fetch_ms(row)) > 0],
+            key=_detail_fetch_ms,
             reverse=True,
         )[:10]
     ]
@@ -232,31 +248,6 @@ def build_runtime_timing_summary(
         for first_detail in [_first_dict(row.get("details"))]
         if first_detail
     ]
-    static_domain_gate_wait_ms = sum(
-        _detail_stat_int(detail, "domain_gate_wait_ms") for detail in static_detail_rows
-    )
-    static_detail_batch_count = sum(
-        _detail_stat_int(detail, "detail_batch_count") for detail in static_detail_rows
-    )
-    static_adaptive_stops = sum(
-        1
-        for detail in static_detail_rows
-        if _detail_stat_int(detail, "detail_pages_skipped_by_adaptive_stop") > 0
-    )
-    static_listing_timeout_stops = sum(
-        1
-        for detail in static_detail_rows
-        if str(_detail_stats(detail).get("listing_terminal_reason") or "").strip()
-        in {
-            "listing_budget_exhausted",
-            "listing_timeout",
-            "listing_timeout_after_browser_fallback",
-        }
-    )
-    # The detail key keeps its old name; the number it carries is attempts taken.
-    static_listing_browser_fallback_attempts = sum(
-        _detail_stat_int(detail, "listing_browser_fallbacks") for detail in static_detail_rows
-    )
     return {
         "totalDurationMs": int(sum(durations)),
         "wallClockDurationMs": max(0, int(wall_clock_duration_ms or 0)),
@@ -269,9 +260,5 @@ def build_runtime_timing_summary(
         "highCostLowYieldSources": high_cost_low_yield,
         "detailHeavySources": detail_heavy_sources,
         "slowestSources": slowest_sources,
-        "staticDomainGateWaitMs": int(static_domain_gate_wait_ms),
-        "staticDetailBatchCount": int(static_detail_batch_count),
-        "staticAdaptiveStops": int(static_adaptive_stops),
-        "staticListingTimeoutStops": int(static_listing_timeout_stops),
-        "staticListingBrowserFallbackAttempts": int(static_listing_browser_fallback_attempts),
+        **_static_detail_timing_summary(static_detail_rows),
     }
