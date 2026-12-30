@@ -10,7 +10,7 @@ from src.jobs.adapters.static_detail_heuristics import (
     process_detail_html,
 )
 from src.jobs.adapters.static_scrapy import _normalize_job
-from src.jobs.common.non_job_rows import looks_like_non_job_link
+from src.jobs.common.non_job_rows import looks_like_non_job_link, looks_like_non_job_title
 from src.jobs.page_gating import (
     looks_like_job_title_candidate,
     looks_like_server_template_artifact,
@@ -380,6 +380,10 @@ def test_shared_role_hints_keep_legal_and_scrum_master_jobs(title: str) -> None:
 
 def test_cjk_recruiter_role_is_not_ui_noise() -> None:
     assert not looks_like_static_parser_noise_title("採用担当（新卒／キャリア）*正社員・契約社員")
+
+
+def test_social_hiring_announcement_is_not_generic_non_job_title() -> None:
+    assert not looks_like_non_job_title("We're hiring a Technical Artist at Nebula Games")
 
 
 def test_fragment_links_are_shared_non_job_links() -> None:

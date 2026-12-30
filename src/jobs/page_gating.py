@@ -29,6 +29,7 @@ from src.jobs.common.non_job_rows import (
     NON_JOB_TITLE_LABELS,
     is_non_job_provider_row,
     looks_like_non_job_title,
+    looks_like_section_header_title,
 )
 from src.jobs.text_utils import clean_text
 from src.scrapers import domain_profiles
@@ -138,7 +139,7 @@ def looks_like_job_title_candidate(text: str) -> bool:
         return False
     if any(phrase in lowered for phrase in JOB_TITLE_CAMPAIGN_NOISE_PHRASES):
         return False
-    if looks_like_non_job_title(text):
+    if looks_like_non_job_title(text) or looks_like_section_header_title(text):
         return False
     return any(token in lowered for token in JOB_TITLE_HINT_TOKENS)
 
@@ -153,7 +154,7 @@ def looks_like_static_parser_noise_title(text: str) -> bool:
         return True
     if looks_like_server_template_artifact(text):
         return True
-    if looks_like_non_job_title(text):
+    if looks_like_non_job_title(text) or looks_like_section_header_title(text):
         return True
     if any(
         fragment in lowered

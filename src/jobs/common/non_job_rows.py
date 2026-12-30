@@ -40,6 +40,7 @@ __all__ = [
     "looks_like_nav_or_cta_label",
     "looks_like_non_job_link",
     "looks_like_non_job_title",
+    "looks_like_section_header_title",
     "repair_gamejobs_company",
     "repair_hostname_company",
     "repair_linktree_row",
@@ -103,9 +104,10 @@ _COOKIE_LEGAL_TITLE_RE = re.compile(
     r")"
 )
 # Single navigation/CTA title pattern for variable labels. Exact labels live in
-# NON_JOB_TITLE_LABELS below; this pattern covers labelled controls and
-# section-header phrases that carry extra words ("We're Hiring Designers",
-# "Open Roles - Art").
+# NON_JOB_TITLE_LABELS below; this pattern covers labelled controls and nav
+# phrases that are never job titles. Section-header phrases ("We're Hiring
+# Designers", "Open Roles - Art") stay in the static parser gate below so
+# social/feed posts like "We're hiring a Technical Artist at ..." stay valid.
 _NAV_CTA_TITLE_RE = re.compile(
     r"(?i)(?:^(?:"
     r"talent\s+community"
@@ -121,14 +123,19 @@ _NAV_CTA_TITLE_RE = re.compile(
     r"|haven(?:'|’)?t\s+found\s+a\s+role(?:\s+for\s+you)?\s*\??"
     r")\s*$"
     r"|.*\b(?:"
+    r"about\s+us|採用情報"
+    r"|odpowiedz\s+na\s+ofertę|weiterlesen|wczytaj\s+więcej"
+    r")\b.*)"
+)
+_SECTION_HEADER_TITLE_RE = re.compile(
+    r"(?i).*\b(?:"
     r"we\s+are\s+hiring|we(?:'|’|\s)re\s+hiring|now\s+hiring"
     r"|join\s+(?:our|the)\s+team|join\s+us|our\s+team"
     r"|open\s+roles?|open\s+positions?|current\s+openings?|job\s+openings?"
     r"|available\s+positions?|see\s+all\s+roles?|all\s+roles?|browse\s+roles?"
     r"|explore\s+roles?|career\s+opportunit(?:y|ies)"
-    r"|life\s+at|work\s+at|careers\s+at|about\s+us|採用情報"
-    r"|odpowiedz\s+na\s+ofertę|weiterlesen|wczytaj\s+więcej"
-    r")\b.*)"
+    r"|life\s+at|work\s+at|careers\s+at"
+    r")\b.*"
 )
 _ARTICLE_TITLE_RE = re.compile(
     r"(?i)(?:"
@@ -1282,6 +1289,12 @@ def looks_like_nav_or_cta_label(title: Any) -> bool:
     if folded in NON_JOB_TITLE_LABELS or _normalized_title_key(raw) in NON_JOB_TITLE_LABELS:
         return True
     return bool(_NAV_CTA_TITLE_RE.search(raw))
+
+
+def looks_like_section_header_title(title: Any) -> bool:
+    """True for static section-header phrasing such as "Open Roles" or "We're Hiring"."""
+    raw = clean_text(title)
+    return bool(raw and _SECTION_HEADER_TITLE_RE.search(raw))
 
 
 def contains_nav_or_cta_label(text: Any) -> bool:
