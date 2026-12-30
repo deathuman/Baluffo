@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 
 from src.jobs.adapters.plugins.static._runner import static_list_only_leaf
+from src.jobs.page_gating import looks_like_static_parser_noise_title
 
 # Squarespace careers page: each posting is an <h2><strong>POSITION: ...</strong></h2>
 # block with no per-role detail link. Blocks are split only on "POSITION:" headings:
@@ -14,20 +15,6 @@ _BLOCK_SEP = re.compile(r"(?is)(?=<h2[^>]*><strong>POSITION:)")
 # from the capture so titles and anchor slugs carry the clean role name.
 _TITLE_RE = re.compile(r"(?is)<h2[^>]*><strong>POSITION:\s*(.*?)</strong></h2>")
 
-
-def _is_speculative(title: str) -> bool:
-    lowered = title.casefold()
-    return any(
-        token in lowered
-        for token in (
-            "initiativbewerbung",
-            "initiative application",
-            "spontaneous",
-            "speculative",
-        )
-    )
-
-
 # Defensive: the speculative INITIATIVBEWERBUNG block is never a split point, but
 # drop it explicitly in case the page markup order ever changes.
 _SPEC, can_handle, run = static_list_only_leaf(
@@ -37,5 +24,5 @@ _SPEC, can_handle, run = static_list_only_leaf(
     identities=("a4vr.com", "www.a4vr.com"),
     block_sep=_BLOCK_SEP,
     title_re=_TITLE_RE,
-    row_filter=lambda row: not _is_speculative(row.get("title") or ""),
+    row_filter=lambda row: not looks_like_static_parser_noise_title(row.get("title") or ""),
 )

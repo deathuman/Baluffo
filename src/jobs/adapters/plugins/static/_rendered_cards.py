@@ -42,9 +42,20 @@ from src.jobs.adapters.static_runtime_support import (
     safe_page_urljoin,
 )
 from src.jobs.common.browser_fallback_policy import browser_fallback_block_reason
-from src.jobs.common.non_job_rows import looks_like_non_job_link
+from src.jobs.common.non_job_rows import (
+    NON_JOB_CTA_LABELS,
+    contains_nav_or_cta_label,
+    looks_like_nav_or_cta_label,
+    looks_like_non_job_link,
+    looks_like_non_job_title,
+)
 from src.jobs.models import RawJob
-from src.jobs.page_gating import classify_job_page, looks_like_static_parser_noise_title
+from src.jobs.page_gating import (
+    JOB_TITLE_CAMPAIGN_NOISE_PHRASES,
+    classify_job_page,
+    looks_like_job_title_candidate,
+    looks_like_static_parser_noise_title,
+)
 from src.jobs.text_utils import clean_text, normalize_url
 
 _EXPECTED_RENDERED_CARD_FETCH_EXCEPTIONS = (OSError, RuntimeError, ValueError)
@@ -101,33 +112,6 @@ _RENDERED_CARD_HOSTS = frozenset(
     }
 )
 
-_IGNORED_TOKENS = frozenset(
-    {
-        "apply",
-        "apply now",
-        "details",
-        "learn more",
-        "read more",
-        "view job",
-        "view details",
-        "more details",
-        "open positions",
-        "open positions ›",
-        "open positions ->",
-    }
-)
-_CTA_TOKENS = frozenset(
-    {
-        "apply",
-        "apply now",
-        "details",
-        "learn more",
-        "read more",
-        "view job",
-        "view details",
-        "more details",
-    }
-)
 _JOB_HINT_TOKENS = frozenset(
     {
         "job",
@@ -155,109 +139,6 @@ _OPEN_POSITION_HINTS = frozenset(
     }
 )
 
-_TITLE_CAMPAIGN_NOISE_PHRASES = (
-    "internships at",
-    "student and recent graduates",
-    "students and recent graduates",
-    "explore internship and apprenticeship roles",
-    "apprenticeship roles across exciting teams",
-    "across exciting teams including",
-)
-_JOB_TITLE_HINT_TOKENS = frozenset(
-    {
-        "artist",
-        "designer",
-        "engineer",
-        "programmer",
-        "developer",
-        "manager",
-        "director",
-        "producer",
-        "scrum master",
-        "specialist",
-        "analyst",
-        "scientist",
-        "writer",
-        "animator",
-        "coordinator",
-        "recruiter",
-        "architect",
-        "consultant",
-        "assistant",
-        "lead",
-        "principal",
-        "intern",
-        "technician",
-        "technical",
-        "qa",
-        "quality assurance",
-        "operations",
-        "marketing",
-        "community",
-        "data",
-        "security",
-        "devops",
-        "infrastructure",
-        "finance",
-        "legal",
-        "counsel",
-        "attorney",
-        "lawyer",
-        "paralegal",
-        "hr",
-        "talent",
-        "mobile",
-        "web",
-        "backend",
-        "frontend",
-        "full stack",
-        "fullstack",
-        "ui",
-        "ux",
-        "audio",
-        "content",
-        "training",
-        "sales",
-        "account",
-        "partnership",
-        "research",
-        "software",
-        "systems",
-        "localization",
-        "monetization",
-        "retention",
-    }
-)
-_NON_JOB_TITLE_EXACT_TOKENS = frozenset(
-    {
-        "about",
-        "art",
-        "blog",
-        "career",
-        "careers",
-        "contact",
-        "games",
-        "home",
-        "join us",
-        "news",
-        "privacy",
-        "products",
-        "search faq",
-        "support",
-        "tech",
-        "terms",
-    }
-)
-_NON_JOB_TITLE_PHRASE_TOKENS = frozenset(
-    {
-        "about us",
-        "all games",
-        "cookie policy",
-        "cookies policy",
-        "our games",
-        "privacy policy",
-    }
-)
 _JOB_URL_HINT_TOKENS = (
     "jobs.ashbyhq.com",
     "/job/",
@@ -447,7 +328,7 @@ def _normalize_title_candidate(text: str) -> str:
     if not candidate:
         return ""
     lower = candidate.lower()
-    if lower in _IGNORED_TOKENS:
+    if lower in NON_JOB_CTA_LABELS:
         return ""
     if "placeholder" in lower:
         candidate = candidate.split("Placeholder", 1)[0].strip()
@@ -465,9 +346,9 @@ def _normalize_title_candidate(text: str) -> str:
     candidate = clean_text(candidate)
     candidate = _strip_leading_posted_date_prefix(candidate)
     lowered = candidate.lower()
-    if any(phrase in lowered for phrase in _TITLE_CAMPAIGN_NOISE_PHRASES):
+    if any(phrase in lowered for phrase in JOB_TITLE_CAMPAIGN_NOISE_PHRASES):
         return ""
-    return "" if candidate.lower() in _IGNORED_TOKENS else candidate
+    return "" if lowered in NON_JOB_CTA_LABELS else candidate
 
 
 def _strip_leading_posted_date_prefix(text: str) -> str:
@@ -480,7 +361,7 @@ def _strip_leading_posted_date_prefix(text: str) -> str:
     remainder = clean_text(candidate[match.end() :])
     if not remainder:
         return candidate
-    if _looks_like_job_title(remainder):
+    if looks_like_job_title_candidate(remainder):
         return remainder
     return candidate
 
@@ -511,11 +392,11 @@ def _pick_structured_cell_title(anchor_body: str) -> str:
     for candidate in _extract_structured_cell_texts(anchor_body):
         normalized = _normalize_title_candidate(candidate)
         lowered = normalized.lower()
-        if not normalized or lowered in _IGNORED_TOKENS:
+        if not normalized or looks_like_non_job_title(normalized):
             continue
-        if _looks_like_title_metadata(lowered) or _looks_like_non_job_title(lowered):
+        if _looks_like_title_metadata(lowered):
             continue
-        if _looks_like_job_title(normalized):
+        if looks_like_job_title_candidate(normalized):
             return normalized
     return ""
 
@@ -532,7 +413,11 @@ def _pick_line_title(lines: list[str]) -> str:
     for line in lines:
         candidate = _normalize_title_candidate(line)
         lower = candidate.lower()
-        if candidate and lower not in _IGNORED_TOKENS and not _looks_like_title_metadata(lower):
+        if (
+            candidate
+            and not looks_like_non_job_title(candidate)
+            and not _looks_like_title_metadata(lower)
+        ):
             return candidate
     return ""
 
@@ -543,7 +428,7 @@ def _pick_location_and_terms(lines: list[str], title: str) -> tuple[str, str, st
     contract_type = ""
     for line in lines:
         candidate = clean_text(strip_html_text(line))
-        if not candidate or candidate == title or candidate.lower() in _IGNORED_TOKENS:
+        if not candidate or candidate == title or looks_like_non_job_title(candidate):
             continue
         lower = candidate.lower()
         normalized = re.sub(r"[\s_-]+", " ", lower).strip()
@@ -568,11 +453,9 @@ def _pick_location_and_terms(lines: list[str], title: str) -> tuple[str, str, st
 
 def _looks_like_location_cell(text: str) -> bool:
     candidate = clean_text(text)
-    if not candidate or candidate.lower() in _IGNORED_TOKENS:
+    if not candidate or looks_like_non_job_title(candidate):
         return False
     lowered = candidate.lower()
-    if lowered in _NON_JOB_TITLE_EXACT_TOKENS or lowered in _NON_JOB_TITLE_PHRASE_TOKENS:
-        return False
     normalized = re.sub(r"[\s_-]+", " ", lowered).strip()
     if normalized in {"full", "part"}:
         return False
@@ -580,7 +463,7 @@ def _looks_like_location_cell(text: str) -> bool:
         return False
     city, country, work_type = parse_generic_location_fields(candidate)
     if city or country:
-        if any(token in lowered for token in _JOB_TITLE_HINT_TOKENS) and not any(
+        if looks_like_job_title_candidate(candidate) and not any(
             delimiter in candidate for delimiter in (",", "/", "-")
         ):
             return False
@@ -602,7 +485,7 @@ def _parse_structured_locations(
     location_candidates: list[str] = []
     for candidate in structured_cells[1:]:
         candidate = clean_text(candidate)
-        if not candidate or candidate == title or candidate.lower() in _IGNORED_TOKENS:
+        if not candidate or candidate == title or looks_like_non_job_title(candidate):
             continue
         lower = candidate.lower()
         normalized = re.sub(r"[\s_-]+", " ", lower).strip()
@@ -633,6 +516,7 @@ def _pick_job_anchor(
     *,
     href_tokens: tuple[str, ...],
     allow_any_anchor: bool,
+    page_url: str,
 ) -> dict[str, str] | None:
     if not anchors:
         return None
@@ -643,14 +527,18 @@ def _pick_job_anchor(
         haystack = f"{href} {text}".lower()
         if not href:
             return (-999, -999)
-        if any(token in haystack for token in ("privacy", "terms", "cookie", "mailto:", "tel:")):
+        if href.lower().startswith(("mailto:", "tel:")):
+            return (-999, -999)
+        if looks_like_non_job_link(href) or looks_like_non_job_link(
+            safe_page_urljoin(page_url, href)
+        ):
             return (-999, -999)
         score = 0
         if any(token in haystack for token in href_tokens):
             score += 10
         if any(token in haystack for token in _JOB_HINT_TOKENS):
             score += 5
-        if any(token in haystack for token in _CTA_TOKENS):
+        if looks_like_nav_or_cta_label(text):
             score += 3
         return (score, len(haystack))
 
@@ -659,24 +547,6 @@ def _pick_job_anchor(
     if best and _score(best)[0] > 0:
         return best
     return None
-
-
-def _looks_like_job_title(title: str) -> bool:
-    lowered = clean_text(title).lower()
-    if not lowered or lowered in _IGNORED_TOKENS:
-        return False
-    if any(phrase in lowered for phrase in _TITLE_CAMPAIGN_NOISE_PHRASES):
-        return False
-    return any(token in lowered for token in _JOB_TITLE_HINT_TOKENS)
-
-
-def _looks_like_non_job_title(title: str) -> bool:
-    lowered = clean_text(title).lower()
-    if not lowered:
-        return False
-    if lowered in _NON_JOB_TITLE_EXACT_TOKENS:
-        return True
-    return any(token in lowered for token in _NON_JOB_TITLE_PHRASE_TOKENS)
 
 
 def _has_job_entry_evidence(
@@ -693,15 +563,17 @@ def _has_job_entry_evidence(
     href_lower = clean_text(href).lower()
     anchor_lower = clean_text(anchor_text).lower()
     block_lower = clean_text(block_text).lower()
-    title_lower = clean_text(title).lower()
-    title_is_job_like = _looks_like_job_title(title_lower)
+    title_is_job_like = looks_like_job_title_candidate(title)
+    anchor_is_cta = looks_like_nav_or_cta_label(anchor_lower)
     if not href_lower:
         return False
     href_has_job_signal = any(token in href_lower for token in href_tokens) or any(
         token in href_lower for token in _JOB_URL_HINT_TOKENS
     )
     open_position_block = any(token in block_lower for token in _OPEN_POSITION_HINTS)
-    if _looks_like_non_job_title(title_lower):
+    # "Art" and "Tech" are valid Tether category cards only when the block carries
+    # an open-position count and a job link; on generic site cards they are nav.
+    if looks_like_non_job_title(title) or clean_text(title).casefold() in {"art", "tech"}:
         return bool(open_position_block and href_has_job_signal)
     if href_has_job_signal:
         return True
@@ -715,14 +587,14 @@ def _has_job_entry_evidence(
             or bool(location)
             or bool(work_type)
             or bool(contract_type)
-            or any(token in anchor_lower for token in _CTA_TOKENS)
+            or anchor_is_cta
         )
     if title_is_job_like and (
         href_has_job_signal
         or bool(location)
         or bool(work_type)
         or bool(contract_type)
-        or any(token in anchor_lower for token in _CTA_TOKENS)
+        or anchor_is_cta
     ):
         return True
     return False
@@ -793,7 +665,7 @@ def _rendered_card_location_fields(
 def _rendered_location_hint(lines: list[str], title: str) -> str:
     for line in lines:
         candidate = clean_text(strip_html_text(line))
-        if not candidate or candidate == title or candidate.lower() in _IGNORED_TOKENS:
+        if not candidate or candidate == title or looks_like_non_job_title(candidate):
             continue
         if site_text_location_reason(candidate):
             continue
@@ -819,7 +691,7 @@ def _append_rendered_anchor_candidate(
     href = clean_text(anchor.get("href"))
     if not href:
         return
-    if href.startswith("#"):
+    if looks_like_non_job_link(href):
         return
     link = normalize_url(safe_page_urljoin(page_url, href))
     if not link or link in seen_links or looks_like_non_job_link(link):
@@ -874,7 +746,10 @@ def _rendered_card_block_has_candidates(block_text: str, *, allow_any_anchor: bo
         return False
     if allow_any_anchor:
         return True
-    return any(token in block_text.lower() for token in _JOB_HINT_TOKENS | _CTA_TOKENS)
+    lowered = block_text.lower()
+    return any(token in lowered for token in _JOB_HINT_TOKENS) or contains_nav_or_cta_label(
+        block_text
+    )
 
 
 _RenderedAnchorEntry = tuple[dict[str, str], int, int]
@@ -885,6 +760,7 @@ def _rendered_card_anchor_candidates(
     *,
     href_tokens: tuple[str, ...],
     allow_any_anchor: bool,
+    page_url: str,
 ) -> list[_RenderedAnchorEntry]:
     """The anchors to read, each still paired with its span in the block."""
     if allow_any_anchor:
@@ -893,6 +769,7 @@ def _rendered_card_anchor_candidates(
         [entry[0] for entry in entries],
         href_tokens=href_tokens,
         allow_any_anchor=allow_any_anchor,
+        page_url=page_url,
     )
     return [entry for entry in entries if entry[0] is anchor] if anchor else []
 
@@ -930,6 +807,7 @@ def _scan_rendered_card_blocks(
                 entries,
                 href_tokens=href_tokens,
                 allow_any_anchor=allow_any_anchor,
+                page_url=page_url,
             ):
                 _raise_if_rendered_deadline_exhausted(deadline_monotonic)
                 if oversized_block:

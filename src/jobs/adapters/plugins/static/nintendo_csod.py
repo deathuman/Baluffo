@@ -19,22 +19,12 @@ from src.jobs.adapters.static_runtime_support import (
     safe_page_urljoin,
 )
 from src.jobs.models import RawJob
+from src.jobs.page_gating import looks_like_static_parser_noise_title
 from src.jobs.text_utils import clean_text, normalize_url
 
 _EXPECTED_NINTENDO_CSOD_FETCH_EXCEPTIONS = (OSError, RuntimeError, ValueError)
 
 _HOSTS = frozenset({"jobs.nintendo.de", "nintendoeurope.csod.com"})
-_IGNORED_TOKENS = frozenset(
-    {
-        "apply",
-        "details",
-        "learn more",
-        "read more",
-        "view job",
-        "view details",
-        "more details",
-    }
-)
 _ANCHOR_RE = re.compile(
     r"(?is)<a\b(?P<attrs>[^>]*)href\s*=\s*(?P<quote>[\"\'])(?P<href>.*?)(?P=quote)(?P<tail>[^>]*)>(?P<body>.*?)</a>"
 )
@@ -56,16 +46,16 @@ def _window(text: str, start: int, end: int, *, pad: int = 2000) -> str:
 
 def _pick_title(window_before: str, window: str, anchor_body: str) -> str:
     title = clean_text(strip_html_text(anchor_body))
-    if title and title.lower() not in _IGNORED_TOKENS:
+    if title and not looks_like_static_parser_noise_title(title):
         return title
     headings = list(re.finditer(r"(?is)<h[1-6]\b[^>]*>(.*?)</h[1-6]>", window_before or ""))
     for match in reversed(headings):
         heading = clean_text(strip_html_text(match.group(1) or ""))
-        if heading and heading.lower() not in _IGNORED_TOKENS:
+        if heading and not looks_like_static_parser_noise_title(heading):
             return heading
     for line in html_fragment_lines(window):
         heading = clean_text(line)
-        if not heading or heading.lower() in _IGNORED_TOKENS:
+        if not heading or looks_like_static_parser_noise_title(heading):
             continue
         if heading.lower().startswith(("location", "term", "type", "contract")):
             continue
@@ -88,7 +78,7 @@ def _nintendo_title_from_li(li_html: str) -> str:
         return clean_text(strip_html_text(title_match.group(1) or ""))
     for line in html_fragment_lines(li_html):
         candidate = clean_text(line)
-        if candidate and candidate.lower() not in _IGNORED_TOKENS:
+        if candidate and not looks_like_static_parser_noise_title(candidate):
             return candidate
     return ""
 
@@ -201,7 +191,7 @@ def _nintendo_anchor_terms(lines: list[str], title: str) -> tuple[str, str, str]
     contract_type = ""
     for line in lines:
         lower = line.lower()
-        if line == title or line.lower() in _IGNORED_TOKENS:
+        if line == title or looks_like_static_parser_noise_title(line):
             continue
         if not location and ("," in line or "germany" in lower or "netherlands" in lower):
             location = line

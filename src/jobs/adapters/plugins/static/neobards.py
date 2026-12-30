@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from urllib.parse import urljoin
 
 from src.jobs.adapters.html_parsers import iter_anchor_fragments
@@ -12,7 +11,9 @@ from src.jobs.adapters.plugins.static._runner import (
 )
 from src.jobs.adapters.plugins.types import AdapterPluginContext
 from src.jobs.adapters.provider_parsers import normalize_location_details
+from src.jobs.common.non_job_rows import looks_like_non_job_link
 from src.jobs.models import RawJob
+from src.jobs.page_gating import looks_like_static_parser_noise_title
 from src.jobs.text_utils import clean_text
 
 _SPEC = SimpleStaticPlugin(
@@ -20,8 +21,6 @@ _SPEC = SimpleStaticPlugin(
     default_company="NeoBards",
     parser_stale_hint="neobards_listing_present_but_plugin_empty",
 )
-
-_NEOBARDS_NAV_HREF = re.compile(r"/(?:zh-hant|ja)(?:/|$)|/careers?/?$", re.IGNORECASE)
 
 
 def can_handle(ctx: AdapterPluginContext) -> bool:
@@ -33,20 +32,20 @@ def _parse_html(ctx: SimpleStaticContext) -> list[RawJob]:
     seen: set[str] = set()
     for anchor in iter_anchor_fragments(ctx.html or ""):
         href = clean_text(anchor.get("href"))
-        if not href or _NEOBARDS_NAV_HREF.search(href):
+        if not href or looks_like_non_job_link(href):
             continue
         # Job anchors carry a "Link to:" title attribute; nav/language links do not.
         attrs_text = clean_text(anchor.get("attrs") or "")
         if "link to:" not in attrs_text.lower():
             continue
         link = clean_text(urljoin(ctx.page_url, href))
-        if not link or link in seen:
+        if not link or link in seen or looks_like_non_job_link(link):
             continue
         lines = [
             clean_text(line) for line in (anchor.get("body") or "").splitlines() if clean_text(line)
         ]
         title = lines[0] if lines else ""
-        if not title or len(title) < 4:
+        if not title or len(title) < 4 or looks_like_static_parser_noise_title(title):
             continue
         location = lines[1] if len(lines) > 1 else ""
         location_details = normalize_location_details(location)

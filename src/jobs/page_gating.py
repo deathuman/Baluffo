@@ -23,50 +23,16 @@ from src.jobs.adapters.html_parsers import (
     strip_html_text,
 )
 from src.jobs.common.no_openings import contains_no_openings_marker
-from src.jobs.common.non_job_rows import is_non_job_provider_row, looks_like_non_job_title
+from src.jobs.common.non_job_rows import (
+    GENERIC_NON_OPENING_TITLE_PHRASES,
+    JOB_TITLE_HINT_TOKENS,
+    NON_JOB_TITLE_LABELS,
+    is_non_job_provider_row,
+    looks_like_non_job_title,
+)
 from src.jobs.text_utils import clean_text
 from src.scrapers import domain_profiles
 from src.url_hosts import host_matches_domain
-
-_REGULAR_PAGE_TOKENS = (
-    "about",
-    "about us",
-    "contact",
-    "contact us",
-    "blog",
-    "news",
-    "press",
-    "press kit",
-    "media kit",
-    "privacy",
-    "privacy policy",
-    "terms",
-    "terms of use",
-    "home",
-    "careers",
-    "career",
-    "support",
-    "help",
-    "faq",
-    "games",
-    "all games",
-    "product",
-    "products",
-    "documentation",
-    "docs",
-    "api reference",
-    "changelog",
-    "status",
-    "legal",
-    "cookies",
-    "cookie policy",
-    "imprint",
-    "company",
-    "our story",
-    "who we are",
-    "investors",
-    "investor relations",
-)
 
 _JOB_CARD_MARKERS = (
     "job-card",
@@ -132,92 +98,13 @@ _JOB_LISTING_HREF_HINTS = (
     "jobs.recruitee.com",
 )
 
-_JOB_TITLE_HINT_TOKENS = (
-    "artist",
-    "designer",
-    "engineer",
-    "role",
-    "programmer",
-    "developer",
-    "manager",
-    "director",
-    "producer",
-    "scrum master",
-    "specialist",
-    "analyst",
-    "scientist",
-    "writer",
-    "animator",
-    "coordinator",
-    "recruiter",
-    "architect",
-    "consultant",
-    "assistant",
-    "lead",
-    "principal",
-    "intern",
-    "technician",
-    "technical",
-    "qa",
-    "quality assurance",
-    "operations",
-    "marketing",
-    "community",
-    "data",
-    "security",
-    "devops",
-    "infrastructure",
-    "finance",
-    "legal",
-    "counsel",
-    "attorney",
-    "lawyer",
-    "paralegal",
-    "hr",
-    "talent",
-    "mobile",
-    "web",
-    "backend",
-    "frontend",
-    "full stack",
-    "fullstack",
-    "ui",
-    "ux",
-    "audio",
-    "content",
-    "training",
-    "sales",
-    "account",
-    "partnership",
-    "research",
-    "software",
-    "systems",
-    "localization",
-    "monetization",
-    "retention",
-)
-
-_JOB_TITLE_CAMPAIGN_NOISE_PHRASES = (
+JOB_TITLE_CAMPAIGN_NOISE_PHRASES = (
     "student and recent graduates",
     "students and recent graduates",
     "explore internship and apprenticeship roles",
     "apprenticeship roles across exciting teams",
     "across exciting teams including",
-)
-
-_GENERIC_NON_OPENING_TITLE_PHRASES = (
-    "general application",
-    "general interest",
-    "initiativbewerbung",
-    "initiative application",
-    "open application",
-    "speculative application",
-    "speculative applications",
-    "spontaneous application",
-    "spontaneous applications",
-    "student application",
-    "talent pool",
-    "xsolla school",
+    "internships at",
 )
 
 
@@ -249,9 +136,11 @@ def looks_like_job_title_candidate(text: str) -> bool:
     lowered = _lower(text)
     if not lowered or lowered in {"job", "jobs", "career", "careers"}:
         return False
-    if any(phrase in lowered for phrase in _JOB_TITLE_CAMPAIGN_NOISE_PHRASES):
+    if any(phrase in lowered for phrase in JOB_TITLE_CAMPAIGN_NOISE_PHRASES):
         return False
-    return any(token in lowered for token in _JOB_TITLE_HINT_TOKENS)
+    if looks_like_non_job_title(text):
+        return False
+    return any(token in lowered for token in JOB_TITLE_HINT_TOKENS)
 
 
 def looks_like_static_parser_noise_title(text: str) -> bool:
@@ -284,8 +173,6 @@ def looks_like_static_parser_noise_title(text: str) -> bool:
             "='",
         )
     ):
-        return True
-    if _looks_like_nav_or_ui_title(lowered):
         return True
     return _looks_like_invalid_short_title(text)
 
@@ -468,72 +355,6 @@ def registry_asset_page_audit(rows: Any) -> dict[str, Any]:
     }
 
 
-_NAV_OR_UI_TITLE_TOKENS = frozenset(
-    {
-        "about",
-        "about us",
-        "blog",
-        "career",
-        "careers",
-        "contact",
-        "contact us",
-        "faq",
-        "home",
-        "jobs",
-        "join us",
-        "learn more",
-        "login",
-        "news",
-        "on-site",
-        "privacy",
-        "read more",
-        "recruit",
-        "register",
-        "requirements",
-        "sign in",
-        "sign up",
-        "support",
-        "terms",
-        "homepage",
-        "get recommendations",
-        "next >>",
-        "next &gt;&gt;",
-        "next »",
-        "previous <<",
-        "previous &lt;&lt;",
-        "see all open roles",
-        "share this role",
-        "share this role:",
-        "startseite",
-        "odpowiedz na ofertę",
-        "weiterlesen",
-        "联系我们",
-        "首頁",
-        "首页",
-        "重置",
-        "홈",
-        "또는",
-        "搜索",
-        "応募する",
-        "給与",
-        "時給",
-    }
-)
-
-
-def _looks_like_nav_or_ui_title(lowered: str) -> bool:
-    if lowered in _NAV_OR_UI_TITLE_TOKENS:
-        return True
-    return any(
-        token in lowered
-        for token in (
-            "odpowiedz na ofertę",
-            "weiterlesen",
-            "wczytaj więcej",
-        )
-    )
-
-
 def _looks_like_invalid_short_title(text: str) -> bool:
     raw = str(text or "")
     if not raw:
@@ -713,9 +534,9 @@ def _baobab_noise(source_lower: str, host: str) -> bool:
 
 def _talent_pool_noise(title_lower: str, path: str) -> bool:
     path_text = path.replace("-", " ").replace("_", " ")
-    if any(phrase in title_lower for phrase in _GENERIC_NON_OPENING_TITLE_PHRASES):
+    if any(phrase in title_lower for phrase in GENERIC_NON_OPENING_TITLE_PHRASES):
         return True
-    return any(phrase in path_text for phrase in _GENERIC_NON_OPENING_TITLE_PHRASES)
+    return any(phrase in path_text for phrase in GENERIC_NON_OPENING_TITLE_PHRASES)
 
 
 def looks_like_source_specific_static_noise_row(
@@ -784,7 +605,7 @@ def looks_like_regular_navigation_text(text: str) -> bool:
         or lowered.startswith(f"{token} -")
         or lowered.startswith(f"{token} |")
         or lowered.startswith(f"{token} /")
-        for token in _REGULAR_PAGE_TOKENS
+        for token in NON_JOB_TITLE_LABELS
     )
 
 

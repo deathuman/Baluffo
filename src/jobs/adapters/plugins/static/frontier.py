@@ -22,24 +22,12 @@ from src.jobs.adapters.static_runtime_support import (
     safe_page_urljoin,
 )
 from src.jobs.models import RawJob
+from src.jobs.page_gating import looks_like_static_parser_noise_title
 from src.jobs.text_utils import clean_text, normalize_url
 
 _EXPECTED_FRONTIER_FETCH_EXCEPTIONS = (OSError, RuntimeError, ValueError)
 
 _HOSTS = frozenset({"frontier.co.uk", "www.frontier.co.uk"})
-_IGNORED_TOKENS = frozenset(
-    {
-        "details",
-        "apply",
-        "apply now",
-        "learn more",
-        "read more",
-        "view",
-        "view details",
-        "view job",
-        "more details",
-    }
-)
 _ANCHOR_RE = re.compile(
     r"(?is)<a\b(?P<attrs>[^>]*)href\s*=\s*(?P<quote>[\"\'])(?P<href>.*?)(?P=quote)(?P<tail>[^>]*)>(?P<body>.*?)</a>"
 )
@@ -61,11 +49,11 @@ def _pick_title(window_before: str, window: str) -> str:
     headings = list(re.finditer(r"(?is)<h[1-6]\b[^>]*>(.*?)</h[1-6]>", window_before or ""))
     for match in reversed(headings):
         title = clean_text(strip_html_text(match.group(1) or ""))
-        if title and title.lower() not in _IGNORED_TOKENS:
+        if title and not looks_like_static_parser_noise_title(title):
             return title
     for line in html_fragment_lines(window):
         title = clean_text(line)
-        if not title or title.lower() in _IGNORED_TOKENS:
+        if not title or looks_like_static_parser_noise_title(title):
             continue
         if title.lower().startswith(("location", "term", "type", "contract")):
             continue
@@ -152,7 +140,7 @@ def _frontier_title_from_detail_html(detail_html: str) -> str:
         return clean_text(strip_html_text(heading_match.group(1) or ""))
     for line in html_fragment_lines(detail_html):
         candidate = clean_text(line)
-        if candidate and candidate.lower() not in _IGNORED_TOKENS:
+        if candidate and not looks_like_static_parser_noise_title(candidate):
             return candidate
     return ""
 

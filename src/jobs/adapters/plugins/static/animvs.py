@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 
 from src.jobs.adapters.plugins.static._runner import static_list_only_leaf
-from src.jobs.text_utils import clean_text
+from src.jobs.page_gating import looks_like_static_parser_noise_title
 
 # Elementor tabs: each role is a
 # <div class="elementor-tab-title elementor-tab-desktop-title" …>ROLE</div> with no
@@ -16,8 +16,6 @@ _TITLE_RE = re.compile(
     r'(?is)class="elementor-tab-title elementor-tab-desktop-title"[^>]*>(.*?)</div>'
 )
 
-_NAV_TAB_TITLES = frozenset({"work with us"})
-
 _SPEC, can_handle, run = static_list_only_leaf(
     source_id="animvs",
     default_company="Animus Game Studio",
@@ -25,5 +23,5 @@ _SPEC, can_handle, run = static_list_only_leaf(
     identities=("animvs.com", "www.animvs.com"),
     block_sep=_BLOCK_SEP,
     title_re=_TITLE_RE,
-    row_filter=lambda row: clean_text(row.get("title") or "").casefold() not in _NAV_TAB_TITLES,
+    row_filter=lambda row: not looks_like_static_parser_noise_title(row.get("title") or ""),
 )

@@ -81,37 +81,6 @@ def static_identity_handler(*identities: str) -> Callable[[AdapterPluginContext]
     return can_handle
 
 
-# Section-header phrases that carry role-hint tokens ("Open Roles", "We're Hiring") but
-# are not postings; list-only extraction must not publish them as rows.
-_LIST_ONLY_SECTION_HEADER_PHRASES = (
-    "open role",
-    "open position",
-    "current opening",
-    "job opening",
-    "we are hiring",
-    "we're hiring",
-    "we re hiring",
-    "now hiring",
-    "join our team",
-    "join the team",
-    "join us",
-    "our team",
-    "work with us",
-    "work at",
-    "life at",
-    "careers at",
-    "vacancies",
-    "recruiting",
-    "apply now",
-    "available positions",
-    "see all roles",
-    "all roles",
-    "browse roles",
-    "explore roles",
-    "career opportunities",
-)
-
-
 def looks_like_listing_role_title(title: str) -> bool:
     """Job-title-looking listing heading that is not noise or a section header.
 
@@ -120,10 +89,7 @@ def looks_like_listing_role_title(title: str) -> bool:
     """
     if looks_like_static_parser_noise_title(title):
         return False
-    if not looks_like_job_title_candidate(title):
-        return False
-    key = clean_text(title).casefold()
-    return not any(phrase in key for phrase in _LIST_ONLY_SECTION_HEADER_PHRASES)
+    return looks_like_job_title_candidate(title)
 
 
 def static_job_row(

@@ -15,7 +15,9 @@ from src.jobs.adapters.plugins.static._runner import (
     static_job_row,
 )
 from src.jobs.adapters.provider_parsers import normalize_location_details
+from src.jobs.common.non_job_rows import looks_like_non_job_link
 from src.jobs.models import RawJob
+from src.jobs.page_gating import looks_like_static_parser_noise_title
 from src.jobs.text_utils import clean_text
 
 _SPEC = SimpleStaticPlugin(
@@ -44,10 +46,10 @@ def _parse_html(ctx: SimpleStaticContext) -> list[RawJob]:
             continue
         href = clean_text(anchor.get("href"))
         title = clean_text(anchor.get("text"))
-        if not href or not title or title.lower() in {"all jobs", "skip to jobs search results"}:
+        if not href or not title or looks_like_static_parser_noise_title(title):
             continue
         link = clean_text(urljoin(ctx.page_url, href))
-        if not link or link in seen:
+        if not link or link in seen or looks_like_non_job_link(link):
             continue
         seen.add(link)
         meta = [

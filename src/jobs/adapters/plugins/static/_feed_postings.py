@@ -35,6 +35,7 @@ from src.jobs.adapters.plugins.static._runner import (
     static_plugin_context_values,
 )
 from src.jobs.adapters.static_runtime_support import safe_page_urljoin
+from src.jobs.common.non_job_rows import has_job_title_hint
 from src.jobs.feed_urls import page_relative_feed_url, site_feed_url
 from src.jobs.models import RawJob
 from src.jobs.text_utils import clean_text
@@ -45,26 +46,6 @@ __all__ = [
     "run_website_feed_postings",
     "site_feed_url",
 ]
-
-# Concrete role keywords. Word-boundary-anchored role nouns so "Developer" does not
-# match inside "Development", "Programmer" inside "Programming", etc. The trailing
-# German group (added for the thegoodevil.com Tumblr feed) covers the studio's
-# German internship postings ("Game-Design", "Tech-Art", "Programmierung").
-_ROLE_KEYWORD_RE = re.compile(
-    r"(?is)\b("
-    r"3d artist|2d artist|environment artist|concept artist|character artist|"
-    r"technical artist|game artist|vfx artist|rig?ging artist|game animator|animator|"
-    r"gameplay programmer|game programmer|engine programmer|graphics programmer|"
-    r"tools programmer|unreal programmer|unity programmer|programmer|"
-    r"software engineer|gameplay engineer|game engine programmer|engineer|"
-    r"game designer|level designer|level desig|ui designer|ux designer|"
-    r"sound designer|audio designer|audio engineer|game developer|developer|"
-    r"producer|game director|creative director|art director|technical designer|"
-    r"narrative designer|game writer|writer|composer|"
-    r"qa tester|game tester|qa|tester|"
-    r"community manager|game artist|game-design|tech-art|programmierung|"
-    r"spieldesign|spielentwickler)\b"
-)
 
 # Hiring-context signals. A genuine job posting title almost always carries at least
 # one of these; news items ("Introducing Ripout", "Top 5 Movies") do not. The German
@@ -164,7 +145,7 @@ def looks_like_feed_role_posting(title: Any) -> bool:
     low = text.casefold()
     if any(term in low for term in _NEGATIVE_NEWS_TERMS):
         return False
-    if not _ROLE_KEYWORD_RE.search(text):
+    if not has_job_title_hint(text):
         return False
     return bool(_HIRING_SIGNAL_RE.search(text))
 

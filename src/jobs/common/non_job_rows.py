@@ -21,8 +21,14 @@ from src.jobs.text_utils import clean_text
 __all__ = [
     "BAMBOOHR_JOB_PATH_RE",
     "GAMEJOBS_JOB_PATH_RE",
+    "GENERIC_NON_OPENING_TITLE_PHRASES",
+    "JOB_TITLE_HINT_TOKENS",
+    "NON_JOB_CTA_LABELS",
+    "NON_JOB_TITLE_LABELS",
     "classify_non_job_row",
+    "contains_nav_or_cta_label",
     "gamejobs_company_from_description",
+    "has_job_title_hint",
     "is_linktree_job_url",
     "is_non_job_listing_page",
     "is_ats_hostname_company",
@@ -31,6 +37,7 @@ __all__ = [
     "is_gamejobs_non_job_row",
     "is_non_job_provider_row",
     "looks_like_generic_gamejobs_company",
+    "looks_like_nav_or_cta_label",
     "looks_like_non_job_link",
     "looks_like_non_job_title",
     "repair_gamejobs_company",
@@ -95,8 +102,12 @@ _COOKIE_LEGAL_TITLE_RE = re.compile(
     r"|\bimprint\b"
     r")"
 )
+# Single navigation/CTA title pattern for variable labels. Exact labels live in
+# NON_JOB_TITLE_LABELS below; this pattern covers labelled controls and
+# section-header phrases that carry extra words ("We're Hiring Designers",
+# "Open Roles - Art").
 _NAV_CTA_TITLE_RE = re.compile(
-    r"(?i)^(?:"
+    r"(?i)(?:^(?:"
     r"talent\s+community"
     r"|join\s+(?:our\s+)?talent\s+community"
     r"|click\s+here(?:\b.*)?"
@@ -107,7 +118,17 @@ _NAV_CTA_TITLE_RE = re.compile(
     r"|view\s+(?:all\s+)?(?:open\s+)?(?:jobs|positions|roles|openings)(?:\s*\(\d+\))?"
     r"|view\s+all\b.*"
     r"|open\s+positions|join\s+(?:our|the)\s+team|join\s+us"
+    r"|haven(?:'|’)?t\s+found\s+a\s+role(?:\s+for\s+you)?\s*\??"
     r")\s*$"
+    r"|.*\b(?:"
+    r"we\s+are\s+hiring|we(?:'|’|\s)re\s+hiring|now\s+hiring"
+    r"|join\s+(?:our|the)\s+team|join\s+us|our\s+team"
+    r"|open\s+roles?|open\s+positions?|current\s+openings?|job\s+openings?"
+    r"|available\s+positions?|see\s+all\s+roles?|all\s+roles?|browse\s+roles?"
+    r"|explore\s+roles?|career\s+opportunit(?:y|ies)"
+    r"|life\s+at|work\s+at|careers\s+at|about\s+us|採用情報"
+    r"|odpowiedz\s+na\s+ofertę|weiterlesen|wczytaj\s+więcej"
+    r")\b.*)"
 )
 _ARTICLE_TITLE_RE = re.compile(
     r"(?i)(?:"
@@ -115,6 +136,7 @@ _ARTICLE_TITLE_RE = re.compile(
     r"|\bcharacters?\s+builds?\b"
     r"|\bhardware\s+buying\s+guides?\b"
     r"|\bopen\s+games\s*\(\d"
+    r"|\binterview\s*$"
     r")"
 )
 # Editorial headlines that sites mix into navigation or Related Content modules.
@@ -122,19 +144,113 @@ _ARTICLE_TITLE_RE = re.compile(
 # leading emoji or punctuation stripped before the phrase check.
 _EDITORIAL_TITLE_RE = re.compile(r"(?i)^\W*(?:how\s+to\b|how\s+leaders?\b|tips\s+for\b)")
 _RUSSIAN_NAV_TITLES = frozenset({"заполнить анкету", "задать вопрос hr", "отправить резюме"})
-_TITLE_JOB_HINT_RE = re.compile(
+# One role-title vocabulary for static parser noise, detail recovery, rendered
+# cards, and website feeds. Matching is substring-based at the call sites that
+# accept inflected non-English forms ("Artista", "Artiste"); the regex form below
+# adds word boundaries for link/path checks.
+JOB_TITLE_HINT_TOKENS = (
+    "artist",
+    "designer",
+    "engineer",
+    "role",
+    "programmer",
+    "developer",
+    "manager",
+    "director",
+    "producer",
+    "scrum master",
+    "level design",
+    "specialist",
+    "analyst",
+    "scientist",
+    "writer",
+    "animator",
+    "coordinator",
+    "recruiter",
+    "architect",
+    "consultant",
+    "assistant",
+    "lead",
+    "principal",
+    "intern",
+    "technician",
+    "technical",
+    "qa",
+    "quality assurance",
+    "operations",
+    "marketing",
+    "community",
+    "data",
+    "security",
+    "devops",
+    "infrastructure",
+    "finance",
+    "legal",
+    "counsel",
+    "attorney",
+    "lawyer",
+    "paralegal",
+    "hr",
+    "talent",
+    "mobile",
+    "web",
+    "backend",
+    "frontend",
+    "full stack",
+    "fullstack",
+    "full-stack",
+    "ui",
+    "ux",
+    "audio",
+    "content",
+    "training",
+    "sales",
+    "account",
+    "partnership",
+    "research",
+    "software",
+    "systems",
+    "localization",
+    "monetization",
+    "retention",
+    "composer",
+    "head of",
+    "chief",
+    "officer",
+    "president",
+    "tester",
+    "support",
+    "administrator",
+    "modeler",
+    "generalist",
+    "editor",
+    "entwickler",
+    "game-design",
+    "tech-art",
+    "programmierung",
+    "spieldesign",
+    "spielentwickler",
+)
+_JOB_TITLE_HINT_RE = re.compile(
+    r"(?i)\b(?:"
+    + "|".join(
+        r"entwickler\w*" if token == "entwickler" else f"{re.escape(token)}s?"
+        for token in JOB_TITLE_HINT_TOKENS
+    )
+    + r")\b"
+)
+# Path-section slugs use a deliberately narrower role vocabulary than title
+# hints: department words (data, web, product) appear in section paths like
+# /news/data or /games/web without naming a job, so they must not turn the
+# section into a job-detail path.
+_JOB_SLUG_HINT_RE = re.compile(
     r"(?i)\b(?:"
     r"artists?|designers?|engineers?|programmers?|developers?|managers?|directors?"
     r"|producers?|specialists?|analysts?|scientists?|writers?|animators?|coordinators?"
-    r"|recruiters?|architects?|consultants?|assistants?|leads?|principals?|interns?"
-    r"|technicians?|technical|qa|quality|operations"
-    r"|marketing|community|data|security|devops|infrastructure|finance|legal|counsel|attorneys?|lawyers?|paralegals?|hr|talent"
-    r"|mobile|web|backend|frontend|full[- ]?stack|ui|ux|audio|content|training|sales"
-    r"|account|partnership|research|software|systems|localization|monetization|retention|scrum master"
-    r"|gameplay|level|environment|character|vfx|sound|composers?|creative|product|project"
-    r"|head|chief|officer|president|vice|vp|testers?|test|support|admin|administrators?"
-    r"|people|culture|story|narrative|cinematic|lighting|rigging|texture|modelers?"
-    r"|generalists?|editors?|video|graphics|render|tools|entwickler\w*"
+    r"|recruiters?|architects?|consultants?|assistants?|interns?|technicians?|counsel"
+    r"|attorneys?|lawyers?|paralegals?|testers?|administrators?|composers?|modelers?"
+    r"|generalists?|editors?|support|gameplay|level|environment|character|vfx|sound"
+    r"|lighting|rigging|texture|qa|entwickler\w*|scrum master"
     r")\b"
 )
 _CJK_JOB_HINT_RE = re.compile(
@@ -142,17 +258,6 @@ _CJK_JOB_HINT_RE = re.compile(
     r"|ディレクター|マネージャー|アニメーター|コーディネーター|アシスタント|テスター"
     r"|オペレーター|アドバイザー|コンサルタント|アナリスト|リーダー|スーパーバイザー"
     r"|募集|求人|採用|職種"
-)
-_JOB_SLUG_HINT_RE = re.compile(
-    r"(?i)\b(?:"
-    r"artists?|designers?|engineers?|programmers?|developers?|managers?|directors?"
-    r"|producers?|specialists?|analysts?|scientists?|writers?|animators?|coordinators?"
-    r"|recruiters?|architects?|consultants?|assistants?|interns?|technicians?|counsel|attorneys?"
-    r"|lawyers?|paralegals?"
-    r"|testers?|administrators?|composers?|modelers?|generalists?|editors?|support"
-    r"|gameplay|level|environment|character|vfx|sound|lighting|rigging|texture"
-    r"|qa|entwickler\w*|scrum master"
-    r")\b"
 )
 _JOB_ANNOUNCEMENT_SLUG_RE = re.compile(
     r"(?i)(?:"
@@ -236,59 +341,202 @@ _PDF_GUIDE_RE = re.compile(
 )
 _PDF_JOB_STEM_RE = re.compile(r"(?i)(?:job|jobs|opening|vacanc|position|application|role)")
 _IMAGE_EXTENSIONS = _NON_JOB_ASSET_EXTENSIONS
-_TITLE_PLACEHOLDER_EXACT = frozenset(
+# CTA labels that rendered-card title extraction may skip to read a heading/line
+# title from the same card ("Details" links on table rows).
+NON_JOB_CTA_LABELS = frozenset(
     {
-        "website",
-        "visit website",
-        "view our website",
-        "work with us",
-        "why work with us",
-        "vacancy",
-        "vacancies",
-        "leadership",
-        "leadership team",
-        "guides",
-        "guide",
-        "top content",
-        "quick links",
-        "see open positions",
-        "open careers",
-        "interns & fellows",
-        "interns and fellows",
-        "interview process",
-        "sign out",
-        "sign in",
-        "log in",
-        "login",
-        "request account",
-        "register for an account",
-        "create an account",
-        "parents guide",
-        "pets",
-        "ui",
-        "uxif blog",
-        "player guides",
-        "players guides",
-        "word match web store",
-        "creator profile directory",
-        "audience manager",
-        "sell guides, courses and downloads",
-        "careers",
-        "jobs",
+        "apply",
+        "apply now",
+        "details",
+        "learn more",
+        "more details",
         "open positions",
-        "open roles",
-        "account",
-        "dashboard",
-        "home",
-        "menu",
-        "contact",
-        "contact us",
-        "join us",
-        "community",
-        "my account",
-        "alternative link",
-        "our culture",
+        "open positions ->",
+        "open positions ›",
+        "read more",
+        "view details",
+        "view job",
     }
+)
+# Single exact-label list for navigation, CTA, placeholder, and legal labels
+# that sites render as if they were card titles. Section-header phrases with
+# extra words are covered by _NAV_CTA_TITLE_RE above.
+NON_JOB_TITLE_LABELS = (
+    frozenset(
+        {
+            "about",
+            "about us",
+            "account",
+            "all games",
+            "all jobs",
+            "all roles",
+            "alternative link",
+            "api reference",
+            "apply here",
+            "audience manager",
+            "available positions",
+            "blog",
+            "browse roles",
+            "career",
+            "career opportunities",
+            "careers",
+            "careers at",
+            "changelog",
+            "community",
+            "company",
+            "contact",
+            "contact us",
+            "cookie policy",
+            "cookie settings",
+            "cookies",
+            "cookies policy",
+            "create an account",
+            "creator profile directory",
+            "current opening",
+            "dashboard",
+            "description",
+            "docs",
+            "documentation",
+            "explore roles",
+            "faq",
+            "games",
+            "get recommendations",
+            "guide",
+            "guides",
+            "guidelines",
+            "help",
+            "home",
+            "homepage",
+            "imprint",
+            "index",
+            "interns & fellows",
+            "interns and fellows",
+            "interview process",
+            "investor relations",
+            "investors",
+            "job opening",
+            "jobs",
+            "join our team",
+            "join the team",
+            "join us",
+            "leadership",
+            "leadership team",
+            "learn more",
+            "legal",
+            "life at",
+            "log in",
+            "login",
+            "media kit",
+            "menu",
+            "more details",
+            "my account",
+            "news",
+            "next &gt;&gt;",
+            "next >>",
+            "next »",
+            "notice",
+            "now hiring",
+            "on-site",
+            "open careers",
+            "open position",
+            "open role",
+            "open roles",
+            "odpowiedz na ofertę",
+            "our culture",
+            "our games",
+            "our story",
+            "our team",
+            "parents guide",
+            "pets",
+            "player guides",
+            "players guides",
+            "press",
+            "press kit",
+            "previous &lt;&lt;",
+            "previous <<",
+            "privacy",
+            "privacy policy",
+            "product",
+            "products",
+            "quick links",
+            "read more",
+            "recruit",
+            "recruiting",
+            "register",
+            "register for an account",
+            "request account",
+            "requirements",
+            "search faq",
+            "see all open roles",
+            "see all roles",
+            "see open positions",
+            "sell guides, courses and downloads",
+            "share this role",
+            "share this role:",
+            "sign in",
+            "sign out",
+            "sign up",
+            "skip to jobs search results",
+            "startseite",
+            "status",
+            "support",
+            "talent community",
+            "terms",
+            "terms of use",
+            "top content",
+            "trailer",
+            "ui",
+            "uxif blog",
+            "vacancy",
+            "vacancies",
+            "view",
+            "view our website",
+            "visit website",
+            "warning",
+            "wczytaj więcej",
+            "we are hiring",
+            "we re hiring",
+            "we're hiring",
+            "website",
+            "weiterlesen",
+            "who we are",
+            "why work with us",
+            "word match web store",
+            "work at",
+            "work with us",
+        }
+    )
+    | NON_JOB_CTA_LABELS
+)
+# CJK interface labels that sites render as navigation or buttons, not roles.
+_CJK_UI_NOISE_TITLES = frozenset(
+    {
+        "联系我们",
+        "首頁",
+        "首页",
+        "重置",
+        "홈",
+        "또는",
+        "搜索",
+        "応募する",
+        "給与",
+        "時給",
+        "採用情報",
+    }
+)
+# Generic "send us your CV" / talent-pool titles. A matching title is not a job
+# opening even when the page path looks like a job link.
+GENERIC_NON_OPENING_TITLE_PHRASES = (
+    "general application",
+    "general interest",
+    "initiativbewerbung",
+    "initiative application",
+    "open application",
+    "speculative",
+    "spontaneous",
+    "student application",
+    "talent pool",
+    "xsolla school",
 )
 _LANGUAGE_AUTONYMS = frozenset(
     {
@@ -952,8 +1200,13 @@ def is_gamejobs_non_job_row(row: Mapping[str, Any]) -> bool:
     return any(pattern.search(title) for pattern in _GAMEJOBS_BAD_TITLE_PATTERNS)
 
 
+def has_job_title_hint(raw: Any) -> bool:
+    text = clean_text(raw)
+    return bool(text and (_JOB_TITLE_HINT_RE.search(text) or _CJK_JOB_HINT_RE.search(text)))
+
+
 def _has_title_job_hint(raw: str) -> bool:
-    return bool(_TITLE_JOB_HINT_RE.search(raw) or _CJK_JOB_HINT_RE.search(raw))
+    return has_job_title_hint(raw)
 
 
 def _normalized_title_key(title: Any) -> str:
@@ -982,16 +1235,21 @@ def _looks_like_long_prose_title(raw: str) -> bool:
 
 
 def _basic_non_job_title(raw: str) -> bool:
+    folded = raw.casefold()
     return bool(
-        raw.casefold() in _RUSSIAN_NAV_TITLES
+        folded in _RUSSIAN_NAV_TITLES
+        or folded in NON_JOB_TITLE_LABELS
+        or folded in _CJK_UI_NOISE_TITLES
         or _RAW_URL_TITLE_RE.match(raw)
         or _COOKIE_LEGAL_TITLE_RE.search(raw)
-        or _NAV_CTA_TITLE_RE.match(raw)
+        or _NAV_CTA_TITLE_RE.search(raw)
     )
 
 
 def _keyed_non_job_title(key: str) -> bool:
-    if key in _TITLE_PLACEHOLDER_EXACT or key in _LANGUAGE_AUTONYMS:
+    if key in NON_JOB_TITLE_LABELS or key in _CJK_UI_NOISE_TITLES or key in _LANGUAGE_AUTONYMS:
+        return True
+    if any(phrase in key for phrase in GENERIC_NON_OPENING_TITLE_PHRASES):
         return True
     if re.fullmatch(r"\d+(?:[-–]\d+)?", key):
         return True
@@ -1006,6 +1264,32 @@ def looks_like_non_job_title(title: Any) -> bool:
     if _basic_non_job_title(raw) or _keyed_non_job_title(_normalized_title_key(raw)):
         return True
     return _looks_like_marketing_or_article_title(raw) or _looks_like_long_prose_title(raw)
+
+
+_NAV_CTA_LABEL_TEXT_RE = re.compile(
+    r"(?i)(?:"
+    + "|".join(re.escape(label) for label in sorted(NON_JOB_TITLE_LABELS, key=len, reverse=True))
+    + r")"
+)
+
+
+def looks_like_nav_or_cta_label(title: Any) -> bool:
+    """True when a complete title or anchor label is navigation/CTA chrome."""
+    raw = clean_text(title)
+    if not raw:
+        return False
+    folded = raw.casefold()
+    if folded in NON_JOB_TITLE_LABELS or _normalized_title_key(raw) in NON_JOB_TITLE_LABELS:
+        return True
+    return bool(_NAV_CTA_TITLE_RE.search(raw))
+
+
+def contains_nav_or_cta_label(text: Any) -> bool:
+    """True when a block contains any navigation/CTA label (used for card discovery)."""
+    raw = clean_text(text)
+    if not raw:
+        return False
+    return bool(_NAV_CTA_LABEL_TEXT_RE.search(raw) or _NAV_CTA_TITLE_RE.search(raw))
 
 
 def _parse_http_url(value: Any) -> tuple[str, str, str] | None:
@@ -1135,7 +1419,7 @@ def _pdf_link_looks_job_ad(path: str) -> bool:
         return False
     if _PDF_JOB_STEM_RE.search(words):
         return True
-    return bool(_JOB_SLUG_HINT_RE.search(words) or _TITLE_JOB_HINT_RE.search(words))
+    return bool(_JOB_TITLE_HINT_RE.search(words))
 
 
 def normalize_pdf_job_title(title: Any) -> str:
@@ -1277,6 +1561,8 @@ def _looks_like_non_job_link_core(
 
 def looks_like_non_job_link(job_link: Any, *, title: Any = None) -> bool:
     """True when a job link points at policy, support, news, social, or non-job pages."""
+    if clean_text(job_link).startswith("#"):
+        return True
     parsed = _parse_http_url(job_link)
     if parsed is None:
         return False
@@ -1294,7 +1580,7 @@ def _classify_unparsed_link(title: str, link: str, source_host: str) -> str:
         return "wolf_haus"
     if source_host and _host_matches(source_host, _LINKTREE_HOST) and link:
         return "linktree"
-    if looks_like_non_job_title(title):
+    if link.startswith("#") or looks_like_non_job_title(title):
         return "static_cruft"
     return ""
 

@@ -328,6 +328,115 @@ def test_scrum_master_is_a_job_title_candidate() -> None:
     assert not looks_like_static_parser_noise_title("Scrum Master")
 
 
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Details",
+        "Apply",
+        "Apply now",
+        "View",
+        "View details",
+        "More details",
+        "Read more",
+        "Learn more",
+        "All jobs",
+        "Skip to jobs search results",
+        "Open Roles",
+        "Current Openings",
+        "Now Hiring",
+        "We're Hiring Creative Designers",
+        "Join Our Team of Programmers",
+        "Designer Interview",
+        "Guidelines",
+        "联系我们",
+        "首页",
+        "応募する",
+        "給与",
+        "時給",
+        "採用情報",
+        "RECRUIT 採用情報",
+    ],
+)
+def test_shared_nav_cta_legal_cjk_and_article_titles_are_static_noise(title: str) -> None:
+    assert looks_like_static_parser_noise_title(title)
+    assert not looks_like_job_title_candidate(title)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Legal Counsel",
+        "Legal Assistant",
+        "Director of Legal",
+        "Senior Legal Officer",
+        "Privacy Engineer",
+        "Scrum Master",
+    ],
+)
+def test_shared_role_hints_keep_legal_and_scrum_master_jobs(title: str) -> None:
+    assert looks_like_job_title_candidate(title)
+    assert not looks_like_static_parser_noise_title(title)
+
+
+def test_cjk_recruiter_role_is_not_ui_noise() -> None:
+    assert not looks_like_static_parser_noise_title("採用担当（新卒／キャリア）*正社員・契約社員")
+
+
+def test_fragment_links_are_shared_non_job_links() -> None:
+    assert looks_like_non_job_link("#marketing-user-acquisition")
+    assert looks_like_non_job_link("#apply")
+    assert looks_like_non_job_link("https://example.com/careers#openings") is False
+
+
+def test_section_path_slugs_stay_non_job_for_generic_department_words() -> None:
+    assert looks_like_non_job_link("https://www.miniclip.com/games/web")
+    assert looks_like_non_job_link("https://example.com/news/data")
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "New Moon Production",
+        "PROJECTS",
+        "Work Environment",
+        "BIG FARM STORY",
+        "Product Owner",
+        "VP, Ventures",
+    ],
+)
+def test_generic_section_words_are_not_job_title_candidates(title: str) -> None:
+    assert not looks_like_job_title_candidate(title)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Composer",
+        "Game Tester",
+        "Video Editor",
+        "3D Modeler",
+        "3D Generalist",
+        "Head of Studio",
+    ],
+)
+def test_extra_role_nouns_are_job_title_candidates(title: str) -> None:
+    assert looks_like_job_title_candidate(title)
+    assert not looks_like_static_parser_noise_title(title)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Main Products About us Careers Blog",
+        "Haven't found a role for you?",
+        "Haven’t found a role for you?",
+    ],
+)
+def test_navigation_run_and_general_application_cta_are_static_noise(title: str) -> None:
+    assert looks_like_static_parser_noise_title(title)
+    assert not looks_like_job_title_candidate(title)
+
+
 def test_static_scrapy_normalization_keeps_normal_same_site_static_job_row() -> None:
     row = _normalize_job(
         {

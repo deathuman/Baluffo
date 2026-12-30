@@ -28,7 +28,10 @@ from src.jobs.adapters.plugins.static._runner import (
     static_plugin_context_values,
 )
 from src.jobs.models import RawJob
-from src.jobs.page_gating import looks_like_static_parser_noise_title
+from src.jobs.page_gating import (
+    looks_like_job_title_candidate,
+    looks_like_static_parser_noise_title,
+)
 from src.jobs.text_utils import clean_text, normalize_url
 
 _SPEC = SimpleStaticPlugin(
@@ -44,15 +47,7 @@ _EXPECTED_FETCH_EXCEPTIONS = (OSError, RuntimeError, ValueError)
 _DETAIL_FETCH_WORKERS = 4
 _SCRIPT_RE = re.compile(r'(?is)<script[^>]*type=["\']text/json["\'][^>]*>(.*?)</script>')
 _SCRIPT_STYLE_RE = re.compile(r"(?is)<(script|style)\b[^>]*>.*?</\1\s*>")
-_ROLE_TITLE_RE = re.compile(
-    r"(?i)\b(?:engineer|programmer|developer|artist|designer|tester|animator|"
-    r"producer|manager|director|writer|specialist|technician|architect|lead)\b"
-)
 _JOB_SET_ID = 8130367
-_NON_JOB_TITLE_RE = re.compile(
-    r"(?i)\b(?:interview|blog|news|notice|warning|index|description|legal|"
-    r"contact|trailer|about|guidelines)\b"
-)
 _REMOTE_RE = re.compile(
     r"(?i)\b(?:fully\s+remote|remote\s+(?:position|role|team|work|first)|remotely)\b"
 )
@@ -96,7 +91,7 @@ def _job_entries(html: str, page_url: str, company: str) -> list[dict[str, str]]
         set_id = page.get("set_id")
         if set_id is not None and str(set_id) != str(_JOB_SET_ID):
             continue
-        if set_id is None and (not _ROLE_TITLE_RE.search(title) or _NON_JOB_TITLE_RE.search(title)):
+        if set_id is None and not looks_like_job_title_candidate(title):
             continue
         link = normalize_url(f"{origin}/{project_url.lstrip('/')}")
         if not link or link in seen:
