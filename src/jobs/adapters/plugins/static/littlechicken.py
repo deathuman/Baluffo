@@ -9,6 +9,7 @@ from urllib.parse import urljoin, urlparse
 
 from src.jobs.adapters.html_parsers import strip_html_text
 from src.jobs.adapters.plugins.static import _heuristics
+from src.jobs.adapters.plugins.static._rendered_cards import extract_rendered_card_jobs
 from src.jobs.adapters.plugins.static._runner import (
     fetch_static_plugin_html,
     static_plugin_context_values,
@@ -146,6 +147,31 @@ def _merge_details(
                 _merge_detail_row(rows, seen, row, link, company, source_id)
 
 
+def _fill_rendered_card_titles(rows, listings, fetched, company, source_id) -> None:
+    generic_titles = {"", "read more", "job", "learn more", "view job", "view role"}
+    for listing_url in listings:
+        card_titles = {
+            link: title
+            for row in extract_rendered_card_jobs(
+                fetched.get(listing_url) or "",
+                page_url=listing_url,
+                company=company,
+                source_id=source_id,
+                allow_any_anchor=True,
+            )
+            if (link := normalize_url(row.get("jobLink")))
+            and (title := clean_text(row.get("title")))
+        }
+        if not card_titles:
+            continue
+        for row in rows:
+            if clean_text(row.get("title")).casefold() not in generic_titles:
+                continue
+            card_title = card_titles.get(normalize_url(row.get("jobLink")))
+            if card_title:
+                row["title"] = card_title
+
+
 def _clean(rows: list[RawJob], company: str, source_name: str) -> list[RawJob]:
     cleaned = [
         r
@@ -209,6 +235,7 @@ def run(
         source_id,
         parse_jobpostings_from_html,
     )
+    _fill_rendered_card_titles(rows, listings, fetched, company, source_id)
     cleaned = _clean(rows, company, source_name)
     if not cleaned:
         source_row["_staticPluginMeta"] = _heuristics.build_static_plugin_meta(

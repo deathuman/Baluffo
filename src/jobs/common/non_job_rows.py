@@ -128,7 +128,7 @@ _TITLE_JOB_HINT_RE = re.compile(
     r"|producers?|specialists?|analysts?|scientists?|writers?|animators?|coordinators?"
     r"|recruiters?|architects?|consultants?|assistants?|leads?|principals?|interns?"
     r"|technicians?|technical|qa|quality|operations"
-    r"|marketing|community|data|security|devops|infrastructure|finance|legal|hr|talent"
+    r"|marketing|community|data|security|devops|infrastructure|finance|legal|counsel|attorneys?|lawyers?|paralegals?|hr|talent"
     r"|mobile|web|backend|frontend|full[- ]?stack|ui|ux|audio|content|training|sales"
     r"|account|partnership|research|software|systems|localization|monetization|retention"
     r"|gameplay|level|environment|character|vfx|sound|composers?|creative|product|project"
@@ -139,13 +139,16 @@ _TITLE_JOB_HINT_RE = re.compile(
 )
 _CJK_JOB_HINT_RE = re.compile(
     r"インターン|エンジニア|デザイナー|プログラマー|プランナー|クリエイター|アーティスト"
-    r"|ディレクター|マネージャー|募集|求人|採用|職種"
+    r"|ディレクター|マネージャー|アニメーター|コーディネーター|アシスタント|テスター"
+    r"|オペレーター|アドバイザー|コンサルタント|アナリスト|リーダー|スーパーバイザー"
+    r"|募集|求人|採用|職種"
 )
 _JOB_SLUG_HINT_RE = re.compile(
     r"(?i)\b(?:"
     r"artists?|designers?|engineers?|programmers?|developers?|managers?|directors?"
     r"|producers?|specialists?|analysts?|scientists?|writers?|animators?|coordinators?"
-    r"|recruiters?|architects?|consultants?|assistants?|interns?|technicians?"
+    r"|recruiters?|architects?|consultants?|assistants?|interns?|technicians?|counsel|attorneys?"
+    r"|lawyers?|paralegals?"
     r"|testers?|administrators?|composers?|modelers?|generalists?|editors?|support"
     r"|gameplay|level|environment|character|vfx|sound|lighting|rigging|texture"
     r"|qa|entwickler\w*"

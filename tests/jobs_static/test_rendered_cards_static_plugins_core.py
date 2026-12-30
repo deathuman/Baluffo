@@ -493,3 +493,22 @@ def test_run_static_studio_pages_source_blizzard_plugin_follows_role_pages_to_se
         assert len(rows) == 2
     finally:
         jobs_registry.STUDIO_SOURCE_REGISTRY = prev
+
+
+def test_static_detail_link_rows_upgrades_generic_duplicate_anchor_title() -> None:
+    from src.jobs.adapters.plugins.static._runner import static_detail_link_rows
+
+    html = """
+        <a href="/careers/technical-director/">Apply Now</a>
+        <a href="/careers/technical-director/">Technical Director</a>
+        <a href="/careers/marketing-lead/">Marketing Lead</a>
+        <a href="/careers/marketing-lead/">Apply Now</a>
+        """
+    rows = static_detail_link_rows(
+        html=html,
+        page_url="https://example.com/en/careers/",
+        company="Example Studio",
+        source_id="example",
+        is_probable_detail_url=lambda url: "/careers/" in url,
+    )
+    assert [row["title"] for row in rows] == ["Technical Director", "Marketing Lead"]

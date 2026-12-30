@@ -232,6 +232,46 @@ def test_run_static_studio_pages_source_littlechicken_plugin_extracts_listing_ca
         jobs_registry.STUDIO_SOURCE_REGISTRY = prev
 
 
+def test_littlechicken_plugin_fills_read_more_titles_from_rendered_cards_without_jsonld() -> None:
+    from src.jobs.adapters import html_parsers
+    from src.jobs.adapters.plugins.static import littlechicken
+
+    listing_html = """
+        <article><h2>3D Artist Internship</h2><a href="/job/3d-artist-internship/">Read more</a></article>
+        <article><h2>2D Artist Internship</h2><a href="/job/2d-artist-internship/">Read more</a></article>
+        <article><h2>QA Analyst Internship</h2><a href="/job/qa-analyst-internship/">Read more</a></article>
+        """
+    detail_html = "<html><head><title>Job</title></head><body><h1>Job</h1></body></html>"
+
+    def fake_fetch(url: str, _: int) -> str:
+        if "littlechicken.nl/jobs/" in url:
+            return listing_html
+        if "littlechicken.nl/job/" in url:
+            return detail_html
+        raise RuntimeError(f"Unexpected URL: {url}")
+
+    rows = littlechicken.run(
+        fetch_text=fake_fetch,
+        timeout_s=5,
+        retries=0,
+        backoff_s=0,
+        pages=["https://www.littlechicken.nl/jobs/"],
+        source_row={
+            "name": "Little Chicken (Manual Website)",
+            "studio": "Little Chicken",
+            "company": "Little Chicken",
+            "id": "static:listing_url:https://www.littlechicken.nl/jobs/",
+        },
+        parse_jobpostings_from_html=html_parsers.parse_jobpostings_from_html,
+    )
+    assert [row["title"] for row in rows] == [
+        "3D Artist Internship",
+        "2D Artist Internship",
+        "QA Analyst Internship",
+    ]
+    assert all(row["city"] == "Amsterdam" and row["country"] == "NL" for row in rows)
+
+
 def test_run_static_studio_pages_source_loads_kojima_dynamic_listing() -> None:
     prev = list(jobs_registry.STUDIO_SOURCE_REGISTRY)
     base_url = "https://kojima-careers-test.example.com/en/careers"

@@ -405,8 +405,7 @@ def run(
             error=str(exc),
         )
         return []
-    if static_plugin_blocked_by_js_shell(html=html, page_url=page_url, source_row=source_row):
-        return []
+    blocked_by_js_shell = _heuristics.detect_js_shell(html)
     rows = parse_jobpostings_from_html(
         html,
         base_url=page_url,
@@ -432,9 +431,21 @@ def run(
                 resolve_one_man_detail=False,
             ),
         )
-    rendered_rows, html = _rendered_rows(
-        html, page_url, company, source_id, timeout_s, try_playwright
-    )
+    if blocked_by_js_shell:
+        # A shell token is not proof the listing is empty: phApp-style pages can
+        # still ship server-rendered job cards alongside the app shell. Read the
+        # already-fetched HTML before declaring the source blocked.
+        rendered_rows = extract_rendered_card_jobs(
+            html,
+            page_url=page_url,
+            company=company,
+            source_id=source_id,
+            allow_any_anchor=True,
+        )
+    else:
+        rendered_rows, html = _rendered_rows(
+            html, page_url, company, source_id, timeout_s, try_playwright
+        )
     if rendered_rows:
         return cast(
             list[dict[str, Any]],
@@ -450,5 +461,9 @@ def run(
                 fetch_html_cached=fetch_html_cached,
             ),
         )
+    if blocked_by_js_shell and static_plugin_blocked_by_js_shell(
+        html=html, page_url=page_url, source_row=source_row
+    ):
+        return []
     _record_empty_sheet_result(html, page_url, company, source_row)
     return []

@@ -212,3 +212,51 @@ def test_sheet_studios_sanitizes_one_man_studio_listing_city_noise() -> None:
     assert row["country"] == ""
     assert row["locationSummary"] == ""
     assert row["locations"] == []
+
+
+def test_sheet_studios_extracts_server_rendered_cards_from_js_shell_page() -> None:
+    shell_html = """
+        <html><body>
+          <div id="app"></div>
+          <script>window.__INITIAL_STATE__ = {};</script>
+          <article class="job-card">
+            <h3>Game Designer</h3>
+            <div>Helsinki Metropolitan Area</div>
+            <div>Permanent</div>
+            <a href="/open-positions/game-designer">Learn More</a>
+          </article>
+          <article class="job-card">
+            <h3>Senior Counsel, Corporate</h3>
+            <div>Los Angeles, CA</div>
+            <a href="/open-positions/senior-counsel">Learn More</a>
+          </article>
+          <article class="nav-card"><a href="/open-positions/">See all open roles</a></article>
+          <article class="nav-card"><a href="/recommendations">Get recommendations</a></article>
+          <article class="nav-card"><a href="/open-positions/?page=2">Next &gt;&gt;</a></article>
+        </body></html>
+        """
+    source_row = {
+        "name": "Rovio Entertainment (Sheet)",
+        "studio": "Rovio Entertainment",
+        "company": "Rovio Entertainment",
+        "id": "static:listing_url:https://www.rovio.com/open-positions/",
+    }
+    fetch_calls: list[str] = []
+
+    def fake_fetch(url: str, _timeout: int) -> str:
+        fetch_calls.append(url)
+        return shell_html
+
+    rows = sheet_studios.run(
+        fetch_text=fake_fetch,
+        timeout_s=5,
+        retries=0,
+        backoff_s=0.0,
+        pages=["https://www.rovio.com/open-positions/"],
+        source_row=source_row,
+        parse_jobpostings_from_html=jf.parse_jobpostings_from_html,
+    )
+    assert len(fetch_calls) == 1
+    assert {row["title"] for row in rows} == {"Game Designer", "Senior Counsel, Corporate"}
+    assert rows[0]["jobLink"] == "https://www.rovio.com/open-positions/game-designer"
+    assert source_row.get("_staticPluginMeta") is None

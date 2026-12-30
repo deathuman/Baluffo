@@ -248,6 +248,21 @@ def test_static_site_cruft_groups_are_rejected(title: str, link: str, source: st
             "https://tsumea.com/games-jobs/senior-gameplay-programmer",
             "static:listing_url:https://example.com/careers",
         ),
+        (
+            "シネマティックアニメーター*正社員・契約社員",
+            "https://hrmos.co/pages/bandainamcostudios/jobs/050_0100_an010_0500_0040",
+            "static:listing_url:https://www.bandainamcostudios.com/recruit/career",
+        ),
+        (
+            "開発サポートコーディネーター",
+            "https://hrmos.co/pages/bandainamcostudios/jobs/050_0060_et010_0500_0010",
+            "static:listing_url:https://www.bandainamcostudios.com/recruit/career",
+        ),
+        (
+            "バックオフィス業務アシスタント*パートナー社員",
+            "https://hrmos.co/pages/bandainamcostudios/jobs/050_0140_di010_0500_0010",
+            "static:listing_url:https://www.bandainamcostudios.com/recruit/career",
+        ),
     ],
 )
 def test_static_lanes_keep_real_jobs_and_partner_job_boards(

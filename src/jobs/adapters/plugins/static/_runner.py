@@ -352,7 +352,7 @@ def static_detail_link_rows(
     is_probable_detail_url: Callable[[str], bool],
 ) -> list[RawJob]:
     base_host = (urlparse(page_url).netloc or "").lower()
-    seen_links: set[str] = set()
+    row_index_by_link: dict[str, int] = {}
     rows: list[RawJob] = []
     for match in re.finditer(r'(?is)<a[^>]+href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', html or ""):
         href = clean_text(match.group(1))
@@ -363,11 +363,17 @@ def static_detail_link_rows(
             continue
         if not is_probable_detail_url(absolute):
             continue
-        if absolute in seen_links:
-            continue
-        seen_links.add(absolute)
         anchor_inner = match.group(2) or ""
         anchor_text = strip_html_text(re.sub(r"(?is)<[^>]+>", " ", anchor_inner)).strip() or "Job"
+        row_index = row_index_by_link.get(absolute)
+        if row_index is not None:
+            existing = rows[row_index]
+            if not looks_like_job_title_candidate(clean_text(existing.get("title"))) and (
+                looks_like_job_title_candidate(anchor_text)
+            ):
+                existing["title"] = anchor_text[:200]
+            continue
+        row_index_by_link[absolute] = len(rows)
         rows.append(
             {
                 "title": anchor_text[:200],
