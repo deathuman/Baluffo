@@ -309,6 +309,43 @@ def test_extract_rendered_card_jobs_rejects_generic_site_pages_with_allow_any_an
     )
 
 
+def test_extract_rendered_cards_rejects_account_policy_and_corporate_nav_links() -> None:
+    html = """
+        <html><body>
+          <div class="card">
+            <span><a href="/careers/vacancies/scrum-master/1836" class="text-secondary hidden">Scrum Master</a>
+            <a href="https://careers.miniclip.com/job-invite/1836/">Scrum Master</a></span>
+            <span>Zoetermeer, Netherlands</span>
+          </div>
+          <div class="card">
+            <span><a href="/careers/vacancies/creative-manager/1880" class="text-secondary hidden">Creative Manager</a>
+            <a href="https://careers.miniclip.com/job-invite/1880/">Creative Manager</a></span>
+            <span>Lisbon, Portugal</span>
+          </div>
+          <a href="https://me.miniclip.com">My account</a>
+          <a href="/content-and-conduct-policy">Content and Conduct Policy</a>
+          <a href="/en/career/our-culture">Our culture</a>
+          <a href="/en/investors/analysts-and-estimates">Analysts and estimates</a>
+          <a href="#marketing-user-acquisition">Marketing &amp; User Acquisition</a>
+        </body></html>
+        """
+
+    rows = extract_rendered_card_jobs(
+        html,
+        page_url="https://www.miniclip.com/careers/vacancies",
+        company="Miniclip",
+        source_id="miniclip_cards",
+        allow_any_anchor=True,
+    )
+
+    assert {row["title"] for row in rows} == {"Scrum Master", "Creative Manager"}
+    assert all(
+        row["jobLink"].startswith("https://www.miniclip.com/careers/vacancies/")
+        or row["jobLink"].startswith("https://careers.miniclip.com/job-invite/")
+        for row in rows
+    )
+
+
 def test_extract_rendered_card_jobs_rejects_skip_link_and_archive_blog_cards() -> None:
     """Lanterns 2026-11-28: a visually-hidden skip link and a 2020 internship
     archive post both reached the extractor as titles. The shared parser-noise

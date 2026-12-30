@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import bisect
 import hashlib
+import re
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import urlparse
 
 from src.jobs.canonicalize import (
     clean_text,
@@ -56,6 +58,34 @@ def _has_provider_identity(payload: Mapping[str, Any]) -> bool:
 
 _WORK_ARRANGEMENT_FIELDS = ("workType", "contractType")
 _WORK_ARRANGEMENT_UNKNOWN_VALUES = frozenset({"", "unknown", "n/a", "na", "none"})
+
+
+_NUMERIC_JOB_ID_RE = re.compile(r"^(\d{3,})(?:[-_].*)?$")
+
+
+def _job_link_numeric_id(job_link: Any) -> str:
+    normalized = normalize_url(job_link)
+    if not normalized:
+        return ""
+    path = (urlparse(normalized).path or "").rstrip("/")
+    last_segment = path.rsplit("/", 1)[-1] if path else ""
+    match = _NUMERIC_JOB_ID_RE.match(last_segment)
+    return match.group(1) if match else ""
+
+
+def _blocks_same_source_distinct_job_ids(*, current: CanonicalJob, target: CanonicalJob) -> bool:
+    """Keep distinct requisitions from one board apart when their URLs carry different job IDs."""
+    current_payload = row_payload(current)
+    target_payload = row_payload(target)
+    current_source = norm_text(current_payload.get("source"))
+    if not current_source or current_source != norm_text(target_payload.get("source")):
+        return False
+    current_adapter = clean_text(current_payload.get("adapter")).lower()
+    if current_adapter != "static" and not current_source.startswith("static_source::"):
+        return False
+    current_identity = _job_link_numeric_id(current_payload.get("jobLink"))
+    target_identity = _job_link_numeric_id(target_payload.get("jobLink"))
+    return bool(current_identity and target_identity and current_identity != target_identity)
 
 
 def _blocks_distinct_strong_secondary_merge(
@@ -466,6 +496,8 @@ def _find_secondary_merge_target(
         return target_idx, "known_mirror_pair", False
     if _blocks_work_arrangement_conflict(current=current, target=target):
         return None, "", True
+    if _blocks_same_source_distinct_job_ids(current=current, target=target):
+        return None, "", True
     if _blocks_distinct_strong_secondary_merge(
         current=current,
         target=target,
@@ -513,6 +545,8 @@ def _find_sparse_merge_target(
     if _has_meaningful_locations(target) and current_has_meaningful_locations:
         return None, "", False
     if _blocks_work_arrangement_conflict(current=current, target=target):
+        return None, "", True
+    if _blocks_same_source_distinct_job_ids(current=current, target=target):
         return None, "", True
     if _blocks_trusted_distinct_non_primary_merge(
         current=current,

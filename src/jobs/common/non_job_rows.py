@@ -106,7 +106,7 @@ _NAV_CTA_TITLE_RE = re.compile(
     r"|return\s+to\b.*"
     r"|view\s+(?:all\s+)?(?:open\s+)?(?:jobs|positions|roles|openings)(?:\s*\(\d+\))?"
     r"|view\s+all\b.*"
-    r"|open\s+positions|join\s+our\s+team|join\s+us"
+    r"|open\s+positions|join\s+(?:our|the)\s+team|join\s+us"
     r")\s*$"
 )
 _ARTICLE_TITLE_RE = re.compile(
@@ -130,7 +130,7 @@ _TITLE_JOB_HINT_RE = re.compile(
     r"|technicians?|technical|qa|quality|operations"
     r"|marketing|community|data|security|devops|infrastructure|finance|legal|counsel|attorneys?|lawyers?|paralegals?|hr|talent"
     r"|mobile|web|backend|frontend|full[- ]?stack|ui|ux|audio|content|training|sales"
-    r"|account|partnership|research|software|systems|localization|monetization|retention"
+    r"|account|partnership|research|software|systems|localization|monetization|retention|scrum master"
     r"|gameplay|level|environment|character|vfx|sound|composers?|creative|product|project"
     r"|head|chief|officer|president|vice|vp|testers?|test|support|admin|administrators?"
     r"|people|culture|story|narrative|cinematic|lighting|rigging|texture|modelers?"
@@ -151,7 +151,7 @@ _JOB_SLUG_HINT_RE = re.compile(
     r"|lawyers?|paralegals?"
     r"|testers?|administrators?|composers?|modelers?|generalists?|editors?|support"
     r"|gameplay|level|environment|character|vfx|sound|lighting|rigging|texture"
-    r"|qa|entwickler\w*"
+    r"|qa|entwickler\w*|scrum master"
     r")\b"
 )
 _JOB_ANNOUNCEMENT_SLUG_RE = re.compile(
@@ -175,6 +175,7 @@ _NON_JOB_HARD_PATH_RE = re.compile(
     r"|questionnaire|profile|forums?|wiki|parents|account|my-account"
     r"|signin|sign-in|signout|sign-out|login|log-in|register|registration(?:\.aspx)?"
     r"|dashboard|request-an-account|support|apps|products-and-services"
+    r"|governance|investors?|(?:[a-z0-9]+-)*polic(?:y|ies)"
     r"|investor-relations|leadership|leadership-team|management|management-team"
     r"|about-us|contact|contact-us|faq|help|community|recruitment-privacy"
     r"|data-privacy-statement|careers/signout|careers/request-an-account"
@@ -284,6 +285,9 @@ _TITLE_PLACEHOLDER_EXACT = frozenset(
         "contact us",
         "join us",
         "community",
+        "my account",
+        "alternative link",
+        "our culture",
     }
 )
 _LANGUAGE_AUTONYMS = frozenset(

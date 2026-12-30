@@ -10,7 +10,9 @@ from src.jobs.adapters.static_detail_heuristics import (
     process_detail_html,
 )
 from src.jobs.adapters.static_scrapy import _normalize_job
+from src.jobs.common.non_job_rows import looks_like_non_job_link
 from src.jobs.page_gating import (
+    looks_like_job_title_candidate,
     looks_like_server_template_artifact,
     looks_like_static_parser_noise_title,
 )
@@ -274,7 +276,7 @@ def test_static_scrapy_normalization_keeps_itch_title_matching_slug() -> None:
     assert row["title"] == "Senior Systems Designer"
 
 
-def test_static_scrapy_normalization_rejects_stillfront_cross_board_teamtailor_row() -> None:
+def test_static_scrapy_normalization_rejects_teamtailor_speculative_application_title() -> None:
     assert (
         _normalize_job(
             {
@@ -290,6 +292,40 @@ def test_static_scrapy_normalization_rejects_stillfront_cross_board_teamtailor_r
         )
         is None
     )
+
+
+def test_static_scrapy_normalization_keeps_off_tenant_teamtailor_job_for_sheet_source() -> None:
+    row = _normalize_job(
+        {
+            "title": "Executive Assistant",
+            "company": "Stillfront",
+            "jobLink": "https://stillfrontgroup.teamtailor.com/jobs/8855307-executive-assistant",
+            "sourceJobId": "stillfront-executive-assistant",
+        },
+        {
+            "name": "static_source::static:listing_url:https://www.stillfront.com/en/career/join-the-team/",
+            "studio": "Stillfront",
+        },
+    )
+
+    assert row is not None
+    assert row["title"] == "Executive Assistant"
+
+
+def test_nav_and_corporate_page_labels_are_rejected() -> None:
+    for title in ("My account", "Alternative Link", "Our culture", "Join the team"):
+        assert looks_like_static_parser_noise_title(title)
+    for url in (
+        "https://www.miniclip.com/content-and-conduct-policy",
+        "https://www.stillfront.com/en/governance/board-of-directors",
+        "https://www.stillfront.com/en/investors/analysts-and-estimates",
+    ):
+        assert looks_like_non_job_link(url)
+
+
+def test_scrum_master_is_a_job_title_candidate() -> None:
+    assert looks_like_job_title_candidate("Scrum Master")
+    assert not looks_like_static_parser_noise_title("Scrum Master")
 
 
 def test_static_scrapy_normalization_keeps_normal_same_site_static_job_row() -> None:

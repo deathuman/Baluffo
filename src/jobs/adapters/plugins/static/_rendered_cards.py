@@ -173,6 +173,7 @@ _JOB_TITLE_HINT_TOKENS = frozenset(
         "manager",
         "director",
         "producer",
+        "scrum master",
         "specialist",
         "analyst",
         "scientist",
@@ -817,6 +818,8 @@ def _append_rendered_anchor_candidate(
 ) -> None:
     href = clean_text(anchor.get("href"))
     if not href:
+        return
+    if href.startswith("#"):
         return
     link = normalize_url(safe_page_urljoin(page_url, href))
     if not link or link in seen_links or looks_like_non_job_link(link):

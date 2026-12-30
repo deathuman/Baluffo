@@ -142,6 +142,7 @@ _JOB_TITLE_HINT_TOKENS = (
     "manager",
     "director",
     "producer",
+    "scrum master",
     "specialist",
     "analyst",
     "scientist",
@@ -676,14 +677,6 @@ def _flix_noise(source_lower: str, title_lower: str, path: str) -> bool:
     )
 
 
-def _stillfront_noise(source_lower: str, host: str) -> bool:
-    return (
-        _source_matches_domain_path(source_lower, "stillfront.com", "/en/career/join-the-team")
-        and host_matches_domain(host, "teamtailor.com")
-        and host != "stillfront.teamtailor.com"
-    )
-
-
 def _dorado_noise(source_lower: str, title_lower: str, host: str) -> bool:
     if "doradogames.com/careers" not in source_lower:
         return False
@@ -747,7 +740,6 @@ def looks_like_source_specific_static_noise_row(
             _wbd_noise(source_lower, path),
             _gs_studio_noise(source_lower, title_lower, path),
             _flix_noise(source_lower, title_lower, path),
-            _stillfront_noise(source_lower, host),
             _dorado_noise(source_lower, title_lower, host),
             _hitica_noise(source_lower, title_lower, host),
             _baobab_noise(source_lower, host),

@@ -162,6 +162,66 @@ def test_scopely_regional_requisitions_do_not_merge() -> None:
     assert stats["mergedBySecondaryKey"] == 0
 
 
+def test_same_source_distinct_static_job_ids_do_not_merge_on_secondary_key() -> None:
+    source = "static_source::static:listing_url:https://www.miniclip.com/careers/vacancies"
+    first = _job(
+        title="Senior Data Engineer",
+        company="Miniclip",
+        city="Lisbon",
+        country="PT",
+        link="https://www.miniclip.com/careers/vacancies/senior-data-engineer/1831",
+        source=source,
+        source_job_id="static:miniclip:1831",
+        adapter="static",
+    )
+    second = _job(
+        title="Senior Data Engineer",
+        company="Miniclip",
+        city="Lisbon",
+        country="PT",
+        link="https://www.miniclip.com/careers/vacancies/senior-data-engineer/1854",
+        source=source,
+        source_job_id="static:miniclip:1854",
+        adapter="static",
+    )
+
+    rows, stats = jf.deduplicate_jobs([first, second])
+
+    assert len(rows) == 2
+    assert stats["mergedCount"] == 0
+    assert stats["mergedBySecondaryKey"] == 0
+
+
+def test_same_source_same_static_job_id_variants_still_merge() -> None:
+    source = "static_source::static:listing_url:https://www.miniclip.com/careers/vacancies"
+    first = _job(
+        title="Creative Manager",
+        company="Miniclip",
+        city="Lisbon",
+        country="Portugal",
+        link="https://www.miniclip.com/careers/vacancies/creative-manager/1880",
+        source=source,
+        source_job_id="static:miniclip:1880",
+        adapter="static",
+    )
+    second = _job(
+        title="Creative Manager",
+        company="Miniclip",
+        city="Lisbon",
+        country="Portugal",
+        link="https://careers.miniclip.com/job-invite/1880",
+        source=source,
+        source_job_id="static:miniclip:invite-1880",
+        adapter="static",
+    )
+
+    rows, stats = jf.deduplicate_jobs([first, second])
+
+    assert len(rows) == 1
+    assert stats["mergedCount"] == 1
+    assert stats["mergedBySecondaryKey"] == 1
+
+
 def test_epic_same_requisition_variants_still_merge() -> None:
     cary = _job(
         title="Sr. Product Manager (Epic Online Services)",
