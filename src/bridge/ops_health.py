@@ -711,24 +711,13 @@ def _finalize_alerts(
     }
 
 
-def evaluate_alerts_summary(
-    *,
+def _initial_alert_conditions(
     history: list[dict[str, Any]],
-    pending_count: int,
-    load_alert_state_fn: Callable[[], dict[str, Any]],
-    save_alert_state_fn: Callable[[dict[str, Any]], None],
+    *,
     parse_iso: Callable[[Any], datetime | None],
     now_iso: Callable[[], str],
     now_utc: Callable[[], datetime],
-    state_lock: Any = None,
-) -> dict[str, Any]:
-    """Evaluate cheap, history-backed alerts for summary health routes.
-
-    This intentionally skips diagnostics that need full fetch reports, source rows,
-    social evidence, or deep dedup artifacts. It is authoritative for normal
-    user-facing stale/never fetch and pipeline-never-run warnings.
-    """
-
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     active_conditions: list[dict[str, Any]] = []
     now = now_utc()
     fetch_rows = [row for row in history if _task_type(row) == "fetch" and row.get("finishedAt")]
@@ -772,6 +761,33 @@ def evaluate_alerts_summary(
                 "triggeredAt": now_iso(),
             }
         )
+    return active_conditions, fetch_rows
+
+
+def evaluate_alerts_summary(
+    *,
+    history: list[dict[str, Any]],
+    pending_count: int,
+    load_alert_state_fn: Callable[[], dict[str, Any]],
+    save_alert_state_fn: Callable[[dict[str, Any]], None],
+    parse_iso: Callable[[Any], datetime | None],
+    now_iso: Callable[[], str],
+    now_utc: Callable[[], datetime],
+    state_lock: Any = None,
+) -> dict[str, Any]:
+    """Evaluate cheap, history-backed alerts for summary health routes.
+
+    This intentionally skips diagnostics that need full fetch reports, source rows,
+    social evidence, or deep dedup artifacts. It is authoritative for normal
+    user-facing stale/never fetch and pipeline-never-run warnings.
+    """
+
+    active_conditions, _ = _initial_alert_conditions(
+        history,
+        parse_iso=parse_iso,
+        now_iso=now_iso,
+        now_utc=now_utc,
+    )
 
     finalized = _finalize_alerts(
         active_conditions,
@@ -797,50 +813,13 @@ def evaluate_alerts(
     now_utc: Callable[[], datetime],
     state_lock: Any = None,
 ) -> dict[str, Any]:
-    active_conditions: list[dict[str, Any]] = []
-    now = now_utc()
-    fetch_rows = [row for row in history if _task_type(row) == "fetch" and row.get("finishedAt")]
-    latest_fetch = fetch_rows[-1] if fetch_rows else None
-    last_success_fetch = next(
-        (row for row in reversed(fetch_rows) if _successful_task(row)),
-        None,
+    active_conditions, fetch_rows = _initial_alert_conditions(
+        history,
+        parse_iso=parse_iso,
+        now_iso=now_iso,
+        now_utc=now_utc,
     )
-    stale_hours = None
-    if last_success_fetch:
-        finished = parse_iso(last_success_fetch.get("finishedAt"))
-        if finished:
-            stale_hours = (now - finished).total_seconds() / 3600.0
-    if stale_hours is None:
-        active_conditions.append(
-            {
-                "id": "fetch_never_run",
-                "severity": "warning",
-                "message": "No successful fetch has run yet. Run Jobs Fetcher to update the jobs listing.",
-                "value": None,
-                "triggeredAt": now_iso(),
-            }
-        )
-    elif stale_hours > STALE_FETCH_HOURS:
-        active_conditions.append(
-            {
-                "id": "stale_fetch",
-                "severity": "warning",
-                "message": f"Last successful fetch is older than {STALE_FETCH_HOURS}h. A full Jobs Fetcher run is suggested to update the jobs listing.",
-                "value": round(stale_hours, 2),
-                "triggeredAt": now_iso(),
-            }
-        )
-
-    if not _has_successful_full_pipeline(history):
-        active_conditions.append(
-            {
-                "id": "pipeline_never_run",
-                "severity": "warning",
-                "message": "No successful full Jobs pipeline has run yet. Coverage is limited until the full pipeline completes.",
-                "value": None,
-                "triggeredAt": now_iso(),
-            }
-        )
+    latest_fetch = fetch_rows[-1] if fetch_rows else None
 
     fetch_summary = summarize_fetch_report(latest_fetch_report)
     failed_ratio = float(fetch_summary["failedRatio"])
