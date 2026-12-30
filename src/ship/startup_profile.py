@@ -58,6 +58,18 @@ NON_BLOCKING_AFTER_FIRST_USABLE_STAGES = {
     "page_loaded_to_local_data_api_ready",
     "page_loaded_to_local_data_ready",
 }
+_STARTUP_STAGE_CLASSIFICATION_MAP = {
+    "launch_to_site_ready": "bridge/site bootstrap delayed",
+    "site_ready_to_bridge_ready": "desktop bridge startup delayed",
+    "site_ready_to_bridge_spawn_started": "desktop bridge spawn delayed",
+    "bridge_spawn_started_to_process_started": "desktop bridge process spawn delayed",
+    "bridge_process_started_to_startup_ready_wait": "desktop bridge readiness wait delayed",
+    "bridge_startup_ready_wait": "desktop bridge readiness delayed",
+    "bridge_startup_ready_to_window_created": "browser launch / app-window creation delayed",
+    "bridge_ready_to_window_created": "browser launch / app-window creation delayed",
+    "site_ready_to_window_created": "browser launch / app-window creation delayed",
+    "window_created_to_window_shown": "native reveal delayed",
+}
 
 
 def _parse_ts_ms(row: dict[str, Any], launch_ts_ms: int | None) -> int | None:
@@ -224,6 +236,59 @@ def _pre_window_stage_defs(
     ]
 
 
+def _startup_stage_rows(
+    events: dict[str, int],
+    thresholds: dict[str, int],
+    stage_defs: Sequence[tuple[str, str, Any, Any]],
+    *,
+    first_usable_ms: int | None = None,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    stages: list[dict[str, Any]] = []
+    missing_events: list[str] = []
+    for key, label, start_ref, end_ref in stage_defs:
+        start_event, start_ms = _resolve_stage_event(events, start_ref)
+        end_event, end_ms = _resolve_stage_event(events, end_ref)
+        threshold_ms = int(thresholds.get(key, 0))
+        if start_ms is None:
+            if isinstance(start_ref, (list, tuple)):
+                missing_events.extend([str(item) for item in start_ref])
+            else:
+                missing_events.append(str(start_event or ""))
+        if end_ms is None:
+            if isinstance(end_ref, (list, tuple)):
+                missing_events.extend([str(item) for item in end_ref])
+            else:
+                missing_events.append(str(end_event or ""))
+        duration_ms = (
+            None if start_ms is None or end_ms is None else max(0, int(end_ms) - int(start_ms))
+        )
+        status = "missing"
+        if duration_ms is not None:
+            status = "slow" if threshold_ms > 0 and duration_ms > threshold_ms else "passed"
+            if (
+                status == "slow"
+                and key in NON_BLOCKING_AFTER_FIRST_USABLE_STAGES
+                and first_usable_ms is not None
+                and end_ms is not None
+                and int(first_usable_ms) <= int(end_ms)
+            ):
+                status = "deferred"
+        stages.append(
+            {
+                "key": key,
+                "label": label,
+                "startEvent": start_event,
+                "endEvent": end_event,
+                "startMs": start_ms,
+                "endMs": end_ms,
+                "durationMs": duration_ms,
+                "thresholdMs": threshold_ms,
+                "status": status,
+            }
+        )
+    return stages, missing_events
+
+
 def _top_stage(stages: list[dict[str, Any]]) -> dict[str, Any] | None:
     """The stage owning the bottleneck: the slowest slow stage, else the slowest stage.
 
@@ -360,57 +425,14 @@ def summarize_startup_metrics(
                 ready_event,
             ),
         ]
-        probe_stages: list[dict[str, Any]] = []
-        probe_missing_events: list[str] = []
-        for key, label, start_ref, end_ref in stage_defs:
-            start_event, start_ms = _resolve_stage_event(events, start_ref)
-            end_event, end_ms = _resolve_stage_event(events, end_ref)
-            threshold_ms = int(thresholds.get(key, 0))
-            if start_ms is None:
-                if isinstance(start_ref, (list, tuple)):
-                    probe_missing_events.extend([str(item) for item in start_ref])
-                else:
-                    probe_missing_events.append(str(start_event or ""))
-            if end_ms is None:
-                if isinstance(end_ref, (list, tuple)):
-                    probe_missing_events.extend([str(item) for item in end_ref])
-                else:
-                    probe_missing_events.append(str(end_event or ""))
-            duration_ms = (
-                None if start_ms is None or end_ms is None else max(0, int(end_ms) - int(start_ms))
-            )
-            status = "missing"
-            if duration_ms is not None:
-                status = "slow" if threshold_ms > 0 and duration_ms > threshold_ms else "passed"
-            probe_stages.append(
-                {
-                    "key": key,
-                    "label": label,
-                    "startEvent": start_event,
-                    "endEvent": end_event,
-                    "startMs": start_ms,
-                    "endMs": end_ms,
-                    "durationMs": duration_ms,
-                    "thresholdMs": threshold_ms,
-                    "status": status,
-                }
-            )
+        probe_stages, probe_missing_events = _startup_stage_rows(events, thresholds, stage_defs)
         classification, page_stages, bottleneck = _attributed_bottleneck(
             stages=probe_stages,
             events=events,
             page=safe_page,
             missing_events=probe_missing_events,
             classification_map={
-                "launch_to_site_ready": "bridge/site bootstrap delayed",
-                "site_ready_to_bridge_ready": "desktop bridge startup delayed",
-                "site_ready_to_bridge_spawn_started": "desktop bridge spawn delayed",
-                "bridge_spawn_started_to_process_started": "desktop bridge process spawn delayed",
-                "bridge_process_started_to_startup_ready_wait": "desktop bridge readiness wait delayed",
-                "bridge_startup_ready_wait": "desktop bridge readiness delayed",
-                "bridge_startup_ready_to_window_created": "browser launch / app-window creation delayed",
-                "bridge_ready_to_window_created": "browser launch / app-window creation delayed",
-                "site_ready_to_window_created": "browser launch / app-window creation delayed",
-                "window_created_to_window_shown": "native reveal delayed",
+                **_STARTUP_STAGE_CLASSIFICATION_MAP,
                 "window_shown_to_page_loaded": "desktop page load delayed",
             },
         )
@@ -499,41 +521,7 @@ def summarize_startup_metrics(
                 if stage[0] != "admin_ready_to_ops_health_first_render"
             ]
 
-        admin_stages: list[dict[str, Any]] = []
-        admin_missing_events: list[str] = []
-        for key, label, start_ref, end_ref in stage_defs:
-            start_event, start_ms = _resolve_stage_event(events, start_ref)
-            end_event, end_ms = _resolve_stage_event(events, end_ref)
-            threshold_ms = int(thresholds.get(key, 0))
-            if start_ms is None:
-                if isinstance(start_ref, (list, tuple)):
-                    admin_missing_events.extend([str(item) for item in start_ref])
-                else:
-                    admin_missing_events.append(str(start_event or ""))
-            if end_ms is None:
-                if isinstance(end_ref, (list, tuple)):
-                    admin_missing_events.extend([str(item) for item in end_ref])
-                else:
-                    admin_missing_events.append(str(end_event or ""))
-            duration_ms = (
-                None if start_ms is None or end_ms is None else max(0, int(end_ms) - int(start_ms))
-            )
-            status = "missing"
-            if duration_ms is not None:
-                status = "slow" if threshold_ms > 0 and duration_ms > threshold_ms else "passed"
-            admin_stages.append(
-                {
-                    "key": key,
-                    "label": label,
-                    "startEvent": start_event,
-                    "endEvent": end_event,
-                    "startMs": start_ms,
-                    "endMs": end_ms,
-                    "durationMs": duration_ms,
-                    "thresholdMs": threshold_ms,
-                    "status": status,
-                }
-            )
+        admin_stages, admin_missing_events = _startup_stage_rows(events, thresholds, stage_defs)
 
         classification, page_stages, bottleneck = _attributed_bottleneck(
             stages=admin_stages,
@@ -541,16 +529,7 @@ def summarize_startup_metrics(
             page=safe_page,
             missing_events=admin_missing_events,
             classification_map={
-                "launch_to_site_ready": "bridge/site bootstrap delayed",
-                "site_ready_to_bridge_ready": "desktop bridge startup delayed",
-                "site_ready_to_bridge_spawn_started": "desktop bridge spawn delayed",
-                "bridge_spawn_started_to_process_started": "desktop bridge process spawn delayed",
-                "bridge_process_started_to_startup_ready_wait": "desktop bridge readiness wait delayed",
-                "bridge_startup_ready_wait": "desktop bridge readiness delayed",
-                "bridge_startup_ready_to_window_created": "browser launch / app-window creation delayed",
-                "bridge_ready_to_window_created": "browser launch / app-window creation delayed",
-                "site_ready_to_window_created": "browser launch / app-window creation delayed",
-                "window_created_to_window_shown": "native reveal delayed",
+                **_STARTUP_STAGE_CLASSIFICATION_MAP,
                 "window_shown_to_page_loaded": "admin page boot delayed",
                 "first_render_to_first_interactive": "admin interactive readiness delayed",
                 "admin_ready_to_ops_health_first_render": "admin operations health render delayed",
@@ -655,49 +634,9 @@ def summarize_startup_metrics(
         ),
     ]
 
-    stages: list[dict[str, Any]] = []
-    missing_events: list[str] = []
-    for key, label, start_ref, end_ref in stage_defs:
-        start_event, start_ms = _resolve_stage_event(events, start_ref)
-        end_event, end_ms = _resolve_stage_event(events, end_ref)
-        threshold_ms = int(thresholds.get(key, 0))
-        if start_ms is None:
-            if isinstance(start_ref, (list, tuple)):
-                missing_events.extend([str(item) for item in start_ref])
-            else:
-                missing_events.append(str(start_event or ""))
-        if end_ms is None:
-            if isinstance(end_ref, (list, tuple)):
-                missing_events.extend([str(item) for item in end_ref])
-            else:
-                missing_events.append(str(end_event or ""))
-        duration_ms = (
-            None if start_ms is None or end_ms is None else max(0, int(end_ms) - int(start_ms))
-        )
-        status = "missing"
-        if duration_ms is not None:
-            status = "slow" if threshold_ms > 0 and duration_ms > threshold_ms else "passed"
-            if (
-                status == "slow"
-                and key in NON_BLOCKING_AFTER_FIRST_USABLE_STAGES
-                and first_usable_ms is not None
-                and end_ms is not None
-                and int(first_usable_ms) <= int(end_ms)
-            ):
-                status = "deferred"
-        stages.append(
-            {
-                "key": key,
-                "label": label,
-                "startEvent": start_event,
-                "endEvent": end_event,
-                "startMs": start_ms,
-                "endMs": end_ms,
-                "durationMs": duration_ms,
-                "thresholdMs": threshold_ms,
-                "status": status,
-            }
-        )
+    stages, missing_events = _startup_stage_rows(
+        events, thresholds, stage_defs, first_usable_ms=first_usable_ms
+    )
 
     classification, page_stages, bottleneck = _attributed_bottleneck(
         stages=stages,
@@ -705,16 +644,7 @@ def summarize_startup_metrics(
         page=safe_page,
         missing_events=missing_events,
         classification_map={
-            "launch_to_site_ready": "bridge/site bootstrap delayed",
-            "site_ready_to_bridge_ready": "desktop bridge startup delayed",
-            "site_ready_to_bridge_spawn_started": "desktop bridge spawn delayed",
-            "bridge_spawn_started_to_process_started": "desktop bridge process spawn delayed",
-            "bridge_process_started_to_startup_ready_wait": "desktop bridge readiness wait delayed",
-            "bridge_startup_ready_wait": "desktop bridge readiness delayed",
-            "bridge_startup_ready_to_window_created": "browser launch / app-window creation delayed",
-            "bridge_ready_to_window_created": "browser launch / app-window creation delayed",
-            "site_ready_to_window_created": "browser launch / app-window creation delayed",
-            "window_created_to_window_shown": "native reveal delayed",
+            **_STARTUP_STAGE_CLASSIFICATION_MAP,
             "window_shown_to_page_loaded": "page boot delayed",
             "page_loaded_to_local_data_api_ready": "local data API binding delayed",
             "page_loaded_to_local_data_ready": "local data init delayed",
