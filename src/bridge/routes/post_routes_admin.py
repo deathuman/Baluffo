@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+from collections.abc import Callable
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Protocol
@@ -317,6 +318,40 @@ def _reject_pending_ids(
     return state, moved
 
 
+def _send_pair_review_action_response(
+    handler: BridgeResponseWriter,
+    *,
+    api: _AdminPostRouteApi,
+    data: dict[str, Any],
+    artifact_path: Path,
+    read_artifact: Callable[[Path], tuple[dict[str, Any], str]],
+    apply_action: Callable[..., tuple[dict[str, Any], dict[str, Any]]],
+) -> None:
+    def _payload() -> dict[str, Any]:
+        prior_review_state, warning = read_artifact(artifact_path)
+        review_state, pair = apply_action(
+            prior_artifact=prior_review_state,
+            action_payload=data,
+            updated_at=str(getattr(api, "now_iso", lambda: "")() or ""),
+            default_updated_by="admin",
+        )
+        api.save_json_atomic(artifact_path, review_state)
+        return {
+            "ok": True,
+            "pair": pair,
+            "summary": review_state.get("summary", {}),
+            "artifactPath": str(artifact_path),
+            **({"warning": warning} if warning else {}),
+        }
+
+    send_json_boundary(
+        handler,
+        _payload,
+        error_status=400,
+        error_payload=lambda exc: {"ok": False, "error": str(exc)},
+    )
+
+
 def _handle_source_policy_post(
     handler: BridgeResponseWriter,
     *,
@@ -325,60 +360,24 @@ def _handle_source_policy_post(
     data: dict[str, Any],
 ) -> bool:
     if path == "/dedup/review-action":
-
-        def _payload() -> dict[str, Any]:
-            prior_review_state, warning = read_dedup_review_state_artifact(
-                api.DEDUP_REVIEW_STATE_PATH
-            )
-            review_state, pair = apply_dedup_review_action(
-                prior_artifact=prior_review_state,
-                action_payload=data,
-                updated_at=str(getattr(api, "now_iso", lambda: "")() or ""),
-                default_updated_by="admin",
-            )
-            api.save_json_atomic(api.DEDUP_REVIEW_STATE_PATH, review_state)
-            return {
-                "ok": True,
-                "pair": pair,
-                "summary": review_state.get("summary", {}),
-                "artifactPath": str(api.DEDUP_REVIEW_STATE_PATH),
-                **({"warning": warning} if warning else {}),
-            }
-
-        send_json_boundary(
+        _send_pair_review_action_response(
             handler,
-            _payload,
-            error_status=400,
-            error_payload=lambda exc: {"ok": False, "error": str(exc)},
+            api=api,
+            data=data,
+            artifact_path=api.DEDUP_REVIEW_STATE_PATH,
+            read_artifact=read_dedup_review_state_artifact,
+            apply_action=apply_dedup_review_action,
         )
         return True
 
     if path == "/source-policy/review-action":
-
-        def _payload() -> dict[str, Any]:
-            prior_review_state, warning = read_source_policy_review_state_artifact(
-                api.SOURCE_POLICY_REVIEW_STATE_PATH
-            )
-            review_state, pair = apply_source_policy_review_action(
-                prior_artifact=prior_review_state,
-                action_payload=data,
-                updated_at=str(getattr(api, "now_iso", lambda: "")() or ""),
-                default_updated_by="admin",
-            )
-            api.save_json_atomic(api.SOURCE_POLICY_REVIEW_STATE_PATH, review_state)
-            return {
-                "ok": True,
-                "pair": pair,
-                "summary": review_state.get("summary", {}),
-                "artifactPath": str(api.SOURCE_POLICY_REVIEW_STATE_PATH),
-                **({"warning": warning} if warning else {}),
-            }
-
-        send_json_boundary(
+        _send_pair_review_action_response(
             handler,
-            _payload,
-            error_status=400,
-            error_payload=lambda exc: {"ok": False, "error": str(exc)},
+            api=api,
+            data=data,
+            artifact_path=api.SOURCE_POLICY_REVIEW_STATE_PATH,
+            read_artifact=read_source_policy_review_state_artifact,
+            apply_action=apply_source_policy_review_action,
         )
         return True
 
