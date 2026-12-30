@@ -30,88 +30,38 @@ from src.shared.fetch_report_normalization_row_enrichment import (
 )
 from src.shared.json_shapes import as_json_list, as_json_object
 
+_DETAIL_STAT_KEYS = (
+    "downloader/request_count downloader/response_count downloader/response_status_count/200 "
+    "retry/count item_scraped_count candidate_links_found detail_pages_visited detail_fetch_failed "
+    "jobs_emitted fetch_cache_hits detail_yield_percent domain_gate_wait_ms domain_gate_wait_count "
+    "redirect_candidates redirect_resolved redirect_cache_hits redirect_transport_failures "
+    "redirect_short_circuits redirect_unreachable_hosts title_hydration_candidates "
+    "title_hydration_feed_fetches title_hydration_cache_hits title_hydration_repaired "
+    "title_hydration_missed title_hydration_errors title_hydration_ms "
+    "category_link_status_candidates category_link_status_checked category_link_status_cache_hits "
+    "category_link_status_stale_dropped category_link_status_errors category_link_status_ms "
+    "parse_csv_ms listing_fetch_ms listing_browser_fallbacks listing_terminal_reason "
+    "listing_batch_count listing_pages_fetched pagination_pages_discovered "
+    "pagination_pages_not_fetched candidate_extraction_ms detail_fetch_ms detail_batch_count "
+    "detail_pages_skipped_by_adaptive_stop detail_pages_deferred_by_time_slice "
+    "detail_candidates_capped external_detail_links_capped detail_skipped_by_listing_fingerprint "
+    "redirect_resolve_ms jobs_rejected_validation dead_listing_pages_rejected finish_reason"
+).split()
+_DETAIL_STAT_TEXT_KEYS = frozenset({"listing_terminal_reason", "finish_reason"})
+
+
+def _detail_stat_value(stats: dict[str, Any], key: str, clean_text_func: Any) -> Any:
+    if key in _DETAIL_STAT_TEXT_KEYS:
+        return clean_text_func(stats.get(key))
+    return _clamped_int(stats.get(key), 0, 0)
+
 
 def normalize_fetch_report_detail_stats(
     stats: dict[str, Any],
     *,
     clean_text_func: Any = _clean_text,
 ) -> dict[str, Any]:
-    return {
-        "downloader/request_count": _clamped_int(stats.get("downloader/request_count"), 0, 0),
-        "downloader/response_count": _clamped_int(stats.get("downloader/response_count"), 0, 0),
-        "downloader/response_status_count/200": _clamped_int(
-            stats.get("downloader/response_status_count/200"), 0, 0
-        ),
-        "retry/count": _clamped_int(stats.get("retry/count"), 0, 0),
-        "item_scraped_count": _clamped_int(stats.get("item_scraped_count"), 0, 0),
-        "candidate_links_found": _clamped_int(stats.get("candidate_links_found"), 0, 0),
-        "detail_pages_visited": _clamped_int(stats.get("detail_pages_visited"), 0, 0),
-        "detail_fetch_failed": _clamped_int(stats.get("detail_fetch_failed"), 0, 0),
-        "jobs_emitted": _clamped_int(stats.get("jobs_emitted"), 0, 0),
-        "fetch_cache_hits": _clamped_int(stats.get("fetch_cache_hits"), 0, 0),
-        "detail_yield_percent": _clamped_int(stats.get("detail_yield_percent"), 0, 0),
-        "domain_gate_wait_ms": _clamped_int(stats.get("domain_gate_wait_ms"), 0, 0),
-        "domain_gate_wait_count": _clamped_int(stats.get("domain_gate_wait_count"), 0, 0),
-        "redirect_candidates": _clamped_int(stats.get("redirect_candidates"), 0, 0),
-        "redirect_resolved": _clamped_int(stats.get("redirect_resolved"), 0, 0),
-        "redirect_cache_hits": _clamped_int(stats.get("redirect_cache_hits"), 0, 0),
-        "redirect_transport_failures": _clamped_int(stats.get("redirect_transport_failures"), 0, 0),
-        "redirect_short_circuits": _clamped_int(stats.get("redirect_short_circuits"), 0, 0),
-        "redirect_unreachable_hosts": _clamped_int(stats.get("redirect_unreachable_hosts"), 0, 0),
-        "title_hydration_candidates": _clamped_int(stats.get("title_hydration_candidates"), 0, 0),
-        "title_hydration_feed_fetches": _clamped_int(
-            stats.get("title_hydration_feed_fetches"), 0, 0
-        ),
-        "title_hydration_cache_hits": _clamped_int(stats.get("title_hydration_cache_hits"), 0, 0),
-        "title_hydration_repaired": _clamped_int(stats.get("title_hydration_repaired"), 0, 0),
-        "title_hydration_missed": _clamped_int(stats.get("title_hydration_missed"), 0, 0),
-        "title_hydration_errors": _clamped_int(stats.get("title_hydration_errors"), 0, 0),
-        "title_hydration_ms": _clamped_int(stats.get("title_hydration_ms"), 0, 0),
-        "category_link_status_candidates": _clamped_int(
-            stats.get("category_link_status_candidates"), 0, 0
-        ),
-        "category_link_status_checked": _clamped_int(
-            stats.get("category_link_status_checked"), 0, 0
-        ),
-        "category_link_status_cache_hits": _clamped_int(
-            stats.get("category_link_status_cache_hits"), 0, 0
-        ),
-        "category_link_status_stale_dropped": _clamped_int(
-            stats.get("category_link_status_stale_dropped"), 0, 0
-        ),
-        "category_link_status_errors": _clamped_int(stats.get("category_link_status_errors"), 0, 0),
-        "category_link_status_ms": _clamped_int(stats.get("category_link_status_ms"), 0, 0),
-        "parse_csv_ms": _clamped_int(stats.get("parse_csv_ms"), 0, 0),
-        "listing_fetch_ms": _clamped_int(stats.get("listing_fetch_ms"), 0, 0),
-        "listing_browser_fallbacks": _clamped_int(stats.get("listing_browser_fallbacks"), 0, 0),
-        "listing_terminal_reason": clean_text_func(stats.get("listing_terminal_reason")),
-        "listing_batch_count": _clamped_int(stats.get("listing_batch_count"), 0, 0),
-        "listing_pages_fetched": _clamped_int(stats.get("listing_pages_fetched"), 0, 0),
-        "pagination_pages_discovered": _clamped_int(stats.get("pagination_pages_discovered"), 0, 0),
-        "pagination_pages_not_fetched": _clamped_int(
-            stats.get("pagination_pages_not_fetched"), 0, 0
-        ),
-        "candidate_extraction_ms": _clamped_int(stats.get("candidate_extraction_ms"), 0, 0),
-        "detail_fetch_ms": _clamped_int(stats.get("detail_fetch_ms"), 0, 0),
-        "detail_batch_count": _clamped_int(stats.get("detail_batch_count"), 0, 0),
-        "detail_pages_skipped_by_adaptive_stop": _clamped_int(
-            stats.get("detail_pages_skipped_by_adaptive_stop"), 0, 0
-        ),
-        "detail_pages_deferred_by_time_slice": _clamped_int(
-            stats.get("detail_pages_deferred_by_time_slice"), 0, 0
-        ),
-        "detail_candidates_capped": _clamped_int(stats.get("detail_candidates_capped"), 0, 0),
-        "external_detail_links_capped": _clamped_int(
-            stats.get("external_detail_links_capped"), 0, 0
-        ),
-        "detail_skipped_by_listing_fingerprint": _clamped_int(
-            stats.get("detail_skipped_by_listing_fingerprint"), 0, 0
-        ),
-        "redirect_resolve_ms": _clamped_int(stats.get("redirect_resolve_ms"), 0, 0),
-        "jobs_rejected_validation": _clamped_int(stats.get("jobs_rejected_validation"), 0, 0),
-        "dead_listing_pages_rejected": _clamped_int(stats.get("dead_listing_pages_rejected"), 0, 0),
-        "finish_reason": clean_text_func(stats.get("finish_reason")),
-    }
+    return {key: _detail_stat_value(stats, key, clean_text_func) for key in _DETAIL_STAT_KEYS}
 
 
 def _copy_detail_cooldown_fields(
