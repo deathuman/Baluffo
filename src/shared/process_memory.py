@@ -100,6 +100,27 @@ def _sorted_processes(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]
     return normalized
 
 
+def _sample_fields(sample: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "rootPid": int(sample.get("rootPid") or 0),
+        "platform": str(sample.get("platform") or ""),
+        "processCount": int(sample.get("processCount") or 0),
+        "workingSetBytes": int(sample.get("workingSetBytes") or 0),
+        "rssBytes": int(sample.get("rssBytes") or 0),
+        "memoryBytes": _sample_memory_bytes(sample),
+    }
+
+
+def _sample_category_totals(processes: list[dict[str, Any]]) -> dict[str, int]:
+    category_totals: dict[str, int] = {}
+    for process in processes:
+        category = str(process.get("category") or "other")
+        category_totals[category] = category_totals.get(category, 0) + _process_memory_bytes(
+            process
+        )
+    return category_totals
+
+
 def _cached_process_metadata(
     metadata_cache: dict[int, dict[str, Any]] | None,
     *,
@@ -394,26 +415,19 @@ def sample_process_tree(
 def summarize_memory_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
     usable = [sample for sample in samples if not str(sample.get("unsupportedReason") or "")]
     reasons = [
-        str(sample.get("unsupportedReason") or "")
-        for sample in samples
-        if str(sample.get("unsupportedReason") or "")
+        reason for sample in samples if (reason := str(sample.get("unsupportedReason") or ""))
     ]
     peak_sample = max(usable, key=_sample_memory_bytes) if usable else {}
     peak_processes = _sorted_processes(list(peak_sample.get("processes") or []))
-    category_peaks: dict[str, int] = {
-        "browser": 0,
-        "python": 0,
-        "node": 0,
-        "baluffo": 0,
-        "other": 0,
-    }
+    category_peaks: dict[str, int] = dict.fromkeys(
+        ("browser", "python", "node", "baluffo", "other"), 0
+    )
     top_by_identity: dict[tuple[int, str, str, str], dict[str, Any]] = {}
     for sample in usable:
-        category_totals: dict[str, int] = {}
-        for process in _sorted_processes(list(sample.get("processes") or [])):
-            category = str(process.get("category") or "other")
+        sample_processes = _sorted_processes(list(sample.get("processes") or []))
+        category_totals = _sample_category_totals(sample_processes)
+        for process in sample_processes:
             bytes_value = _process_memory_bytes(process)
-            category_totals[category] = category_totals.get(category, 0) + bytes_value
             identity = (
                 int(process.get("pid") or 0),
                 str(process.get("name") or ""),
@@ -428,7 +442,7 @@ def summarize_memory_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
                     "name": str(process.get("name") or ""),
                     "imagePath": str(process.get("imagePath") or ""),
                     "commandLine": str(process.get("commandLine") or ""),
-                    "category": category,
+                    "category": str(process.get("category") or "other"),
                     "peakWorkingSetBytes": int(process.get("workingSetBytes") or 0),
                     "peakRssBytes": int(process.get("rssBytes") or 0),
                     "peakBytes": bytes_value,
@@ -453,20 +467,9 @@ def summarize_memory_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
         if not sample:
             return {}
         processes = _sorted_processes(list(sample.get("processes") or []))
-        category_totals: dict[str, int] = {}
-        for process in processes:
-            category = str(process.get("category") or "other")
-            category_totals[category] = category_totals.get(category, 0) + _process_memory_bytes(
-                process
-            )
         return {
-            "rootPid": int(sample.get("rootPid") or 0),
-            "platform": str(sample.get("platform") or ""),
-            "processCount": int(sample.get("processCount") or 0),
-            "workingSetBytes": int(sample.get("workingSetBytes") or 0),
-            "rssBytes": int(sample.get("rssBytes") or 0),
-            "memoryBytes": _sample_memory_bytes(sample),
-            "categoryTotals": category_totals,
+            **_sample_fields(sample),
+            "categoryTotals": _sample_category_totals(processes),
             "topProcesses": processes[:5],
         }
 
@@ -483,17 +486,9 @@ def summarize_memory_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
             int(sample.get("skippedProcessCount") or 0) for sample in usable
         ),
         "unsupportedReason": "" if usable else (reasons[0] if reasons else ""),
-        "peakSample": {
-            "rootPid": int(peak_sample.get("rootPid") or 0),
-            "platform": str(peak_sample.get("platform") or ""),
-            "processCount": int(peak_sample.get("processCount") or 0),
-            "workingSetBytes": int(peak_sample.get("workingSetBytes") or 0),
-            "rssBytes": int(peak_sample.get("rssBytes") or 0),
-            "memoryBytes": _sample_memory_bytes(peak_sample),
-            "processes": peak_processes,
-        }
-        if usable
-        else {},
+        "peakSample": (
+            {**_sample_fields(peak_sample), "processes": peak_processes} if usable else {}
+        ),
         "firstSample": _sample_summary(first_sample),
         "lastSample": _sample_summary(last_sample),
         "topProcesses": top_processes,
