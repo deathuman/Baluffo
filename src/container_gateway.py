@@ -221,6 +221,34 @@ class _GatewayHttpServer(CapacityThreadingHTTPServer):
     accept_metrics_name = "gateway"
 
 
+def _scheduled_pipeline_status(
+    anchor: datetime,
+    interval_hours: int,
+    *,
+    last_finished_at: str,
+    active: bool,
+) -> dict[str, Any]:
+    next_run_at = anchor + timedelta(hours=interval_hours)
+    now = datetime.now(next_run_at.tzinfo) if next_run_at.tzinfo is not None else datetime.now()
+    due = now >= next_run_at
+    if active and due:
+        return {
+            "pending": False,
+            "due": False,
+            "nextRunAt": "",
+            "lastPipelineFinishedAt": last_finished_at,
+            "blockedByActiveRun": True,
+            "activeScheduledRun": True,
+            "nextAfterCurrentCompletes": True,
+        }
+    return {
+        "pending": False,
+        "due": due,
+        "nextRunAt": next_run_at.isoformat(),
+        "lastPipelineFinishedAt": last_finished_at,
+    }
+
+
 class _GatewayState:
     def __init__(
         self,
@@ -720,54 +748,20 @@ class _GatewayState:
                 last_finished_at = pipeline_finished_at
         last_finished = self._parse_iso_datetime(last_finished_at)
         if last_finished is not None and interval_hours > 0:
-            next_run_at = last_finished + timedelta(hours=interval_hours)
-            now = (
-                datetime.now(next_run_at.tzinfo)
-                if next_run_at.tzinfo is not None
-                else datetime.now()
+            return _scheduled_pipeline_status(
+                last_finished,
+                interval_hours,
+                last_finished_at=last_finished_at,
+                active=active,
             )
-            due = now >= next_run_at
-            if active and due:
-                return {
-                    "pending": False,
-                    "due": False,
-                    "nextRunAt": "",
-                    "lastPipelineFinishedAt": last_finished_at,
-                    "blockedByActiveRun": True,
-                    "activeScheduledRun": True,
-                    "nextAfterCurrentCompletes": True,
-                }
-            return {
-                "pending": False,
-                "due": due,
-                "nextRunAt": next_run_at.isoformat(),
-                "lastPipelineFinishedAt": last_finished_at,
-            }
         if interval_hours > 0:
             anchor = self._pipeline_schedule_anchor_datetime(configured_at)
-            next_run_at = anchor + timedelta(hours=interval_hours)
-            now = (
-                datetime.now(next_run_at.tzinfo)
-                if next_run_at.tzinfo is not None
-                else datetime.now()
+            return _scheduled_pipeline_status(
+                anchor,
+                interval_hours,
+                last_finished_at=last_finished_at,
+                active=active,
             )
-            due = now >= next_run_at
-            if active and due:
-                return {
-                    "pending": False,
-                    "due": False,
-                    "nextRunAt": "",
-                    "lastPipelineFinishedAt": last_finished_at,
-                    "blockedByActiveRun": True,
-                    "activeScheduledRun": True,
-                    "nextAfterCurrentCompletes": True,
-                }
-            return {
-                "pending": False,
-                "due": due,
-                "nextRunAt": next_run_at.isoformat(),
-                "lastPipelineFinishedAt": last_finished_at,
-            }
         return {
             "pending": False,
             "due": not active,
