@@ -148,119 +148,53 @@ def _prime_bridge_discovery_report(*, run_id: str, started_at: str, mode: str) -
     )
 
 
+_DISCOVERY_PARSER_OPTION_SPECS = (
+    "--timeout|int=12|",
+    "--top|int=0|Limit new candidates written this run; 0 = no limit.",
+    "--preset|choices:default,uncapped|",
+    "--mode|choices:dynamic,static|",
+    "--no-web-search|flag|Disable lightweight web search phase.",
+    "--gamesmap-website-only-fallback|flag|Manual-only mode: include Gamesmap homepage-only candidates in this run.",
+    "--gamesmap-enabled|flag|Enable Gamesmap directory scanning.",
+    "--gamesmap-max-detail-pages|int=0|Optional Gamesmap crawl cap override for this run; 0 = config default.",
+    "--gamedevmap-enabled|flag|Enable GameDevMap directory scanning.",
+    "--gamedevmap-max-rows|int=0|Optional GameDevMap representative row cap override for this run; 0 = config default.",
+    "--gamedevmap-max-homepage-fetches|int=0|Optional GameDevMap homepage fetch cap override for this run; 0 = config default.",
+    "--only-gamedevmap|flag|Run only the GameDevMap discovery stage and skip other candidate-generation stages.",
+    "--gamedevmap-active-dry-run|flag|Run an exhaustive GameDevMap-only active-source dry run without queue defers or registry mutation.",
+    "--gamedevmap-dry-run-batch-size|int=1000|GameDevMap active dry-run homepage batch size.",
+    "--gamedevmap-dry-run-reset|flag|Reset the saved GameDevMap active dry-run artifact before running.",
+    "--gamedevmap-dry-run-max-batches|int=0|Maximum GameDevMap active dry-run batches for this invocation; 0 = until complete.",
+    "--gamedevmap-dry-run-rerun-reasons|plain|Comma-separated GameDevMap active dry-run rejection reasons to reprocess (homepage_fetch_failed,no_careers_evidence,probe_failed,zero_jobs).",
+    "--gamedevmap-dry-run-compare-artifact|plain|Optional prior GameDevMap audit artifact to compare recovered active sources against.",
+    "--gamedevmap-browser-recovery|flag|Run browser-rendered recovery only for saved GameDevMap browser candidates.",
+    "--web-search-browser-recovery|flag|Run browser-rendered recovery only for saved seed-careers/web-search candidates.",
+    "--gameprog-enabled|flag|Enable Gameprog directory scanning.",
+    "--gameprog-max-studios|int=0|Optional Gameprog studio cap override for this run; 0 = config default.",
+    "--gameprog-website-only-fallback|flag|Include Gameprog website-only candidates.",
+)
+
+
+def _add_discovery_parser_options(parser: argparse.ArgumentParser) -> None:
+    for spec in _DISCOVERY_PARSER_OPTION_SPECS:
+        name, kind, help_text = spec.split("|", 2)
+        help_value = help_text or None
+        if kind == "flag":
+            parser.add_argument(name, action="store_true", help=help_value)
+        elif kind == "plain":
+            parser.add_argument(name, default="", help=help_value)
+        elif kind.startswith("int="):
+            parser.add_argument(
+                name, type=int, default=int(kind.removeprefix("int=")), help=help_value
+            )
+        else:
+            choices = tuple(kind.removeprefix("choices:").split(","))
+            parser.add_argument(name, choices=choices, default=choices[0], help=help_value)
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Discover new job source candidates.")
-    parser.add_argument("--timeout", type=int, default=12)
-    parser.add_argument(
-        "--top", type=int, default=0, help="Limit new candidates written this run; 0 = no limit."
-    )
-    parser.add_argument("--preset", choices=("default", "uncapped"), default="default")
-    parser.add_argument("--mode", choices=("dynamic", "static"), default="dynamic")
-    parser.add_argument(
-        "--no-web-search", action="store_true", help="Disable lightweight web search phase."
-    )
-    parser.add_argument(
-        "--gamesmap-website-only-fallback",
-        action="store_true",
-        help="Manual-only mode: include Gamesmap homepage-only candidates in this run.",
-    )
-    parser.add_argument(
-        "--gamesmap-enabled",
-        action="store_true",
-        help="Enable Gamesmap directory scanning.",
-    )
-    parser.add_argument(
-        "--gamesmap-max-detail-pages",
-        type=int,
-        default=0,
-        help="Optional Gamesmap crawl cap override for this run; 0 = config default.",
-    )
-    parser.add_argument(
-        "--gamedevmap-enabled",
-        action="store_true",
-        help="Enable GameDevMap directory scanning.",
-    )
-    parser.add_argument(
-        "--gamedevmap-max-rows",
-        type=int,
-        default=0,
-        help="Optional GameDevMap representative row cap override for this run; 0 = config default.",
-    )
-    parser.add_argument(
-        "--gamedevmap-max-homepage-fetches",
-        type=int,
-        default=0,
-        help="Optional GameDevMap homepage fetch cap override for this run; 0 = config default.",
-    )
-    parser.add_argument(
-        "--only-gamedevmap",
-        action="store_true",
-        help="Run only the GameDevMap discovery stage and skip other candidate-generation stages.",
-    )
-    parser.add_argument(
-        "--gamedevmap-active-dry-run",
-        action="store_true",
-        help=(
-            "Run an exhaustive GameDevMap-only active-source dry run without queue defers "
-            "or registry mutation."
-        ),
-    )
-    parser.add_argument(
-        "--gamedevmap-dry-run-batch-size",
-        type=int,
-        default=1000,
-        help="GameDevMap active dry-run homepage batch size.",
-    )
-    parser.add_argument(
-        "--gamedevmap-dry-run-reset",
-        action="store_true",
-        help="Reset the saved GameDevMap active dry-run artifact before running.",
-    )
-    parser.add_argument(
-        "--gamedevmap-dry-run-max-batches",
-        type=int,
-        default=0,
-        help="Maximum GameDevMap active dry-run batches for this invocation; 0 = until complete.",
-    )
-    parser.add_argument(
-        "--gamedevmap-dry-run-rerun-reasons",
-        default="",
-        help=(
-            "Comma-separated GameDevMap active dry-run rejection reasons to reprocess "
-            "(homepage_fetch_failed,no_careers_evidence,probe_failed,zero_jobs)."
-        ),
-    )
-    parser.add_argument(
-        "--gamedevmap-dry-run-compare-artifact",
-        default="",
-        help="Optional prior GameDevMap audit artifact to compare recovered active sources against.",
-    )
-    parser.add_argument(
-        "--gamedevmap-browser-recovery",
-        action="store_true",
-        help="Run browser-rendered recovery only for saved GameDevMap browser candidates.",
-    )
-    parser.add_argument(
-        "--web-search-browser-recovery",
-        action="store_true",
-        help="Run browser-rendered recovery only for saved seed-careers/web-search candidates.",
-    )
-    parser.add_argument(
-        "--gameprog-enabled",
-        action="store_true",
-        help="Enable Gameprog directory scanning.",
-    )
-    parser.add_argument(
-        "--gameprog-max-studios",
-        type=int,
-        default=0,
-        help="Optional Gameprog studio cap override for this run; 0 = config default.",
-    )
-    parser.add_argument(
-        "--gameprog-website-only-fallback",
-        action="store_true",
-        help="Include Gameprog website-only candidates.",
-    )
+    _add_discovery_parser_options(parser)
     return parser.parse_args(argv)
 
 
