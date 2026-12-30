@@ -13,6 +13,7 @@ import math
 import os
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -321,71 +322,50 @@ def _write_ops_tab_counts_cache(path: Path, key: list[list[Any]], payload: dict[
             pass
 
 
+def _overview_ops_tab_badge(api: _AdminOpsTabCountsRouteApi) -> dict[str, Any]:
+    health = _as_dict(api.compute_ops_dashboard_health_summary())
+    alerts = _as_list(health.get("alerts"))
+    critical_count = sum(
+        1 for alert in alerts if _clean_text(_as_dict(alert).get("severity")).lower() == "critical"
+    )
+    return _ops_tab_badge(
+        count=len(alerts),
+        tone="critical" if critical_count else "warning" if alerts else "neutral",
+        title=(
+            f"{len(alerts)} active alert{'' if len(alerts) == 1 else 's'}"
+            if alerts
+            else "No active alerts"
+        ),
+    )
+
+
+def _badge_with_fallback(compute: Callable[[], dict[str, Any]], title: str) -> dict[str, Any]:
+    try:
+        return compute()
+    except (OSError, RuntimeError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        return _ops_tab_badge(loaded=False, title=title, error=str(exc))
+
+
 def _build_ops_tab_count_badges(
     api: _AdminOpsTabCountsRouteApi,
 ) -> dict[str, dict[str, Any]]:
     badges: dict[str, dict[str, Any]] = {}
-
-    try:
-        health = _as_dict(api.compute_ops_dashboard_health_summary())
-        alerts = _as_list(health.get("alerts"))
-        critical_count = sum(
-            1
-            for alert in alerts
-            if _clean_text(_as_dict(alert).get("severity")).lower() == "critical"
-        )
-        badges["overview"] = _ops_tab_badge(
-            count=len(alerts),
-            tone="critical" if critical_count else "warning" if alerts else "neutral",
-            title=(
-                f"{len(alerts)} active alert{'' if len(alerts) == 1 else 's'}"
-                if alerts
-                else "No active alerts"
-            ),
-        )
-    except (OSError, RuntimeError, TypeError, ValueError, json.JSONDecodeError) as exc:
-        badges["overview"] = _ops_tab_badge(
-            loaded=False,
-            title="Overview count unavailable",
-            error=str(exc),
-        )
-
-    try:
-        badges["discovery"] = _discovery_review_badge_from_report(api)
-    except (OSError, RuntimeError, TypeError, ValueError, json.JSONDecodeError) as exc:
-        badges["discovery"] = _ops_tab_badge(
-            loaded=False,
-            title="Discovery review count unavailable",
-            error=str(exc),
-        )
-
-    try:
-        badges["source-policy"] = _source_policy_badge_from_artifacts(api)
-    except (OSError, RuntimeError, TypeError, ValueError, json.JSONDecodeError) as exc:
-        badges["source-policy"] = _ops_tab_badge(
-            loaded=False,
-            title="Source policy review count unavailable",
-            error=str(exc),
-        )
-
-    try:
-        badges["registry-conflicts"] = registry_conflicts_badge_from_exact_summary(api)
-    except (OSError, RuntimeError, TypeError, ValueError, json.JSONDecodeError) as exc:
-        badges["registry-conflicts"] = _ops_tab_badge(
-            loaded=False,
-            title="Registry conflict count unavailable",
-            error=str(exc),
-        )
-
-    try:
-        badges["dedup"] = _dedup_badge_from_fetch_report(api)
-    except (OSError, RuntimeError, TypeError, ValueError, json.JSONDecodeError) as exc:
-        badges["dedup"] = _ops_tab_badge(
-            loaded=False,
-            title="Dedup count unavailable",
-            error=str(exc),
-        )
-
+    badges["overview"] = _badge_with_fallback(
+        lambda: _overview_ops_tab_badge(api), "Overview count unavailable"
+    )
+    badges["discovery"] = _badge_with_fallback(
+        lambda: _discovery_review_badge_from_report(api), "Discovery review count unavailable"
+    )
+    badges["source-policy"] = _badge_with_fallback(
+        lambda: _source_policy_badge_from_artifacts(api), "Source policy review count unavailable"
+    )
+    badges["registry-conflicts"] = _badge_with_fallback(
+        lambda: registry_conflicts_badge_from_exact_summary(api),
+        "Registry conflict count unavailable",
+    )
+    badges["dedup"] = _badge_with_fallback(
+        lambda: _dedup_badge_from_fetch_report(api), "Dedup count unavailable"
+    )
     return badges
 
 
