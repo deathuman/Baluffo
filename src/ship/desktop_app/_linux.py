@@ -497,6 +497,74 @@ def _windows_raise_last_error(message: str) -> None:
     raise OSError(str(message or "Windows API is unavailable on this platform."))
 
 
+def _reclaim_process(
+    target: str,
+    data_dir: Path,
+    reason: str,
+    *,
+    status: str = "skipped",
+    pid: int = 0,
+    port: int = 0,
+    confirmed: bool = False,
+    **details: object,
+) -> dict[str, object]:
+    result = _stale_runtime_reclaim_result(
+        target,
+        status=status,
+        reason=reason,
+        pid=pid,
+        port=port,
+        confirmed=confirmed,
+        **details,
+    )
+    _trace_stale_runtime_reclaim(data_dir, **result)
+    return result
+
+
+def _reclaim_bridge(
+    data_dir: Path,
+    reason: str,
+    *,
+    status: str = "skipped",
+    pid: int = 0,
+    port: int = 0,
+    confirmed: bool = False,
+    **details: object,
+) -> dict[str, object]:
+    return _reclaim_process(
+        "bridge",
+        data_dir,
+        reason,
+        status=status,
+        pid=pid,
+        port=port,
+        confirmed=confirmed,
+        **details,
+    )
+
+
+def _reclaim_site(
+    data_dir: Path,
+    reason: str,
+    *,
+    status: str = "skipped",
+    pid: int = 0,
+    port: int = 0,
+    confirmed: bool = False,
+    **details: object,
+) -> dict[str, object]:
+    return _reclaim_process(
+        "site",
+        data_dir,
+        reason,
+        status=status,
+        pid=pid,
+        port=port,
+        confirmed=confirmed,
+        **details,
+    )
+
+
 # stale runtime reclaim: terminates stale bridge process
 def _windows_try_reclaim_stale_bridge_process(
     stale_state: dict[str, object],
@@ -509,104 +577,53 @@ def _windows_try_reclaim_stale_bridge_process(
     owner_token = str(stale_state.get("desktopOwnerToken") or "").strip()
     session_exe_path = stale_state.get("exePath")
     if bridge_port <= 0:
-        result = _stale_runtime_reclaim_result(
-            "bridge",
-            status="skipped",
-            reason="missing_bridge_port",
-            pid=bridge_pid,
-            port=bridge_port,
-        )
-        _trace_stale_runtime_reclaim(data_dir, **result)
-        return result
+        return _reclaim_bridge(data_dir, "missing_bridge_port", pid=bridge_pid, port=bridge_port)
     if not owner_token:
-        result = _stale_runtime_reclaim_result(
-            "bridge",
-            status="skipped",
-            reason="missing_desktop_owner_token",
-            pid=bridge_pid,
-            port=bridge_port,
+        return _reclaim_bridge(
+            data_dir, "missing_desktop_owner_token", pid=bridge_pid, port=bridge_port
         )
-        _trace_stale_runtime_reclaim(data_dir, **result)
-        return result
     if not _normalize_path_text(session_exe_path):
-        result = _stale_runtime_reclaim_result(
-            "bridge",
-            status="skipped",
-            reason="missing_exe_path",
-            pid=bridge_pid,
-            port=bridge_port,
-        )
-        _trace_stale_runtime_reclaim(data_dir, **result)
-        return result
+        return _reclaim_bridge(data_dir, "missing_exe_path", pid=bridge_pid, port=bridge_port)
 
     listener_pids = _pids_listening_on_tcp_port_windows(bridge_port)
     if not listener_pids:
-        result = _stale_runtime_reclaim_result(
-            "bridge",
+        return _reclaim_bridge(
+            data_dir,
+            "no_listener_on_expected_port",
             status="not_found",
-            reason="no_listener_on_expected_port",
             pid=bridge_pid,
             port=bridge_port,
         )
-        _trace_stale_runtime_reclaim(data_dir, **result)
-        return result
     if len(listener_pids) != 1:
-        result = _stale_runtime_reclaim_result(
-            "bridge",
-            status="skipped",
-            reason="ambiguous_bridge_listener",
-            pid=bridge_pid,
-            port=bridge_port,
+        return _reclaim_bridge(
+            data_dir, "ambiguous_bridge_listener", pid=bridge_pid, port=bridge_port
         )
-        _trace_stale_runtime_reclaim(data_dir, **result)
-        return result
 
     listener_pid = next(iter(listener_pids))
     if bridge_pid > 0:
         if not api.is_process_alive(bridge_pid):
-            result = _stale_runtime_reclaim_result(
-                "bridge",
-                status="skipped",
-                reason="stored_bridge_pid_not_alive",
-                pid=listener_pid,
-                port=bridge_port,
+            return _reclaim_bridge(
+                data_dir, "stored_bridge_pid_not_alive", pid=listener_pid, port=bridge_port
             )
-            _trace_stale_runtime_reclaim(data_dir, **result)
-            return result
         if listener_pid != bridge_pid:
-            result = _stale_runtime_reclaim_result(
-                "bridge",
-                status="skipped",
-                reason="bridge_pid_mismatch",
-                pid=listener_pid,
-                port=bridge_port,
+            return _reclaim_bridge(
+                data_dir, "bridge_pid_mismatch", pid=listener_pid, port=bridge_port
             )
-            _trace_stale_runtime_reclaim(data_dir, **result)
-            return result
 
     bridge_health = api.get_baluffo_bridge_health(bridge_port, timeout_s=0.75)
     if not api._bridge_health_matches_owner_session(bridge_health, owner_token=owner_token):
-        result = _stale_runtime_reclaim_result(
-            "bridge",
-            status="skipped",
-            reason="bridge_owner_identity_mismatch",
-            pid=listener_pid,
-            port=bridge_port,
+        return _reclaim_bridge(
+            data_dir, "bridge_owner_identity_mismatch", pid=listener_pid, port=bridge_port
         )
-        _trace_stale_runtime_reclaim(data_dir, **result)
-        return result
     if not _windows_process_image_matches(listener_pid, expected_exe_path=session_exe_path):
-        result = _stale_runtime_reclaim_result(
-            "bridge",
-            status="skipped",
-            reason="bridge_image_path_mismatch",
+        return _reclaim_bridge(
+            data_dir,
+            "bridge_image_path_mismatch",
             pid=listener_pid,
             port=bridge_port,
             listenerPidsBefore=sorted(listener_pids),
             imagePathMatched=False,
         )
-        _trace_stale_runtime_reclaim(data_dir, **result)
-        return result
     target_alive_before = bool(api.is_process_alive(listener_pid))
     termination = _windows_terminate_process_tree_details_by_pid(listener_pid)
     listener_pids_after = sorted(_pids_listening_on_tcp_port_windows(bridge_port))
@@ -618,28 +635,24 @@ def _windows_try_reclaim_stale_bridge_process(
         "targetAliveBefore": target_alive_before,
     }
     if listener_pids_after:
-        result = _stale_runtime_reclaim_result(
-            "bridge",
+        return _reclaim_bridge(
+            data_dir,
+            "bridge_termination_failed",
             status="failed",
-            reason="bridge_termination_failed",
             pid=listener_pid,
             port=bridge_port,
             confirmed=True,
             **termination_details,
         )
-        _trace_stale_runtime_reclaim(data_dir, **result)
-        return result
-    result = _stale_runtime_reclaim_result(
-        "bridge",
+    return _reclaim_bridge(
+        data_dir,
+        "bridge_terminated",
         status="killed",
-        reason="bridge_terminated",
         pid=listener_pid,
         port=bridge_port,
         confirmed=True,
         **termination_details,
     )
-    _trace_stale_runtime_reclaim(data_dir, **result)
-    return result
 
 
 # stale runtime reclaim: terminates stale site process
@@ -654,93 +667,42 @@ def _windows_try_reclaim_stale_site_process(
     site_pid = _as_int(stale_state.get("sitePid"))
     session_exe_path = stale_state.get("exePath")
     if site_port <= 0:
-        result = _stale_runtime_reclaim_result(
-            "site",
-            status="skipped",
-            reason="missing_site_port",
-            pid=site_pid,
-            port=site_port,
-        )
-        _trace_stale_runtime_reclaim(data_dir, **result)
-        return result
+        return _reclaim_site(data_dir, "missing_site_port", pid=site_pid, port=site_port)
     if not _normalize_path_text(session_exe_path):
-        result = _stale_runtime_reclaim_result(
-            "site",
-            status="skipped",
-            reason="missing_exe_path",
-            pid=site_pid,
-            port=site_port,
-        )
-        _trace_stale_runtime_reclaim(data_dir, **result)
-        return result
+        return _reclaim_site(data_dir, "missing_exe_path", pid=site_pid, port=site_port)
 
     listener_pids = _pids_listening_on_tcp_port_windows(site_port)
     if not listener_pids:
-        result = _stale_runtime_reclaim_result(
-            "site",
+        return _reclaim_site(
+            data_dir,
+            "no_listener_on_expected_port",
             status="not_found",
-            reason="no_listener_on_expected_port",
             pid=site_pid,
             port=site_port,
         )
-        _trace_stale_runtime_reclaim(data_dir, **result)
-        return result
     if len(listener_pids) != 1:
-        result = _stale_runtime_reclaim_result(
-            "site",
-            status="skipped",
-            reason="ambiguous_site_listener",
-            pid=site_pid,
-            port=site_port,
-        )
-        _trace_stale_runtime_reclaim(data_dir, **result)
-        return result
+        return _reclaim_site(data_dir, "ambiguous_site_listener", pid=site_pid, port=site_port)
 
     listener_pid = next(iter(listener_pids))
     if site_pid > 0:
         if not api.is_process_alive(site_pid):
-            result = _stale_runtime_reclaim_result(
-                "site",
-                status="skipped",
-                reason="stored_site_pid_not_alive",
-                pid=listener_pid,
-                port=site_port,
+            return _reclaim_site(
+                data_dir, "stored_site_pid_not_alive", pid=listener_pid, port=site_port
             )
-            _trace_stale_runtime_reclaim(data_dir, **result)
-            return result
         if listener_pid != site_pid:
-            result = _stale_runtime_reclaim_result(
-                "site",
-                status="skipped",
-                reason="site_pid_mismatch",
-                pid=listener_pid,
-                port=site_port,
-            )
-            _trace_stale_runtime_reclaim(data_dir, **result)
-            return result
+            return _reclaim_site(data_dir, "site_pid_mismatch", pid=listener_pid, port=site_port)
     elif not bridge_confirmed:
-        result = _stale_runtime_reclaim_result(
-            "site",
-            status="skipped",
-            reason="bridge_not_confirmed",
-            pid=listener_pid,
-            port=site_port,
-        )
-        _trace_stale_runtime_reclaim(data_dir, **result)
-        return result
+        return _reclaim_site(data_dir, "bridge_not_confirmed", pid=listener_pid, port=site_port)
 
     if not _windows_process_image_matches(listener_pid, expected_exe_path=session_exe_path):
-        result = _stale_runtime_reclaim_result(
-            "site",
-            status="skipped",
-            reason="site_image_path_mismatch",
+        return _reclaim_site(
+            data_dir,
+            "site_image_path_mismatch",
             pid=listener_pid,
             port=site_port,
             listenerPidsBefore=sorted(listener_pids),
             imagePathMatched=False,
         )
-        _trace_stale_runtime_reclaim(data_dir, **result)
-        return result
     target_alive_before = bool(api.is_process_alive(listener_pid))
     termination = _windows_terminate_process_tree_details_by_pid(listener_pid)
     listener_pids_after = sorted(_pids_listening_on_tcp_port_windows(site_port))
@@ -752,28 +714,24 @@ def _windows_try_reclaim_stale_site_process(
         "targetAliveBefore": target_alive_before,
     }
     if listener_pids_after:
-        result = _stale_runtime_reclaim_result(
-            "site",
+        return _reclaim_site(
+            data_dir,
+            "site_termination_failed",
             status="failed",
-            reason="site_termination_failed",
             pid=listener_pid,
             port=site_port,
             confirmed=True,
             **termination_details,
         )
-        _trace_stale_runtime_reclaim(data_dir, **result)
-        return result
-    result = _stale_runtime_reclaim_result(
-        "site",
+    return _reclaim_site(
+        data_dir,
+        "site_terminated",
         status="killed",
-        reason="site_terminated",
         pid=listener_pid,
         port=site_port,
         confirmed=True,
         **termination_details,
     )
-    _trace_stale_runtime_reclaim(data_dir, **result)
-    return result
 
 
 # stale runtime reclaim: orchestrator -- terminates bridge + site if stale
