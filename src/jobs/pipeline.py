@@ -321,190 +321,91 @@ def run_pipeline(
             # and the next run's writer truncates it.
 
 
+_PARSER_OPTION_SPECS = (
+    "--output-dir|plain|Directory to write output files.",
+    "--timeout|int|Per-source request timeout in seconds.",
+    "--retries|int|Retry count per request.",
+    "--backoff|float|Base retry backoff in seconds.",
+    "--no-preserve-previous-on-empty|flag|Do not preserve previous output if current run yields no jobs.",
+    "--quiet|flag|Suppress per-source progress logs.",
+    "--skip-successful-sources|flag|Skip sources that were previously successful with non-zero kept jobs in the last report.",
+    "--only-sources|plain|Comma-separated source loader names to run (for targeted/incremental fetches). One provider board can be targeted as <adapter>:<host>/<tenant> instead, e.g. greenhouse:job-boards.eu.greenhouse.io/kambi.",
+    "--only-sources-file|plain|Path to a newline-delimited source loader list. Used instead of --only-sources when the list is too long for the Windows command line.",
+    "--no-seed-existing-output|flag|Do not carry existing jobs into a targeted --only-sources run.",
+    "--max-workers|int|Max concurrent source workers. Use >1 to run source loaders in parallel.",
+    "--max-per-domain|int|Max concurrent in-flight requests allowed per domain across workers.",
+    "--fetch-strategy|choices:auto,http,browser|Fetch transport strategy. 'http' prefers async httpx, 'auto' falls back safely, 'browser' keeps HTTP mode in this runtime.",
+    "--adapter-http-concurrency|int|Connection pool size used by async HTTP fetch transport.",
+    "--google-sheets-redirect-concurrency|int|Max concurrent redirect resolutions for supported Google Sheets redirect links.",
+    "--static-detail-concurrency|int|Max concurrent static detail-page fetches per source before per-domain limiting is applied.",
+    "--source-ttl-minutes|int|Freshness window for --skip-successful-sources. Recently successful sources are skipped until TTL expires.",
+    "--respect-source-cadence|flag|Apply source-level hot/cold cadence skipping using source state history.",
+    "--force-refresh-all|flag|Bypass incremental freshness skips and source revalidation so all sources run fully.",
+    "--include-linked-static-validation|flag|Validation-only: include ready linked static sources that are otherwise filtered by redundant-static rules so dynamic suppression evidence can be observed.",
+    "--include-pending-provider-migration|flag|Validation-only: include pending provider migration rows in provider fetch loaders.",
+    "--hot-source-cadence-minutes|int|Cadence for recently changed sources when --respect-source-cadence is enabled.",
+    "--cold-source-cadence-minutes|int|Cadence for stable sources when --respect-source-cadence is enabled.",
+    "--circuit-breaker-failures|int|Consecutive failures required before a source is temporarily quarantined.",
+    "--circuit-breaker-cooldown-minutes|int|Minutes to quarantine a source after it trips the circuit breaker.",
+    "--browser-fallback-cooldown-minutes|int|Minutes to disable browser fallback after an environment-level Playwright failure.",
+    "--browser-fallback-max-workers|int|Optional max concurrent browser fallback workers; defaults to --max-workers when omitted.",
+    "--circuit-breaker-zero-kept|int|Consecutive zero-kept runs required before a source is temporarily quarantined.",
+    "--ignore-circuit-breaker|flag|Force execution of sources even if currently quarantined.",
+    "--social-enabled|flag|Enable social sources (Reddit, X, Mastodon) in the fetch run.",
+    "--social-config-path|plain|Path to social source config JSON file.",
+    "--social-lookback-minutes|int|Lookback window for social source polling.",
+)
+
+
+def _add_parser_options(
+    parser: argparse.ArgumentParser,
+    defaults: dict[str, Any],
+) -> None:
+    for spec in _PARSER_OPTION_SPECS:
+        name, kind, help_text = spec.split("|", 2)
+        if kind == "flag":
+            parser.add_argument(name, action="store_true", help=help_text)
+        elif kind == "plain":
+            parser.add_argument(name, default=defaults[name], help=help_text)
+        elif kind == "int":
+            parser.add_argument(name, type=int, default=defaults[name], help=help_text)
+        elif kind == "float":
+            parser.add_argument(name, type=float, default=defaults[name], help=help_text)
+        else:
+            choices = tuple(kind.removeprefix("choices:").split(","))
+            parser.add_argument(name, choices=choices, default=defaults[name], help=help_text)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Fetch and merge game jobs into unified output feeds."
     )
-    parser.add_argument(
-        "--output-dir", default=str(DEFAULT_OUTPUT_DIR), help="Directory to write output files."
-    )
-    parser.add_argument(
-        "--timeout",
-        type=int,
-        default=DEFAULT_TIMEOUT_S,
-        help="Per-source request timeout in seconds.",
-    )
-    parser.add_argument(
-        "--retries", type=int, default=DEFAULT_RETRIES, help="Retry count per request."
-    )
-    parser.add_argument(
-        "--backoff", type=float, default=DEFAULT_BACKOFF_S, help="Base retry backoff in seconds."
-    )
-    parser.add_argument(
-        "--no-preserve-previous-on-empty",
-        action="store_true",
-        help="Do not preserve previous output if current run yields no jobs.",
-    )
-    parser.add_argument("--quiet", action="store_true", help="Suppress per-source progress logs.")
-    parser.add_argument(
-        "--skip-successful-sources",
-        action="store_true",
-        help="Skip sources that were previously successful with non-zero kept jobs in the last report.",
-    )
-    parser.add_argument(
-        "--only-sources",
-        default="",
-        help=(
-            "Comma-separated source loader names to run (for targeted/incremental fetches). "
-            "One provider board can be targeted as <adapter>:<host>/<tenant> instead, e.g. "
-            "greenhouse:job-boards.eu.greenhouse.io/kambi."
-        ),
-    )
-    parser.add_argument(
-        "--only-sources-file",
-        default="",
-        help=(
-            "Path to a newline-delimited source loader list. Used instead of "
-            "--only-sources when the list is too long for the Windows command line."
-        ),
-    )
-    parser.add_argument(
-        "--no-seed-existing-output",
-        action="store_true",
-        help="Do not carry existing jobs into a targeted --only-sources run.",
-    )
-    parser.add_argument(
-        "--max-workers",
-        type=int,
-        default=DEFAULT_FETCH_MAX_WORKERS,
-        help="Max concurrent source workers. Use >1 to run source loaders in parallel.",
-    )
-    parser.add_argument(
-        "--max-per-domain",
-        type=int,
-        default=DEFAULT_FETCH_MAX_PER_DOMAIN,
-        help="Max concurrent in-flight requests allowed per domain across workers.",
-    )
-    parser.add_argument(
-        "--fetch-strategy",
-        choices=("auto", "http", "browser"),
-        default=DEFAULT_FETCH_STRATEGY,
-        help="Fetch transport strategy. 'http' prefers async httpx, 'auto' falls back safely, 'browser' keeps HTTP mode in this runtime.",
-    )
-    parser.add_argument(
-        "--adapter-http-concurrency",
-        type=int,
-        default=DEFAULT_ADAPTER_HTTP_CONCURRENCY,
-        help="Connection pool size used by async HTTP fetch transport.",
-    )
-    parser.add_argument(
-        "--google-sheets-redirect-concurrency",
-        type=int,
-        default=DEFAULT_GOOGLE_SHEETS_REDIRECT_CONCURRENCY,
-        help="Max concurrent redirect resolutions for supported Google Sheets redirect links.",
-    )
-    parser.add_argument(
-        "--static-detail-concurrency",
-        type=int,
-        default=DEFAULT_STATIC_DETAIL_CONCURRENCY,
-        help="Max concurrent static detail-page fetches per source before per-domain limiting is applied.",
-    )
-    parser.add_argument(
-        "--source-ttl-minutes",
-        type=int,
-        # Read through the config module at parser-build time so the shared
-        # constant stays the one source of truth (and is patchable in tests).
-        default=common_config.DEFAULT_SOURCE_TTL_MINUTES,
-        help="Freshness window for --skip-successful-sources. Recently successful sources are skipped until TTL expires.",
-    )
-    parser.add_argument(
-        "--respect-source-cadence",
-        action="store_true",
-        help="Apply source-level hot/cold cadence skipping using source state history.",
-    )
-    parser.add_argument(
-        "--force-refresh-all",
-        action="store_true",
-        help="Bypass incremental freshness skips and source revalidation so all sources run fully.",
-    )
-    parser.add_argument(
-        "--include-linked-static-validation",
-        action="store_true",
-        help=(
-            "Validation-only: include ready linked static sources that are otherwise filtered "
-            "by redundant-static rules so dynamic suppression evidence can be observed."
-        ),
-    )
-    parser.add_argument(
-        "--include-pending-provider-migration",
-        action="store_true",
-        help=(
-            "Validation-only: include pending provider migration rows in provider fetch loaders."
-        ),
-    )
-    parser.add_argument(
-        "--hot-source-cadence-minutes",
-        type=int,
-        default=common_config.DEFAULT_HOT_SOURCE_CADENCE_MINUTES,
-        help="Cadence for recently changed sources when --respect-source-cadence is enabled.",
-    )
-    parser.add_argument(
-        "--cold-source-cadence-minutes",
-        type=int,
-        default=common_config.DEFAULT_COLD_SOURCE_CADENCE_MINUTES,
-        help="Cadence for stable sources when --respect-source-cadence is enabled.",
-    )
-    parser.add_argument(
-        "--circuit-breaker-failures",
-        type=int,
-        default=common_config.DEFAULT_CIRCUIT_BREAKER_FAILURES,
-        help="Consecutive failures required before a source is temporarily quarantined.",
-    )
-    parser.add_argument(
-        "--circuit-breaker-cooldown-minutes",
-        type=int,
-        default=common_config.DEFAULT_CIRCUIT_BREAKER_COOLDOWN_MINUTES,
-        help="Minutes to quarantine a source after it trips the circuit breaker.",
-    )
-    parser.add_argument(
-        "--browser-fallback-cooldown-minutes",
-        type=int,
-        default=common_config.DEFAULT_BROWSER_FALLBACK_COOLDOWN_MINUTES,
-        help="Minutes to disable browser fallback after an environment-level Playwright failure.",
-    )
-    parser.add_argument(
-        "--browser-fallback-max-workers",
-        type=int,
-        default=common_config.DEFAULT_BROWSER_FALLBACK_MAX_WORKERS,
-        help="Optional max concurrent browser fallback workers; defaults to --max-workers when omitted.",
-    )
-    parser.add_argument(
-        "--circuit-breaker-zero-kept",
-        type=int,
-        default=common_config.DEFAULT_CIRCUIT_BREAKER_ZERO_KEPT,
-        help="Consecutive zero-kept runs required before a source is temporarily quarantined.",
-    )
-    parser.add_argument(
-        "--ignore-circuit-breaker",
-        action="store_true",
-        help="Force execution of sources even if currently quarantined.",
-    )
-    parser.add_argument(
-        "--social-enabled",
-        action="store_true",
-        help="Enable social sources (Reddit, X, Mastodon) in the fetch run.",
-    )
-    parser.add_argument(
-        "--social-config-path",
-        default=str(DEFAULT_SOCIAL_CONFIG_PATH),
-        help="Path to social source config JSON file.",
-    )
-    parser.add_argument(
-        "--social-lookback-minutes",
-        type=int,
-        default=DEFAULT_SOCIAL_LOOKBACK_MINUTES,
-        help="Lookback window for social source polling.",
-    )
+    # Read defaults inside parse_args so patched config constants stay live.
+    defaults = {
+        "--output-dir": str(DEFAULT_OUTPUT_DIR),
+        "--timeout": DEFAULT_TIMEOUT_S,
+        "--retries": DEFAULT_RETRIES,
+        "--backoff": DEFAULT_BACKOFF_S,
+        "--only-sources": "",
+        "--only-sources-file": "",
+        "--max-workers": DEFAULT_FETCH_MAX_WORKERS,
+        "--max-per-domain": DEFAULT_FETCH_MAX_PER_DOMAIN,
+        "--fetch-strategy": DEFAULT_FETCH_STRATEGY,
+        "--adapter-http-concurrency": DEFAULT_ADAPTER_HTTP_CONCURRENCY,
+        "--google-sheets-redirect-concurrency": DEFAULT_GOOGLE_SHEETS_REDIRECT_CONCURRENCY,
+        "--static-detail-concurrency": DEFAULT_STATIC_DETAIL_CONCURRENCY,
+        "--source-ttl-minutes": common_config.DEFAULT_SOURCE_TTL_MINUTES,
+        "--hot-source-cadence-minutes": common_config.DEFAULT_HOT_SOURCE_CADENCE_MINUTES,
+        "--cold-source-cadence-minutes": common_config.DEFAULT_COLD_SOURCE_CADENCE_MINUTES,
+        "--circuit-breaker-failures": common_config.DEFAULT_CIRCUIT_BREAKER_FAILURES,
+        "--circuit-breaker-cooldown-minutes": common_config.DEFAULT_CIRCUIT_BREAKER_COOLDOWN_MINUTES,
+        "--browser-fallback-cooldown-minutes": common_config.DEFAULT_BROWSER_FALLBACK_COOLDOWN_MINUTES,
+        "--browser-fallback-max-workers": common_config.DEFAULT_BROWSER_FALLBACK_MAX_WORKERS,
+        "--circuit-breaker-zero-kept": common_config.DEFAULT_CIRCUIT_BREAKER_ZERO_KEPT,
+        "--social-config-path": str(DEFAULT_SOCIAL_CONFIG_PATH),
+        "--social-lookback-minutes": DEFAULT_SOCIAL_LOOKBACK_MINUTES,
+    }
+    _add_parser_options(parser, defaults)
     return parser.parse_args()
 
 
