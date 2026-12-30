@@ -219,6 +219,25 @@ def _evidence(
     return row
 
 
+def _direct_evidence(
+    source: str,
+    checked_at: str,
+    http_status: int | None,
+    kind: str,
+    confidence: str,
+    *,
+    failed_host: str = "",
+) -> dict[str, Any]:
+    return _evidence(
+        kind=kind,
+        confidence=confidence,
+        source=source,
+        checked_at=checked_at,
+        http_status=http_status,
+        failed_host=failed_host,
+    )
+
+
 def _is_generic_career_destination(value: str) -> bool:
     path = (urlparse(value).path or "").strip("/").casefold()
     if not path:
@@ -402,22 +421,11 @@ def classify_direct_response(
     text = signals.visible_text
     source = urlparse(destination).hostname or "direct_link"
     if status in _TRANSIENT_CODES or status >= 500:
-        return _evidence(
-            kind="direct_unverified",
-            confidence="unknown",
-            source=source,
-            checked_at=checked,
-            http_status=status,
-            failed_host=source,
+        return _direct_evidence(
+            source, checked, status, "direct_unverified", "unknown", failed_host=source
         )
     if status in {404, 410}:
-        return _evidence(
-            kind="direct_closed",
-            confidence="definitive",
-            source=source,
-            checked_at=checked,
-            http_status=status,
-        )
+        return _direct_evidence(source, checked, status, "direct_closed", "definitive")
     if destination != original_url and not _redirect_preserves_posting_identity(
         original_url, destination
     ):
@@ -426,22 +434,16 @@ def classify_direct_response(
         is_ambiguous_redirect = bool(original_family and destination_family) or (
             _is_generic_career_destination(destination) or _is_auth_destination(destination)
         )
-        return _evidence(
-            kind="generic_redirect" if is_ambiguous_redirect else "direct_unverified",
-            confidence="ambiguous" if is_ambiguous_redirect else "unknown",
-            source=source,
-            checked_at=checked,
-            http_status=status or None,
+        return _direct_evidence(
+            source,
+            checked,
+            status or None,
+            "generic_redirect" if is_ambiguous_redirect else "direct_unverified",
+            "ambiguous" if is_ambiguous_redirect else "unknown",
             failed_host="" if is_ambiguous_redirect else source,
         )
     if any(marker in text for marker in _ANTI_BOT_MARKERS):
-        return _evidence(
-            kind="anti_bot",
-            confidence="unknown",
-            source=source,
-            checked_at=checked,
-            http_status=status,
-        )
+        return _direct_evidence(source, checked, status, "anti_bot", "unknown")
     if 200 <= status < 400:
         provider_family = _provider_detail_family(destination)
         closed_marker = any(marker in text for marker in _CLOSED_MARKERS)
@@ -457,52 +459,18 @@ def classify_direct_response(
             checked_at=checked,
         )
         if closed_marker or ambiguous_closed_marker:
-            return _evidence(
-                kind="direct_closed",
-                confidence="ambiguous",
-                source=source,
-                checked_at=checked,
-                http_status=status,
-            )
+            return _direct_evidence(source, checked, status, "direct_closed", "ambiguous")
         if _is_generic_career_destination(destination) or _is_auth_destination(destination):
-            return _evidence(
-                kind="generic_redirect",
-                confidence="ambiguous",
-                source=source,
-                checked_at=checked,
-                http_status=status,
-            )
+            return _direct_evidence(source, checked, status, "generic_redirect", "ambiguous")
         if provider_family and (has_apply_signal or structured_state == "active"):
-            return _evidence(
-                kind="direct_live",
-                confidence="definitive",
-                source=source,
-                checked_at=checked,
-                http_status=status,
-            )
+            return _direct_evidence(source, checked, status, "direct_live", "definitive")
         if provider_family and structured_state == "expired":
-            return _evidence(
-                kind="direct_closed",
-                confidence="ambiguous",
-                source=source,
-                checked_at=checked,
-                http_status=status,
-            )
-        return _evidence(
-            kind="direct_unverified",
-            confidence="unknown",
-            source=source,
-            checked_at=checked,
-            http_status=status,
-            failed_host=source,
+            return _direct_evidence(source, checked, status, "direct_closed", "ambiguous")
+        return _direct_evidence(
+            source, checked, status, "direct_unverified", "unknown", failed_host=source
         )
-    return _evidence(
-        kind="direct_unverified",
-        confidence="unknown",
-        source=source,
-        checked_at=checked,
-        http_status=status or None,
-        failed_host=source,
+    return _direct_evidence(
+        source, checked, status or None, "direct_unverified", "unknown", failed_host=source
     )
 
 
