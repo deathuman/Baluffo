@@ -525,6 +525,28 @@ def _audit_gate_blockers_and_warnings(
     return blockers, warnings
 
 
+def _provider_static_review_examples(
+    rows: Sequence[Mapping[str, Any]],
+) -> list[DedupReviewQueueRow]:
+    return [
+        {
+            "title": clean_text(row.get("title")),
+            "company": clean_text(row.get("company")),
+            "recommendedReviewAction": "review_provider_static_disagreement",
+            "suspectedCause": "provider_static_disagreement",
+            "sourceBundleCount": max(0, int(row.get("sourceBundleCount") or 0)),
+            "identityQuality": clean_text(row.get("identityQuality")),
+            "bundleEvidenceOrigin": clean_text(row.get("bundleEvidenceOrigin")),
+            "disagreementClassification": clean_text(row.get("disagreementClassification")),
+            "disagreementGateDisposition": clean_text(row.get("disagreementGateDisposition")),
+            "dedupReviewStatus": clean_text(row.get("dedupReviewStatus")),
+            "collisionReviewHint": clean_text(row.get("collisionReviewHint")),
+            "carriedLocationPollutionAudit": clean_text(row.get("carriedLocationPollutionAudit")),
+        }
+        for row in rows[:5]
+    ]
+
+
 def _audit_gate_examples(dedup_evidence: Mapping[str, Any]) -> list[DedupReviewQueueRow]:
     provider_static_examples = json_object_rows(
         dedup_evidence.get("providerStaticDisagreementExamples")
@@ -535,25 +557,7 @@ def _audit_gate_examples(dedup_evidence: Mapping[str, Any]) -> list[DedupReviewQ
         if clean_text(row.get("disagreementGateDisposition")) == "blocked"
     ]
     if blocking_provider_static_examples:
-        return [
-            {
-                "title": clean_text(row.get("title")),
-                "company": clean_text(row.get("company")),
-                "recommendedReviewAction": "review_provider_static_disagreement",
-                "suspectedCause": "provider_static_disagreement",
-                "sourceBundleCount": max(0, int(row.get("sourceBundleCount") or 0)),
-                "identityQuality": clean_text(row.get("identityQuality")),
-                "bundleEvidenceOrigin": clean_text(row.get("bundleEvidenceOrigin")),
-                "disagreementClassification": clean_text(row.get("disagreementClassification")),
-                "disagreementGateDisposition": clean_text(row.get("disagreementGateDisposition")),
-                "dedupReviewStatus": clean_text(row.get("dedupReviewStatus")),
-                "collisionReviewHint": clean_text(row.get("collisionReviewHint")),
-                "carriedLocationPollutionAudit": clean_text(
-                    row.get("carriedLocationPollutionAudit")
-                ),
-            }
-            for row in blocking_provider_static_examples[:5]
-        ]
+        return _provider_static_review_examples(blocking_provider_static_examples)
     current_run_merge_examples = [
         row
         for row in json_object_rows(dedup_evidence.get("currentRunMergeExamples"))
@@ -579,25 +583,7 @@ def _audit_gate_examples(dedup_evidence: Mapping[str, Any]) -> list[DedupReviewQ
         if clean_text(row.get("disagreementGateDisposition")) == "warning"
     ]
     if warning_provider_static_examples:
-        return [
-            {
-                "title": clean_text(row.get("title")),
-                "company": clean_text(row.get("company")),
-                "recommendedReviewAction": "review_provider_static_disagreement",
-                "suspectedCause": "provider_static_disagreement",
-                "sourceBundleCount": max(0, int(row.get("sourceBundleCount") or 0)),
-                "identityQuality": clean_text(row.get("identityQuality")),
-                "bundleEvidenceOrigin": clean_text(row.get("bundleEvidenceOrigin")),
-                "disagreementClassification": clean_text(row.get("disagreementClassification")),
-                "disagreementGateDisposition": clean_text(row.get("disagreementGateDisposition")),
-                "dedupReviewStatus": clean_text(row.get("dedupReviewStatus")),
-                "collisionReviewHint": clean_text(row.get("collisionReviewHint")),
-                "carriedLocationPollutionAudit": clean_text(
-                    row.get("carriedLocationPollutionAudit")
-                ),
-            }
-            for row in warning_provider_static_examples[:5]
-        ]
+        return _provider_static_review_examples(warning_provider_static_examples)
     examples: list[DedupReviewQueueRow] = []
     for row in dedup_evidence.get("reviewQueue") or []:
         if not isinstance(row, Mapping):
