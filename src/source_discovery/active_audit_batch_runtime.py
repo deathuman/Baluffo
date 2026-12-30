@@ -44,6 +44,27 @@ def _drain_phase_receipts(strategy: ActiveAuditBatchStrategy) -> list[dict[str, 
     return [dict(row) for row in (strategy.phase_runtime() or [])]
 
 
+def _emit_phase_progress(
+    strategy: ActiveAuditBatchStrategy,
+    progress_base: dict[str, Any],
+    phase: str,
+    phase_label: str,
+    *,
+    phase_total: int | None = None,
+    phase_completed: int | None = None,
+) -> None:
+    update: dict[str, Any] = {
+        **progress_base,
+        "phase": phase,
+        "phaseLabel": phase_label,
+    }
+    if phase_completed is not None:
+        update["phaseCompleted"] = phase_completed
+    if phase_total is not None:
+        update["phaseTotal"] = phase_total
+    _emit_progress(strategy.progress_callback, update, force=True)
+
+
 def start_active_audit_batch(
     *,
     artifact: dict[str, Any],
@@ -78,41 +99,29 @@ def start_active_audit_batch(
         force=True,
     )
     direct_started = time.perf_counter()
-    _emit_progress(
-        strategy.progress_callback,
-        {
-            **progress_base,
-            "phase": "direct_inference",
-            "phaseLabel": "Checking direct provider URLs",
-        },
-        force=True,
+    _emit_phase_progress(
+        strategy, progress_base, "direct_inference", "Checking direct provider URLs"
     )
     prepared = strategy.prepare_rows(batch_rows)
     batch_timing["directInferenceMs"] = _duration_ms(direct_started)
 
     homepage_fetch_started = time.perf_counter()
-    _emit_progress(
-        strategy.progress_callback,
-        {
-            **progress_base,
-            "phase": "homepage_fetch",
-            "phaseLabel": "Fetching studio homepages",
-            "phaseTotal": len(prepared.homepage_rows),
-        },
-        force=True,
+    _emit_phase_progress(
+        strategy,
+        progress_base,
+        "homepage_fetch",
+        "Fetching studio homepages",
+        phase_total=len(prepared.homepage_rows),
     )
     homepage_fetch_results = strategy.fetch_homepages(prepared.homepage_rows)
     batch_timing["homepageFetchMs"] = _duration_ms(homepage_fetch_started)
-    _emit_progress(
-        strategy.progress_callback,
-        {
-            **progress_base,
-            "phase": "homepage_fetch",
-            "phaseLabel": "Fetched studio homepages",
-            "phaseCompleted": len(homepage_fetch_results),
-            "phaseTotal": len(prepared.homepage_rows),
-        },
-        force=True,
+    _emit_phase_progress(
+        strategy,
+        progress_base,
+        "homepage_fetch",
+        "Fetched studio homepages",
+        phase_completed=len(homepage_fetch_results),
+        phase_total=len(prepared.homepage_rows),
     )
 
     start_analysis = strategy.analysis_start
@@ -121,15 +130,12 @@ def start_active_audit_batch(
     )
     analysis_handle: Any = None
     if deferred_analysis and start_analysis is not None:
-        _emit_progress(
-            strategy.progress_callback,
-            {
-                **progress_base,
-                "phase": "homepage_analysis",
-                "phaseLabel": "Analyzing studio homepages",
-                "phaseTotal": len(homepage_fetch_results),
-            },
-            force=True,
+        _emit_phase_progress(
+            strategy,
+            progress_base,
+            "homepage_analysis",
+            "Analyzing studio homepages",
+            phase_total=len(homepage_fetch_results),
         )
         analysis_handle = start_analysis(homepage_fetch_results)
 
@@ -169,57 +175,45 @@ def finish_active_audit_batch(
     if head.deferred_analysis and collect_analysis is not None:
         homepage_result = collect_analysis(head.analysis_handle)
     else:
-        _emit_progress(
-            strategy.progress_callback,
-            {
-                **progress_base,
-                "phase": "homepage_analysis",
-                "phaseLabel": "Analyzing studio homepages",
-                "phaseTotal": len(homepage_fetch_results),
-            },
-            force=True,
+        _emit_phase_progress(
+            strategy,
+            progress_base,
+            "homepage_analysis",
+            "Analyzing studio homepages",
+            phase_total=len(homepage_fetch_results),
         )
         homepage_result = strategy.analyze_homepages(homepage_fetch_results)
     batch_timing["homepageAnalysisMs"] = _duration_ms(homepage_analysis_started)
 
     recovery_wave1_fetch_started = time.perf_counter()
-    _emit_progress(
-        strategy.progress_callback,
-        {
-            **progress_base,
-            "phase": "recovery_wave1_fetch",
-            "phaseLabel": "Fetching recovery pages wave 1",
-            "phaseTotal": len(homepage_result.primary_recovery_jobs),
-        },
-        force=True,
+    _emit_phase_progress(
+        strategy,
+        progress_base,
+        "recovery_wave1_fetch",
+        "Fetching recovery pages wave 1",
+        phase_total=len(homepage_result.primary_recovery_jobs),
     )
     wave1_fetch = strategy.fetch_recovery(
         homepage_result.primary_recovery_jobs,
         "GameDevMap active dry run careers recovery fetch wave 1",
     )
     batch_timing["recoveryWave1FetchMs"] = _duration_ms(recovery_wave1_fetch_started)
-    _emit_progress(
-        strategy.progress_callback,
-        {
-            **progress_base,
-            "phase": "recovery_wave1_fetch",
-            "phaseLabel": "Fetched recovery pages wave 1",
-            "phaseCompleted": len(wave1_fetch.results),
-            "phaseTotal": len(homepage_result.primary_recovery_jobs),
-        },
-        force=True,
+    _emit_phase_progress(
+        strategy,
+        progress_base,
+        "recovery_wave1_fetch",
+        "Fetched recovery pages wave 1",
+        phase_completed=len(wave1_fetch.results),
+        phase_total=len(homepage_result.primary_recovery_jobs),
     )
 
     recovery_wave1_analysis_started = time.perf_counter()
-    _emit_progress(
-        strategy.progress_callback,
-        {
-            **progress_base,
-            "phase": "recovery_wave1_analysis",
-            "phaseLabel": "Analyzing recovery pages wave 1",
-            "phaseTotal": len(wave1_fetch.results),
-        },
-        force=True,
+    _emit_phase_progress(
+        strategy,
+        progress_base,
+        "recovery_wave1_analysis",
+        "Analyzing recovery pages wave 1",
+        phase_total=len(wave1_fetch.results),
     )
     wave1_apply = _apply_recovery_with_progress(
         strategy,
@@ -253,43 +247,34 @@ def finish_active_audit_batch(
     ]
 
     recovery_wave2_fetch_started = time.perf_counter()
-    _emit_progress(
-        strategy.progress_callback,
-        {
-            **progress_base,
-            "phase": "recovery_wave2_fetch",
-            "phaseLabel": "Fetching recovery pages wave 2",
-            "phaseTotal": len(secondary_jobs_to_fetch),
-        },
-        force=True,
+    _emit_phase_progress(
+        strategy,
+        progress_base,
+        "recovery_wave2_fetch",
+        "Fetching recovery pages wave 2",
+        phase_total=len(secondary_jobs_to_fetch),
     )
     wave2_fetch = strategy.fetch_recovery(
         secondary_jobs_to_fetch,
         "GameDevMap active dry run careers recovery fetch wave 2",
     )
     batch_timing["recoveryWave2FetchMs"] = _duration_ms(recovery_wave2_fetch_started)
-    _emit_progress(
-        strategy.progress_callback,
-        {
-            **progress_base,
-            "phase": "recovery_wave2_fetch",
-            "phaseLabel": "Fetched recovery pages wave 2",
-            "phaseCompleted": len(wave2_fetch.results),
-            "phaseTotal": len(secondary_jobs_to_fetch),
-        },
-        force=True,
+    _emit_phase_progress(
+        strategy,
+        progress_base,
+        "recovery_wave2_fetch",
+        "Fetched recovery pages wave 2",
+        phase_completed=len(wave2_fetch.results),
+        phase_total=len(secondary_jobs_to_fetch),
     )
 
     recovery_wave2_analysis_started = time.perf_counter()
-    _emit_progress(
-        strategy.progress_callback,
-        {
-            **progress_base,
-            "phase": "recovery_wave2_analysis",
-            "phaseLabel": "Analyzing recovery pages wave 2",
-            "phaseTotal": len(wave2_fetch.results),
-        },
-        force=True,
+    _emit_phase_progress(
+        strategy,
+        progress_base,
+        "recovery_wave2_analysis",
+        "Analyzing recovery pages wave 2",
+        phase_total=len(wave2_fetch.results),
     )
     wave2_apply = _apply_recovery_with_progress(
         strategy,
@@ -378,15 +363,12 @@ def finish_active_audit_batch(
     batch_timing["mergeMs"] = _duration_ms(merge_started)
 
     probe_started = time.perf_counter()
-    _emit_progress(
-        strategy.progress_callback,
-        {
-            **progress_base,
-            "phase": "probe_candidates",
-            "phaseLabel": "Probing audit candidates",
-            "phaseTotal": len(merged.candidates),
-        },
-        force=True,
+    _emit_phase_progress(
+        strategy,
+        progress_base,
+        "probe_candidates",
+        "Probing audit candidates",
+        phase_total=len(merged.candidates),
     )
     probe_results = strategy.probe_candidates(merged.candidates)
     strategy.apply_probe_results(probe_results)
