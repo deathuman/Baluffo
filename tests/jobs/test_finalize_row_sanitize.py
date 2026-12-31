@@ -9,7 +9,7 @@ from src.jobs.common.non_job_rows import (
 )
 from src.jobs.dedup import CanonicalDeduplicator
 from src.jobs.dedup_identity import _company_display_quality, company_preference_score
-from src.jobs.finalize_row_sanitize import sanitize_finalize_rows
+from src.jobs.finalize_row_sanitize import sanitize_finalize_rows_with_stats
 from src.jobs.models import CanonicalJob
 from src.jobs.page_gating import looks_like_source_specific_static_noise_row
 from src.jobs.state_lifecycle_orchestration import apply_job_lifecycle_state
@@ -159,7 +159,7 @@ def test_sanitize_finalize_rows_drops_bad_seeded_rows_and_repairs_companies() ->
             jobLink="https://careers.navina.ai/jobs/1",
         ),
     ]
-    sanitized, observed = sanitize_finalize_rows(rows)
+    sanitized, observed, _ = sanitize_finalize_rows_with_stats(rows)
     assert observed is None
     assert [row.jobLink for row in sanitized] == [
         "https://gamepoint.bamboohr.com/careers/262",
@@ -183,10 +183,12 @@ def test_sanitize_finalize_rows_drops_seeded_gamejobs_when_fresh_rows_observed()
         company="LEGO Digital Play",
         jobLink="https://gamejobs.work/jobs/senior-game-3d-artist-6-month-ftc-594323c5",
     )
-    canonical, observed_clean = sanitize_finalize_rows([seeded, observed], observed_rows=[observed])
+    canonical, observed_clean, _ = sanitize_finalize_rows_with_stats(
+        [seeded, observed], observed_rows=[observed]
+    )
     assert observed_clean == [observed]
     assert canonical == [observed]
-    kept, _ = sanitize_finalize_rows([seeded], observed_rows=[])
+    kept, _, _ = sanitize_finalize_rows_with_stats([seeded], observed_rows=[])
     assert [row.jobLink for row in kept] == [seeded.jobLink]
     assert kept[0].company == "Unknown"
 

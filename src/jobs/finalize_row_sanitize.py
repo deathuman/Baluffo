@@ -191,22 +191,3 @@ def sanitize_finalize_rows_with_stats(
         observed_gamejobs=observed_gamejobs,
     )
     return canonical_clean, observed_clean, _cleanup_stats(removed, groups)
-
-
-def sanitize_finalize_rows(
-    rows: Sequence[Any],
-    *,
-    observed_rows: Sequence[Any] | None = None,
-) -> tuple[list[Any], list[Any] | None]:
-    """Drop known non-job rows and repair hostname companies.
-
-    When ``observed_rows`` is supplied, seeded Game Jobs rows are dropped if the
-    current run observed fresh Game Jobs rows, so the clean plugin output wins
-    deduplication.  Observed rows keep their object identity with the returned
-    canonical list.  Rows that are not ``CanonicalJob`` instances (for example
-    lightweight finalize test doubles) pass through untouched.
-    """
-    cleaned, observed_clean, _stats = sanitize_finalize_rows_with_stats(
-        rows, observed_rows=observed_rows
-    )
-    return cleaned, observed_clean

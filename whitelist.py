@@ -260,7 +260,6 @@ ownerKind  # contract/model field read as dict key or JSON; not an attribute rea
 ownerPid  # contract/model field read as dict key or JSON; not an attribute read
 parentRunId  # contract/model field read as dict key or JSON; not an attribute read
 parentTaskType  # contract/model field read as dict key or JSON; not an attribute read
-parse_jobposting_locations  # retained API compatibility symbol (previously re-exported via parsers.py)
 patternProbeBacklog  # contract/model field read as dict key or JSON; not an attribute read
 patternProbeBudgetEligibleCount  # contract/model field read as dict key or JSON; not an attribute read
 patternProbeBudgetPerRun  # contract/model field read as dict key or JSON; not an attribute read

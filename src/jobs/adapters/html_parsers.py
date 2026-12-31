@@ -163,11 +163,6 @@ def parse_jobposting_location_details(job_location: Any) -> dict[str, Any]:
     return normalize_location_details(job_location)
 
 
-def parse_jobposting_locations(job_location: Any) -> tuple[str, str]:
-    details = parse_jobposting_location_details(job_location)
-    return clean_text(details.get("city")), clean_text(details.get("country"))
-
-
 def _jsonld_requirement_names(value: Any) -> list[str]:
     if isinstance(value, str):
         return [clean_text(value)] if clean_text(value) else []

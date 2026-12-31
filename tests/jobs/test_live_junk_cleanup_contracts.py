@@ -16,7 +16,7 @@ from src.jobs.common.non_job_rows import (
 )
 from src.jobs.dedup import CanonicalDeduplicator
 from src.jobs.dedup_identity import _company_display_quality, company_preference_score
-from src.jobs.finalize_row_sanitize import sanitize_finalize_rows
+from src.jobs.finalize_row_sanitize import sanitize_finalize_rows_with_stats
 from src.jobs.models import CanonicalJob
 
 
@@ -165,7 +165,7 @@ def test_sanitize_finalize_rows_repairs_generic_gamejobs_company_from_descriptio
             jobLink="https://example.com/jobs/api-integration-engineer",
         ),
     ]
-    sanitized, _ = sanitize_finalize_rows(rows)
+    sanitized, _, _ = sanitize_finalize_rows_with_stats(rows)
     assert [row.company for row in sanitized] == [
         "Point Blank Games",
         "Unknown",

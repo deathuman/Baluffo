@@ -12,7 +12,7 @@ from src import jobs_fetcher as jf
 from src.jobs.adapters.community.google_sheets import parse_google_sheets_csv
 from src.jobs.adapters.static_runtime import StaticSourceContext, drop_non_job_rows
 from src.jobs.canonicalize_locations import canonicalize_job_with_reason
-from src.jobs.finalize_row_sanitize import sanitize_finalize_rows, sanitize_finalize_rows_with_stats
+from src.jobs.finalize_row_sanitize import sanitize_finalize_rows_with_stats
 from src.jobs.models import CanonicalJob
 from src.pipeline_io import write_pipeline_rows_sidecar
 from src.shared.json_io import read_json
@@ -334,7 +334,7 @@ def test_finalize_cleanup_removes_all_groups_reports_counts_and_is_idempotent() 
     assert stats_again == {"nonJobRowsRemoved": 0, "nonJobRowsRemovedByGroup": {}}
     assert [row.jobLink for row in kept_again] == [row.jobLink for row in kept]
 
-    plain_kept, plain_observed = sanitize_finalize_rows(non_job_rows + real_rows)
+    plain_kept, plain_observed, _ = sanitize_finalize_rows_with_stats(non_job_rows + real_rows)
     assert plain_observed is None
     assert len(plain_kept) == len(real_rows)
 
