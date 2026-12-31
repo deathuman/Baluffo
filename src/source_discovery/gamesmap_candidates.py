@@ -204,7 +204,7 @@ def build_gamesmap_static_candidate(
     )
 
 
-def _apply_gamesmap_provider_provenance(
+def _apply_gamesmap_provenance(
     candidate: dict[str, Any],
     *,
     detail_url: str,
@@ -212,6 +212,8 @@ def _apply_gamesmap_provider_provenance(
     categories: list[str],
     location: str,
     fetched_website: bool = False,
+    name_suffix: str = "",
+    evidence_score_floor: int | None = None,
 ) -> dict[str, Any]:
     evidence_types = [
         "gamesmap_directory",
@@ -232,39 +234,8 @@ def _apply_gamesmap_provider_provenance(
         source_directory_location=location,
         source_directory_categories=categories,
         careers_url_fallback=website_url,
-        evidence_score_floor=44,
-    )
-
-
-def _apply_gamesmap_static_provenance(
-    candidate: dict[str, Any],
-    *,
-    detail_url: str,
-    website_url: str,
-    categories: list[str],
-    location: str,
-    fetched_website: bool = False,
-) -> dict[str, Any]:
-    evidence_types = [
-        "gamesmap_directory",
-        "gamesmap_category_match",
-        "gamesmap_website",
-    ]
-    if fetched_website:
-        evidence_types.append("gamesmap_website_fetch")
-    if location:
-        evidence_types.append("gamesmap_location")
-    return apply_directory_provenance(
-        candidate,
-        evidence_source="gamesmap",
-        evidence_types=evidence_types,
-        source_directory="gamesmap",
-        source_directory_url="https://www.gamesmap.de/",
-        source_directory_entry_url=detail_url,
-        source_directory_location=location,
-        source_directory_categories=categories,
-        careers_url_fallback=website_url,
-        name_suffix="Gamesmap",
+        name_suffix=name_suffix,
+        evidence_score_floor=evidence_score_floor,
     )
 
 
@@ -359,13 +330,14 @@ def _gamesmap_provider_rows(
     context: FetchedPageContext,
 ) -> list[dict[str, Any]]:
     return [
-        _apply_gamesmap_provider_provenance(
+        _apply_gamesmap_provenance(
             inferred,
             detail_url=_gamesmap_detail_url(context),
             website_url=_gamesmap_source_page_url(context),
             categories=_gamesmap_categories(context),
             location=_gamesmap_location(context),
             fetched_website=True,
+            evidence_score_floor=44,
         )
         for inferred in providers
     ]
@@ -394,13 +366,14 @@ def _gamesmap_generic_static(
     candidate: dict[str, Any],
     context: FetchedPageContext,
 ) -> dict[str, Any]:
-    return _apply_gamesmap_static_provenance(
+    return _apply_gamesmap_provenance(
         candidate,
         detail_url=_gamesmap_detail_url(context),
         website_url=_gamesmap_source_page_url(context),
         categories=_gamesmap_categories(context),
         location=_gamesmap_location(context),
         fetched_website=True,
+        name_suffix="Gamesmap",
     )
 
 
@@ -451,13 +424,14 @@ def _gamesmap_select_homepage_entries(
         )
         if inferred:
             provider_candidates.append(
-                _apply_gamesmap_provider_provenance(
+                _apply_gamesmap_provenance(
                     inferred,
                     detail_url=detail_url,
                     website_url=website_url,
                     categories=categories,
                     location=location,
                     fetched_website=False,
+                    evidence_score_floor=44,
                 )
             )
             continue
