@@ -33,6 +33,7 @@ from src.shared.fetch_report_progress import (
 )
 from src.shared.json_io import read_json
 from src.shared.json_shapes import as_json_list, as_json_object, copy_json_object, json_object_rows
+from src.shared.utils import int_or_default as _as_int
 from src.shared.utils import parse_iso
 
 
@@ -59,13 +60,6 @@ def sanitize_source_label(value: Any, *, max_len: int = 64) -> str:
     if len(clean) > max_len:
         return f"{clean[: max_len - 3].rstrip()}..."
     return clean
-
-
-def _as_int(value: Any) -> int:
-    try:
-        return int(value or 0)
-    except (TypeError, ValueError, OverflowError):
-        return 0
 
 
 def summarize_source_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:

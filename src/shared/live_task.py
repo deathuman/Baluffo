@@ -18,6 +18,7 @@ from src.shared.json_shapes import (
     json_object_values,
 )
 from src.shared.text_utils import clean_text, norm_text
+from src.shared.utils import coerce_non_negative_int
 
 LIVE_TASK_EVENT_SCHEMA_VERSION = 1
 LIVE_TASK_EVENT_DEFAULT_NAME = "live_task_event"
@@ -108,10 +109,7 @@ class TaskStatePayload(TypedDict, total=False):
 
 
 def _clamped_int(value: Any, default: int = 0) -> int:
-    try:
-        return max(0, int(value))
-    except (TypeError, ValueError, OverflowError):
-        return int(default)
+    return coerce_non_negative_int(value, default)
 
 
 def _normalize_progress_count_array(key: str, value: Any) -> list[str] | None:

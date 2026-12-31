@@ -18,6 +18,7 @@ from src.shared.coerce import as_float as _float_or_zero
 from src.shared.coerce import as_text as _clean_text
 from src.shared.failure_class import resolve_failure_class
 from src.shared.json_shapes import as_json_list, as_json_object
+from src.shared.utils import coerce_int
 
 FINALIZATION_TIMING_KEYS = (
     "deduplicatingMs",
@@ -46,11 +47,7 @@ def _clamped_int(
     minimum: int = 0,
     maximum: int = 1_000_000,
 ) -> int:
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError, OverflowError):
-        parsed = int(default)
-    return max(minimum, min(maximum, parsed))
+    return coerce_int(value, default, minimum=minimum, maximum=maximum)
 
 
 def _normalize_text(value: Any) -> str:

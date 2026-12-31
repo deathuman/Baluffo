@@ -4,10 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.shared.utils import int_or_default
+
 
 def _clamped_int(value: Any, default: int = 0, minimum: int = 0) -> int:
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError, OverflowError):
-        parsed = int(default)
-    return max(int(minimum), int(parsed))
+    return max(minimum, int_or_default(value, default))

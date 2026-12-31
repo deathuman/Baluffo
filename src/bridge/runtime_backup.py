@@ -20,7 +20,6 @@ manifest records that the change was applied.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import shutil
@@ -36,6 +35,7 @@ from typing import Any, TypedDict
 
 from src.app_version import get_app_version
 from src.build_info import read_build_info
+from src.shared.hashing import sha256_file
 from src.source_registry_io import registry_storage_files
 from src.storage.baluffo_store import DEFAULT_DB_NAME
 from src.storage.sqlite_backup import copy_sqlite_database
@@ -119,14 +119,6 @@ def _parse_iso(value: Any) -> datetime | None:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
     return parsed.astimezone(UTC)
-
-
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _backups_root(data_dir: Path | str) -> Path:
@@ -249,7 +241,7 @@ def _build_manifest_identity(
 def _file_entry(rel: str, path: Path) -> dict[str, Any]:
     return {
         "path": rel,
-        "sha256": _sha256_file(path),
+        "sha256": sha256_file(path),
         "bytes": int(path.stat().st_size),
         "category": _category_for(rel),
     }

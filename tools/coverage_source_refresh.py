@@ -74,11 +74,7 @@ except Exception:  # noqa: BLE001
     _TLS_CONTEXT = None
 
 
-def _load_json(path: Path) -> Any:
-    raw = path.read_bytes()
-    if path.suffix == ".gz":
-        raw = gzip.decompress(raw)
-    return json.loads(raw.decode("utf-8"))
+_load_json = coverage_retire._load_json
 
 
 def _registry_payload(path: Path) -> Any:

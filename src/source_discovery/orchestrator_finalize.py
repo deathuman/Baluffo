@@ -31,7 +31,7 @@ from src.source_registry_state import transition_registry_to_pending
 
 from . import pending_reprobe
 from .core import apply_queue_balancing, probe_concurrency_defaults
-from .orchestrator_runtime import DiscoveryRunDeps, DiscoveryRunState
+from .orchestrator_runtime import DiscoveryRunDeps, DiscoveryRunState, require_root
 from .provider_migration_advisory import stage_provider_candidates_with_diagnostics
 from .reporting import (
     build_candidate_review_payload,
@@ -46,12 +46,6 @@ from .runtime_metrics import build_discovery_runtime_payload as _build_discovery
 from .schemas import DiscoveryReportSchema
 
 root: Any | None = None
-
-
-def _require_root() -> Any:
-    if root is None:
-        raise RuntimeError("source discovery orchestrator root is not bound")
-    return root
 
 
 def _pending_registry_row(row: dict[str, Any], *, at: str) -> dict[str, Any]:
@@ -239,7 +233,7 @@ def _reprobe_stale_pending_rows(*, deps: DiscoveryRunDeps, state: DiscoveryRunSt
     Rows left over stay queued untouched for the next run. Each wave's per-request
     timeout is capped at half the slice budget so the batch deadline fits the slice.
     """
-    orchestrator = _require_root()
+    orchestrator = require_root(root)
     policy = pending_reprobe.resolve_pending_reprobe_policy(deps.thresholds)
     reprobe_at = now_iso()
     selection_limit = policy.per_run if policy.per_run > 0 else len(state.pending_existing)
@@ -597,7 +591,7 @@ def _build_sheet_directory_summary(
 
 
 def finalize_run(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> dict[str, Any]:
-    orchestrator = _require_root()
+    orchestrator = require_root(root)
     review_timestamp = now_iso()
     queued_candidates, report_candidates, balancing_summary = _prepare_review_candidates(
         deps=deps,

@@ -20,7 +20,7 @@ from src.bridge.task_abort_evidence import (
     normalize_owner_abort_result,
     row_abort_requested,
 )
-from src.contracts import SCHEMA_VERSION
+from src.contracts import schema_version_int as _schema_version_int
 from src.shared.coerce import as_dict as _progress_dict
 from src.shared.coerce import as_dict as _summary_dict
 from src.shared.utils import parse_iso as _shared_parse_iso_from_utils
@@ -29,13 +29,6 @@ from src.shared.utils import parse_iso as _shared_parse_iso_from_utils
 def _write_json(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-
-
-def _schema_version_int() -> int:
-    try:
-        return int(SCHEMA_VERSION)
-    except (TypeError, ValueError):
-        return int(float(str(SCHEMA_VERSION or 1)))
 
 
 _parse_iso = _shared_parse_iso_from_utils

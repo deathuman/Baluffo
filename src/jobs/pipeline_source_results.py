@@ -38,6 +38,7 @@ from src.jobs_fetcher_registry import SOURCE_REPORT_META
 from src.shared.failure_class import classify_source_failure
 from src.shared.fetch_report_progress import estimated_runs_to_clear
 from src.shared.json_shapes import as_json_list, as_json_object, json_object_rows
+from src.shared.utils import coerce_non_negative_int as _non_negative_int
 from src.shared.utils import now_iso, parse_iso
 
 from .pipeline_runtime_writers import bind_fetch_text_to_source
@@ -433,13 +434,6 @@ def _apply_source_fingerprint(
     previous_fingerprint = clean_text((source_state_rows.get(name) or {}).get("lastFingerprint"))
     report["sourceFingerprint"] = current_fingerprint
     report["fingerprintChanged"] = bool(current_fingerprint != previous_fingerprint)
-
-
-def _non_negative_int(value: Any) -> int:
-    try:
-        return max(0, int(value or 0))
-    except (TypeError, ValueError, OverflowError):
-        return 0
 
 
 def _apply_detail_drop_accounting(

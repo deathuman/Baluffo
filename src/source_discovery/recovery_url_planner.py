@@ -6,14 +6,8 @@ from collections.abc import Callable
 from re import Pattern
 from urllib.parse import urljoin, urlparse
 
+from .page_diagnostics import _host as host
 from .page_links import PageLinks, page_links_for
-
-
-def host(url: str) -> str:
-    try:
-        return (urlparse(str(url or "")).netloc or "").lower().lstrip(".")
-    except ValueError:
-        return ""
 
 
 def registrable_host(host_value: str) -> str:

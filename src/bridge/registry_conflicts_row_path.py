@@ -10,15 +10,10 @@ from __future__ import annotations
 from typing import Any
 
 from src.source_registry_policy import (
-    _family_tokens,
+    _host_matches_family,
     _is_careerish_path,
 )
 from src.source_registry_policy import _source_url_host_paths as _static_url_host_paths
-
-
-def _host_matches_family(host: str, family_key: str) -> bool:
-    compact_host = host.replace("-", "").replace(".", "")
-    return any(token in compact_host for token in _family_tokens(family_key))
 
 
 def _is_parent_child_path(left: str, right: str) -> bool:

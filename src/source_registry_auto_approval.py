@@ -16,10 +16,11 @@ from src.shared.json_shapes import as_json_list, as_json_object, json_object_row
 from src.shared.utils import now_iso
 from src.source_registry_board_identity import find_active_host_duplicate, find_board_duplicate
 from src.source_registry_identity import (
-    source_family_key,
     source_identity,
-    static_listing_url_aliases,
     unique_sources,
+)
+from src.source_registry_identity import (
+    static_alias_keys as _static_alias_keys,
 )
 from src.source_registry_io import load_json_object, save_json_atomic
 from src.source_registry_state import (
@@ -170,13 +171,6 @@ def _conflict_veto_applies(row: dict[str, Any], report_row: dict[str, Any] | Non
     return _row_has_blocked_auto_approval_reason(row) and not _has_fresh_reprobe_evidence(
         row, report_row
     )
-
-
-def _static_alias_keys(row: dict[str, Any]) -> set[str]:
-    family_key = source_family_key(row)
-    if not family_key:
-        return set()
-    return {f"{family_key}\t{alias}" for alias in static_listing_url_aliases(row)}
 
 
 def _has_active_static_alias(

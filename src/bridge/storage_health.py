@@ -33,6 +33,7 @@ from src.storage.baluffo_store import (
     DEFAULT_DB_NAME,
     DEFAULT_WRITE_LOCK_TIMEOUT_MS,
 )
+from src.storage_metrics import file_size
 
 _STORE_LOCK = threading.RLock()
 _STORES_BY_DATA_DIR: dict[Path, BaluffoStore] = {}
@@ -187,19 +188,12 @@ def _storage_busy_config() -> dict[str, Any]:
     }
 
 
-def _path_size(path: Path) -> int:
-    try:
-        return max(0, int(path.stat().st_size))
-    except OSError:
-        return 0
-
-
 def _runtime_db_file_sizes(data_dir: Path) -> dict[str, int]:
     db_path = data_dir / DEFAULT_DB_NAME
     return {
-        "databaseBytes": _path_size(db_path),
-        "walBytes": _path_size(db_path.with_name(f"{db_path.name}-wal")),
-        "shmBytes": _path_size(db_path.with_name(f"{db_path.name}-shm")),
+        "databaseBytes": file_size(db_path),
+        "walBytes": file_size(db_path.with_name(f"{db_path.name}-wal")),
+        "shmBytes": file_size(db_path.with_name(f"{db_path.name}-shm")),
     }
 
 

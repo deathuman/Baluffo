@@ -50,6 +50,7 @@ from .lifecycle import (
     run_provider_board_with_timeout,
     skip_provider_for_cache,
 )
+from .lifecycle import structured_source_identity as _structured_source_identity
 from .source_errors import (
     EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS,
     reraise_unexpected_provider_api_source_exception,
@@ -639,12 +640,6 @@ JSON_FEED_SPECS: dict[str, JsonFeedSpec] = {
 }
 
 
-def _json_feed_source_identity(source: dict[str, object], registry_adapter: str) -> tuple[str, str]:
-    source_name = clean_text(source.get("name")) or f"{registry_adapter}_source"
-    studio = clean_text(source.get("studio")) or source_name
-    return source_name, studio
-
-
 def _elapsed_ms(started: float) -> int:
     return max(0, int((time.perf_counter() - started) * 1000))
 
@@ -941,7 +936,7 @@ class _JsonFeedBoardRun:
     def process_source(
         self, board_index: int, source: dict[str, object]
     ) -> tuple[list[RawJob], dict[str, object], str, str]:
-        source_name, studio = _json_feed_source_identity(source, self.registry_adapter)
+        source_name, studio = _structured_source_identity(source, self.registry_adapter)
         endpoint = self.build_url(source)
         board_slug = self.source_slug(source) if self.source_slug is not None else ""
         started_monotonic = time.perf_counter()
@@ -1065,7 +1060,7 @@ def _run_json_feed_sources(
         backoff_s=backoff_s,
         source_state_rows=source_state_rows,
         source_names=[
-            _json_feed_source_identity(source, registry_adapter)[0] for source in sources
+            _structured_source_identity(source, registry_adapter)[0] for source in sources
         ],
     )
     family_deadline, _family_ceiling_s = provider_family_deadline()

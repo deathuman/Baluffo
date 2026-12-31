@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.contracts import SCHEMA_VERSION
+from src.contracts import schema_version_int as _schema_version_int
 from src.ship.desktop_app.browser import launch_browser_for_url
 from src.ship.desktop_app.process import terminate_process
 from src.ship.startup_telemetry import wait_for_url
@@ -64,13 +64,6 @@ def _fetch_report_path(data_dir: Path) -> Path:
 
 def _fetch_tasks_path(data_dir: Path) -> Path:
     return Path(data_dir) / FETCH_TASKS_FILENAME
-
-
-def _schema_version_int() -> int:
-    try:
-        return int(SCHEMA_VERSION)
-    except (TypeError, ValueError):
-        return int(float(str(SCHEMA_VERSION or 1)))
 
 
 def _write_json(path: Path, payload: Any) -> None:

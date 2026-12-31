@@ -4,3 +4,10 @@
 from __future__ import annotations
 
 SCHEMA_VERSION = "1.0"
+
+
+def schema_version_int() -> int:
+    try:
+        return int(SCHEMA_VERSION)
+    except (TypeError, ValueError, OverflowError):
+        return 1

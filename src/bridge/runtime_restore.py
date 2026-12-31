@@ -31,10 +31,10 @@ from src.bridge.runtime_backup import (
     RuntimeBackupError,
     _backups_root,
     _load_manifest,
-    _sha256_file,
     clear_backup_restore_active,
     mark_backup_restore_active,
 )
+from src.shared.hashing import sha256_file
 from src.storage.sqlite_backup import copy_sqlite_database, sqlite_quick_check
 
 _BACKUP_ID_RE = re.compile(r"^runtime-backup-[A-Za-z0-9._-]+$")
@@ -85,7 +85,7 @@ def _require_manifest_header(manifest: Mapping[str, Any]) -> None:
 
 def _verify_file_hash(entry: Mapping[str, Any], path: Path, rel: str) -> None:
     expected_hash = str(entry.get("sha256") or "").strip().lower()
-    actual_hash = _sha256_file(path)
+    actual_hash = sha256_file(path)
     if not expected_hash or actual_hash != expected_hash:
         raise RuntimeBackupError("backup_checksum_mismatch", f"checksum mismatch for {rel}")
     expected_bytes = entry.get("bytes")

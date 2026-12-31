@@ -266,6 +266,13 @@ def source_family_key(row: dict[str, Any]) -> str:
     return _clean_family_token(row.get("name"))
 
 
+def static_alias_keys(row: dict[str, Any]) -> set[str]:
+    family_key = source_family_key(row)
+    if not family_key:
+        return set()
+    return {f"{family_key}\t{alias}" for alias in static_listing_url_aliases(row)}
+
+
 def unique_sources(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     seen = set()

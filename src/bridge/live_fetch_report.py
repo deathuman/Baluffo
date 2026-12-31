@@ -18,19 +18,13 @@ from src.shared.fetch_report_progress import (
     resolve_seeded_canonical_count,
     strip_final_output_aliases,
 )
+from src.shared.utils import coerce_non_negative_int as _int
 
 ACTIVE_FETCH_STATUSES = {"active", "queued", "starting", "started", "running"}
 
 
 def _text(value: Any) -> str:
     return str(value or "").strip()
-
-
-def _int(value: Any) -> int:
-    try:
-        return max(0, int(value or 0))
-    except (TypeError, ValueError, OverflowError):
-        return 0
 
 
 def _as_dict(value: Any) -> dict[str, Any]:

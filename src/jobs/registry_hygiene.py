@@ -14,13 +14,13 @@ from collections import defaultdict
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlparse
 
 from src.jobs.common.contracts_registry_repair_review import (
     registry_finding_fingerprint,
     registry_repair_review_status,
 )
 from src.jobs.common.datetime_utils import parse_datetime
+from src.jobs.dedup_identity import _url_host as _host
 from src.jobs.page_gating import looks_like_asset_url
 from src.jobs.text_utils import clean_text
 from src.source_registry_identity import canonicalize_careers_url
@@ -91,13 +91,6 @@ def _dedupe(values: Iterable[str]) -> list[str]:
             seen.add(text)
             output.append(text)
     return output
-
-
-def _host(value: Any) -> str:
-    try:
-        return (urlparse(clean_text(value)).hostname or "").lower()
-    except ValueError:
-        return ""
 
 
 def _configured_urls(row: dict[str, Any]) -> list[str]:

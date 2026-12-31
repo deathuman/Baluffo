@@ -17,14 +17,15 @@ from src.jobs.common.contracts_redundant_static_proposals import (
     REDUNDANT_STATIC_PROPOSALS,
     REDUNDANT_STATIC_RECOMMENDED_ACTIONS,
     _float_confidence,
+    _string_list,
     normalize_redundant_static_proposal_row,
 )
 from src.jobs.common.contracts_redundant_static_proposals import (
     _identity_key as _source_pair_key,
 )
 from src.jobs.common.contracts_source_policy_review_state import (
-    SOURCE_POLICY_MANUAL_SUPPRESSION_OVERRIDES,
-    SOURCE_POLICY_REVIEW_STATES,
+    _manual_override,
+    _review_state,
     find_source_policy_review_pair,
     source_policy_review_pair_public_fields,
 )
@@ -45,12 +46,6 @@ SOURCE_POLICY_RECOMMENDATIONS = frozenset(
 _HISTORY_LIMIT = 10
 
 
-def _string_list(value: Any) -> list[str]:
-    if not isinstance(value, list):
-        return []
-    return [clean_text(item) for item in value if clean_text(item)]
-
-
 def _proposal_value(value: Any) -> str:
     proposal = norm_text(value)
     return proposal if proposal in REDUNDANT_STATIC_PROPOSALS else "needs_more_history"
@@ -68,16 +63,6 @@ def _recommendation_value(value: Any) -> str:
     return (
         recommendation if recommendation in SOURCE_POLICY_RECOMMENDATIONS else "needs_more_history"
     )
-
-
-def _review_state_value(value: Any) -> str:
-    state = norm_text(value)
-    return state if state in SOURCE_POLICY_REVIEW_STATES else "new"
-
-
-def _manual_override_value(value: Any) -> str:
-    override = norm_text(value)
-    return override if override in SOURCE_POLICY_MANUAL_SUPPRESSION_OVERRIDES else "none"
 
 
 def _action_for_recommendation(recommendation: str) -> str:
@@ -147,8 +132,8 @@ def normalize_source_policy_recommendation_pair(payload: Any) -> dict[str, Any]:
         "lastProposal": _proposal_value(src.get("lastProposal")),
         "lastAuditStatus": clean_text(src.get("lastAuditStatus")),
         "destructiveActionAllowed": False,
-        "reviewState": _review_state_value(src.get("reviewState")),
-        "manualSuppressionOverride": _manual_override_value(src.get("manualSuppressionOverride")),
+        "reviewState": _review_state(src.get("reviewState")),
+        "manualSuppressionOverride": _manual_override(src.get("manualSuppressionOverride")),
         "snoozedUntil": clean_text(src.get("snoozedUntil")),
         "notes": clean_text(src.get("notes")),
         "reviewUpdatedAt": clean_text(src.get("reviewUpdatedAt")),

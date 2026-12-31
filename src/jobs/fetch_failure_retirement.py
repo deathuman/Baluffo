@@ -7,7 +7,6 @@ finalization, and the park_static_failures.py tool.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import shutil
@@ -27,6 +26,7 @@ from src.jobs.state_source_records import (
     static_circuit_breaker_policy,
 )
 from src.jobs.text_utils import clean_text
+from src.shared.hashing import sha256_file
 from src.shared.utils import now_iso as utc_now_iso
 from src.source_registry_authority_apply import (
     apply_registry_retirement_delta_to_authority,
@@ -662,13 +662,6 @@ def backup_registry_retirement_files(
     stamp = stamp_dt.strftime("%Y%m%dT%H%M%SZ")
     copied: list[dict[str, Any]] = []
 
-    def file_sha256(path: Path) -> str:
-        digest = hashlib.sha256()
-        with path.open("rb") as handle:
-            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                digest.update(chunk)
-        return digest.hexdigest()
-
     def copy_if_exists(label: str, candidate: Path | None) -> None:
         if candidate is None or not candidate.exists():
             return
@@ -679,7 +672,7 @@ def backup_registry_retirement_files(
                 "label": label,
                 "source": str(candidate),
                 "backup": str(destination),
-                "sha256": file_sha256(destination),
+                "sha256": sha256_file(destination),
                 "bytes": int(destination.stat().st_size),
             }
         )
@@ -705,7 +698,7 @@ def backup_registry_retirement_files(
             "label": "sqlite_registry_db",
             "source": str(db_source),
             "backup": str(db_backup),
-            "sha256": file_sha256(db_backup),
+            "sha256": sha256_file(db_backup),
             "bytes": int(db_backup.stat().st_size),
             "quickCheck": quick_check,
         }

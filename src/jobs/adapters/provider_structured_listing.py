@@ -47,6 +47,9 @@ from src.jobs.adapters.plugins.provider_api.lifecycle import (
 from src.jobs.adapters.plugins.provider_api.lifecycle import (
     apply_provider_cache_decision as _apply_structured_cache_decision,
 )
+from src.jobs.adapters.plugins.provider_api.lifecycle import (
+    structured_source_identity as _structured_source_identity,
+)
 from src.jobs.adapters.plugins.provider_api.source_errors import (
     EXPECTED_PROVIDER_API_SOURCE_EXCEPTIONS,
     reraise_unexpected_provider_api_source_exception,
@@ -783,12 +786,6 @@ def _parse_text_detail_location(detail_html: str, detail_url: str) -> dict[str, 
                 "workType": "Onsite" if "in person" in text.lower() else "",
             }
     return {}
-
-
-def _structured_source_identity(source: dict[str, Any], registry_adapter: str) -> tuple[str, str]:
-    source_name = clean_text(source.get("name")) or f"{registry_adapter}_source"
-    studio = clean_text(source.get("studio")) or source_name
-    return source_name, studio
 
 
 def _structured_entry_report(

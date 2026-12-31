@@ -31,7 +31,7 @@ from .core import (
     should_queue_candidate,
 )
 from .io_runtime import endpoint_url
-from .orchestrator_runtime import DiscoveryRunDeps, DiscoveryRunState
+from .orchestrator_runtime import DiscoveryRunDeps, DiscoveryRunState, require_root
 from .probe_failure_memory import record_zero_jobs
 from .probe_runtime import run_bounded_probe_batch_async
 from .runtime_metrics import adjust_adapter_runtime as _adjust_adapter_runtime
@@ -46,12 +46,6 @@ from .url_patches import (
 
 root: Any | None = None
 PatchRecoveryCandidate = tuple[dict[str, Any], dict[str, Any], dict[str, Any]]
-
-
-def _require_root() -> Any:
-    if root is None:
-        raise RuntimeError("source discovery orchestrator root is not bound")
-    return root
 
 
 def _queue_healthy_candidate(
@@ -106,7 +100,7 @@ async def _run_probe_batch(
     playwright_semaphore: asyncio.Semaphore | None,
     timeout_s: int | None = None,
 ) -> list[tuple[dict[str, Any], bool, int, str, int]]:
-    orchestrator = _require_root()
+    orchestrator = require_root(root)
     return await run_bounded_probe_batch_async(
         rows,
         timeout_s=deps.timeout_s if timeout_s is None else timeout_s,
@@ -324,7 +318,7 @@ def _record_pattern_probe_attempts(state: DiscoveryRunState) -> None:
             path, state.pattern_probe_attempted_rows, at=now_iso()
         )
     except OSError as exc:
-        _require_root().emit_log(f"Pattern probe slice attempt log write failed: {exc}")
+        require_root(root).emit_log(f"Pattern probe slice attempt log write failed: {exc}")
 
 
 def _run_pattern_probe_slice(
@@ -679,7 +673,7 @@ def _run_patch_recovery(
 
 
 def probe_and_recover(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> None:
-    orchestrator = _require_root()
+    orchestrator = require_root(root)
     try_playwright, playwright_semaphore = _browser_fallback_controls(state=state)
     probe_stage_started = time.perf_counter()
     _queue_prevalidated_candidates(state=state)

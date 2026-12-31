@@ -21,6 +21,12 @@ from .runtime_metrics import DISCOVERY_TIMING_STAGE_KEYS
 from .url_patches import summarize_url_patch_runtime
 
 
+def require_root(root: Any | None) -> Any:
+    if root is None:
+        raise RuntimeError("source discovery orchestrator root is not bound")
+    return root
+
+
 @dataclass(frozen=True)
 class DiscoveryRunDeps:
     timeout_s: int

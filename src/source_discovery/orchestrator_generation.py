@@ -20,10 +20,9 @@ from src.shared.page_fetch_lifecycle import PageFetchLifecycleContext
 from src.source_registry import (
     load_json_array,
     load_runtime_evidence_array,
-    source_family_key,
     source_identity,
-    static_listing_url_aliases,
 )
+from src.source_registry_identity import static_alias_keys as _static_alias_keys
 
 from . import config as discovery_config_module
 from . import pattern_probe_budget as pattern_probe_budget_module
@@ -50,7 +49,7 @@ from .core import (
 from .directory_audit import directory_audit_rows, directory_audit_rows_for_method
 from .hosted_profile_hosts import hosted_profile_host as _hosted_profile_host
 from .io_runtime import endpoint_url
-from .orchestrator_runtime import DiscoveryRunDeps, DiscoveryRunState
+from .orchestrator_runtime import DiscoveryRunDeps, DiscoveryRunState, require_root
 from .probe import validate_candidate_for_probe
 from .probe_runtime import candidate_id as probe_candidate_id
 from .provider_migration_advisory import stage_provider_candidates_from_advisories
@@ -75,12 +74,6 @@ def _page_fetch_context_for_run(deps, source):
     if not deps.run_id:
         return None
     return PageFetchLifecycleContext(run_id=deps.run_id, source=source)
-
-
-def _require_root() -> Any:
-    if root is None:
-        raise RuntimeError("source discovery orchestrator root is not bound")
-    return root
 
 
 def _record_stage_runtime(
@@ -992,13 +985,6 @@ def _candidate_duplicate_reason(
     return None
 
 
-def _static_alias_keys(row: dict[str, Any]) -> set[str]:
-    family_key = source_family_key(row)
-    if not family_key:
-        return set()
-    return {f"{family_key}\t{alias}" for alias in static_listing_url_aliases(row)}
-
-
 def _dedupe_discovered_candidates(
     *,
     state: DiscoveryRunState,
@@ -1313,7 +1299,7 @@ def _prepare_probe_queue(
 
 
 def prepare_probe_inputs(*, deps: DiscoveryRunDeps, state: DiscoveryRunState) -> None:
-    orchestrator = _require_root()
+    orchestrator = require_root(root)
     stage_enabled, seen_ids, seen_domains, seen_static_aliases = _prepare_runtime_registry(
         orchestrator=orchestrator, deps=deps, state=state
     )

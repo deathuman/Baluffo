@@ -25,7 +25,7 @@ from typing import Any, TypeVar, cast
 
 from src.shared.json_io import atomic_temp_path
 from src.storage.retention_cancel import RetentionCancelled
-from src.storage_metrics import record_slow_store_write
+from src.storage_metrics import file_size, record_slow_store_write
 
 LOGGER = logging.getLogger(__name__)
 
@@ -749,7 +749,7 @@ class BaluffoStore:
                 )
                 self._writer.execute(f"PRAGMA secure_delete={secure_delete_mode}")
             self._writer.execute("BEGIN IMMEDIATE")
-            wal_bytes_before = self._path_size(wal_path)
+            wal_bytes_before = file_size(wal_path)
             callback_started = time.perf_counter()
             try:
                 result = callback(self._writer)
@@ -760,7 +760,7 @@ class BaluffoStore:
             except BaseException:
                 self._writer.rollback()
                 raise
-            wal_bytes_after = self._path_size(wal_path)
+            wal_bytes_after = file_size(wal_path)
             timings = {
                 "callbackMs": max(0, callback_ms),
                 "commitMs": max(0, commit_ms),
@@ -1312,13 +1312,13 @@ class BaluffoStore:
         wal_path = self.db_path.with_name(f"{self.db_path.name}-wal")
         with self._write_lock_guard(f"checkpoint:{str(mode or '').lower()}"):
             waited_s = time.perf_counter() - lock_started
-            wal_bytes_before = self._path_size(wal_path)
+            wal_bytes_before = file_size(wal_path)
             hold_started = time.perf_counter()
             row = cast(
                 sqlite3.Row, self._writer.execute(f"PRAGMA wal_checkpoint({mode})").fetchone()
             )
             held_s = time.perf_counter() - hold_started
-            wal_bytes_after = self._path_size(wal_path)
+            wal_bytes_after = file_size(wal_path)
         self._record_passive_checkpoint_timing(
             mode=mode,
             waited_s=waited_s,
@@ -1366,13 +1366,6 @@ class BaluffoStore:
             self._passive_checkpoint_wait_ms_last = wait_ms
             self._passive_checkpoint_hold_ms_last = hold_ms
 
-    @staticmethod
-    def _path_size(path: Path) -> int:
-        try:
-            return max(0, int(path.stat().st_size))
-        except OSError:
-            return 0
-
     def freelist_info(self) -> dict[str, int]:
         try:
             freelist_count = int(self.execute_scalar("PRAGMA freelist_count") or 0)
@@ -1388,9 +1381,9 @@ class BaluffoStore:
     def file_sizes(self) -> dict[str, int]:
         freelist_bytes = self.freelist_info()["freelistBytes"]
         return {
-            "databaseBytes": self._path_size(self.db_path),
-            "walBytes": self._path_size(self.db_path.with_name(f"{self.db_path.name}-wal")),
-            "shmBytes": self._path_size(self.db_path.with_name(f"{self.db_path.name}-shm")),
+            "databaseBytes": file_size(self.db_path),
+            "walBytes": file_size(self.db_path.with_name(f"{self.db_path.name}-wal")),
+            "shmBytes": file_size(self.db_path.with_name(f"{self.db_path.name}-shm")),
             "freelistBytes": freelist_bytes,
         }
 
@@ -2259,10 +2252,10 @@ class BaluffoStore:
 
     def _vacuum_locked(self, *, reason: str = "") -> dict[str, Any]:
         """Run the selected rebuild implementation while compaction is marked live."""
-        if self._path_size(self.db_path) >= self.vacuum_large_database_bytes:
+        if file_size(self.db_path) >= self.vacuum_large_database_bytes:
             return self._compact_database_locked(reason=reason)
         started = time.perf_counter()
-        before_bytes = self._path_size(self.db_path)
+        before_bytes = file_size(self.db_path)
         last_busy_error: sqlite3.OperationalError | None = None
         for attempt in range(self.busy_retry_attempts):
             try:
@@ -2277,7 +2270,7 @@ class BaluffoStore:
                 self._record_slow_write(operation="vacuum", waited_s=waited_s, held_s=held_s)
                 self._last_write_error = ""
                 self._mark_healthy()
-                after_bytes = self._path_size(self.db_path)
+                after_bytes = file_size(self.db_path)
                 reclaimed = max(0, before_bytes - after_bytes)
                 # The VACUUM's own TRUNCATE checkpoints never reach
                 # checkpoint_required, so a record from before it would otherwise
@@ -2563,7 +2556,7 @@ class BaluffoStore:
             "journalPath": str(rebuild_journal_path(self.db_path)),
             "backupPath": str(backup),
             "backupExists": backup.is_file(),
-            "backupBytes": self._path_size(backup),
+            "backupBytes": file_size(backup),
             "journal": journal,
         }
 
@@ -2627,7 +2620,7 @@ class BaluffoStore:
                 raise BaluffoStoreError(
                     f"could not create the old-database hardlink: {exc}"
                 ) from exc
-            before_bytes = self._path_size(self.db_path)
+            before_bytes = file_size(self.db_path)
             update_rebuild_journal(
                 target_journal,
                 status="backup-created",
@@ -2664,7 +2657,7 @@ class BaluffoStore:
                 else:
                     self._writer = self._connect()
                 raise
-            after_bytes = self._path_size(self.db_path)
+            after_bytes = file_size(self.db_path)
             result = {
                 "installed": True,
                 "reason": "",
@@ -2719,7 +2712,7 @@ class BaluffoStore:
             if not target_backup.is_file():
                 raise BaluffoStoreError("no retained pre-rebuild database to restore")
             self._validate_database_file(target_backup)
-            before_bytes = self._path_size(self.db_path)
+            before_bytes = file_size(self.db_path)
             if self._reader is not None:
                 self._reader.close()
                 self._reader = None
@@ -2747,7 +2740,7 @@ class BaluffoStore:
                 else:
                     self._writer = self._connect()
                 raise
-            after_bytes = self._path_size(self.db_path)
+            after_bytes = file_size(self.db_path)
             result = {
                 "restored": True,
                 "backupPath": str(target_backup),

@@ -24,6 +24,12 @@ from src.jobs.transport import (
 from src.shared.utils import now_iso
 
 
+def structured_source_identity(source: dict[str, Any], registry_adapter: str) -> tuple[str, str]:
+    source_name = clean_text(source.get("name")) or f"{registry_adapter}_source"
+    studio = clean_text(source.get("studio")) or source_name
+    return source_name, studio
+
+
 def build_provider_entry_report(
     *,
     adapter_name: str,

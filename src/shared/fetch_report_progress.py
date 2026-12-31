@@ -13,14 +13,11 @@ from typing import Any
 from src.shared.coerce import as_float as _safe_float
 from src.shared.json_shapes import as_json_object, json_object_rows
 from src.shared.text_utils import clean_text, norm_text
+from src.shared.utils import coerce_int
 
 
 def _clamped_int(value: Any, default: int = 0, maximum: int = 1_000_000_000) -> int:
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError, OverflowError):
-        parsed = int(default)
-    return max(0, min(maximum, parsed))
+    return coerce_int(value, default, minimum=0, maximum=maximum)
 
 
 def normalize_fetch_task_progress(
