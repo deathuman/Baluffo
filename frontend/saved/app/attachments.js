@@ -29,33 +29,6 @@ function isAllowedAttachment(file) {
   );
 }
 
-export async function hydrateAttachmentList(jobKey, deps) {
-  const {
-    currentUser,
-    listAttachmentsForJob,
-    renderAttachmentList,
-    renderAttachmentLoading,
-    renderAttachmentError
-  } = deps;
-  const safeJobKey = String(jobKey || "");
-  if (!currentUser || !safeJobKey) return;
-  if (typeof renderAttachmentLoading === "function") {
-    renderAttachmentLoading(safeJobKey);
-  }
-  try {
-    const rowsResult = await listAttachmentsForJob(currentUser.uid, safeJobKey);
-    if (!rowsResult?.ok) throw new Error(rowsResult?.error || "Could not load attachments.");
-    renderAttachmentList(safeJobKey, rowsResult.data || []);
-  } catch (err) {
-    console.error("Could not list attachments:", err);
-    if (typeof renderAttachmentError === "function") {
-      renderAttachmentError(safeJobKey);
-    } else {
-      renderAttachmentList(safeJobKey, []);
-    }
-  }
-}
-
 export async function uploadAttachments(jobKey, files, deps) {
   const {
     currentUser,

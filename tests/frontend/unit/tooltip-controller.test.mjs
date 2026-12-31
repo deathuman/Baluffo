@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  clearTooltip,
   clippedTooltipAttrs,
   setTooltip,
   tooltipAttrs
@@ -156,8 +155,6 @@ test("tooltip helpers set data-tooltip and remove legacy title", () => {
   assert.equal(el.getAttribute("title"), null);
   assert.equal(el.title, "");
 
-  clearTooltip(el);
-  assert.equal(el.getAttribute("data-tooltip"), null);
 });
 
 test("tooltip controller only shows clipped conditional tooltips when text overflows", () => {

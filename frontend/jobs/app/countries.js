@@ -106,7 +106,6 @@ const REGION_DEFINITIONS = [
   }
 ];
 
-const COUNTRY_COMPATIBILITY_LABELS = ["Anywhere", "England", "EU & NA", "Global", "Remote", "Worldwide"];
 
 const REMOTE_WORLDWIDE_TOKENS = new Set(
   ["remote", "worldwide", "global", "anywhere"].map(item => normalizeCountryToken(item))
@@ -181,17 +180,6 @@ export function getAvailableRegionOptions(countries) {
     regionCountryTokenLookup: REGION_COUNTRY_TOKEN_LOOKUP,
     countryNameOptions: COUNTRY_NAME_OPTIONS
   });
-}
-
-export function getSupportedCountryLabels() {
-  return Array.from(
-    new Set([
-      ...Object.keys(COUNTRY_NAME_BY_CODE),
-      ...Object.values(COUNTRY_NAME_BY_CODE),
-      ...REGION_DEFINITIONS.flatMap(region => region.countries),
-      ...COUNTRY_COMPATIBILITY_LABELS
-    ])
-  );
 }
 
 export function matchesCountrySelection(jobCountry, selections) {

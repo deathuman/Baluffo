@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  availabilityCheckResultLabel,
   availabilityCheckVerdict,
   availabilityCheckWasApplied,
   runJobAvailabilityCheck
@@ -32,7 +31,6 @@ test("availability check polls through terminal completion", async () => {
 
   assert.equal(result.ok, true);
   assert.equal(statusCalls, 2);
-  assert.equal(availabilityCheckResultLabel(result.data), "Availability check completed: direct live.");
   assert.equal(availabilityCheckWasApplied(result.data), false);
 });
 

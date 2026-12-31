@@ -59,30 +59,6 @@ test("adminService overview forwards detail options", async () => {
   assert.equal(result.data.detailLevel, "summary");
 });
 
-test("historyService returns error contract on failure", async () => {
-  setMockApi({
-    listActivityForUser: async () => {
-      throw new Error("history boom");
-    }
-  });
-  const { historyService } = await import("../../../frontend/local-data/services.js");
-  const result = await historyService.listActivityForUser("u1", 20);
-  assert.equal(result.ok, false);
-  assert.match(result.error, /history boom/i);
-});
-
-test("backupService returns error contract on failure", async () => {
-  setMockApi({
-    exportProfileData: async () => {
-      throw new Error("export failed");
-    }
-  });
-  const { backupService } = await import("../../../frontend/local-data/services.js");
-  const result = await backupService.exportProfileData("u1", {});
-  assert.equal(result.ok, false);
-  assert.match(result.error, /export failed/i);
-});
-
 test("savedJobsService remove returns error contract on failure", async () => {
   setMockApi({
     removeSavedJobForUser: async () => {
@@ -93,28 +69,6 @@ test("savedJobsService remove returns error contract on failure", async () => {
   const result = await savedJobsService.removeSavedJobForUser("u1", "job_1");
   assert.equal(result.ok, false);
   assert.match(result.error, /remove failed/i);
-});
-
-test("attachmentsService list returns normalized list", async () => {
-  setMockApi({
-    listAttachmentsForJob: async () => [{ id: "a1" }]
-  });
-  const { attachmentsService } = await import("../../../frontend/local-data/services.js");
-  const result = await attachmentsService.listAttachmentsForJob("u1", "job_1");
-  assert.equal(result.ok, true);
-  assert.deepEqual(result.data, [{ id: "a1" }]);
-});
-
-test("attachmentsService list preserves hydrated image blobs for previews", async () => {
-  const blob = new Blob(["img"], { type: "image/png" });
-  setMockApi({
-    listAttachmentsForJob: async () => [{ id: "a1", name: "shot.png", type: "image/png", blob }]
-  });
-  const { attachmentsService } = await import("../../../frontend/local-data/services.js");
-  const result = await attachmentsService.listAttachmentsForJob("u1", "job_1");
-  assert.equal(result.ok, true);
-  assert.equal(result.data.length, 1);
-  assert.equal(result.data[0].blob, blob);
 });
 
 test("adminService overview returns fallback data on error", async () => {

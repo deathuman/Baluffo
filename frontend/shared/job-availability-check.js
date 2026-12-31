@@ -123,13 +123,6 @@ export async function runJobAvailabilityCheck(
   }
 }
 
-export function availabilityCheckResultLabel(payload) {
-  const status = String(payload?.status || "");
-  if (status === "failed") return "Availability check failed.";
-  const classification = String(payload?.result?.classification || "").replaceAll("_", " ");
-  return classification ? `Availability check completed: ${classification}.` : "Availability check completed.";
-}
-
 export function availabilityCheckWasApplied(payload) {
   return Boolean(payload?.status === "succeeded" && payload?.result?.applied);
 }

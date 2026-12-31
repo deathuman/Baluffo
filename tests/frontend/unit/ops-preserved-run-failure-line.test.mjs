@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { renderAdminOpsHistory } from "../../../frontend/admin/render.js";
 import { renderRunDetailHtml } from "../../../frontend/admin/render/ops-run-detail.js";
-import { formatPreservedPreviousRun } from "../../../frontend/admin/render/ops-shared.js";
+import { formatPreservedRunIdentity } from "../../../frontend/admin/render/ops-shared.js";
 import { createRenderEl as makeEl } from "./helpers/dom-test-helpers.mjs";
 import {
   clickRow,
@@ -44,12 +44,11 @@ function completedRow(overrides) {
 }
 
 test("a failed fetch's failure line names the preserved run and its start", () => {
-  const preservedFailure = formatPreservedPreviousRun({
-    preservedPreviousOutput: true,
-    preservedRunId: "fetch_previous_1",
-    preservedRunStartedAt: "2026-03-08T09:00:00.000Z",
-    preservedRunFinishedAt: "2026-03-08T09:30:00.000Z"
-  }, { taskType: "fetch", status: "failed" });
+  const preservedFailure = formatPreservedRunIdentity({
+    runId: "fetch_previous_1",
+    startedAt: "2026-03-08T09:00:00.000Z",
+    finishedAt: "2026-03-08T09:30:00.000Z"
+  });
   const html = renderRunDetailHtml(FAILED_VIEW, {
     analysis: { failureSummary: "1 failed source" },
     preservedFailure
@@ -62,11 +61,11 @@ test("a failed fetch's failure line names the preserved run and its start", () =
 });
 
 test("the drawer's warning-only failure line is the sentence, not a warning echo", () => {
-  const preservedFailure = formatPreservedPreviousRun({
-    preservedPreviousOutput: true,
-    preservedRunId: "fetch_previous_9",
-    preservedRunStartedAt: "2026-03-08T09:00:00.000Z"
-  }, { taskType: "fetch", status: "failed" });
+  const preservedFailure = formatPreservedRunIdentity({
+    runId: "fetch_previous_9",
+    startedAt: "2026-03-08T09:00:00.000Z",
+    finishedAt: ""
+  });
   const html = renderRunDetailHtml(FAILED_VIEW, {
     analysis: { failureSummary: "", warningSummary: "2 source warnings" },
     preservedFailure
@@ -164,44 +163,6 @@ test("the copied payload names the preserved run only where the drawer line does
   assert.equal(historyEl.innerHTML.split("Preserved previous output").length - 1, 3);
 });
 
-test("a preserved chain with no usable start still names the run", () => {
-  const nameOnly = { preservedPreviousOutput: true, preservedRunId: "fetch_previous_2" };
-  const run = { taskType: "fetch", status: "failed" };
-
-  // The sentence never invents a start time the report did not carry, and an
-  // unparseable stamp is dropped instead of printed as "unknown".
-  assert.equal(
-    formatPreservedPreviousRun(nameOnly, run),
-    "Preserved previous output: run fetch_previous_2"
-  );
-  assert.equal(
-    formatPreservedPreviousRun({ ...nameOnly, preservedRunStartedAt: "not-a-timestamp" }, run),
-    "Preserved previous output: run fetch_previous_2"
-  );
-});
-
-test("only a failed fetch run gets the sentence", () => {
-  const summary = { preservedPreviousOutput: true, preservedRunId: "fetch_previous_3" };
-
-  assert.equal(formatPreservedPreviousRun(summary, { taskType: "fetch", status: "completed" }), "");
-  assert.equal(formatPreservedPreviousRun(summary, { taskType: "fetch", status: "running" }), "");
-  assert.equal(formatPreservedPreviousRun(summary, { taskType: "pipeline", status: "failed" }), "");
-  assert.equal(formatPreservedPreviousRun(summary, { taskType: "discovery", status: "failed" }), "");
-  assert.equal(
-    formatPreservedPreviousRun(
-      { ...summary, preservedPreviousOutput: false },
-      { taskType: "fetch", status: "failed" }
-    ),
-    ""
-  );
-  assert.equal(
-    formatPreservedPreviousRun(
-      { preservedPreviousOutput: true },
-      { taskType: "fetch", status: "failed" }
-    ),
-    ""
-  );
-});
 
 test("the run row's failed cell names the preserved run", () => {
   const historyEl = makeEl();

@@ -37,10 +37,6 @@ export function setTooltip(el, text) {
   if (el.dataset) delete el.dataset.tooltip;
 }
 
-export function clearTooltip(el) {
-  setTooltip(el, "");
-}
-
 const TOAST_TONES = ["success", "error", "info"];
 
 export function showToast(message, type = "info", options = {}) {

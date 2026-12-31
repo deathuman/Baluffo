@@ -52,10 +52,6 @@ export function formatPreservedRunIdentity(identity) {
     : `Preserved previous output: run ${identity.runId}`;
 }
 
-export function formatPreservedPreviousRun(summary, options = {}) {
-  return formatPreservedRunIdentity(preservedRunIdentity(summary, options));
-}
-
 // The run rows give "Finished" a narrow fixed track, and `toLocaleString()`
 // ("9/21/2026, 9:58:38 AM") cannot fit it — it was being ellipsized to nothing
 // useful. This is the compact form for that one cell; the full localized stamp

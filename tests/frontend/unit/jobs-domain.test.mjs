@@ -19,7 +19,6 @@ import {
   toJobSnapshot
 } from "../../../frontend/jobs/domain.js";
 import { CITY_NOISE_CONTRACT } from "../../../frontend/shared/data/city-noise.js";
-import { getSupportedCountryLabels } from "../../../frontend/jobs/app/countries.js";
 
 test("jobs domain detects work type and contract", () => {
   assert.equal(detectWorkType("fully remote"), "Remote");
@@ -41,9 +40,6 @@ test("jobs domain validates country filters and supported vocabulary", () => {
     ["onsite", "Onsite", false]
   ]) {
     assert.equal(isValidCountry(value), expected, caseId);
-  }
-  for (const label of getSupportedCountryLabels()) {
-    assert.notEqual(sanitizeLocationField(label, "country"), "", label);
   }
 });
 
