@@ -7,7 +7,6 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused registry conflic
 
 from __future__ import annotations
 
-import re
 from typing import Any
 from urllib.parse import urlparse
 
@@ -17,6 +16,7 @@ from src.shared.coerce import as_text as _clean_text
 from src.shared.source_counter_aliases import read_counter
 from src.shared.utils import int_or_default as _int_value
 from src.source_registry import source_identity
+from src.source_registry_policy import _row_urls
 
 PROVIDER_ADAPTERS = {
     "ashby",
@@ -220,27 +220,6 @@ def _has_delivery_evidence(row: dict[str, Any]) -> bool:
     if _clean_text(row.get("lastStatus")).lower() not in {"ok", "success", "healthy"}:
         return False
     return _int_value(read_counter(row, "lastKeptCount")) > 0
-
-
-def _row_urls(row: dict[str, Any]) -> list[str]:
-    values = [
-        row.get(key)
-        for key in (
-            "id",
-            "sourceId",
-            "api_url",
-            "feed_url",
-            "board_url",
-            "listing_url",
-            "careersUrl",
-            "url",
-        )
-    ]
-    urls: list[str] = []
-    for value in values:
-        for match in re.findall(r"https?://[^\s]+", _clean_text(value)):
-            urls.append(match.rstrip("),.;'\""))
-    return urls
 
 
 def _static_row_current_jobs(row: dict[str, Any]) -> int:
