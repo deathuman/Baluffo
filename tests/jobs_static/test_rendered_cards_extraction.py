@@ -23,7 +23,6 @@ from ._helpers import (
     _looks_like_location_cell,
     _parse_structured_locations,
     _read_fixture,
-    ats_wrappers,
     build_city_garbage_report,
     build_contamination_report,
     build_location_quality_report,
@@ -418,14 +417,13 @@ def test_extract_rendered_card_jobs_skips_non_location_cells_before_city_extract
     assert row["locationSummary"] == "Berlin, DE"
 
 
-def test_rendered_card_family_and_ats_wrapper_do_not_overlap_on_zenimax() -> None:
+def test_rendered_card_family_handles_zenimax() -> None:
     ctx = AdapterPluginContext(
         family="static",
         adapter_key="static",
         source_identity="jobs.zenimax.com",
     )
-    assert ats_wrappers.can_handle(ctx)
-    assert not rendered_cards.can_handle(ctx)
+    assert rendered_cards.can_handle(ctx)
 
 
 def test_rendered_card_block_lines_are_derived_once_per_block(monkeypatch) -> None:

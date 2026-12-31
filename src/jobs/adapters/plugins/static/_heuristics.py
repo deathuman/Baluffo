@@ -16,7 +16,6 @@ CLASSIFICATION_EMPTY_CONFIRMED = "empty_confirmed"
 CLASSIFICATION_NEEDS_REVIEW = "needs_review"
 CLASSIFICATION_FETCH_OK_EXTRACT_ZERO = CLASSIFICATION_NEEDS_REVIEW
 CLASSIFICATION_JS_REQUIRED = "js_required"
-CLASSIFICATION_SITE_CHANGED = "site_changed"
 CLASSIFICATION_BLOCKED_OR_CHALLENGE = "blocked_or_challenge"
 CLASSIFICATION_PARSER_STALE = "parser_stale"
 CLASSIFICATION_DEAD_LISTING_PAGE = "dead_listing_page"
@@ -180,6 +179,43 @@ def detect_no_openings(html: str) -> bool:
     return contains_no_openings_marker(normalize_html(html))
 
 
+# Shared off-tenant ATS signals for static detection and rendered-card links.
+ATS_LINK_HOST_TOKENS = (
+    "greenhouse.io",
+    "lever.co",
+    "bamboohr.com",
+    "myworkdayjobs.com",
+    "workday.com",
+    "smartrecruiters.com",
+    "ashbyhq.com",
+    "teamtailor.com",
+    "personio.de",
+    "jobvite.com",
+    "recruiting.ultipro.com",
+    "paycomonline.net",
+    "workable.com",
+)
+ATS_HREF_TOKENS = (
+    "greenhouse",
+    "jobvite",
+    "applytojob",
+    "smartrecruiters",
+    "lever",
+    "workday",
+    "bamboohr",
+    "personio",
+    "ashby",
+    "teamtailor",
+    "recruitee",
+    "pinpoint",
+    "target-req",
+    "gh_jid",
+    "jid",
+    "job-invite",
+    "workable",
+)
+
+
 def detect_outbound_ats_links(html: str, *, base_url: str) -> list[str]:
     """Find outbound links to known ATS/job platforms."""
     s = normalize_html(html)
@@ -192,23 +228,7 @@ def detect_outbound_ats_links(html: str, *, base_url: str) -> list[str]:
         if not absolute:
             continue
         lower = absolute.lower()
-        if any(
-            host in lower
-            for host in (
-                "greenhouse.io",
-                "lever.co",
-                "bamboohr.com",
-                "myworkdayjobs.com",
-                "workday.com",
-                "smartrecruiters.com",
-                "ashbyhq.com",
-                "teamtailor.com",
-                "personio.de",
-                "jobvite.com",
-                "recruiting.ultipro.com",
-                "paycomonline.net",
-            )
-        ):
+        if any(host in lower for host in ATS_LINK_HOST_TOKENS):
             links.append(absolute)
     # Dedup but keep stable order.
     out: list[str] = []

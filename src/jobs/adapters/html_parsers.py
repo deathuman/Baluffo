@@ -45,6 +45,7 @@ def html_fragment_lines(fragment: str) -> list[str]:
     if not fragment:
         return []
     text = str(fragment)
+    text = re.sub(r"(?is)<(script|style|noscript)\b[^>]*>.*?</\1>", " ", text)
     text = re.sub(r"(?is)<br\s*/?>", "\n", text)
     text = re.sub(r"(?is)</(?:div|span|p|li|tr|td|th|h[1-6]|section|article)>", "\n", text)
     text = re.sub(r"(?is)<(?:div|p|li|tr|td|th|section|article)\b[^>]*>", "\n", text)

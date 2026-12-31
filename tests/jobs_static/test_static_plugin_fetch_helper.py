@@ -3,7 +3,7 @@ import pytest
 from src.jobs.adapters.plugins.static import nintendo_csod
 from tests.helpers.job_fixtures import _fixture_json
 
-from ._helpers import ats_wrappers, frontier, jf, sheet_studios
+from ._helpers import frontier, jf, sheet_studios
 
 
 def test_sheet_studios_uses_shared_static_fetch_helper_for_listing_and_details() -> None:
@@ -67,11 +67,6 @@ def test_sheet_studios_uses_shared_static_fetch_helper_for_listing_and_details()
 @pytest.mark.parametrize(
     ("plugin", "page_url", "source_row"),
     [
-        (
-            ats_wrappers,
-            "https://www.naughtydog.com/careers",
-            {"name": "Naughty Dog", "company": "Naughty Dog", "id": "ats-wrapper"},
-        ),
         (
             frontier,
             "https://www.frontier.co.uk/careers",

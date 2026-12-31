@@ -15,7 +15,6 @@ from ._helpers import (
     _looks_like_location_cell,
     _parse_structured_locations,
     _read_fixture,
-    ats_wrappers,
     build_city_garbage_report,
     build_contamination_report,
     build_location_quality_report,
@@ -187,7 +186,7 @@ def test_run_static_studio_pages_source_globalstep_listing_only() -> None:
         ],
     )
     assert len(rows) == 1
-    assert rows[0]["jobLink"] == "https://globalstep.com/jobs/unity-game-developer/"
+    assert rows[0]["jobLink"] == "https://globalstep.com/jobs/unity-game-developer"
     assert rows[0]["city"] == "Bucharest"
     assert rows[0]["country"] == "RO"
 

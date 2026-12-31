@@ -140,33 +140,27 @@ provider/static pair; there is no force-suppress action and no adapter registry 
 | arsanesia | arsanesia.com, www.arsanesia.com | Arsanesia site feed (`/feed/`); conservative role+news-filtered job postings |
 | amrita | amrita.studio, www.amrita.studio | Amrita Studio career page (SP Page Builder accordion `sppb-panel-title` roles; list-only rows) |
 | animvs | animvs.com, www.animvs.com | Animus Game Studio work-with-us page (Elementor tab titles; list-only rows, desktop tabs only) |
-| astrid | astridentertainment.com, www.astridentertainment.com | Astrid Entertainment careers (WordPress `job-listing` blocks with Workable apply links) |
-| ats_wrappers | naughtydog.com, www.naughtydog.com, jobs.zenimax.com | Thin careers pages that mainly point to ATS destinations |
 | blizzard | careers.blizzard.com, www.careers.blizzard.com | Blizzard Entertainment careers (HTML-first; browser escalation when needed) |
 | cdprojektred | cdprojektred.com, www.cdprojektred.com | CD Projekt RED careers (HTML-first; Playwright fallback when JS shell detected) |
 | climax | www.climaxstudios.com | Climax Studios careers |
 | crater | craterstudiosgames.com | Crater Studios careers (rendered JavaScript listing) |
 | embark | careers.embark-studios.com | Embark Studios careers |
 | frontier | frontier.co.uk, www.frontier.co.uk | Frontier careers |
-| globalstep | globalstep.com | GlobalStep careers |
 | hrmos | hrmos.co | HRMOS-powered career pages |
 | immersity | immersity.ai, www.immersity.ai | Immersity (Leia) careers (Webflow `careers_cms_item` listing; title/location from `u-text-style-*` cells) |
-| jobvite | amberstudiocareers (partial) | Jobvite-based studio careers |
 | kojima | kojimaproductions.jp, www.kojimaproductions.jp | Kojima Productions careers (HTML-first; dynamic listing helper + browser escalation) |
 | lionbridge | careers.lionbridge.com | Lionbridge careers |
 | larian | larian.com | Larian Studios static careers (excludes /careers/location/ false positives) |
 | littlechicken | littlechicken.nl, www.littlechicken.nl | Little Chicken careers |
 | milestone | milestone.it, www.milestone.it | Milestone careers (HTML-first; browser escalation when needed) |
-| naconstudiomilan | www.naconstudiomilan.com, naconstudiomilan.com | NACON Studio Milan careers |
 | nintendo_csod | jobs.nintendo.de, nintendoeurope.csod.com | Nintendo Europe CSOD careers |
-| outerdawn | www.outerdawn.com, outerdawn.com | Outerdawn careers (Webflow `careerrow` listing; title/location from `contentbox__*` cells) |
 | perfectgarbage | perfectgarbage.com, www.perfectgarbage.com | Perfect Garbage careers (Squarespace; extracts Work With Indies postings, strips `Hiring: ` prefix) |
 | petprojectgames | petprojectgames.com, www.petprojectgames.com | Pet Project Games site feed (`/feed/`); conservative role+news-filtered job postings |
 | phapp | careers.activision.com (fallback), careers.blizzard.com (fallback), careers.king.com, careers.treyarch.com, careers.ravensoftware.com, careers.sledgehammergames.com, careers.wbd.com, careers.beenox.com, careers.highmoonstudios.com, careers.infinityward.com, scopely.com, www.scopely.com | Shared Phenom "phApp" CareersConnect platform adapter (per-locale sitemap of `/job/{jobCode}/{slug}` + server-rendered `<title>` extractor); widget-only rows are primary; blizzard/activision fall back to it |
 | playstack | playstack.com, www.playstack.com | Playstack careers (Astro `dynamic-title` card grid; list-only rows, hero heading filtered, entity variants collapsed) |
 | remedy | remedygames.com, www.remedygames.com | Remedy careers (HTML-first; browser escalation when needed) |
 | sandsoft | sandsoft.com, www.sandsoft.com | Sandsoft careers (jQuery-era listing; recovers postings from the server-rendered `/careers/feed/` RSS) |
-| rendered_cards | workwithindies.com, romerogames.com, starbreeze.com, stepico.com, mobge.net, and similar card/list careers pages | Registered directly from `_rendered_cards.py`; shared rendered-card/list extractor for static pages |
+| rendered_cards | workwithindies.com, romerogames.com, starbreeze.com, stepico.com, mobge.net, naughtydog.com, jobs.zenimax.com, astridentertainment.com, globalstep.com, naconstudiomilan.com, outerdawn.com, and similar card/list careers pages | Registered directly from `_rendered_cards.py`; shared rendered-card/list extractor for static pages, including ATS-link cards and off-tenant ATS boards |
 | riot | www.riotgames.com | Riot Games careers |
 | sheet_studios | coolgames.com, gismart.com, aspyr.com, 10chambers.com, careers.10chambers.com, 24bitgames.com, 4jstudios.com, blacksnow.tv, napsteam.com, area35east.com, chubbypixel.com, bonfirestudios.com, bandainamcostudios.my | Sheet-sourced / indie studio career pages (shared heuristics; empty-confirmed or browser fallback when extract fails) |
 | supercell | supercell.com, www.supercell.com | Supercell careers (HTML-first; browser escalation when needed) |

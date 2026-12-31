@@ -8,12 +8,9 @@ import pytest
 from src.jobs.adapters.plugins.static import (
     _heuristics,
     _runner,
-    astrid,
     climax,
     embark,
-    globalstep,
     immersity,
-    outerdawn,
     perfectgarbage,
 )
 from tests.helpers.jobs_rows import source_row
@@ -21,23 +18,6 @@ from tests.helpers.jobs_rows import source_row
 _source_row = source_row
 
 _PLUGIN_CASES = [
-    pytest.param(
-        outerdawn,
-        "https://www.outerdawn.com/careers",
-        """
-        <div role="listitem" class="careerrow w-dyn-item">
-          <div class="contentbox">
-            <h3 class="contentbox__heading">Data Analyst (Mid or Senior Level)</h3>
-            <div class="contentbox__subheading textred">Auckland, New Zealand</div>
-            <a href="/careers/data-analyst-mid-or-senior-level" class="buttongeneric w-button">Read &amp; Apply</a>
-          </div>
-        </div>
-        """,
-        "Data Analyst (Mid or Senior Level)",
-        "https://www.outerdawn.com/careers/data-analyst-mid-or-senior-level",
-        "outerdawn_listing_present_but_plugin_empty",
-        id="outerdawn",
-    ),
     pytest.param(
         climax,
         "https://www.climaxstudios.com/careers/",
@@ -68,37 +48,6 @@ _PLUGIN_CASES = [
         "https://careers.embark-studios.com/jobs/creative-director",
         "embark_listing_present_but_plugin_empty",
         id="embark",
-    ),
-    pytest.param(
-        globalstep,
-        "https://globalstep.com/careers/",
-        """
-        <a href="/jobs/qa-tester">
-          <h2>QA Tester</h2>
-          <span>Montreal, Canada</span>
-          <span>Full-time</span>
-          <span>More details</span>
-        </a>
-        """,
-        "QA Tester",
-        "https://globalstep.com/jobs/qa-tester",
-        "globalstep_listing_present_but_plugin_empty",
-        id="globalstep",
-    ),
-    pytest.param(
-        astrid,
-        "https://astridentertainment.com/careers",
-        """
-        <h3>Engineering</h3>
-        <div class="job-listing my-6">
-          <h5 class="job-title mb-2"><a href="https://apply.workable.com/j/BB8CA3C8D4" target="_blank">Senior Gameplay Engineer</a></h5>
-          <div class="job-location">United Kingdom</div>
-        </div>
-        """,
-        "Senior Gameplay Engineer",
-        "https://apply.workable.com/j/BB8CA3C8D4",
-        "astrid_listing_present_but_plugin_empty",
-        id="astrid",
     ),
     pytest.param(
         immersity,

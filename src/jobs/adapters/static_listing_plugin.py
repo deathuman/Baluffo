@@ -54,8 +54,6 @@ def _static_plugin_context(ctx: StaticSourceContext) -> AdapterPluginContext | N
         except ValueError:
             pass
     plugin_identity = host or ctx.source_name
-    if host == "jobs.jobvite.com" and ctx.pages:
-        plugin_identity = clean_text(ctx.pages[0]) or plugin_identity
     if plugin_identity == "example.com" and not clean_text(ctx.source.get("id")):
         return None
     return AdapterPluginContext(

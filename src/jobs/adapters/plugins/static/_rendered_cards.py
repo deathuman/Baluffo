@@ -12,6 +12,7 @@ import json
 import re
 import time
 from collections.abc import Callable
+from html import unescape
 from typing import Any
 
 from src.jobs.adapters.html_parsers import (
@@ -109,6 +110,17 @@ _RENDERED_CARD_HOSTS = frozenset(
         "rollicgames.com",
         "www.rollicgames.com",
         "gameberry.keka.com",
+        "naughtydog.com",
+        "www.naughtydog.com",
+        "jobs.zenimax.com",
+        "astridentertainment.com",
+        "www.astridentertainment.com",
+        "globalstep.com",
+        "www.globalstep.com",
+        "naconstudiomilan.com",
+        "www.naconstudiomilan.com",
+        "outerdawn.com",
+        "www.outerdawn.com",
     }
 )
 
@@ -324,7 +336,7 @@ def _record_rendered_card_empty_result(
 
 
 def _normalize_title_candidate(text: str) -> str:
-    candidate = clean_text(text)
+    candidate = clean_text(unescape(text))
     if not candidate:
         return ""
     lower = candidate.lower()
@@ -333,7 +345,7 @@ def _normalize_title_candidate(text: str) -> str:
     if "placeholder" in lower:
         candidate = candidate.split("Placeholder", 1)[0].strip()
     candidate = re.sub(
-        r"(?is)\b(?:apply now|learn more|details|read more|view job|view details)\b.*$",
+        r"(?is)\b(?:apply now|learn more|details|read & apply|read more|view job|view role|view details)\b.*$",
         "",
         candidate,
     )
@@ -374,7 +386,8 @@ def _extract_structured_cell_texts(fragment: str) -> list[str]:
 
 def _pick_title(block_html: str, anchor_body: str, lines: list[str]) -> str:
     return (
-        _pick_structured_cell_title(anchor_body)
+        _pick_heading_title(anchor_body)
+        or _pick_structured_cell_title(anchor_body)
         or _normalize_title_candidate(strip_html_text(anchor_body))
         or _pick_heading_title(block_html)
         or _pick_line_title(lines)
@@ -428,17 +441,20 @@ def _pick_location_and_terms(lines: list[str], title: str) -> tuple[str, str, st
     contract_type = ""
     for line in lines:
         candidate = clean_text(strip_html_text(line))
-        if not candidate or candidate == title or looks_like_non_job_title(candidate):
+        if (
+            not candidate
+            or len(candidate) > 120
+            or candidate == title
+            or looks_like_non_job_title(candidate)
+        ):
             continue
         lower = candidate.lower()
         normalized = re.sub(r"[\s_-]+", " ", lower).strip()
         if normalized in {"full", "part"}:
             continue
-        if not location:
-            parsed_city, parsed_country, parsed_work_type = parse_generic_location_fields(candidate)
-            if parsed_city or parsed_country:
-                location = candidate
-                continue
+        if not location and _looks_like_location_cell(candidate):
+            location = candidate
+            continue
         if not work_type and (normalized in _WORK_TYPE_NOISE_TOKENS or normalized in {"remote"}):
             work_type = candidate
             continue
@@ -451,30 +467,51 @@ def _pick_location_and_terms(lines: list[str], title: str) -> tuple[str, str, st
     return location, work_type, contract_type
 
 
+_DURATION_CELL_RE = re.compile(r"^\d+(?:\.\d+)?(?:\s*[-–—+]\s*\d+)?\+?\s*(?:years?|months?|yrs?)\b")
+_WORK_TYPE_TOKENS = frozenset({"full time", "part time", "remote", "hybrid"})
+
+
+def _location_cell_fields_plausible(candidate: str, country: str) -> bool:
+    if country:
+        return True
+    delimiters = (",", "/", "-", "–", "—", "|")
+    delimited = any(delimiter in candidate for delimiter in delimiters)
+    if looks_like_job_title_candidate(candidate) and not delimited:
+        return False
+    words = re.findall(r"[A-Za-zÀ-ÿ0-9']+", candidate)
+    if len(words) > 1 and not delimited and not _looks_like_location_name(candidate, words):
+        return False
+    return True
+
+
 def _looks_like_location_cell(text: str) -> bool:
     candidate = clean_text(text)
-    if not candidate or looks_like_non_job_title(candidate):
+    if not candidate or len(candidate) > 120 or looks_like_non_job_title(candidate):
         return False
     lowered = candidate.lower()
     normalized = re.sub(r"[\s_-]+", " ", lowered).strip()
-    if normalized in {"full", "part"}:
+    if normalized in {"full", "part"} or normalized in _WORK_TYPE_NOISE_TOKENS:
         return False
-    if normalized in _WORK_TYPE_NOISE_TOKENS:
+    if _DURATION_CELL_RE.match(lowered):
         return False
     city, country, work_type = parse_generic_location_fields(candidate)
     if city or country:
-        if looks_like_job_title_candidate(candidate) and not any(
-            delimiter in candidate for delimiter in (",", "/", "-")
-        ):
-            return False
-        words = re.findall(r"[A-Za-zÀ-ÿ0-9']+", candidate)
-        if len(words) > 1 and not any(delimiter in candidate for delimiter in (",", "/", "-", "|")):
-            if not _looks_like_location_name(candidate, words):
-                return False
-        return True
+        return _location_cell_fields_plausible(candidate, country)
     if work_type:
         return False
     return is_plausibly_location_candidate(candidate)
+
+
+def _country_only_structured_locations(location_candidates: list[str]) -> list[dict[str, str]]:
+    locations: list[dict[str, str]] = []
+    for candidate in location_candidates:
+        city, country, _ = parse_generic_location_fields(candidate)
+        if not (city or country):
+            continue
+        if any(item.get("city") == city and item.get("country") == country for item in locations):
+            continue
+        locations.append({"city": city, "country": country})
+    return locations
 
 
 def _parse_structured_locations(
@@ -491,15 +528,12 @@ def _parse_structured_locations(
         normalized = re.sub(r"[\s_-]+", " ", lower).strip()
         if normalized in {"full", "part"}:
             continue
-        if normalized in _WORK_TYPE_NOISE_TOKENS:
-            if not work_type and normalized in {"full time", "part time", "remote", "hybrid"}:
+        if normalized in _WORK_TYPE_NOISE_TOKENS or normalized in _WORK_TYPE_TOKENS:
+            if not work_type and normalized in _WORK_TYPE_TOKENS:
                 work_type = candidate
             continue
         if _looks_like_location_cell(candidate):
             location_candidates.append(candidate)
-            continue
-        if not work_type and normalized in {"full time", "part time", "remote", "hybrid"}:
-            work_type = candidate
             continue
         if not contract_type and any(
             token in lower
@@ -508,6 +542,8 @@ def _parse_structured_locations(
             contract_type = candidate
             continue
     locations = normalize_location_details(location_candidates).get("locations") or []
+    if not locations:
+        locations = _country_only_structured_locations(location_candidates)
     return locations, work_type, contract_type
 
 
@@ -534,7 +570,9 @@ def _pick_job_anchor(
         ):
             return (-999, -999)
         score = 0
-        if any(token in haystack for token in href_tokens):
+        if any(token in haystack for token in href_tokens) or any(
+            token in haystack for token in _heuristics.ATS_HREF_TOKENS
+        ):
             score += 10
         if any(token in haystack for token in _JOB_HINT_TOKENS):
             score += 5
@@ -549,6 +587,43 @@ def _pick_job_anchor(
     return None
 
 
+def _href_has_job_signal(href: str, href_tokens: tuple[str, ...]) -> bool:
+    href_lower = clean_text(href).lower()
+    if not href_lower:
+        return False
+    if any(token in href_lower for token in href_tokens) or any(
+        token in href_lower for token in _heuristics.ATS_HREF_TOKENS
+    ):
+        return True
+    for token in _JOB_URL_HINT_TOKENS:
+        if token not in href_lower:
+            continue
+        if token in {
+            "/job/",
+            "/jobs/",
+            "/career/",
+            "/careers/",
+            "/position/",
+            "/positions/",
+            "/opening/",
+            "/openings/",
+            "/apply/",
+        }:
+            tail = href_lower.split(token, 1)[1].split("?", 1)[0].split("#", 1)[0].strip("/")
+            if tail:
+                return True
+            continue
+        return True
+    return False
+
+
+def _has_enough_explicit_job_links(html: str, *, href_tokens: tuple[str, ...]) -> bool:
+    return any(
+        _href_has_job_signal(anchor.get("href") or "", href_tokens)
+        for anchor, _start, _end in iter_anchor_fragments_with_spans(html or "")
+    )
+
+
 def _has_job_entry_evidence(
     *,
     href: str,
@@ -559,6 +634,7 @@ def _has_job_entry_evidence(
     work_type: str,
     contract_type: str,
     href_tokens: tuple[str, ...],
+    require_href_job_signal: bool = False,
 ) -> bool:
     href_lower = clean_text(href).lower()
     anchor_lower = clean_text(anchor_text).lower()
@@ -567,16 +643,18 @@ def _has_job_entry_evidence(
     anchor_is_cta = looks_like_nav_or_cta_label(anchor_lower)
     if not href_lower:
         return False
-    href_has_job_signal = any(token in href_lower for token in href_tokens) or any(
-        token in href_lower for token in _JOB_URL_HINT_TOKENS
-    )
+    href_has_job_signal = _href_has_job_signal(href_lower, href_tokens)
     open_position_block = any(token in block_lower for token in _OPEN_POSITION_HINTS)
     # "Art" and "Tech" are valid Tether category cards only when the block carries
     # an open-position count and a job link; on generic site cards they are nav.
     if looks_like_non_job_title(title) or clean_text(title).casefold() in {"art", "tech"}:
-        return bool(open_position_block and href_has_job_signal)
+        if clean_text(title).casefold() in {"art", "tech"}:
+            return bool(open_position_block and href_has_job_signal)
+        return False
     if href_has_job_signal:
         return True
+    if require_href_job_signal:
+        return False
     if title_is_job_like:
         return True
     if any(token in block_lower for token in _JOB_HINT_TOKENS):
@@ -636,13 +714,13 @@ def _rendered_card_location_fields(
             ),
             {},
         )
+        country = clean_text(primary_location.get("country", "")) or clean_text(
+            location_details.get("country", "")
+        )
         city = (
             clean_text(primary_location.get("city", ""))
             or clean_text(location_details.get("city", ""))
-            or location
-        )
-        country = clean_text(primary_location.get("country", "")) or clean_text(
-            location_details.get("country", "")
+            or ("" if country else location)
         )
         return (
             city,
@@ -665,7 +743,12 @@ def _rendered_card_location_fields(
 def _rendered_location_hint(lines: list[str], title: str) -> str:
     for line in lines:
         candidate = clean_text(strip_html_text(line))
-        if not candidate or candidate == title or looks_like_non_job_title(candidate):
+        if (
+            not candidate
+            or len(candidate) > 120
+            or candidate == title
+            or looks_like_non_job_title(candidate)
+        ):
             continue
         if site_text_location_reason(candidate):
             continue
@@ -687,6 +770,7 @@ def _append_rendered_anchor_candidate(
     company: str,
     source_id: str,
     href_tokens: tuple[str, ...],
+    require_href_job_signal: bool = False,
 ) -> None:
     href = clean_text(anchor.get("href"))
     if not href:
@@ -720,6 +804,7 @@ def _append_rendered_anchor_candidate(
         work_type=work_type,
         contract_type=contract_type,
         href_tokens=href_tokens,
+        require_href_job_signal=require_href_job_signal,
     ):
         return
     seen_links.add(link)
@@ -786,6 +871,7 @@ def _scan_rendered_card_blocks(
     allow_any_anchor: bool,
     block_tags: tuple[str, ...],
     deadline_monotonic: float | None = None,
+    require_href_job_signal: bool = False,
 ) -> None:
     for tag in block_tags:
         for block_html in iter_block_fragments(html or "", tag):
@@ -828,6 +914,7 @@ def _scan_rendered_card_blocks(
                     company=company,
                     source_id=source_id,
                     href_tokens=href_tokens,
+                    require_href_job_signal=require_href_job_signal,
                 )
 
 
@@ -841,21 +928,25 @@ def _scan_rendered_card_fallback_anchors(
     source_id: str,
     href_tokens: tuple[str, ...],
     deadline_monotonic: float | None = None,
+    require_href_job_signal: bool = False,
 ) -> None:
     page_html = html or ""
-    oversized_page = len(page_html) > _RENDERED_CARD_BLOCK_MAX_CHARS
     page_text = clean_text(strip_html_text(page_html[:_RENDERED_CARD_BLOCK_MAX_CHARS]))
-    # One pass over the page, shared by every anchor; a page too large to be a card
-    # set derives a bounded window per anchor instead.
-    page_lines = [] if oversized_page else html_fragment_lines(page_html)
+    previous_end = 0
     for anchor, anchor_start, anchor_end in iter_anchor_fragments_with_spans(page_html):
         _raise_if_rendered_deadline_exhausted(deadline_monotonic)
-        if oversized_page:
-            anchor_block = _window_around_anchor(page_html, anchor_start, anchor_end)
-            anchor_lines = html_fragment_lines(anchor_block)
-        else:
-            anchor_block = page_html
-            anchor_lines = page_lines
+        # Read the card around this anchor, not the whole page: trim at the card's
+        # own heading (or the previous anchor) so a fallback row cannot borrow a
+        # neighbouring card's title or location.
+        window_start = max(previous_end, anchor_start - _RENDERED_CARD_WINDOW_CHARS)
+        prefix = page_html[window_start:anchor_start]
+        headings = list(re.finditer(r"(?is)<h[1-6]\b[^>]*>.*?</h[1-6]>", prefix))
+        if headings:
+            window_start += headings[-1].start()
+        window_end = min(len(page_html), anchor_end + 600)
+        anchor_block = page_html[window_start:window_end]
+        anchor_lines = html_fragment_lines(anchor_block)
+        previous_end = anchor_end
         _append_rendered_anchor_candidate(
             jobs=jobs,
             seen_links=seen_links,
@@ -868,6 +959,7 @@ def _scan_rendered_card_fallback_anchors(
             company=company,
             source_id=source_id,
             href_tokens=href_tokens,
+            require_href_job_signal=require_href_job_signal,
         )
 
 
@@ -879,7 +971,7 @@ def extract_rendered_card_jobs(
     source_id: str,
     href_tokens: tuple[str, ...] = (),
     allow_any_anchor: bool = False,
-    block_tags: tuple[str, ...] = ("tr", "td", "li", "article", "section", "div"),
+    block_tags: tuple[str, ...] = ("tr", "td", "li", "div", "article", "section"),
     deadline_monotonic: float | None = None,
 ) -> list[RawJob]:
     """Extract rendered-card rows, bounded by the caller's source clock.
@@ -891,6 +983,8 @@ def extract_rendered_card_jobs(
     """
     jobs: list[RawJob] = []
     seen_links: set[str] = set()
+    html = re.sub(r"(?is)<(script|style|noscript)\b[^>]*>.*?</\1>", " ", html or "")
+    require_href_job_signal = _has_enough_explicit_job_links(html, href_tokens=href_tokens)
 
     _scan_rendered_card_blocks(
         html=html,
@@ -903,6 +997,7 @@ def extract_rendered_card_jobs(
         allow_any_anchor=allow_any_anchor,
         block_tags=block_tags,
         deadline_monotonic=deadline_monotonic,
+        require_href_job_signal=require_href_job_signal,
     )
     if allow_any_anchor and not jobs:
         _scan_rendered_card_fallback_anchors(
@@ -914,6 +1009,7 @@ def extract_rendered_card_jobs(
             source_id=source_id,
             href_tokens=href_tokens,
             deadline_monotonic=deadline_monotonic,
+            require_href_job_signal=require_href_job_signal,
         )
     return jobs
 

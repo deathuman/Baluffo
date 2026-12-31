@@ -15,7 +15,6 @@ from ._helpers import (
     _looks_like_location_cell,
     _parse_structured_locations,
     _read_fixture,
-    ats_wrappers,
     build_city_garbage_report,
     build_contamination_report,
     build_location_quality_report,
@@ -268,10 +267,14 @@ def test_run_static_studio_pages_source_activision_plugin_extracts_job_links() -
 
 def test_run_static_studio_pages_source_amber_jobvite_listing_only() -> None:
     html = """
-        <a href="/amberstudiocareers/job/oSIbufwZ">
-          <div>Senior Unity Game Engineer (Project Based)</div>
-          <div>Remote, Brazil</div>
-        </a>
+        <ul class="jv-job-list">
+          <li class="job-item">
+            <a href="/amberstudiocareers/job/oSIbufwZ">
+              <div>Senior Unity Game Engineer (Project Based)</div>
+              <div>Remote, Brazil</div>
+            </a>
+          </li>
+        </ul>
         """
     rows = jf.run_static_studio_pages_source(
         fetch_text=lambda _url, _timeout: html,

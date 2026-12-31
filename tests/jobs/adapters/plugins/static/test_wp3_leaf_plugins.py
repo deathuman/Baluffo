@@ -1,4 +1,4 @@
-"""Focused tests for the WP3 leaf static plugins (Astrid, Immersity, Perfect Garbage)."""
+"""Focused tests for the WP3 leaf static plugins (Immersity, Perfect Garbage)."""
 
 from __future__ import annotations
 
@@ -6,36 +6,10 @@ from typing import Any, cast
 
 import pytest
 
-from src.jobs.adapters.plugins.static import astrid, immersity, perfectgarbage
+from src.jobs.adapters.plugins.static import immersity, perfectgarbage
 from tests.helpers.jobs_rows import run_static_plugin as _run_plugin
 
-_PLUGINS = (astrid, immersity, perfectgarbage)
-
-
-def test_astrid_extracts_all_blocks_with_locations() -> None:
-    html = """
-    <h3>Engineering</h3>
-    <div class="job-listing my-6">
-      <h5 class="job-title mb-2"><a href="https://apply.workable.com/j/BB8CA3C8D4">Senior Gameplay Engineer</a></h5>
-      <div class="job-location">United Kingdom</div>
-    </div>
-    <div class="job-listing my-6">
-      <h5 class="job-title mb-2"><a href="https://apply.workable.com/j/0730C4C703">Senior UI / UX Designer</a></h5>
-      <div class="job-location">Remote</div>
-    </div>
-    """
-    rows = _run_plugin(
-        astrid,
-        page_url="https://astridentertainment.com/careers",
-        html=html,
-    )
-    assert [r["title"] for r in rows] == ["Senior Gameplay Engineer", "Senior UI / UX Designer"]
-    assert [r["jobLink"] for r in rows] == [
-        "https://apply.workable.com/j/BB8CA3C8D4",
-        "https://apply.workable.com/j/0730C4C703",
-    ]
-    assert rows[0]["city"] == ""
-    assert rows[0]["country"] in ("United Kingdom", "UK", "GB")
+_PLUGINS = (immersity, perfectgarbage)
 
 
 def test_immersity_extracts_company_careers_blocks() -> None:
@@ -99,8 +73,6 @@ def test_perfectgarbage_extracts_all_workwithindies_links_and_strips_hiring_pref
 @pytest.mark.parametrize(
     ("plugin", "host"),
     [
-        (astrid, "astridentertainment.com"),
-        (astrid, "www.astridentertainment.com"),
         (immersity, "immersity.ai"),
         (immersity, "www.immersity.ai"),
         (perfectgarbage, "perfectgarbage.com"),
@@ -115,7 +87,6 @@ def test_wp3_plugin_can_handle_own_hosts(plugin: Any, host: str) -> None:
 @pytest.mark.parametrize(
     ("plugin", "host"),
     [
-        (astrid, "outerdawn.com"),
         (immersity, "astridentertainment.com"),
         (perfectgarbage, "www.outerdawn.com"),
     ],
