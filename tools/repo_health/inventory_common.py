@@ -350,6 +350,86 @@ def facade_import_references(
     return imports
 
 
+@dataclass(frozen=True)
+class InventoryEntrypoints:
+    """The ``collect``, ``check`` and ``main`` triad an inventory module exports."""
+
+    collect: Callable[..., tuple[Any, ...]]
+    check: Callable[..., list[str]]
+    main: Callable[..., int]
+
+
+def _inventory_entrypoints(
+    *,
+    spec_builder: Callable[[Path], Any],
+    collect_inventory: Callable[[Any, Path], tuple[Any, ...]],
+    check_inventory: Callable[[Any, Path], list[str]],
+    root: Path,
+    description: str,
+    check_flag_help: str,
+) -> InventoryEntrypoints:
+    """Build the module API from a spec builder that reads live module globals."""
+
+    def collect(repo_root: Path | None = None) -> tuple[Any, ...]:
+        target = repo_root or root
+        return collect_inventory(spec_builder(target), target)
+
+    def check(repo_root: Path | None = None) -> list[str]:
+        target = repo_root or root
+        return check_inventory(spec_builder(target), target)
+
+    def main() -> int:
+        return run_inventory_main(
+            description=description,
+            check_flag_help=check_flag_help,
+            collect=lambda: collect(root),
+            check=lambda: check(root),
+            root=root,
+        )
+
+    return InventoryEntrypoints(collect=collect, check=check, main=main)
+
+
+def import_inventory_entrypoints(
+    *,
+    spec_builder: Callable[[Path], ImportInventorySpec],
+    root: Path,
+    description: str,
+    check_flag_help: str,
+) -> InventoryEntrypoints:
+    """Bind an import-inventory module's ``collect``/``check``/``main`` functions.
+
+    ``spec_builder`` runs on every call, so module globals monkeypatched by the
+    drift tests stay live.
+    """
+    return _inventory_entrypoints(
+        spec_builder=spec_builder,
+        collect_inventory=collect_import_inventory,
+        check_inventory=check_import_inventory,
+        root=root,
+        description=description,
+        check_flag_help=check_flag_help,
+    )
+
+
+def root_dependency_inventory_entrypoints(
+    *,
+    spec_builder: Callable[[Path], RootDependencySpec],
+    root: Path,
+    description: str,
+    check_flag_help: str,
+) -> InventoryEntrypoints:
+    """Bind a root-dependency inventory module's entrypoint functions."""
+    return _inventory_entrypoints(
+        spec_builder=spec_builder,
+        collect_inventory=collect_root_dependency_inventory,
+        check_inventory=check_root_dependency_inventory,
+        root=root,
+        description=description,
+        check_flag_help=check_flag_help,
+    )
+
+
 def run_inventory_main(
     *,
     description: str,

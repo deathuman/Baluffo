@@ -4,21 +4,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 try:
-    from tools.repo_health.inventory_common import (
-        ImportInventorySpec,
-        PathModuleLineCategoriesRow,
-        check_import_inventory,
-        collect_import_inventory,
-        run_inventory_main,
-    )
+    from tools.repo_health import inventory_common as _inventory
 except ImportError:  # direct script execution puts this directory on sys.path
-    from inventory_common import (
-        ImportInventorySpec,
-        PathModuleLineCategoriesRow,
-        check_import_inventory,
-        collect_import_inventory,
-        run_inventory_main,
-    )
+    import inventory_common as _inventory
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPECTED_FACADE_IMPORT_COUNT = 1
@@ -45,7 +33,7 @@ _ALLOWLIST_MESSAGE = "Runtime Python module imports update manager facade outsid
 
 
 @dataclass(frozen=True)
-class UpdateManagerFacadeImport(PathModuleLineCategoriesRow):
+class UpdateManagerFacadeImport(_inventory.PathModuleLineCategoriesRow):
     """One ``src.ship.update_manager`` import, with its consumer classification."""
 
     path: str
@@ -54,14 +42,8 @@ class UpdateManagerFacadeImport(PathModuleLineCategoriesRow):
     categories: tuple[str, ...]
 
 
-def _spec(repo_root: Path) -> ImportInventorySpec:
-    """Build the spec from this module's globals, on every call.
-
-    Reading the module-level constants here rather than at import time is what
-    keeps ``monkeypatch.setattr(inventory, "EXPECTED_FACADE_IMPORT_COUNT", 3)``
-    effective: a spec captured at import would ignore every such patch.
-    """
-    return ImportInventorySpec(
+def _spec(repo_root: Path) -> _inventory.ImportInventorySpec:
+    return _inventory.ImportInventorySpec(
         row_type=UpdateManagerFacadeImport,
         label=_LABEL,
         entity=_ENTITY,
@@ -79,24 +61,15 @@ def _spec(repo_root: Path) -> ImportInventorySpec:
     )
 
 
-def collect_update_manager_facade_inventory(
-    repo_root: Path = ROOT,
-) -> tuple[UpdateManagerFacadeImport, ...]:
-    return collect_import_inventory(_spec(repo_root), repo_root)
-
-
-def check_update_manager_facade_inventory(repo_root: Path | None = None) -> list[str]:
-    return check_import_inventory(_spec(repo_root or ROOT), repo_root or ROOT)
-
-
-def main() -> int:
-    return run_inventory_main(
-        description="Inventory update manager facade imports.",
-        check_flag_help="Fail if facade inventory drifted.",
-        collect=lambda: collect_update_manager_facade_inventory(ROOT),
-        check=lambda: check_update_manager_facade_inventory(ROOT),
-        root=ROOT,
-    )
+_ENTRYPOINTS = _inventory.import_inventory_entrypoints(
+    spec_builder=_spec,
+    root=ROOT,
+    description="Inventory update manager facade imports.",
+    check_flag_help="Fail if facade inventory drifted.",
+)
+collect_update_manager_facade_inventory = _ENTRYPOINTS.collect
+check_update_manager_facade_inventory = _ENTRYPOINTS.check
+main = _ENTRYPOINTS.main
 
 
 if __name__ == "__main__":

@@ -1,10 +1,4 @@
 {
   "_comment": "Duplication ratchet. `max_copies` is the highest copy count allowed for that body; the gate fails when a baselined body gains another copy. Prune an entry as soon as its copies are consolidated. See duplicate_body_policy.py.",
-  "patterns": [
-    {
-      "digest": "2b772028e1e9",
-      "max_copies": 3,
-      "reason": "The three public collect_*_inventory wrappers are one-line delegations to the shared core. They cannot be consolidated: the names are imported by repo_guardrails.compat and by each tool's own tests, and the bodies differ only in the row type they return. Baselined at the current count so a fourth copy still fails."
-    }
-  ]
+  "patterns": []
 }

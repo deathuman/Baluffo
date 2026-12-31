@@ -4,21 +4,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 try:
-    from tools.repo_health.inventory_common import (
-        NameCategoriesReferencesRow,
-        RootDependencySpec,
-        check_root_dependency_inventory,
-        collect_root_dependency_inventory,
-        run_inventory_main,
-    )
+    from tools.repo_health import inventory_common as _inventory
 except ImportError:  # direct script execution puts this directory on sys.path
-    from inventory_common import (
-        NameCategoriesReferencesRow,
-        RootDependencySpec,
-        check_root_dependency_inventory,
-        collect_root_dependency_inventory,
-        run_inventory_main,
-    )
+    import inventory_common as _inventory
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -88,7 +76,7 @@ _REFERENCE_HINT = "Review new or removed deps.<name> usages."
 
 
 @dataclass(frozen=True)
-class DesktopUpdateRootDependency(NameCategoriesReferencesRow):
+class DesktopUpdateRootDependency(_inventory.NameCategoriesReferencesRow):
     """One §deps.<name>§ root binding and where it is referenced."""
 
     name: str
@@ -96,10 +84,8 @@ class DesktopUpdateRootDependency(NameCategoriesReferencesRow):
     references: tuple[str, ...]
 
 
-def _spec(repo_root: Path) -> RootDependencySpec:
-    """Build the spec from this module's globals on every call, so the drift
-    tests' ``monkeypatch.setattr`` calls on the module constants still bite."""
-    return RootDependencySpec(
+def _spec(repo_root: Path) -> _inventory.RootDependencySpec:
+    return _inventory.RootDependencySpec(
         row_type=DesktopUpdateRootDependency,
         label=_LABEL,
         entity=_ENTITY,
@@ -114,26 +100,15 @@ def _spec(repo_root: Path) -> RootDependencySpec:
     )
 
 
-def collect_desktop_update_root_dependency_inventory(
-    repo_root: Path = ROOT,
-) -> tuple[DesktopUpdateRootDependency, ...]:
-    return collect_root_dependency_inventory(_spec(repo_root), repo_root)
-
-
-def check_desktop_update_root_dependency_inventory(
-    repo_root: Path | None = None,
-) -> list[str]:
-    return check_root_dependency_inventory(_spec(repo_root or ROOT), repo_root or ROOT)
-
-
-def main() -> int:
-    return run_inventory_main(
-        description="Inventory desktop update leaf dependencies on facade root bindings.",
-        check_flag_help="Fail if dependency inventory drifted.",
-        collect=lambda: collect_desktop_update_root_dependency_inventory(ROOT),
-        check=lambda: check_desktop_update_root_dependency_inventory(ROOT),
-        root=ROOT,
-    )
+_ENTRYPOINTS = _inventory.root_dependency_inventory_entrypoints(
+    spec_builder=_spec,
+    root=ROOT,
+    description="Inventory desktop update leaf dependencies on facade root bindings.",
+    check_flag_help="Fail if dependency inventory drifted.",
+)
+collect_desktop_update_root_dependency_inventory = _ENTRYPOINTS.collect
+check_desktop_update_root_dependency_inventory = _ENTRYPOINTS.check
+main = _ENTRYPOINTS.main
 
 
 if __name__ == "__main__":
