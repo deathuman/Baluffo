@@ -66,6 +66,7 @@ if _TOOLS_DIR not in sys.path:
 from coverage_board_identity import (  # noqa: E402, I001
     build_candidate,
     candidate_identity,
+    normalize_url,
     registry_identity,
 )
 
@@ -293,21 +294,6 @@ def _labels_related(left: str, right: str) -> bool:
         return True
     shorter, longer = sorted((left, right), key=len)
     return len(shorter) >= 6 and longer.startswith(shorter)
-
-
-def normalize_url(value: Any) -> str:
-    """Normalised job URL for exact cross-feed matching.
-
-    The query string is **kept**: for several vendors it is the job identifier
-    (``?ashby_jid=``), so dropping it collapses every opening at a studio onto one
-    URL -- measured at 218 distinct jobs sharing one base URL on a single board.
-    Only the scheme, a leading ``www.``, and the fragment are dropped.
-    """
-    text = str(value or "").strip().lower()
-    if not text:
-        return ""
-    text = re.sub(r"^https?://", "", text).split("#", 1)[0].rstrip("/")
-    return re.sub(r"^www\.", "", text)
 
 
 def build_url_index(rows: Sequence[Mapping[str, Any]]) -> dict[str, Mapping[str, Any]]:
