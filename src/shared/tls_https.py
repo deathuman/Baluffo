@@ -17,9 +17,9 @@ read fine under a certifi-anchored context, and the two anchored shapes agreed o
 
 The anchor is deliberately a **union**, not a swap: the OS store stays loaded and certifi is added,
 so `CERT_REQUIRED` and the hostname check are untouched and a host that verifies today cannot start
-failing because of this. `src.jobs.adapters.provider_structured_listing` keeps its own certifi-only
-context on purpose -- the OS store poisons chain building for `*.myworkdayjobs.com` rather than
-merely failing it -- so that rule is not this one.
+failing because of this. `build_workday_tls_context` deliberately builds a certifi-only context:
+the OS store poisons chain building for `*.myworkdayjobs.com` rather than merely failing it, so
+that rule is not this one.
 """
 
 from __future__ import annotations
@@ -90,6 +90,21 @@ def build_verified_ssl_context(*, ca_bundle_envs: tuple[str, ...] = ()) -> ssl.S
     return context
 
 
+def build_workday_tls_context() -> ssl.SSLContext | None:
+    """Certifi-anchored verified context for *.myworkdayjobs.com CXS endpoints.
+
+    Returns None when certifi is unavailable or the context cannot be built, in which
+    case the caller falls back to urlopen's default verified context (strictly no
+    verification downgrade anywhere).
+    """
+    if certifi is None:
+        return None
+    try:
+        return ssl.create_default_context(cafile=certifi.where())
+    except (OSError, ssl.SSLError):
+        return None
+
+
 def verified_ssl_context() -> ssl.SSLContext:
     """The process-wide context for sync fetch loops, built on first use.
 
@@ -105,6 +120,7 @@ def verified_ssl_context() -> ssl.SSLContext:
 
 __all__ = [
     "build_verified_ssl_context",
+    "build_workday_tls_context",
     "resolve_ca_bundle_override",
     "verified_ssl_context",
 ]

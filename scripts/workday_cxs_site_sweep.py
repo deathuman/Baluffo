@@ -5,7 +5,7 @@ POSTs /wday/cxs/{tenant}/{site}/jobs for each candidate site id on one Workday
 tenant and classifies the result, mirroring the endpoint shape and TLS behavior
 of the workday_sources adapter (certifi-anchored verified context for
 *.myworkdayjobs.com, no-redirect POST handling, maintenance-303 surfaced as a
-classified status). Pure stdlib + certifi; no src/ imports.
+classified status). Uses the shared certifi-anchored Workday TLS context.
 
 Classifications:
   populated              JSON total > 0 (site id valid and board has postings)
@@ -31,7 +31,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import ssl
 import sys
 import time
 import urllib.error
@@ -41,10 +40,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-try:
-    import certifi
-except ImportError:  # pragma: no cover - certifi is a runtime dependency of the app
-    certifi = None
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from src.shared.tls_https import (  # noqa: E402
+    build_workday_tls_context as build_tls_context,
+)
 
 WORKDAY_TLS_HOST_SUFFIX = ".myworkdayjobs.com"
 CXS_LIST_SEGMENT = "jobs"
@@ -74,21 +76,6 @@ _OG_TITLE_RE = re.compile(
 def is_workday_tls_host(endpoint: str) -> bool:
     host = (urlparse(str(endpoint or "")).hostname or "").lower()
     return host.endswith(WORKDAY_TLS_HOST_SUFFIX)
-
-
-def build_tls_context() -> ssl.SSLContext | None:
-    """Certifi-anchored verified context, mirroring the adapter's T5 fix.
-
-    Returns None when certifi is unavailable or the context cannot be built; the
-    caller then falls back to urllib's default verified context. Never downgrades
-    verification.
-    """
-    if certifi is None:
-        return None
-    try:
-        return ssl.create_default_context(cafile=certifi.where())
-    except (OSError, ssl.SSLError):
-        return None
 
 
 def cxs_endpoint(host: str, site: str) -> str:

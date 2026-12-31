@@ -20,7 +20,6 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from functools import partial
 from html import unescape
-from types import ModuleType
 from typing import Any
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, unquote, urljoin, urlparse
@@ -65,15 +64,8 @@ from src.jobs.location_lookup import is_valid_country_code
 from src.jobs.normalizers import normalize_country
 from src.jobs.registry import registry_entries
 from src.jobs.text_utils import clean_text, norm_text, normalize_url
+from src.shared.tls_https import build_workday_tls_context as _workday_tls_context
 from src.shared.utils import now_iso
-
-certifi: ModuleType | None
-try:
-    import certifi as _certifi
-except ImportError:  # pragma: no cover - optional dependency at runtime
-    certifi = None
-else:
-    certifi = _certifi
 
 # ponytail (T5/WP18): verified Python TLS rejects *.myworkdayjobs.com while curl/openssl
 # accept the same endpoints. Root cause (reproduced 2026-09-05): the served chain is valid
@@ -99,21 +91,6 @@ _RETRY_AFTER_CAP_S = 120.0
 def _is_workday_tls_host(endpoint: str) -> bool:
     host = (urlparse(str(endpoint or "")).hostname or "").lower()
     return host.endswith(_WORKDAY_TLS_HOST_SUFFIX)
-
-
-def _workday_tls_context() -> ssl.SSLContext | None:
-    """Certifi-anchored verified TLS context for *.myworkdayjobs.com CXS endpoints.
-
-    Returns None when certifi is unavailable or the context cannot be built, in which
-    case the caller falls back to urlopen's default verified context (strictly no
-    verification downgrade anywhere).
-    """
-    if certifi is None:
-        return None
-    try:
-        return ssl.create_default_context(cafile=certifi.where())
-    except (OSError, ssl.SSLError):
-        return None
 
 
 class _WorkdayCxsNoRedirectHandler(urllib.request.HTTPRedirectHandler):
