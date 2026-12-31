@@ -409,6 +409,92 @@ def try_static_plugin_browser_fallback(
     return try_playwright(page_url, timeout_s)
 
 
+def run_listing_plugin(
+    *,
+    fetch_text: Callable[[str, int], str],
+    timeout_s: int,
+    retries: int,
+    backoff_s: float,
+    pages: list[str],
+    source_row: dict[str, Any],
+    extract_jobs: Callable[..., list[RawJob]],
+    expected_fetch_exceptions: tuple[type[Exception], ...],
+    default_company: str,
+    default_source_id: str,
+    parser_stale_hint: str,
+    try_playwright: Callable[[str, int], tuple[str, str]] | None = None,
+    **kwargs: Any,
+) -> list[RawJob]:
+    _ = (retries, backoff_s, kwargs)
+    if not pages:
+        return []
+    page_url = clean_text(pages[0])
+    if not page_url:
+        return []
+    company = (
+        clean_text(source_row.get("company") or source_row.get("studio") or source_row.get("name"))
+        or default_company
+    )
+    source_id = (source_row.get("id") or "").strip() or default_source_id
+
+    try:
+        html = fetch_text(page_url, timeout_s)
+    except expected_fetch_exceptions as exc:
+        if not is_static_fetch_fallback_exception(exc):
+            raise
+        classification, recommend = _heuristics.classify_fetch_exception(exc)
+        source_row["_staticPluginMeta"] = _heuristics.build_static_plugin_meta(
+            classification,
+            browser_fallback_recommended=bool(recommend),
+            extractor_hint="fetch_failed",
+            error=str(exc),
+        )
+        return []
+
+    rows = extract_jobs(html, page_url=page_url, company=company, source_id=source_id)
+    if not rows and callable(try_playwright):
+        browser_html, _ = try_static_plugin_browser_fallback(
+            try_playwright, page_url, max(3, min(timeout_s, 25))
+        )
+        if browser_html:
+            html = browser_html
+            rows = extract_jobs(html, page_url=page_url, company=company, source_id=source_id)
+
+    if rows:
+        source_row["_staticPluginMeta"] = _heuristics.build_static_plugin_meta(
+            _heuristics.CLASSIFICATION_OK_WITH_JOBS,
+            detail_fetch_required=False,
+            detail_traversal_mode="listing_only",
+        )
+        source_name = clean_text(source_row.get("name")) or company
+        for row in rows:
+            row["source"] = source_name
+        return rows
+
+    if _heuristics.detect_no_openings(html):
+        source_row["_staticPluginMeta"] = _heuristics.build_static_plugin_meta(
+            _heuristics.CLASSIFICATION_EMPTY_CONFIRMED,
+            browser_fallback_recommended=False,
+            empty_confirmed=True,
+            extractor_hint="explicit_no_openings_marker",
+            detail_fetch_required=False,
+            detail_traversal_mode="listing_only",
+        )
+        return []
+
+    browser_recommended = bool(_heuristics.detect_js_shell(html))
+    source_row["_staticPluginMeta"] = _heuristics.build_static_plugin_meta(
+        _heuristics.CLASSIFICATION_JS_REQUIRED
+        if browser_recommended
+        else _heuristics.CLASSIFICATION_PARSER_STALE,
+        browser_fallback_recommended=browser_recommended,
+        extractor_hint=("js_shell_detected" if browser_recommended else parser_stale_hint),
+        detail_fetch_required=False,
+        detail_traversal_mode="listing_only",
+    )
+    return []
+
+
 def _fetch_html(
     fetch_text: Callable[[str, int], str],
     page_url: str,

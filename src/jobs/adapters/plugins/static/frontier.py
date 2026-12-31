@@ -3,24 +3,19 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
-from typing import Any
+from functools import partial
 
 from src.jobs.adapters.html_parsers import html_fragment_lines, strip_html_text
-from src.jobs.adapters.plugins.static import _heuristics
 from src.jobs.adapters.plugins.static._runner import (
+    run_listing_plugin,
+    static_identity_handler,
     static_listing_job_row,
-    try_static_plugin_browser_fallback,
 )
-from src.jobs.adapters.plugins.types import AdapterPluginContext
 from src.jobs.adapters.provider_parsers import (
     normalize_location_details,
     parse_generic_location_fields,
 )
-from src.jobs.adapters.static_runtime_support import (
-    is_static_fetch_fallback_exception,
-    safe_page_urljoin,
-)
+from src.jobs.adapters.static_runtime_support import safe_page_urljoin
 from src.jobs.models import RawJob
 from src.jobs.page_gating import looks_like_static_parser_noise_title
 from src.jobs.text_utils import clean_text, normalize_url
@@ -34,9 +29,7 @@ _ANCHOR_RE = re.compile(
 _LI_RE = re.compile(r"(?is)<li\b[^>]*>(.*?)</li>")
 
 
-def can_handle(ctx: AdapterPluginContext) -> bool:
-    identity = (ctx.source_identity or "").strip().lower()
-    return identity in _HOSTS
+can_handle = static_identity_handler(*_HOSTS)
 
 
 def _window(text: str, start: int, end: int, *, pad: int = 2200) -> str:
@@ -238,84 +231,11 @@ def _extract_jobs(html: str, *, page_url: str, company: str, source_id: str) -> 
     return jobs
 
 
-def run(
-    *,
-    fetch_text: Callable[[str, int], str],
-    timeout_s: int,
-    retries: int,
-    backoff_s: float,
-    pages: list[str],
-    source_row: dict[str, Any],
-    try_playwright: Callable[[str, int], tuple[str, str]] | None = None,
-    **kwargs: Any,
-) -> list[RawJob]:
-    _ = (retries, backoff_s, kwargs)
-    if not pages:
-        return []
-    page_url = clean_text(pages[0])
-    if not page_url:
-        return []
-    company = (
-        clean_text(source_row.get("company") or source_row.get("studio") or source_row.get("name"))
-        or "Frontier"
-    )
-    source_id = (source_row.get("id") or "").strip() or "frontier"
-
-    try:
-        html = fetch_text(page_url, timeout_s)
-    except _EXPECTED_FRONTIER_FETCH_EXCEPTIONS as exc:
-        if not is_static_fetch_fallback_exception(exc):
-            raise
-        classification, recommend = _heuristics.classify_fetch_exception(exc)
-        source_row["_staticPluginMeta"] = _heuristics.build_static_plugin_meta(
-            classification,
-            browser_fallback_recommended=bool(recommend),
-            extractor_hint="fetch_failed",
-            error=str(exc),
-        )
-        return []
-
-    rows = _extract_jobs(html, page_url=page_url, company=company, source_id=source_id)
-    if not rows and callable(try_playwright):
-        browser_html, _ = try_static_plugin_browser_fallback(
-            try_playwright, page_url, max(3, min(timeout_s, 25))
-        )
-        if browser_html:
-            html = browser_html
-            rows = _extract_jobs(html, page_url=page_url, company=company, source_id=source_id)
-
-    if rows:
-        source_row["_staticPluginMeta"] = _heuristics.build_static_plugin_meta(
-            _heuristics.CLASSIFICATION_OK_WITH_JOBS,
-            detail_fetch_required=False,
-            detail_traversal_mode="listing_only",
-        )
-        source_name = clean_text(source_row.get("name")) or company
-        for row in rows:
-            row["source"] = source_name
-        return rows
-
-    if _heuristics.detect_no_openings(html):
-        source_row["_staticPluginMeta"] = _heuristics.build_static_plugin_meta(
-            _heuristics.CLASSIFICATION_EMPTY_CONFIRMED,
-            browser_fallback_recommended=False,
-            empty_confirmed=True,
-            extractor_hint="explicit_no_openings_marker",
-            detail_fetch_required=False,
-            detail_traversal_mode="listing_only",
-        )
-        return []
-
-    browser_recommended = bool(_heuristics.detect_js_shell(html))
-    source_row["_staticPluginMeta"] = _heuristics.build_static_plugin_meta(
-        _heuristics.CLASSIFICATION_JS_REQUIRED
-        if browser_recommended
-        else _heuristics.CLASSIFICATION_PARSER_STALE,
-        browser_fallback_recommended=browser_recommended,
-        extractor_hint=(
-            "js_shell_detected" if browser_recommended else "frontier_listing_present_but_empty"
-        ),
-        detail_fetch_required=False,
-        detail_traversal_mode="listing_only",
-    )
-    return []
+run = partial(
+    run_listing_plugin,
+    extract_jobs=_extract_jobs,
+    expected_fetch_exceptions=_EXPECTED_FRONTIER_FETCH_EXCEPTIONS,
+    default_company="Frontier",
+    default_source_id="frontier",
+    parser_stale_hint="frontier_listing_present_but_empty",
+)
