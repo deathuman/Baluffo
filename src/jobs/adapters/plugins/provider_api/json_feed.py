@@ -42,6 +42,7 @@ from .lifecycle import (
     emit_provider_board_progress,
     finalize_provider_board_report,
     mark_provider_board_timeout,
+    provider_board_deadline,
     provider_family_deadline,
     provider_family_status,
     provider_partial_failure_summary,
@@ -813,25 +814,9 @@ class _JsonFeedBoardRun:
             )
 
     def _deadline(self) -> tuple[float, str, str, bool]:
-        if self.family_deadline is None:
-            return self.board_bound_s, "board_timeout", "", False
-        remaining = self.family_deadline - time.monotonic()
-        if remaining <= 0:
-            return (
-                0.0,
-                "family_ceiling",
-                "family safety ceiling timeout: timed out before board start",
-                True,
-            )
-        if remaining < self.board_bound_s:
-            return (
-                remaining,
-                "family_ceiling",
-                f"family safety ceiling timeout: timed out after {remaining:.1f}s "
-                "before the board finished",
-                False,
-            )
-        return self.board_bound_s, "board_timeout", "", False
+        return provider_board_deadline(
+            family_deadline=self.family_deadline, board_bound_s=self.board_bound_s
+        )
 
     def _execute_board(
         self,

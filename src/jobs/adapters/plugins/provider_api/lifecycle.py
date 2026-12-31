@@ -30,6 +30,30 @@ def structured_source_identity(source: dict[str, Any], registry_adapter: str) ->
     return source_name, studio
 
 
+def provider_board_deadline(
+    *, family_deadline: float | None, board_bound_s: float
+) -> tuple[float, str, str, bool]:
+    if family_deadline is None:
+        return board_bound_s, "board_timeout", "", False
+    remaining = family_deadline - time.monotonic()
+    if remaining <= 0:
+        return (
+            0.0,
+            "family_ceiling",
+            "family safety ceiling timeout: timed out before board start",
+            True,
+        )
+    if remaining < board_bound_s:
+        return (
+            remaining,
+            "family_ceiling",
+            f"family safety ceiling timeout: timed out after {remaining:.1f}s "
+            "before the board finished",
+            False,
+        )
+    return board_bound_s, "board_timeout", "", False
+
+
 def build_provider_entry_report(
     *,
     adapter_name: str,
