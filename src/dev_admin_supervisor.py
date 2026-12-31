@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.contracts import schema_version_int as _schema_version_int
+from src.runtime_seed import default_fetch_report_payload
 from src.ship.desktop_app.browser import launch_browser_for_url
 from src.ship.desktop_app.process import terminate_process
 from src.ship.startup_telemetry import wait_for_url
@@ -188,27 +189,7 @@ def clear_session_state(data_dir: Path, *, owner_token: str = "") -> None:
 
 def _reset_fetch_report(data_dir: Path) -> None:
     path = _fetch_report_path(data_dir)
-    _write_json(
-        path,
-        {
-            "schemaVersion": _schema_version_int(),
-            "runId": "",
-            "startedAt": "",
-            "finishedAt": "",
-            "runtime": {"lifecycle": {"owner": "fetch_report", "heartbeatAt": ""}},
-            "summary": {"outputCount": 0, "failedSources": 0, "sourceCount": 0},
-            "taskProgress": {
-                "active": False,
-                "phaseKey": "",
-                "phaseLabel": "",
-                "mode": "indeterminate",
-                "ratio": 0.0,
-                "counts": {},
-            },
-            "sources": [],
-            "outputs": {"report": str(path)},
-        },
-    )
+    _write_json(path, default_fetch_report_payload(path))
 
 
 def _reset_fetch_tasks(data_dir: Path) -> None:
