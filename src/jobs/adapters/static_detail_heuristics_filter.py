@@ -10,11 +10,12 @@ from __future__ import annotations
 import re
 from collections import Counter
 from typing import Any
-from urllib.parse import ParseResult, unquote, urlparse
+from urllib.parse import unquote, urlparse
 
 from src.jobs.adapters.html_parsers import (
     strip_html_text,
 )
+from src.jobs.adapters.static_runtime_support import parse_page_url as _urlparse_or_none
 from src.jobs.common.config import STATIC_ASSET_URL_FILTER_ENABLED
 from src.jobs.common.greenhouse_identity import greenhouse_job_identity_from_url
 from src.jobs.common.non_job_rows import looks_like_non_job_link
@@ -102,22 +103,6 @@ MAX_DETAIL_URL_LENGTH = 4096
 
 
 from src.jobs.adapters.static_runtime_support import safe_page_urljoin
-
-
-def _urlparse_or_none(url: str) -> ParseResult | None:
-    """urlparse that survives unparseable URLs instead of raising ValueError.
-
-    Page-harvested candidates can carry bracket-host URLs (e.g. an unrendered
-    CMS template like ``http://[cdn_template_directory]/images/x.jpg``), which
-    ``urlparse`` rejects with ``Invalid IPv6 URL`` / ``does not appear to be an
-    IPv4 or IPv6 address``. These are page-content defects, not job candidates;
-    callers classify them as malformed/non-detail rather than crashing the
-    whole static source (2026-09-06 'Invalid IPv6 URL' failure class).
-    """
-    try:
-        return urlparse(url)
-    except ValueError:
-        return None
 
 
 def is_known_non_job_detail_url(url: str) -> bool:
