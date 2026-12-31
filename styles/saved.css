@@ -1444,23 +1444,6 @@
   text-overflow: ellipsis;
 }
 
-.phase-step-time {
-  display: block;
-  margin-top: 0.2rem;
-  max-width: 100%;
-  font-size: 0.66rem;
-  font-weight: 500;
-  color: var(--text-subtle);
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.phase-step-btn.active .phase-step-time {
-  color: var(--saved-phase-active-time);
-}
-
 .saved-page .jobs-table-header,
 .saved-job-block {
   border: 1px solid color-mix(in srgb, var(--surface-15) 74%, transparent);
@@ -1698,10 +1681,6 @@
   color: var(--accent-soft-text);
   font-size: 0.84rem;
   font-weight: 760;
-}
-
-.phase-timeline-step .phase-step-time {
-  display: none;
 }
 
 .phase-step-applied-date {

@@ -1903,14 +1903,6 @@ h1 {
   text-overflow: ellipsis;
 }
 
-.job-location {
-  color: var(--text-muted);
-  font-size: 0.9rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .col-type {
   display: flex;
   justify-content: center;
@@ -2410,8 +2402,7 @@ h1 {
   }
 
   .job-title-compact,
-  .job-company-compact,
-  .job-location {
+  .job-company-compact {
     white-space: normal;
   }
 

@@ -173,21 +173,6 @@ h2.admin-section-title {
   padding: 0.55rem 0.7rem 0.65rem;
 }
 
-.admin-storage-diagnostic-status {
-  margin-left: auto;
-  color: var(--text-muted);
-  font-size: 0.74rem;
-  font-weight: 600;
-}
-
-.admin-storage-diagnostic-status[data-tone="warning"] {
-  color: var(--warn);
-}
-
-.admin-storage-diagnostic-body {
-  min-width: 0;
-}
-
 .admin-storage-tables {
   margin: 0 0 1rem;
   border: 1px solid var(--border-default);
@@ -4809,17 +4794,6 @@ body::-webkit-scrollbar-thumb:hover,
   gap: 0.45rem;
   flex-wrap: wrap;
   align-items: center;
-}
-
-@keyframes adminTaskPulse {
-  0%, 100% {
-    opacity: 0.55;
-    transform: scale(0.88);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1);
-  }
 }
 
 .admin-bridge-badge.online {
