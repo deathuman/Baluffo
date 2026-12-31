@@ -763,7 +763,7 @@ def looks_like_category_container_url(value: Any) -> bool:
     return any(segment in _CATEGORY_PATH_SEGMENTS for segment in segments)
 
 
-def looks_like_static_container_url(value: Any) -> bool:
+def _matches_static_container_url(value: Any, *, include_root: bool = False) -> bool:
     normalized = normalize_url(value) or clean_text(value)
     if not normalized:
         return False
@@ -780,33 +780,24 @@ def looks_like_static_container_url(value: Any) -> bool:
     segments = [segment for segment in re.split(r"[\\/]+", path) if segment]
     if any(segment in _STATIC_CONTAINER_PATH_SEGMENTS for segment in segments):
         return True
-    if segments and segments[-1] in _STATIC_CONTAINER_ROOT_SEGMENTS and len(segments) <= 2:
+    if (
+        include_root
+        and segments
+        and segments[-1] in _STATIC_CONTAINER_ROOT_SEGMENTS
+        and len(segments) <= 2
+    ):
         return True
     return any(
         segment.startswith(("filter-", "function-", "page-is-", "project-")) for segment in segments
     )
+
+
+def looks_like_static_container_url(value: Any) -> bool:
+    return _matches_static_container_url(value, include_root=True)
 
 
 def _looks_like_explicit_static_container_url(value: Any) -> bool:
-    normalized = normalize_url(value) or clean_text(value)
-    if not normalized:
-        return False
-    if looks_like_category_container_url(normalized):
-        return True
-    parsed = urlparse(normalized)
-    path = (parsed.path or "").lower()
-    query = (parsed.query or "").lower()
-    combined = f"{path}?{query}" if query else path
-    if any(fragment in combined for fragment in _STATIC_CONTAINER_PATH_FRAGMENTS):
-        return True
-    if any(fragment in query for fragment in _STATIC_CONTAINER_QUERY_FRAGMENTS):
-        return True
-    segments = [segment for segment in re.split(r"[\\/]+", path) if segment]
-    if any(segment in _STATIC_CONTAINER_PATH_SEGMENTS for segment in segments):
-        return True
-    return any(
-        segment.startswith(("filter-", "function-", "page-is-", "project-")) for segment in segments
-    )
+    return _matches_static_container_url(value)
 
 
 def _title_matches_url_slug(title: Any, url: Any) -> bool:
