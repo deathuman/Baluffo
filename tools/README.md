@@ -10,7 +10,7 @@ This directory contains standalone analysis and measurement tools that are separ
 ```
 tools/
   mcp/               # Required Serena and Basic Memory setup plus deprecated local MCP fallback
-  repo_health/       # Repository readiness and refactorability analysis
+  repo_health/       # Repository guardrails and health checks
   measurements/      # Pipeline, source and desktop performance measurement
   storage/           # Runtime SQLite maintenance and restart-settlement proof
 ```
@@ -18,11 +18,10 @@ tools/
 ## Categories
 
 ### `repo_health/`
-Tools that assess the repository itself:
-- **bin/** - Executable analyzers
-- **profiles/** - Criteria definitions and maturity levels
+Repository policy guardrails and health checks, including `repo_guardrails.py`,
+`source_registry_preflight.py`, and `generate_system_map.py`.
 
-Run with: `python tools/repo_health/bin/analyze_repo.py` or `python tools/repo_health/bin/analyze_refactorability.py`
+Run with: `npm run lint:repo-guardrails`
 
 ### `measurements/`
 Tools that run Baluffo or its pipeline and measure behavior:
@@ -426,8 +425,6 @@ Use Codex's built-in in-app Browser and Developer mode for Codex browser inspect
 | Set up required Serena MCP tooling | `tools/mcp/SERENA.md` |
 | Set up required Basic Memory continuity | `tools/mcp/BASIC_MEMORY.md` |
 | Use Codex browser inspection | `docs/AI_ASSISTANT_GUIDE.md` / Codex in-app Browser Developer mode |
-| Analyze repo maturity | `tools/repo_health/bin/analyze_repo.py` |
-| Analyze refactorability | `tools/repo_health/bin/analyze_refactorability.py` |
 | Run the deprecated non-Codex Playwright MCP fallback | `tools/mcp/PLAYWRIGHT.md` / `node tools/mcp/playwright-server.cjs` |
 | Summarize latest discovery/fetch run | `python tools/measurements/pipeline/latest_run_report.py` |
 | Measure pipeline discovery gains | `tools/measurements/pipeline/job_discovery_increment_measurement.py` |

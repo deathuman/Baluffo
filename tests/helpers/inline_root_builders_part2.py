@@ -189,10 +189,6 @@ def make_test_provider_board_retirement_192(p0: Any) -> dict[Any, Any]:
     return {"output_dir": p0, "pending_registry_path": p0 / "source-registry-pending.json"}
 
 
-def make_test_repo_health_split_fidelity_346(p0: Any, p1: Any, p2: Any) -> list[Any]:
-    return ["verify_split_fidelity.py", "original.py", "--snapshot", p0(p1), "--leaves", p0(p2)]
-
-
 def make_test_runtime_launcher_829(p0: Any, p1: Any) -> dict[Any, Any]:
     return {"BALUFFO_STARTUP_PROBE": "1", "BALUFFO_DATA_DIR": p0(p1)}
 
