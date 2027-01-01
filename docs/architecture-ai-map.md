@@ -24,10 +24,6 @@ jobs.html / saved.html / admin.html
       -> runtime leaves (frontend/{jobs|saved|admin}/app/runtime/*.js + frontend/saved/app/admin-bridge-state.js)
       -> shared (frontend/shared/*, api-client.js, state-hub.js)
 
-src/dev_admin_supervisor.py (Baluffo launcher)
-  -> starts site + bridge + owned browser session
-  -> tears down on session exit
-
 src/admin_bridge.py (stable thin entrypoint / wiring-only composition root)
   -> src/bridge/ (services: sync, registry, discovery, pipeline, routes)
   -> src/bridge/admin_entrypoint_{runtime,services,registry_api,task_runtime}.py
@@ -75,7 +71,6 @@ src/ship/desktop_updater.py (stable updater helper executable / monkeypatch surf
 |--------|---------|
 | `src/jobs_fetcher.py` | Build unified jobs feed |
 | `src/source_discovery.py` | Discover candidate sources (delegates to package) |
-| `src/dev_admin_supervisor.py` | Baluffo launcher (site + bridge + browser) |
 | `src/admin_bridge.py` | Bridge-only entry (expert/manual mode, wiring only) |
 | `src/container_gateway.py` | Container public same-origin control/static gateway |
 | `src/container_server.py` | Container internal bridge worker |

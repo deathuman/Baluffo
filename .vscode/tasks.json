@@ -50,21 +50,6 @@
       }
     },
     {
-      "label": "Launch Baluffo",
-      "type": "shell",
-      "command": "python src/dev_admin_supervisor.py",
-      "presentation": {
-        "reveal": "always",
-        "panel": "dedicated"
-      }
-    },
-    {
-      "label": "Stop Baluffo",
-      "type": "shell",
-      "command": "python src/dev_admin_supervisor.py stop",
-      "problemMatcher": []
-    },
-    {
       "label": "Run validation",
       "type": "shell",
       "command": "node --check jobs.js; node --check admin.js; node --check saved.js; python -m unittest -v tests/test_jobs_fetcher.py tests/test_source_discovery.py tests/test_source_registry.py",

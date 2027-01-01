@@ -8,7 +8,7 @@
 
 ## What the smoke is
 
-CI's `Benchmark` workflow runs it as the "Run discovery smoke benchmark" step ([.github/workflows/benchmark.yml](../../.github/workflows/benchmark.yml)); `npm run perf:discovery:quick` is the same command locally:
+The former `Benchmark` workflow ran it as the "Run discovery smoke benchmark" step; that workflow and the local alias have since been removed. The command was:
 
 ```
 python src/discovery_sanity_benchmark.py --preset quick --timeout 10 --top 5 \

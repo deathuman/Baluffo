@@ -36,8 +36,6 @@
     "src/bridge/task_launch_api.py::run_background_script": 15,
     "src/bridge/task_launch_fetcher_args.py::build_fetcher_args_from_payload": 15,
     "src/bridge/task_launch_source_runs.py::mirror_fetch_source_runs": 11,
-    "src/fetch_incremental_sanity_benchmark.py::_next_optimization_targets": 11,
-    "src/fetch_incremental_sanity_benchmark.py::_select_loaders": 13,
     "src/jobs/adapters/community/__init__.py::run_google_sheets_source": 11,
     "src/jobs/adapters/community/google_sheets.py::parse_google_sheets_csv": 15,
     "src/jobs/adapters/html_parsers.py::parse_gamesindustry_html": 19,

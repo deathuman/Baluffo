@@ -24,7 +24,7 @@ Developer workflows (how to run / test)
 - Quick static preview: open `index.html` in a browser or run a local static server from the repo root.
   - Recommended (Node): `npx serve .` (or any static server)
   - Recommended (Python): `python -m http.server 8000` then open `http://localhost:8000`
-- Real local web app: `python src/dev_admin_supervisor.py --no-browser --data-dir _out/local-rehearsal/web`, then open the Jobs or Admin page with the desktop bridge query parameters from `docs/testing.md`.
+- Real local web app: run `python tools/dev_site_server.py --port 8080 --directory .` and `python src/admin_bridge.py --port 8877 --data-dir _out/local-rehearsal/web`, then open the Jobs or Admin page with the desktop bridge query parameters from `docs/testing.md`.
 - Pipeline and fetch: always pass an isolated output folder, for example `python -m src.jobs.pipeline --output-dir _out/local-rehearsal/pipeline --force-refresh-all --quiet` or `python src/jobs_fetcher.py --output-dir _out/local-rehearsal/fetch ...`. Never omit `--output-dir`; the run writes into repo `data/`.
 - Unit tests: `npm run test:py` and `npm run test:unit` (or the focused tests for the change). `docs/testing.md` owns the verification matrix and local rehearsal commands.
 - Debugging: use browser DevTools. Inspect elements referenced by `app.js` and watch console for uncaught errors.

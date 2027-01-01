@@ -284,7 +284,6 @@ def test_github_workflows_use_project_node_runtime_and_playwright_bridge_owner(
         encoding="utf-8"
     )
     assert "sleep 15" not in test_workflow_text
-    assert "npm run dev:bridge &" not in test_workflow_text
     assert "Wait for bridge readiness" not in test_workflow_text
     assert "npm run test:smoke" in test_workflow_text
     playwright_config = (repo_root / "playwright.config.js").read_text(encoding="utf-8")
@@ -1030,18 +1029,6 @@ def test_package_json_packaged_smoke_scripts_use_direct_dist_by_default(repo_roo
     assert scripts["test:frontend:packaged:admin-active-run"] == (
         "npm run check:python-version && python src/packaged_desktop_smoke.py --open-path admin.html --node-smoke-script tests/frontend/packaged-desktop-smoke.admin-active-run.mjs --runtime-timeout 60 --playwright-timeout 180"
     )
-
-
-def test_package_json_perf_scripts_reuse_existing_perf_entrypoints(repo_root: Path) -> None:
-    package = json.loads((repo_root / "package.json").read_text(encoding="utf-8"))
-    scripts = package["scripts"]
-    assert scripts["perf:py:timing"] == "npm run test:py:timing"
-    assert scripts["perf:discovery:benchmark"] == (
-        "npm run check:python-version && python src/discovery_sanity_benchmark.py"
-    )
-    assert scripts["perf:startup:cold"] == "npm run probe:desktop:startup:cold"
-    assert scripts["perf:startup:pair"] == "npm run probe:desktop:startup:pair"
-    assert scripts["perf:startup:warm"] == "npm run probe:desktop:startup:warm"
 
 
 def _workflow_triggers(workflow: object) -> dict[str, object]:

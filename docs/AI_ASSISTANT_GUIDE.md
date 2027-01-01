@@ -95,7 +95,8 @@ Use Codex's built-in Browser plugin and in-app browser for Baluffo visual QA, sc
 For visual inspection in the Codex in-app browser, use the bridge-backed desktop runtime instead of a bare static server. From the repo root:
 
 ```powershell
-npm run dev:bridge
+python tools/dev_site_server.py --port 8080 --directory .
+python src/admin_bridge.py --port 8877 --data-dir _out/local-rehearsal/web
 ```
 
 Then navigate the in-app browser to the page with the desktop bridge parameters:

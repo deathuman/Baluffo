@@ -1284,7 +1284,7 @@ def test_local_setup_points_to_canonical_commands_and_docs(repo_root: Path) -> N
     local_setup_path = repo_root / "docs" / "LOCAL_SETUP.md"
     text = local_setup_path.read_text(encoding="utf-8")
 
-    assert "npm run dev:bridge" in text
+    assert "python src/admin_bridge.py" in text
     assert "npm run test:py" in text
     assert "admin-bridge-api.md" in text
     assert "RELEASE.md" in text

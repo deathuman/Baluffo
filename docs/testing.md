@@ -20,7 +20,9 @@ Use a fresh folder under gitignored `_out/` for each run (`_out/local-rehearsal/
 Start the real web app and bridge against an isolated data folder:
 
 ```bash
-python src/dev_admin_supervisor.py --no-browser --data-dir _out/local-rehearsal/web --site-port 8080 --bridge-port 8877
+python tools/dev_site_server.py --port 8080 --directory .
+# In a second terminal:
+python src/admin_bridge.py --port 8877 --data-dir _out/local-rehearsal/web
 ```
 
 In another terminal, check the bridge and pages, then open the changed screen in a browser:
@@ -31,7 +33,7 @@ curl -s -o /dev/null -w "%{http_code}\n" "http://127.0.0.1:8080/jobs.html?deskto
 curl -s -o /dev/null -w "%{http_code}\n" "http://127.0.0.1:8080/admin.html?desktop=1&bridgePort=8877&bridgeHost=127.0.0.1"
 ```
 
-Stop it with Ctrl+C, or `python src/dev_admin_supervisor.py stop --data-dir _out/local-rehearsal/web`.
+Stop both processes with Ctrl+C.
 
 - Output checks: `/ops/health` returns 200 JSON with `appVersion` and `startupReady: true`; both pages return 200; `_out/local-rehearsal/web/` holds the bridge and startup files (`admin-bridge-events.jsonl`, `desktop-startup-metrics.jsonl`, `source-registry-active.json`, lifecycle rows); repo `data/` is unchanged.
 - Pass: the page and the changed screen load against the real bridge with no console errors or blank panels, and the visible result matches the change. For a UI change, inspect it in the browser; a unit test or syntax check is not enough.
@@ -215,19 +217,13 @@ Use the repo-native perf entrypoints before adding new benchmark tooling:
 
 | Goal | Command | Output location |
 |------|---------|-----------------|
-| Complete benchmark report | `npm run perf:complete` | `_out/perf-complete/summary.json` plus the timestamped run directory |
-| Complete benchmark with live bridge sample | `python scripts/perf_complete.py --bridge-base-url http://127.0.0.1:8877` | `_out/perf-complete/summary.json` plus a bounded live bridge sample |
-| Complete benchmark with multi-timeout live sample | `python scripts/perf_complete.py --bridge-base-url http://127.0.0.1:8877 --bridge-timeouts 3,10,30` | Same as complete benchmark, with live request rows for each timeout |
-| Complete benchmark with a Chrome DevTools trace | `python scripts/perf_complete.py --chrome-trace C:\path\to\Trace.json.gz` | Same complete benchmark, with Chrome LCP, slow resource, user timing, and long-task evidence folded into optimization targets |
 | Chrome DevTools trace summary only | `python scripts/chrome_trace_summary.py C:\path\to\Trace.json.gz` | Console JSON summary of LCP candidates, slow resources, user timing spans, and long main-thread tasks |
-| Lightweight page-load audit | `npm run perf:page-load:audit -- --base-url http://127.0.0.1:8877 --pages admin.html,jobs.html` | Console JSON with DOMContentLoaded, LCP element, slow requests, request failures, and known page error text |
-| Startup bridge A/B experiment | `python scripts/perf_startup_bridge_ab.py --pairs 5 --pages jobs,admin` | `_out/perf-complete/startup-bridge-ab/<timestamp>/startup-bridge-ab-summary.json` |
-| Slowest Python tests | `npm run perf:py:timing` | Console output only |
-| Isolated discovery sanity benchmark | `npm run perf:discovery:benchmark` | `_out/perf-sanity-discovery/` |
-| Packaged Jobs cold/warm startup probe | `npm run perf:startup:cold` / `npm run perf:startup:warm` | `.tmp/packaged-desktop-smoke/` and `data/packaged-desktop-smoke-report.json` |
-| Packaged Admin cold/warm startup probe | `npm run perf:startup:admin:cold` / `npm run perf:startup:admin:warm` | `.tmp/packaged-desktop-smoke/` and `data/packaged-desktop-smoke-report.json` |
-| Seed Admin benchmark volume from live `/data` | `python scripts/perf_admin_seed.py --from-volume-path <path>` or `npm run perf:admin:seed -- --from-volume-path <path>` (pass `data`, not the repo root) | `_out/perf-admin-flows/seed-data/` |
-| Run Admin route + flow benchmark against seeded container | `npm run perf:admin:flows -- --image <img> --profile pi4-tight --data-volume <path>` | `_out/perf-admin-flows/<run-token>/` |
+| Lightweight page-load audit | `node scripts/page_load_audit.mjs --base-url http://127.0.0.1:8877 --pages admin.html,jobs.html` | Console JSON with DOMContentLoaded, LCP element, slow requests, request failures, and known page error text |
+| Slowest Python tests | `npm run test:py:timing` | Console output only |
+| Packaged Jobs cold/warm startup probe | `npm run probe:desktop:startup:jobs:cold` / `npm run probe:desktop:startup:jobs:warm` | `.tmp/packaged-desktop-smoke/` and `data/packaged-desktop-smoke-report.json` |
+| Packaged Admin cold/warm startup probe | `npm run probe:desktop:startup:admin:cold` / `npm run probe:desktop:startup:admin:warm` | `.tmp/packaged-desktop-smoke/` and `data/packaged-desktop-smoke-report.json` |
+| Seed Admin benchmark volume from live `/data` | `python scripts/perf_admin_seed.py --from-volume-path <path>` (pass `data`, not the repo root) | `_out/perf-admin-flows/seed-data/` |
+| Run Admin route + flow benchmark against seeded container | `python scripts/perf_admin_flows.py --image <img> --profile pi4-tight --data-volume <path>` | `_out/perf-admin-flows/<run-token>/` |
 | Pipeline per-stage benchmark (RSS + CPU per stage) | `python scripts/perf_pipeline_stages.py --image <img> --data-volume <path> [--preset smoke] [--fresh]` | `_out/perf-pipeline/<run-token>/` with `stages.json`, `samples.ndjson`, `report.md`, `FINDINGS.md` |
 | Full pipeline cgroup/process memory profile | `python tools/measurements/pipeline/full_pipeline_memory.py --base-url <url> --container <name> --run-dir <host-run-dir>` (mount the run directory into the container at `/out`) | `<host-run-dir>/cgroup-process.ndjson`, `progress.ndjson`, `phase.json`, and `meta.json` |
 | Fetch-lane CPU per thread, then per function | `python tools/measurements/pipeline/thread_cpu.py --container <name> --run-dir <run-dir>`, then `python tools/measurements/pipeline/cpu_attribution.py --run-dir <run-dir> --wall-clock-seconds <s>` | `<run-dir>/thread-cpu.ndjson`, `thread-cpu-summary.json`, `CPU-ATTRIBUTION.md`, and `cpu-attribution.json` |
@@ -240,51 +236,14 @@ Notes:
 - `tools/measurements/pipeline/full_pipeline_memory.py` is dependency-free development instrumentation for a running Linux container. It copies the sampler into the container, triggers the real pipeline request with `{"jobsPageLoadedCount":0}`, samples cgroup v2/v1 memory and `/proc` process RSS/PSS, and correlates samples with live phase progress. Treat cgroup `memory.peak` and `memory.events` as authoritative; Docker `MemUsage` is only a sampled working-set signal. The sampler does not change runtime behavior or add application dependencies.
 - GameDevMap recovery-cache scope defaults to `"batch"`: the in-memory recovery-body cache is cleared at each batch boundary while retaining wave-local reuse. Set `gamedevmap.activeAuditRecoveryCacheScope: "run"` only for an explicit compatibility comparison; the default was promoted after two repeated real-path trials showed a 15.41% mean cgroup-peak reduction with stable source-field parity and zero OOM events.
 - Prefer repo-local artifact roots such as `.tmp/` and `_out/` for new perf workflows; avoid `%LOCALAPPDATA%\\Temp` for benchmark or runtime-state outputs in this Windows-first repo.
-- Use `npm run perf:complete` when asked for the most complete benchmark. It aggregates discovery/fetch medians, fetch source/provider-board timing and status/cache buckets, frontend boot traces, Jobs and Admin cold/warm packaged startup, packaged sync push/pull timings, sync push detail stages, sync remote-write timing, bridge route/operation profile snapshots, optimization targets, artifact sizes, best-effort process-tree RAM, and top process-level RAM contributors.
 - When user-visible page load is the concern, include a Chrome DevTools Performance export with `--chrome-trace`. The backend route profile is useful supporting evidence, but Chrome LCP/resource/user-timing rows are the primary signal for page-perceived delays.
-- Use `npm run perf:page-load:audit -- --base-url <url>` as a quick browser smoke before or after a trace. It is not a substitute for a Chrome Performance export, but it catches obvious regressions such as slow first requests, Fetcher/Discovery text becoming the LCP element, `Could not load admin overview`, and missing packaged sync config copy.
+- Use `node scripts/page_load_audit.mjs --base-url <url>` as a quick browser smoke before or after a trace. It is not a substitute for a Chrome Performance export, but it catches obvious regressions such as slow first requests, Fetcher/Discovery text becoming the LCP element, `Could not load admin overview`, and missing packaged sync config copy.
 - `npm run review:ui -- --site <url>` is the manual, read-only geometry driver for the shared UI primitives work in [`plans/shared-ui-primitives-plan.md`](plans/shared-ui-primitives-plan.md). It needs a running site with a loaded jobs feed, drives the served `pagination.js` and `syncAdminBusyUi()` from inside the page, and writes `_out/ui-review/report.json` plus screenshots. It is evidence, not a gate: it does not run in CI, and S1-S4 pass/fail lives in `node --test` unit tests.
-- Use `python scripts/perf_complete.py --bridge-base-url <url>` when route-level timing from a running desktop or container bridge needs to be correlated with local benchmark evidence. This is read-only and failure is recorded as evidence, not as a benchmark failure. Default `npm run perf:complete` stays local and reproducible.
-- Use `python scripts/perf_startup_bridge_ab.py --pairs 5 --pages jobs,admin` only when evaluating whether `BALUFFO_STARTUP_PARALLEL_BRIDGE=1` should become the desktop default. Promotion requires complete default and parallel samples for both Jobs and Admin, material cold/warm median improvements, no cold-start regression, and no packaged lifecycle smoke regressions.
 - Use `/ops/performance-profile` directly for ad hoc route-level timing checks. It is in-memory and bounded; it reports aggregate route and backend operation timings only, with query strings and dynamic path segments redacted.
-- Current safe RAM tuning is scoped to Chromium app-mode startup flags. The packaged sync section remains a full-runtime no-browser rehearsal so its RAM numbers stay comparable with earlier complete benchmark reports.
-- `npm run perf:discovery:benchmark` is the default discovery perf entrypoint because it keeps artifacts under `_out/`; use `python scripts/benchmark_discovery_probe.py` separately when tuning discovery probe concurrency.
-- `npm run perf:admin:flows` starts a Docker container with Pi-class CPU/memory caps against a seeded Admin `/data` volume, then samples every Admin-facing GET route (cold + warm), runs a small set of reversible mutations with runtime-DB rollback, and drives composite flows (`admin.open.cold/warm`, `admin.sources`, `admin.conflicts.drill`, `admin.fetcher.trigger`, `admin.sync.ready`) including a 250 ms `/ops/task-live/fetch?view=summary` poll. Output includes `routes.json`, `flows.json`, `report.md`, and `meta.json`. Pair with `python scripts/perf_admin_seed.py --from-volume-path <path>` to refresh the volume from a live deployed host; seed data stays out of git.
+- `python scripts/perf_admin_flows.py` starts a Docker container with Pi-class CPU/memory caps against a seeded Admin `/data` volume, then samples every Admin-facing GET route (cold + warm), runs a small set of reversible mutations with runtime-DB rollback, and drives composite flows (`admin.open.cold/warm`, `admin.sources`, `admin.conflicts.drill`, `admin.fetcher.trigger`, `admin.sync.ready`) including a 250 ms `/ops/task-live/fetch?view=summary` poll. Output includes `routes.json`, `flows.json`, `report.md`, and `meta.json`. Pair with `python scripts/perf_admin_seed.py --from-volume-path <path>` to refresh the volume from a live deployed host; seed data stays out of git.
 - Fetch-lane CPU attribution is opt-in and stdlib-only. `BALUFFO_PROFILE_SAMPLE=<ms>` gates an all-threads sampler inside the fetch child (`src/shared/profile_utils.py`, entered through `src/jobs_fetcher.py`), writing `<data>/perf-profiles/cpu-samples-<runId>.json` every 60 s of sampling, and again at a clean exit — the pipeline kills the fetch child, so treat the periodic dumps as the record and read the report's coverage line before trusting the tail. Unset means one env lookup and no thread, so production runs are untouched — do not set it on a release or deployed host. `thread_cpu.py` samples the same child per thread from outside through `/proc` as an independent check; start it *before* the pipeline POST, because the fetch child does not exist until the run starts.
 - Run that attribution against a bench seat with the documented acceptance call — the real `POST /tasks/run-jobs-pipeline` with `{"jobsPageLoadedCount":0}`, and no preset, only-source, worker, browser-fallback, or fetch-size override — and aggregate with `--wall-clock-seconds` set from the run's own elapsed time and `--cpu-quota` matching the seat's CPU cap (default `2.0`). Artifacts land under `_out/perf-runs/<token>/`, with the profile files under the seed volume's `perf-profiles/`. The report ends in a computed shape (`latency-bound`, `single-thread-transport-bottleneck`, `thread-contended-python-work`, or `inconclusive-no-cpu-weighting`), so it is evidence, not a verdict on a change: schedule it or run it on `workflow_dispatch` rather than in per-PR CI.
 - The hermetic fetch lane lives in `tools/measurements/corpus/` — record one real run into a content-addressed corpus (`run_fetch.py --mode record`) and replay it with no network (`--mode replay`), then `determinism.py` (3 samples, identical rows, wall-clock spread, plus the two D1 instrumentation ceilings), `ab.py run --pairs 6` (paired alternating arms with a 95% CI and an explicit `inconclusive`; `--resume` rebuilds finished pairs after an interruption instead of re-running them), `explain.py --run <token>` (rank bottlenecks from any past run) and `adjudicate.py` (S0's verdict on the shipped pool claim). Replay arms a socket-level guard where every outbound connect raises: `blockedRemote == 0` is the egress bar, loopback and asyncio's self-pipe are counted separately, and a corpus miss or a parity divergence fails the run rather than producing a plausible report — a drift is accepted as `parity-bound` only when every differing row is attributed to a host the epoch's own conflict report declared (`binding.py`), and refused the moment one differing source is outside that set. Replay measures the engine, not the wire, over the `force_refresh_all` full-fetch workload — treat an absolute replay wall clock as a harness figure, never a production one. `BALUFFO_FETCH_COUNTERS=1` emits the per-source counters the A/B's retry-exposure line reads; it is off by default and aggregated per source, never per request. Do not add `pytest-benchmark` or `py-spy` by default here. If dependency approval happens later, benchmark deterministic Python leaf logic first and keep desktop startup analysis on the existing startup-trace pipeline. A candidate change is *priced* before it is committed, too: `tools/measurements/corpus/probes/` holds dev-only ablation payloads that ride one arm through `PYTHONPATH` (`sitecustomize.py` is imported before the driver runs), so `src/` stays byte-identical, both arms get the same path, and only the candidate sets the ablation variable. Each payload writes a per-process marker (calls, builds, mismatches) and raises rather than degrading, because a probe that silently failed to apply would report a confident zero — and its arms' parity line is the end-to-end equivalence check — see [the pricing receipt](snapshots/fetch-pipeline-next-optimisation-price-2026-10-10.md).
-
-### Local benchmark loop (mirrors the Benchmark workflow)
-
-`.github/workflows/benchmark.yml` runs the perf smoke on manual dispatch and on pull requests that touch the fetch, discovery, or bridge paths (plus `scripts/perf_compare.py`, `scripts/perf_baseline.py`, `src/fetcher_metrics.py`, and the workflow itself). `scripts/perf_ci.py` runs the same four steps locally.
-
-That mirror is **not** enforced. `tests/test_perf_ci.py::test_perf_ci_steps_match_smoke_workflow` compares `perf_ci_steps()` against a literal command list written inside the test, and no test reads `benchmark.yml`, so changing a workflow step fails nothing. Mirror the change by hand in `perf_ci.py` **and** in that test, or the local loop silently stops matching CI.
-
-| Goal | Command | Output |
-|------|---------|--------|
-| Run the workflow's steps locally | `npm run perf:ci` | `_out/perf-ci/discovery.json`, `_out/perf-ci/fetch.json` |
-| Same, three-run median | `npm run perf:ci:median` | `_out/perf-ci/summary.json` and `_out/perf-ci/runs/run-1..3/` |
-| Append this run's median to the trend ledger | `npm run perf:ci:record-trend` | `_out/perf-trend.ndjson` |
-| Re-baseline from a three-run median | `npm run perf:ci:rebaseline` | `_out/perf-baseline/<mode>-baseline.json` plus a trend row |
-| Read the trend ledger | `npm run perf:trend` | Console table of the last 20 rows |
-| Compare one artifact against a baseline | `npm run perf:compare -- --mode discovery --current <json> --baseline <json>` | Console verdict; exit 1 when the regression passes the fail threshold (>15%), when `--current` yields no usable duration, and when the baseline is missing or unusable unless `--allow-missing-baseline` is passed, so a wrong path reads as a failure rather than a pass |
-| Adapter durations from the single-run artifacts | `npm run perf:adapter-summary` | Console table over `_out/perf-ci/{discovery,fetch}.json`, summing `networkWaitCounters.adapterDurationsMs` plus `runtime.timingSummary.adapterTimings` and `runtime.adapterTimings` (also under `firstRun`/`secondRun`). Only plain `perf:ci` writes those two files; the `--runs 3` variants write under `runs/run-N/`, so pass explicit paths to read another run |
-| Record a baseline by hand | `npm run perf:baseline:record -- --mode discovery --total-duration-ms <n>` | `_out/perf-baseline/discovery-baseline.json` plus a trend row |
-
-`perf:compare` and `perf:baseline:record` require their flags, so the `--` separator is part of the command. Prefer `perf:ci:rebaseline` for normal re-baselining; `perf:baseline:record` is the escape hatch when the duration comes from somewhere else.
-
-No baseline is tracked in git (`_out/` is untracked), so `benchmark.yml`'s two compare steps always read a missing file. Both pass `--allow-missing-baseline`, which keeps the step green but emits a `::warning` annotation naming the missing path; GitHub surfaces it on the run as an annotation, so a green step still records that it compared nothing. Informational is an explicit opt-in at those two call sites, not the comparator's default: without the flag `perf_compare.py` exits 1 on a missing baseline, and `perf:ci` passes the same flag so a fresh clone's local loop behaves like the lane. Do not track a baseline to fix this — both benchmarks hit live networks, identical code has moved 22.3% between arms, and a 15% gate over a committed snapshot would flake. The comparison only starts to bite once a baseline exists, which is what these commands produce.
-
-Lane presets, all thin wrappers over the two scripts the workflow calls:
-
-| Goal | Command |
-|------|---------|
-| Discovery: the workflow's quick preset | `npm run perf:discovery:quick` |
-| Discovery: capped, capped-provider, capped-gamedevmap | `npm run perf:discovery:capped`, `npm run perf:discovery:capped-provider`, `npm run perf:discovery:capped-gamedevmap` |
-| Fetch: the workflow's smoke group | `npm run perf:fetch:smoke` |
-| Fetch: provider-api, static-detail, static-outliers, mixed | `npm run perf:fetch:provider-api`, `npm run perf:fetch:static-detail`, `npm run perf:fetch:static-outliers`, `npm run perf:fetch:mixed` |
-
-`npm run perf:complete:record-trend` and `npm run perf:complete:rebaseline` do the same for the broad `perf:complete` report.
 
 ### Interactive and container debug tools
 
@@ -294,7 +253,7 @@ These are manual tools, not local gates. Only the container Jobs boot measuremen
 |------|---------|
 | Watch a failing Playwright spec in a visible browser | `npm run test:frontend:headed` |
 | Run the container Jobs boot modes cold, then warm, then nav | `npm run measure:container-jobs-boot` — three sequential `node` runs, one report each under `_out/perf-traces/container-jobs-<mode>-<ts>.json`. It passes no `--base-url`, so a container must already be serving `http://127.0.0.1:8877`; append `-- --base-url <url>` otherwise. `jobs-boot-perf.yml` builds and seeds the image itself, then runs the same three modes in one step |
-| Admin flows with a short timeout or the roomy profile | `npm run perf:admin:flows:quick -- --data-volume <path>` (`--timeout 30`), `npm run perf:admin:flows:roomy -- --data-volume <path>` (`--profile pi4-roomy`). Neither alias supplies `--data-volume`, which the script requires; seed that volume with the `perf:admin:seed` form in the table above |
+| Admin flows with a short timeout or the roomy profile | `python scripts/perf_admin_flows.py --timeout 30 --data-volume <path>` or `python scripts/perf_admin_flows.py --profile pi4-roomy --data-volume <path>`. The script requires `--data-volume`; seed that volume with `python scripts/perf_admin_seed.py --from-volume-path <path>` first |
 
 ### Playwright perf traces
 
@@ -417,11 +376,9 @@ The Python suite is fully pytest (no `unittest.TestCase`). All tests are plain `
 | Ship bundle leaf builder | `python scripts/build_ship_bundle.py --bundle-version <version>` |
 | Portable EXE leaf builder | `python scripts/build_portable_exe.py --bundle-version <version>` |
 | Linux AppImage leaf builder | `python scripts/build_portable_linux.py` |
-| Python perf timing | `npm run perf:py:timing` |
-| Complete perf report | `npm run perf:complete` |
-| Discovery perf sanity | `npm run perf:discovery:benchmark` |
-| Packaged Jobs startup perf probe (cold/warm) | `npm run perf:startup:cold` / `npm run perf:startup:warm` |
-| Packaged Admin startup perf probe (cold/warm) | `npm run perf:startup:admin:cold` / `npm run perf:startup:admin:warm` |
+| Python perf timing | `npm run test:py:timing` |
+| Packaged Jobs startup perf probe (cold/warm) | `npm run probe:desktop:startup:jobs:cold` / `npm run probe:desktop:startup:jobs:warm` |
+| Packaged Admin startup perf probe (cold/warm) | `npm run probe:desktop:startup:admin:cold` / `npm run probe:desktop:startup:admin:warm` |
 | Packaged desktop smoke gate | `npm run test:frontend:packaged` |
 | Update-panel divergence gate fault-injection lane | `npm run test:frontend:packaged:update-panel-gate` |
 | Packaged sync rehearsal | `npm run test:frontend:packaged:sync-rehearsal` |
@@ -827,7 +784,7 @@ both halves.
 
 - Admin active-fetch recovery work must include a Codex in-app Browser visual proof before release closeout when the user-visible risk is false-empty panels, stale rows, log progress, or heavy-route timeout spam.
 - Always create a fresh Browser-managed tab and navigate it explicitly; do not rely on the currently selected tab that the prompt reports.
-- Start a local patched bridge-backed runtime with `BALUFFO_PACKAGED_SMOKE_RUNTIME=1`, `BALUFFO_PACKAGED_SMOKE_BOOTSTRAP_MODE=controlled-heartbeat-success`, `BALUFFO_PACKAGED_SMOKE_ADMIN_BOOTSTRAP_FAIL_ONCE=1`, and an isolated `--data-dir`; use `src/dev_admin_supervisor.py --no-browser` on explicit free ports.
+- Start a local patched bridge-backed runtime with `BALUFFO_PACKAGED_SMOKE_RUNTIME=1`, `BALUFFO_PACKAGED_SMOKE_BOOTSTRAP_MODE=controlled-heartbeat-success`, `BALUFFO_PACKAGED_SMOKE_ADMIN_BOOTSTRAP_FAIL_ONCE=1`, and an isolated `--data-dir`; use `python src/admin_bridge.py --port 8877 --data-dir _out/local-rehearsal/web` and `python tools/dev_site_server.py --port 8080 --directory .` on explicit free ports.
 - From the Codex Browser runtime, import `scripts/admin_active_fetch_browser_proof.mjs` and run `runAdminActiveFetchBrowserProof({ browser, baseUrl, bridgeBase, expectBootstrapFailOnce: true })`. The helper creates a fresh in-app Browser tab, seeds a local profile and schedule, starts a controlled bootstrap fetch, and writes screenshots plus DOM/console/resource evidence under `_out/admin-active-fetch-browser-proof/`.
 - The proof must show Stored Profiles, Pipeline schedule, Source Sync, source-table delayed placeholders, Current Runs, and fetch log/progress are Browser-visible without a reload, and it must not show repeated heavy-route timeout spam while active.
 - Active-run route sampling should use finite fixed-attempt probes, not indefinite shell loops. For active-route performance work, sample `/tasks/run-jobs-pipeline-status`, `/ops/task-state?view=summary`, `/ops/task-live/fetch?view=summary`, and `/app/ready`; acceptance should include zero 504s and p95 under the target named in the release plan.
@@ -1047,7 +1004,7 @@ Still run `npm run typecheck:py` yourself before pushing Python changes, especia
 - Small Python logic change: `npm run test:py`
 - Compatibility root or monkeypatch-surface refactor (`src/ship/desktop_app/*`, `src/ship/desktop_updater.py`, `src/packaged_desktop_smoke.py`, `src/source_discovery/{gamesmap,reporting,web_search}.py`, `src/source_sync.py`, `src/admin_bridge.py`, `src/jobs_fetcher.py`, `src/jobs/{pipeline,state,reporting}.py`): `npm run test:py:extended`, or the subsystem's own `pytest` path
 - Docs/archive move or routing cleanup (`docs/`, especially `docs/archive/`, `docs/INDEX.md`, `docs/CHANGELOG.md`): `npm run lint:repo-guardrails`
-- Perf-sensitive backend or packaging change: `npm run perf:py:timing`, then the nearest discovery/startup perf lane if relevant
+- Perf-sensitive backend or packaging change: `npm run test:py:timing`, then the nearest discovery/startup perf lane if relevant
 - Before pushing to `main` or preparing a release: `npm run test:py:extended`
 - Before merging a broad or risky backend change: `npm run test:py:extended` or `npm run verify`
 - JavaScript/frontend unit change: `npm run test:frontend:unit`

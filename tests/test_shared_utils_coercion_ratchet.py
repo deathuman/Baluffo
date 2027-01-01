@@ -228,7 +228,6 @@ _UNDECIDABLE_BARE_NAME_INT_SITES = frozenset(
         "src/bridge/routes/get_registry.py:_registry_table_limit_per_bucket",
         "src/bridge/routes/route_payload_helpers.py:safe_query_int",
         "src/bridge/task_launch_api.py:start_jobs_bootstrap_task",
-        "src/fetch_incremental_sanity_benchmark.py:_select_loaders",
         "src/jobs/adapters/plugins/versioning.py:normalize_schema_version",
         "src/jobs/browser_fallback_pool.py:browser_pool_recycle_acquisitions",
         "src/ship/desktop_app/_linux.py:_listening_socket_inodes_for_port",

@@ -62,8 +62,8 @@
 
 | Goal | Command |
 |------|---------|
-| Start local launcher (site + bridge + owned browser) | `npm run dev:bridge` |
-| Rehearse the web app with an isolated data folder | `npm run dev:bridge -- --no-browser --data-dir _out/local-rehearsal/web` |
+| Start local site | `python tools/dev_site_server.py --port 8080 --directory .` |
+| Start local bridge (second terminal, isolated data folder) | `python src/admin_bridge.py --port 8877 --data-dir _out/local-rehearsal/web` |
 | Run jobs pipeline locally | `npm run dev:pipeline` |
 | Rehearse the pipeline with an isolated output folder | `python -m src.jobs.pipeline --output-dir _out/local-rehearsal/pipeline --force-refresh-all --quiet` |
 | Full build | `npm run build` |

@@ -82,7 +82,6 @@
     "tests/test_jobs_fetcher_parsing.py": 787,
     "tests/test_job_availability_validator.py": 719,
     "tests/test_jobs_package.py": 224,
-    "tests/test_perf_complete.py": 493,
     "tests/test_pipeline_runtime.py": 473,
     "tests/test_pipeline_stage_source_execution.py": 789,
     "tests/test_provider_api_plugins.py": 783,

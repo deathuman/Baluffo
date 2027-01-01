@@ -4,7 +4,6 @@ import gzip
 import json
 from pathlib import Path
 
-from scripts import perf_complete
 from scripts.chrome_trace_summary import summarize_trace_file
 
 
@@ -116,24 +115,3 @@ def test_chrome_trace_summary_extracts_lcp_resources_and_user_timing(tmp_path: P
     assert summary["slowUserTimings"][0]["name"] == "admin_dashboard_health_fetch"
     assert summary["slowUserTimings"][0]["durationMs"] == 18500.0
     assert summary["longMainThreadTasks"][0]["functionName"] == "renderFetcher"
-
-
-def test_perf_complete_folds_chrome_trace_into_targets(tmp_path: Path) -> None:
-    trace_path = tmp_path / "trace.json.gz"
-    _write_trace(trace_path)
-
-    chrome = perf_complete.build_chrome_trace_summary([str(trace_path)])
-    targets = perf_complete.build_optimization_targets(
-        {
-            "discovery": {},
-            "fetch": {},
-            "frontendBoot": {},
-            "startup": {},
-            "sync": {},
-            "chromeTraces": chrome,
-        }
-    )
-
-    assert chrome["latestLcp"][0]["nodeName"] == "SPAN class='admin-fetcher-text'"
-    assert any(row["kind"] == "chrome-lcp" for row in targets)
-    assert any(row["kind"] == "chrome-resource" for row in targets)

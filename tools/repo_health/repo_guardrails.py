@@ -587,7 +587,6 @@ def check_repo_root_structure() -> list[str]:
             failures.append(f"relocated support module missing: {rel_path}")
 
     owner_expectations = {
-        "scripts/run_startup_probe_pair.py": 'PAIR_ARTIFACT_ROOT = ROOT / ".tmp" / "packaged-desktop-smoke-pair"',
         "tests/helpers/temp_paths.py": '.tmp" / "pytest',
         "src/packaged_desktop_smoke.py": '.tmp" / "packaged-desktop-smoke',
         "tests/frontend/packaged-desktop-smoke.mjs": ".tmp/packaged-desktop-smoke/",
@@ -1093,7 +1092,6 @@ def run_workflow_group() -> list[GuardFailure]:
             "test_pre_commit_hook_runs_lint_gate",
             "test_package_json_dev_pipeline_uses_module_entrypoint",
             "test_package_json_packaged_smoke_scripts_use_direct_dist_by_default",
-            "test_package_json_perf_scripts_reuse_existing_perf_entrypoints",
             "test_release_publication_waits_for_every_channel",
             "test_release_publication_is_a_draft_until_every_asset_is_confirmed",
             "test_release_asset_confirmation_rejects_a_partial_release",

@@ -28,14 +28,14 @@
 | Possible Cause | Solution |
 |----------------|----------|
 | No jobs feed generated | Run `python src/jobs_fetcher.py` to generate `data/jobs-unified.json` |
-| Bridge not running | Start the Baluffo launcher with `npm run dev:bridge` or VS Code task `Launch Baluffo` |
+| Bridge not running | Start the bridge with `python src/admin_bridge.py --port 8877 --data-dir _out/local-rehearsal/web` and the site with `python tools/dev_site_server.py --port 8080 --directory .` |
 | CORS errors in browser | Ensure frontend is served from same origin as bridge |
 
 ### Admin page shows "Bridge unavailable"
 
 | Possible Cause | Solution |
 |----------------|----------|
-| Bridge process not started | Start the Baluffo launcher with `npm run dev:bridge` or VS Code task `Launch Baluffo` |
+| Bridge process not started | Start the bridge with `python src/admin_bridge.py --port 8877 --data-dir _out/local-rehearsal/web` |
 | Wrong port | Check `baluffo.config.json` for bridge port (default 8877) |
 | Port in use | Kill existing process or change port in config |
 
@@ -232,11 +232,11 @@ and `cooldown` / `auto-disabled` refuse only the automatic start, so the panel's
 
 | Symptom | Solution |
 |---------|----------|
-| `ERR_CONNECTION_REFUSED` for `http://127.0.0.1:8080/saved.html` | Start the owned site and bridge with `npm run dev:bridge` from the repo root |
+| `ERR_CONNECTION_REFUSED` for `http://127.0.0.1:8080/saved.html` | Start the site with `python tools/dev_site_server.py --port 8080 --directory .` and the bridge with `python src/admin_bridge.py --port 8877 --data-dir _out/local-rehearsal/web` |
 | Saved page loads but shows profile restore/sign-in instead of saved rows | Open the desktop URL: `http://127.0.0.1:8080/saved.html?desktop=1&bridgePort=8877&bridgeHost=127.0.0.1` |
 | Bridge-backed page still does not load saved data | Confirm both ports respond with `Test-NetConnection 127.0.0.1 -Port 8080` and `Test-NetConnection 127.0.0.1 -Port 8877` |
 
-Use a bare static server only for static markup/CSS fixtures. For real Saved-page visual QA, use `npm run dev:bridge` so desktop local data comes from the file-backed bridge store under the configured data root.
+Use a bare static server only for static markup/CSS fixtures. For real Saved-page visual QA, serve the site with `python tools/dev_site_server.py --port 8080 --directory .` and the bridge with `python src/admin_bridge.py --port 8877 --data-dir _out/local-rehearsal/web` so desktop local data comes from the file-backed bridge store under the configured data root.
 
 ---
 
@@ -246,7 +246,7 @@ Use a bare static server only for static markup/CSS fixtures. For real Saved-pag
 
 | Possible Cause | Solution |
 |----------------|----------|
-| Bridge not running | Start with `npm run dev:bridge` |
+| Bridge not running | Start with `python src/admin_bridge.py --port 8877 --data-dir _out/local-rehearsal/web` |
 | Wrong host/port | Default is `http://127.0.0.1:8877` |
 | Port conflict | Check if another process is using the port |
 
@@ -326,7 +326,7 @@ Use the retained event file when console logs are unavailable or too noisy. The 
 | Seed fallback | In the **container** static route (`src/bridge/server/static_files.py`), the request falls back to the tracked seed `data/defaults/source-registry-active.seed.json` when neither the plain nor `.gz` runtime artifact exists. The same fallback covers `source-registry-pending.json`; artifacts without a seed (for example `source-registry-rejected.json`) still 404 by design |
 | Runtime wins | When a runtime artifact does exist it always takes precedence over the seed |
 | Which runtimes probe this | Browser/desktop-dev mode only; container and desktop modes skip the probe entirely (`getSourceRegistryActiveUrlsForRuntime()`) |
-| Dev mode (`npm run dev:bridge`) | **This is expected and not fixable by the fallback.** The dev supervisor serves the 8080 site with `python tools/dev_site_server.py` (`src/dev_admin_supervisor.py` → `build_site_command`), a stdlib static server that marks every response `Cache-Control: no-store` so a live check always reads the working tree. It never loads Baluffo code and has no seed concept. The Baluffo-aware server runs separately on 8877 (`admin_bridge.py`). Expect 404 here on a fresh checkout; the source panel simply degrades |
+| Dev mode (`python tools/dev_site_server.py --port 8080 --directory .`) | **This is expected and not fixable by the fallback.** The dev site is served by `python tools/dev_site_server.py`, a stdlib static server that marks every response `Cache-Control: no-store` so a live check always reads the working tree. It never loads Baluffo code and has no seed concept. The Baluffo-aware server runs separately on 8877 (`python src/admin_bridge.py --port 8877 --data-dir _out/local-rehearsal/web`). Expect 404 here on a fresh checkout; the source panel simply degrades |
 | Desktop site server | Also a `SimpleHTTPRequestHandler` variant (`src/ship/runtime_launcher.py` → `build_site_request_handler`), not `StaticFileService`; it does not use the container fallback either |
 | UI impact | None. `fetchJsonFromCandidates` skips non-OK responses and the panel degrades to "Source metadata unavailable." |
 | Still broken after this | Confirm `data/defaults/source-registry-active.seed.json` exists; the container path seeds it via `seed_runtime_data` at boot |
@@ -665,7 +665,7 @@ npm run build:frontend-runtime-config
 | Check | Action |
 |-------|--------|
 | Python 3 default | Ensure `python` resolves to Python 3, not Python 2 |
-| Bridge running | Start the Baluffo launcher with `npm run dev:bridge` or VS Code task `Launch Baluffo` before running smoke tests |
+| Bridge running | Start the bridge with `python src/admin_bridge.py --port 8877 --data-dir _out/local-rehearsal/web` before running smoke tests |
 | Port available | Ensure port 8080 (web server) and 8877 (bridge) are free |
 
 ```powershell

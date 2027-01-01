@@ -88,7 +88,7 @@ All commands run inside WSL after `cd`-ing to the project root.
 | Goal | Command |
 |------|---------|
 | Activate Python venv | `source .venv/bin/activate` |
-| Start local launcher | `npm run dev:bridge` |
+| Start local bridge | `python src/admin_bridge.py --port 8877 --data-dir _out/local-rehearsal/web` |
 | Run jobs pipeline | `npm run dev:pipeline` |
 | Python tests | `npm run test:py` |
 | Frontend smoke tests | `npm run test:smoke` (requires Playwright — see note below) |
@@ -205,7 +205,7 @@ As of May 2026, Linux compatibility is fully implemented. Here's what works on L
 | `npm run test:py:linux` | Passes | Excludes `@pytest.mark.windows` tests |
 | `npm run test:py:extended` | Passes | Full suite, including Windows-marked tests |
 | `npm run test:frontend:linux` | Opt-in | Requires system `chromium-browser`; set `PLAYWRIGHT_SYSTEM_CHROMIUM=1` |
-| `npm run dev:bridge` | Works | No changes needed |
+| `python src/admin_bridge.py --help` | Works | No changes needed |
 | `npm run dev:pipeline` | Works | No changes needed |
 | `python -m mypy --config-file mypy.ini` | Passes (478 source files) | Cross-platform gate — run the same command on Windows too; see Daily commands |
 
@@ -214,7 +214,7 @@ As of May 2026, Linux compatibility is fully implemented. Here's what works on L
 - **Platform abstraction:** `src/ship/desktop_app/_linux.py` provides Linux equivalents of all `_windows.py` functions (process management, stale runtime reclamation, TCP port listening). Platform dispatch is handled at import time in `__init__.py`.
 - **XDG paths:** Session root resolves to `~/.local/share/Baluffo/` on Linux. Config uses `~/.config/baluffo/`.
 - **Credential storage:** Sync key cache uses `cryptography.fernet.Fernet` with a key stored via system keyring, falling back to `~/.config/baluffo/sync.key` (0o600).
-- **Shell launchers:** Seven `.sh` scripts in `src/ship/` mirror the PowerShell `.ps1` launchers: `run-bridge.sh`, `run-site.sh`, `run-all.sh`, `apply-update.sh`, `recover-previous.sh`, `create-support-bundle.sh`, `dev_admin_supervisor.sh`.
+- **Shell launchers:** Six `.sh` scripts in `src/ship/` mirror the PowerShell `.ps1` launchers: `run-bridge.sh`, `run-site.sh`, `run-all.sh`, `apply-update.sh`, `recover-previous.sh`, `create-support-bundle.sh`.
 - **AppImage build:** `npm run build:linux` produces a self-contained `Baluffo-{version}-x86_64.AppImage` via PyInstaller + appimagetool. CI workflow at `.github/workflows/build-linux.yml`.
 - **Playwright workaround:** Ubuntu 26.04 uses system `chromium-browser` via `PLAYWRIGHT_SYSTEM_CHROMIUM=1` and `PACKAGED_SMOKE_SYSTEM_CHROMIUM=1` env vars. Once Playwright v1.61 ships, the bundled Chromium can replace this workaround.
 
