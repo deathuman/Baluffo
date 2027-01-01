@@ -7,27 +7,18 @@ from src import source_discovery as sd
 from src.source_discovery import browser_queue_drain as drain_module
 from src.source_discovery import browser_recovery as browser_recovery_helpers
 from src.source_discovery import orchestrator as discovery_orchestrator
-from tests.helpers.job_fixtures import _fixture_json
 
 from ._helpers import (
     discovery_config_without_generator_stages,
     override_discovery_runtime,
     workspace_tmpdir,
 )
-from .gamedevmap_test_helpers import (
-    gamedevmap_config,
-)
+from .gamedevmap_test_helpers import default_gamedevmap_config
 from .gamedevmap_test_helpers import (
     write_gamedevmap_audit_artifact as _write_artifact,
 )
 
 JOB_PAGE = '<html><a href="/jobs/rendering-engineer">Rendering Engineer</a></html>'
-
-
-def _config(**overrides: Any) -> dict[str, Any]:
-    defaults = _fixture_json("inline/source_discovery/test_browser_queue_drain_27.json")
-    defaults.update(overrides)
-    return gamedevmap_config(allowed_categories=["Developer"], **defaults)
 
 
 def _policy(**overrides: Any) -> drain_module.BrowserQueueDrainPolicy:
@@ -258,7 +249,7 @@ def test_max_rows_bounds_one_wave_and_the_next_wave_continues() -> None:
 
     with workspace_tmpdir("gamedevmap-browser-queue-waves") as root:
         output_path = root / "gamedevmap-active-source-dry-run.json"
-        config = _config(activeAuditBrowserRecoveryLimit=0)
+        config = default_gamedevmap_config(activeAuditBrowserRecoveryLimit=0)
         _write_artifact(
             output_path,
             config=config,
@@ -298,7 +289,7 @@ def test_rendered_page_without_jobs_adds_no_board() -> None:
 
     with workspace_tmpdir("gamedevmap-browser-queue-no-jobs") as root:
         output_path = root / "gamedevmap-active-source-dry-run.json"
-        config = _config(activeAuditBrowserRecoveryLimit=1)
+        config = default_gamedevmap_config(activeAuditBrowserRecoveryLimit=1)
         _write_artifact(
             output_path,
             config=config,
@@ -330,7 +321,9 @@ def test_normal_run_drains_the_saved_browser_queue_without_any_flag() -> None:
 
     with workspace_tmpdir("browser-queue-drain-normal-run") as root:
         with override_discovery_runtime(root, studio_seeds=[], static_candidates=[]):
-            config = discovery_config_without_generator_stages(gamedevmap=_config()["gamedevmap"])
+            config = discovery_config_without_generator_stages(
+                gamedevmap=default_gamedevmap_config()["gamedevmap"]
+            )
             config["autoApproveHealthyPendingOnComplete"] = False
             _write_artifact(
                 root / "gamedevmap-active-source-dry-run.json",
@@ -377,7 +370,9 @@ def test_zero_turns_the_drain_off_in_a_normal_run() -> None:
 
     with workspace_tmpdir("browser-queue-drain-disabled") as root:
         with override_discovery_runtime(root, studio_seeds=[], static_candidates=[]):
-            config = discovery_config_without_generator_stages(gamedevmap=_config()["gamedevmap"])
+            config = discovery_config_without_generator_stages(
+                gamedevmap=default_gamedevmap_config()["gamedevmap"]
+            )
             config["autoApproveHealthyPendingOnComplete"] = False
             config["browserQueueDrainPerRun"] = 0
             _write_artifact(

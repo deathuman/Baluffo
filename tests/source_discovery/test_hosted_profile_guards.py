@@ -5,7 +5,6 @@ from unittest import mock
 
 from src.source_discovery import browser_recovery as browser_recovery_helpers
 from src.source_discovery import derived_path_gate, hosted_profile_hosts, settled_guesses
-from tests.helpers.job_fixtures import _fixture_json
 
 from ._helpers import (
     discovery_config_without_generator_stages,
@@ -14,19 +13,10 @@ from ._helpers import (
     sd,
     workspace_tmpdir,
 )
-from .gamedevmap_test_helpers import gamedevmap_config, validated_static_candidate
+from .gamedevmap_test_helpers import default_gamedevmap_config, validated_static_candidate
 from .gamedevmap_test_helpers import (
     write_gamedevmap_audit_artifact as _write_artifact,
 )
-
-
-def _config(**overrides) -> dict[str, object]:
-    defaults = _fixture_json("inline/source_discovery/test_browser_queue_drain_27.json")
-    defaults.update(overrides)
-    return gamedevmap_config(
-        allowed_categories=["Developer"],
-        **defaults,
-    )
 
 
 def _browser_row(url: str, studio: str = "Browser Studio") -> dict[str, object]:
@@ -132,7 +122,7 @@ def test_settled_guesses_read_probe_failures_zero_jobs_and_recovery_fetches() ->
 
 
 def test_browser_lane_never_queues_a_hosted_profile_board() -> None:
-    config = _config(activeAuditBrowserRecoveryConcurrency=1)
+    config = default_gamedevmap_config(activeAuditBrowserRecoveryConcurrency=1)
     probe_calls: list[str] = []
 
     def fake_browser(_url: str, _timeout_s: int) -> tuple[str, str]:
@@ -169,7 +159,7 @@ def test_browser_lane_never_queues_a_hosted_profile_board() -> None:
 
 
 def test_browser_lane_never_reprobes_a_settled_guess() -> None:
-    config = _config(activeAuditBrowserRecoveryConcurrency=1)
+    config = default_gamedevmap_config(activeAuditBrowserRecoveryConcurrency=1)
     probe_calls: list[str] = []
 
     def fake_browser(_url: str, _timeout_s: int) -> tuple[str, str]:
@@ -231,7 +221,7 @@ def test_derived_path_verdict_drops_only_unreachable_answers() -> None:
 
 
 def test_browser_lane_verifies_a_derived_path_before_probing_it() -> None:
-    config = _config(activeAuditBrowserRecoveryConcurrency=1)
+    config = default_gamedevmap_config(activeAuditBrowserRecoveryConcurrency=1)
     probe_calls: list[str] = []
     resolved: list[str] = []
 
@@ -273,7 +263,7 @@ def test_browser_lane_verifies_a_derived_path_before_probing_it() -> None:
 
 
 def test_browser_lane_keeps_a_derived_path_that_answers() -> None:
-    config = _config(activeAuditBrowserRecoveryConcurrency=1)
+    config = default_gamedevmap_config(activeAuditBrowserRecoveryConcurrency=1)
     resolved: list[str] = []
 
     def fake_browser(_url: str, _timeout_s: int) -> tuple[str, str]:
@@ -307,7 +297,7 @@ def test_browser_lane_keeps_a_derived_path_that_answers() -> None:
 
 
 def test_browser_lane_verifies_the_whole_landing_segment_family() -> None:
-    config = _config(activeAuditBrowserRecoveryConcurrency=1)
+    config = default_gamedevmap_config(activeAuditBrowserRecoveryConcurrency=1)
     resolved: list[str] = []
 
     def fake_browser(_url: str, _timeout_s: int) -> tuple[str, str]:
@@ -345,7 +335,9 @@ def test_run_report_publishes_this_runs_wave_counters_not_artifact_totals() -> N
 
     with workspace_tmpdir("run-local-wave-counters") as root:
         with override_discovery_runtime(root, studio_seeds=[], static_candidates=[]):
-            config = discovery_config_without_generator_stages(gamedevmap=_config()["gamedevmap"])
+            config = discovery_config_without_generator_stages(
+                gamedevmap=default_gamedevmap_config()["gamedevmap"]
+            )
             config["autoApproveHealthyPendingOnComplete"] = False
             artifact_path = root / "gamedevmap-active-source-dry-run.json"
             _write_artifact(
@@ -385,7 +377,7 @@ def test_run_report_publishes_this_runs_wave_counters_not_artifact_totals() -> N
 
 
 def test_browser_lane_never_refetches_a_derived_path_it_already_dropped() -> None:
-    config = _config(activeAuditBrowserRecoveryConcurrency=1)
+    config = default_gamedevmap_config(activeAuditBrowserRecoveryConcurrency=1)
     resolved: list[str] = []
 
     def fake_browser(_url: str, _timeout_s: int) -> tuple[str, str]:
@@ -430,7 +422,9 @@ def test_run_suppresses_a_hosted_profile_static_row_with_its_own_counter() -> No
 
     with workspace_tmpdir("hosted-profile-queue-gate") as root:
         with override_discovery_runtime(root, studio_seeds=[], static_candidates=[]) as paths:
-            config = discovery_config_without_generator_stages(gamedevmap=_config()["gamedevmap"])
+            config = discovery_config_without_generator_stages(
+                gamedevmap=default_gamedevmap_config()["gamedevmap"]
+            )
             config["autoApproveHealthyPendingOnComplete"] = False
             _write_artifact(
                 root / "gamedevmap-active-source-dry-run.json",

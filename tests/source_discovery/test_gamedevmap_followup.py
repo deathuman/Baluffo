@@ -5,7 +5,6 @@ from typing import Any
 
 from src.source_discovery import gamedevmap
 from src.source_discovery import gamedevmap_active_dry_run as dry_run
-from tests.helpers.job_fixtures import _fixture_json
 
 from ._helpers import (
     discovery_config_without_generator_stages,
@@ -15,21 +14,12 @@ from ._helpers import (
     workspace_tmpdir,
 )
 from .gamedevmap_test_helpers import (
-    gamedevmap_config,
+    default_gamedevmap_config,
     validated_static_candidate,
 )
 from .gamedevmap_test_helpers import (
     write_gamedevmap_audit_artifact as _write_artifact,
 )
-
-
-def _config(**overrides) -> dict[str, object]:
-    defaults = _fixture_json("inline/source_discovery/test_browser_queue_drain_27.json")
-    defaults.update(overrides)
-    return gamedevmap_config(
-        allowed_categories=["Developer"],
-        **defaults,
-    )
 
 
 def _validated_static_candidate(index: int) -> dict[str, object]:
@@ -68,7 +58,7 @@ def test_gamedevmap_lost_recovery_compare_classifies_fetch_loss() -> None:
 
 
 def test_gamedevmap_browser_recovery_processes_only_browser_candidates() -> None:
-    config = _config(activeAuditBrowserRecoveryConcurrency=1)
+    config = default_gamedevmap_config(activeAuditBrowserRecoveryConcurrency=1)
     browser_candidates = [
         {
             "name": "Browser Studio browser recovery",
@@ -113,7 +103,7 @@ def test_gamedevmap_validated_static_queue_cap_override_expands_default_static_c
     with workspace_tmpdir("gamedevmap-static-queue-cap") as root:
         with override_discovery_runtime(root, studio_seeds=[], static_candidates=[]) as paths:
             config = discovery_config_without_generator_stages(
-                gamedevmap=_config(validatedStaticQueueCap=25)["gamedevmap"]
+                gamedevmap=default_gamedevmap_config(validatedStaticQueueCap=25)["gamedevmap"]
             )
             config["autoApproveHealthyPendingOnComplete"] = False
             _write_artifact(
@@ -163,7 +153,9 @@ def test_gamedevmap_validated_static_promotion_can_be_disabled() -> None:
 def test_gamedevmap_audit_summary_is_written_to_discovery_report() -> None:
     with workspace_tmpdir("gamedevmap-audit-report-summary") as root:
         with override_discovery_runtime(root, studio_seeds=[], static_candidates=[]):
-            config = discovery_config_without_generator_stages(gamedevmap=_config()["gamedevmap"])
+            config = discovery_config_without_generator_stages(
+                gamedevmap=default_gamedevmap_config()["gamedevmap"]
+            )
             config["autoApproveHealthyPendingOnComplete"] = False
             # This test asserts the fixture artifact's own summary, so the saved
             # browser-queue drain must not rewrite it.
@@ -201,7 +193,9 @@ def test_gamedevmap_audit_summary_is_written_to_discovery_report() -> None:
 def test_gamedevmap_discovery_reuses_active_audit_artifact() -> None:
     with workspace_tmpdir("gamedevmap-active-audit-reuse") as root:
         with override_discovery_runtime(root, studio_seeds=[], static_candidates=[]):
-            config = discovery_config_without_generator_stages(gamedevmap=_config()["gamedevmap"])
+            config = discovery_config_without_generator_stages(
+                gamedevmap=default_gamedevmap_config()["gamedevmap"]
+            )
             _write_artifact(
                 root / "gamedevmap-active-source-dry-run.json",
                 config=config,
