@@ -291,9 +291,8 @@ function numericOrZero(value) {
 // ponytail: plain-language caption for the end-user Jobs page, and the only
 // caption formatter the Jobs page has. It is deliberately poor in information:
 // a human phase name, a count, and a rough ETA, never more than three segments.
-// docs/archive/0.2.0-deferred-desktop-ux-polish-plan.md records the
-// decision ("Progress copy should use user-facing stages"; "Admin remains the
-// canonical place for detailed pipeline diagnostics").
+// Decision: "Progress copy should use user-facing stages"; "Admin remains the
+// canonical place for detailed pipeline diagnostics".
 //
 // The technical formatter that used to live here (formatBlockingTaskProgressLabel
 // and its fetch/discovery/pipeline caption helpers) was deleted once the button

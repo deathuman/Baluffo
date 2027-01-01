@@ -44,7 +44,7 @@ Key details:
 - **Sync routes:** `POST /sync/pull` and `POST /sync/push` are async-first. The default body starts the tracked task (`/tasks/run-sync-pull` / `/tasks/run-sync-push` behave the same) and returns `{started, task, action}`, so the request thread never holds a remote transfer; a sync task already running answers 409. `{"inline": true}` keeps the synchronous run for scripted callers such as the packaged sync rehearsal. The push `dryRun` preview stays synchronous because it returns the comparison.
 - **Runtime history:** after the runtime-storage M3 cutover, sync task events and final sync-run rows are mirrored into SQLite `task_events` and `sync_runs`; compatibility JSON timing/live-task exports remain present.
 
-Current storage and runtime authority behavior is canonical in [`storage-contract.md`](storage-contract.md). The completed rollout history is archived in [`archive/runtime-storage-and-sync-architecture-plan.md`](archive/runtime-storage-and-sync-architecture-plan.md).
+Current storage and runtime authority behavior is canonical in [`storage-contract.md`](storage-contract.md). Git history holds the completed rollout record.
 
 ## GitHub API versioning
 

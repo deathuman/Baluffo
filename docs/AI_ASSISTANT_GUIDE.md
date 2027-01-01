@@ -24,14 +24,13 @@ This is not a React/Vite app and not a cloud backend.
 
 1. This guide
 2. [`architecture-ai-map.md`](architecture-ai-map.md) only when you need task-to-files routing, ownership detail, or compatibility-surface classification
-3. [`archive/initial_findings-2026-08-20.md`](archive/initial_findings-2026-08-20.md) (archived 2026-05-17 inventory; 16 splits now done) when checking historical refactoring provenance for jobs/fetcher consolidation or dead-code triage
-4. One matching contract or workflow doc:
+3. One matching contract or workflow doc:
    - [`DATA_CONTRACT.md`](DATA_CONTRACT.md)
    - [`admin-bridge-api.md`](admin-bridge-api.md)
    - [`fetcher-runtime-contracts.md`](fetcher-runtime-contracts.md)
    - [`testing.md`](testing.md)
    - [`LOCAL_SETUP.md`](LOCAL_SETUP.md)
-5. [`AGENTS.md`](../AGENTS.md) only for repo guardrails and prompt-routing rules
+4. [`AGENTS.md`](../AGENTS.md) only for repo guardrails and prompt-routing rules
 
 Do not load archive docs by default. Retired cleanup/refactor detail now lives primarily in git history; the active routing docs are the primary source for current ownership.
 

@@ -45,7 +45,7 @@ Active docs should start with a compact metadata block using this order:
 
 `Last updated` is a marker, not a log: a date and, at most, one short clause about what moved. **Replace** the previous marker instead of appending to it. Do not carry old entries forward as `earlier, …` chains, `same day: …` lists, or pasted evidence — git holds the sequence, and a routing page that records its own history charges every reader for it. This is the same rule as [Logging and History](#logging-and-history): routine doc-maintenance history stays in git. [`INDEX.md`](INDEX.md), the page every task loads first, is capped at 300 characters by a guardrail; only the index is gated, but keep every other doc's marker to the same shape.
 
-Archive docs should stay rare and short. Use [`archive/README.md`](archive/README.md) for retired cleanup/refactor context and git history for detailed provenance instead of reintroducing long historical logs.
+Archive docs should stay rare and short. Use git history for retired cleanup/refactor provenance and keep [`archive/README.md`](archive/README.md) as a short pointer instead of reintroducing long historical logs.
 
 Active refactor plans, planning templates, and follow-up trackers belong in [`plans/`](plans/). Dated failure snapshots, evidence notes, and validation snapshots belong in [`snapshots/`](snapshots/). Retired records remain in [`archive/`](archive/).
 

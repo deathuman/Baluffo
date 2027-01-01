@@ -102,4 +102,4 @@ For most coding tasks, load only this minimal set:
 
 ## Archive
 
-Historical archive detail is intentionally trimmed for this personal project: [`archive/README.md`](archive/README.md) lists what was retired, and dated records stay in [`snapshots/`](snapshots/). Load either only when a task explicitly needs historical material, not for current behavior; git history holds the detail.
+Historical archive detail is intentionally trimmed for this personal project: git history holds retired plans, [`archive/README.md`](archive/README.md) is a short pointer, and dated records stay in [`snapshots/`](snapshots/). Load either only when a task explicitly needs historical material, not for current behavior.

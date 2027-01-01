@@ -4,7 +4,7 @@
 > - **Use this when:** checking what the first lifecycle UX slice exposed after dedup readiness passed
 > - **Canonical for:** lifecycle UX implementation evidence for the first read-only labels and filters
 > - **Not canonical for:** lifecycle retention policy, dedup merge rules, cleanup, or Saved-job persistence
-> - **Then inspect:** [`../archive/read-only-lifecycle-ux-closeout.md`](../archive/read-only-lifecycle-ux-closeout.md), [`../source-policy-runbook.md`](../source-policy-runbook.md), and [`../DATA_CONTRACT.md`](../DATA_CONTRACT.md)
+> - **Then inspect:** [`../source-policy-runbook.md`](../source-policy-runbook.md) and [`../DATA_CONTRACT.md`](../DATA_CONTRACT.md)
 > - **Last updated:** 2026-05-03
 
 ## Gate Input
