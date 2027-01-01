@@ -49,7 +49,7 @@ def test_extract_citations_keeps_a_worktree_target_without_its_commit() -> None:
             ],
         ),
         (
-            "python scripts/audit_jobs_sanitizer.py --input-csv "
+            "python scripts/jobs_artifact_quality_gate.py --input-csv "
             "_out/latest/build/portable/ship/data/jobs-unified.csv --report-json "
             "_out/latest/build/portable/ship/data/jobs-fetch-report.json",
             [

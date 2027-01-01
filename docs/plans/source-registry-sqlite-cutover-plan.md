@@ -18,8 +18,10 @@ Everything that can run locally runs locally. The deployed data directory is the
 thing this machine does not have, and the plan does not wait on it. The agent does not
 open a host session, load an image on the host, or run a remote check.
 
-The deployed `0.3.080` image already carries
-`scripts/source_registry_sqlite_seed.py`, so the window does not need a new release. A
+The deployed `0.3.080` image carried
+`scripts/source_registry_sqlite_seed.py`, so the window did not need a new release.
+The seed script was retired from `main` after the 2026-12-12 cutover; it remains in
+the `0.3.080` image and git history, and the remaining open work does not use it. A
 release push alone does not run the seed or the flip.
 
 The 13-row registry apply stays separate. `tools/phase1_route_truth_check.py` has not
@@ -332,6 +334,9 @@ database by hand.
     missing or unreadable backup stops the cutover.
 
 ## Ordered stages
+
+> The seed tool referenced by the completed stages below was retired from `main`
+> after the 2026-12-12 window; it remains in the `0.3.080` image and git history.
 
 ### Local (done; repeat after any image or code change)
 
