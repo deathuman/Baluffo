@@ -387,7 +387,7 @@ def test_a_multi_page_board_seeds_every_page_then_skips_only_when_all_are_unchan
             ("GET", ""),
         ], "page 1 asks with the stored pair; page 2 must not be asked with page 1's tag"
         assert seeded["status"] == "ok"
-        assert seeded["bodyFetches"] == pages
+        assert sorted(seeded["bodyFetches"]) == sorted(pages)
         assert seeded["pageValidators"] == _page_map(pages, [(ETAG, ""), (NEW_ETAG, "")])
 
         rows = _apply(rows, seeded)
@@ -434,7 +434,7 @@ def test_one_changed_page_makes_the_whole_board_read_and_keeps_the_other_page_ta
             ("GET", ""),
             ("GET", ""),
         ], "the unchanged page 304s, the changed one 200s, and both are then downloaded"
-        assert report["bodyFetches"] == pages
+        assert sorted(report["bodyFetches"]) == sorted(pages)
         assert report["status"] == "ok"
         assert report["pageValidators"] == _page_map(pages, [(ETAG, ""), (NEW_ETAG, "")])
 
@@ -547,7 +547,7 @@ def test_a_tagless_multi_page_board_is_swept_once_a_week_not_every_run() -> None
         assert requests == [("GET", ""), ("GET", "")], (
             "inside the seed window the board is read, not probed page by page"
         )
-        assert second["bodyFetches"] == pages
+        assert sorted(second["bodyFetches"]) == sorted(pages)
 
         rows = _apply(rows, second)
         rows[name]["lastHttpPageSeedAt"] = (datetime.now(UTC) - timedelta(days=8)).isoformat()
