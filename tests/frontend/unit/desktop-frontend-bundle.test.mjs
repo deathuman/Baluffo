@@ -298,7 +298,7 @@ test("every packaged page boots the desktop composition without the browser clie
     assert.doesNotMatch(
       source,
       /IndexedDB open failed\./,
-      `${page.name} still bundles the browser local-data client`
+      `${page.name} still bundles browser-local storage code`
     );
     // The other half of the split: the packaged shell must keep the window's
     // heartbeat and close signals, which the hosted composition drops.
@@ -310,13 +310,13 @@ test("every packaged page boots the desktop composition without the browser clie
   }
 });
 
-test("the desktop composition guard rejects the browser and hosted compositions", () => {
+test("the desktop composition guard rejects the dev and hosted compositions", () => {
   assert.deepEqual(
     assertDesktopComposition({ pageName: "jobs", pageInputs: ["frontend/jobs/page-entry.js"] }),
     undefined
   );
   for (const module of [
-    "frontend/shared/local-data/browser-client.js",
+    "frontend/shared/local-data/app-client.js",
     "frontend/shared/local-data/app-client.container.js"
   ]) {
     assert.ok(DESKTOP_UNREACHABLE_MODULES.includes(module));

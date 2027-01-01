@@ -10,21 +10,6 @@ import {
   importFresh
 } from "./helpers/browser-test-helpers.mjs";
 
-function setupBrowserGlobals() {
-  const localStorage = createStorageMock();
-  const sessionStorage = createStorageMock();
-  const indexedDb = { open() { throw new Error("unexpected IndexedDB open"); } };
-  global.localStorage = localStorage;
-  global.indexedDB = indexedDb;
-  global.window = {
-    indexedDB: indexedDb,
-    localStorage,
-    sessionStorage,
-    addEventListener: () => {},
-    prompt: () => "Test User"
-  };
-}
-
 function setupDesktopGlobals() {
   const localStorage = createStorageMock();
   const sessionStorage = createStorageMock();
@@ -102,25 +87,6 @@ test("assertLocalDataRuntime rejects missing required methods", () => {
     () => assertLocalDataRuntime({ APPLICATION_STATUSES: [] }, "test runtime"),
     /missing methods/i
   );
-});
-
-test("browser local-data client conforms to shared runtime contract", async () => {
-  setupBrowserGlobals();
-  const { initBrowserLocalDataClient } = await importFresh(
-    "../../../frontend/shared/local-data/browser-client.js",
-    { relativeTo: import.meta.url }
-  );
-  const api = initBrowserLocalDataClient();
-
-  assert.equal(assertLocalDataRuntime(api, "browser runtime"), api);
-  for (const methodName of LOCAL_DATA_RUNTIME_METHODS) {
-    assert.equal(typeof api[methodName], "function", `browser runtime missing ${methodName}`);
-  }
-  assert.deepEqual(api.APPLICATION_STATUSES, ["bookmark", "applied", "interview_1", "interview_2", "offer", "rejected"]);
-  assert.equal(api.getAttachmentOpenUrl("u1", "job_1", "att_1"), "");
-  assert.equal(api.getAttachmentDownloadUrl("u1", "job_1", "att_1"), "");
-  assert.equal(api.getBackupExportUrl("u1"), "");
-  assert.equal(global.window.JobAppLocalData, api);
 });
 
 test("desktop local-data client conforms to shared runtime contract", async () => {

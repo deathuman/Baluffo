@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { runExportBackup } from "../../../frontend/saved/app/backup.js";
 
 function installDom() {
@@ -138,4 +139,11 @@ test("direct export shows an error and starts no download when fetch fails", asy
   assert.deepEqual(toasts, [
     { message: "Could not export backup.", tone: "error", options: undefined }
   ]);
+});
+
+test("Saved Jobs include attachments checkbox is checked by default", () => {
+  const html = readFileSync(new URL("../../../saved.html", import.meta.url), "utf8");
+  const tag = html.match(/<input[^>]*id="export-include-files"[^>]*>/);
+  assert.ok(tag);
+  assert.match(tag[0], /\bchecked\b/);
 });

@@ -10,9 +10,9 @@ import {
 // `?desktop=1&bridgePort=...` and the packaged server is the bridge, so the data
 // lives outside the page here too; `runtime.desktop` in the served
 // `frontend-runtime-config.js` is the other half of that contract. Importing
-// this module instead of the dispatcher is what keeps the browser (IndexedDB)
-// client out of the packaged pages, and `desktop-client.js` is what keeps the
-// window heartbeat and close signals in.
+// this module instead of the dispatcher keeps dev-only code out of the packaged
+// pages, and `desktop-client.js` is what keeps the window heartbeat and close
+// signals in.
 window.__baluffoModuleLoading = true;
 window.__baluffoRuntimeMode = "desktop";
 window.__baluffoDesktopMode = true;

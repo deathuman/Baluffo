@@ -2,7 +2,7 @@
 
 > - **Status:** Active
 > - **Use this when:** you need the current local-first storage model, sign-in behavior, backup flow, or the smallest command set
-> - **Canonical for:** browser-local vs desktop-local behavior, local-data routing, and local runtime setup
+> - **Canonical for:** desktop-local and container-local behavior, local-data routing, and local runtime setup
 > - **Not canonical for:** release sequencing or the full verification matrix
 > - **Then inspect:** [`DATA_CONTRACT.md`](DATA_CONTRACT.md), [`admin-bridge-api.md`](admin-bridge-api.md), [`testing.md`](testing.md), and [`RELEASE.md`](RELEASE.md) as needed
 > - **Last updated:** 2026-12-20
@@ -11,22 +11,17 @@
 
 | Mode | Runtime | Storage owner |
 |------|---------|---------------|
-| Browser pages | Static site only | Browser `localStorage` + IndexedDB |
-| Desktop / launcher | Local site + local bridge | Bridge-backed file store under the configured data root |
+| Desktop / launcher / container | Local site + local bridge | Bridge-backed file store under the configured data root |
 
 ## Storage model
 
-### Browser-local mode
-- Profiles/session live in `localStorage`.
-- Saved jobs, notes, and attachment metadata live in IndexedDB database `baluffo_jobs_local`.
-- Browser mode is local-only and does not require the bridge.
-
-### Desktop-local mode
+### Desktop and container local mode
 - Repo/source profiles live in `data/local-user-data/profiles.json`.
 - Windows packaged profiles live in `%APPDATA%\Baluffo\local-user-data\profiles.json`.
 - Linux packaged profiles live in `~/.local/share/Baluffo/local-user-data/profiles.json`.
 - Current sessions and per-user data live under the same configured `local-user-data` root.
-- Desktop pages read/write local data through `/desktop-local-data/*`, not browser IndexedDB/localStorage.
+- Desktop and container pages read/write local data through `/desktop-local-data/*` (or the same-origin bridge routes), not browser-local storage.
+- Browser-local storage mode was removed; repo development pages need a local bridge (`?desktop=1`).
 - Windows packaged desktop keeps session/browser transient state under `%LOCALAPPDATA%\Baluffo\`. Linux uses `~/.cache/Baluffo/`. Legacy packaged `ship\data\` is copied into the data root on first launch when no completed migration report exists.
 
 ## Code routing
@@ -38,7 +33,6 @@
 ## Sign-in behavior
 
 - Guest browsing works in Jobs, but seen/saved persistence requires signing in.
-- Browser mode can create or re-use a local profile in-browser.
 - Desktop mode loads existing local profiles first through `GET /desktop-local-data/profiles`.
 - If desktop profile loading fails, the flow is explicit `Retry` / `Create new profile` / `Cancel`; it does not silently guess an existing profile from blind text entry.
 

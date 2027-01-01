@@ -99,7 +99,6 @@ def test_bundle_contains_runtime_assets_and_seeded_runtime_data_only(
         assert (version_root / "frontend-runtime-config.js").exists()
         assert (version_root / "frontend" / "shared" / "local-data" / "app-client.js").exists()
         assert (version_root / "frontend" / "shared" / "local-data" / "desktop-client.js").exists()
-        assert (version_root / "frontend" / "shared" / "local-data" / "browser-client.js").exists()
         assert (version_root / "frontend" / "shared" / "config" / "admin-config.js").exists()
         assert (version_root / "frontend" / "jobs" / "state.js").exists()
         assert (version_root / "frontend" / "jobs" / "parsing-utils.js").exists()

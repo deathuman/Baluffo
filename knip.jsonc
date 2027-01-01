@@ -30,7 +30,6 @@
     "frontend/**/*.js",
     "frontend/shared/config/admin-config.js",
     "frontend/shared/local-data/app-client.js",
-    "frontend/shared/local-data/browser-client.js",
     "frontend/shared/local-data/desktop-client.js",
     "frontend/jobs/parsing-utils.js",
     "frontend/jobs/state.js",

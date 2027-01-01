@@ -1,4 +1,4 @@
-export function hashFNV1a(input) {
+function hashFNV1a(input) {
   let hash = 2166136261;
   for (let i = 0; i < input.length; i++) {
     hash ^= input.charCodeAt(i);
@@ -7,7 +7,7 @@ export function hashFNV1a(input) {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
-export function sanitizeJobUrl(url) {
+function sanitizeJobUrl(url) {
   if (!url) return "";
   try {
     const parsed = new URL(url);
@@ -38,24 +38,4 @@ export function generateJobKey(job) {
 export function buildAttachmentPath(uid, jobKey, filename) {
   const base = `users/${uid}/saved_jobs/${jobKey}`;
   return filename ? `${base}/${filename}` : `${base}/`;
-}
-
-export function nowIso() {
-  return new Date().toISOString();
-}
-
-export function normalizeSectorValue(sector, companyType = "") {
-  const raw = String(sector || "").trim();
-  const lower = raw.toLowerCase();
-  if (lower === "game" || lower === "game company" || lower === "gaming") return "Game";
-  if (lower === "tech" || lower === "tech company" || lower === "technology") return "Tech";
-  const ct = String(companyType || "").trim().toLowerCase();
-  if (ct === "game" || ct === "game company") return "Game";
-  if (ct === "tech" || ct === "tech company") return "Tech";
-  return raw || "Tech";
-}
-
-export function normalizeCustomSourceLabel(label) {
-  const text = String(label || "").trim();
-  return text || "Personal";
 }

@@ -209,7 +209,6 @@ and `cooldown` / `auto-disabled` refuse only the automatic start, so the panel's
 
 | Possible Cause | Solution |
 |----------------|----------|
-| Browser mode: IndexedDB issue | Check browser console for IndexedDB errors |
 | Desktop mode: file permissions | Ensure the configured data root is writable (`data/local-user-data/` for repo/source runs, `%APPDATA%\Baluffo\local-user-data\` for Windows packaged desktop) |
 | Guest mode | Sign in if you want seen/saved job state to persist; guest browsing is intentionally non-persistent |
 

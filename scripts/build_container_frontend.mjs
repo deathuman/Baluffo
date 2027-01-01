@@ -136,7 +136,7 @@ export function createJobsDesktopUpdateSurface() {
 
 // Modules a container page must never reach. The compositions keep them out by
 // construction -- the hosted page imports `app-client.container.js`, which
-// imports neither the browser client nor the desktop session -- but a page module
+// imports neither the dev dispatcher nor the desktop session -- but a page module
 // could still import one directly (a page helper reaching for
 // `desktop-client.js` is the easy mistake), and the page would keep working while
 // carrying the code. Rendered as a build failure instead.
@@ -144,9 +144,7 @@ export const CONTAINER_UNREACHABLE_MODULES = [
   "frontend/shared/local-data/app-client.js",
   "frontend/shared/local-data/app-client.desktop.js",
   "frontend/shared/local-data/desktop-client.js",
-  "frontend/shared/local-data/browser-client.js",
-  "frontend/shared/local-data/desktop/lifecycle-session.js",
-  "frontend/local-data/indexeddb-adapter.js"
+  "frontend/shared/local-data/desktop/lifecycle-session.js"
 ];
 
 export function assertContainerComposition({ pageName, pageInputs = [] }) {

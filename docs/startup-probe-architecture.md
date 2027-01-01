@@ -457,8 +457,8 @@ Each builder passes the composition as a synthetic entry (`pageEntrySource`,
 esbuild `stdin`), so a shipped artifact is one composition plus one body.
 `app-client.js` is development-only. `assertContainerComposition` and
 `assertDesktopComposition` read the metafile of every page and fail the build if a
-page reaches the other runtime's modules (`app-client.js`, `browser-client.js`,
-`desktop-client.js`, `lifecycle-session.js`, `indexeddb-adapter.js`);
+page reaches the other runtime's composition or modules (`app-client.js`,
+`desktop-client.js`, `lifecycle-session.js`);
 `frontend_structure_guardrails.mjs` checks the same boundary in source.
 
 ### Hoist and first-render request order

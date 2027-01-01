@@ -73,13 +73,11 @@ export const PAGES = [
   }
 ];
 
-// Modules a packaged page must never reach: the offline client, and the hosted
-// or dev compositions that would bring it along.
+// Modules a packaged page must never reach: the dev dispatcher and the hosted
+// composition that would bring bridge-only runtime code along.
 export const DESKTOP_UNREACHABLE_MODULES = [
   "frontend/shared/local-data/app-client.js",
-  "frontend/shared/local-data/app-client.container.js",
-  "frontend/shared/local-data/browser-client.js",
-  "frontend/local-data/indexeddb-adapter.js"
+  "frontend/shared/local-data/app-client.container.js"
 ];
 
 export function assertDesktopComposition({ pageName, pageInputs = [] }) {

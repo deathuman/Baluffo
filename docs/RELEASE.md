@@ -236,7 +236,7 @@ Runtime notes:
 - The executable starts the local static site and admin bridge in the background.
 - Desktop runtime waits for `jobs.html` and `/ops/health` readiness before opening the window.
 - Child processes shut down with the desktop window.
-- Desktop local data uses the bridge-backed file store instead of browser-local IndexedDB/localStorage.
+- Desktop local data uses the bridge-backed file store instead of page-local browser storage.
 - The shipped `packaging\github-app-sync-config.json` must stay portable in the artifact (`embedded` or an explicitly approved `passphrase` flow), never `machine`.
 
 Portable desktop in-app update flow:

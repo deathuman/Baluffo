@@ -160,19 +160,7 @@ test("the container jobs asset excludes the desktop-only update surface", async 
   });
 });
 
-test("every container page drops the browser local-data stack", async () => {
-  // The IndexedDB client is unreachable in container mode (the server always
-  // serves `mode: "container", localDataMode: "bridge"`). A literal from the
-  // adapter the minifier cannot rename is the probe: its absence means the whole
-  // subtree is gone, and the hosted composition in the graph is why.
-  assert.match(
-    await readFile(
-      new URL("../../../frontend/local-data/indexeddb-adapter.js", import.meta.url),
-      "utf8"
-    ),
-    /IndexedDB open failed\./
-  );
-
+test("every container page keeps bridge local data and carries no browser-local storage code", async () => {
   for (const pageConfig of PAGES) {
     await buildPageInTemp(pageConfig, async ({ page, outDir }) => {
       const sources = [
@@ -183,7 +171,7 @@ test("every container page drops the browser local-data stack", async () => {
       assert.doesNotMatch(
         bundle,
         /IndexedDB open failed\./,
-        `${page.name} still bundles the IndexedDB adapter`
+        `${page.name} still bundles browser-local storage code`
       );
       assert.equal(page.composition, CONTAINER_COMPOSITION);
       // Container pages do keep the bridge client: that is the local-data path
@@ -207,7 +195,7 @@ test("the container build rejects a page that carries another runtime's composit
     }),
     undefined
   );
-  for (const module of [session, devDispatcher, "frontend/local-data/indexeddb-adapter.js"]) {
+  for (const module of [session, devDispatcher]) {
     assert.ok(CONTAINER_UNREACHABLE_MODULES.includes(module));
     assert.throws(
       () => assertContainerComposition({ pageName: "saved", pageInputs: [module] }),

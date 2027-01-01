@@ -220,7 +220,7 @@ RISK_MARKERS = [
         "path": "frontend/local-data/",
         "label": "Local Data",
         "risk": "contracts",
-        "note": "Local storage and profile management. Saved-job contracts must stay compatible.",
+        "note": "Shared local-data helpers and runtime contract. Saved-job contracts must stay compatible.",
     },
     {
         "path": "src/bridge/ops_health.py",

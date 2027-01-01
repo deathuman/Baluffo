@@ -9,7 +9,7 @@ import {
 // The hosted composition. A container deployment serves every page with
 // `runtime: {mode: "container", localDataMode: "bridge"}`
 // (`render_container_runtime_config_js`), so the runtime is known here rather
-// than detected: no browser (IndexedDB) branch and no desktop session lifecycle
+// than detected: no dev-dispatcher branch and no desktop session lifecycle
 // is imported at all. `app-client.js` stays the development dispatcher, and
 // `app-client.desktop.js` is the packaged app's composition.
 window.__baluffoModuleLoading = true;

@@ -622,7 +622,6 @@ move, and they were previously recorded only in a retired plan:
 - **Update this document** when saved-row fields, backup payloads, activity details, or local-data route payloads change. The implementation and its tests are canonical over any prose summary.
 - **Update Pydantic schemas** in `src/core/schemas.py` when desktop payload schemas change.
 - **Update frontend typedefs** in `frontend/shared/types.js` when frontend-facing shapes change.
-- **Bump `DB_VERSION` only when IndexedDB migration behavior changes** — not for a field addition that needs no migration.
 - **Bump `BACKUP_SCHEMA_VERSION` only when the export/import shape changes in a way new clients should distinguish.**
 - **Keep backup import tolerant** across older versions. v1/v2/v3 rows normalize into split `pipelinePhase`/`outcomeStatus` tracking on import.
 - **Keep `applicationStatus` as a derived compatibility mirror** until compatibility callers are intentionally removed.
@@ -644,7 +643,7 @@ The saved-job removal policy is also fixed, and it outlived the plan that decide
 
 ### 2.6 Stable JS runtime contract
 
-The canonical browser/desktop local-data runtime surface is defined by `frontend/local-data/runtime-contract.js`. `window.JobAppLocalData` in desktop mode must satisfy `LOCAL_DATA_RUNTIME_METHODS` exactly.
+The canonical bridge local-data runtime surface is defined by `frontend/local-data/runtime-contract.js`. `window.JobAppLocalData` in desktop and container modes must satisfy `LOCAL_DATA_RUNTIME_METHODS` exactly.
 
 Stable method groups:
 

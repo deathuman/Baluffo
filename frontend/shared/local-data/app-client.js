@@ -1,7 +1,6 @@
 window.__baluffoModuleLoading = true;
 console.log("[baluffo] frontend/shared/local-data/app-client.js: module script loading...");
 
-import { initBrowserLocalDataClient } from "./browser-client.js";
 import {
   awaitDesktopBootstrap,
   getBridgeBootstrapStats,
@@ -20,10 +19,8 @@ import {
 
 // The development dispatcher. The shipped pages do not use it: the container
 // build boots `app-client.container.js` and the desktop build boots
-// `app-client.desktop.js`, so each one omits the branch it can never take. This
-// module keeps a repo page working both ways -- plain browser mode against
-// IndexedDB, and `?desktop=1` against a bridge -- which is what developing the
-// pages needs.
+// `app-client.desktop.js`. Repo pages need a local bridge (`?desktop=1`) because
+// browser-local storage mode was removed.
 try {
   bindStartupProbeErrorHandlers();
   window.__baluffoInitErrors = window.__baluffoInitErrors || [];
@@ -45,12 +42,8 @@ if (window.__baluffoBridgeLocalDataMode) {
     }
   });
 } else {
-  try {
-    initBrowserLocalDataClient();
-    window.__baluffoLocalDataLoaded = true;
-    console.log("[baluffo] Browser local data initialized successfully");
-  } catch (err) {
-    console.error("[baluffo] Browser local data init failed:", err);
-    window.__baluffoInitErrors.push(err);
-  }
+  const message =
+    "[baluffo] Browser-local mode was removed. Start the local bridge and open this page with ?desktop=1&bridgePort=8877&bridgeHost=127.0.0.1.";
+  console.error(message);
+  window.__baluffoInitErrors.push(new Error(message));
 }

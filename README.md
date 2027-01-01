@@ -52,7 +52,7 @@ Add `https://github.com/deathuman/Baluffo` as a community app store in Umbrel, t
 
 | 🔍 Smart Filtering | 💾 Save & Track | ⚡ Fast & Local | 🎮 Game Dev Focus |
 |---|---|---|---|
-| Filter by region, work type, city, sector, profession, and text search | Save jobs with notes, reminders, activity history, and custom entries | Desktop data is local-first and bridge-backed, with browser-mode fallbacks | Curated for game industry roles from studios worldwide |
+| Filter by region, work type, city, sector, profession, and text search | Save jobs with notes, reminders, activity history, and custom entries | Desktop data is local-first and bridge-backed | Curated for game industry roles from studios worldwide |
 
 | 🌍 Region-Aware | 📦 Backup & Restore | 🛠️ Source Management | 🖥️ Desktop Releases |
 |---|---|---|---|
@@ -70,13 +70,14 @@ Add `https://github.com/deathuman/Baluffo` as a community app store in Umbrel, t
 - **Frontend:** plain HTML/CSS/JavaScript with native ES modules (no framework)
 - **Backend:** Python bridge, jobs pipeline, source discovery, and release tooling
 - **Desktop:** Windows portable EXE/ZIP and Linux AppImage built from the ship bundle
-- **Storage:** browser-mode localStorage + IndexedDB; desktop-mode bridge-backed file storage
+- **Storage:** bridge-backed file storage for desktop/container local data; browser storage only for feed cache and UI settings
 
 ### Quick Development Setup
 
 ```powershell
-# Serve locally + start admin bridge (recommended)
-npm run dev:bridge
+# Start the local site and bridge in two terminals (repo root)
+python tools/dev_site_server.py --port 8080 --directory .
+python src/admin_bridge.py --port 8877 --data-dir _out/local-rehearsal/web
 
 # Generate jobs feed
 npm run dev:pipeline
@@ -109,11 +110,11 @@ npm run dev:pipeline
 .
 |- *.html                    # Page entry points (jobs.html, saved.html, admin.html)
 |- frontend/                  # ES module frontend code
-|  |- shared/                 # Shared UI components, desktop/browser local-data clients, config, state hub
+|  |- shared/                 # Shared UI components, bridge local-data clients, config, state hub
 |  |- jobs/                   # Jobs browser page and feed/filter runtime
 |  |- saved/                  # Saved jobs page, tracking UI, notes, attachments, backup helpers
 |  |- admin/                  # Admin console page
-|  |- local-data/             # Browser IndexedDB adapter
+|  |- local-data/             # Shared local-data helpers and runtime contract
 |- .tmp/                      # Repo-owned temp roots (pytest, Playwright, packaged smoke probes)
 |- src/
 |  |- jobs_fetcher.py         # Build unified jobs feed

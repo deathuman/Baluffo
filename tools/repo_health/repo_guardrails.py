@@ -567,7 +567,6 @@ def check_repo_root_structure() -> list[str]:
     required_frontend_owners = (
         "frontend/shared/config/admin-config.js",
         "frontend/shared/local-data/app-client.js",
-        "frontend/shared/local-data/browser-client.js",
         "frontend/shared/local-data/desktop-client.js",
         "frontend/jobs/state.js",
         "frontend/jobs/parsing-utils.js",

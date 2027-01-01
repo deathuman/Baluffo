@@ -586,19 +586,18 @@ test("cleanup structure: desktop local-data client stays a thin root", () => {
   );
 });
 
-test("cleanup structure: the bridge client never reaches the browser or desktop session code", () => {
+test("cleanup structure: the bridge client never reaches the desktop session or dev dispatcher code", () => {
   // This module is the hosted composition's whole local-data surface. If it ever
-  // imports the browser client or the session lifecycle, both runtimes pay for
-  // the other one again -- the build guards catch it only after someone builds.
+  // imports the desktop session or dev dispatcher, both runtimes pay for the
+  // other one again -- the build guards catch it only after someone builds.
   const rel = path.join("frontend", "shared", "local-data", "bridge-client.js");
   const source = fs.readFileSync(repoPath(rel), "utf8");
   const imports = readImports(rel);
 
   for (const specifier of [
-    "./browser-client.js",
     "./desktop-client.js",
     "./desktop/lifecycle-session.js",
-    "../local-data/indexeddb-adapter.js"
+    "./app-client.js"
   ]) {
     assert.equal(imports.includes(specifier), false, `${rel} must not import ${specifier}`);
   }
@@ -613,11 +612,11 @@ test("cleanup structure: shipped compositions own one runtime each", () => {
   const desktop = readImports(path.join(root, "app-client.desktop.js"));
 
   assert.equal(container.includes("./bridge-client.js"), true);
-  for (const forbidden of ["./browser-client.js", "./desktop-client.js", "./app-client.js"]) {
+  for (const forbidden of ["./desktop-client.js", "./app-client.js"]) {
     assert.equal(container.includes(forbidden), false, `the hosted composition must not import ${forbidden}`);
   }
   assert.equal(desktop.includes("./desktop-client.js"), true);
-  for (const forbidden of ["./browser-client.js", "./bridge-client.js", "./app-client.js"]) {
+  for (const forbidden of ["./bridge-client.js", "./app-client.js"]) {
     assert.equal(desktop.includes(forbidden), false, `the desktop composition must not import ${forbidden}`);
   }
 
