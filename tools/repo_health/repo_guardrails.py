@@ -590,7 +590,6 @@ def check_repo_root_structure() -> list[str]:
         "scripts/run_startup_probe_pair.py": 'PAIR_ARTIFACT_ROOT = ROOT / ".tmp" / "packaged-desktop-smoke-pair"',
         "tests/helpers/temp_paths.py": '.tmp" / "pytest',
         "src/packaged_desktop_smoke.py": '.tmp" / "packaged-desktop-smoke',
-        "probes/packaged_desktop_double_launch_probe.py": '.tmp" / "probes" / "double-launch',
         "tests/frontend/packaged-desktop-smoke.mjs": ".tmp/packaged-desktop-smoke/",
         "tests/frontend/packaged-desktop-smoke.first-run-jobs.mjs": ".tmp/packaged-desktop-smoke/",
         "tests/frontend/packaged-desktop-smoke.jobs-pipeline.mjs": ".tmp/packaged-desktop-smoke/",
