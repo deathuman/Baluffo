@@ -645,7 +645,7 @@ A retention manifest names the trees and delete paths explicitly:
 - Real shard files must own real tests. Do not hide test functions inside giant imported `_cases.py` containers.
 - Shared helpers should stay local to the test family and helper-only. Prefer `_helpers.py`, `conftest.py`, or a focused helper module over a broad test utility barrel.
 - Do not add root pytest fixtures for single-family setup. Keep source-sync, admin, bridge, jobs, and static-adapter helpers in their nearest test family unless they are truly universal.
-- Large fixture files under `tests/fixtures/` must be referenced by at least one test or helper, or explicitly listed with a reason in `tools/repo_health/fixture_reference_allowlist.json`; `npm run lint:repo-guardrails` treats unreferenced fixtures as failures.
+- Large fixture files under `tests/fixtures/` must be referenced by at least one test or helper; `npm run lint:repo-guardrails` treats unreferenced fixtures as failures.
 - Extract data and repeated setup into helpers, but keep behavioral assertions in the owning test file unless the assertion itself is duplicated across multiple tests.
 - Before adding a new guard or smoke test, delete or merge any older test that already protects the same invariant.
 - Prefer seam-patched unit checks for selection, normalization, and routing logic. Keep only one intentionally slow smoke test when full execution is the behavior under test.
