@@ -7,7 +7,8 @@ import {
   getSourcePolicyReviewActions,
   renderAdminSourcePolicyReview
 } from "../../../frontend/admin/render/source-policy-review.js";
-import { UI_TOKENS, ui } from "../../../frontend/shared/ui/selectors.js";
+import { ADMIN_TOKENS } from "../../../frontend/shared/ui/tokens/admin.js";
+import { ui } from "../../../frontend/shared/ui/tokens/ui.js";
 import {
   createSelectorEl as makeEl,
   createDatasetButton as makeButton
@@ -196,8 +197,8 @@ test("admin source policy review buttons call filter and action handlers", () =>
     sourcePolicyIndex: "0"
   });
   const reviewEl = makeEl({
-    [ui(UI_TOKENS.admin.sourcePolicyFilterBtn)]: [filterButton],
-    [ui(UI_TOKENS.admin.sourcePolicyActionBtn)]: [actionButton]
+    [ui(ADMIN_TOKENS.sourcePolicyFilterBtn)]: [filterButton],
+    [ui(ADMIN_TOKENS.sourcePolicyActionBtn)]: [actionButton]
   });
   renderAdminSourcePolicyReview(reviewEl, {
     recommendations: {
@@ -339,7 +340,7 @@ test("migration link review buttons call action handler", () => {
     sourcePolicyMigrationLinkIndex: "0"
   });
   const reviewEl = makeEl({
-    [ui(UI_TOKENS.admin.sourcePolicyMigrationLinkActionBtn)]: [actionButton]
+    [ui(ADMIN_TOKENS.sourcePolicyMigrationLinkActionBtn)]: [actionButton]
   });
   renderAdminSourcePolicyReview(reviewEl, {
     providerCoverageLinkBackfill: {

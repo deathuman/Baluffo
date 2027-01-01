@@ -226,7 +226,7 @@ and `cooldown` / `auto-disabled` refuse only the automatic start, so the panel's
 |----------------|----------|
 | Busy state active | Wait for current operation (fetch/discovery) to complete |
 | JavaScript error | Check browser console for errors |
-| data-ui attribute missing | Verify element has `data-ui` attribute per the token tables in [`selectors.js`](../frontend/shared/ui/selectors.js) |
+| data-ui attribute missing | Verify element has `data-ui` attribute per the token tables in [`frontend/shared/ui/tokens/`](../frontend/shared/ui/tokens/) |
 
 ### Codex in-app browser cannot visually inspect the app
 

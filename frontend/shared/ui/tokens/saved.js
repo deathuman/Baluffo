@@ -1,6 +1,6 @@
 /**
  * @fileoverview Handles the saved page resolves.
- * Split out of `frontend/shared/ui/selectors.js` so a page bundles only the
+ * Split out of the shared selector registry so a page bundles only the
  * table it resolves instead of every page's.
  */
 

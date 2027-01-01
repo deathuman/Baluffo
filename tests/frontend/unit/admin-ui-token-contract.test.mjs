@@ -1,4 +1,4 @@
-// `admin.html` marks its DOM handles with `data-ui="<token>"`, and `UI_TOKENS.admin`
+// `admin.html` marks its DOM handles with `data-ui="<token>"`, and `ADMIN_TOKENS`
 // maps a ref name to the token value that markup must carry. Nothing validated the
 // two against each other, so five inspector handles shipped as
 // `data-ui="inspectorOverlay"` while the registry expected
@@ -18,7 +18,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { UI_TOKENS } from "../../../frontend/shared/ui/selectors.js";
+import { ADMIN_TOKENS } from "../../../frontend/shared/ui/tokens/admin.js";
+import { GLOBAL_TOKENS } from "../../../frontend/shared/ui/tokens/global.js";
+import { JOBS_TOKENS } from "../../../frontend/shared/ui/tokens/jobs.js";
+import { SAVED_TOKENS } from "../../../frontend/shared/ui/tokens/saved.js";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const read = (relative) => readFileSync(`${REPO_ROOT}${relative}`, "utf8");
@@ -55,7 +58,7 @@ test("admin markup declares the data-ui tokens the registry resolves", () => {
   // bucket is the failure this catches — unless the page's own code selects it by
   // literal string, which `bulk-actions.js` does for two of its own handles.
   const known = new Set();
-  for (const bucket of Object.values(UI_TOKENS)) {
+  for (const bucket of [GLOBAL_TOKENS, JOBS_TOKENS, SAVED_TOKENS, ADMIN_TOKENS]) {
     for (const token of Object.values(bucket)) known.add(token);
   }
   const selectedByLiteral = ["admin-bulk-busy-message", "admin-advanced-bulk-actions"];
@@ -92,7 +95,7 @@ test("admin markup declares the data-ui tokens the registry resolves", () => {
   assert.deepEqual(
     unknown,
     [],
-    `admin.html declares data-ui handles that exist in no UI_TOKENS bucket: ${unknown.join(", ")}. `
+    `admin.html declares data-ui handles that exist in no token table: ${unknown.join(", ")}. `
     + "Either the markup is misspelled or the registry is missing the token."
   );
 });
@@ -112,11 +115,11 @@ test("every admin registry token that the page uses is spelled exactly as declar
     "inspectorCloseBtn"
   ];
   for (const name of inspectorTokens) {
-    const token = UI_TOKENS.admin[name];
-    assert.ok(token, `UI_TOKENS.admin.${name} must exist`);
+    const token = ADMIN_TOKENS[name];
+    assert.ok(token, `ADMIN_TOKENS.${name} must exist`);
     assert.ok(
       declared.has(token),
-      `admin.html must carry data-ui="${token}" for UI_TOKENS.admin.${name}; `
+      `admin.html must carry data-ui="${token}" for ADMIN_TOKENS.${name}; `
       + "without it the ref resolves to null and the inspector silently does nothing."
     );
   }

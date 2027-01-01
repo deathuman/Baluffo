@@ -662,9 +662,9 @@ To decouple UI logic from presentation/styling, Baluffo uses `data-ui` attribute
 ### The Strategy
 1. **Registry**: All `data-ui` tokens MUST be registered in `frontend/shared/ui/tokens/` -- one
    table per surface (`global`, `jobs`, `saved`, `admin`), because each page bundles only the
-   tables it resolves. `frontend/shared/ui/selectors.js` is the aggregate entry point.
+   tables it resolves. Import the per-surface table you need directly.
 2. **HTML Implementation**: Elements in `.html` templates should include the attribute: `data-ui="token-name"`.
-3. **JS selection**: Use the `ui(token)` helper from `frontend/shared/ui/tokens/ui.js` (re-exported by `selectors.js`) to query elements: `document.querySelector(ui(GLOBAL_TOKENS.myToken))`.
+3. **JS selection**: Use the `ui(token)` helper from `frontend/shared/ui/tokens/ui.js` to query elements: `document.querySelector(ui(GLOBAL_TOKENS.myToken))`.
 
 ### Guidelines for AI Agents
 - **NEVER** use class names or IDs for querying if a `data-ui` attribute is available.

@@ -5,7 +5,8 @@ import {
   getMigrationLinkLinkedActions,
   renderAdminSourcePolicyReview
 } from "../../../frontend/admin/render/source-policy-review.js";
-import { UI_TOKENS, ui } from "../../../frontend/shared/ui/selectors.js";
+import { ADMIN_TOKENS } from "../../../frontend/shared/ui/tokens/admin.js";
+import { ui } from "../../../frontend/shared/ui/tokens/ui.js";
 import {
   createSelectorEl as makeEl,
   createDatasetButton as makeButton
@@ -122,7 +123,7 @@ test("linked migration identity buttons call action handler", () => {
     sourcePolicyMigrationLinkIndex: "0"
   });
   const reviewEl = makeEl({
-    [ui(UI_TOKENS.admin.sourcePolicyMigrationLinkActionBtn)]: [actionButton]
+    [ui(ADMIN_TOKENS.sourcePolicyMigrationLinkActionBtn)]: [actionButton]
   });
   renderAdminSourcePolicyReview(reviewEl, {
     providerCoverageLinkBackfill: {

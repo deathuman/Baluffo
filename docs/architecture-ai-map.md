@@ -22,7 +22,7 @@ jobs.html / saved.html / admin.html
   -> frontend/{jobs|saved|admin}/app/runtime.js
       -> page modules (app/*.js + actions/services/render/domain/data-source)
       -> runtime leaves (frontend/{jobs|saved|admin}/app/runtime/*.js + frontend/saved/app/admin-bridge-state.js)
-      -> shared (frontend/shared/*, selectors.js, api-client.js, state-hub.js)
+      -> shared (frontend/shared/*, api-client.js, state-hub.js)
 
 src/dev_admin_supervisor.py (Baluffo launcher)
   -> starts site + bridge + owned browser session
@@ -118,7 +118,7 @@ src/ship/desktop_updater.py (stable updater helper executable / monkeypatch surf
 | Desktop runtime | `src/ship/desktop_app/{launcher_flow,launcher_diagnostics,launcher_recovery,startup_ready,startup_watchdog}.py` | `src/ship/desktop_app/{launcher,startup,browser,session,_windows,config}.py`, `src/ship/runtime_launcher.py` |
 | Desktop updater helper executable | `src/ship/desktop_updater_{ui,release,install}.py` | `src/ship/desktop_updater.py` only for helper CLI/root patch-surface compatibility work |
 | Packaged smoke / updater | `src/ship/packaged_smoke/{common,startup_metrics,orchestrator,build_env,runtime,rehearsals,rehearsal_*}.py`, `src/ship/desktop_update_{shared,state,service}.py` | `src/packaged_desktop_smoke.py` only for CLI/public-surface compatibility work |
-| UI selectors | `frontend/shared/ui/tokens/{global,jobs,saved,admin}.js` (aggregated by `selectors.js`) | - |
+| UI selectors | `frontend/shared/ui/tokens/{global,jobs,saved,admin}.js` | - |
 
 ---
 

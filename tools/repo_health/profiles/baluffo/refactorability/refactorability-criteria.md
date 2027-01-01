@@ -13,7 +13,7 @@ The criteria reflect Baluffo's actual structure and working rules:
 - bridge/API compatibility requirements
 - packaging/build isolation requirements
 - targeted verification guidance
-- canonical docs and registries such as `AGENTS.md`, `docs/testing.md`, `docs/architecture-ai-map.md`, `docs/admin-bridge-api.md`, and `frontend/shared/ui/selectors.js`
+- canonical docs and registries such as `AGENTS.md`, `docs/testing.md`, `docs/architecture-ai-map.md`, `docs/admin-bridge-api.md`, and `frontend/shared/ui/tokens/`
 
 ## How to interpret this assessment
 

@@ -33,7 +33,7 @@ CANONICAL_DOCS = [
 ]
 
 CANONICAL_REGISTRIES = [
-    "frontend/shared/ui/selectors.js",
+    "frontend/shared/ui/tokens/",
 ]
 
 CONTRACT_DOCS = [

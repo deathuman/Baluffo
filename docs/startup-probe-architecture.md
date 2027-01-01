@@ -506,10 +506,9 @@ three-entry build made every page larger and added requests, and with
 `STATIC_CACHE_CONTROL` revalidation the saving only arrives on a second page. The
 three budgets were set against the per-page build, so adopting shared chunks
 would mean raising all three ceilings. Reducing shared module weight is a
-bundle-size job: `selectors.js` stays the documented entry point and exposes the
-combined `UI_TOKENS` the token-contract test walks, while page modules import
-only their `frontend/shared/ui/tokens/` tables; the profile dialog shares one
-frame/mount helper.
+bundle-size job: the token-contract test walks the token tables under
+`frontend/shared/ui/tokens/` directly, page modules import only the tables they
+need, and the profile dialog shares one frame/mount helper.
 
 ### First layout and glyph rules
 
