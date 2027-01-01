@@ -351,7 +351,7 @@ mechanisms in the commits and tests. Current numbers: [Fix order](#fix-order).
 Investigated and found genuinely out of reach rather than merely unlabelled. The hrmos
 reasoning would register these eight tenant boards as static rows on recorded openings — 105
 boards of that shape already are. It would be false.
-`tools/coverage_render_probe.py` measured four things:
+A one-off render probe measured four things:
 
 | Question | Answer |
 |---|---|

@@ -83,7 +83,7 @@ Wait until `_out/local-rehearsal/startup/desktop-startup-metrics.jsonl` has a `d
 - Output checks: startup metrics have finished rows for `registry_sqlite_authority_move`, `registry_journal_compaction`, and the remaining startup steps; there is no `registry_sheet_cleanup` step and no sheet-cleanup startup activity or backup. `/ops/health` answers 200.
 - Pass: startup reaches the final step and stays healthy on the isolated folder.
 
-Remove the isolated folder after its pass checks so rehearsal data does not pile up under `_out/local-rehearsal/`. `scripts/rehearse_pipeline_flow.py` removes its own working copy (`_out/local-rehearsal/pipeline-flow`) at the end of every run, including a failed one; pass `--keep-work-dir` to keep the copy on purpose for inspection.
+Remove the isolated folder after its pass checks so rehearsal data does not pile up under `_out/local-rehearsal/`.
 
 **Post-release host check (Umbrel and other deployed hosts).** Do not run rehearsal commands against the Umbrel host. Check it only after a release is deployed, following [`RELEASE.md`](RELEASE.md) (Container / Umbrel Verification).
 
@@ -221,8 +221,6 @@ Use the repo-native perf entrypoints before adding new benchmark tooling:
 | Complete benchmark with a Chrome DevTools trace | `python scripts/perf_complete.py --chrome-trace C:\path\to\Trace.json.gz` | Same complete benchmark, with Chrome LCP, slow resource, user timing, and long-task evidence folded into optimization targets |
 | Chrome DevTools trace summary only | `python scripts/chrome_trace_summary.py C:\path\to\Trace.json.gz` | Console JSON summary of LCP candidates, slow resources, user timing spans, and long main-thread tasks |
 | Lightweight page-load audit | `npm run perf:page-load:audit -- --base-url http://127.0.0.1:8877 --pages admin.html,jobs.html` | Console JSON with DOMContentLoaded, LCP element, slow requests, request failures, and known page error text |
-| Live bridge profile sample only | `python scripts/perf_bridge_profile_snapshot.py --bridge-base-url http://127.0.0.1:8877` | `_out/perf-complete/live/<timestamp>/bridge-profile/live/` |
-| Live bridge profile sample with timeout comparison | `python scripts/perf_bridge_profile_snapshot.py --bridge-base-url http://127.0.0.1:8877 --timeouts 3,10,30` | Same live output, with TCP, first-byte, and full-response timing per timeout |
 | Startup bridge A/B experiment | `python scripts/perf_startup_bridge_ab.py --pairs 5 --pages jobs,admin` | `_out/perf-complete/startup-bridge-ab/<timestamp>/startup-bridge-ab-summary.json` |
 | Slowest Python tests | `npm run perf:py:timing` | Console output only |
 | Isolated discovery sanity benchmark | `npm run perf:discovery:benchmark` | `_out/perf-sanity-discovery/` |
@@ -247,7 +245,6 @@ Notes:
 - Use `npm run perf:page-load:audit -- --base-url <url>` as a quick browser smoke before or after a trace. It is not a substitute for a Chrome Performance export, but it catches obvious regressions such as slow first requests, Fetcher/Discovery text becoming the LCP element, `Could not load admin overview`, and missing packaged sync config copy.
 - `npm run review:ui -- --site <url>` is the manual, read-only geometry driver for the shared UI primitives work in [`plans/shared-ui-primitives-plan.md`](plans/shared-ui-primitives-plan.md). It needs a running site with a loaded jobs feed, drives the served `pagination.js` and `syncAdminBusyUi()` from inside the page, and writes `_out/ui-review/report.json` plus screenshots. It is evidence, not a gate: it does not run in CI, and S1-S4 pass/fail lives in `node --test` unit tests.
 - Use `python scripts/perf_complete.py --bridge-base-url <url>` when route-level timing from a running desktop or container bridge needs to be correlated with local benchmark evidence. This is read-only and failure is recorded as evidence, not as a benchmark failure. Default `npm run perf:complete` stays local and reproducible.
-- Use `python scripts/perf_bridge_profile_snapshot.py --bridge-base-url <url>` for a quick live-only read-only sample without running the packaged startup, frontend, discovery, fetch, and sync benchmarks. Add `--timeouts 3,10,30` when debugging LAN reachability so the output separates TCP connect, first-byte, and full-response timing for each endpoint.
 - Use `python scripts/perf_startup_bridge_ab.py --pairs 5 --pages jobs,admin` only when evaluating whether `BALUFFO_STARTUP_PARALLEL_BRIDGE=1` should become the desktop default. Promotion requires complete default and parallel samples for both Jobs and Admin, material cold/warm median improvements, no cold-start regression, and no packaged lifecycle smoke regressions.
 - Use `/ops/performance-profile` directly for ad hoc route-level timing checks. It is in-memory and bounded; it reports aggregate route and backend operation timings only, with query strings and dynamic path segments redacted.
 - Current safe RAM tuning is scoped to Chromium app-mode startup flags. The packaged sync section remains a full-runtime no-browser rehearsal so its RAM numbers stay comparable with earlier complete benchmark reports.
