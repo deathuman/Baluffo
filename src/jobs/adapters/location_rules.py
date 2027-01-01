@@ -1148,7 +1148,7 @@ def site_text_location_reason(value: Any) -> str:
     ``Balneário Camboriú``, ``Jakarta Selatan``, or ``Montreal – Canada`` return
     an empty reason and stay untouched.
     """
-    if isinstance(value, str) and not _text_utils.LEGACY_NORMALIZATION:
+    if isinstance(value, str):
         return _site_text_location_reason_cached(value)
     return _site_text_location_reason_impl(value)
 
@@ -1182,7 +1182,7 @@ _fragment_looks_like_location_value_cached = lru_cache(
 def _fragment_looks_like_location_value(fragment: str) -> bool:
     """Pure predicate over one fragment; memoised because a summary re-tests every part."""
 
-    if isinstance(fragment, str) and not _text_utils.LEGACY_NORMALIZATION:
+    if isinstance(fragment, str):
         return _fragment_looks_like_location_value_cached(fragment)
     return _fragment_looks_like_location_value_impl(fragment)
 
@@ -1492,7 +1492,7 @@ _classify_city_garbage_cached = lru_cache(maxsize=_text_utils.TEXT_NORMALIZATION
 def classify_city_garbage(value: Any) -> str:
     """Pure; memoised because callers reclassify the same token across parse attempts."""
 
-    if isinstance(value, str) and not _text_utils.LEGACY_NORMALIZATION:
+    if isinstance(value, str):
         return _classify_city_garbage_cached(value)
     return _classify_city_garbage_impl(value)
 
@@ -1540,6 +1540,6 @@ _is_plausibly_location_candidate_cached = lru_cache(
 def is_plausibly_location_candidate(value: Any) -> bool:
     """Pure; memoised because the fragment walk judges the same token repeatedly."""
 
-    if isinstance(value, str) and not _text_utils.LEGACY_NORMALIZATION:
+    if isinstance(value, str):
         return _is_plausibly_location_candidate_cached(value)
     return _is_plausibly_location_candidate_impl(value)

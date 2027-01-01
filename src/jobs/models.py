@@ -9,20 +9,12 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused jobs contract te
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from typing import Any, TypedDict
 
 from src.jobs.text_utils import clean_text
-
-ROW_PAYLOAD_ENV = "BALUFFO_ROW_PAYLOAD"
-# One measurement switch, resolved once at import: ``legacy`` restores the recursive
-# ``dataclasses.asdict`` build that ``CanonicalJob.to_dict`` replaced, so the corpus A/B can
-# price the change as a paired study on one tree, the way pass 1 priced normalisation. Unset
-# -- production and every other caller -- takes the cheap build.
-ROW_PAYLOAD_LEGACY = os.environ.get(ROW_PAYLOAD_ENV, "").strip().lower() == "legacy"
 
 RawJob = dict[str, Any]
 RawJobLike = Mapping[str, Any]
@@ -183,10 +175,8 @@ class CanonicalJob:
         hits ~2 million times for 30,053 rows. The field names cannot change, so this build
         reads the same fields and copies the same containers as ``asdict`` did: equal in
         value, and the same contract of one fresh top-level dict and fresh nested containers
-        per caller (pinned by ``tests/test_jobs_row_payload.py``).
+        per caller.
         """
-        if ROW_PAYLOAD_LEGACY:
-            return asdict(self)
         payload: dict[str, Any] = {name: getattr(self, name) for name in CANONICAL_JOB_FIELDS}
         for name in CANONICAL_JOB_CONTAINER_FIELDS:
             payload[name] = deepcopy(payload[name])

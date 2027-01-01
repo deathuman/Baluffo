@@ -115,7 +115,6 @@ from src.jobs.reporting_summary import (
     registry_retirement_summary_fields,
 )
 from src.jobs.row_payload import (
-    LEGACY_ROW_COPY_ON_WRITE,
     mutable_payload,
     row_payload,
 )
@@ -988,16 +987,12 @@ def finalize_pipeline_run(
     del observed_rows
     _return_freed_memory_to_os()
 
-    # Read, not copied: the published row list stays a list of payload views (this line used to
-    # build ~30k whole-row payloads up front) and is materialised -- shallowly, once -- before
-    # the quality audits. The audits only read, and the one writer below that has to change a
-    # row (the location guardrail) assigns a fresh container rather than mutating the one it was
-    # handed, so nothing that follows reaches back into the rows these views point at.
-    row_views: list[Mapping[str, Any]] = (
-        [row.to_dict() for row in deduped_rows]
-        if LEGACY_ROW_COPY_ON_WRITE
-        else [row_payload(row) for row in deduped_rows]
-    )
+    # Read, not copied: the published row list stays a list of payload views and is materialised
+    # -- shallowly, once -- before the quality audits. The audits only read, and the one writer
+    # below that has to change a row (the location guardrail) assigns a fresh container rather
+    # than mutating the one it was handed, so nothing that follows reaches back into the rows
+    # these views point at.
+    row_views: list[Mapping[str, Any]] = [row_payload(row) for row in deduped_rows]
     with _finalization_phase(
         key="running_quality_audits",
         label="Running quality audits",

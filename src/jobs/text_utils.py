@@ -9,7 +9,6 @@ AI boundary verify: `npm run lint:repo-guardrails` plus focused jobs text/qualit
 from __future__ import annotations
 
 import json
-import os
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
@@ -26,21 +25,8 @@ from src.jobs.country_contract import (
 )
 from src.jobs.normalizers import COUNTRY_NAME_TO_CODE, normalize_country
 
-TEXT_NORMALIZATION_ENV = "BALUFFO_TEXT_NORMALIZATION"
 TEXT_NORMALIZATION_CACHE_SIZE = 4096
-# One measurement switch, resolved once at import: ``legacy`` restores the pre-pass spellings and
-# bypasses the memo caches below, so the corpus A/B can price this pass as a paired study. It is
-# read as a module global at call time (one LOAD_GLOBAL, never an env lookup) so the equivalence
-# test can exercise both paths in a single process; unset -- production and every other caller --
-# runs the cheap, cached path.
-LEGACY_NORMALIZATION = os.environ.get(TEXT_NORMALIZATION_ENV, "").strip().lower() == "legacy"
-URL_NORMALIZATION_ENV = "BALUFFO_URL_NORMALIZATION"
 URL_NORMALIZATION_CACHE_SIZE = 4096
-# A second, narrower switch for the URL family only. It is separate from the text switch above
-# because the two seams are priced on separate studies: a URL A/B runs both arms with text
-# normalisation at its production setting, so the memo below is the only moving part. Unset --
-# production and every other caller -- runs the cached path.
-LEGACY_URL_NORMALIZATION = os.environ.get(URL_NORMALIZATION_ENV, "").strip().lower() == "legacy"
 
 TRACKING_QUERY_KEYS = {"fbclid", "gclid", "mc_cid", "mc_eid", "ref", "source"}
 HTML_TAG_RE = re.compile(r"(?is)<[^>]+>")
@@ -207,7 +193,7 @@ def _resolve_contract_path(filename: str) -> Path:
 def _unescape_if_needed(text: str) -> str:
     """``html.unescape`` only when an entity can exist: without ``&`` it returns the input."""
 
-    if LEGACY_NORMALIZATION or "&" in text:
+    if "&" in text:
         return unescape(text)
     return text
 
@@ -215,7 +201,7 @@ def _unescape_if_needed(text: str) -> str:
 def _strip_html_tags(text: str) -> str:
     """``HTML_TAG_RE.sub`` only when a tag can open: the pattern needs a ``<`` to match."""
 
-    if LEGACY_NORMALIZATION or "<" in text:
+    if "<" in text:
         return HTML_TAG_RE.sub(" ", text)
     return text
 
@@ -224,12 +210,9 @@ def _collapse_whitespace(text: str) -> str:
     r"""``re.sub(r"\s+", " ", text).strip()``, sharing the whitespace predicate.
 
     CPython's splitter and ``re``'s ``\s`` agree on every whitespace code point, and
-    ``" ".join(text.split())`` is several times cheaper on the short strings this sees. The
-    equivalence test pins the two spellings against each other.
+    ``" ".join(text.split())`` is several times cheaper on the short strings this sees.
     """
 
-    if LEGACY_NORMALIZATION:
-        return re.sub(r"\s+", " ", text).strip()
     return " ".join(text.split())
 
 
@@ -355,7 +338,7 @@ _normalize_country_acceptance_token_cached = lru_cache(maxsize=TEXT_NORMALIZATIO
 def normalize_country_acceptance_token(value: Any) -> str:
     """NFD-folded alphanumeric token; memoised on the string because the fold is not cheap."""
 
-    if isinstance(value, str) and not LEGACY_NORMALIZATION:
+    if isinstance(value, str):
         return _normalize_country_acceptance_token_cached(value)
     return _normalize_country_acceptance_token_impl(value)
 
@@ -505,7 +488,7 @@ _is_city_noise_fragment_cached = lru_cache(maxsize=TEXT_NORMALIZATION_CACHE_SIZE
 def is_city_noise_fragment(value: Any) -> bool:
     """Pure contract lookup; memoised because the fragment scan walks the whole contract."""
 
-    if isinstance(value, str) and not LEGACY_NORMALIZATION:
+    if isinstance(value, str):
         return _is_city_noise_fragment_cached(value)
     return _is_city_noise_fragment_impl(value)
 
@@ -566,7 +549,7 @@ _classify_city_filter_rejection_cached = lru_cache(maxsize=TEXT_NORMALIZATION_CA
 def classify_city_filter_rejection(value: Any) -> str:
     """Pure; memoised because one fragment is reclassified several times along the parse chain."""
 
-    if isinstance(value, str) and not LEGACY_NORMALIZATION:
+    if isinstance(value, str):
         return _classify_city_filter_rejection_cached(value)
     return _classify_city_filter_rejection_impl(value)
 
@@ -632,7 +615,7 @@ _get_city_filter_option_values_cached = lru_cache(maxsize=TEXT_NORMALIZATION_CAC
 def get_city_filter_option_values(value: Any, country: Any = "") -> list[str]:
     """Memoised on ``(city, country)``; the caller gets a fresh list, never the cached tuple."""
 
-    if isinstance(value, str) and isinstance(country, str) and not LEGACY_NORMALIZATION:
+    if isinstance(value, str) and isinstance(country, str):
         return list(_get_city_filter_option_values_cached(value, country))
     return list(_get_city_filter_option_values_impl(value, country))
 
@@ -655,7 +638,7 @@ _resolve_country_acceptance_value_cached = lru_cache(maxsize=TEXT_NORMALIZATION_
 def resolve_country_acceptance_value(value: Any) -> str:
     """Two contract lookups over an NFD fold; pure, so the fold is paid once per distinct label."""
 
-    if isinstance(value, str) and not LEGACY_NORMALIZATION:
+    if isinstance(value, str):
         return _resolve_country_acceptance_value_cached(value)
     return _resolve_country_acceptance_value_impl(value)
 
@@ -695,7 +678,7 @@ _looks_like_country_token_cached = lru_cache(maxsize=TEXT_NORMALIZATION_CACHE_SI
 def looks_like_country_token(value: Any) -> bool:
     """Pure predicate; memoised because it runs once per fragment per parse attempt."""
 
-    if isinstance(value, str) and not LEGACY_NORMALIZATION:
+    if isinstance(value, str):
         return _looks_like_country_token_cached(value)
     return _looks_like_country_token_impl(value)
 
@@ -845,7 +828,7 @@ _invalid_location_reason_cached = lru_cache(maxsize=TEXT_NORMALIZATION_CACHE_SIZ
 def invalid_location_reason(value: Any, *, field_name: str = "city") -> str:
     """Pure; memoised because every location fragment is judged several times per parse."""
 
-    if isinstance(value, str) and not LEGACY_NORMALIZATION:
+    if isinstance(value, str):
         return _invalid_location_reason_cached(value, field_name)
     return _invalid_location_reason_impl(value, field_name=field_name)
 
@@ -901,6 +884,4 @@ def normalize_url(url: Any) -> str:
     one cached result between callers is observably the same value.
     """
     raw = clean_text(url)
-    if LEGACY_URL_NORMALIZATION:
-        return _normalize_url_uncached(raw)
     return _normalize_url_cached(raw)

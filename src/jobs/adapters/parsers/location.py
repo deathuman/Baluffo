@@ -613,12 +613,9 @@ def _strip_combining_marks(normalized: str) -> str:
     """Drop the combining marks ``NFKD`` decomposition leaves behind.
 
     ``str.translate`` deletes the Latin range that carries almost every occurrence, so the
-    per-character ``unicodedata.combining`` spelling stays only for marks outside it -- and as the
-    legacy arm the A/B measures this pass against.
+    per-character ``unicodedata.combining`` spelling stays only for marks outside it.
     """
 
-    if _text_utils.LEGACY_NORMALIZATION:
-        return "".join(char for char in normalized if not unicodedata.combining(char))
     if normalized.isascii():
         return normalized
     stripped = normalized.translate(_COMBINING_MARKS_0300_036F)
@@ -646,7 +643,7 @@ _normalize_location_key_cached = lru_cache(maxsize=_text_utils.TEXT_NORMALIZATIO
 def _normalize_location_key(value: Any) -> str:
     """NFKD key, memoised: one fragment is keyed many times along a single parse."""
 
-    if isinstance(value, str) and not _text_utils.LEGACY_NORMALIZATION:
+    if isinstance(value, str):
         return _normalize_location_key_cached(value)
     return _normalize_location_key_impl(value)
 
@@ -1583,6 +1580,6 @@ _parse_generic_location_fields_cached = lru_cache(
 def parse_generic_location_fields(location_value: Any) -> tuple[str, str, str]:
     """Pure; memoised because callers re-parse the same fragment to cross-check it."""
 
-    if isinstance(location_value, str) and not _text_utils.LEGACY_NORMALIZATION:
+    if isinstance(location_value, str):
         return _parse_generic_location_fields_cached(location_value)
     return _parse_generic_location_fields_impl(location_value)

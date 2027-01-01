@@ -19,10 +19,6 @@ CanonicalJob) else dict(row)`` idiom it replaces did, so callers that hand in pa
 see no change at all -- and a row-like duck type (a test double, an adapter shim) keeps
 answering its own ``to_dict``, the way the bare ``row.to_dict()`` call it replaces did.
 
-``BALUFFO_ROW_PAYLOAD=legacy`` restores that whole-row conversion in both this view and
-``models.CanonicalJob.to_dict``, so the corpus A/B compares the change against the code it
-replaced while ``src/`` stays byte-identical across the arms.
-
 ``mutable_payload`` is the writer's half of the same split. A site that has to *write* cannot use
 a view, so it takes one shallow copy here -- and only here -- which is what lets the three sites
 that were kept as writers (the observed and projected lifecycle lists, and finalize's published
@@ -32,15 +28,12 @@ front.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from src.jobs.models import CANONICAL_JOB_FIELDS, ROW_PAYLOAD_LEGACY, CanonicalJob
+from src.jobs.models import CANONICAL_JOB_FIELDS, CanonicalJob
 
 __all__ = [
-    "LEGACY_ROW_COPY_ON_WRITE",
-    "ROW_COPY_ON_WRITE_ENV",
     "RowPayload",
     "mutable_payload",
     "row_payload",
@@ -80,8 +73,6 @@ def row_payload(row: CanonicalJob | Mapping[str, Any]) -> Mapping[str, Any]:
     """The row's field->value payload, read-only: a canonical row is viewed, a dict copied."""
 
     if isinstance(row, CanonicalJob):
-        if ROW_PAYLOAD_LEGACY:
-            return row.to_dict()
         return RowPayload(row)
     if isinstance(row, Mapping):
         return dict(row)
@@ -90,20 +81,10 @@ def row_payload(row: CanonicalJob | Mapping[str, Any]) -> Mapping[str, Any]:
     return _row_like_payload(row)
 
 
-ROW_COPY_ON_WRITE_ENV = "BALUFFO_ROW_COPY_ON_WRITE"
-# A third measurement switch, for the three sites that used to build a whole-row payload up front
-# and are now read through the view: ``legacy`` restores that up-front build at those sites only,
-# so they can be priced on their own instead of riding on ``BALUFFO_ROW_PAYLOAD``. It is read as a
-# module global at call time, so the equivalence test can exercise both paths in one process.
-LEGACY_ROW_COPY_ON_WRITE = os.environ.get(ROW_COPY_ON_WRITE_ENV, "").strip().lower() == "legacy"
-
-
 def mutable_payload(row: CanonicalJob | Mapping[str, Any]) -> dict[str, Any]:
     """The row's payload as a dict a caller may write to: the copy-on-write half of the split.
 
-    Built on ``row_payload``, so the switch governs both halves: the legacy arm hands back the
-    whole-row conversion it always did (a dict, which the caller then writes into, exactly as
-    before), and the shipped arm pays **one shallow copy** for a row it means to change.
+    Built on ``row_payload``, so a row it means to change pays **one shallow copy**.
 
     Only the top level is copied: the nested containers are shared with the row, so a site that
     has to change one assigns a *fresh* container rather than mutating the one it was handed.
@@ -112,9 +93,8 @@ def mutable_payload(row: CanonicalJob | Mapping[str, Any]) -> dict[str, Any]:
     """
 
     if isinstance(row, dict):
-        # Already a payload the caller owns -- the legacy arm's ``to_dict()`` copy, a payload dict
-        # a caller is holding, a row-like double's own payload. Copying it again would only make
-        # the control arm pay for work the change is meant to remove.
+        # Already a payload the caller owns -- a payload dict a caller is holding, or a row-like
+        # double's own payload. Copying it again would only pay for work the change removed.
         return row
     payload = row_payload(row)
     return payload if isinstance(payload, dict) else dict(payload)

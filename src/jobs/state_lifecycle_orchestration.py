@@ -23,7 +23,6 @@ from src.jobs.common.non_job_rows import is_non_job_provider_row
 from src.jobs.common.origin_junk import count_active_junk_class_rows, is_junk_provenance_row
 from src.jobs.models import CanonicalJob
 from src.jobs.row_payload import (
-    LEGACY_ROW_COPY_ON_WRITE,
     mutable_payload,
     row_payload,
 )
@@ -319,14 +318,10 @@ def _project_available_payload_rows(
     projected: list[Mapping[str, Any]] = []
     for canonical_row in rows:
         # As-is when it is already a mapping, so a row that is carried through unprojected is the
-        # object the caller handed in rather than a copy of it. The control arm builds a payload
-        # for every row here, before the decision that needs one.
-        if LEGACY_ROW_COPY_ON_WRITE and isinstance(canonical_row, CanonicalJob):
-            row: Mapping[str, Any] = canonical_row.to_dict()
-        else:
-            row = (
-                canonical_row if isinstance(canonical_row, Mapping) else row_payload(canonical_row)
-            )
+        # object the caller handed in rather than a copy of it.
+        row: Mapping[str, Any] = (
+            canonical_row if isinstance(canonical_row, Mapping) else row_payload(canonical_row)
+        )
         key = _resolve_lifecycle_key(row, next_rows, alias_index)
         entry = next_rows.get(key) if key else None
         if not isinstance(entry, dict):
@@ -387,15 +382,10 @@ def apply_job_lifecycle_state(
     archive_rows_by_year: dict[int, dict[str, dict[str, Any]]] = {}
     summary = _empty_lifecycle_summary()
     # Read, not copied: ``_lifecycle_entry_from_active_job`` builds its entry from ``previous``
-    # and the row's own fields and no longer writes into the row it is given, so these rows can be
-    # payload views. They were the whole-row payloads of the observed list (~30k conversions);
-    # ``BALUFFO_ROW_COPY_ON_WRITE=legacy`` restores that up-front build for the control arm.
+    # and the row's own fields and does not write into the row it is given, so these rows can be
+    # payload views.
     observed_source_rows = observed_rows if observed_rows is not None else deduped_rows
-    observed_payload_rows = (
-        [row.to_dict() for row in observed_source_rows]
-        if LEGACY_ROW_COPY_ON_WRITE
-        else [row_payload(row) for row in observed_source_rows]
-    )
+    observed_payload_rows = [row_payload(row) for row in observed_source_rows]
     seen_keys = _apply_active_lifecycle_rows(
         observed_payload_rows,
         next_rows,

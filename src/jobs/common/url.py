@@ -18,7 +18,6 @@ from src.jobs.common.config import (
 )
 from src.jobs.common.greenhouse_identity import greenhouse_job_identity_from_url
 from src.jobs.text_utils import (
-    LEGACY_URL_NORMALIZATION,
     URL_NORMALIZATION_CACHE_SIZE,
     clean_text,
     normalize_url,
@@ -78,8 +77,6 @@ def canonical_url_fingerprint_seed(url: Any) -> str:
     the seed work (a ``urlparse`` plus a host-dispatch chain that reaches an ``ipaddress`` check)
     runs once per distinct URL instead of once per call.
     """
-    if LEGACY_URL_NORMALIZATION:
-        return _canonical_url_fingerprint_seed_uncached(clean_text(url))
     return _canonical_url_fingerprint_seed_cached(clean_text(url))
 
 
@@ -145,8 +142,6 @@ def is_public_job_url(url: Any) -> bool:
     by anyone; the body's per-host work -- including an ``ipaddress.ip_address`` call that raises
     for every hostname -- runs once per distinct URL.
     """
-    if LEGACY_URL_NORMALIZATION:
-        return _is_public_job_url_uncached(clean_text(url))
     return _is_public_job_url_cached(clean_text(url))
 
 

@@ -90,24 +90,6 @@ def make_test_jobs_redundant_static_proposals_258(p0: Any, p1: Any, p2: Any) -> 
     return [("greenhouse_boards", p0), (p1, p2)]
 
 
-def make_test_jobs_row_copy_on_write_37() -> dict[Any, Any]:
-    return {
-        "id": "row-1",
-        "title": "Senior ゲーム Engineer",
-        "company": "Studio Ltd.",
-        "city": "東京",
-        "country": "Japan",
-        "jobLink": "https://example.com/jobs/row-1",
-        "description": "A description long enough to be worth copying: " + "x" * 500,
-        "source": "static_source::demo",
-        "sourceJobId": "demo-1",
-        "availabilityId": "avail-1",
-        "availabilityEvidence": {"checked": ["2026-10-10"], "code": 200},
-        "sourceBundle": [{"source": "static_source::demo", "url": "https://example.com/a"}],
-        "locations": [{"city": "東京", "country": "Japan"}],
-    }
-
-
 def make_test_jobs_smartrecruiters_live_base_130(p0: Any) -> dict[Any, Any]:
     return {
         "title": "Senior Technical Animator",

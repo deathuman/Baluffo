@@ -52,7 +52,7 @@ makes the measurement a paired study on one tree: the arms differ by one environ
 
 ## What the contracts pin
 
-[`tests/test_jobs_row_payload.py`](../../tests/test_jobs_row_payload.py) pins the properties the
+`tests/test_jobs_row_payload.py` pins the properties the
 change rests on, because each of them is something a later edit could silently break:
 
 - the cheap build **equals `asdict` in value and in key order**, on a populated row and an empty one;
