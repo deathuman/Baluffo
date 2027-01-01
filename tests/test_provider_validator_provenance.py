@@ -19,7 +19,6 @@ from src.jobs.adapters.plugins.provider_api import (
     html_board,
     json_feed,
     oracle_hcm,
-    phenom,
     teamtailor_runner,
 )
 from src.jobs.adapters.plugins.provider_api.lifecycle import (
@@ -117,7 +116,6 @@ _DOVER_JOBS_URL = "https://app.dover.com/api/v1/careers-page/client-1/jobs"
 _ORACLE_BASE_URL = "https://acme.oraclecloud.com"
 _TEAMTAILOR_URL = "https://acme.teamtailor.com/jobs"
 _DAYFORCE_NAMESPACE = "acme"
-_PHENOM_URL = "https://jobsearch.example.com/RTL/"
 
 
 class _CacheDecisionReached(Exception):
@@ -269,29 +267,6 @@ def test_dayforce_names_its_search_url_to_the_cache_decision(
         )
 
     assert _cache_decision_url(monkeypatch, dayforce, run) == expected
-
-
-def test_phenom_names_its_search_url_to_the_cache_decision(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    source: dict[str, object] = {
-        "name": "Phenom",
-        "studio": "Studio",
-        "listing_url": _PHENOM_URL,
-    }
-    monkeypatch.setattr(phenom, "registry_entries", lambda _key: [source])
-    expected = phenom._search_url_for_source(source)
-
-    def run() -> None:
-        phenom.run_phenom_sources_source(
-            fetch_text=lambda _url, _timeout: "",
-            timeout_s=1,
-            retries=0,
-            backoff_s=0.0,
-        )
-
-    assert expected == _PHENOM_URL + "search/"
-    assert _cache_decision_url(monkeypatch, phenom, run) == expected
 
 
 def test_a_two_step_board_keeps_its_lookup_url_as_the_cache_identity() -> None:

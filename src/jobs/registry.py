@@ -54,7 +54,6 @@ PROVIDER_REGISTRY_ADAPTERS = frozenset(
         "lever",
         "oracle_hcm",
         "personio",
-        "phenom",
         "pinpoint",
         "recruitee",
         "smartrecruiters",

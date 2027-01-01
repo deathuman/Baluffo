@@ -10,8 +10,8 @@ owns the failure count and quarantine.
 from __future__ import annotations
 
 # Registry adapters whose details are boards.  ``bamboohr``/``workday`` use the
-# structured listing runner, ``dayforce``/``phenom``/``oracle_hcm`` use registry
-# entry runners, and the rest use the provider API plugins.  All of them already
+# structured listing runner, ``dayforce``/``oracle_hcm`` use registry entry
+# runners, and the rest use the provider API plugins.  All of them already
 # write one entry report per registry row.
 BOARD_LEVEL_PROVIDER_ADAPTERS: frozenset[str] = frozenset(
     {
@@ -25,7 +25,6 @@ BOARD_LEVEL_PROVIDER_ADAPTERS: frozenset[str] = frozenset(
         "lever",
         "oracle_hcm",
         "personio",
-        "phenom",
         "pinpoint",
         "recruitee",
         "smartrecruiters",

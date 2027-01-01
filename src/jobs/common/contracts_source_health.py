@@ -44,7 +44,6 @@ _MULTI_BOARD_PROVIDER_ADAPTERS = frozenset(
         "lever",
         "oracle_hcm",
         "personio",
-        "phenom",
         "pinpoint",
         "recruitee",
         "smartrecruiters",

@@ -28,7 +28,6 @@ from .greenhouse_runner import _run_greenhouse_boards
 from .html_board import _html_board_plugin
 from .json_feed import _json_feed_plugin
 from .oracle_hcm import run_oracle_hcm_sources_source
-from .phenom import run_phenom_sources_source
 from .teamtailor_runner import _run_teamtailor_sources
 
 _REGISTERED = False
@@ -61,7 +60,6 @@ def ensure_registered() -> None:
     _register_provider_adapter(
         "personio_sources", 55, _provider_personio.run_personio_sources_source
     )
-    _register_provider_adapter("phenom_sources", 56, run_phenom_sources_source)
     _register_provider_adapter(
         "bamboohr_sources", 56, _provider_structured_listing.run_bamboohr_sources_source
     )

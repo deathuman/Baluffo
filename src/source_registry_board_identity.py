@@ -61,7 +61,6 @@ _TENANT_FIELDS = {
     "lever": ("account", "tenant"),
     "oracle_hcm": ("site_path", "site", "tenant"),
     "personio": ("subdomain", "tenant"),
-    "phenom": ("subdomain", "tenant"),
     "pinpoint": ("subdomain", "tenant"),
     "recruitee": ("subdomain", "tenant"),
     "smartrecruiters": ("company_id", "tenant"),

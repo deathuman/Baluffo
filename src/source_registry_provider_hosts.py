@@ -21,7 +21,6 @@ HOST_TENANT_SUFFIXES = (
     (".jobs.personio.de", "personio"),
     (".personio.com", "personio"),
     (".personio.de", "personio"),
-    (".phenompeople.com", "phenom"),
     (".myworkdayjobs.com", "workday"),
 )
 

@@ -17,7 +17,6 @@ from src import jobs_fetcher as jf
 from src.jobs.adapters.community import parse_gamejobs_html
 from src.jobs.adapters.html_parsers import _append_gamesindustry_job
 from src.jobs.adapters.parsers.json_payloads import parse_greenhouse_jobs_payload
-from src.jobs.adapters.parsers.phenom import parse_phenom_jobs_html
 from src.jobs.adapters.parsers.provider_html import (
     parse_ashby_jobs_from_html,
     parse_breezy_jobs_html,
@@ -103,22 +102,6 @@ def test_structured_listing_keeps_game_rows_and_drops_back_office_rows() -> None
         return jobs
 
     assert len(rows("Gameplay Programmer")) == 1
-    assert rows("Senior Accountant") == []
-
-
-def test_phenom_keeps_game_rows_and_drops_back_office_rows() -> None:
-    def rows(title: str) -> list[dict[str, object]]:
-        html = (
-            '<table id="searchresults"><tr><td>'
-            f'<a class="jobTitle-link" href="/Acme/job/slug/123/">{title}</a>'
-            "</td></tr></table>"
-        )
-        jobs, _next_pages = parse_phenom_jobs_html(
-            html, "https://jobsearch.createyourowncareer.com/Acme/", fallback_company="Acme"
-        )
-        return jobs
-
-    assert len(rows("Game Designer")) == 1
     assert rows("Senior Accountant") == []
 
 

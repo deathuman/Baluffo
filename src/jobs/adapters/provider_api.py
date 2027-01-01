@@ -162,7 +162,6 @@ run_dover_sources_source = _make_dover_sources_runner()
 run_breezy_sources_source = _make_sources_runner("breezy_sources", accepts_try_playwright=True)
 run_jazzhr_sources_source = _make_sources_runner("jazzhr_sources", accepts_try_playwright=True)
 run_oracle_hcm_sources_source = _make_sources_runner("oracle_hcm_sources")
-run_phenom_sources_source = _make_sources_runner("phenom_sources")
 run_bamboohr_sources_source = _make_sources_runner("bamboohr_sources")
 run_workday_sources_source = _make_sources_runner("workday_sources")
 

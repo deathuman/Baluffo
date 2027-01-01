@@ -1245,7 +1245,7 @@ into `lastDetailTail` with one oldest `lastDetailTailSince` (read from the state
 row keyed by the source's detail metrics key). Later runs promote that pending
 tail ahead of newly discovered detail links, hold pending tail URLs before new
 links, and count the tail links processed as `detailTailClearedThisRun`. SmartRecruiters,
-Workday, Dayforce, Phenom, Djinni, GameJobs, 8bitplay, GrackleHQ and Epic Games
+Workday, Dayforce, Djinni, GameJobs, 8bitplay, GrackleHQ and Epic Games
 paginate to their natural end (reported total, short page, no new rows, or no next
 link), not a fixed page cap. Report-only: no UI screen or Operations row uses these
 fields. When a source has no queued tail or known provider posting remainder, its `leftover.remainingCount` falls back to `paginationPagesNotFetched` so a failed or truncated page walk is never reported as zero leftover. Community partial walks (GameJobs, 8bitplay, GrackleHQ, Djinni) mark `paginationTruncated` and one unfetched page when a later page fails after earlier rows were kept; Dayforce stalled-offset cuts and the Workday no-total 5,000-posting safety ceiling count one unfetched page. The static external-host detail fanout guard (8 external links when a listing has more than 2 external hosts) and the plugin nested artifact guard (12 nested detail links per provisional row) remain bounded traversal guards, not page caps; pruned links are counted in `externalDetailLinksCapped` and `detailCandidatesCapped`.
