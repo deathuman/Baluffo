@@ -94,7 +94,8 @@ test("saved render: phase bar and history rows render expected markup", () => {
       phaseOptions: ["bookmark", "applied", "offer"],
       phaseLabels: { bookmark: "Saved", applied: "Applied", offer: "Offer" },
       canTransition: () => false,
-      currentUser: { uid: "u1" }
+      currentUser: { uid: "u1" },
+      now: new Date("2026-03-08T12:00:00.000Z")
     }
   );
   assert.match(phaseHtml, /phase-bar/);

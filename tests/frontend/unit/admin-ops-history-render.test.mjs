@@ -239,7 +239,7 @@ test("admin ops history: pipeline no-progress scenarios show neutral fallback", 
 // the full localized stamp rides along as a tooltip so nothing is lost.
 test("admin ops history: the finished column stays compact and keeps the full stamp", () => {
   const nowMs = Date.now();
-  const recent = new Date(nowMs - (60 * 60 * 1000));
+  const recent = new Date(nowMs);
   const previousYear = new Date("2019-09-21T14:53:00.000Z");
 
   const historyEl = makeEl();
