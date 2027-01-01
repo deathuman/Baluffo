@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from src.app_version import get_app_version
+from tests.helpers.git_cli import run_git as _git
 from tools.repo_health.release_docs_policy import (
     test_changelog_holds_no_unpublished_section_above_the_last_release_tag,
     test_changelog_keeps_unreleased_above_versioned_rollup,
@@ -366,12 +367,6 @@ def test_loc_budget_writes_lf_baseline_on_this_platform(tmp_path: Path) -> None:
 # tagged, whose notes the next tag would silently omit. These rules are pinned against
 # repository shapes, not changelog text alone, so they build throwaway repos -- including the
 # tag-less and shallow shapes automation actually uses.
-
-
-def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(  # noqa: S603 - fixed argv, no shell
-        ["git", *args], cwd=repo, capture_output=True, text=True, check=False
-    )
 
 
 def _drifting_repo(tmp_path: Path, *, version: str, sections: list[str]) -> Path:

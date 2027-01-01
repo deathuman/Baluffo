@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from typing import Any
-
-from tests.bridge.test_task_launch_bootstrap import _save_json_atomic, _task_launch_api
+from tests.bridge.test_task_launch_bootstrap import (
+    _RecordingScriptRunner,
+    _save_json_atomic,
+    _task_launch_api,
+)
 from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.temp_paths import workspace_tmpdir
 
@@ -12,12 +14,7 @@ def test_jobs_bootstrap_repairs_missing_feed_after_full_pipeline_success() -> No
     with workspace_tmpdir("task-launch-bootstrap-repair-missing-feed") as data_dir:
         api = _task_launch_api(data_dir)
         api._start_bootstrap_lifecycle_watch = lambda **_kwargs: None  # type: ignore[method-assign]  # noqa: SLF001
-        called = False
-
-        def run_background_script(*_args: Any, **_kwargs: Any) -> int:
-            nonlocal called
-            called = True
-            return 1234
+        run_background_script = _RecordingScriptRunner()
 
         result = api.start_jobs_bootstrap_task(
             {"source": "jobs_first_run"},
@@ -31,4 +28,4 @@ def test_jobs_bootstrap_repairs_missing_feed_after_full_pipeline_success() -> No
         )
 
         assert result["started"] is True
-        assert called is True
+        assert run_background_script.called is True

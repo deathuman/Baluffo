@@ -3,26 +3,16 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import subprocess
 import tempfile
 from pathlib import Path
 
 import pytest
 
+from tests.helpers.git_cli import git_stdout as _git
 from tools.out_citations import ManifestError, build_index, extract_citations
 from tools.out_retention import main
 
 MIB = 1024 * 1024
-
-
-def _git(repo: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", *args],
-        cwd=repo,
-        check=True,
-        text=True,
-        capture_output=True,
-    ).stdout.strip()
 
 
 @pytest.fixture

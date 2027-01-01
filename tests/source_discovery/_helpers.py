@@ -70,6 +70,17 @@ async def probe_that_outlives_the_deadline(
     return True, 1, ""
 
 
+async def probe_calls_fetcher_once(
+    row: dict[str, Any],
+    timeout_s: int,
+    *,
+    fetcher: Any,
+    **_kwargs: Any,
+) -> tuple[bool, int, str]:
+    await fetcher(f"https://example.invalid/{row.get('id')}", timeout_s)
+    return True, 1, ""
+
+
 def _gamesmap_next_payload_html(companies: list[dict[str, Any]]) -> str:
     payload = f'payload-start "companies":{json.dumps(companies, ensure_ascii=False)},"regions":[] payload-end'
     return (

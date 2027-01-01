@@ -1,15 +1,7 @@
 from __future__ import annotations
 
-from typing import Any
-
 from src.jobs.data_quality_check import evaluate_published_rows
-from tests.helpers.job_fixtures import _fixture_json
-
-
-def _row(**overrides: Any) -> dict[str, Any]:
-    row: dict[str, Any] = _fixture_json("inline/bridge/test_data_quality_43.json")
-    row.update(overrides)
-    return row
+from tests.helpers.job_fixtures import data_quality_row as _row
 
 
 def test_remote_only_location_rows_do_not_count_as_blank_country() -> None:

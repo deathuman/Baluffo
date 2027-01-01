@@ -9,6 +9,7 @@ from tests.helpers.inline_discovery_builders import (
     make_source_discovery_test_run_discovery_flow_deferrals_363,
 )
 from tests.helpers.job_fixtures import _fixture_json as _shared_fixture_json
+from tests.helpers.report_state import fetch_from
 
 from ._helpers import (
     FIXTURES_DIR,
@@ -269,10 +270,7 @@ def test_run_discovery_persists_deferred_candidates_in_candidates_file() -> None
                 ),
             }
 
-            def fake_fetch(url: str, _: int) -> str:
-                if url not in payloads:
-                    raise RuntimeError(f"unexpected URL: {url}")
-                return payloads[url]
+            fake_fetch = fetch_from(payloads)
 
             with (
                 mock.patch.object(

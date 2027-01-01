@@ -23,6 +23,7 @@ from src.storage.source_registry_runtime import (
     source_registry_tombstone_hash,
 )
 from tests.helpers.inline_root_builders import make_helpers_discovery_runtime_88
+from tests.helpers.report_state import fetch_from
 from tests.helpers.sqlite_fixtures import copy_database as _copy_database
 
 from ._helpers import (
@@ -31,6 +32,10 @@ from ._helpers import (
     override_discovery_runtime,
     sd,
     workspace_tmpdir,
+)
+
+_AUTHORITY_FETCH = fetch_from(
+    {"https://authority.example/jobs": '<a href="https://authority.example/jobs/role-1">Role</a>'}
 )
 
 _ACTIVE_ROW = {
@@ -92,10 +97,7 @@ def test_run_discovery_with_auto_approval_off_stages_pending_through_sqlite() ->
                     reason="test_seed",
                 )
 
-                def fake_fetch(url: str, _timeout: int) -> str:
-                    if url == "https://authority.example/jobs":
-                        return '<a href="https://authority.example/jobs/role-1">Role</a>'
-                    raise RuntimeError(f"unexpected URL: {url}")
+                fake_fetch = _AUTHORITY_FETCH
 
                 report = sd.run_discovery(
                     timeout_s=5,
@@ -140,10 +142,7 @@ def test_healthy_static_candidate_is_approved_in_the_same_discovery_run() -> Non
                     reason="test_seed",
                 )
 
-                def fake_fetch(url: str, _timeout: int) -> str:
-                    if url == "https://authority.example/jobs":
-                        return '<a href="https://authority.example/jobs/role-1">Role</a>'
-                    raise RuntimeError(f"unexpected URL: {url}")
+                fake_fetch = _AUTHORITY_FETCH
 
                 report = sd.run_discovery(
                     timeout_s=5,
@@ -183,10 +182,7 @@ def test_failed_authority_publish_carries_pending_rows_for_bridge_restage() -> N
                     reason="test_seed",
                 )
 
-                def fake_fetch(url: str, _timeout: int) -> str:
-                    if url == "https://authority.example/jobs":
-                        return '<a href="https://authority.example/jobs/role-1">Role</a>'
-                    raise RuntimeError(f"unexpected URL: {url}")
+                fake_fetch = _AUTHORITY_FETCH
 
                 def fail_after_staging(**_kwargs: Any) -> None:
                     staged = json.loads(paths.discovery_report_path.read_text(encoding="utf-8"))[
@@ -231,11 +227,7 @@ def test_normal_publish_reports_the_pending_merge_audit() -> None:
                 studio_seeds=[],
                 static_candidates=[_STATIC_CANDIDATE],
             ):
-
-                def fake_fetch(url: str, _timeout: int) -> str:
-                    if url == "https://authority.example/jobs":
-                        return '<a href="https://authority.example/jobs/role-1">Role</a>'
-                    raise RuntimeError(f"unexpected URL: {url}")
+                fake_fetch = _AUTHORITY_FETCH
 
                 def fake_apply(**kwargs: Any) -> tuple[dict[str, list[dict[str, Any]]], int, str]:
                     kwargs["merge_audit"]["rowsDroppedPlaced"] = 1

@@ -27,7 +27,8 @@ from src.shared.utils import parse_iso
 from src.storage import BaluffoStore, JobRuntimeStore, SourceRuntimeStore
 from tests.helpers.ops_api import make_ops_api
 from tests.helpers.pipeline_service_factory import make_pipeline_service
-from tests.helpers.registry_state import page_table_rows
+from tests.helpers.registry_state import JsonAuthorityRuntime as _JsonAuthorityRuntime
+from tests.helpers.registry_state import RegistryPageTableRowsMixin
 
 NOW_ISO = "2026-12-19T12:00:00Z"
 NOW_UTC = datetime(2026, 12, 19, 12, 0, tzinfo=UTC)
@@ -35,14 +36,7 @@ ROW_ID = "static:listing_url:https://example.test/jobs"
 ROW_NAME = "Example Studio"
 
 
-class _JsonAuthorityRuntime:
-    def __init__(self) -> None:
-        self.store = types.SimpleNamespace(
-            get_authority_modes=lambda: {"sourceRegistry": "json"},
-        )
-
-
-class _SqliteRuntime:
+class _SqliteRuntime(RegistryPageTableRowsMixin):
     def __init__(self, rows: dict[str, list[dict[str, Any]]]) -> None:
         self._rows = rows
         self.store = types.SimpleNamespace(
@@ -61,20 +55,6 @@ class _SqliteRuntime:
             "rejectedCount": len(self._rows.get("rejected") or []),
             "tombstoneCount": 0,
         }
-
-    def table_rows_for_current_generation(
-        self,
-        *,
-        buckets: list[str],
-        limit_per_bucket: int,
-        after_id_by_bucket: dict[str, str] | None = None,
-    ) -> dict[str, list[dict[str, Any]]]:
-        return page_table_rows(
-            self._rows,
-            buckets=buckets,
-            limit_per_bucket=limit_per_bucket,
-            after_id_by_bucket=after_id_by_bucket,
-        )
 
 
 def _active_row() -> dict[str, Any]:

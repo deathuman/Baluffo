@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from scripts import check_published_version as cpv
+from tests.helpers.git_cli import run_git
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -260,12 +261,7 @@ def _sh_executable() -> str | None:
 
 
 def _git(repo: Path, *args: str) -> str:
-    completed = subprocess.run(
-        ["git", "-C", str(repo), *args],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    completed = run_git(repo, *args)
     assert completed.returncode == 0, completed.stderr
     return completed.stdout.strip()
 

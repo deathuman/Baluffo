@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from tests.helpers.job_fixtures import _fixture_json
+from tests.helpers.report_state import fetch_from
 
 from ._helpers import Path, gamesmap_adapter, mock, sd, workspace_tmpdir
 
@@ -213,10 +214,7 @@ def test_directory_audit_contract_cache_hit_bypasses_boundary_work() -> None:
             """,
         }
 
-        def fake_gameprog_fetch(url: str, _: int) -> str:
-            if url not in gameprog_payloads:
-                raise RuntimeError(f"unexpected URL: {url}")
-            return gameprog_payloads[url]
+        fake_gameprog_fetch = fetch_from(gameprog_payloads)
 
         first_gameprog = sd.discover_gameprog_candidates(
             5, config=gameprog_config, fetcher=fake_gameprog_fetch
@@ -266,10 +264,7 @@ def test_directory_audit_contract_cache_hit_bypasses_boundary_work() -> None:
             """,
         }
 
-        def fake_gamesmap_fetch(url: str, _: int) -> str:
-            if url not in gamesmap_payloads:
-                raise RuntimeError(f"unexpected URL: {url}")
-            return gamesmap_payloads[url]
+        fake_gamesmap_fetch = fetch_from(gamesmap_payloads)
 
         with (
             mock.patch.object(
@@ -319,10 +314,7 @@ def test_directory_audit_contract_candidate_outputs_keep_boundary_provenance() -
         """,
     }
 
-    def fake_gameprog_fetch(url: str, _: int) -> str:
-        if url not in gameprog_payloads:
-            raise RuntimeError(f"unexpected URL: {url}")
-        return gameprog_payloads[url]
+    fake_gameprog_fetch = fetch_from(gameprog_payloads)
 
     provider_rows, static_rows, failures = sd.discover_gameprog_candidates(
         5, config=gameprog_config, fetcher=fake_gameprog_fetch
@@ -365,10 +357,7 @@ def test_directory_audit_contract_candidate_outputs_keep_boundary_provenance() -
         """,
     }
 
-    def fake_gamesmap_fetch(url: str, _: int) -> str:
-        if url not in gamesmap_payloads:
-            raise RuntimeError(f"unexpected URL: {url}")
-        return gamesmap_payloads[url]
+    fake_gamesmap_fetch = fetch_from(gamesmap_payloads)
 
     with (
         mock.patch.object(

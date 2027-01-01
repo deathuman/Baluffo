@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import subprocess
+from functools import partial
 from pathlib import Path
 
+from tests.helpers.git_cli import git_stdout
 from tests.helpers.inline_root_builders import (
     make_test_checkpoint_tags_63,
     make_test_checkpoint_tags_76,
@@ -170,14 +172,7 @@ def test_cli_records_a_move_and_fails_until_the_log_is_current(
     repo = tmp_path / "repo"
     repo.mkdir()
 
-    def git(*args: str) -> str:
-        return subprocess.run(
-            ["git", *args],
-            cwd=repo,
-            check=True,
-            text=True,
-            capture_output=True,
-        ).stdout.strip()
+    git = partial(git_stdout, repo)
 
     git("init", "-b", "main")
     git("config", "user.email", "checkpoint-test@example.invalid")
@@ -222,14 +217,7 @@ def test_cli_is_remote_authoritative_and_records_the_remote_move(
     )
     repo.mkdir()
 
-    def git(*args: str) -> str:
-        return subprocess.run(
-            ["git", *args],
-            cwd=repo,
-            check=True,
-            text=True,
-            capture_output=True,
-        ).stdout.strip()
+    git = partial(git_stdout, repo)
 
     git("init", "-b", "main")
     git("config", "user.email", "checkpoint-test@example.invalid")

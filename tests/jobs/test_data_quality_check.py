@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -16,24 +15,12 @@ from src.jobs.data_quality_check import (
     partial_data_quality_result,
 )
 from src.pipeline_io import write_pipeline_rows_sidecar
-from tests.helpers.job_fixtures import _fixture_json
-
-
-def _row(**overrides: Any) -> dict[str, Any]:
-    row: dict[str, Any] = _fixture_json("inline/bridge/test_data_quality_43.json")
-    row.update(overrides)
-    return row
-
-
-def _clean_rows(count: int) -> list[dict[str, Any]]:
-    return [
-        _row(
-            title=f"Gameplay Engineer {index}",
-            company=f"Studio {index}",
-            jobLink=f"https://example.test/jobs/{index}",
-        )
-        for index in range(count)
-    ]
+from tests.helpers.job_fixtures import (
+    clean_data_quality_rows as _clean_rows,
+)
+from tests.helpers.job_fixtures import (
+    data_quality_row as _row,
+)
 
 
 def test_clean_data_passes() -> None:

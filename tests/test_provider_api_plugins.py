@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -20,6 +20,32 @@ from src.jobs.state_source_state import update_source_state_rows
 from tests.helpers.concurrency import BlockingActiveCounter
 from tests.helpers.job_fixtures import _fixture, _fixture_json
 from tests.helpers.mutation import call_and_return
+
+
+def _delayed_fetch_with_retries(
+    fake_deps: Any, fetches: BlockingActiveCounter
+) -> Callable[..., str]:
+    def delayed_fetch_with_retries(
+        url: str,
+        fetch_text: Callable[[str, int], str],
+        timeout_s: int,
+        retries: int,
+        backoff_s: float,
+        capture_headers: dict[str, str] | None = None,
+    ) -> str:
+        fetches.enter()
+        try:
+            fetches.wait_released()
+            return cast(
+                str,
+                fake_deps.fetch_with_retries(
+                    url, fetch_text, timeout_s, retries, backoff_s, capture_headers
+                ),
+            )
+        finally:
+            fetches.exit()
+
+    return delayed_fetch_with_retries
 
 
 class _FakeDeps:
@@ -469,22 +495,7 @@ def test_greenhouse_boards_fetch_in_parallel_preserving_output_order(
 
     fetches = BlockingActiveCounter(auto_release_at=2)
 
-    def delayed_fetch_with_retries(
-        url: str,
-        fetch_text: Callable[[str, int], str],
-        timeout_s: int,
-        retries: int,
-        backoff_s: float,
-        capture_headers: dict[str, str] | None = None,
-    ) -> str:
-        fetches.enter()
-        try:
-            fetches.wait_released()
-            return fake_deps.fetch_with_retries(
-                url, fetch_text, timeout_s, retries, backoff_s, capture_headers
-            )
-        finally:
-            fetches.exit()
+    delayed_fetch_with_retries = _delayed_fetch_with_retries(fake_deps, fetches)
 
     monkeypatch.setattr(greenhouse_runner, "fetch_with_retries", delayed_fetch_with_retries)
 
@@ -533,22 +544,7 @@ def test_lever_json_feed_sources_fetch_in_parallel_preserving_output_order(
 
     fetches = BlockingActiveCounter(auto_release_at=2)
 
-    def delayed_fetch_with_retries(
-        url: str,
-        fetch_text: Callable[[str, int], str],
-        timeout_s: int,
-        retries: int,
-        backoff_s: float,
-        capture_headers: dict[str, str] | None = None,
-    ) -> str:
-        fetches.enter()
-        try:
-            fetches.wait_released()
-            return fake_deps.fetch_with_retries(
-                url, fetch_text, timeout_s, retries, backoff_s, capture_headers
-            )
-        finally:
-            fetches.exit()
+    delayed_fetch_with_retries = _delayed_fetch_with_retries(fake_deps, fetches)
 
     monkeypatch.setattr(json_feed_runner, "fetch_with_retries", delayed_fetch_with_retries)
 

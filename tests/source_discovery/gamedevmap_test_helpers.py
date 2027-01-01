@@ -6,7 +6,7 @@ from typing import Any
 
 from src.source_discovery import gamedevmap_active_dry_run as dry_run
 
-from ._helpers import _fixture_text
+from ._helpers import _fixture_json, _fixture_text
 
 CSV_URL = "https://www.gamedevmap.com/cmsdata/gamedevmapdata.csv"
 INDEX_URL = "https://www.gamedevmap.com/index.php"
@@ -29,6 +29,12 @@ def gamedevmap_config(
     }
     gamedevmap.update(overrides)
     return {"gamedevmap": gamedevmap}
+
+
+def default_gamedevmap_config(**overrides: Any) -> dict[str, Any]:
+    defaults = _fixture_json("inline/source_discovery/test_browser_queue_drain_27.json")
+    defaults.update(overrides)
+    return gamedevmap_config(allowed_categories=["Developer"], **defaults)
 
 
 def gamedevmap_payloads() -> dict[str, str]:

@@ -22,6 +22,17 @@ from tests.helpers.mutation import append_and_return
 from tests.helpers.temp_paths import workspace_tmpdir
 
 
+class _RecordingScriptRunner:
+    """Callable `run_background_script` stub that records whether it ran."""
+
+    def __init__(self) -> None:
+        self.called = False
+
+    def __call__(self, *_args: Any, **_kwargs: Any) -> int:
+        self.called = True
+        return 1234
+
+
 def _save_json_atomic(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -354,12 +365,7 @@ def test_jobs_bootstrap_rejects_after_full_pipeline_success_while_feed_is_servab
     with workspace_tmpdir("task-launch-bootstrap-reject") as data_dir:
         api = _task_launch_api(data_dir)
         _write_servable_runtime_feed(data_dir)
-        called = False
-
-        def run_background_script(*_args: Any, **_kwargs: Any) -> int:
-            nonlocal called
-            called = True
-            return 1234
+        run_background_script = _RecordingScriptRunner()
 
         result = api.start_jobs_bootstrap_task(
             {"forceBootstrap": True, "source": "jobs_first_run"},
@@ -375,19 +381,14 @@ def test_jobs_bootstrap_rejects_after_full_pipeline_success_while_feed_is_servab
         assert result["started"] is False
         assert result["alreadyCompleted"] is True
         assert result["error"] == "full_pipeline_already_completed"
-        assert called is False
+        assert run_background_script.called is False
 
 
 def test_jobs_bootstrap_rejects_when_runtime_feed_artifacts_are_loadable() -> None:
     with workspace_tmpdir("task-launch-bootstrap-runtime-feed-valid") as data_dir:
         api = _task_launch_api(data_dir)
         _write_servable_runtime_feed(data_dir)
-        called = False
-
-        def run_background_script(*_args: Any, **_kwargs: Any) -> int:
-            nonlocal called
-            called = True
-            return 1234
+        run_background_script = _RecordingScriptRunner()
 
         result = api.start_jobs_bootstrap_task(
             normalize_fetch_report_contract=lambda payload: payload,
@@ -399,7 +400,7 @@ def test_jobs_bootstrap_rejects_when_runtime_feed_artifacts_are_loadable() -> No
         assert result["started"] is False
         assert result["alreadyCompleted"] is True
         assert result["error"] == "runtime_feed_already_available"
-        assert called is False
+        assert run_background_script.called is False
 
 
 def test_jobs_bootstrap_first_run_force_does_not_bypass_successful_runtime_feed_guard() -> None:
@@ -407,12 +408,7 @@ def test_jobs_bootstrap_first_run_force_does_not_bypass_successful_runtime_feed_
         api = _task_launch_api(data_dir)
         api._start_bootstrap_lifecycle_watch = lambda **_kwargs: None  # type: ignore[method-assign]  # noqa: SLF001
         _write_servable_runtime_feed(data_dir)
-        called = False
-
-        def run_background_script(*_args: Any, **_kwargs: Any) -> int:
-            nonlocal called
-            called = True
-            return 1234
+        run_background_script = _RecordingScriptRunner()
 
         result = api.start_jobs_bootstrap_task(
             {"forceBootstrap": True, "source": "jobs_first_run"},
@@ -425,7 +421,7 @@ def test_jobs_bootstrap_first_run_force_does_not_bypass_successful_runtime_feed_
         assert result["started"] is False
         assert result["alreadyCompleted"] is True
         assert result["error"] == "runtime_feed_already_available"
-        assert called is False
+        assert run_background_script.called is False
 
 
 def test_jobs_bootstrap_internal_force_can_bypass_successful_runtime_feed_guard() -> None:
@@ -433,12 +429,7 @@ def test_jobs_bootstrap_internal_force_can_bypass_successful_runtime_feed_guard(
         api = _task_launch_api(data_dir)
         api._start_bootstrap_lifecycle_watch = lambda **_kwargs: None  # type: ignore[method-assign]  # noqa: SLF001
         _write_servable_runtime_feed(data_dir)
-        called = False
-
-        def run_background_script(*_args: Any, **_kwargs: Any) -> int:
-            nonlocal called
-            called = True
-            return 1234
+        run_background_script = _RecordingScriptRunner()
 
         result = api.start_jobs_bootstrap_task(
             {"forceBootstrap": True, "source": "packaged_smoke"},
@@ -450,7 +441,7 @@ def test_jobs_bootstrap_internal_force_can_bypass_successful_runtime_feed_guard(
 
         assert result["started"] is True
         assert result["task"] == "jobs_bootstrap"
-        assert called is True
+        assert run_background_script.called is True
 
 
 def test_jobs_bootstrap_lifecycle_heartbeat_uses_fresh_owner_time() -> None:
@@ -496,12 +487,7 @@ def test_jobs_bootstrap_allows_recovery_when_successful_report_has_corrupt_rows(
         _write_successful_runtime_feed_shell(data_dir)
         write_atomic_if_changed(data_dir / "jobs-unified.json", "{")
         write_atomic_if_changed(data_dir / "jobs-unified-light.json", '[{"id":"job-1"}]')
-        called = False
-
-        def run_background_script(*_args: Any, **_kwargs: Any) -> int:
-            nonlocal called
-            called = True
-            return 1234
+        run_background_script = _RecordingScriptRunner()
 
         result = api.start_jobs_bootstrap_task(
             normalize_fetch_report_contract=lambda payload: payload,
@@ -514,7 +500,7 @@ def test_jobs_bootstrap_allows_recovery_when_successful_report_has_corrupt_rows(
 
         assert result["started"] is True
         assert result["task"] == "jobs_bootstrap"
-        assert called is True
+        assert run_background_script.called is True
 
 
 def test_jobs_bootstrap_validation_rejects_seeded_staged_report() -> None:

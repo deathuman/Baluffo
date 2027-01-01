@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
 
+from tests.helpers.git_cli import commit_all as _commit_all
+from tests.helpers.git_cli import run_git as _run
 from tools.repo_health.container_version_policy import (
     _WINDOW_REMEDY_RULE,
     NON_SHIPPED_PATTERNS,
@@ -19,16 +20,6 @@ from tools.repo_health.container_version_policy import (
     evaluate_window,
     is_shipped_path,
 )
-
-
-def _run(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(  # noqa: S603
-        ["git", *args],
-        cwd=repo,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
 
 
 def _init_git_repo(tmp_path: Path) -> Path:
@@ -48,12 +39,6 @@ def _write_version_files(repo: Path, version: str) -> None:
 def test_version_source_is_app_version_only() -> None:
     """One version source: retired app-store metadata is not a release anchor here."""
     assert VERSION_FILES == ("src/app_version.py",)
-
-
-def _commit_all(repo: Path, message: str) -> None:
-    _run(repo, "add", "-A")
-    completed = _run(repo, "commit", "-q", "-m", message)
-    assert completed.returncode == 0, completed.stderr
 
 
 def _commit_bump(repo: Path) -> None:

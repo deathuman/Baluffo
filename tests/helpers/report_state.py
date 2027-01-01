@@ -32,8 +32,12 @@ def parse_iso_utc(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def fetch_from(payloads: dict[str, str]) -> Callable[[str, int], str]:
+def fetch_from(
+    payloads: dict[str, str], calls: list[str] | None = None
+) -> Callable[[str, int], str]:
     def fake_fetch(url: str, _: int) -> str:
+        if calls is not None:
+            calls.append(url)
         if url not in payloads:
             raise RuntimeError(f"unexpected URL: {url}")
         return payloads[url]

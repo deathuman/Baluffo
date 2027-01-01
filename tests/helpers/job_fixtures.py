@@ -34,6 +34,23 @@ def storage_reclaim_row(index: int) -> dict[str, object]:
     }
 
 
+def data_quality_row(**overrides: Any) -> dict[str, Any]:
+    row: dict[str, Any] = _fixture_json("inline/bridge/test_data_quality_43.json")
+    row.update(overrides)
+    return row
+
+
+def clean_data_quality_rows(count: int) -> list[dict[str, Any]]:
+    return [
+        data_quality_row(
+            title=f"Gameplay Engineer {index}",
+            company=f"Studio {index}",
+            jobLink=f"https://example.test/jobs/{index}",
+        )
+        for index in range(count)
+    ]
+
+
 class SourceDiagnosticsMixin:
     """Record per-source diagnostics on a fake adapter deps object."""
 

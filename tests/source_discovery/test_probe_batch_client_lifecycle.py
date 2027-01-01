@@ -33,20 +33,10 @@ from typing import Any
 import pytest
 
 from src.source_discovery import probe_runtime
+from tests.source_discovery._helpers import (
+    probe_calls_fetcher_once as _probe_calls_fetcher_once,
+)
 from tests.source_discovery._helpers import probe_that_outlives_the_deadline
-
-
-async def _probe_calls_fetcher_once(
-    row: dict[str, Any],
-    timeout_s: int,
-    *,
-    fetcher: Any,
-    **_kwargs: Any,
-) -> tuple[bool, int, str]:
-    """Probe body used here: one fetch of the row's own URL, then success."""
-    await fetcher(f"https://example.invalid/{row.get('id')}", timeout_s)
-    return True, 1, ""
-
 
 # --- the client lifecycle: the batch's client is closed only after its last fetch leaves ----------
 

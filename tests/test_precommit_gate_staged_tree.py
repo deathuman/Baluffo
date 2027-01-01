@@ -17,18 +17,10 @@ from pathlib import Path
 import pytest
 
 from scripts import precommit_gate
+from tests.helpers.git_cli import commit_all as _commit_all
+from tests.helpers.git_cli import run_git as _run
 from tests.helpers.json_files import write_text_file_plain as _write
 from tools.repo_health import loc_budget
-
-
-def _run(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(  # noqa: S603
-        ["git", *args],
-        cwd=repo,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
 
 
 def _init_repo(tmp_path: Path) -> Path:
@@ -38,12 +30,6 @@ def _init_repo(tmp_path: Path) -> Path:
     _run(repo, "config", "user.email", "test@example.com")
     _run(repo, "config", "user.name", "Test Runner")
     return repo
-
-
-def _commit_all(repo: Path, message: str) -> None:
-    _run(repo, "add", "-A")
-    completed = _run(repo, "commit", "-q", "-m", message)
-    assert completed.returncode == 0, completed.stderr
 
 
 def _baseline(repo: Path, src_lines: int) -> None:

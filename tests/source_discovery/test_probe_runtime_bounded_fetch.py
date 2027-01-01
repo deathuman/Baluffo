@@ -41,6 +41,7 @@ import pytest
 from src.source_discovery import probe_runtime
 from tests.helpers.concurrency import BlockingActiveCounter
 from tests.helpers.local_http_server import served_http_server
+from tests.source_discovery._helpers import probe_calls_fetcher_once as _probe_calls_fetcher_once
 
 # Models a stuck socket read. `time.sleep` is uninterruptible, so the orphaned
 # thread holds the default executor open until `asyncio.run` drains it -- paid
@@ -58,17 +59,6 @@ _BATCH_DEADLINE_ASSERT_S = 25.0
 def _uninterruptible_hang_fetcher(url: str, timeout_s: int) -> str:
     time.sleep(_UNINTERRUPTIBLE_HANG_S)
     return "<html>never</html>"
-
-
-async def _probe_calls_fetcher_once(
-    row: dict[str, Any],
-    timeout_s: int,
-    *,
-    fetcher: Any,
-    **_kwargs: Any,
-) -> tuple[bool, int, str]:
-    await fetcher(f"https://example.invalid/{row.get('id')}", timeout_s)
-    return True, 1, ""
 
 
 def _hanging_fetcher(url: str, timeout_s: int) -> str:

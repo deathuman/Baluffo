@@ -34,6 +34,9 @@ from src.source_discovery import gamedevmap_artifact_store as artifact_store
 from src.source_discovery import probe_runtime
 from src.source_discovery.gamedevmap_artifact_store import _probe_lifecycle_rollup
 
+from ._helpers import (
+    probe_calls_fetcher_once as _probe_calls_fetcher_once,
+)
 from ._helpers import probe_that_outlives_the_deadline, sd, workspace_tmpdir
 from .gamedevmap_test_helpers import (
     gamedevmap_config as _config,
@@ -58,17 +61,6 @@ class _RecordingClient:
     def close(self) -> None:
         self.closed = True
         self.closed_from = threading.current_thread().name
-
-
-async def _probe_calls_fetcher_once(
-    row: dict[str, Any],
-    timeout_s: int,
-    *,
-    fetcher: Any,
-    **_kwargs: Any,
-) -> tuple[bool, int, str]:
-    await fetcher(f"https://example.invalid/{row.get('id')}", timeout_s)
-    return True, 1, ""
 
 
 def _run_batch(

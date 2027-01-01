@@ -4,6 +4,7 @@ from typing import Any
 import pytest
 
 from src.source_discovery import gamesmap_parsing
+from tests.helpers.report_state import fetch_from
 
 from ._helpers import (
     FIXTURES_DIR,
@@ -41,10 +42,7 @@ def test_discover_sheet_directory_candidates_reports_parse_failure_when_csv_empt
             sd.sheet_directory_candidate_urls("sheet_test", "1")[0]: csv_with_wrong_header,
         }
 
-        def fake_fetch(url: str, _: int) -> str:
-            if url not in payloads:
-                raise RuntimeError(f"unexpected URL: {url}")
-            return payloads[url]
+        fake_fetch = fetch_from(payloads)
 
         provider, static, failures = sd.discover_sheet_directory_candidates(
             5,
@@ -191,11 +189,7 @@ def test_discover_gameprog_candidates_reuses_fresh_cache() -> None:
         }
         calls: list[str] = []
 
-        def fake_fetch(url: str, _: int) -> str:
-            calls.append(url)
-            if url not in payloads:
-                raise RuntimeError(f"unexpected URL: {url}")
-            return payloads[url]
+        fake_fetch = fetch_from(payloads, calls)
 
         provider_rows_1, static_rows_1, failures_1 = sd.discover_gameprog_candidates(
             5, config=config, fetcher=fake_fetch
@@ -329,10 +323,7 @@ def test_discover_gamesmap_candidates_directory_scenarios(
         }
     }
 
-    def fake_fetch(url: str, _: int) -> str:
-        if url not in payloads:
-            raise RuntimeError(f"unexpected URL: {url}")
-        return payloads[url]
+    fake_fetch = fetch_from(payloads)
 
     provider_rows, static_rows, failures = sd.discover_gamesmap_candidates(
         5, config=config, fetcher=fake_fetch
@@ -422,11 +413,7 @@ def test_discover_gamesmap_candidates_reuses_fresh_cache() -> None:
         }
         calls: list[str] = []
 
-        def fake_fetch(url: str, _: int) -> str:
-            calls.append(url)
-            if url not in payloads:
-                raise RuntimeError(f"unexpected URL: {url}")
-            return payloads[url]
+        fake_fetch = fetch_from(payloads, calls)
 
         provider_rows_1, static_rows_1, failures_1 = sd.discover_gamesmap_candidates(
             5, config=config, fetcher=fake_fetch

@@ -19,7 +19,12 @@ from src.bridge.task_launch_fetch_lifecycle import (
 )
 from src.bridge.task_lifecycle import TaskLifecycleService
 from src.jobs.data_quality_check import DATA_QUALITY_ISSUE_KEYS, DATA_QUALITY_LATEST_FILENAME
-from tests.helpers.job_fixtures import _fixture_json
+from tests.helpers.job_fixtures import (
+    clean_data_quality_rows as _clean_rows,
+)
+from tests.helpers.job_fixtures import (
+    data_quality_row as _row,
+)
 from tests.helpers.mutation import append_and_return
 from tests.helpers.ops_api import make_ops_api
 from tests.helpers.pipeline_service_factory import make_pipeline_service
@@ -38,23 +43,6 @@ def _load(path: Path, default: Any) -> Any:
     except (OSError, ValueError):
         return default
     return payload if isinstance(payload, dict) else default
-
-
-def _row(**overrides: Any) -> dict[str, Any]:
-    row: dict[str, Any] = _fixture_json("inline/bridge/test_data_quality_43.json")
-    row.update(overrides)
-    return row
-
-
-def _clean_rows(count: int) -> list[dict[str, Any]]:
-    return [
-        _row(
-            title=f"Gameplay Engineer {index}",
-            company=f"Studio {index}",
-            jobLink=f"https://example.test/jobs/{index}",
-        )
-        for index in range(count)
-    ]
 
 
 class FakeLifecycle:
@@ -581,14 +569,7 @@ def test_data_quality_detail_reports_feed_publish_count_mismatch(tmp_path: Path)
     assert row["status"] == "succeeded"
     assert row["terminalReason"] == "completed_with_warnings"
 
-    def load(path: Path, default: Any) -> Any:
-        try:
-            payload = json.loads(Path(path).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return default
-        return payload if isinstance(payload, dict) else default
-
-    api = make_ops_api(tmp_path, deps_overrides={"load_json_object": load})
+    api = make_ops_api(tmp_path, deps_overrides={"load_json_object": _load})
     exposed = api.compute_ops_health()["dataQuality"]["feedPublishIntegrity"]
     assert exposed["ok"] is False
     assert exposed["feedRowCount"] == 1
@@ -601,14 +582,7 @@ def test_ops_api_exposes_latest_data_quality_result(tmp_path: Path) -> None:
     service = _service(tmp_path, rows=_clean_rows(1), lifecycle=lifecycle)
     service.run(run_id="pipeline_api", task_type="pipeline")
 
-    def load(path: Path, default: Any) -> Any:
-        try:
-            payload = json.loads(Path(path).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return default
-        return payload if isinstance(payload, dict) else default
-
-    api = make_ops_api(tmp_path, deps_overrides={"load_json_object": load})
+    api = make_ops_api(tmp_path, deps_overrides={"load_json_object": _load})
 
     lightweight = api.compute_ops_health()
     assert lightweight["dataQuality"]["runId"] == "pipeline_api"

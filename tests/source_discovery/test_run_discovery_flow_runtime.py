@@ -4,6 +4,7 @@
 from typing import Any
 
 from src.url_hosts import url_host
+from tests.helpers.report_state import fetch_from
 
 from ._helpers import (
     FIXTURES_DIR,
@@ -347,10 +348,7 @@ def test_run_discovery_gamesmap_candidates_flow_into_report_and_queue() -> None:
                 ),
             }
 
-            def fake_fetch(url: str, _: int) -> str:
-                if url not in payloads:
-                    raise RuntimeError(f"unexpected URL: {url}")
-                return payloads[url]
+            fake_fetch = fetch_from(payloads)
 
             report = sd.run_discovery(
                 timeout_s=5,
@@ -407,10 +405,7 @@ def test_run_discovery_gamedevmap_candidates_flow_into_report_and_queue() -> Non
                 ),
             }
 
-            def fake_fetch(url: str, _: int) -> str:
-                if url not in payloads:
-                    raise RuntimeError(f"unexpected URL: {url}")
-                return payloads[url]
+            fake_fetch = fetch_from(payloads)
 
             report = sd.run_discovery(
                 timeout_s=5,

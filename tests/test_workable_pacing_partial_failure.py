@@ -12,6 +12,7 @@ import pytest
 
 from src.jobs.adapters import provider_api
 from src.jobs.adapters.plugins.provider_api import json_feed as json_feed_runner
+from tests.helpers.fetchers import workable_good_board_fetch
 from tests.helpers.job_fixtures import _fixture
 
 
@@ -214,17 +215,7 @@ def test_workable_partial_failure_reports_board_count_and_429_warning(
         json.loads(_fixture("workable_jobs.json")),
     )
 
-    def _fetch_with_retries(
-        url: str,
-        fetch_text: Callable[[str, int], str],
-        timeout_s: int,
-        retries: int,
-        backoff_s: float,
-        **_kwargs: Any,
-    ) -> str:
-        if "good-board" not in url:
-            raise RuntimeError(f"HTTP 429 for {url}")
-        return deps.fetch_with_retries(url, fetch_text, timeout_s, retries, backoff_s)
+    _fetch_with_retries = workable_good_board_fetch(deps)
 
     monkeypatch.setattr(json_feed_runner, "_RequestPacer", lambda _interval: _NoopPacer())
     monkeypatch.setattr(json_feed_runner, "fetch_with_retries", _fetch_with_retries)

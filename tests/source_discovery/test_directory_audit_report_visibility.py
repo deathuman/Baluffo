@@ -8,6 +8,7 @@ from tests.helpers.inline_discovery_builders import (
     make_source_discovery_test_directory_audit_report_visibility_88,
     make_source_discovery_test_directory_audit_report_visibility_346,
 )
+from tests.helpers.report_state import fetch_from
 
 from ._helpers import (
     _gamesmap_next_payload_html,
@@ -199,10 +200,7 @@ def test_run_discovery_reports_gamesmap_directory_audit_cache_hit() -> None:
             )
             payloads = {"https://www.gamesmap.de/en": _gamesmap_next_payload_html([])}
 
-            def fake_fetch(url: str, _timeout: int) -> str:
-                if url not in payloads:
-                    raise RuntimeError(f"unexpected URL: {url}")
-                return payloads[url]
+            fake_fetch = fetch_from(payloads)
 
             sd.run_discovery(
                 timeout_s=5,

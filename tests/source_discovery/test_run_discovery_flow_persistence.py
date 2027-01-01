@@ -10,6 +10,7 @@ from tests.helpers.inline_discovery_builders import (
 )
 from tests.helpers.job_fixtures import _fixture_json as _shared_fixture_json
 from tests.helpers.mutation import append_and_return
+from tests.helpers.report_state import fetch_from
 
 from ._helpers import (
     FIXTURES_DIR,
@@ -113,10 +114,7 @@ x,Example Studio,Remote,yes,https://boards.greenhouse.io/examplestudio
                 ),
             }
 
-            def fake_fetch(url: str, _: int) -> str:
-                if url not in payloads:
-                    raise RuntimeError(f"unexpected URL: {url}")
-                return payloads[url]
+            fake_fetch = fetch_from(payloads)
 
             report = sd.run_discovery(
                 timeout_s=5,
@@ -250,10 +248,7 @@ def test_run_discovery_uses_previous_deferred_review_history_in_ranking() -> Non
                 ),
             }
 
-            def fake_fetch(url: str, _: int) -> str:
-                if url not in payloads:
-                    raise RuntimeError(f"unexpected URL: {url}")
-                return payloads[url]
+            fake_fetch = fetch_from(payloads)
 
             with (
                 mock.patch.object(

@@ -14,6 +14,7 @@ from src.jobs.adapters.plugins.provider_api import json_feed as json_feed_runner
 from src.jobs.pipeline_source_results import _apply_partial_errors_and_low_confidence
 from src.jobs.state_incremental import get_incremental_cache_decision
 from src.jobs.state_source_state import normalize_source_state_payload, update_source_state_rows
+from tests.helpers.fetchers import workable_good_board_fetch
 from tests.helpers.job_fixtures import _fixture, _fixture_json
 
 
@@ -98,17 +99,7 @@ def test_workable_429_sets_per_board_cooldown_and_partial_family_status(
 ) -> None:
     _setup_boards(deps)
 
-    def _fetch(
-        url: str,
-        fetch_text: Callable[[str, int], str],
-        timeout_s: int,
-        retries: int,
-        backoff_s: float,
-        **_kwargs: Any,
-    ) -> str:
-        if "good-board" not in url:
-            raise RuntimeError(f"HTTP 429 for {url}")
-        return deps.fetch_with_retries(url, fetch_text, timeout_s, retries, backoff_s)
+    _fetch = workable_good_board_fetch(deps)
 
     monkeypatch.setattr(json_feed_runner, "fetch_with_retries", _fetch)
 
@@ -158,17 +149,7 @@ def test_workable_429_cooldown_skips_only_the_rate_limited_board_next_run(
 ) -> None:
     _setup_boards(deps)
 
-    def _fetch(
-        url: str,
-        fetch_text: Callable[[str, int], str],
-        timeout_s: int,
-        retries: int,
-        backoff_s: float,
-        **_kwargs: Any,
-    ) -> str:
-        if "good-board" not in url:
-            raise RuntimeError(f"HTTP 429 for {url}")
-        return deps.fetch_with_retries(url, fetch_text, timeout_s, retries, backoff_s)
+    _fetch = workable_good_board_fetch(deps)
 
     monkeypatch.setattr(json_feed_runner, "fetch_with_retries", _fetch)
     _run(deps)

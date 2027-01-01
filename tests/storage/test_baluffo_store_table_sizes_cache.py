@@ -32,6 +32,19 @@ def _snapshot(*, status: str, complete: bool, captured_at: str) -> dict[str, Any
     }
 
 
+class _SequenceMeasure:
+    """Callable `measure_table_sizes` stub that returns snapshots in order."""
+
+    def __init__(self, measured: list[dict[str, Any]]) -> None:
+        self._measured = measured
+        self.calls = 0
+
+    def __call__(self, _path: Path) -> dict[str, Any]:
+        snapshot = self._measured[min(self.calls, len(self._measured) - 1)]
+        self.calls += 1
+        return cast(dict[str, Any], snapshot)
+
+
 def test_table_sizes_keeps_last_complete_snapshot_when_refresh_times_out(monkeypatch) -> None:
     measured = [
         _snapshot(status="ok", complete=True, captured_at="2026-11-20T10:00:00Z"),
@@ -79,13 +92,7 @@ def test_a_successful_vacuum_drops_the_cached_breakdown(monkeypatch) -> None:
         _snapshot(status="ok", complete=True, captured_at="2026-11-20T10:00:00Z"),
         _snapshot(status="partial", complete=False, captured_at="2026-11-20T10:01:00Z"),
     ]
-    calls = 0
-
-    def fake_measure(_path: Path) -> dict[str, Any]:
-        nonlocal calls
-        snapshot = measured[min(calls, len(measured) - 1)]
-        calls += 1
-        return snapshot
+    fake_measure = _SequenceMeasure(measured)
 
     monkeypatch.setattr("src.storage.db_table_sizes.measure_table_sizes", fake_measure)
 
@@ -93,26 +100,20 @@ def test_a_successful_vacuum_drops_the_cached_breakdown(monkeypatch) -> None:
         with BaluffoStore(data_dir, defer_maintenance=True) as store:
             assert store.table_sizes()["status"] == "ok"
             assert store.table_sizes()["status"] == "ok"
-            assert calls == 1
+            assert fake_measure.calls == 1
 
             assert store.vacuum(reason="test")["status"] == "ok"
             refreshed = store.table_sizes()
 
     # The retained complete snapshot is gone too, so a timed-out refresh reports
     # partial instead of resurrecting the pre-VACUUM numbers.
-    assert calls == 2
+    assert fake_measure.calls == 2
     assert refreshed["status"] == "partial"
 
 
 def test_a_successful_compaction_drops_the_cached_breakdown(monkeypatch) -> None:
     measured = make_storage_test_baluffo_store_table_sizes_cache_104(_snapshot)
-    calls = 0
-
-    def fake_measure(_path: Path) -> dict[str, Any]:
-        nonlocal calls
-        snapshot = measured[min(calls, len(measured) - 1)]
-        calls += 1
-        return cast(dict[str, Any], snapshot)
+    fake_measure = _SequenceMeasure(measured)
 
     monkeypatch.setattr("src.storage.db_table_sizes.measure_table_sizes", fake_measure)
 
@@ -122,25 +123,19 @@ def test_a_successful_compaction_drops_the_cached_breakdown(monkeypatch) -> None
             # database needs no real room for its compact copy.
             monkeypatch.setattr(store, "_free_disk_bytes", lambda: 1 << 40)
             assert store.table_sizes()["capturedAt"] == "2026-11-20T10:00:00Z"
-            assert calls == 1
+            assert fake_measure.calls == 1
 
             assert store._compact_database_locked(reason="test")["status"] == "ok"
             refreshed = store.table_sizes()
 
-    assert calls == 2
+    assert fake_measure.calls == 2
     assert refreshed["capturedAt"] == "2026-11-20T10:05:00Z"
 
 
 def test_a_rebuilt_database_install_and_rollback_drop_the_cached_breakdown(monkeypatch) -> None:
     """Both swap-in paths replace the live file, so both must clear the cache."""
     measured = make_storage_test_baluffo_store_table_sizes_cache_135(_snapshot)
-    calls = 0
-
-    def fake_measure(_path: Path) -> dict[str, Any]:
-        nonlocal calls
-        snapshot = measured[min(calls, len(measured) - 1)]
-        calls += 1
-        return cast(dict[str, Any], snapshot)
+    fake_measure = _SequenceMeasure(measured)
 
     monkeypatch.setattr("src.storage.db_table_sizes.measure_table_sizes", fake_measure)
 
@@ -155,7 +150,7 @@ def test_a_rebuilt_database_install_and_rollback_drop_the_cached_breakdown(monke
             journal = data_dir / "rebuild-journal.json"
 
             assert store.table_sizes()["capturedAt"] == "2026-11-20T10:00:00Z"
-            assert calls == 1
+            assert fake_measure.calls == 1
 
             installed = store.install_rebuilt_database(
                 staging,
@@ -165,12 +160,12 @@ def test_a_rebuilt_database_install_and_rollback_drop_the_cached_breakdown(monke
             )
             assert installed["installed"] is True
             assert store.table_sizes()["capturedAt"] == "2026-11-20T10:05:00Z"
-            assert calls == 2
+            assert fake_measure.calls == 2
 
             restored = store.restore_rebuilt_database(backup, journal_path=journal)
             assert restored["restored"] is True
             assert store.table_sizes()["capturedAt"] == "2026-11-20T10:10:00Z"
-            assert calls == 3
+            assert fake_measure.calls == 3
 
 
 def test_a_rebuild_install_that_cannot_reopen_drops_the_cached_breakdown(
@@ -178,13 +173,7 @@ def test_a_rebuild_install_that_cannot_reopen_drops_the_cached_breakdown(
 ) -> None:
     """The file is already the rebuild when the reopen fails, so the cache is stale."""
     measured = make_storage_test_baluffo_store_table_sizes_cache_104(_snapshot)
-    calls = 0
-
-    def fake_measure(_path: Path) -> dict[str, Any]:
-        nonlocal calls
-        snapshot = measured[min(calls, len(measured) - 1)]
-        calls += 1
-        return cast(dict[str, Any], snapshot)
+    fake_measure = _SequenceMeasure(measured)
 
     monkeypatch.setattr("src.storage.db_table_sizes.measure_table_sizes", fake_measure)
 
@@ -197,7 +186,7 @@ def test_a_rebuild_install_that_cannot_reopen_drops_the_cached_breakdown(
             con.close()
 
             assert store.table_sizes()["capturedAt"] == "2026-11-20T10:00:00Z"
-            assert calls == 1
+            assert fake_measure.calls == 1
 
             def fail_reopen() -> None:
                 raise RuntimeError("reopen failed")
@@ -213,7 +202,7 @@ def test_a_rebuild_install_that_cannot_reopen_drops_the_cached_breakdown(
 
             assert store._table_sizes_snapshot is None
             assert store.table_sizes()["capturedAt"] == "2026-11-20T10:05:00Z"
-            assert calls == 2
+            assert fake_measure.calls == 2
 
 
 def test_a_rebuild_rollback_that_cannot_reopen_drops_the_cached_breakdown(
@@ -221,13 +210,7 @@ def test_a_rebuild_rollback_that_cannot_reopen_drops_the_cached_breakdown(
 ) -> None:
     """The file is already the rollback when the reopen fails, so the cache is stale."""
     measured = make_storage_test_baluffo_store_table_sizes_cache_135(_snapshot)
-    calls = 0
-
-    def fake_measure(_path: Path) -> dict[str, Any]:
-        nonlocal calls
-        snapshot = measured[min(calls, len(measured) - 1)]
-        calls += 1
-        return cast(dict[str, Any], snapshot)
+    fake_measure = _SequenceMeasure(measured)
 
     monkeypatch.setattr("src.storage.db_table_sizes.measure_table_sizes", fake_measure)
 
@@ -242,7 +225,7 @@ def test_a_rebuild_rollback_that_cannot_reopen_drops_the_cached_breakdown(
             journal = data_dir / "rebuild-journal.json"
 
             assert store.table_sizes()["capturedAt"] == "2026-11-20T10:00:00Z"
-            assert calls == 1
+            assert fake_measure.calls == 1
 
             installed = store.install_rebuilt_database(
                 staging,
@@ -252,7 +235,7 @@ def test_a_rebuild_rollback_that_cannot_reopen_drops_the_cached_breakdown(
             )
             assert installed["installed"] is True
             assert store.table_sizes()["capturedAt"] == "2026-11-20T10:05:00Z"
-            assert calls == 2
+            assert fake_measure.calls == 2
 
             def fail_reopen() -> None:
                 raise RuntimeError("reopen failed")
@@ -263,7 +246,7 @@ def test_a_rebuild_rollback_that_cannot_reopen_drops_the_cached_breakdown(
 
             assert store._table_sizes_snapshot is None
             assert store.table_sizes()["capturedAt"] == "2026-11-20T10:10:00Z"
-            assert calls == 3
+            assert fake_measure.calls == 3
 
 
 def test_table_sizes_returns_partial_when_no_complete_snapshot_exists(monkeypatch) -> None:
@@ -287,13 +270,7 @@ def test_table_sizes_does_not_mask_an_unavailable_refresh_with_a_complete_snapsh
         _snapshot(status="ok", complete=True, captured_at="2026-11-20T10:00:00Z"),
         _snapshot(status="unavailable", complete=False, captured_at="2026-11-20T10:01:00Z"),
     ]
-    calls = 0
-
-    def fake_measure(_path: Path) -> dict[str, Any]:
-        nonlocal calls
-        snapshot = measured[min(calls, len(measured) - 1)]
-        calls += 1
-        return snapshot
+    fake_measure = _SequenceMeasure(measured)
 
     monkeypatch.setattr("src.storage.db_table_sizes.measure_table_sizes", fake_measure)
 

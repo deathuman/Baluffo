@@ -16,19 +16,11 @@ from typing import Any, cast
 from src.bridge.registry_service import RegistryPaths, RegistryService
 from src.bridge.routes.get_registry import handle_registry_routes
 from tests.helpers.bridge_api import FakeDesktopLocalDataStore, FakeHandler, make_stub_bridge_api
-from tests.helpers.registry_state import page_table_rows
+from tests.helpers.registry_state import JsonAuthorityRuntime as _JsonAuthorityRuntime
+from tests.helpers.registry_state import RegistryPageTableRowsMixin
 
 
-class _JsonAuthorityRuntime:
-    """Only the authority-mode read is exercised on the JSON lane."""
-
-    def __init__(self) -> None:
-        self.store = types.SimpleNamespace(
-            get_authority_modes=lambda: {"sourceRegistry": "json"},
-        )
-
-
-class _SqliteRuntime:
+class _SqliteRuntime(RegistryPageTableRowsMixin):
     """Minimal runtime store: key-ordered pages plus a summary."""
 
     def __init__(self, rows: dict[str, list[dict[str, Any]]]) -> None:
@@ -58,20 +50,6 @@ class _SqliteRuntime:
             "rejectedCount": len(self._rows.get("rejected") or []),
             "tombstoneCount": 0,
         }
-
-    def table_rows_for_current_generation(
-        self,
-        *,
-        buckets: list[str],
-        limit_per_bucket: int,
-        after_id_by_bucket: dict[str, str] | None = None,
-    ) -> dict[str, list[dict[str, Any]]]:
-        return page_table_rows(
-            self._rows,
-            buckets=buckets,
-            limit_per_bucket=limit_per_bucket,
-            after_id_by_bucket=after_id_by_bucket,
-        )
 
 
 def _pending_row(index: int, **extra: Any) -> dict[str, Any]:
