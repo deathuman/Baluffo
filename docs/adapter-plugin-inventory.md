@@ -144,17 +144,13 @@ provider/static pair; there is no force-suppress action and no adapter registry 
 | cdprojektred | cdprojektred.com, www.cdprojektred.com | CD Projekt RED careers (HTML-first; Playwright fallback when JS shell detected) |
 | climax | www.climaxstudios.com | Climax Studios careers |
 | crater | craterstudiosgames.com | Crater Studios careers (rendered JavaScript listing) |
-| embark | careers.embark-studios.com | Embark Studios careers |
 | frontier | frontier.co.uk, www.frontier.co.uk | Frontier careers |
 | hrmos | hrmos.co | HRMOS-powered career pages |
-| immersity | immersity.ai, www.immersity.ai | Immersity (Leia) careers (Webflow `careers_cms_item` listing; title/location from `u-text-style-*` cells) |
 | kojima | kojimaproductions.jp, www.kojimaproductions.jp | Kojima Productions careers (HTML-first; dynamic listing helper + browser escalation) |
 | lionbridge | careers.lionbridge.com | Lionbridge careers |
 | larian | larian.com | Larian Studios static careers (excludes /careers/location/ false positives) |
 | littlechicken | littlechicken.nl, www.littlechicken.nl | Little Chicken careers |
 | milestone | milestone.it, www.milestone.it | Milestone careers (HTML-first; browser escalation when needed) |
-| nintendo_csod | jobs.nintendo.de, nintendoeurope.csod.com | Nintendo Europe CSOD careers |
-| perfectgarbage | perfectgarbage.com, www.perfectgarbage.com | Perfect Garbage careers (Squarespace; extracts Work With Indies postings, strips `Hiring: ` prefix) |
 | petprojectgames | petprojectgames.com, www.petprojectgames.com | Pet Project Games site feed (`/feed/`); conservative role+news-filtered job postings |
 | phapp | careers.activision.com (fallback), careers.blizzard.com (fallback), careers.king.com, careers.treyarch.com, careers.ravensoftware.com, careers.sledgehammergames.com, careers.wbd.com, careers.beenox.com, careers.highmoonstudios.com, careers.infinityward.com, scopely.com, www.scopely.com | Shared Phenom "phApp" CareersConnect platform adapter (per-locale sitemap of `/job/{jobCode}/{slug}` + server-rendered `<title>` extractor); widget-only rows are primary; blizzard/activision fall back to it |
 | playstack | playstack.com, www.playstack.com | Playstack careers (Astro `dynamic-title` card grid; list-only rows, hero heading filtered, entity variants collapsed) |

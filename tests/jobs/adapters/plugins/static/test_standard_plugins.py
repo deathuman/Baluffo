@@ -9,9 +9,6 @@ from src.jobs.adapters.plugins.static import (
     _heuristics,
     _runner,
     climax,
-    embark,
-    immersity,
-    perfectgarbage,
 )
 from tests.helpers.jobs_rows import source_row
 
@@ -34,54 +31,6 @@ _PLUGIN_CASES = [
         "https://www.climaxstudios.com/join-our-team/jobs/gameplay-programmer",
         "climax_listing_present_but_plugin_empty",
         id="climax",
-    ),
-    pytest.param(
-        embark,
-        "https://careers.embark-studios.com/jobs/",
-        """
-        <a href="/jobs/creative-director">
-          <div>Creative Director</div>
-          <span>Stockholm, Sweden</span>
-        </a>
-        """,
-        "Creative Director",
-        "https://careers.embark-studios.com/jobs/creative-director",
-        "embark_listing_present_but_plugin_empty",
-        id="embark",
-    ),
-    pytest.param(
-        immersity,
-        "https://immersity.ai/careers",
-        """
-        <section class="careers_wrap">
-          <div role="listitem" class="careers_cms_item w-dyn-item">
-            <div class="careers_item">
-              <div class="careers_title">
-                <h2 class="u-text-style-h4">IT Operations Specialist</h2>
-                <div class="u-text-style-h6 u-color-faded">Nashua NH</div>
-              </div>
-              <a href="/company-careers/it-operations-specialist" class="g_clickable_link w-inline-block">View Job</a>
-            </div>
-          </div>
-        </section>
-        """,
-        "IT Operations Specialist",
-        "https://immersity.ai/company-careers/it-operations-specialist",
-        "immersity_listing_present_but_plugin_empty",
-        id="immersity",
-    ),
-    pytest.param(
-        perfectgarbage,
-        "https://www.perfectgarbage.com/careers",
-        """
-        <p>
-          <a href="https://www.workwithindies.com/careers/perfect-garbage-senior-programmer" target="_blank">Hiring: Senior Programmer</a>
-        </p>
-        """,
-        "Senior Programmer",
-        "https://www.workwithindies.com/careers/perfect-garbage-senior-programmer",
-        "perfectgarbage_listing_present_but_plugin_empty",
-        id="perfectgarbage",
     ),
 ]
 

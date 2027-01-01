@@ -1,8 +1,7 @@
-"""Wave C rendered-card coverage: Two Robots (studio leaf) and Gameberry (keka host).
+"""Wave C rendered-card coverage: Gameberry (keka host).
 
-Two Robots is server-rendered with one shared Airtable application form (no
-per-role detail URL), so it needs a studio leaf; Gameberry's keka board already
-parses with the generic rendered-card extractor once its host is routed there.
+Gameberry's keka board parses with the generic rendered-card extractor once its
+host is routed there.
 """
 
 from __future__ import annotations
@@ -12,7 +11,6 @@ from pathlib import Path
 
 sys.path.insert(0, ".")
 
-from src.jobs.adapters.plugins.static import tworobots  # noqa: E402
 from src.jobs.adapters.plugins.static._rendered_cards import (  # noqa: E402
     can_handle_rendered_cards,
     extract_rendered_card_jobs,
@@ -20,7 +18,6 @@ from src.jobs.adapters.plugins.static._rendered_cards import (  # noqa: E402
 from src.jobs.adapters.plugins.types import AdapterPluginContext  # noqa: E402
 
 FIXTURES = Path("tests/fixtures")
-TWO_ROBOTS_URL = "https://trb.tworobots.com/careers"
 KEKA_URL = "https://gameberry.keka.com/careers"
 
 
@@ -30,48 +27,6 @@ def _fixture(name: str) -> str:
 
 def _ctx(identity: str) -> AdapterPluginContext:
     return AdapterPluginContext(family="static", adapter_key="static", source_identity=identity)
-
-
-def test_tworobots_can_handle_matches_careers_host() -> None:
-    assert tworobots.can_handle(_ctx("trb.tworobots.com"))
-    assert tworobots.can_handle(_ctx("www.trb.tworobots.com"))
-    assert not tworobots.can_handle(_ctx("tworobots.com"))
-    assert not tworobots.can_handle(_ctx("example.com"))
-
-
-def test_tworobots_extracts_all_role_cards_with_distinct_identities() -> None:
-    html = _fixture("tworobots_careers.html")
-
-    def fetch_text(url: str, timeout_s: int) -> str:
-        assert url == TWO_ROBOTS_URL
-        return html
-
-    rows = tworobots.run(
-        fetch_text=fetch_text,
-        timeout_s=10,
-        retries=0,
-        backoff_s=0.0,
-        pages=[TWO_ROBOTS_URL],
-        source_row={
-            "id": f"static:listing_url:{TWO_ROBOTS_URL}",
-            "name": "Two Robots Studios",
-            "studio": "Two Robots Studios",
-        },
-    )
-
-    assert [row["title"] for row in rows] == [
-        "Translator / Localization Specialist",
-        "Voice Actors — Multiple Languages",
-        "QA Intern",
-        "Card Artist",
-    ]
-    # Every role shares one Airtable apply form, so identities must come from the
-    # query-anchored listing link: distinct sourceJobIds on the careers page.
-    assert len({row["sourceJobId"] for row in rows}) == 4
-    assert all(row["jobLink"].startswith(TWO_ROBOTS_URL) for row in rows)
-    assert all("static-role=" in row["jobLink"] for row in rows)
-    assert {row["company"] for row in rows} == {"Two Robots Studios"}
-    assert {row["adapter"] for row in rows} == {"static"}
 
 
 def test_rendered_cards_routes_keka_host() -> None:

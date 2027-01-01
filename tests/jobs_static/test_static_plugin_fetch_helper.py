@@ -1,6 +1,5 @@
 import pytest
 
-from src.jobs.adapters.plugins.static import nintendo_csod
 from tests.helpers.job_fixtures import _fixture_json
 
 from ._helpers import frontier, jf, sheet_studios
@@ -71,11 +70,6 @@ def test_sheet_studios_uses_shared_static_fetch_helper_for_listing_and_details()
             frontier,
             "https://www.frontier.co.uk/careers",
             {"name": "Frontier Developments", "company": "Frontier", "id": "frontier"},
-        ),
-        (
-            nintendo_csod,
-            "https://jobs.nintendo.de/careers",
-            {"name": "Nintendo", "company": "Nintendo", "id": "nintendo"},
         ),
     ],
 )

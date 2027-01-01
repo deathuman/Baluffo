@@ -153,7 +153,7 @@ evidence; the next run truncates it before writing.
 `safe_page_urljoin` in `static_runtime_support.py` is the single guarded join helper for any href
 that came out of a fetched page. A page-controlled href that cannot parse returns `""` and is
 skipped like any non-link text. Apply it at **every** page-controlled seam: rendered cards,
-`blizzard`, `frontier`, `nintendo_csod`, `ncsoft`, the runner, feed postings, and the
+`blizzard`, `frontier`, `ncsoft`, the runner, feed postings, and the
 detail-heuristics filter's joins.
 
 An unguarded `urljoin` on a page-controlled href raises `ValueError`, and the pipeline records
