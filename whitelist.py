@@ -9,9 +9,11 @@ GREENHOUSE_JOBS_URL_TEMPLATE  # re-exported through jobs_fetcher lazy compatibil
 KNOWN_TWIN_URLS_DEFAULT_RELATIVE_PATH  # consumed by repo_health registry URL guardrail outside vulture's src scan
 LimitFlags  # ctypes Win32 job-object field set for native API layout
 LocalDataBackupPayloadSchema  # LocalDataBackup contract schema kept by 2026-12-29 decision
-ManifestSchema  # consumed by scripts/orchestrator.py, outside vulture's src scan
 OPS_HISTORY_PATH  # legacy history path root binding re-rooted by entrypoint seam and tests
 PENDING_SEED_PATH  # public registry seed path attribute rebound via bind_source_registry_paths
+REGISTRY_REASON_EVIDENCE_GATED_RETIRE  # consumed by tools/coverage_retire.py and tests
+RETIRE_PROBE_TERMINAL_CLASSIFICATION  # consumed by tools/coverage_retire.py and tests
+RETIRE_TERMINAL_CLASSIFICATION  # consumed by tools/coverage_retire.py and tests
 SYNC_CONFIG_PATH  # legacy sync-config path root binding re-rooted by entrypoint seam and tests
 SYNC_RUNTIME_PATH  # legacy sync-runtime path root binding re-rooted by entrypoint seam and tests
 __dir__  # PEP 562 dynamic module export/compat hook
@@ -30,7 +32,6 @@ allowedSamePrimaryUrlCount  # contract/model field read as dict key or JSON; not
 alreadyCompleted  # contract/model field read as dict key or JSON; not an attribute read
 alreadyRunning  # contract/model field read as dict key or JSON; not an attribute read
 applicationStatus  # contract/model field read as dict key or JSON; not an attribute read
-apply_source_bundle_reconciliation  # consumed by tools/source_bundle_reconcile.py and tests
 attachmentsCount  # contract/model field read as dict key or JSON; not an attribute read
 availabilityAttention  # contract/model field read as dict key or JSON; not an attribute read
 availabilityCheckedAt  # contract/model field read as dict key or JSON; not an attribute read
@@ -38,7 +39,6 @@ availabilityEvidence  # contract/model field read as dict key or JSON; not an at
 availabilityStatus  # contract/model field read as dict key or JSON; not an attribute read
 availabilityUnavailableAt  # contract/model field read as dict key or JSON; not an attribute read
 availabilityVerifiedAt  # contract/model field read as dict key or JSON; not an attribute read
-backfill_source_records  # one-time history backfill driven by tests; not on live path
 blobDataUrl  # contract/model field read as dict key or JSON; not an attribute read
 blockedByDifferentPrimaryUrlCount  # contract/model field read as dict key or JSON; not an attribute read
 blockedMergeReason  # contract/model field read as dict key or JSON; not an attribute read
@@ -47,10 +47,7 @@ blockingReviewQueueCount  # contract/model field read as dict key or JSON; not a
 blocksLifecycle  # contract/model field read as dict key or JSON; not an attribute read
 browserFallbackCooldownMinutes  # contract/model field read as dict key or JSON; not an attribute read
 browserFallbackMaxWorkers  # contract/model field read as dict key or JSON; not an attribute read
-build_checkpoint_tag_plan  # consumed by scripts/publish_source_sync_checkpoint_tags.py and tests
-build_fetch_live_task_payload  # direct tests outside vulture's src scan
 build_unknown_country_bucket_manifest  # consumed by scripts/location_unknown_country_manifest.py and tests
-bulk_execute  # test-facing storage helper outside vulture's src scan
 bundleEvidenceOrigin  # contract/model field read as dict key or JSON; not an attribute read
 cadenceMinutes  # contract/model field read as dict key or JSON; not an attribute read
 carriedBlockingReviewQueueCauseCounts  # contract/model field read as dict key or JSON; not an attribute read
@@ -72,6 +69,7 @@ carriedSourceBundleProvenanceMismatchMovableCount  # contract/model field read a
 causeEvidence  # contract/model field read as dict key or JSON; not an attribute read
 cb  # ctypes Win32 struct field set for native API layout
 check_manifest_against_rows  # consumed by scripts/location_unknown_country_manifest.py and tests
+checkpoint_tag_names  # consumed by scripts/publish_source_sync_checkpoint_tags.py and tests
 circuitBreakerCooldownMinutes  # contract/model field read as dict key or JSON; not an attribute read
 circuitBreakerFailures  # contract/model field read as dict key or JSON; not an attribute read
 classificationCounts  # contract/model field read as dict key or JSON; not an attribute read
@@ -82,7 +80,6 @@ close_connection  # HTTP server framework connection attribute
 coldSourceCadenceMinutes  # contract/model field read as dict key or JSON; not an attribute read
 collisionReviewHint  # contract/model field read as dict key or JSON; not an attribute read
 companyType  # contract/model field read as dict key or JSON; not an attribute read
-compare_failure_class_counts  # consumed by tools/fetch_failure_delta.py and tests
 concreteSharedIdentifierTokens  # contract/model field read as dict key or JSON; not an attribute read
 contactedAt  # contract/model field read as dict key or JSON; not an attribute read
 contentUpdatedAt  # contract/model field read as dict key or JSON; not an attribute read
@@ -148,7 +145,6 @@ exportedAt  # contract/model field read as dict key or JSON; not an attribute re
 extract_redirect_failures  # consumed by discovery tests and archive script
 failedProbeCount  # contract/model field read as dict key or JSON; not an attribute read
 failureCount  # contract/model field read as dict key or JSON; not an attribute read
-failure_class_counts  # consumed by tools/fetch_failure_delta.py and tests
 failuresResolvedByBrowser  # contract/model field read as dict key or JSON; not an attribute read
 fetchStrategy  # contract/model field read as dict key or JSON; not an attribute read
 fetchedAt  # contract/model field read as dict key or JSON; not an attribute read
@@ -187,7 +183,6 @@ handle_starttag  # HTMLParser callback invoked by parser
 healthyButDeferredByAdapter  # contract/model field read as dict key or JSON; not an attribute read
 healthyCount  # contract/model field read as dict key or JSON; not an attribute read
 heartbeatAt  # contract/model field read as dict key or JSON; not an attribute read
-heartbeat_task_run  # storage API method covered by tests outside vulture's src scan
 highRiskReviewQueueCount  # contract/model field read as dict key or JSON; not an attribute read
 historyEvents  # contract/model field read as dict key or JSON; not an attribute read
 hotSourceCadenceMinutes  # contract/model field read as dict key or JSON; not an attribute read
@@ -246,7 +241,6 @@ nonProviderIdentityProvenance  # contract/model field read as dict key or JSON; 
 nonProviderIdentityProvenanceCounts  # contract/model field read as dict key or JSON; not an attribute read
 nonProviderIdentityProvenanceEvidence  # contract/model field read as dict key or JSON; not an attribute read
 nonzeroReviewQueueCauseCounts  # contract/model field read as dict key or JSON; not an attribute read
-normalize_manual_promotion_rows  # consumed by wave-promotion scripts and tests outside vulture's src scan
 notesUpdatedAt  # contract/model field read as dict key or JSON; not an attribute read
 onlySources  # contract/model field read as dict key or JSON; not an attribute read
 operatorReviewReason  # contract/model field read as dict key or JSON; not an attribute read
@@ -321,7 +315,6 @@ queuedStaticCount  # contract/model field read as dict key or JSON; not an attri
 recentEventCount  # contract/model field read as dict key or JSON; not an attribute read
 recentEvents  # contract/model field read as dict key or JSON; not an attribute read
 recentEventsTruncated  # contract/model field read as dict key or JSON; not an attribute read
-reclassified_registry_row  # consumed by tools/coverage_source_refresh.py and tests
 recommendedReviewAction  # contract/model field read as dict key or JSON; not an attribute read
 redirect_request  # urllib HTTPRedirectHandler protocol override invoked by opener dispatch
 registryWriteDedupe  # contract/model field read as dict key or JSON; not an attribute read
@@ -330,7 +323,6 @@ registryWriteDedupeCount  # contract/model field read as dict key or JSON; not a
 reminderAt  # contract/model field read as dict key or JSON; not an attribute read
 removedAt  # contract/model field read as dict key or JSON; not an attribute read
 reset_startup_work_budget  # test-facing budget reset consumed by bridge timing tests
-reset_storage_metrics  # test-facing storage metrics reset outside vulture's src scan
 resolve_url  # consumed by discovery tests and archive script
 respectSourceCadence  # contract/model field read as dict key or JSON; not an attribute read
 reviewEvidence  # contract/model field read as dict key or JSON; not an attribute read
@@ -371,7 +363,6 @@ sourcePolicy  # contract/model field read as dict key or JSON; not an attribute 
 sourcePolicyRecommendationPairs  # contract/model field read as dict key or JSON; not an attribute read
 sourcePolicyReviewPairs  # contract/model field read as dict key or JSON; not an attribute read
 sourceTtlMinutes  # contract/model field read as dict key or JSON; not an attribute read
-source_run_summary  # storage API method covered by tests outside vulture's src scan
 src_hash  # contract/model field read as dict key or JSON; not an attribute read
 stageTimingsMs  # contract/model field read as dict key or JSON; not an attribute read
 stageTop  # contract/model field read as dict key or JSON; not an attribute read
@@ -388,7 +379,6 @@ suppressedStaticByStage  # contract/model field read as dict key or JSON; not an
 suppressedStaticCount  # contract/model field read as dict key or JSON; not an attribute read
 survivedDedupeCountByStage  # contract/model field read as dict key or JSON; not an attribute read
 suspectedCause  # contract/model field read as dict key or JSON; not an attribute read
-sync_runs  # storage API method covered by tests outside vulture's src scan
 systemActivityAt  # contract/model field read as dict key or JSON; not an attribute read
 taEnvCandidateCount  # contract/model field read as dict key or JSON; not an attribute read
 tag_names  # contract/model field read as dict key or JSON; not an attribute read
@@ -401,7 +391,6 @@ targetTitle  # contract/model field read as dict key or JSON; not an attribute r
 targetUrl  # contract/model field read as dict key or JSON; not an attribute read
 taskProgress  # contract/model field read as dict key or JSON; not an attribute read
 taskType  # contract/model field read as dict key or JSON; not an attribute read
-terminalize_task_run  # storage API method covered by tests outside vulture's src scan
 titleCompanyPollutionSignals  # contract/model field read as dict key or JSON; not an attribute read
 topFailures  # contract/model field read as dict key or JSON; not an attribute read
 topMergedJobs  # contract/model field read as dict key or JSON; not an attribute read
@@ -409,7 +398,6 @@ topSourceBundleOutliers  # contract/model field read as dict key or JSON; not an
 totalDurationMs  # contract/model field read as dict key or JSON; not an attribute read
 totalRoleBucketCount  # contract/model field read as dict key or JSON; not an attribute read
 trackingUpdatedAt  # contract/model field read as dict key or JSON; not an attribute read
-transition_registry_to_retired  # consumed by tools/coverage_retire.py and tests
 uniqueJobLinkCount  # contract/model field read as dict key or JSON; not an attribute read
 unresolvedRoleBucketCount  # contract/model field read as dict key or JSON; not an attribute read
 updatedAt  # contract/model field read as dict key or JSON; not an attribute read

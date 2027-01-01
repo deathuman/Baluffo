@@ -16,9 +16,9 @@ from src.storage_metrics import (
     record_source_sync_snapshot,
     record_storage_read,
     registry_journal_telemetry,
-    reset_storage_metrics,
     snapshot_storage_metrics,
 )
+from tests.helpers.storage_metrics import reset_storage_metrics
 from tests.helpers.temp_paths import workspace_tmpdir
 from tests.storage.test_baluffo_store_write_path import _slow_store_write_rows
 

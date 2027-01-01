@@ -15,10 +15,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from pydantic import ValidationError as PydanticValidationError
-
-from src.core.schemas import ManifestSchema
-
 # Colors
 C_GREEN = "\033[92m"
 C_RED = "\033[91m"
@@ -113,7 +109,7 @@ def sync_latest(run_dir: Path):
 def update_manifest(
     status: str, summary: str, artifacts: dict[str, Any] | None = None, run_id: str | None = None
 ):
-    """Updates the machine-readable manifest HUD. Validates shape with ManifestSchema before writing."""
+    """Updates the machine-readable manifest HUD."""
     manifest = {
         "last_run_id": run_id or "",
         "last_run_time": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -123,8 +119,7 @@ def update_manifest(
         "artifacts_root": f"_out/runs/{run_id}" if run_id else "",
         "artifacts": artifacts or {},
     }
-    manifest_model = ManifestSchema.model_validate(manifest)
-    MANIFEST_PATH.write_text(manifest_model.model_dump_json(indent=2), encoding="utf-8")
+    MANIFEST_PATH.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
 
 def run_proc(command: list[str], name: str, allow_stream: bool = False) -> tuple[bool, str]:
@@ -214,12 +209,15 @@ def build(
         if MANIFEST_PATH.exists():
             try:
                 manifest = json.loads(MANIFEST_PATH.read_text())
-                manifest_model = ManifestSchema.model_validate(manifest)
-                if manifest_model.status == "success" and manifest_model.artifacts_root:
-                    prev_run = ROOT / manifest_model.artifacts_root
+                if (
+                    isinstance(manifest, dict)
+                    and manifest.get("status") == "success"
+                    and manifest.get("artifacts_root")
+                ):
+                    prev_run = ROOT / str(manifest["artifacts_root"])
                     if prev_run.exists():
                         return True, prev_run
-            except (json.JSONDecodeError, PydanticValidationError, TypeError):
+            except (json.JSONDecodeError, OSError, TypeError):
                 pass
         # If manifest missing or invalid but hash matched, we still rebuild to be safe
 

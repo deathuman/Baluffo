@@ -16,7 +16,6 @@ from src.jobs.adapters.ats_signature_routing import (
     adapter_from_warning,
     detect_ats_signature,
     extract_ats_route,
-    reclassified_registry_row,
 )
 from src.jobs.adapters.static_listing_runner import StaticFetchRunner
 from src.jobs.adapters.static_runtime import StaticRunDeps, StaticSourceContext
@@ -198,37 +197,6 @@ def test_detect_ats_signature_is_case_insensitive() -> None:
 
     assert signature is not None
     assert signature.adapter == "teamtailor"
-
-
-def test_reclassified_row_preserves_id_and_records_the_route() -> None:
-    row = {
-        "id": "static:listing_url:https://acme.example/careers",
-        "adapter": "static",
-        "listing_url": "https://acme.example/careers",
-        "careersUrl": "https://acme.example/careers",
-        "registryState": "active",
-        "enabledByDefault": True,
-    }
-    route = {
-        "adapter": "greenhouse",
-        "boardUrl": "https://job-boards.greenhouse.io/acme",
-        "host": "job-boards.greenhouse.io",
-        "tenant": "acme",
-        "fields": {
-            "slug": "acme",
-            "api_url": "https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true",
-        },
-        "evidence": "html_link",
-    }
-
-    updated = reclassified_registry_row(row, route, at="2026-11-10T00:00:00+00:00")
-
-    assert updated["id"] == row["id"]
-    assert updated["adapter"] == "greenhouse"
-    assert updated["slug"] == "acme"
-    assert updated["careersUrl"] == "https://job-boards.greenhouse.io/acme"
-    assert updated["atsRouting"]["routedFromListingUrl"] == "https://acme.example/careers"
-    assert updated["stateChangedBy"] == "ats_signature_routing"
 
 
 def test_static_runner_stores_the_route_alongside_the_existing_warning(

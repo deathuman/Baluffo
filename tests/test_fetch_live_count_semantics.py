@@ -19,8 +19,9 @@ from src.bridge.ops_task_fetch_live import (
 from src.jobs.pipeline_runtime_summary import (
     PipelineTaskRuntime,
     build_active_pipeline_summary,
-    build_fetch_live_task_payload,
+    build_fetch_live_task_payload_from_snapshot,
     build_fetch_task_progress_payload,
+    capture_fetch_task_payload_snapshot,
 )
 
 
@@ -326,9 +327,11 @@ def test_active_task_progress_without_a_seed_keeps_the_total_as_raw_kept() -> No
 
 
 def test_live_task_payload_carries_the_seeded_basis() -> None:
-    payload = build_fetch_live_task_payload(
-        runtime=PipelineTaskRuntime(
-            run_id="fetch_seeded", current_output_count=110, seeded_output_count=87
+    payload = build_fetch_live_task_payload_from_snapshot(
+        capture_fetch_task_payload_snapshot(
+            PipelineTaskRuntime(
+                run_id="fetch_seeded", current_output_count=110, seeded_output_count=87
+            )
         ),
         report_path="data/jobs-fetch-report.json",
     )

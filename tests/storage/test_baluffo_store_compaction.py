@@ -70,11 +70,8 @@ def test_compact_database_reclaims_free_pages_and_keeps_rows() -> None:
     with workspace_tmpdir("baluffo-store-compact-reclaim") as data_dir:
         with BaluffoStore(data_dir) as store:
             store.write(lambda conn: conn.execute("CREATE TABLE junk(value TEXT)"))
-            store.bulk_execute(
-                "INSERT INTO junk(value) VALUES (?)",
-                [("x" * 2048,) for _ in range(3000)],
-                batch_size=250,
-            )
+            rows = [("x" * 2048,) for _ in range(3000)]
+            store.write(lambda conn: conn.executemany("INSERT INTO junk(value) VALUES (?)", rows))
             store.write(lambda conn: conn.execute("DELETE FROM junk WHERE rowid > 5"))
             before = store.file_sizes()
             assert before["freelistBytes"] > 0

@@ -10,8 +10,9 @@ from src.bridge.pipeline_service import PipelineRuntime, PipelineService
 from src.jobs.common.contracts_fetch_report import normalize_fetch_report_payload
 from src.jobs.pipeline_runtime_summary import (
     PipelineTaskRuntime,
-    build_fetch_live_task_payload,
+    build_fetch_live_task_payload_from_snapshot,
     build_fetch_task_progress_payload,
+    capture_fetch_task_payload_snapshot,
 )
 from tests.helpers.job_fixtures import _fixture_json
 from tests.helpers.mutation import append_and_return
@@ -42,7 +43,9 @@ def test_fetch_task_progress_merges_setup_progress_counts() -> None:
 def test_live_task_progress_carries_setup_progress_counts() -> None:
     runtime = PipelineTaskRuntime(setup_progress_counts={"lifecycleRows": 42})
 
-    payload = build_fetch_live_task_payload(runtime=runtime, report_path="report.json")
+    payload = build_fetch_live_task_payload_from_snapshot(
+        capture_fetch_task_payload_snapshot(runtime), report_path="report.json"
+    )
 
     assert payload["taskProgress"]["counts"]["lifecycleRows"] == 42
 
@@ -67,8 +70,8 @@ def test_terminal_task_payload_uses_report_progress_not_stale_runtime_counts() -
         },
     }
 
-    payload = build_fetch_live_task_payload(
-        runtime=runtime,
+    payload = build_fetch_live_task_payload_from_snapshot(
+        capture_fetch_task_payload_snapshot(runtime),
         report_path="report.json",
         finished_at="2026-03-22T12:00:03Z",
         terminal_summary={

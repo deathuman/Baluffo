@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -469,27 +468,6 @@ class SourceRuntimeStore:
             (normalized_run_id, normalized_expected_count + 1),
         )
         return [_source_run_from_sql(row) for row in rows]
-
-    def source_run_summary(self, *, run_id: str) -> dict[str, Any]:
-        rows = self.store.execute_read(
-            """
-            SELECT status, COUNT(*) AS row_count
-            FROM source_runs
-            WHERE run_id = ?
-            GROUP BY status
-            """,
-            (_clean_text(run_id),),
-        )
-        counts = Counter({str(row["status"]): _coerce_int(row["row_count"]) for row in rows})
-        total = sum(counts.values())
-        return {
-            "runId": _clean_text(run_id),
-            "rowCount": total,
-            "statusCounts": dict(counts),
-            "successfulSources": counts.get("ok", 0),
-            "failedSources": counts.get("error", 0),
-            "excludedSources": counts.get("excluded", 0),
-        }
 
     def prune_old_runs(
         self,

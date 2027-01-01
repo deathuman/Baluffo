@@ -429,8 +429,17 @@ def test_cleanup_orphaned_startup_tasks_reaps_pidless_sqlite_row_with_cold_heart
             pid_is_running=lambda _pid: True,
             now_iso=lambda: fixed_now,
             current_runs=runtime.current_task_runs,
-            orphan_run=lambda run_id, task_type, **kwargs: runtime.terminalize_task_run(
-                run_id, task_type, status="orphaned", **kwargs
+            orphan_run=lambda run_id, task_type, **kwargs: runtime.upsert_task_run(
+                {
+                    "runId": run_id,
+                    "taskType": task_type,
+                    "status": "orphaned",
+                    "finishedAt": kwargs.get("finished_at", ""),
+                    "terminalReason": kwargs.get("terminal_reason", ""),
+                    "summary": kwargs.get("summary") or {},
+                    "progress": kwargs.get("progress") or {},
+                    "error": kwargs.get("error", ""),
+                }
             ),
         )
 

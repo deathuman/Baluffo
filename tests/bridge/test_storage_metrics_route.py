@@ -4,12 +4,13 @@ from pathlib import Path
 
 from src.bridge.routes.get_routes import handle_get
 from src.shared.timing_counters import clear_counters, record_duration
-from src.storage_metrics import record_json_write, record_storage_read, reset_storage_metrics
+from src.storage_metrics import record_json_write, record_storage_read
 from tests.helpers.bridge_api import (
     FakeDesktopLocalDataStore,
     FakeHandler,
     make_stub_bridge_api,
 )
+from tests.helpers.storage_metrics import reset_storage_metrics
 
 
 def test_ops_storage_metrics_route_returns_snapshot(tmp_path: Path) -> None:

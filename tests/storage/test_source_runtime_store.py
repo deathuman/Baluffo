@@ -50,16 +50,13 @@ def test_source_runtime_store_bulk_upserts_and_queries_source_runs() -> None:
             )
 
             rows = runtime.source_runs(run_id="fetch_1")
-            summary = runtime.source_run_summary(run_id="fetch_1")
 
             assert count == 2
+            assert sorted(row["status"] for row in rows) == ["error", "ok"]
             assert [row["name"] for row in rows] == ["Studio A", "Studio B"]
             assert rows[0]["details"] == [{"url": "https://example.com/job/1"}]
             assert rows[0]["evidenceRefs"]["path"].endswith("source-details.json.gz")
             assert rows[1]["failedCount"] == 1
-            assert summary["rowCount"] == 2
-            assert summary["successfulSources"] == 1
-            assert summary["failedSources"] == 1
 
 
 def test_source_runtime_parity_read_can_cross_live_row_cap() -> None:
@@ -127,10 +124,10 @@ def test_source_runtime_prunes_old_runs_but_keeps_recent_and_active_runs() -> No
             assert result["deletedRunCount"] == 1
             assert result["deletedRowCount"] == 1
             assert result["retainedRunCount"] == 3
-            assert runtime.source_run_summary(run_id="fetch_old")["rowCount"] == 0
-            assert runtime.source_run_summary(run_id="fetch_active")["rowCount"] == 1
-            assert runtime.source_run_summary(run_id="fetch_keep_older")["rowCount"] == 1
-            assert runtime.source_run_summary(run_id="fetch_keep_newer")["rowCount"] == 1
+            assert runtime.source_runs(run_id="fetch_old") == []
+            assert len(runtime.source_runs(run_id="fetch_active")) == 1
+            assert len(runtime.source_runs(run_id="fetch_keep_older")) == 1
+            assert len(runtime.source_runs(run_id="fetch_keep_newer")) == 1
 
 
 def test_source_runtime_prunes_recent_runs_beyond_keep_count() -> None:
@@ -160,10 +157,10 @@ def test_source_runtime_prunes_recent_runs_beyond_keep_count() -> None:
 
             assert result["deletedRunCount"] == 2
             assert result["retainedRunCount"] == 2
-            assert runtime.source_run_summary(run_id="fetch_recent_0")["rowCount"] == 0
-            assert runtime.source_run_summary(run_id="fetch_recent_1")["rowCount"] == 0
-            assert runtime.source_run_summary(run_id="fetch_recent_2")["rowCount"] == 1
-            assert runtime.source_run_summary(run_id="fetch_recent_3")["rowCount"] == 1
+            assert runtime.source_runs(run_id="fetch_recent_0") == []
+            assert runtime.source_runs(run_id="fetch_recent_1") == []
+            assert len(runtime.source_runs(run_id="fetch_recent_2")) == 1
+            assert len(runtime.source_runs(run_id="fetch_recent_3")) == 1
 
 
 def test_evidence_archive_store_writes_manifest_and_enforces_budget() -> None:
@@ -264,11 +261,12 @@ def test_source_runtime_store_validation_fallbacks_filters_and_offsets() -> None
                 ]
                 == 3
             )
-            assert runtime.source_run_summary(run_id="fetch_edges")["statusCounts"] == {
-                "error": 1,
-                "excluded": 1,
-                "ok": 1,
-            }
+            statuses = [
+                row["status"]
+                for offset in (0, 2)
+                for row in runtime.source_runs(run_id="fetch_edges", offset=offset)
+            ]
+            assert sorted(statuses) == ["error", "excluded", "ok"]
 
 
 def test_evidence_archive_manifest_fallback_active_retention_and_path_safety() -> None:

@@ -66,6 +66,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from coverage_board_identity import registry_identity  # noqa: E402, I001
+from coverage_retire import transition_registry_to_retired  # noqa: E402, I001
 from src.source_registry_identity import normalize_source_url, source_family_key  # noqa: E402
 from src.source_registry_io import load_json_array  # noqa: E402
 from src.source_registry_pending_cleanup import (  # noqa: E402
@@ -77,7 +78,6 @@ from src.source_registry_io_save import save_registry_state_atomic  # noqa: E402
 from src.source_registry_state import (  # noqa: E402
     RETIRE_TERMINAL_CLASSIFICATION,
     transition_registry_to_rejected,
-    transition_registry_to_retired,
 )
 
 DEFAULT_VERDICTS = REPO_ROOT / "_out" / "reclassify" / "notfound_verdicts.json"

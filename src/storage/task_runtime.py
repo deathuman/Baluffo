@@ -26,7 +26,6 @@ TERMINAL_STATUSES = {"succeeded", "failed", "canceled", "orphaned"}
 ALLOWED_TASK_STATUSES = ACTIVE_STATUSES | TERMINAL_STATUSES
 DEFAULT_TASK_ROW_LIMIT = 240
 DEFAULT_EVENT_LIMIT = 120
-DEFAULT_SYNC_ROW_LIMIT = 240
 
 
 def _now_iso() -> str:
@@ -344,13 +343,11 @@ class TaskRuntimeStore:
         now_iso: Callable[[], str] = _now_iso,
         task_row_limit: int = DEFAULT_TASK_ROW_LIMIT,
         event_limit: int = DEFAULT_EVENT_LIMIT,
-        sync_row_limit: int = DEFAULT_SYNC_ROW_LIMIT,
     ) -> None:
         self.store = store
         self._now_iso = now_iso
         self.task_row_limit = max(1, int(task_row_limit or 1))
         self.event_limit = max(1, int(event_limit or 1))
-        self.sync_row_limit = max(1, int(sync_row_limit or 1))
 
     def upsert_task_run(
         self, entry: Mapping[str, Any], *, allow_terminal_override: bool = False
@@ -375,100 +372,6 @@ class TaskRuntimeStore:
                 "summary_json": _json_dumps(record["summary"]),
             },
             active=active,
-        )
-
-    def heartbeat_task_run(
-        self,
-        run_id: str,
-        task_type: str,
-        *,
-        heartbeat_at: str = "",
-        stage: str = "",
-        progress: Mapping[str, Any] | None = None,
-        summary: Mapping[str, Any] | None = None,
-    ) -> dict[str, Any] | None:
-        current = self._task_record(run_id, task_type)
-        if current is None:
-            return None
-        if current["status"] not in ACTIVE_STATUSES:
-            return _task_route_row(current, active=False)
-        merged_summary = _json_loads_object(current["summary_json"])
-        if summary is not None:
-            merged_summary.update(dict(summary))
-        record = {
-            **current,
-            "status": current["status"],
-            "heartbeat_at": _clean_text(heartbeat_at) or self._now_iso(),
-            "updated_at": self._now_iso(),
-            "stage": _clean_text(stage) or current["stage"],
-            "progress": _json_object(progress)
-            if progress is not None
-            else _json_loads_object(current["progress_json"]),
-            "summary": merged_summary,
-        }
-        self._write_task_record(record)
-        return _task_route_row(
-            {
-                **record,
-                "progress_json": _json_dumps(record["progress"]),
-                "summary_json": _json_dumps(record["summary"]),
-            },
-            active=True,
-        )
-
-    def terminalize_task_run(
-        self,
-        run_id: str,
-        task_type: str,
-        *,
-        status: str,
-        finished_at: str = "",
-        terminal_reason: str = "",
-        summary: Mapping[str, Any] | None = None,
-        progress: Mapping[str, Any] | None = None,
-        error: str = "",
-        allow_terminal_override: bool = False,
-    ) -> dict[str, Any]:
-        current = self._task_record(run_id, task_type) or {}
-        if (
-            current
-            and not allow_terminal_override
-            and current.get("status") in TERMINAL_STATUSES
-            and _clean_text(current.get("terminal_reason")) != "event_only"
-        ):
-            return _task_route_row(current, active=False)
-        record = _task_record_from_entry(
-            {
-                "runId": run_id,
-                "taskType": task_type,
-                "status": status,
-                "startedAt": current.get("started_at", ""),
-                "heartbeatAt": current.get("heartbeat_at", ""),
-                "finishedAt": _clean_text(finished_at) or self._now_iso(),
-                "terminalReason": terminal_reason,
-                "ownerKind": current.get("owner_kind", ""),
-                "ownerPid": current.get("owner_pid", 0),
-                "parentRunId": current.get("parent_run_id", ""),
-                "parentTaskType": current.get("parent_task_type", ""),
-                "stage": current.get("stage", ""),
-                "summary": dict(summary)
-                if summary is not None
-                else _json_loads_object(current.get("summary_json")),
-                "progress": dict(progress)
-                if progress is not None
-                else _json_loads_object(current.get("progress_json")),
-                "error": error or current.get("error", ""),
-            },
-            now_iso=self._now_iso,
-        )
-        self._write_task_record(record, allow_terminal_override=allow_terminal_override)
-        return _task_route_row(
-            {
-                **record,
-                "progress_json": _json_dumps(record["progress"]),
-                "summary_json": _json_dumps(record["summary"]),
-            },
-            active=False,
         )
 
     def current_task_runs(self) -> list[dict[str, Any]]:
@@ -686,20 +589,6 @@ class TaskRuntimeStore:
         )
         return self._sync_run(record["run_id"]) or {}
 
-    def sync_runs(self, *, limit: int | None = None) -> list[dict[str, Any]]:
-        rows = self.store.execute_read(
-            """
-            SELECT * FROM (
-                SELECT * FROM sync_runs
-                ORDER BY COALESCE(NULLIF(started_at, ''), updated_at) DESC
-                LIMIT ?
-            )
-            ORDER BY COALESCE(NULLIF(started_at, ''), updated_at) ASC
-            """,
-            (max(1, int(limit or self.sync_row_limit)),),
-        )
-        return [_sync_history_row(_sync_record_from_sql(row)) for row in rows]
-
     def _task_record(self, run_id: str, task_type: str) -> dict[str, Any] | None:
         rows = self.store.execute_read(
             "SELECT * FROM task_runs WHERE run_id = ? AND task_type = ? LIMIT 1",
@@ -791,7 +680,6 @@ class TaskRuntimeStore:
 __all__ = [
     "ACTIVE_STATUSES",
     "DEFAULT_EVENT_LIMIT",
-    "DEFAULT_SYNC_ROW_LIMIT",
     "DEFAULT_TASK_ROW_LIMIT",
     "TERMINAL_STATUSES",
     "TASK_SCHEMA_VERSION",

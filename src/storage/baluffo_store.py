@@ -16,7 +16,7 @@ import threading
 import time
 import traceback
 import uuid
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -1001,31 +1001,6 @@ class BaluffoStore:
     def execute_scalar(self, sql: str, parameters: Sequence[Any] | dict[str, Any] = ()) -> Any:
         row = self._read_with_retry(lambda conn: self._execute_read_fetchone(conn, sql, parameters))
         return None if row is None else row[0]
-
-    def bulk_execute(
-        self,
-        sql: str,
-        rows: Iterable[Sequence[Any] | dict[str, Any]],
-        *,
-        batch_size: int = DEFAULT_BATCH_SIZE,
-    ) -> int:
-        batch_limit = max(1, int(batch_size))
-        batch: list[Sequence[Any] | dict[str, Any]] = []
-        total = 0
-
-        def flush(current_batch: list[Sequence[Any] | dict[str, Any]]) -> None:
-            self.write(lambda conn: conn.executemany(sql, current_batch))
-
-        for row in rows:
-            batch.append(row)
-            if len(batch) >= batch_limit:
-                flush(batch)
-                total += len(batch)
-                batch = []
-        if batch:
-            flush(batch)
-            total += len(batch)
-        return total
 
     def _seed_authority_modes(self) -> None:
         def seed(conn: sqlite3.Connection) -> None:

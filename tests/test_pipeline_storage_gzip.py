@@ -27,7 +27,8 @@ from src.shared.json_io import (
 )
 from src.ship import runtime_launcher as rl
 from src.storage_json_metrics import record_json_text_write
-from src.storage_metrics import reset_storage_metrics, snapshot_storage_metrics
+from src.storage_metrics import snapshot_storage_metrics
+from tests.helpers.storage_metrics import reset_storage_metrics
 from tests.helpers.temp_paths import workspace_tmpdir
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

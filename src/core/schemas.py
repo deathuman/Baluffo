@@ -1,5 +1,5 @@
 """
-Pydantic schemas for data contracts (CanonicalJob, SavedJob, Manifest).
+Pydantic schemas for data contracts (CanonicalJob, SavedJob).
 Used at pipeline and bridge boundaries to validate shape; frontend contract remains camelCase.
 See docs/DATA_CONTRACT.md for field definitions.
 """
@@ -237,36 +237,4 @@ class LocalDataBackupPayloadSchema(BaseModel):
     activityLog: list[LocalDataActivityRowSchema] = Field(default_factory=list)
     sourcePolicy: LocalDataBackupSourcePolicySchema = Field(
         default_factory=LocalDataBackupSourcePolicySchema
-    )
-
-
-class ManifestArtifactsSchema(BaseModel):
-    """Artifacts section of LATEST_MANIFEST.json."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    exe: str = ""
-    ship: str = ""
-    smoke_report: str = ""
-    precommit_status: Literal["not_run", "passed", "failed"] = "not_run"
-    py_tests_status: Literal["not_run", "passed", "failed"] = "not_run"
-    node_tests_status: Literal["not_run", "passed", "failed"] = "not_run"
-    precommit_ok: bool = False
-    py_tests_ok: bool = False
-    node_tests_ok: bool = False
-
-
-class ManifestSchema(BaseModel):
-    """Schema for _out/LATEST_MANIFEST.json (HUD)."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    last_run_id: str = Field(default="", description="Run ID YYYYMMDD_HHMMSS")
-    last_run_time: str = Field(default="", description="Human-readable timestamp")
-    status: str = Field(default="", description="success or failure")
-    summary: str = Field(default="", description="Human-readable status")
-    src_hash: str = Field(default="", description="SHA256 of src/")
-    artifacts_root: str = Field(default="", description="Path to run directory")
-    artifacts: ManifestArtifactsSchema | None = Field(
-        default=None, description="Paths and test flags"
     )

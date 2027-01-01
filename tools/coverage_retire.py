@@ -57,9 +57,11 @@ from src.source_discovery.redirect_classification import (  # noqa: E402
     classify_cross_site_redirect,
 )
 from src.source_registry_state import (  # noqa: E402
+    REGISTRY_REASON_EVIDENCE_GATED_RETIRE,
     RETIRE_PROBE_TERMINAL_CLASSIFICATION,
+    RETIRE_TERMINAL_CLASSIFICATION,
     RETIRE_TERMINAL_HTTP_STATUSES,
-    transition_registry_to_retired,
+    transition_registry_to_rejected,
 )
 
 try:  # pragma: no cover - certifi is a declared dependency; the fallback is for slims
@@ -390,6 +392,64 @@ def render(plan: Mapping[str, Any]) -> str:
     for item in plan["skipped"][:10]:
         lines.append(f"  skip: {item['source_url']} -- {item['why']}")
     return "\n".join(lines)
+
+
+def transition_registry_to_retired(
+    row: dict[str, Any],
+    *,
+    classification: str,
+    probe: Mapping[str, Any],
+    actor: str,
+    at: str | None = None,
+) -> dict[str, Any]:
+    """Retire a row, but only with terminal evidence.
+
+    The gate lives here rather than in the caller, so no code path can retire a board
+    without the evidence the plan requires, in one of two shapes:
+
+    - a ``site_gone_or_moved`` redirect classification (closure or acquisition -- the
+      rebrand, migration and downgrade kinds are explicitly *not* terminal), with a
+      board-root probe that came back terminal;
+    - a ``board_not_found`` probe: the page the fetcher reads *and* the board root both
+      answered 404/410, so neither a lone endpoint nor a challenge can carry a retirement.
+
+    Both need a known-good control passing through the same probe. Anything else raises
+    rather than retiring: the costliest direction for this decision to err in is retiring
+    a live board, and the Bungie rebrand is what that looked like the last time it was
+    guessed.
+    """
+    kind = str(classification or "").strip().lower()
+    if kind == RETIRE_TERMINAL_CLASSIFICATION:
+        if not bool(probe.get("terminal")):
+            raise ValueError("refusing to retire: the board-root probe did not come back terminal")
+    elif kind == RETIRE_PROBE_TERMINAL_CLASSIFICATION:
+        endpoints = [item for item in probe.get("endpoints") or [] if isinstance(item, Mapping)]
+        if (
+            not bool(probe.get("terminal"))
+            or len({str(item.get("url") or "") for item in endpoints}) < 2
+        ):
+            raise ValueError(
+                "refusing to retire: a board-gone verdict needs both the board root and the "
+                "endpoint the fetcher reads"
+            )
+        if any(item.get("status") not in RETIRE_TERMINAL_HTTP_STATUSES for item in endpoints):
+            raise ValueError("refusing to retire: an endpoint did not answer 404/410")
+    else:
+        raise ValueError(
+            f"refusing to retire: classification {classification!r} is not "
+            f"{RETIRE_TERMINAL_CLASSIFICATION!r} (a rebrand, migration or downgrade is not terminal)"
+        )
+    if not bool(probe.get("control_ok")):
+        raise ValueError(
+            "refusing to retire: the known-good control failed through the same probe, so the "
+            "probe proves nothing"
+        )
+    return transition_registry_to_rejected(
+        row,
+        reason=REGISTRY_REASON_EVIDENCE_GATED_RETIRE,
+        actor=actor,
+        at=at,
+    )
 
 
 def prepare_retirements(plan: Mapping[str, Any]) -> list[dict[str, Any]]:

@@ -17,8 +17,8 @@ from src.source_registry_state import (
     REGISTRY_STATE_REJECTED,
     RETIRE_PROBE_TERMINAL_CLASSIFICATION,
     RETIRE_TERMINAL_CLASSIFICATION,
-    transition_registry_to_retired,
 )
+from tools.coverage_retire import transition_registry_to_retired
 
 _EVIDENCE = {"terminal": True, "control_ok": True}
 

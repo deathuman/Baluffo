@@ -717,12 +717,13 @@ def test_sync_service_shadow_writes_sync_events_and_runs() -> None:
             svc.wait_for_sync_tasks(timeout_s=5.0)
 
             events = runtime.task_events(run_id=run_id, task_type="sync")
-            sync_runs = runtime.sync_runs()
+            sync_run = runtime._sync_run(run_id)
 
         assert source_sync.push_calls == 1
         assert events[0]["message"] == "Starting sync push."
         assert events[-1]["message"] == "Sync push finished with status ok."
-        assert sync_runs[-1]["runId"] == run_id
-        assert sync_runs[-1]["status"] == "ok"
-        assert sync_runs[-1]["summary"]["snapshotFormat"] == "sharded-v3"
-        assert sync_runs[-1]["summary"]["shardHashes"] == {"shard-path": "sha"}
+        assert sync_run is not None
+        assert sync_run["runId"] == run_id
+        assert sync_run["status"] == "ok"
+        assert sync_run["summary"]["snapshotFormat"] == "sharded-v3"
+        assert sync_run["summary"]["shardHashes"] == {"shard-path": "sha"}

@@ -19,7 +19,6 @@ from src.fetch_source_ledger import (
     SOURCE_LEDGER_FILE_NAME,
     SOURCE_LEDGER_KEEP,
     SOURCE_LEDGER_TOP_SOURCES,
-    backfill_source_records,
     build_source_cost_ledger,
     build_source_record,
     load_source_records,
@@ -29,7 +28,6 @@ from src.fetcher_metrics import build_metrics
 from src.jobs.finalize_output import _final_source_rows
 from src.jobs.state_source_records import apply_stage_timings
 from src.pipeline_io import write_hot_text_if_changed, write_text_if_changed
-from src.report_history_slots import FETCH_REPORT_HISTORY_DIR_NAME, upsert_history_slot
 from tests.helpers.bridge_api import FakeHandler
 from tests.helpers.ops_api import make_ops_api
 
@@ -272,21 +270,6 @@ def test_build_metrics_carries_the_source_cost_ledger() -> None:
 
     empty = build_metrics(_report("fetch_one"), [], window=20)["sourceCostLedger"]
     assert (empty["window"]["runs"], empty["sources"]) == (0, [])
-
-
-def test_backfill_records_existing_history_slots_once(tmp_path: Path) -> None:
-    for run in ("fetch_old", "fetch_new"):
-        upsert_history_slot(
-            json.dumps(_report(run, sources=[_source("Studio A", 400, 1)])),
-            history_dir=tmp_path / FETCH_REPORT_HISTORY_DIR_NAME,
-            file_stem="jobs-fetch-report",
-        )
-
-    assert backfill_source_records(tmp_path) == 2
-    assert {row["runId"] for row in load_source_records(tmp_path)} == {"fetch_old", "fetch_new"}
-    # Idempotent: the same slots do not duplicate records.
-    assert backfill_source_records(tmp_path) == 2
-    assert len(load_source_records(tmp_path)) == 2
 
 
 @pytest.mark.parametrize("write", [write_text_if_changed, write_hot_text_if_changed])

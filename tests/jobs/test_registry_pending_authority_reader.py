@@ -4,9 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
-from src.jobs import registry as jobs_registry
 from src.jobs.common import sources as common_sources
 from src.source_registry_io import save_json_atomic
 from src.storage.baluffo_store import BaluffoStore
@@ -86,17 +83,3 @@ def test_pending_loader_reads_json_export_while_authority_is_json(tmp_path: Path
     assert [row["id"] for row in common_sources.load_pending_registry_rows(pending_path)] == [
         "pending-json"
     ]
-
-
-def test_normalize_manual_promotion_refuses_json_write_under_sqlite_authority(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    data_dir = tmp_path / "data"
-    data_dir.mkdir()
-    _seed_sqlite(data_dir, active=[], pending=[])
-    active_path = data_dir / "source-registry-active.json"
-    save_json_atomic(active_path, [{"id": "row-1", "enabledByDefault": False}])
-    monkeypatch.setattr(jobs_registry, "SOURCE_REGISTRY_ACTIVE_PATH", active_path)
-
-    with pytest.raises(RuntimeError, match="refuses to write JSON"):
-        jobs_registry.normalize_manual_promotion_rows({"row-1"})

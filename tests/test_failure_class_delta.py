@@ -11,8 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from src.fetcher_metrics import compare_failure_class_counts, failure_class_counts
-from tools.fetch_failure_delta import main
+from tools.fetch_failure_delta import compare_failure_class_counts, failure_class_counts, main
 
 
 def test_classes_are_counted_from_rows_and_backfilled_when_absent() -> None:

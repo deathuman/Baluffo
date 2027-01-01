@@ -75,18 +75,6 @@ def _load_registry_from_sqlite_authority(path: Path) -> list[dict[str, Any]] | N
     return _load_registry_bucket_from_sqlite_authority(path, "active")
 
 
-def registry_authority_is_sqlite(path: Path) -> bool:
-    """True when the runtime store beside ``path`` records SQLite authority."""
-    data_dir = Path(path).expanduser().resolve().parent
-    if not (data_dir / DEFAULT_DB_NAME).exists():
-        return False
-    try:
-        with BaluffoStore(data_dir, defer_maintenance=True) as store:
-            return store.get_authority_modes().get("sourceRegistry") == "sqlite"
-    except (BaluffoStoreError, OSError, RuntimeError, sqlite3.Error, ValueError):
-        return True
-
-
 def load_pending_registry_rows(path: Path) -> list[dict[str, Any]]:
     """Pending rows from the SQLite authority, or the JSON export on JSON authority."""
     rows = _load_registry_bucket_from_sqlite_authority(path, "pending")

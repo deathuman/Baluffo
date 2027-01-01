@@ -50,14 +50,13 @@ from src.jobs.adapters.ats_signature_routing import (  # noqa: E402
     ROUTABLE_ADAPTERS,
     adapter_from_warning,
     extract_ats_route,
-    reclassified_registry_row,
 )
+from src.jobs.text_utils import clean_text  # noqa: E402
 from src.source_discovery.redirect_classification import (  # noqa: E402
     MIGRATION,
     SITE_GONE,
     classify_cross_site_redirect,
 )
-from src.source_registry_state import transition_registry_to_retired  # noqa: E402
 
 _UA = "baluffo-coverage-source-refresh"
 _SOURCE_PREFIX = "static_source::"
@@ -601,6 +600,45 @@ def _root_url(url: str) -> str:
     return f"{parsed.scheme or 'https'}://{parsed.hostname or ''}/"
 
 
+def _reclassified_row(
+    row: Mapping[str, Any],
+    route: Mapping[str, Any],
+    *,
+    at: str,
+    actor: str = "ats_signature_routing",
+) -> dict[str, Any]:
+    """Return a static row reclassified onto its native provider adapter."""
+    adapter = clean_text(route.get("adapter"))
+    fields = route.get("fields") if isinstance(route.get("fields"), Mapping) else {}
+    if not adapter or not fields:
+        raise ValueError("an ATS route needs an adapter and locator fields")
+    updated = dict(row)
+    previous_listing_url = clean_text(updated.get("listing_url")) or clean_text(
+        updated.get("careersUrl")
+    )
+    updated["adapter"] = adapter
+    updated.update({str(key): value for key, value in fields.items() if value})
+    board_url = clean_text(route.get("boardUrl"))
+    listing_url = clean_text(fields.get("listing_url")) or board_url
+    if listing_url:
+        updated["listing_url"] = listing_url
+        updated["careersUrl"] = board_url or listing_url
+        updated["pages"] = [listing_url]
+    updated["atsRouting"] = {
+        "routedFromAdapter": clean_text(row.get("adapter")),
+        "routedFromListingUrl": previous_listing_url,
+        "boardUrl": board_url,
+        "host": clean_text(route.get("host")),
+        "tenant": clean_text(route.get("tenant")),
+        "evidence": clean_text(route.get("evidence")),
+        "routedAt": at,
+    }
+    updated["stateChangedAt"] = at
+    updated["stateChangedBy"] = actor
+    updated.setdefault("enabledByDefault", True)
+    return updated
+
+
 def _repointed_row(row: Mapping[str, Any], target_url: str, *, at: str) -> dict[str, Any]:
     updated = dict(row)
     updated["listing_url"] = target_url
@@ -636,7 +674,7 @@ def prepare_actions(
         kind = str(action.get("action") or "")
         if kind == "reclassify":
             route = action.get("route") if isinstance(action.get("route"), Mapping) else {}
-            prepared.append(reclassified_registry_row(row, dict(route), at=at))
+            prepared.append(_reclassified_row(row, dict(route), at=at))
         elif kind == "repoint":
             target = str(action.get("targetUrl") or "").strip()
             if not target:
@@ -646,7 +684,7 @@ def prepare_actions(
         elif kind == "retire":
             probe = action.get("probe") if isinstance(action.get("probe"), Mapping) else {}
             prepared.append(
-                transition_registry_to_retired(
+                coverage_retire.transition_registry_to_retired(
                     dict(row),
                     classification=str(action.get("classification") or SITE_GONE),
                     probe=dict(probe),

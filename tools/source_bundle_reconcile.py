@@ -23,7 +23,8 @@ import gzip
 import json
 import shutil
 import sys
-from collections.abc import Sequence
+from collections import defaultdict
+from collections.abc import Mapping, MutableSequence, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -34,9 +35,52 @@ if str(_ROOT) not in sys.path:
 
 from src.jobs.common.source_bundle_reconciliation import (  # noqa: E402
     ReconciliationPlan,
-    apply_source_bundle_reconciliation,
+    SourceBundleMove,
+    _source_bundle_count,
+    _source_bundle_entry_key,
     plan_source_bundle_reconciliation,
 )
+
+
+def apply_source_bundle_reconciliation(
+    rows: MutableSequence[dict[str, Any]],
+    plan: ReconciliationPlan,
+) -> None:
+    """Apply a plan in place, removing entries before appending them to targets."""
+    moves_by_source: dict[int, list[SourceBundleMove]] = defaultdict(list)
+    moves_by_target: dict[int, list[SourceBundleMove]] = defaultdict(list)
+    for move in plan.moves:
+        moves_by_source[move.source_index].append(move)
+        moves_by_target[move.target_index].append(move)
+
+    for source_index, moves in moves_by_source.items():
+        row = rows[source_index]
+        bundle = row.get("sourceBundle")
+        if not isinstance(bundle, list):
+            continue
+        remove_indices = {move.entry_index for move in moves}
+        if not remove_indices.issubset(range(len(bundle))):
+            raise ValueError(f"source row {source_index} bundle changed during planning")
+        remaining = [entry for index, entry in enumerate(bundle) if index not in remove_indices]
+        removed = len(bundle) - len(remaining)
+        row["sourceBundle"] = remaining
+        row["sourceBundleCount"] = max(len(remaining), _source_bundle_count(row) - removed)
+
+    for target_index, moves in moves_by_target.items():
+        row = rows[target_index]
+        bundle = row.get("sourceBundle")
+        if not isinstance(bundle, list):
+            bundle = []
+        keys = {_source_bundle_entry_key(entry) for entry in bundle if isinstance(entry, Mapping)}
+        added = 0
+        for move in moves:
+            if move.entry_key in keys:
+                continue
+            bundle.append(dict(move.entry))
+            keys.add(move.entry_key)
+            added += 1
+        row["sourceBundle"] = bundle
+        row["sourceBundleCount"] = max(len(bundle), _source_bundle_count(row) + added)
 
 
 def _configure_console_output() -> None:

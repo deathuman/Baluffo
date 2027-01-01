@@ -22,21 +22,30 @@ def test_task_runtime_store_upserts_heartbeats_and_terminalizes_task_runs() -> N
                     "summary": {"phase": "start"},
                 }
             )
-            heartbeat = runtime.heartbeat_task_run(
-                "fetch_1",
-                "fetch",
-                heartbeat_at="2026-05-12T09:01:00+00:00",
-                stage="executing_sources",
-                progress={"phaseKey": "executing_sources"},
-                summary={"keptCount": 2},
+            heartbeat = runtime.upsert_task_run(
+                {
+                    "runId": "fetch_1",
+                    "taskType": "fetch",
+                    "status": "running",
+                    "startedAt": "2026-05-12T09:00:00+00:00",
+                    "heartbeatAt": "2026-05-12T09:01:00+00:00",
+                    "ownerKind": "process",
+                    "ownerPid": 123,
+                    "stage": "executing_sources",
+                    "progress": {"phaseKey": "executing_sources"},
+                    "summary": {"phase": "start", "keptCount": 2},
+                }
             )
-            finished = runtime.terminalize_task_run(
-                "fetch_1",
-                "fetch",
-                status="succeeded",
-                finished_at="2026-05-12T09:05:00+00:00",
-                terminal_reason="completed",
-                summary={"keptCount": 3},
+            finished = runtime.upsert_task_run(
+                {
+                    "runId": "fetch_1",
+                    "taskType": "fetch",
+                    "status": "succeeded",
+                    "startedAt": "2026-05-12T09:00:00+00:00",
+                    "finishedAt": "2026-05-12T09:05:00+00:00",
+                    "terminalReason": "completed",
+                    "summary": {"keptCount": 3},
+                }
             )
 
             assert started["active"] is True
@@ -167,7 +176,7 @@ def test_task_runtime_store_persists_sync_run_metrics_and_history_shape() -> Non
             assert row["durationMs"] == 2000
             assert row["summary"]["snapshotFormat"] == "sharded-v3"
             assert row["summary"]["shardHashes"] == {"shard-path": "sha"}
-            assert runtime.sync_runs() == [row]
+            assert runtime._sync_run("sync_1") == row
 
 
 def test_task_runtime_store_status_normalization_and_canceled_protection() -> None:
@@ -199,11 +208,13 @@ def test_task_runtime_store_status_normalization_and_canceled_protection() -> No
             assert failed["status"] == "error"
             assert failed["lifecycleStatus"] == "failed"
 
-            canceled = runtime.terminalize_task_run(
-                "fetch_started",
-                "fetch",
-                status="canceled",
-                terminal_reason="user_abort_requested",
+            canceled = runtime.upsert_task_run(
+                {
+                    "runId": "fetch_started",
+                    "taskType": "fetch",
+                    "status": "canceled",
+                    "terminalReason": "user_abort_requested",
+                }
             )
             overwritten = runtime.upsert_task_run(
                 {"runId": "fetch_started", "taskType": "fetch", "status": "running"}
@@ -218,11 +229,13 @@ def test_task_runtime_store_batch_upsert_is_one_transaction_and_keeps_canceled_r
     with workspace_tmpdir("task-runtime-store-batch") as data_dir:
         with BaluffoStore(data_dir) as store:
             runtime = TaskRuntimeStore(store, now_iso=lambda: "2026-05-12T10:00:00+00:00")
-            runtime.terminalize_task_run(
-                "sync_canceled",
-                "sync",
-                status="canceled",
-                terminal_reason="user_abort_requested",
+            runtime.upsert_task_run(
+                {
+                    "runId": "sync_canceled",
+                    "taskType": "sync",
+                    "status": "canceled",
+                    "terminalReason": "user_abort_requested",
+                }
             )
             transactions_before = int(store.health()["writeTransactions"])
 
@@ -271,32 +284,6 @@ def test_task_runtime_store_batch_upsert_validates_rows_and_skips_empty_input() 
                 runtime.upsert_task_runs([{"runId": "", "taskType": "fetch", "status": "running"}])
 
 
-def test_task_runtime_store_heartbeat_missing_and_terminal_rows() -> None:
-    with workspace_tmpdir("task-runtime-store-heartbeat-edge") as data_dir:
-        with BaluffoStore(data_dir) as store:
-            runtime = TaskRuntimeStore(store, now_iso=lambda: "2026-05-12T10:00:00+00:00")
-
-            assert runtime.heartbeat_task_run("missing", "fetch") is None
-
-            runtime.terminalize_task_run(
-                "fetch_done",
-                "fetch",
-                status="ok",
-                finished_at="2026-05-12T09:00:00+00:00",
-            )
-            heartbeat = runtime.heartbeat_task_run(
-                "fetch_done",
-                "fetch",
-                heartbeat_at="2026-05-12T09:01:00+00:00",
-                summary={"ignored": True},
-            )
-
-            assert heartbeat is not None
-            assert heartbeat["active"] is False
-            assert heartbeat["status"] == "ok"
-            assert heartbeat["summary"] == {}
-
-
 def test_task_runtime_store_event_validation_and_unfiltered_limit() -> None:
     with workspace_tmpdir("task-runtime-store-event-edge") as data_dir:
         with BaluffoStore(data_dir) as store:
@@ -332,14 +319,10 @@ def test_task_runtime_store_event_validation_and_unfiltered_limit() -> None:
             ]
 
 
-def test_task_runtime_store_sync_defaults_validation_and_limit() -> None:
+def test_task_runtime_store_sync_defaults_and_validation() -> None:
     with workspace_tmpdir("task-runtime-store-sync-edge") as data_dir:
         with BaluffoStore(data_dir) as store:
-            runtime = TaskRuntimeStore(
-                store,
-                now_iso=lambda: "2026-05-12T10:00:00+00:00",
-                sync_row_limit=1,
-            )
+            runtime = TaskRuntimeStore(store, now_iso=lambda: "2026-05-12T10:00:00+00:00")
 
             with pytest.raises(ValueError, match="sync run requires runId"):
                 runtime.upsert_sync_run({"action": "pull"})
@@ -354,7 +337,7 @@ def test_task_runtime_store_sync_defaults_validation_and_limit() -> None:
                     "summary": {"sizeWarning": True, "sizeBytes": 128},
                 }
             )
-            runtime.upsert_sync_run(
+            second = runtime.upsert_sync_run(
                 {
                     "runId": "sync_2",
                     "summary": {"action": "push"},
@@ -366,5 +349,5 @@ def test_task_runtime_store_sync_defaults_validation_and_limit() -> None:
             assert first["status"] == "ok"
             assert first["durationMs"] == 3000
             assert first["summary"]["sizeBytes"] == 128
-            assert [row["runId"] for row in runtime.sync_runs()] == ["sync_2"]
-            assert runtime.sync_runs(limit=2)[0]["runId"] == "sync_1"
+            assert runtime._sync_run("sync_1") == first
+            assert runtime._sync_run("sync_2") == second

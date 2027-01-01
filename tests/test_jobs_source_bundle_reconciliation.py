@@ -4,11 +4,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from src.jobs.common.source_bundle_reconciliation import (
-    apply_source_bundle_reconciliation,
-    plan_source_bundle_reconciliation,
-)
-from tools.source_bundle_reconcile import main
+from src.jobs.common.source_bundle_reconciliation import plan_source_bundle_reconciliation
+from tools.source_bundle_reconcile import apply_source_bundle_reconciliation, main
 
 _SOURCE_LINK = "https://epicgames.com/careers/jobs/6148799004?gh_jid=6148799004"
 _TARGET_LINK = "https://epicgames.com/careers/jobs/6173450004?gh_jid=6173450004"

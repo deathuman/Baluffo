@@ -124,27 +124,6 @@ def upsert_source_record(data_dir: Path, report: dict[str, Any]) -> None:
         pass
 
 
-def backfill_source_records(data_dir: Path) -> int:
-    """Rebuild records from the existing history slots; returns how many it recorded.
-
-    The one-time path for data written before the record existed: it reuses the
-    history corpus reader so slot naming, caps and corrupt-slot skipping stay in
-    one place.
-    """
-    from src.bridge.fetch_report_history import read_fetch_report_history_slots
-
-    root = Path(data_dir)
-    slots = read_fetch_report_history_slots(data_dir=root, max_slots=SOURCE_LEDGER_KEEP)
-    records = [record for _, report in slots if (record := build_source_record(report)) is not None]
-    if not records:
-        return 0
-    try:
-        _write_source_records(root, _merge_records(load_source_records(root), records))
-    except OSError:
-        return 0
-    return len(records)
-
-
 def build_source_cost_ledger(records: list[dict[str, Any]], *, window_runs: int) -> dict[str, Any]:
     """Rank sources across the newest ``window_runs`` records by wall-clock cost.
 

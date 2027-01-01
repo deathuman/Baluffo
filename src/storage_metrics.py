@@ -255,20 +255,6 @@ def record_source_sync_snapshot(
     )
 
 
-def reset_storage_metrics(*, data_dir: Path | str | None = None, remove_file: bool = False) -> None:
-    global _EVENT_COUNTER
-    with _LOCK:
-        _EVENTS.clear()
-        _EVENT_COUNTER = 0
-    if remove_file:
-        try:
-            _metrics_path(data_dir).unlink()
-        except FileNotFoundError:
-            return
-        except OSError:
-            return
-
-
 def _read_metric_events(data_dir: Path | str | None = None) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     path = _metrics_path(data_dir)

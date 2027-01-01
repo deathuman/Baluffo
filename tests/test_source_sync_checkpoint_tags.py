@@ -3,7 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from src.source_sync_checkpoint_tags import build_checkpoint_tag_plan, checkpoint_tag_names
+from scripts.publish_source_sync_checkpoint_tags import build_checkpoint_tag_plan
+from src.source_sync_checkpoint_tags import checkpoint_tag_names
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_PATH = ROOT / ".github" / "workflows" / "source-sync-checkpoints.yml"

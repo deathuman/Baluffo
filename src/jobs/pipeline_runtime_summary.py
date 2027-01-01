@@ -455,25 +455,6 @@ def capture_fetch_task_payload_snapshot(runtime: PipelineTaskRuntime) -> FetchTa
     )
 
 
-def build_fetch_live_task_payload(
-    *,
-    runtime: PipelineTaskRuntime,
-    report_path: str,
-    finished_at: str = "",
-    terminal_error_code: str = "",
-    terminal_summary: dict[str, Any] | None = None,
-    terminal_progress: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    return build_fetch_live_task_payload_from_snapshot(
-        capture_fetch_task_payload_snapshot(runtime),
-        report_path=report_path,
-        finished_at=finished_at,
-        terminal_error_code=terminal_error_code,
-        terminal_summary=terminal_summary,
-        terminal_progress=terminal_progress,
-    )
-
-
 def build_fetch_live_task_payload_from_snapshot(
     snapshot: FetchTaskPayloadSnapshot,
     *,

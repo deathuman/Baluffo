@@ -297,25 +297,6 @@ def test_health_reports_passive_checkpoint_timing_counters() -> None:
             assert health_counters["count"] == second["count"] + 1
 
 
-def test_bulk_execute_partitions_rows_into_bounded_transactions() -> None:
-    with workspace_tmpdir("baluffo-store-batch") as data_dir:
-        with BaluffoStore(data_dir) as store:
-            store.write(
-                lambda conn: conn.execute(
-                    "CREATE TABLE batch_probe (id INTEGER PRIMARY KEY, label TEXT NOT NULL)"
-                )
-            )
-
-            inserted = store.bulk_execute(
-                "INSERT INTO batch_probe(id, label) VALUES (?, ?)",
-                ((idx, f"row-{idx}") for idx in range(1500)),
-                batch_size=500,
-            )
-
-            assert inserted == 1500
-            assert store.execute_scalar("SELECT COUNT(*) FROM batch_probe") == 1500
-
-
 def test_store_freelist_info_and_vacuum_reclaims_pages() -> None:
     with workspace_tmpdir("baluffo-store-vacuum") as data_dir:
         with BaluffoStore(data_dir) as store:
