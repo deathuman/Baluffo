@@ -99,7 +99,6 @@ _PORTABLE_EXE_FRESHNESS_MARKERS = (
     ROOT / "scripts" / "build_portable_exe.py",
     ROOT / "scripts" / "build_ship_bundle.py",
     ROOT / "src" / "ship" / "runtime_launcher.py",
-    ROOT / "src" / "ship" / "update_manager.py",
     ROOT / "src" / "ship" / "desktop_app" / "__init__.py",
     ROOT / "src" / "admin_bridge.py",
     ROOT / "src" / "bridge" / "task_launch_api.py",

@@ -227,7 +227,7 @@ src/ship/desktop_updater.py (stable updater helper executable / monkeypatch surf
 - `desktop_updater_ui.py` - helper window, diagnostics, and native error-dialog helpers
 - `desktop_updater_release.py` - release lookup, manifest recovery, ZIP re-verification, and failure classification
 - `desktop_updater_install.py` - install handoff, rollback snapshot, relaunch verification, and success finalization
-- `desktop_updater.py` and `update_manager.py` are import-compatible facades. Production runtime/build consumers use leaf modules directly; guardrail inventories block new runtime facade imports or root-dependency drift.
+- `desktop_updater.py` remains an import-compatible facade. Production runtime/build consumers use leaf modules directly; the update manager implementation lives in the `src/ship/update_manager_*.py` leaves and its operator CLI in `src/ship/update_manager_cli.py`; guardrail inventories block new runtime facade imports or root-dependency drift.
 
 ---
 

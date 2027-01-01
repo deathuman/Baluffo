@@ -195,7 +195,6 @@ MAIN_RUNTIME_HIDDEN_IMPORTS = (
     "src.ship.desktop_updater",
     "src.ship.runtime_launcher",
     "src.ship.startup_profile",
-    "src.ship.update_manager",
     "src.source_discovery",
     "src.source_registry",
     "src.source_sync_config",

@@ -1741,7 +1741,7 @@ def test_active_docs_avoid_stale_runtime_and_test_guidance(repo_root: Path) -> N
         assert "tests/test_source_discovery.py" not in text
 
     assert "scripts/ship/update_manager.py" not in release_text
-    assert "src/ship/update_manager.py" in release_text
+    assert "src/ship/update_manager.py" not in release_text
     assert "## Minimum commands" in local_setup_text
     assert "npm run test:py" in local_setup_text
     assert "Full suite / release lane" in testing_text

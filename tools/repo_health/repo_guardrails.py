@@ -77,10 +77,6 @@ from timing_assertion_policy import (
     check_timing_assertions,
     collect_findings,
 )
-from update_manager_facade_inventory import check_update_manager_facade_inventory
-from update_manager_runtime_facade_inventory import (
-    check_update_manager_runtime_facade_inventory,
-)
 from workflow_syntax_policy import check_workflow_syntax
 
 from scripts.ship_bundle_manifest import (
@@ -1176,11 +1172,6 @@ COMPAT_CHECKS: tuple[tuple[str, Callable[[], list[str]]], ...] = (
     (
         "check_desktop_updater_root_dependency_inventory",
         check_desktop_updater_root_dependency_inventory,
-    ),
-    ("check_update_manager_facade_inventory", check_update_manager_facade_inventory),
-    (
-        "check_update_manager_runtime_facade_inventory",
-        check_update_manager_runtime_facade_inventory,
     ),
 )
 

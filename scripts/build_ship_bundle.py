@@ -83,7 +83,6 @@ APP_RUNTIME_SHIP_FILES = (
     "runtime_launcher.py",
     "runtime_pins_probe.py",
     "startup_telemetry.py",
-    "update_manager.py",
     "update_manager_apply.py",
     "update_manager_bootstrap.py",
     "update_manager_cli.py",
@@ -721,7 +720,6 @@ def build_bundle(output_dir: Path, version: str) -> Path:
             f"{version_dir / 'src' / 'admin_bridge.py'}"
         )
     refresh_runtime_bootstrap(ShipPaths.from_root(output_dir), version_dir, version_name=version)
-    _copy_file(ROOT / "src" / "ship" / "update_manager.py", tooling_dir / "update_manager.py")
     _copy_file(ROOT / "src" / "ship" / "migrations.py", tooling_dir / "migrations.py")
     _copy_file(ROOT / "src" / "ship" / "runtime_launcher.py", tooling_dir / "runtime_launcher.py")
     for rel in APP_TOOLING_SHIP_FILES:

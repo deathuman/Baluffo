@@ -94,7 +94,6 @@ def test_bundle_contains_python_import_closure_modules(
             "src/ship/desktop_update_manifest.py",
             "src/ship/jobs_first_run_state.py",
             "src/ship/runtime_launcher.py",
-            "src/ship/update_manager.py",
             "src/ship/update_manager_apply.py",
             "src/ship/update_manager_bootstrap.py",
             "src/ship/update_manager_cli.py",
