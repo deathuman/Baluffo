@@ -19,7 +19,7 @@ from src.shared.utils import int_or_default as _as_int
 
 from ._compat import desktop_api
 from .config import CHROMIUM_WINDOW_CLASS_PREFIXES, WINDOW_TITLE
-from .process import _stale_runtime_reclaim_result
+from .process import _reclaim_stale_runtime_children, _try_reclaim_stale_process
 
 
 def _normalize_path_text(value: object) -> str:
@@ -533,160 +533,22 @@ def _find_baluffo_visible_window(
 
 
 # stale runtime reclaim: terminates stale bridge process
-def _reclaim_process(
-    target: str,
-    data_dir: Path,
-    reason: str,
-    *,
-    status: str = "skipped",
-    pid: int = 0,
-    port: int = 0,
-    confirmed: bool = False,
-    **details: object,
-) -> dict[str, object]:
-    result = _stale_runtime_reclaim_result(
-        target,
-        status=status,
-        reason=reason,
-        pid=pid,
-        port=port,
-        confirmed=confirmed,
-        **details,
-    )
-    desktop_api()._trace_stale_runtime_reclaim(data_dir, **result)
-    return result
-
-
-def _reclaim_bridge(
-    data_dir: Path,
-    reason: str,
-    *,
-    status: str = "skipped",
-    pid: int = 0,
-    port: int = 0,
-    confirmed: bool = False,
-    **details: object,
-) -> dict[str, object]:
-    return _reclaim_process(
-        "bridge",
-        data_dir,
-        reason,
-        status=status,
-        pid=pid,
-        port=port,
-        confirmed=confirmed,
-        **details,
-    )
-
-
-def _reclaim_site(
-    data_dir: Path,
-    reason: str,
-    *,
-    status: str = "skipped",
-    pid: int = 0,
-    port: int = 0,
-    confirmed: bool = False,
-    **details: object,
-) -> dict[str, object]:
-    return _reclaim_process(
-        "site",
-        data_dir,
-        reason,
-        status=status,
-        pid=pid,
-        port=port,
-        confirmed=confirmed,
-        **details,
-    )
-
-
 def _windows_try_reclaim_stale_bridge_process(
     stale_state: dict[str, object],
     *,
     data_dir: Path,
 ) -> dict[str, object]:
     api = desktop_api()
-    bridge_port = _as_int(stale_state.get("bridgePort"))
-    bridge_pid = _as_int(stale_state.get("bridgePid"))
-    owner_token = str(stale_state.get("desktopOwnerToken") or "").strip()
-    session_exe_path = stale_state.get("exePath")
-    if bridge_port <= 0:
-        return _reclaim_bridge(data_dir, "missing_bridge_port", pid=bridge_pid, port=bridge_port)
-    if not owner_token:
-        return _reclaim_bridge(
-            data_dir, "missing_desktop_owner_token", pid=bridge_pid, port=bridge_port
-        )
-    if not api._normalize_path_text(session_exe_path):
-        return _reclaim_bridge(data_dir, "missing_exe_path", pid=bridge_pid, port=bridge_port)
-
-    listener_pids = api._pids_listening_on_tcp_port_windows(bridge_port)
-    if not listener_pids:
-        return _reclaim_bridge(
-            data_dir,
-            "no_listener_on_expected_port",
-            status="not_found",
-            pid=bridge_pid,
-            port=bridge_port,
-        )
-    if len(listener_pids) != 1:
-        return _reclaim_bridge(
-            data_dir, "ambiguous_bridge_listener", pid=bridge_pid, port=bridge_port
-        )
-
-    listener_pid = next(iter(listener_pids))
-    if bridge_pid > 0:
-        if not api.is_process_alive(bridge_pid):
-            return _reclaim_bridge(
-                data_dir, "stored_bridge_pid_not_alive", pid=listener_pid, port=bridge_port
-            )
-        if listener_pid != bridge_pid:
-            return _reclaim_bridge(
-                data_dir, "bridge_pid_mismatch", pid=listener_pid, port=bridge_port
-            )
-
-    bridge_health = api.get_baluffo_bridge_health(bridge_port, timeout_s=0.75)
-    if not api._bridge_health_matches_owner_session(bridge_health, owner_token=owner_token):
-        return _reclaim_bridge(
-            data_dir, "bridge_owner_identity_mismatch", pid=listener_pid, port=bridge_port
-        )
-    if not api._windows_process_image_matches(listener_pid, expected_exe_path=session_exe_path):
-        return _reclaim_bridge(
-            data_dir,
-            "bridge_image_path_mismatch",
-            pid=listener_pid,
-            port=bridge_port,
-            listenerPidsBefore=sorted(listener_pids),
-            imagePathMatched=False,
-        )
-    target_alive_before = bool(api.is_process_alive(listener_pid))
-    termination = api._windows_terminate_process_tree_details_by_pid(listener_pid)
-    listener_pids_after = sorted(api._pids_listening_on_tcp_port_windows(bridge_port))
-    termination_details = {
-        **{key: value for key, value in termination.items() if key != "pid"},
-        "listenerPidsBefore": sorted(listener_pids),
-        "listenerPidsAfter": listener_pids_after,
-        "imagePathMatched": True,
-        "targetAliveBefore": target_alive_before,
-    }
-    if listener_pids_after:
-        return _reclaim_bridge(
-            data_dir,
-            "bridge_termination_failed",
-            status="failed",
-            pid=listener_pid,
-            port=bridge_port,
-            confirmed=True,
-            **termination_details,
-        )
-    return _reclaim_bridge(
-        data_dir,
-        "bridge_terminated",
-        status="killed",
-        pid=listener_pid,
-        port=bridge_port,
-        confirmed=True,
-        **termination_details,
+    return _try_reclaim_stale_process(
+        "bridge",
+        stale_state,
+        data_dir=data_dir,
+        api=api,
+        trace=api._trace_stale_runtime_reclaim,
+        normalize_path=api._normalize_path_text,
+        pids_on_port=api._pids_listening_on_tcp_port_windows,
+        image_matches=api._windows_process_image_matches,
+        terminate_tree=api._windows_terminate_process_tree_details_by_pid,
     )
 
 
@@ -698,74 +560,17 @@ def _windows_try_reclaim_stale_site_process(
     data_dir: Path,
 ) -> dict[str, object]:
     api = desktop_api()
-    site_port = _as_int(stale_state.get("sitePort"))
-    site_pid = _as_int(stale_state.get("sitePid"))
-    session_exe_path = stale_state.get("exePath")
-    if site_port <= 0:
-        return _reclaim_site(data_dir, "missing_site_port", pid=site_pid, port=site_port)
-    if not api._normalize_path_text(session_exe_path):
-        return _reclaim_site(data_dir, "missing_exe_path", pid=site_pid, port=site_port)
-
-    listener_pids = api._pids_listening_on_tcp_port_windows(site_port)
-    if not listener_pids:
-        return _reclaim_site(
-            data_dir,
-            "no_listener_on_expected_port",
-            status="not_found",
-            pid=site_pid,
-            port=site_port,
-        )
-    if len(listener_pids) != 1:
-        return _reclaim_site(data_dir, "ambiguous_site_listener", pid=site_pid, port=site_port)
-
-    listener_pid = next(iter(listener_pids))
-    if site_pid > 0:
-        if not api.is_process_alive(site_pid):
-            return _reclaim_site(
-                data_dir, "stored_site_pid_not_alive", pid=listener_pid, port=site_port
-            )
-        if listener_pid != site_pid:
-            return _reclaim_site(data_dir, "site_pid_mismatch", pid=listener_pid, port=site_port)
-    elif not bridge_confirmed:
-        return _reclaim_site(data_dir, "bridge_not_confirmed", pid=listener_pid, port=site_port)
-
-    if not api._windows_process_image_matches(listener_pid, expected_exe_path=session_exe_path):
-        return _reclaim_site(
-            data_dir,
-            "site_image_path_mismatch",
-            pid=listener_pid,
-            port=site_port,
-            listenerPidsBefore=sorted(listener_pids),
-            imagePathMatched=False,
-        )
-    target_alive_before = bool(api.is_process_alive(listener_pid))
-    termination = api._windows_terminate_process_tree_details_by_pid(listener_pid)
-    listener_pids_after = sorted(api._pids_listening_on_tcp_port_windows(site_port))
-    termination_details = {
-        **{key: value for key, value in termination.items() if key != "pid"},
-        "listenerPidsBefore": sorted(listener_pids),
-        "listenerPidsAfter": listener_pids_after,
-        "imagePathMatched": True,
-        "targetAliveBefore": target_alive_before,
-    }
-    if listener_pids_after:
-        return _reclaim_site(
-            data_dir,
-            "site_termination_failed",
-            status="failed",
-            pid=listener_pid,
-            port=site_port,
-            confirmed=True,
-            **termination_details,
-        )
-    return _reclaim_site(
-        data_dir,
-        "site_terminated",
-        status="killed",
-        pid=listener_pid,
-        port=site_port,
-        confirmed=True,
-        **termination_details,
+    return _try_reclaim_stale_process(
+        "site",
+        stale_state,
+        data_dir=data_dir,
+        api=api,
+        trace=api._trace_stale_runtime_reclaim,
+        normalize_path=api._normalize_path_text,
+        pids_on_port=api._pids_listening_on_tcp_port_windows,
+        image_matches=api._windows_process_image_matches,
+        terminate_tree=api._windows_terminate_process_tree_details_by_pid,
+        bridge_confirmed=bridge_confirmed,
     )
 
 
@@ -776,58 +581,12 @@ def _windows_reclaim_stale_runtime_children(
     data_dir: Path,
 ) -> dict[str, object]:
     api = desktop_api()
-    if api.os.name != "nt" or not stale_state:
-        return {
-            "blocked": False,
-            "reason": "",
-            "target": "",
-            "bridge": api._stale_runtime_reclaim_result(
-                "bridge",
-                status="skipped",
-                reason="runtime_reclaim_not_applicable",
-            ),
-            "site": api._stale_runtime_reclaim_result(
-                "site",
-                status="skipped",
-                reason="runtime_reclaim_not_applicable",
-            ),
-        }
-    api._append_startup_trace(
-        data_dir,
-        "desktop_stale_runtime_reclaim_started",
-        bridgePort=_as_int(stale_state.get("bridgePort")),
-        sitePort=_as_int(stale_state.get("sitePort")),
-    )
-    bridge_result = api._windows_try_reclaim_stale_bridge_process(stale_state, data_dir=data_dir)
-    if str(bridge_result.get("status") or "") == "failed":
-        return {
-            "blocked": True,
-            "reason": "stale_bridge_cleanup_failed",
-            "target": "bridge",
-            "bridge": bridge_result,
-            "site": api._stale_runtime_reclaim_result(
-                "site",
-                status="skipped",
-                reason="bridge_cleanup_failed",
-            ),
-        }
-    site_result = api._windows_try_reclaim_stale_site_process(
+    return _reclaim_stale_runtime_children(
         stale_state,
-        bridge_confirmed=bool(bridge_result.get("confirmed")),
         data_dir=data_dir,
+        api=api,
+        skipped_result=api._stale_runtime_reclaim_result,
+        try_bridge=api._windows_try_reclaim_stale_bridge_process,
+        try_site=api._windows_try_reclaim_stale_site_process,
+        enabled=api.os.name == "nt",
     )
-    if str(site_result.get("status") or "") == "failed":
-        return {
-            "blocked": True,
-            "reason": "stale_site_cleanup_failed",
-            "target": "site",
-            "bridge": bridge_result,
-            "site": site_result,
-        }
-    return {
-        "blocked": False,
-        "reason": "",
-        "target": "",
-        "bridge": bridge_result,
-        "site": site_result,
-    }
