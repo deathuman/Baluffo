@@ -54,8 +54,6 @@
     "test:frontend:packaged:admin-reclaim-startup": "npm run check:python-version && python src/packaged_desktop_smoke.py --admin-reclaim-startup-rehearsal --runtime-timeout 300",
     "test:frontend:packaged:admin-active-run": "npm run check:python-version && python src/packaged_desktop_smoke.py --open-path admin.html --node-smoke-script tests/frontend/packaged-desktop-smoke.admin-active-run.mjs --runtime-timeout 60 --playwright-timeout 180",
     "test:frontend:packaged:fetch-evidence": "npm run check:python-version && python src/packaged_desktop_smoke.py --open-path admin.html --node-smoke-script tests/frontend/packaged-desktop-smoke.fetch-evidence.mjs --playwright-timeout 300",
-    "test:frontend:packaged:orchestrated": "npm run check:python-version && python src/packaged_desktop_smoke.py --exe-path _out/latest/build/portable/Baluffo.exe",
-    "test:frontend:packaged:headed": "npm run check:python-version && python src/packaged_desktop_smoke.py --headed --pause-on-failure",
     "probe:desktop:startup:cold": "npm run probe:desktop:startup:jobs:cold",
     "probe:desktop:startup:pair": "npm run probe:desktop:startup:jobs:pair",
     "probe:desktop:startup:warm": "npm run probe:desktop:startup:jobs:warm",

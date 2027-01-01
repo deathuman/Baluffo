@@ -275,8 +275,6 @@ def _run_desktop_lifecycle_node_probe(
         site_base_url=site_base_url,
         bridge_base_url=bridge_base_url,
         artifacts_dir=node_artifacts_dir,
-        headed=False,
-        pause_on_failure=False,
     )
     env.update(deps.packaged_runtime_env_overrides(node_script))
     env["PACKAGED_DESKTOP_OWNER_IDLE_TIMEOUT_S"] = str(float(owner_idle_timeout_s))
@@ -326,8 +324,6 @@ def _run_active_task_close_node_probe(
         site_base_url=site_base_url,
         bridge_base_url=bridge_base_url,
         artifacts_dir=node_artifacts_dir,
-        headed=False,
-        pause_on_failure=False,
     )
     env.update(deps.packaged_runtime_env_overrides(node_script))
     env["BALUFFO_PACKAGED_SMOKE_CDP_PORT"] = str(int(cdp_port))
@@ -380,8 +376,6 @@ def _run_desktop_lifecycle_close_node_probe(
         site_base_url=site_base_url,
         bridge_base_url=bridge_base_url,
         artifacts_dir=node_artifacts_dir,
-        headed=False,
-        pause_on_failure=False,
     )
     env.update(deps.packaged_runtime_env_overrides(node_script))
     env["BALUFFO_PACKAGED_SMOKE_CDP_PORT"] = str(int(cdp_port))

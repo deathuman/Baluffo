@@ -1105,8 +1105,6 @@ def run_packaged_smoke(args: argparse.Namespace) -> dict[str, Any]:
             bridge_base_url=bridge_base_url,
             artifacts_dir=artifacts_dir,
             node_smoke_script=node_smoke_script,
-            headed=bool(args.headed),
-            pause_on_failure=bool(args.pause_on_failure),
             timeout_s=float(args.playwright_timeout or deps.DEFAULT_SMOKE_RUNNER_TIMEOUT_S),
         )
         report["artifacts"]["smokeReport"] = str(smoke_runner_result["reportPath"])

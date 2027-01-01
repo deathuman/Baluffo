@@ -421,8 +421,6 @@ def build_packaged_smoke_env(
     site_base_url: str,
     bridge_base_url: str,
     artifacts_dir: Path,
-    headed: bool,
-    pause_on_failure: bool,
 ) -> dict[str, str]:
     env = os.environ.copy()
     output_dir = artifacts_dir / "smoke-output"
@@ -437,8 +435,6 @@ def build_packaged_smoke_env(
     env["PACKAGED_SMOKE_OUTPUT_DIR"] = str(output_dir)
     env["PACKAGED_SMOKE_REPORT_PATH"] = str(artifacts_dir / "smoke-report.json")
     env["PACKAGED_SMOKE_PLAYWRIGHT_REPORT"] = env["PACKAGED_SMOKE_REPORT_PATH"]
-    env["PACKAGED_SMOKE_HEADED"] = "1" if headed else "0"
-    env["PACKAGED_SMOKE_PAUSE_ON_FAILURE"] = "1" if pause_on_failure else "0"
     # A node lane that seeds runtime state shells out to the interpreter, and a
     # bare `python` does not resolve from Node on a Windows install whose PATH
     # holds only a `python.cmd` shim (`spawnSync` reports ENOENT). Hand it the

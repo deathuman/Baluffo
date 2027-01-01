@@ -26,8 +26,6 @@ const OUTPUT_DIR =
   process.env.PACKAGED_SMOKE_OUTPUT_DIR ||
   process.env.PACKAGED_SMOKE_ARTIFACTS_DIR ||
   path.resolve(".tmp/packaged-desktop-smoke/smoke-output");
-const HEADED = process.env.PACKAGED_SMOKE_HEADED === "1";
-const PAUSE_ON_FAILURE = process.env.PACKAGED_SMOKE_PAUSE_ON_FAILURE === "1";
 const writeReport = buildWriteReport(REPORT_PATH);
 const gotoDesktop = buildGotoDesktop();
 
@@ -244,7 +242,7 @@ async function main() {
   let apiRequest;
   try {
     await fs.mkdir(OUTPUT_DIR, { recursive: true });
-    browser = await chromium.launch({ headless: !HEADED, ...(process.env.PACKAGED_SMOKE_SYSTEM_CHROMIUM === "1" ? { channel: "chromium" } : {}) });
+    browser = await chromium.launch({ headless: true, ...(process.env.PACKAGED_SMOKE_SYSTEM_CHROMIUM === "1" ? { channel: "chromium" } : {}) });
     context = await browser.newContext({
       baseURL: BASE_URL,
       acceptDownloads: true
@@ -403,9 +401,6 @@ async function main() {
   } catch (error) {
     errors.push(error instanceof Error ? error.message : String(error));
   } finally {
-    if (PAUSE_ON_FAILURE && errors.length > 0 && page) {
-      await page.pause();
-    }
     await apiRequest?.dispose().catch(() => {});
     await context?.close().catch(() => {});
     await browser?.close().catch(() => {});

@@ -24,7 +24,6 @@ const OUTPUT_DIR =
   process.env.PACKAGED_SMOKE_ARTIFACTS_DIR ||
   path.resolve(".tmp/packaged-desktop-smoke/admin-active-run-output");
 const ABORT_REASON = "packaged_admin_active_run_smoke_abort";
-const HEADED = process.env.PACKAGED_SMOKE_HEADED === "1";
 const writeReport = buildWriteReport(REPORT_PATH);
 const desktopUrl = buildDesktopUrl;
 
@@ -195,7 +194,7 @@ async function main() {
   try {
     await fs.mkdir(OUTPUT_DIR, { recursive: true });
     browser = await chromium.launch({
-      headless: !HEADED,
+      headless: true,
       ...(process.env.PACKAGED_SMOKE_SYSTEM_CHROMIUM === "1" ? { channel: "chromium" } : {})
     });
     context = await browser.newContext({ baseURL: BASE_URL });

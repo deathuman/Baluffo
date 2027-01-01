@@ -22,7 +22,6 @@ const OWNER_IDLE_TIMEOUT_S = Math.max(
   3,
   Number(process.env.PACKAGED_DESKTOP_OWNER_IDLE_TIMEOUT_S || 10) || 10
 );
-const HEADED = process.env.PACKAGED_SMOKE_HEADED === "1";
 const writeReport = buildWriteReport(REPORT_PATH);
 const gotoDesktop = buildGotoDesktop({ waitUntil: "domcontentloaded" });
 
@@ -146,7 +145,7 @@ async function main() {
   let apiRequest;
   try {
     await fs.mkdir(OUTPUT_DIR, { recursive: true });
-    browser = await chromium.launch({ headless: !HEADED, ...(process.env.PACKAGED_SMOKE_SYSTEM_CHROMIUM === "1" ? { channel: "chromium" } : {}) });
+    browser = await chromium.launch({ headless: true, ...(process.env.PACKAGED_SMOKE_SYSTEM_CHROMIUM === "1" ? { channel: "chromium" } : {}) });
     context = await browser.newContext({ baseURL: BASE_URL });
     await installLifecycleBlocker(context);
     page = await context.newPage();

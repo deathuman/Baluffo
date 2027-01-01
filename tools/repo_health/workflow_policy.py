@@ -1030,9 +1030,6 @@ def test_package_json_packaged_smoke_scripts_use_direct_dist_by_default(repo_roo
     assert scripts["test:frontend:packaged:admin-active-run"] == (
         "npm run check:python-version && python src/packaged_desktop_smoke.py --open-path admin.html --node-smoke-script tests/frontend/packaged-desktop-smoke.admin-active-run.mjs --runtime-timeout 60 --playwright-timeout 180"
     )
-    assert scripts["test:frontend:packaged:orchestrated"] == (
-        "npm run check:python-version && python src/packaged_desktop_smoke.py --exe-path _out/latest/build/portable/Baluffo.exe"
-    )
 
 
 def test_package_json_perf_scripts_reuse_existing_perf_entrypoints(repo_root: Path) -> None:

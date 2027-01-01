@@ -257,8 +257,6 @@ def run_packaged_node_smoke(
     bridge_base_url: str,
     artifacts_dir: Path,
     node_smoke_script: Path,
-    headed: bool,
-    pause_on_failure: bool,
     timeout_s: float,
 ) -> dict[str, Any]:
     return runtime_node_smoke.run_packaged_node_smoke(
@@ -269,8 +267,6 @@ def run_packaged_node_smoke(
         bridge_base_url=bridge_base_url,
         artifacts_dir=artifacts_dir,
         node_smoke_script=node_smoke_script,
-        headed=headed,
-        pause_on_failure=pause_on_failure,
         timeout_s=timeout_s,
     )
 

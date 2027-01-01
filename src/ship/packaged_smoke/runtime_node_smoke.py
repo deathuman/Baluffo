@@ -34,8 +34,6 @@ def run_packaged_node_smoke(
     bridge_base_url: str,
     artifacts_dir: Path,
     node_smoke_script: Path,
-    headed: bool,
-    pause_on_failure: bool,
     timeout_s: float,
 ) -> dict[str, Any]:
     output_dir = artifacts_dir / "smoke-output"
@@ -45,8 +43,6 @@ def run_packaged_node_smoke(
         site_base_url=site_base_url,
         bridge_base_url=bridge_base_url,
         artifacts_dir=artifacts_dir,
-        headed=headed,
-        pause_on_failure=pause_on_failure,
     )
     env.update(deps.packaged_runtime_env_overrides(node_smoke_script))
     diagnostics = deps.collect_packaged_smoke_env_diagnostics(

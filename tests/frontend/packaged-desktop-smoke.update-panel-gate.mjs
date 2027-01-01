@@ -30,8 +30,6 @@ const OUTPUT_DIR =
   process.env.PACKAGED_SMOKE_OUTPUT_DIR ||
   process.env.PACKAGED_SMOKE_ARTIFACTS_DIR ||
   path.resolve(".tmp/packaged-desktop-smoke/update-panel-gate-output");
-const HEADED = process.env.PACKAGED_SMOKE_HEADED === "1";
-const PAUSE_ON_FAILURE = process.env.PACKAGED_SMOKE_PAUSE_ON_FAILURE === "1";
 const FAULT_REASON = "fault_injection";
 const DIVERGED_EVENT = "jobs_desktop_update_panel_state_diverged";
 const writeReport = buildWriteReport(REPORT_PATH);
@@ -73,7 +71,7 @@ async function main() {
   let apiRequest;
   try {
     await fs.mkdir(OUTPUT_DIR, { recursive: true });
-    browser = await chromium.launch({ headless: !HEADED, ...(process.env.PACKAGED_SMOKE_SYSTEM_CHROMIUM === "1" ? { channel: "chromium" } : {}) });
+    browser = await chromium.launch({ headless: true, ...(process.env.PACKAGED_SMOKE_SYSTEM_CHROMIUM === "1" ? { channel: "chromium" } : {}) });
     context = await browser.newContext({ baseURL: BASE_URL });
     page = await context.newPage();
     apiRequest = await playwrightRequest.newContext({ baseURL: BRIDGE_BASE });
@@ -126,9 +124,6 @@ async function main() {
   } catch (error) {
     errors.push(error instanceof Error ? error.message : String(error));
   } finally {
-    if (PAUSE_ON_FAILURE && errors.length > 0 && page) {
-      await page.pause();
-    }
     await apiRequest?.dispose().catch(() => {});
     await context?.close().catch(() => {});
     await browser?.close().catch(() => {});

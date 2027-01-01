@@ -27,7 +27,6 @@ const OUTPUT_DIR =
   process.env.PACKAGED_SMOKE_OUTPUT_DIR ||
   process.env.PACKAGED_SMOKE_ARTIFACTS_DIR ||
   path.resolve(".tmp/packaged-desktop-smoke/first-run-jobs-output");
-const HEADED = process.env.PACKAGED_SMOKE_HEADED === "1";
 const FIRST_RUN_TITLE = "Packaged First-Run Technical Cinematic Animator";
 const FIRST_RUN_SMOKE_QUERY =
   "jobsColdStart=1&jobsFirstRunBootstrapTimeoutMs=3000&jobsFirstRunBootstrapProgressStaleMs=10000";
@@ -257,7 +256,7 @@ async function main() {
     await fs.mkdir(OUTPUT_DIR, { recursive: true });
     apiRequest = await playwrightRequest.newContext();
     await assertNoSeededJobsArtifacts(apiRequest);
-    browser = await chromium.launch({ headless: !HEADED, ...(process.env.PACKAGED_SMOKE_SYSTEM_CHROMIUM === "1" ? { channel: "chromium" } : {}) });
+    browser = await chromium.launch({ headless: true, ...(process.env.PACKAGED_SMOKE_SYSTEM_CHROMIUM === "1" ? { channel: "chromium" } : {}) });
     context = await browser.newContext({ viewport: VIEWPORTS[0] });
     const page = await context.newPage();
     const bootstrapRequests = [];

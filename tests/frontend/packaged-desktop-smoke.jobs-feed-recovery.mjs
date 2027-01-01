@@ -24,7 +24,6 @@ const REPORT_PATH =
   process.env.PACKAGED_SMOKE_REPORT_PATH ||
   process.env.PACKAGED_SMOKE_PLAYWRIGHT_REPORT ||
   path.resolve(".tmp/packaged-desktop-smoke/jobs-feed-recovery-report.json");
-const HEADED = process.env.PACKAGED_SMOKE_HEADED === "1";
 const SCENARIO_NAME = "Packaged Jobs feed recovery after a completed pipeline";
 const PROMOTED_TITLE = "Packaged First-Run Technical Cinematic Animator";
 const FEED_MISSING_TEXT = /Local jobs feed is missing or unreadable/i;
@@ -159,7 +158,7 @@ async function main() {
     apiRequest = await playwrightRequest.newContext();
     await assertFixtureHasNoServableFeed(apiRequest);
     browser = await chromium.launch({
-      headless: !HEADED,
+      headless: true,
       ...(process.env.PACKAGED_SMOKE_SYSTEM_CHROMIUM === "1" ? { channel: "chromium" } : {})
     });
     context = await browser.newContext({ viewport: { width: 1280, height: 860 } });

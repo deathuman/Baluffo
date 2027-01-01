@@ -293,7 +293,6 @@ These are manual tools, not local gates. Only the container Jobs boot measuremen
 | Goal | Command |
 |------|---------|
 | Watch a failing Playwright spec in a visible browser | `npm run test:frontend:headed` |
-| Step through the packaged desktop smoke | `npm run test:frontend:packaged:headed` (`--headed --pause-on-failure`) |
 | Run the container Jobs boot modes cold, then warm, then nav | `npm run measure:container-jobs-boot` — three sequential `node` runs, one report each under `_out/perf-traces/container-jobs-<mode>-<ts>.json`. It passes no `--base-url`, so a container must already be serving `http://127.0.0.1:8877`; append `-- --base-url <url>` otherwise. `jobs-boot-perf.yml` builds and seeds the image itself, then runs the same three modes in one step |
 | Admin flows with a short timeout or the roomy profile | `npm run perf:admin:flows:quick -- --data-volume <path>` (`--timeout 30`), `npm run perf:admin:flows:roomy -- --data-volume <path>` (`--profile pi4-roomy`). Neither alias supplies `--data-volume`, which the script requires; seed that volume with the `perf:admin:seed` form in the table above |
 
@@ -438,7 +437,6 @@ The Python suite is fully pytest (no `unittest.TestCase`). All tests are plain `
 | Admin automatic-reclaim startup rehearsal | `npm run test:frontend:packaged:admin-reclaim-startup` |
 | Admin active-run packaged smoke gate | `npm run test:frontend:packaged:admin-active-run` |
 | Packaged desktop updater rehearsal | `npm run test:frontend:packaged:update-rehearsal` |
-| Orchestrated packaged smoke gate | `npm run test:frontend:packaged:orchestrated` |
 | Cache-backed packaged Jobs diagnostic | `npm run probe:desktop:startup:cold` |
 | Cache-backed packaged Jobs cold-start release gate | `npm run probe:desktop:startup:jobs:cold` |
 | Cache-backed packaged Admin diagnostic | `npm run probe:desktop:startup:admin:cold` |

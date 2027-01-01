@@ -351,8 +351,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--runtime-timeout", type=float, default=DEFAULT_RUNTIME_TIMEOUT_S)
     parser.add_argument("--playwright-timeout", type=float, default=DEFAULT_SMOKE_RUNNER_TIMEOUT_S)
     parser.add_argument("--rebuild", action="store_true")
-    parser.add_argument("--headed", action="store_true")
-    parser.add_argument("--pause-on-failure", action="store_true")
     parser.add_argument("--startup-probe", action="store_true")
     parser.add_argument("--embedded-probes", action="store_true")
     parser.add_argument("--sync-rehearsal", action="store_true")
