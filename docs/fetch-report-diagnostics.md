@@ -204,19 +204,6 @@ row's skip reason when present, otherwise `run_<reason>` for a run-level refusal
 `browserFallbackRunRefusalReason` and `browserFallbackRunLastError` are copied from the report-level
 run stamps: they describe the run and are not per-row refusals.
 
-A legacy queue can also repeat one canonical page under more than one source ID, and can
-carry `parse_error` rows the static queue allowlist does not name. The queue reader collapses
-both silently — the first eligible row per page wins and non-allowlisted rows are skipped — so
-`/ops/browser-fallback-queue` reports the unfiltered artifact shape. `duplicatePageCount` and
-`duplicateRowCount` count every repeated page; `eligibleDuplicatePageCount` and
-`readerCollapsedRowCount` count only the collapse that changes what the next run retries, so a
-`parse_error` + `timeout` pair is visible without being mistaken for a double retry.
-`readerKeptSourceId` names the copy the reader keeps — the row's `sourceId`, or the
-`scrapy_static:<sha1(page)[:12]>` identity the reader derives when a legacy row carries none —
-and `parseErrorRowCount` counts the non-allowlisted parser rows. `issueCount` counts each repeated
-page once and each parser row outside a repeated page once, so one page is never reported as two
-issues. The diagnostic is read-only and never rewrites the queue.
-
 ### Provider coverage validation
 
 Fetch reports, normalized bridge payloads, `/ops/health` KPI payloads, and fetcher metrics may

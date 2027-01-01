@@ -111,11 +111,10 @@ test("admin ops controller lazy-loads discovery audit artifacts into their own s
 
   assert.equal(refs.adminOpsAlertsEl.classList.contains("missing"), false);
   assert.equal(calls.includes("/ops/discovery-audit-artifacts"), true);
-  // The panel no longer duplicates task-failure attempts, the browser fallback
-  // queue, or the performance profile; those surfaces are not part of it.
+  // The panel no longer duplicates task-failure attempts or the performance
+  // profile; those surfaces are not part of it.
   assert.equal(calls.includes("/ops/task-failure-attempts"), false);
   assert.equal(calls.includes("/ops/performance-profile"), false);
-  assert.equal(calls.includes("/ops/browser-fallback-queue"), false);
   // The audit table renders from its own entrypoint with the audit payload; the
   // fetcher panel only ever sees the metrics payload.
   assert.equal(renderedAudit.at(-1), auditPayload);

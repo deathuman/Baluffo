@@ -30,13 +30,6 @@ def make_bridge_test_auto_approval_routing_conflicts_86(p0: Any, p1: Any) -> dic
     return {**p0, "jobsFound": 9, "lastProbedAt": p1}
 
 
-def make_bridge_test_browser_fallback_queue_diagnostics_75(p0: Any) -> list[Any]:
-    return [
-        p0("static:parser", classification="parse_error"),
-        p0("static:timeout", classification="timeout"),
-    ]
-
-
 def make_bridge_test_container_runtime_143(p0: Any) -> dict[Any, Any]:
     return {
         "id": f"job-{p0}",
