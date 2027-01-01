@@ -537,8 +537,7 @@ Use `npm run release:preflight` when you are about to push a release commit, mov
 
   `test_transient_get_error_retries_with_backoff` was a **different** flake and is now fixed
   (`2e039570`): it monkeypatched `sleep` on the global `time` module, so its assertion
-  measured process-wide sleep traffic. See
-  [`plans/remaining-work-implementation-plan.md`](plans/remaining-work-implementation-plan.md) §5.
+  measured process-wide sleep traffic. The full flake notes live in git history.
 
 **Discovery audit artifact hygiene:**
 

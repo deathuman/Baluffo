@@ -405,8 +405,7 @@ replacement for them.
   operator it failed while it is still validating or unlinking. Liveness is per
   process and matched by run id, so a worker that is gone — including every
   worker after a bridge restart — still settles on the next status read.
-- For the approval-gated preflight, independent validation, and rollback
-  sequence, see [`plans/current-feed-full-rebuild-plan.md`](plans/current-feed-full-rebuild-plan.md).
+- The approval-gated preflight, independent validation, and rollback sequence live in git history.
 - The automatic form of this window is `/ops/storage-reclaim`; its routes are listed in
   [`admin-bridge-api.md`](admin-bridge-api.md) and its rules are in the subsection below.
 
