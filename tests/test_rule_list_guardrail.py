@@ -89,7 +89,7 @@ def test_enforcement_identifiers_resolve_to_real_checks(repo_root: Path) -> None
     """Each identifier shape the registry allows has to name something that exists."""
     assert _resolves(repo_root, "test_documented_rule_lists_name_their_enforcement")
     assert _resolves(repo_root, "test_local_data_tracking_mirror_and_transition_guards")
-    assert _resolves(repo_root, "tools/coverage_drain.py")
+    assert _resolves(repo_root, "tools/registry_cleanup_plan.py")
     assert not _resolves(repo_root, "tools/not_a_module.py")
     assert not _resolves(repo_root, "test_not_a_policy_or_suite_check")
 
@@ -186,7 +186,7 @@ def test_rule_list_audit_rejects_enforcement_the_list_never_names(
     repo_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Real enforcement a reader cannot see is enforcement the next editor will not preserve."""
-    _with_entry(monkeypatch, "corpus_store_rules", enforcement=("tools/coverage_drain.py",))
+    _with_entry(monkeypatch, "corpus_store_rules", enforcement=("tools/registry_cleanup_plan.py",))
 
     with pytest.raises(AssertionError, match="enforced by something it never names"):
         audit(repo_root)

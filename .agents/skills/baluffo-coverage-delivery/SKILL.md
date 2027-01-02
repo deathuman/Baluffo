@@ -23,8 +23,7 @@ default, not optional.
 
 2. Measure before claiming.
    - A board is **delivered** only when a fetch run keeps a non-zero count of its openings. Registry presence, adapter presence, and probe job-counts are not delivery.
-   - Run the offline half of `tools/coverage_drain.py` first (isolated `--data-dir`); add `--verify-collected` for the real fetch — tens of minutes, local-only.
-   - Exit code 3 (`EXIT_NOT_COLLECTED`) means boards registered but nothing collected: a preflight failure, not a report to read optimistically.
+   - Measure delivery with a real isolated fetch — tens of minutes, local-only. Boards registering while nothing is collected is a preflight failure, not a report to read optimistically.
 
 3. Run the sanity-check battery before any diagnosis. Wrong diagnoses are the worst offender here.
    - **Missing adapter?** Prove absence in `DEFAULT_SOURCE_LOADER_NAMES`, `registry_entries(<adapter>)`, and `adapterTimings` in the fetch report — all three, not one. Workday "missing" was present in all three.

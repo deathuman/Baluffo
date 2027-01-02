@@ -166,7 +166,6 @@ RULE_LISTS: tuple[RuleList, ...] = (
         anchor="govern whether a source row may be removed",
         items=ITEM_BOLD_LEADS,
         enforcement=(
-            "tools/coverage_drain.py",
             "tests/test_source_registry_preflight_board_coverage.py",
             "tests/bridge/test_registry_conflict_demotion_provenance.py",
         ),
@@ -187,13 +186,6 @@ RULE_LISTS: tuple[RuleList, ...] = (
         anchor="load-bearing",
         items=ITEM_BOLD_LEADS,
         enforcement=("tests/tools/test_coverage_board_identity.py",),
-    ),
-    RuleList(
-        key="coverage_registry_apply_rules",
-        source="tools/coverage_registry_apply.py",
-        anchor="each with a measured reason",
-        items=ITEM_BOLD_LEADS,
-        enforcement=("tests/tools/test_coverage_apply_guards.py",),
     ),
     RuleList(
         key="corpus_store_rules",

@@ -26,9 +26,8 @@ pipeline ran end to end, the fetch collected **0** of them: 277 of these boards 
 active in the registry, discovery had probed all 277 `ok` counting 3,598 jobs, and the
 fetch kept nothing. `delivered` was being computed as "a registry row exists", which is
 registration wearing a delivery label. Delivery is measured by
-`tools/coverage_drain.py --verify-collected`, which reports three separate numbers —
-registered, readable by some loader, collected — and exits non-zero when boards register
-and nothing collects.
+isolated fetch kept counts, which separate registered, readable by some loader, and
+collected, and treat boards registering while nothing collects as a failure.
 
 The table is 557 rows rather than 558 because AppLovin's Greenhouse board was proposed by
 the audit while the hand-curated literal already carried it. The two tables are
@@ -102,7 +101,7 @@ collapsed onto a single static host-root row. `job-boards.eu.greenhouse.io` does
 one of those tenants: tripledotstudios 92 jobs, sportygroup 38, growe 15, kambi 10.
 
 **A static candidate's listing URL is its host root, which is often not the careers page.**
-`tools/coverage_listing_discovery.py` derives the listing from the URLs of the openings that
+Listing discovery derives the listing from the URLs of the openings that
 were missed on the board — the board was found because those specific openings exist — and
 finds a readable one where the root has none: `koeitecmo.co.jp/recruit/career` serves 43
 rows. It also finds thirteen whose root URL is simply wrong and answers 400 or 404, where the
@@ -122,7 +121,6 @@ registered 0 of 9 — a third instance of a zero read as an answer.
 from __future__ import annotations
 
 import gzip
-import importlib.util
 import json
 from pathlib import Path
 
@@ -132,15 +130,6 @@ from src.source_discovery.config import load_curated_coverage_boards
 
 _ROOT = Path(__file__).resolve().parents[2]
 _DRAIN = _ROOT / "_out" / "coverage" / "drain"
-
-
-def _load_tool(name: str):
-    """Import a `tools/` script by name, as a subprocess entrypoint would."""
-    spec = importlib.util.spec_from_file_location(name, _ROOT / "tools" / f"{name}.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 # Measured delivery per adapter, from the drain run these figures quote.
@@ -164,8 +153,7 @@ def _load_tool(name: str):
 # openings. The 2026-10-04 live run collected 0. `delivered` was being computed as
 # "a registry row exists", which cannot tell a collected board from a registered one, so
 # the column was removed rather than corrected -- measuring it is
-# `tools/coverage_drain.py --verify-collected`, which exits non-zero when boards register
-# and nothing collects.
+# a real isolated fetch, where boards can register and nothing collects.
 _LANDED = {
     "static": (425, 420, 3_442),
     "workday": (17, 17, 1_065),
@@ -227,15 +215,6 @@ def test_landing_is_not_delivery() -> None:
     """
     total_landed = sum(landed for _boards, landed, _openings in _LANDED.values())
     assert total_landed == 687
-
-    # The gate that enforces this has to exist, not just be described in a docstring.
-    drain = _load_tool("coverage_drain")
-    assert drain.EXIT_NOT_COLLECTED != 0
-    # A Workday board registered as `static` is still readable: the runtime migrates it.
-    tags = drain.collectable_adapters(
-        "https://lnw.wd5.myworkdayjobs.com/LightWonderExternalCareers", {"static"}, "workday"
-    )
-    assert "workday" in tags, tags
 
 
 def test_static_is_the_only_remaining_gap() -> None:

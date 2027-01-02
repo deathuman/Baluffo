@@ -193,13 +193,3 @@ def make_tools_test_corpus_birth_verification_327(p0: Any) -> dict[Any, Any]:
         "knobs": [p0.KNOB_REDIRECT_POOL],
         "notes": [],
     }
-
-
-def make_tools_test_coverage_drain_attribution_index_80(p0: Any, p1: Any) -> dict[Any, Any]:
-    return {
-        "source": "greenhouse_boards",
-        "jobLink": p0,
-        "sourceBundle": [
-            {"adapter": "greenhouse", "jobLink": p0, "source": "greenhouse_boards", "studio": p1}
-        ],
-    }

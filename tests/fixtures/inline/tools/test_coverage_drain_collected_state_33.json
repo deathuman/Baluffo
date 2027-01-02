@@ -1,9 +1,0 @@
-{
-  "adapter": "static",
-  "durationMs": 0,
-  "fetchedCount": 0,
-  "keptCount": 0,
-  "details": [],
-  "error": "",
-  "name": "static_source::static:listing_url:https://example.test"
-}

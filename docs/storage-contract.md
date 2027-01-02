@@ -310,11 +310,10 @@ WAL checkpoint and VACUUM scheduling is threshold-driven and asynchronous:
   `cleanup_old_generations()` keeps only the current generation and deletes up
   to four older generations per call; it has no keep argument. It is not a safe
   cleanup policy: it can remove the cutover seed and the rollback generations. It
-  runs from the source-registry publish path (`src/bridge/registry_service.py:1144`)
-  and after the read-back in `tools/coverage_registry_apply.py:577`, not from the
-  post-serve retention pass, so a publish or that tool's apply can run it during a
-  planned cleanup. A planned cleanup must use an explicit keep list, must not call
-  that function, and must stop both callers for its window.
+  runs from the source-registry publish path (`src/bridge/registry_service.py:1144`),
+  not from the post-serve retention pass, so a publish can run it during a planned
+  cleanup. A planned cleanup must use an explicit keep list, must not call that
+  function, and must stop the publish caller for its window.
 - **Full source details are written once.** The fetch closeout writes the
   per-source `details` to `artifacts/fetch/<run>/source-details.json.gz` and
   stores only the compact row in SQLite. The full `/ops/fetch-report` view

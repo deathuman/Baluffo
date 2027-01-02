@@ -203,9 +203,8 @@ the 2026-12-09 repoint set.
 - **Lever runs two deployments.** `jobs.eu.lever.co/<account>` is served by
   `api.eu.lever.co/v0/postings/<account>`, and `api.lever.co` answers 404 "Document not
   found" for the same account (Quantic Dream). `ats_signature_routing.lever_api_url`
-  picks the host from the board URL, `coverage_verify.list_url_for` keeps a row's
-  explicit `api_url` first, and `api.eu.lever.co` folds onto `jobs.eu.lever.co` in
-  `coverage_board_identity`.
+  picks the host from the board URL, and `api.eu.lever.co` folds onto
+  `jobs.eu.lever.co` in `coverage_board_identity`.
 - **A Teamtailor custom domain does not name its tenant.** `careers.codewizards.io/jobs`
   is `codewizards.teamtailor.com`; reading the first path segment gave tenant `jobs`.
   The mapper accepts an explicit tenant and skips chrome segments, and
@@ -214,8 +213,8 @@ the 2026-12-09 repoint set.
   `src/source_discovery/provider_inference.py`; a new custom domain is added to that
   measured table after its page proves the Teamtailor signature.
 
-`coverage_verify` also proves a SmartRecruiters tenant exists before it trusts an empty
-board: the API answers `200 []` for any company id, real or invented.
+The verification workflow also proves a SmartRecruiters tenant exists before it trusts
+an empty board: the API answers `200 []` for any company id, real or invented.
 
 ### The container registry write path
 
@@ -272,9 +271,9 @@ failure, so it is not counted. The first run records the baseline in
 `_out/fetch-failure-class-history.json` without alarms. A later run prints `ALARM` when a
 class doubles, or appears with at least 3 rows; `--fail-on-alarm` exits 1 for a gate.
 
-`tools/coverage_scoreboard.py` ranks sources by kept openings across one or more
-reports, names the sources that answered `ok` and kept zero in every report read, and
-rolls the result up by adapter. It is read-only.
+Offline coverage summaries rank sources by kept openings across one or more reports,
+name the sources that answered `ok` and kept zero in every report read, and roll the
+result up by adapter.
 
 ### Do not read `lastStatus: excluded` as "found nothing"
 
@@ -330,12 +329,11 @@ the probe happens. Plain freshness skips (`skip_fresh`, `cache_within_freshness_
 leave the success clock alone.
 
 **Skips are observable, not gated.** A skipped source reports its own decision (`skip_fresh`,
-`cooldown_skip`, `skip_revalidate`), and `tools/coverage_drain.py` buckets it as `not_selected` —
-deliberately separable from `fetched_empty`, so "never asked" is never confused with "asked and
-empty". Nothing *fails* a run that skips sources, though: "every source runs every run" is met in
+`cooldown_skip`, `skip_revalidate`), deliberately separable from `fetched_empty`, so "never
+asked" is never confused with "asked and empty". Nothing *fails* a run that skips sources, though: "every source runs every run" is met in
 practice rather than enforced, and a full acceptance run holding it (2,056 of 2,056 resolved, zero
 `excluded`, 2026-09-24) is an observation about that run, not a gate. A no-skip assertion in the
-acceptance path is proposed and not scheduled; until one exists, read `not_selected` yourself before
+acceptance path is proposed and not scheduled; until one exists, read the skip decisions yourself before
 quoting a run as complete.
 
 **Multi-page boards ask per page.** A 304 on page 1 says nothing about the pages behind it, so a
@@ -490,7 +488,7 @@ leading numeric id is stripped from the slug-derived title.
 ### Registry retirement rules
 
 Two rules govern whether a source row may be removed, and both were learned by nearly getting the
-wrong answer. `tools/coverage_drain.py` is what keeps them: the demotion provenance is pinned in
+wrong answer. The demotion provenance is pinned in
 `tests/bridge/test_registry_conflict_demotion_provenance.py`, and the coverage reading that stops a
 whole studio family being pruned is pinned in `tests/test_source_registry_preflight_board_coverage.py`.
 
