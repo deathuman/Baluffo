@@ -24,7 +24,6 @@ class DiscoveryPaths:
     log: Any
     settings: Any
     approval_state: Any
-    task_state: Any | None = None
     active_task_snapshot: Any | None = None
 
 

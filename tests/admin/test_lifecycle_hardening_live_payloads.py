@@ -46,7 +46,7 @@ def test_current_task_state_fetch_row_uses_live_output_progress_ratio() -> None:
         "sourceCount": 4,
     }
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         {"fetch": task_state_entry("fetch", run_id=run_id, started_at=started_at)},
     )
     admin_bridge.save_json_atomic(

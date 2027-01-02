@@ -141,7 +141,6 @@ provider/static pair; there is no force-suppress action and no adapter registry 
 | amrita | amrita.studio, www.amrita.studio | Amrita Studio career page (SP Page Builder accordion `sppb-panel-title` roles; list-only rows) |
 | animvs | animvs.com, www.animvs.com | Animus Game Studio work-with-us page (Elementor tab titles; list-only rows, desktop tabs only) |
 | blizzard | careers.blizzard.com, www.careers.blizzard.com | Blizzard Entertainment careers (HTML-first; browser escalation when needed) |
-| cdprojektred | cdprojektred.com, www.cdprojektred.com | CD Projekt RED careers (HTML-first; Playwright fallback when JS shell detected) |
 | climax | www.climaxstudios.com | Climax Studios careers |
 | crater | craterstudiosgames.com | Crater Studios careers (rendered JavaScript listing) |
 | frontier | frontier.co.uk, www.frontier.co.uk | Frontier careers |

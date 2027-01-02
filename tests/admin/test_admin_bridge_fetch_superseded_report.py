@@ -56,7 +56,7 @@ def test_get_task_live_payload_fetch_does_not_adopt_superseded_report_counts() -
     previous_report["runtime"] = {"lifecycle": {"heartbeatAt": "2026-03-01T00:05:00+00:00"}}
     admin_bridge.save_json_atomic(admin_bridge.JOBS_FETCH_REPORT_PATH, previous_report)
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         {"fetch": task_state_entry("fetch", run_id=live_run_id, started_at=live_started_at)},
     )
     live_progress = active_progress(

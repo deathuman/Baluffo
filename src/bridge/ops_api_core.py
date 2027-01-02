@@ -32,7 +32,6 @@ class OpsPaths:
     jobs_fetch_tasks: Path
     discovery_report: Path
     sync_live_task: Path
-    task_state: Path
 
 
 @dataclass(frozen=True)

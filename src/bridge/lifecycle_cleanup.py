@@ -620,26 +620,6 @@ def _collect_stale_lifecycle_rows(
     return stale_keys, aborted_keys, stale_rows_by_key, stale_reasons_by_key
 
 
-def _clear_stale_task_state(
-    task_state_path: Path,
-    task_state: dict[str, Any],
-    stale_keys: set[tuple[str, str]],
-) -> int:
-    next_task_state = {}
-    cleared_task_state = 0
-    for task_type, entry in task_state.items():
-        if not isinstance(entry, dict):
-            next_task_state[task_type] = entry
-            continue
-        key = (str(task_type).strip().lower(), str(entry.get("runId") or "").strip())
-        if key in stale_keys:
-            cleared_task_state += 1
-            continue
-        next_task_state[task_type] = entry
-    _write_json(task_state_path, next_task_state)
-    return cleared_task_state
-
-
 def _stale_terminal_kwargs(
     row: dict[str, Any],
     *,
@@ -900,7 +880,6 @@ def cleanup_orphaned_startup_tasks(
             compact_lifecycle = getattr(lifecycle, "compact_rows", None)
     root = Path(data_dir).resolve()
     lifecycle_path = root / "admin-task-lifecycle.json"
-    task_state_path = root / "admin-task-state.json"
     history_path = root / "admin-run-history.json"
     fetch_report_path = root / "jobs-fetch-report.json"
     fetch_tasks_path = root / "jobs-fetch-tasks.json"
@@ -926,7 +905,6 @@ def cleanup_orphaned_startup_tasks(
         lifecycle_path,
         {"schemaVersion": _schema_version_int(), "updatedAt": "", "rows": []},
     )
-    task_state = _load_json_object(task_state_path, {})
     running_rows = _running_lifecycle_rows(lifecycle_payload)
     if current_runs is not None:
         running_rows.extend(_running_lifecycle_rows({"rows": current_runs()}))
@@ -960,7 +938,6 @@ def cleanup_orphaned_startup_tasks(
             "ok": True,
             "dataDir": str(root),
             "orphaned": 0,
-            "clearedTaskState": 0,
             "reaped": [],
             "lifecycleCompaction": lifecycle_compaction,
             "compactionHold": compaction_hold,
@@ -970,9 +947,6 @@ def cleanup_orphaned_startup_tasks(
         stale_rows_by_key=stale_rows_by_key,
         pid_is_running=pid_is_running,
         abort_discovery_owner=abort_discovery_owner,
-    )
-    cleared_task_state = _clear_stale_task_state(
-        task_state_path, task_state, stale_keys | report_closed_keys
     )
     _close_rows_from_terminal_reports(
         report_closed,
@@ -1023,7 +997,6 @@ def cleanup_orphaned_startup_tasks(
         "ok": True,
         "dataDir": str(root),
         "orphaned": len(stale_keys),
-        "clearedTaskState": cleared_task_state,
         "reaped": [
             {
                 "runId": run_id,
@@ -1047,7 +1020,6 @@ def reset_admin_task_lifecycle(data_dir: Path) -> dict[str, Any]:
     root = Path(data_dir).resolve()
     history_path = root / "admin-run-history.json"
     lifecycle_path = root / "admin-task-lifecycle.json"
-    task_state_path = root / "admin-task-state.json"
     fetch_report_path = root / "jobs-fetch-report.json"
     fetch_tasks_path = root / "jobs-fetch-tasks.json"
     active_snapshot_path = root / "admin-active-task-snapshot.json"
@@ -1067,7 +1039,6 @@ def reset_admin_task_lifecycle(data_dir: Path) -> dict[str, Any]:
             "rows": [],
         },
     )
-    _write_json(task_state_path, {})
     _write_json(
         fetch_report_path,
         {

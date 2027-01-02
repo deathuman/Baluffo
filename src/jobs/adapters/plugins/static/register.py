@@ -45,7 +45,6 @@ STATIC_PLUGINS: tuple[tuple[str, int], ...] = (
     ("activision", 90),
     ("amanotes", 90),
     ("blizzard", 90),
-    ("cdprojektred", 90),
     ("riot", 90),
     ("larian", 90),
     ("littlechicken", 90),

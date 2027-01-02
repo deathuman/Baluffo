@@ -24,7 +24,7 @@ def test_task_state_lifecycle_preserves_richer_discovery_progress() -> None:
     started_at = admin_bridge.now_iso()
     report_heartbeat_at = "2026-05-06T19:05:00Z"
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         {
             "discovery": task_state_entry(
                 "discovery",
@@ -78,7 +78,7 @@ def test_task_state_lifecycle_preserves_richer_discovery_progress() -> None:
 def test_task_state_pipeline_uses_active_child_progress_label() -> None:
     started_at = admin_bridge.now_iso()
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         {
             "discovery": task_state_entry(
                 "discovery",

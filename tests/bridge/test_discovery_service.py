@@ -155,7 +155,6 @@ def test_trigger_discovery_task_returns_conflict_for_active_discovery(tmp_path: 
             log=tmp_path / "source-discovery.log",
             settings=tmp_path / "source-discovery-config.json",
             approval_state=tmp_path / "source-approval-state.json",
-            task_state=tmp_path / "admin-task-state.json",
         ),
         deps=DiscoveryDeps(
             schema_version=1,
@@ -265,7 +264,6 @@ def test_trigger_discovery_task_ignores_legacy_terminal_state_before_duplicate_c
             log=tmp_path / "source-discovery.log",
             settings=tmp_path / "source-discovery-config.json",
             approval_state=tmp_path / "source-approval-state.json",
-            task_state=task_state_path,
         ),
         deps=DiscoveryDeps(
             schema_version=1,
@@ -364,7 +362,6 @@ def test_discovery_heartbeat_mirrors_live_report_progress_to_lifecycle(tmp_path:
             log=tmp_path / "source-discovery.log",
             settings=tmp_path / "source-discovery-config.json",
             approval_state=tmp_path / "source-approval-state.json",
-            task_state=task_state_path,
         ),
         deps=DiscoveryDeps(
             schema_version=1,

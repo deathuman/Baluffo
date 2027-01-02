@@ -380,7 +380,6 @@ def test_configure_runtime_paths_updates_bridge_paths(admin_bridge_entrypoint_ro
     )
     admin_bridge.configure_runtime_paths(cfg)
     assert admin_bridge.ACTIVE_PATH == data_dir / "source-registry-active.json"
-    assert admin_bridge.TASK_STATE_PATH == data_dir / "admin-task-state.json"
     assert admin_bridge.ADMIN_BRIDGE_EVENTS_PATH == data_dir / "admin-bridge-events.jsonl"
     assert admin_bridge.source_registry_module.DATA_DIR == data_dir.resolve()
 

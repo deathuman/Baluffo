@@ -32,7 +32,7 @@ def test_get_task_live_payload_discovery_preserves_shared_contract() -> None:
         "failedProbeCount": 1,
     }
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         {
             "discovery": task_state_entry("discovery", run_id=run_id, started_at=started_at),
         },

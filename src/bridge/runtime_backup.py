@@ -58,7 +58,6 @@ RUNTIME_STATE_FILES: tuple[str, ...] = (
     "admin-active-task-snapshot.json",
     "admin-run-history.json",
     "admin-task-lifecycle.json",
-    "admin-task-state.json",
     "dedup-review-state.json",
     "jobs-fetch-report.json",
     "jobs-fetch-report-summary.json",

@@ -28,7 +28,7 @@ def test_quiet_discovery_task_state_heartbeat_keeps_owner_active() -> None:
         {"schemaVersion": 1, "updatedAt": "", "rows": []},
     )
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         {
             "discovery": {
                 **task_state_entry("discovery", run_id=run_id, started_at=started_at, pid=222),
@@ -115,7 +115,7 @@ def test_discovery_live_payload_uses_stage_work_items_and_events() -> None:
         },
     )
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         {
             "discovery": make_admin_test_admin_bridge_discovery_live_progress_116(
                 task_state_entry, run_id, started_at, heartbeat_at
@@ -233,7 +233,7 @@ def test_discovery_live_payload_reports_gamedevmap_dry_run_fetch_event(
         },
     )
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         {
             "discovery": make_admin_test_admin_bridge_discovery_live_progress_116(
                 task_state_entry, run_id, started_at, heartbeat_at
@@ -284,7 +284,7 @@ def test_discovery_live_payload_reports_gamedevmap_active_audit_event() -> None:
         },
     )
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         {
             "discovery": make_admin_test_admin_bridge_discovery_live_progress_116(
                 task_state_entry, run_id, started_at, heartbeat_at
@@ -332,7 +332,7 @@ def test_discovery_live_payload_uses_bounded_report_read(monkeypatch) -> None:
         {"generatedCandidates": 21, "probedCandidates": 14, "queuedCandidates": 6},
     )
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         {
             "discovery": make_admin_test_admin_bridge_discovery_live_progress_116(
                 task_state_entry, run_id, started_at, heartbeat_at

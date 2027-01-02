@@ -84,7 +84,7 @@ def test_get_task_live_payload_fetch_preserves_shared_contract() -> None:
     )
     summary = {"outputCount": 7, "failedSources": 1, "sourceCount": 4}
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         {
             "fetch": task_state_entry("fetch", run_id=run_id, started_at=started_at),
         },
@@ -295,7 +295,7 @@ def test_get_task_live_payload_fetch_ignores_stale_task_artifact_and_uses_curren
     )
     summary = _fixture_json("inline/admin/test_admin_bridge_live_fetch_payloads_295.json")
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         {
             "fetch": task_state_entry("fetch", run_id=run_id, started_at=started_at),
         },
@@ -378,7 +378,7 @@ def test_get_task_live_payload_fetch_supplements_current_run_detail_when_task_ar
     )
     summary = _fixture_json("inline/admin/test_admin_bridge_live_fetch_payloads_295.json")
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         {
             "fetch": task_state_entry("fetch", run_id=run_id, started_at=started_at),
         },
@@ -544,7 +544,9 @@ def test_get_task_live_payload_fetch_prefers_live_owner_state_over_stale_finishe
     work_items = payload.get("workItems") or []
     assert len(work_items) == 1
     assert work_items[0].get("id") == "source_live_1"
-    task_state = admin_bridge.load_json_object(admin_bridge.TASK_STATE_PATH, {})
+    task_state = admin_bridge.load_json_object(
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json", {}
+    )
     assert str((task_state.get("fetch") or {}).get("runId") or "") == "fetch_live_owner_1"
 
 

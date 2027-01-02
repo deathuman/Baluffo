@@ -339,7 +339,6 @@ def _pipeline_task_launch_api(
             discovery_log=data_dir / "source-discovery.log",
             discovery_report=data_dir / "source-discovery-report.json",
             fetcher_log=data_dir / "jobs-fetcher.log",
-            task_state=data_dir / "admin-task-state.json",
             jobs_fetch_report=data_dir / "jobs-fetch-report.json",
             jobs_fetch_tasks=data_dir / "jobs-fetch-tasks.json",
             approval_state=data_dir / "source-approval-state.json",

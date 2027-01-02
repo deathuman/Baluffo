@@ -98,7 +98,6 @@ def seed_runtime_data(
         "admin-active-task-snapshot.json": empty_snapshot(),
         "jobs-source-state.json": {"schemaVersion": 1, "updatedAt": "", "sources": {}},
         "jobs-success-cache.json": {"updatedAt": "", "successfulSources": []},
-        "admin-task-state.json": {},
         "admin-alert-state.json": {"schemaVersion": 1, "acked": {}, "updatedAt": ""},
         "admin-run-history.json": [],
     }

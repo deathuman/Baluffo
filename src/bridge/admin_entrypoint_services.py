@@ -567,7 +567,6 @@ def get_discovery_service(*, root_mod: Any) -> _DiscoveryServiceLike:
                     log=root_mod.DISCOVERY_LOG_PATH,
                     settings=root_mod.DISCOVERY_CONFIG_PATH,
                     approval_state=root_mod.APPROVAL_STATE_PATH,
-                    task_state=root_mod.TASK_STATE_PATH,
                     active_task_snapshot=_active_task_snapshot_path(root_mod),
                 ),
                 deps=root_mod.DiscoveryDeps(
@@ -644,7 +643,6 @@ def get_task_launch_api(*, root_mod: Any) -> _TaskLaunchApiLike:
                 discovery_log=root_mod.DISCOVERY_LOG_PATH,
                 discovery_report=root_mod.DISCOVERY_REPORT_PATH,
                 fetcher_log=root_mod.FETCHER_LOG_PATH,
-                task_state=root_mod.TASK_STATE_PATH,
                 jobs_fetch_report=root_mod.JOBS_FETCH_REPORT_PATH,
                 jobs_fetch_tasks=root_mod.JOBS_FETCH_TASKS_PATH,
                 approval_state=root_mod.APPROVAL_STATE_PATH,
@@ -695,7 +693,6 @@ def get_ops_api(*, root_mod: Any) -> _OpsApiLike:
                 jobs_fetch_tasks=root_mod.JOBS_FETCH_TASKS_PATH,
                 discovery_report=root_mod.DISCOVERY_REPORT_PATH,
                 sync_live_task=root_mod.SYNC_LIVE_TASK_PATH,
-                task_state=root_mod.TASK_STATE_PATH,
             ),
             deps=root_mod._ops_api.OpsDeps(
                 load_json_object=root_mod.load_json_object,

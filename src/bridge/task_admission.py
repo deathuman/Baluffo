@@ -8,33 +8,6 @@ from typing import Any
 from src.shared.utils import int_or_default as _safe_pid
 
 
-def get_active_task_metadata(
-    task_type: str,
-    *,
-    load_json_object: Callable[[Any, Any], Any],
-    task_state_path: Any,
-    pid_is_running: Callable[[int], bool],
-) -> dict[str, Any]:
-    if not task_state_path:
-        return {}
-    state = load_json_object(task_state_path, {})
-    if not isinstance(state, dict):
-        return {}
-    entry = state.get(str(task_type or "").strip().lower())
-    if not isinstance(entry, dict):
-        return {}
-    pid = _safe_pid(entry.get("pid"))
-    if pid <= 0 or not pid_is_running(pid):
-        return {}
-    return {
-        "taskType": str(task_type or "").strip().lower(),
-        "runId": str(entry.get("runId") or "").strip(),
-        "startedAt": str(entry.get("startedAt") or "").strip(),
-        "pid": pid,
-        "status": "running",
-    }
-
-
 def get_active_lifecycle_task_metadata(
     task_type: str,
     *,
@@ -87,5 +60,4 @@ def build_duplicate_start_payload(
 __all__ = [
     "build_duplicate_start_payload",
     "get_active_lifecycle_task_metadata",
-    "get_active_task_metadata",
 ]

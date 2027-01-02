@@ -40,7 +40,6 @@ def make_ops_api(
         jobs_fetch_tasks=root / "jobs-fetch-tasks.json",
         discovery_report=root / "source-discovery-report.json",
         sync_live_task=root / "sync-live-task.json",
-        task_state=root / "task-state.json",
     )
     fields: dict[str, Any] = {
         "load_json_object": lambda _path, default: default,

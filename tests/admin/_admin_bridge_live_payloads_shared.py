@@ -78,7 +78,7 @@ def start_lifecycle_for_task(
 def _setup_active_tasks_projection() -> Callable[[], None]:
     started_at = admin_bridge.now_iso()
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         make_admin__admin_bridge_live_payloads_shared_77(task_state_entry, started_at),
     )
     admin_bridge.save_json_atomic(
@@ -188,7 +188,7 @@ def _setup_finished_reports_clear_stale_state() -> None:
     started_at = "2026-03-08T10:00:30.000Z"
     finished_at = "2026-03-08T10:05:30.000Z"
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         make_admin__admin_bridge_live_payloads_shared_77(task_state_entry, started_at),
     )
     admin_bridge.save_json_atomic(
@@ -221,7 +221,7 @@ def _assert_finished_reports_clear_stale_state(payload: dict[str, Any]) -> None:
 def _setup_heartbeat_gap_fetch() -> None:
     started_at = admin_bridge.now_iso()
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         {
             "fetch": task_state_entry("fetch", run_id="fetch_1", started_at=started_at),
         },
@@ -269,7 +269,7 @@ def _setup_active_owner_over_finished_history() -> None:
     started_at = admin_bridge.now_iso()
     run_id = "fetch_live_1"
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         {
             "fetch": task_state_entry("fetch", run_id=run_id, started_at=started_at),
         },
@@ -337,7 +337,7 @@ def _setup_stale_finished_report_with_live_fetch_owner() -> None:
     live_started_at = admin_bridge.now_iso()
     live_run_id = "fetch_live_owner_1"
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         {
             "fetch": task_state_entry("fetch", run_id=live_run_id, started_at=live_started_at),
         },
@@ -399,7 +399,9 @@ def _assert_stale_finished_report_with_live_fetch_owner(payload: dict[str, Any])
     counts = (fetch_row.get("taskProgress") or {}).get("counts") or {}
     assert counts.get("sourceCount") == 10
     assert counts.get("runningTasks") == 1
-    task_state = admin_bridge.load_json_object(admin_bridge.TASK_STATE_PATH, {})
+    task_state = admin_bridge.load_json_object(
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json", {}
+    )
     assert str((task_state.get("fetch") or {}).get("runId") or "") == "fetch_live_owner_1"
 
 
@@ -407,7 +409,7 @@ def _setup_sparse_fetch_task_artifact_keeps_owner_active() -> None:
     started_at = admin_bridge.now_iso()
     run_id = "fetch_sparse_live_1"
     admin_bridge.save_json_atomic(
-        admin_bridge.TASK_STATE_PATH,
+        admin_bridge.RUNTIME_CONFIG.data_dir / "admin-task-state.json",
         {
             "fetch": task_state_entry("fetch", run_id=run_id, started_at=started_at),
         },

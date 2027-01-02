@@ -255,7 +255,6 @@ EVIDENCE_FILES = [
         "name": "jobs-unified-light.json / startup (public), full JSON (private)",
         "role": "Supported Jobs projections plus deprecated internal handoff",
     },
-    {"name": "admin-task-state.json", "role": "Admin task state and scheduling"},
     {"name": "admin-alert-state.json", "role": "Acknowledged alert state"},
     {"name": "admin-run-history.json", "role": "Run history for operational visibility"},
     {"name": "source-discovery-config.json", "role": "Discovery engine configuration"},

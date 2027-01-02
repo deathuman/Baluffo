@@ -306,7 +306,7 @@ can be greater than the requested offset.
   - `pipeline`: bridge pipeline runtime state
 - GET routes are read-only for lifecycle state. Loading `/discovery/report`, `/ops/history`, `/ops/task-state`, or `/ops/fetch-report` must not auto-finish or prune tasks.
 - `data/admin-task-lifecycle.json` is the source of truth for task liveness and terminal state.
-- `data/admin-task-state.json` and `data/admin-run-history.json` are legacy compatibility/migration artifacts. Normal bridge startup, task launch, task completion, task-state projection, and history projection must not read or write them as lifecycle authority.
+- `data/admin-task-state.json` and `data/admin-run-history.json` are legacy compatibility/migration artifacts. Normal bridge startup, task launch, task completion, task-state projection, history projection, startup cleanup, reset, runtime backup, and runtime seeding must not read or write them as lifecycle authority.
 - Bridge startup does not reconcile legacy history/state rows into `data/admin-task-lifecycle.json`. The legacy lifecycle importer has been removed; rows that exist only in those legacy files are not imported.
 - To reset current lifecycle/debug artifacts before a clean debugging session, run:
   - `python scripts/reset_admin_task_lifecycle.py --data-dir data`

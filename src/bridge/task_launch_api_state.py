@@ -55,7 +55,6 @@ class TaskLaunchPaths:
     discovery_log: Path
     discovery_report: Path
     fetcher_log: Path
-    task_state: Path
     jobs_fetch_report: Path
     jobs_fetch_tasks: Path
     approval_state: Path

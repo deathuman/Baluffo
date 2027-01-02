@@ -30,7 +30,6 @@ _ADMIN_BRIDGE_RUNTIME_ATTRS = (
     "REJECTED_PATH",
     "TOMBSTONES_PATH",
     "TASKS_CONFIG_PATH",
-    "TASK_STATE_PATH",
     "SYNC_LIVE_TASK_PATH",
     "SYNC_CONFIG_PATH",
     "SYNC_RUNTIME_PATH",
@@ -74,7 +73,6 @@ class AdminBridgeTestPaths:
     rejected_registry: Path
     tombstones: Path
     tasks_config: Path
-    task_state: Path
     sync_live_task: Path
     sync_config: Path
     sync_runtime: Path
@@ -101,7 +99,6 @@ def admin_bridge_test_paths(root: Path) -> AdminBridgeTestPaths:
         rejected_registry=root / "source-registry-rejected.json",
         tombstones=root / "source-registry-tombstones.json",
         tasks_config=root / ".vscode" / "tasks.json",
-        task_state=root / "admin-task-state.json",
         sync_live_task=root / "sync-live-task.json",
         sync_config=root / "source-sync-config.json",
         sync_runtime=root / "source-sync-runtime.json",

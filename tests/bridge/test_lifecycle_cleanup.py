@@ -105,9 +105,17 @@ def test_cleanup_orphaned_startup_tasks_closes_dead_pipeline_discovery(
 
     assert result["ok"] is True
     assert int(result["orphaned"] or 0) == 2
-    assert int(result["clearedTaskState"] or 0) == 1
+    assert "clearedTaskState" not in result
     task_state = json.loads((tmp_path / "admin-task-state.json").read_text(encoding="utf-8"))
-    assert task_state == {}
+    assert task_state == {
+        "discovery": {
+            "runId": "discovery_1",
+            "taskType": "discovery",
+            "pid": 29068,
+            "status": "running",
+            "startedAt": "2026-05-07T08:18:43+00:00",
+        }
+    }
     lifecycle = json.loads((tmp_path / "admin-task-lifecycle.json").read_text(encoding="utf-8"))
     rows_by_run_id = {row["runId"]: row for row in lifecycle["rows"]}
     assert rows_by_run_id["pipeline_1"]["status"] == "orphaned"
@@ -502,7 +510,7 @@ def test_reset_admin_task_lifecycle_resets_runtime_artifacts_and_keeps_runid_his
     assert lifecycle == {"schemaVersion": 1, "updatedAt": "", "rows": []}
     assert not (tmp_path / "admin-run-history.legacy-pre-runid.json").exists()
     task_state = json.loads((tmp_path / "admin-task-state.json").read_text(encoding="utf-8"))
-    assert task_state == {}
+    assert task_state == {"fetch": {"runId": "fetch_live_1", "pid": 123}}
     fetch_report = json.loads((tmp_path / "jobs-fetch-report.json").read_text(encoding="utf-8"))
     assert str(fetch_report.get("runId") or "") == ""
     assert (
