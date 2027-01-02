@@ -133,12 +133,27 @@ async function expectDesktopUpdateToggleUsable(page, timeout = 15000) {
 async function signInWithProfile(page, buttonSelector, profileName, expectedFocusSelector) {
   await expect(page.locator(buttonSelector)).toBeVisible();
   await page.click(buttonSelector);
-  await page.waitForTimeout(1000);
+  await expect(page.locator("#local-auth-name-input, #local-auth-profile-select").first()).toBeVisible();
 
   const profileInput = page.locator("#local-auth-name-input");
-  await expect(profileInput).toBeVisible();
-  await profileInput.fill(profileName);
-  await profileInput.press("Enter");
+  if (await profileInput.count()) {
+    await profileInput.fill(profileName);
+    await profileInput.press("Enter");
+  } else {
+    const profileSelect = page.locator("#local-auth-profile-select");
+    const profileNames = await profileSelect.locator("option").evaluateAll(options =>
+      options.map(option => option.value)
+    );
+    if (profileNames.includes(profileName)) {
+      await profileSelect.selectOption(profileName);
+      await page.click("#local-auth-submit-btn");
+    } else {
+      await page.click("#local-auth-create-btn");
+      await expect(profileInput).toBeVisible();
+      await profileInput.fill(profileName);
+      await profileInput.press("Enter");
+    }
+  }
   await expect(profileInput).toBeHidden();
   if (expectedFocusSelector) {
     await expect(page.locator(expectedFocusSelector)).toBeFocused();
@@ -647,7 +662,7 @@ test("jobs smoke: filters + refresh + pagination + save/unsave + guest warning",
     };
   });
 
-  await page.goto("/jobs.html");
+  await page.goto(`/jobs.html${DESKTOP_RUNTIME_QUERY}`);
 
   // Diagnostic: poll startup state and log progress until resolved or timeout
   const startupState = await page.waitForFunction(() => {
@@ -711,7 +726,7 @@ test("jobs smoke: filters + refresh + pagination + save/unsave + guest warning",
 
 test("jobs filter popups close on outside click and Escape", async ({ page }) => {
   await seedBridgeRuntimeBase(page);
-  await page.goto("/jobs.html");
+  await page.goto(`/jobs.html${DESKTOP_RUNTIME_QUERY}`);
   await expectJobsPageReady(page);
 
   const countryPickerBtn = page.locator("#country-picker-btn");
@@ -743,9 +758,9 @@ test("jobs filter popups close on outside click and Escape", async ({ page }) =>
   await expect(quickFiltersPanel).toBeHidden();
 });
 
-test("saved smoke: export stays available for signed-in browser users and guest state restores", async ({ page }) => {
+test("saved smoke: export stays available for signed-in desktop users and guest state restores", async ({ page }) => {
   await seedBridgeRuntimeBase(page);
-  await page.goto("/saved.html");
+  await page.goto(`/saved.html${DESKTOP_RUNTIME_QUERY}`);
   await expectTooltipText(page, page.locator("#history-panel-toggle-btn"), "Show activity timeline");
   await expect(page.locator("#add-custom-job-btn")).not.toHaveAttribute("data-tooltip", /.+/);
 
@@ -766,11 +781,11 @@ test("saved smoke: export stays available for signed-in browser users and guest 
 
 test("jobs admin badge reaches online state after navigating back from saved", async ({ page }) => {
   await seedBridgeRuntimeBase(page);
-  await page.goto("/saved.html");
+  await page.goto(`/saved.html${DESKTOP_RUNTIME_QUERY}`);
   await expect(page.locator("#jobs-page-btn")).toBeVisible();
 
   await page.click("#jobs-page-btn");
-  await page.waitForURL("**/jobs.html");
+  await page.waitForURL("**/jobs.html**");
   await expectJobsPageReady(page);
 
   const adminBtn = page.locator("#admin-page-btn");
