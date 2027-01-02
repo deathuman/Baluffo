@@ -5,7 +5,7 @@
 > - **Canonical for:** task routing, minimal read order, common repo misconceptions, and AI editing rules
 > - **Not canonical for:** data contracts, endpoint payloads, or deep subsystem ownership detail
 > - **Then inspect:** [`architecture-ai-map.md`](architecture-ai-map.md) for task-to-files routing, plus one matching contract or workflow doc
-> - **Last updated:** 2026-12-20
+> - **Last updated:** 2027-01-02 (folded AI coder setup into navigation tooling and Serena sections)
 
 Read this first. Then load only the smallest additional docs needed.
 
@@ -117,22 +117,22 @@ Test-NetConnection 127.0.0.1 -Port 8877
 These are contributor-local helpers for AI-assisted repo work. They are not Baluffo runtime,
 packaging, release, Python, Node, CI, or pre-commit dependencies.
 
-Check current toolbelt status when the environment is new, stale, or suspicious:
+Start with the environment smoke check when setup, drift, or IDE behavior is suspect:
+
+```bash
+python scripts/ai_env_check.py --smoke                   # add --json for machine-readable output
+python scripts/ai_env_check.py --smoke --check-updates # also check Serena against PyPI
+```
+
+It reports Python, Node, npm, Serena, both Basic Memory launch shapes (it warns when
+`uvx basic-memory@latest` and the PATH install disagree), lockfiles, local dependency
+folders, the `.venv` interpreter, Git hooks, the toolbelt, Playwright, and WSL path
+problems. Check, install, or smoke-test the contributor toolbelt when it is missing or stale:
 
 ```bash
 python scripts/toolbelt_check.py
-```
-
-Run a broader environment readiness check when setup, drift, or IDE behavior is suspect:
-
-```bash
-python scripts/ai_env_check.py --smoke
-```
-
-Install missing tools:
-
-```bash
 python scripts/toolbelt_check.py --install
+python scripts/toolbelt_check.py --smoke
 ```
 
 Default to the narrowest deterministic tool:
@@ -201,6 +201,27 @@ ast-grep --version && tokei --version
 python scripts/toolbelt_check.py --smoke
 ```
 
+Fresh clone setup (Windows native or WSL) from the repo root installs dependencies and hooks:
+
+```bash
+npm ci
+python -m pip install -r requirements-lock.txt
+python -m pip install -r requirements-test.txt
+python scripts/install_git_hooks.py
+```
+
+Use the Windows clone (`C:\Users\Andrea\Documents\GitHubRepository\Baluffo`) for
+Windows packaging, desktop smoke, and IDE work. Use the WSL clone (`~/code/Baluffo`)
+for TUI tools and Linux validation; activate its venv (`source .venv/bin/activate`)
+and avoid day-to-day work from `/mnt/c/...`. If `winget` installs a tool but direct
+commands still fail, restart the shell first; the checker searches known Winget
+package directories. With `uv` in WSL, sync instead:
+
+```bash
+uv pip sync requirements-lock.txt
+uv pip install -r requirements-test.txt
+```
+
 Baluffo-specific examples:
 
 ```bash
@@ -224,6 +245,17 @@ mlr --icsv head -n 5 tests/fixtures/gamedevmap_data.csv
 `tools/repo_health/generate_system_map.py` is an optional broad-orientation helper for AI coders. Use it only when you need a compact generated view of page surfaces, task flows, bridge routes, runtime evidence files, and high-risk areas. Its output is advisory; `AGENTS.md`, this guide, `architecture-ai-map.md`, contract docs, source, and tests remain canonical.
 
 ## Serena Session Preflight (for new client sessions)
+
+Serena is the required code-intelligence MCP. Clients launch it through `uvx`, so the
+check is that `uvx` resolves it; there is no global `uv tool install` step:
+
+```bash
+uvx -p 3.13 --from "serena-agent@latest" serena --version
+```
+
+`uvx` resolves `serena-agent@latest` on each launch, so an update is the next client
+launch. Follow [`../tools/mcp/SERENA.md`](../tools/mcp/SERENA.md) for client
+registration and repo-local health checks.
 
 When starting a new Codex/OpenCode assistant session against this repo:
 

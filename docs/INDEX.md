@@ -5,7 +5,7 @@
 > - **Canonical for:** wiki routing, doc discovery, and the default AI read path
 > - **Not canonical for:** payload details, route contracts, or subsystem implementation behavior
 > - **Then inspect:** [`AI_ASSISTANT_GUIDE.md`](AI_ASSISTANT_GUIDE.md), [`architecture-ai-map.md`](architecture-ai-map.md), and one matching contract or workflow doc
-> - **Last updated:** 2026-12-20 (verification row mentions local rehearsal)
+> - **Last updated:** 2027-01-02 (AI setup row routes to assistant guide)
 
 Use this page as the wiki home: start here, load the minimum active docs you need, and use git history for old cleanup and refactor detail. This page routes; it does not record evidence or history. Dated records live in [`snapshots/`](snapshots/) and are cited by the doc that owns the topic; generated artifacts live in `_out/` and are never documentation.
 
@@ -17,7 +17,7 @@ For AI coding tasks, start with [`AI_ASSISTANT_GUIDE.md`](AI_ASSISTANT_GUIDE.md)
 |----------|------|-------------|
 | [`README.md`](../README.md) | Product overview | You need the product summary, top-level structure, and quick start |
 | [`AI_ASSISTANT_GUIDE.md`](AI_ASSISTANT_GUIDE.md) | **AI entrypoint** | You are an AI coder and need read order, guardrails, and edit routing |
-| [`AI_CODER_SETUP.md`](AI_CODER_SETUP.md) | AI environment setup | You are preparing Windows, WSL, or Linux tooling for AI-assisted work |
+| [`AI_ASSISTANT_GUIDE.md`](AI_ASSISTANT_GUIDE.md#repository-navigation-tooling) | AI environment setup | You are preparing Windows, WSL, or Linux tooling for AI-assisted work |
 | [`architecture-ai-map.md`](architecture-ai-map.md) | **Architecture map** | You need system boundaries, task-to-file routing, and compatibility surfaces |
 | [`../AGENTS.md`](../AGENTS.md) | Workflow guardrails | You need repo-specific editing discipline and validation habits |
 | [`../.agents/skills/`](../.agents/skills/) | Repo-local workflow skills | You need the Baluffo workflow skills for a named recurring task |
