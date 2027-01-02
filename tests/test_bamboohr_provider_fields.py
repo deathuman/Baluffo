@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from typing import Any
+from urllib.parse import urlparse
 
 import pytest
 
@@ -225,7 +226,7 @@ def test_bamboohr_family_keeps_each_board_when_one_board_401s(
         return _BytesResponse(b'{"result": []}')
 
     def fake_fetch(url: str, _timeout: int) -> str:
-        if "mrsw.bamboohr.com" in url:
+        if urlparse(url).hostname == "mrsw.bamboohr.com":
             raise HttpStatusError(401, url)
         return "<html><body><main id='root'></main></body></html>"
 

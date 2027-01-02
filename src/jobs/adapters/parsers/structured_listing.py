@@ -25,6 +25,7 @@ from src.jobs.common.non_job_rows import (
 from src.jobs.game_detection import looks_like_game_job
 from src.jobs.models import RawJob
 from src.jobs.text_utils import clean_text
+from src.url_hosts import host_matches_domain
 
 from .location import normalize_location_details
 
@@ -50,9 +51,9 @@ def _is_structured_job_link(
     path = (parsed.path or "").rstrip("/").lower()
     if path in {"/careers", "/jobs", ""}:
         return False
-    if "bamboohr.com" in host:
+    if host_matches_domain(host, "bamboohr.com"):
         return is_bamboohr_tenant_host(host) and bool(BAMBOOHR_JOB_PATH_RE.match(path))
-    if "myworkdayjobs.com" in host or "workday.com" in host:
+    if host_matches_domain(host, "myworkdayjobs.com") or host_matches_domain(host, "workday.com"):
         return "/job/" in path or "/jobs/" in path
     return any(token in lower_href for token in job_path_tokens)
 
@@ -156,7 +157,7 @@ def _parse_structured_listing_page(
         if not absolute or absolute in seen_links:
             continue
         parsed = urlparse(absolute)
-        host = clean_text(parsed.netloc or board_host).lower()
+        host = clean_text(parsed.hostname or board_host).lower()
         lower_href = absolute.lower()
         lower_text = clean_text(anchor.get("text")).lower()
         lower_body = clean_text(strip_html_text(anchor.get("body", ""))).lower()

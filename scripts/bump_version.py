@@ -202,7 +202,7 @@ def bump_umbrel_manifest(text: str, version: str) -> str:
 
 _UMBREL_RELEASE_NOTES_BLOCK_RE = re.compile(
     r"^(releaseNotes:[ \t]*)(?:>[+-]?|\|[-+]?)[ \t]*\n"
-    r"((?:[ \t]+[^\n]*\n|[ \t]*\n)*)"
+    r"((?:[ \t]+[^ \t\n][^\n]*\n|[ \t]*\n)*)"
     # The block ends at the next top-level line. Without this, an indented last
     # line with no trailing newline would match only the header and merge into
     # the new notes, silently carrying the previous release's text along.

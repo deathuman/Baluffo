@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from urllib.parse import urlparse
 
 import pytest
 
@@ -356,7 +357,7 @@ def test_site_gone_redirect_is_terminal_for_the_source(
         results: list[dict[str, Any]] = []
         for job in jobs:
             url = str(job.get("url") or "")
-            moved = "coldwood.com" in url
+            moved = urlparse(url).hostname == "coldwood.com"
             results.append(
                 {
                     "url": url,

@@ -119,9 +119,9 @@ _POSTED_KEYS = (
 _EMPLOYMENT_KEYS = ("employmenttype", "employment_type", "type", "contracttype")
 
 _JSON_LD_RE = re.compile(
-    r'(?is)<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>'
+    r'(?is)<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script\s*>'
 )
-_SCRIPT_RE = re.compile(r"(?is)<script\b[^>]*>(.*?)</script>")
+_SCRIPT_RE = re.compile(r"(?is)<script\b[^>]*>(.*?)</script\s*>")
 _ARRAY_START_RE = re.compile(r"[=:]\s*(\[)")
 
 # A payload can nest arbitrarily deep; the walk is iterative and budgeted so a pathological

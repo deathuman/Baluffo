@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from src.jobs.text_utils import clean_text, norm_text, normalize_url
+from src.url_hosts import url_host_matches_domain
 
 _SMARTRECRUITERS_ALIAS_MIN_TOKENS = 3
 _GENERIC_TITLE_ALIASES = {
@@ -189,12 +190,12 @@ def is_smartrecruiters_evidence_entry(item: Mapping[str, Any]) -> bool:
     source = clean_text(item.get("source")).lower()
     adapter = clean_text(item.get("adapter")).lower()
     source_job_id = clean_text(item.get("sourceJobId")).lower()
-    job_link = clean_text(item.get("jobLink")).lower()
+    job_link = clean_text(item.get("jobLink"))
     return (
         source.startswith("smartrecruiters")
         or adapter == "smartrecruiters"
         or source_job_id.startswith("smartrecruiters:")
-        or "smartrecruiters.com/" in job_link
+        or url_host_matches_domain(job_link, "smartrecruiters.com")
     )
 
 

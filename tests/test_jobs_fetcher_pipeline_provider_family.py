@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 from unittest import mock
+from urllib.parse import urlparse
 
 from src import jobs_fetcher as jf
 from src.jobs.adapters import provider_api
@@ -143,7 +144,7 @@ def test_bamboohr_family_report_keeps_board_rows_when_one_board_401s(
         return _BambooResponse(b'{"result": []}')
 
     def fake_fetch(url: str, _timeout: int) -> str:
-        if "mrsw.bamboohr.com" in url:
+        if urlparse(url).hostname == "mrsw.bamboohr.com":
             raise HttpStatusError(401, url)
         return "<html><body><main id='root'></main></body></html>"
 

@@ -17,6 +17,7 @@ from src.jobs.adapters.plugins.provider_api.lifecycle import provider_revalidate
 from src.jobs.common.greenhouse_identity import GREENHOUSE_JOBS_URL_TEMPLATE
 from src.jobs.state_incremental import get_incremental_cache_decision
 from src.jobs.state_source_state import update_source_state_rows
+from src.url_hosts import url_host_matches_domain
 from tests.helpers.concurrency import BlockingActiveCounter
 from tests.helpers.job_fixtures import _fixture, _fixture_json
 from tests.helpers.mutation import call_and_return
@@ -718,7 +719,7 @@ def test_provider_full_read_stores_the_validator_its_get_published(
     # stored GET validator is what turns the next run into a cheap HEAD.
     rows = _apply_provider_report(detail, finished_minutes_ago=30)
     assert rows["Studio A"]["lastHttpEtag"] == '"v1"'
-    assert "greenhouse.io" in str(rows["Studio A"]["lastFetchUrl"]), (
+    assert url_host_matches_domain(rows["Studio A"]["lastFetchUrl"], "greenhouse.io"), (
         "the row records which endpoint earned the tag"
     )
     decision = get_incremental_cache_decision("Studio A", rows, adapter="greenhouse")
