@@ -116,7 +116,7 @@ check that no caller depends on that copy.
 instances, cache overflows, payload mismatches), and it *raises* if the first 25 payloads do not
 equal `asdict`'s — an arm whose probe silently failed would otherwise report a delta of zero,
 which is the failure mode S1 was corrected for. Equivalence is pinned offline by
-[`tests/tools/test_corpus_row_dict_probe.py`](../../tests/tools/test_corpus_row_dict_probe.py):
+`tests/tools/test_corpus_row_dict_probe.py`:
 both-mode payload equality over a battery (entities, CJK, empty containers, long descriptions),
 one-dict-per-caller isolation, the counting, the unarmed no-op, and the mismatch failure.
 

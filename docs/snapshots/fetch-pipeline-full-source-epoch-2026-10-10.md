@@ -67,7 +67,7 @@ all: `REDIRECT_RESOLUTION_SKIP_SOURCES = {"gracklehq"}` in
 [`src/jobs/canonicalize_locations.py`](../../src/jobs/canonicalize_locations.py#L53). The rows
 were in the corpus, the audit's candidate model was wrong, and the record was sound.
 
-[`tools/measurements/corpus/truncation.py`](../../tools/measurements/corpus/truncation.py) now
+`tools/measurements/corpus/truncation.py` now
 mirrors the product's own skip gate instead of assuming every row's links are candidates
 (`_skip_sources()` reads the constant from the product module; `skip_sources=` exists for tests).
 This epoch's audit, from `EPOCH.json`:
@@ -94,8 +94,8 @@ process-global flag — so with the pipeline's 12 workers, one thread's connect 
 another thread's window. It is now a **per-thread depth** (a socketpair built inside another
 closes back to the outer allowance), with the repro in the code's own docstring: in a threaded
 socketpair loop 11 of 12 threads were blocked before the fix and none after
-([`tools/measurements/corpus/capture.py`](../../tools/measurements/corpus/capture.py), pinned in
-[`test_corpus_capture_egress.py`](../../tests/tools/test_corpus_capture_egress.py)).
+(`tools/measurements/corpus/capture.py`, pinned in
+`test_corpus_capture_egress.py`).
 
 ### `parity-diverged` — 0 misses, and everything else
 
@@ -161,7 +161,7 @@ not be read as "the record captured all traffic".
 `corpus-full-20261009-114716` — the certified 10-09 reference — is marked
 `supersededBy: corpus-full-20261009-224258`, an epoch whose audit **refused** it. A record that can
 never referee a delta retired one that could. The cause is the ordering in
-[`run_fetch.py`](../../tools/measurements/corpus/run_fetch.py#L748): the birth check runs only
+`run_fetch.py`: the birth check runs only
 `if verdict["eligible"]`, and only a *failed birth replay* quarantines a record and stops it
 superseding older epochs (line 761) — an ineligible record skips the check and supersedes
 unconditionally.
@@ -411,7 +411,7 @@ attributed, and stays a named observation rather than a cause.
    class-level patch would re-enter the handler from the live call. **Measured on the re-record
    below**: dayforce is `ok` in both arms, the record's corpus holds its two requests, and the
    replay's guard never armed a target.
-4. ~~The record-time conflict audit~~ — **done**: [`conflicts.py`](../../tools/measurements/corpus/conflicts.py)
+4. ~~The record-time conflict audit~~ — **done**: `conflicts.py`
    counts request keys whose stored response was replaced, joins the store's replacement log
    (`replacements.jsonl`, written by `CorpusStore.record` the moment it overwrites an entry) to the
    bodies no entry references, and reports both per host. It is **declared, never refused**: every
@@ -423,7 +423,7 @@ attributed, and stays a named observation rather than a cause.
    `replacementLog: absent`, hosts unknown, for all of them, because the log only starts with the
    next record — which is the six-source subset measured **above**, the first epoch whose orphans
    have hosts (73 replaced keys, 36 orphans, all attributed). Pinned by
-   [`test_corpus_conflicts.py`](../../tests/tools/test_corpus_conflicts.py), including a real
+   `test_corpus_conflicts.py`, including a real
    loopback record where one page is fetched twice: the certification carries the count and still
    certifies.
 5. ~~Gate supersession on eligibility~~ — **done**: a record the audit refused no longer supersedes

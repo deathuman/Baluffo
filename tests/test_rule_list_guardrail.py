@@ -144,10 +144,10 @@ def test_rule_list_audit_rejects_an_unregistered_docstring_claim(tmp_path: Path)
     repo = _fake_repo(tmp_path)
     _mutate(
         repo,
-        "tests/tools/test_corpus_store.py",
-        '"""The corpus is only evidence if it round-trips exactly and never lies by omission.',
-        '"""Two rules govern the corpus handle.\n\n* one\n* two\n\nThe corpus is only evidence if it '
-        "round-trips exactly and never lies by omission.",
+        "tools/coverage_board_identity.py",
+        '"""Board identity: the shared rules for turning a job URL into a board.',
+        '"""Two rules govern the corpus handle.\n\n* one\n* two\n\n'
+        "Board identity: the shared rules for turning a job URL into a board.",
     )
 
     with pytest.raises(
@@ -176,7 +176,11 @@ def test_rule_list_audit_rejects_enforcement_that_does_not_exist(
     repo_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A list pointing at a file nobody can find names nothing at all."""
-    _with_entry(monkeypatch, "corpus_store_rules", enforcement=("tools/not_a_module.py",))
+    _with_entry(
+        monkeypatch,
+        "board_identity_rules",
+        enforcement=("tools/not_a_module.py", "tests/tools/test_coverage_board_identity.py"),
+    )
 
     with pytest.raises(AssertionError, match="names enforcement that does not exist"):
         audit(repo_root)
@@ -186,7 +190,14 @@ def test_rule_list_audit_rejects_enforcement_the_list_never_names(
     repo_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Real enforcement a reader cannot see is enforcement the next editor will not preserve."""
-    _with_entry(monkeypatch, "corpus_store_rules", enforcement=("tools/registry_cleanup_plan.py",))
+    _with_entry(
+        monkeypatch,
+        "board_identity_rules",
+        enforcement=(
+            "tools/registry_cleanup_plan.py",
+            "tests/tools/test_coverage_board_identity.py",
+        ),
+    )
 
     with pytest.raises(AssertionError, match="enforced by something it never names"):
         audit(repo_root)
@@ -284,15 +295,11 @@ def test_rule_list_count_rendering_follows_the_spelling_on_disk(
     assert _rendered_count(count, on_disk) == expected
 
 
-@pytest.mark.parametrize("key", ["corpus_store_rules", "thread_cpu_driver_rules"])
+@pytest.mark.parametrize("key", ["registry_retirement_rules", "data_contract_tracking_rules"])
 def test_rule_list_audit_rejects_a_list_with_no_enforcement_and_no_reason(
     repo_root: Path, monkeypatch: pytest.MonkeyPatch, key: str
 ) -> None:
-    """Every list either names what decides it or says why nothing can.
-
-    Parametrised over an enumerated list and a prose one, because a count stated inside a
-    paragraph is registered for the same reason a bulleted list is.
-    """
+    """Every list either names what decides it or says why nothing can."""
     _with_entry(monkeypatch, key, enforcement=(), reason="")
 
     with pytest.raises(AssertionError, match="name no enforcement and give no reason"):

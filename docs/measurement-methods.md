@@ -184,8 +184,8 @@ That choice carries two consequences into every report built on it:
 
 ## What a hermetic fetch replay settles, and what it cannot
 
-The lane lives in `tools/measurements/corpus/`; command routing is in [`testing.md`](testing.md) and
-tool detail in [`tools/README.md`](../tools/README.md). The rules that keep a number from it honest:
+The hermetic fetch lane was removed with the measurement tools; the rules below remain the
+standard a replacement harness has to meet:
 
 | Rule | What it means |
 |---|---|

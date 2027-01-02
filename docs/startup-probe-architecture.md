@@ -559,29 +559,16 @@ The reported clock matters as much as the number. A probe's `Launch -> ...`
 stages begin at `desktop_launch_start`, after the PyInstaller bootloader,
 interpreter start and launcher import preamble, so the probe never charges that
 work to a stage; every real launch pays it.
-`tools/measurements/desktop/spawn_startup.py` measures it directly: it starts the
-portable EXE, timestamps immediately before `Popen`, tails the startup journal in
-an isolated data dir, and kills the tree once the page reports interactive.
 Launcher rows use `ts - spawn`; page rows use `browserTsMs` (falling back to
-`payload.pageTsMs`) because their `ts` is the bridge arrival time, and the tool
-reports that arrival separately (`firstInteractiveArrivalMs`). `run_packaged_smoke`
-attaches `startupProfile.spawnClock` to `report.json` and
+`payload.pageTsMs`) because their `ts` is the bridge arrival time, and
+`startupProfile.spawnClock` reports that arrival separately
+(`firstInteractiveArrivalMs`). `run_packaged_smoke` attaches
+`startupProfile.spawnClock` to `report.json` and
 `startup-profile-summary.json`; the arithmetic lives in
-`src/ship/startup_spawn_clock.py` and is shared with the tool, so the two reports
-cannot disagree about which clock a row belongs to. On Linux an AppImage cannot
-report an observed paint: the journal records
-`desktop_shell_window_shown_inferred`, and the report labels it
-(`windowShownClock: launcher-inferred`, `windowShownObserved: false`) rather than
-presenting it as measured; that lane is advisory because no Linux baseline
-exists.
-
-Run it with `python tools/measurements/desktop/spawn_startup.py --runs 2
---modes cold,warm` (add `--page admin --probe` for the admin probe, or `--exe`
-for a portable artifact). Packaged smoke probes write under
-`.tmp/packaged-desktop-smoke/` (or `.tmp/packaged-desktop-smoke-pair/`); the tool
-writes `spawn-startup.json`, `spawn-startup.md` and per-run logs under
-`.tmp/spawn-startup/` (both scratch, not committed). `render_startup_summary`
-also prints the block under `Spawn clock:`.
+`src/ship/startup_spawn_clock.py`. On Linux an AppImage cannot report an
+observed paint: the journal records `desktop_shell_window_shown_inferred`, and
+the report labels it (`windowShownClock: launcher-inferred`,
+`windowShownObserved: false`) rather than presenting it as measured.
 
 The 2026-10-22 probe stage table, spawn-clock scenarios and the diagnosis of the
 old 20 s launch are in

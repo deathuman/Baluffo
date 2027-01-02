@@ -113,7 +113,7 @@ Medians per arm, from each arm's own `data/jobs-fetch-report.json`:
 
 The lane's usual pricing tool is a `PYTHONPATH` `sitecustomize.py` ablation that swaps a symbol
 without editing `src/`. It was written first
-([`tools/measurements/corpus/probes/url_family/sitecustomize.py`](../../tools/measurements/corpus/probes/url_family/sitecustomize.py))
+(`tools/measurements/corpus/probes/url_family/sitecustomize.py`)
 and it **failed for a reason worth recording**:
 
 - Its wrap of `canonical_url_fingerprint_seed` counted **853,325 calls** on a full replay — matching

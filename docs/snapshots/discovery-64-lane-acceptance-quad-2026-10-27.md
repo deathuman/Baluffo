@@ -161,7 +161,7 @@ variation (22.6 s and 13.8 s homepage spreads in quads 1 and 4) is real and incl
 reason the timing gate is conservative. The 429-free screen is over-inclusive on sibling hosts.
 
 The tool that reproduces the read is
-[`tools/measurements/discovery/lane_parity.py`](../../tools/measurements/discovery/lane_parity.py);
+`tools/measurements/discovery/lane_parity.py`;
 the pre-registration and the 16-arm runner are preserved beside the evidence in
 `_out/perf-runs/discovery/lane-rate-quad-20261027/quad_study.py` and
 `_out/perf-runs/discovery/lane-acceptance-quad-20261027/design.md`. The prior rate result is in

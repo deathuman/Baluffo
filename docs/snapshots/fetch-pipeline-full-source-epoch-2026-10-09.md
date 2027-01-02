@@ -75,8 +75,8 @@ three surfaces patched, browser fallback disabled. The run's report window is
 * **`--all-sources`** (`run_fetch.py`, threaded through `harness.build_command`, `ab.py run
   --all-sources` and `determinism.py --all-sources`; `--resume` refuses to splice an arm
   recorded with the other selection). Pinned by tests in
-  [`test_corpus_parity.py`](../../tests/tools/test_corpus_parity.py) and
-  [`test_corpus_ab.py`](../../tests/tools/test_corpus_ab.py).
+  `test_corpus_parity.py` and
+  `test_corpus_ab.py`.
 * **A thread-safe store and ledger.** A full record runs the pipeline's worker pool, and the
   corpus store was only ever exercised at one worker. Two writers can gzip the same
   content-addressed body at once (an unreadable body on replay) and the ledger's `+=` can lose
@@ -91,8 +91,8 @@ three surfaces patched, browser fallback disabled. The run's report window is
   `runConfig.googleSheetsRedirectConcurrency`, 0 = product default), because that pool bounds how
   much of a failing host's candidate set a record captures — the bound this epoch's replay hit
   (below). Pinned by
-  [`test_corpus_parity.py`](../../tests/tools/test_corpus_parity.py) and
-  [`test_corpus_ab.py`](../../tests/tools/test_corpus_ab.py).
+  `test_corpus_parity.py` and
+  `test_corpus_ab.py`.
 
 ## Two defects the full run surfaced
 

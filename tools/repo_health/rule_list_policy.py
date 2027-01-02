@@ -157,7 +157,7 @@ RULE_LISTS: tuple[RuleList, ...] = (
         reason=(
             "both rules are procedures a measurement run has to follow -- use the card extractor, "
             "and settle a board with a real isolated fetch -- so no check can decide whether one "
-            "was followed; the instruments they name are covered by the corpus tests"
+            "was followed"
         ),
     ),
     RuleList(
@@ -186,41 +186,6 @@ RULE_LISTS: tuple[RuleList, ...] = (
         anchor="load-bearing",
         items=ITEM_BOLD_LEADS,
         enforcement=("tests/tools/test_coverage_board_identity.py",),
-    ),
-    RuleList(
-        key="corpus_store_rules",
-        source="tests/tools/test_corpus_store.py",
-        anchor="carry the weight",
-        items=ITEM_BULLETS,
-        enforcement=("tests/tools/test_corpus_store.py",),
-    ),
-    RuleList(
-        key="cpu_attribution_rules",
-        source="tests/tools/test_cpu_attribution.py",
-        anchor="carry the most weight",
-        items=ITEM_BULLETS,
-        enforcement=("tests/tools/test_cpu_attribution.py",),
-    ),
-    RuleList(
-        key="spawn_startup_clock_rules",
-        source="tests/tools/test_spawn_startup.py",
-        anchor="carry the weight",
-        items=ITEM_BULLETS,
-        enforcement=("tests/tools/test_spawn_startup.py",),
-    ),
-    RuleList(
-        key="thread_cpu_driver_rules",
-        source="tests/tools/test_thread_cpu.py",
-        anchor="matter most",
-        items=ITEM_PROSE,
-        enforcement=("tests/tools/test_thread_cpu.py",),
-    ),
-    RuleList(
-        key="thread_cpu_sampler_rules",
-        source="tests/tools/test_thread_cpu_sampler.py",
-        anchor="are load-bearing",
-        items=ITEM_BULLETS,
-        enforcement=("tests/test_profile_utils.py",),
     ),
 )
 

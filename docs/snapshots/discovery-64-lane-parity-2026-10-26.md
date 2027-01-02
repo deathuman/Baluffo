@@ -74,7 +74,7 @@
 >   the 429-free screen study in `lane-parity-429free/`, whose per-host rate read is preserved beside
 >   its traces as `rate_analysis.py` / `rate-analysis.txt`. Every `report.json` was regenerated with the
 >   corrected attribution and the screen read. The tool that reproduces them is
->   [`tools/measurements/discovery/lane_parity.py`](../../tools/measurements/discovery/lane_parity.py).
+>   `tools/measurements/discovery/lane_parity.py`.
 
 ## Design
 

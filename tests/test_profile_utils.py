@@ -8,7 +8,6 @@ import pytest
 
 from src.shared import profile_utils
 from tests.helpers.temp_paths import workspace_tmpdir
-from tools.measurements.pipeline import thread_cpu_sampler
 
 
 def _spin(*, seconds: float = 0.25) -> int:
@@ -232,17 +231,3 @@ def test_sample_profile_excludes_its_own_frames_from_the_rankings(monkeypatch) -
 
         frames = " ".join(row["frame"] for row in payload["selfWeight"])
         assert "_sample_once" not in frames
-
-
-@pytest.mark.parametrize(
-    "raw",
-    [
-        "4321 (python3) R 1 2 3 4 5 6 7 8 9 10 250 150 0 0 0 0 0 0",
-        "4321 (weird ) name) R 1 2 3 4 5 6 7 8 9 10 250 150",
-    ],
-)
-def test_stat_parser_agrees_with_the_container_payload(raw: str) -> None:
-    """The container payload duplicates this parser, so the copies must not drift."""
-    assert thread_cpu_sampler.parse_stat_cpu_seconds(
-        raw
-    ) == profile_utils._parse_task_stat_cpu_seconds(raw)
