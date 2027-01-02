@@ -39,10 +39,6 @@ from src.jobs.common.contracts_dedup_review_state import (
     apply_dedup_review_action,
     read_dedup_review_state_artifact,
 )
-from src.jobs.common.contracts_registry_repair_review import (
-    apply_registry_repair_review_action,
-    read_registry_repair_review_artifact,
-)
 from src.jobs.common.contracts_source_policy_review_state import (
     apply_source_policy_review_action,
     read_source_policy_review_state_artifact,
@@ -75,7 +71,6 @@ class _AdminPostRouteApi(Protocol):
     APPROVAL_STATE_PATH: Path
     DEDUP_REVIEW_STATE_PATH: Path
     JOBS_FETCH_REPORT_PATH: Path
-    REGISTRY_REPAIR_REVIEW_PATH: Path
     SOURCE_POLICY_REVIEW_STATE_PATH: Path
 
     def abort_task(self, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]: ...
@@ -397,64 +392,18 @@ def _handle_source_policy_post(
     return False
 
 
-def _handle_registry_repair_post(
-    handler: BridgeResponseWriter, *, api: _AdminPostRouteApi, path: str, data: dict[str, Any]
-) -> bool:
-    """Record one human decision about a registry-hygiene finding.
-
-    This route only *records* a decision. It deliberately has no branch that
-    writes, demotes, deletes, or repoints a registry row: applying an approved
-    repair is a separate operator action through the sanctioned registry
-    transition paths, and folding it in here would turn an approval record into
-    an unattended mutation.
-    """
-    if path != "/registry/repair-review-action":
-        return False
-
-    def _payload() -> dict[str, Any]:
-        prior_review_state, warning = read_registry_repair_review_artifact(
-            api.REGISTRY_REPAIR_REVIEW_PATH
-        )
-        review_state, row = apply_registry_repair_review_action(
-            prior_artifact=prior_review_state,
-            action_payload=data,
-            updated_at=str(getattr(api, "now_iso", lambda: "")() or ""),
-            default_decided_by="admin",
-        )
-        api.save_json_atomic(api.REGISTRY_REPAIR_REVIEW_PATH, review_state)
-        return {
-            "ok": True,
-            "row": row,
-            "summary": review_state.get("summary", {}),
-            "artifactPath": str(api.REGISTRY_REPAIR_REVIEW_PATH),
-            # "recorded" is deliberate: the decision is stored, not executed.
-            "applied": False,
-            **({"warning": warning} if warning else {}),
-        }
-
-    send_json_boundary(
-        handler,
-        _payload,
-        error_status=400,
-        error_payload=lambda exc: {"ok": False, "error": str(exc)},
-    )
-    return True
-
-
 def _handle_review_post(
     handler: BridgeResponseWriter, *, api: _AdminPostRouteApi, path: str, data: dict[str, Any]
 ) -> bool:
     """Every route whose only effect is to *record* a human review decision.
 
     Grouped so ``handle_post`` dispatches one review concern rather than growing
-    a branch per review artifact. The dedup pair review, source-policy pair
-    review, and registry repair review only read and write review artifacts.
-    The migration-link action is the exception: it reads and persists registry
-    state itself, so it keeps its own ``load_state`` call.
+    a branch per review artifact. The dedup pair review and source-policy pair
+    review only read and write review artifacts. The migration-link action is
+    the exception: it reads and persists registry state itself, so it keeps its
+    own ``load_state`` call.
     """
-    return _handle_source_policy_post(
-        handler, api=api, path=path, data=data
-    ) or _handle_registry_repair_post(handler, api=api, path=path, data=data)
+    return _handle_source_policy_post(handler, api=api, path=path, data=data)
 
 
 def _start_storage_rebuild_backup_delete_result(

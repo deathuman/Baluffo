@@ -23,15 +23,6 @@ def make_jobs_static_test_provisional_card_fallback_41(p0: Any) -> dict[Any, Any
     }
 
 
-def make_jobs_static_test_registry_repair_review_62(p0: Any) -> dict[Any, Any]:
-    return {
-        "id": p0,
-        "registryState": "active",
-        "listing_url": "https://gone.example/careers",
-        "pages": ["https://gone.example/careers"],
-    }
-
-
 def make_jobs_static_test_rendered_cards_extraction_213() -> set[Any]:
     return {"https://www.tetherstudios.com/job/tech", "https://www.tetherstudios.com/job/art"}
 

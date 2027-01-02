@@ -16,7 +16,6 @@ class MinimalAdminPostRouteApi:
         self.APPROVAL_STATE_PATH = root / "approval.json"
         self.DEDUP_REVIEW_STATE_PATH = root / "dedup-review-state.json"
         self.JOBS_FETCH_REPORT_PATH = root / "jobs-fetch-report.json"
-        self.REGISTRY_REPAIR_REVIEW_PATH = root / "registry-repair-review.json"
         self.SOURCE_POLICY_REVIEW_STATE_PATH = root / "source-policy-review-state.json"
         self.state = {
             "active": [{"id": "active-1", "url": "https://active.test/jobs"}],
@@ -476,11 +475,24 @@ def test_review_posts_do_not_load_registry_state(tmp_path: Path) -> None:
     for path in (
         "/source-policy/review-action",
         "/dedup/review-action",
-        "/registry/repair-review-action",
     ):
         response = _post(api, path, {})
         assert response.sent[-1]["status"] == 400
         assert api.load_state_calls == 0, path
+
+    # The removed repair-review route is unclaimed, so the server answers 404.
+    removed_handler = FakeHandler()
+    assert (
+        handle_post(
+            removed_handler,
+            api=cast(_AdminPostRouteApi, api),
+            path="/registry/repair-review-action",
+            payload={},
+        )
+        is False
+    )
+    assert removed_handler.sent == []
+    assert api.load_state_calls == 0
 
     migration = _post(
         api,

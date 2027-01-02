@@ -64,7 +64,6 @@ RUNTIME_STATE_FILES: tuple[str, ...] = (
     "jobs-fetch-report-summary.json",
     "jobs-fetch-tasks.json",
     "jobs-pipeline-schedule-config.json",
-    "registry-repair-review.json",
     "runtime/pipeline-status.json",
     "source-approval-state.json",
     "source-discovery-candidates.json",

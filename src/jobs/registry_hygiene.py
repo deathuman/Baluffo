@@ -15,10 +15,6 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
-from src.jobs.common.contracts_registry_repair_review import (
-    registry_finding_fingerprint,
-    registry_repair_review_status,
-)
 from src.jobs.common.datetime_utils import parse_datetime
 from src.jobs.dedup_identity import _url_host as _host
 from src.jobs.page_gating import looks_like_asset_url
@@ -261,11 +257,6 @@ def _sample(values: list[str]) -> list[str]:
     return values[:REGISTRY_HYGIENE_SAMPLE_LIMIT]
 
 
-# One row can carry several independent findings. Each gets its own review, and
-# the most severe wins the row's summary state so a row is never reported as
-# "acknowledged" while a dead-domain repair candidate sits unreviewed on it.
-_REVIEW_PRIORITY = ("stale", "new", "repair_approved", "snoozed", "acknowledged")
-
 # The listed sources are capped, so they are ordered by severity first and id
 # second. Sorting by id alone meant a count could be reported for a finding whose
 # only row fell outside the sample: a live registry with exactly one
@@ -286,70 +277,6 @@ def _severity_rank(flags: set[str] | list[str]) -> int:
         if flag in flags:
             return rank
     return len(_FLAG_SEVERITY)
-
-
-def _review_state_for_entry(entry: dict[str, Any], repair_review: Any) -> dict[str, str]:
-    """Resolve the strongest recorded review decision for one flagged row.
-
-    Reads the review artifact only. A recorded decision whose evidence
-    fingerprint no longer matches is surfaced as ``stale`` with a reason rather
-    than silently honored, so changed evidence visibly returns to the operator's
-    queue instead of inheriting an old approval.
-    """
-    best: dict[str, str] = {
-        "reviewState": "new",
-        "reviewDecisionAt": "",
-        "reviewDecidedBy": "",
-        "approvedAction": "",
-        "reviewStaleReason": "",
-    }
-    best_rank = len(_REVIEW_PRIORITY)
-    for finding_kind in entry["flags"]:
-        urls = _review_urls_for_flag(finding_kind, entry)
-        fingerprint = registry_finding_fingerprint(
-            source_id=entry["sourceId"],
-            finding_kind=finding_kind,
-            registry_state=entry["registryState"],
-            unreachable_evidence=entry["unreachableEvidence"],
-            affected_urls=urls,
-        )
-        recorded = registry_repair_review_status(
-            repair_review,
-            source_id=entry["sourceId"],
-            finding_kind=finding_kind,
-            evidence_fingerprint=fingerprint,
-        )
-        state = "stale" if recorded["isStale"] else recorded["decision"]
-        if state == "new":
-            continue
-        rank = _REVIEW_PRIORITY.index(state)
-        if rank < best_rank:
-            best_rank = rank
-            best = {
-                "reviewState": state,
-                "reviewDecisionAt": recorded["decisionAt"],
-                "reviewDecidedBy": recorded["decidedBy"],
-                "approvedAction": recorded["approvedAction"],
-                "reviewStaleReason": (
-                    "recorded decision no longer matches the observed evidence"
-                    if state == "stale"
-                    else ""
-                ),
-            }
-    return best
-
-
-def _review_urls_for_flag(finding_kind: str, entry: dict[str, Any]) -> list[str]:
-    if finding_kind in {"unreachable_page", "repair_candidate"}:
-        return list(entry["sampleUnreachablePages"])
-    if finding_kind == "host_drift_candidate":
-        return list(entry["sampleHostDriftUrls"])
-    if finding_kind == "duplicate_candidate":
-        return list(entry["sampleDuplicateUrls"])
-    if finding_kind == "asset_pages":
-        return list(entry["sampleAssetPages"])
-    # definitionless_row carries no URL: the absence of one *is* the finding.
-    return []
 
 
 def _new_entry(source_id: str, registry_state: str) -> dict[str, Any]:
@@ -506,12 +433,9 @@ def _apply_duplicate_groups(
     return counts
 
 
-def _order_entries(
-    findings: dict[str, dict[str, Any]], repair_review: Any
-) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """Project flagged entries into report order, annotated with review state."""
+def _order_entries(findings: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Project flagged entries into report order."""
     ordered: list[dict[str, Any]] = []
-    review_counts = {"reviewedFindingCount": 0, "staleReviewCount": 0}
     for source_id in sorted(
         findings, key=lambda key: (_severity_rank(findings[key]["flags"]), key)
     ):
@@ -519,14 +443,8 @@ def _order_entries(
         flags = [flag for flag in REGISTRY_HYGIENE_FLAGS if flag in entry["flags"]]
         if not flags:
             continue
-        review = _review_state_for_entry(entry, repair_review)
-        review_state = review["reviewState"]
-        if review_state == "stale":
-            review_counts["staleReviewCount"] += 1
-        elif review_state != "new":
-            review_counts["reviewedFindingCount"] += 1
-        ordered.append({**entry, "flags": flags, **review})
-    return ordered, review_counts
+        ordered.append({**entry, "flags": flags})
+    return ordered
 
 
 def _load_known_collisions(known_collision_urls: Any) -> set[str]:
@@ -542,7 +460,6 @@ def registry_hygiene_audit(
     source_state_rows: Any = None,
     known_collision_urls: Any = None,
     observed_at: Any = None,
-    repair_review: Any = None,
 ) -> dict[str, Any]:
     """Return a bounded advisory hygiene report for registry rows.
 
@@ -550,13 +467,6 @@ def registry_hygiene_audit(
     capped. All findings are candidates for review; this function performs no
     registry mutation and treats host drift as advisory because provider and
     redirect relationships can legitimately cross hosts.
-
-    ``repair_review`` is the human-approval artifact
-    (``contracts_registry_repair_review``). It is read, never written: a
-    recorded decision annotates a finding so an already-adjudicated row stops
-    re-reporting as fresh work, and a decision whose evidence has since changed
-    is reported as ``stale`` rather than honored. This function applies nothing
-    and mutates nothing.
 
     ``known_collision_urls`` is the reviewed-collision allowlist from
     ``source-registry-known-url-collisions.json``. When supplied, duplicate
@@ -573,7 +483,7 @@ def registry_hygiene_audit(
     reference = parse_datetime(observed_at) or datetime.now(UTC)
     findings, duplicate_groups = _collect_findings(_rows(rows), source_state_rows, reference)
     duplicate_counts = _apply_duplicate_groups(duplicate_groups, findings, known)
-    ordered, review_counts = _order_entries(findings, repair_review)
+    ordered = _order_entries(findings)
     flagged = [entry for entry in ordered if entry["flags"]]
     return {
         "sourceCount": len(flagged),
@@ -585,7 +495,6 @@ def registry_hygiene_audit(
         "repairCandidateMinFailures": REGISTRY_REACHABILITY_MIN_FAILURES,
         "repairCandidateMinOutageDays": REGISTRY_REACHABILITY_MIN_OUTAGE_DAYS,
         "repairCandidateMaxObservationAgeDays": REGISTRY_REACHABILITY_MAX_OBSERVATION_AGE_DAYS,
-        **review_counts,
         "hostDriftCount": sum("host_drift_candidate" in item["flags"] for item in flagged),
         "sources": ordered[:REGISTRY_HYGIENE_SOURCE_LIMIT],
     }
