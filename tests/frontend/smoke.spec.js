@@ -716,6 +716,7 @@ test("jobs smoke: filters + refresh + pagination + save/unsave + guest warning",
   await expect(saveBtn).not.toHaveClass(/saved/);
 
   await page.click("#auth-sign-out-btn");
+  await expect(page.locator("#auth-sign-in-btn")).toBeVisible();
   await saveBtn.click();
   await expect(page.locator(".toast").last()).toContainText("Sign in to save jobs");
   await cancelSignIn(page);
