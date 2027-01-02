@@ -5,7 +5,7 @@
 > - **Canonical for:** documentation discovery, ownership, freshness checks, and maintenance workflow
 > - **Not canonical for:** subsystem behavior, data contracts, release notes, or runtime behavior outside this guide's process scope
 > - **Then inspect:** [`INDEX.md`](INDEX.md), then the smallest authoritative doc set for the task
-> - **Last updated:** 2026-12-07 (defined `Last updated` as replace-only and capped the index marker at 300 characters)
+> - **Last updated:** 2027-01-02 (updated the stale-plan example for the consolidated open work plan)
 
 ## Core Rules
 
@@ -191,8 +191,8 @@ The three questions a plan raises are classification, staleness, and value.
 - **Classification** — answered by the `Class` line. A gate cannot infer it, but it can force the
   author to state it, which is the part that matters.
 - **Staleness** — the mechanical version was measured and **fails**: a plan cites a path, that path
-  changed since `Last updated`, flag the plan. Against the five remaining plans it fires on exactly
-  one, and it is wrong — `optional-playwright-browser-download` cites `scripts/build_portable_exe.py`,
+  changed since `Last updated`, flag the plan. Against the remaining plans it fires on exactly
+  one, and it is wrong — `open-work` cites `scripts/build_portable_exe.py`,
   which changed once, by a commit consolidating SHA-256 helpers. Path overlap cannot express
   "relevant", so it misfires on first contact.
 - **Value** — a human judgment. No gate should attempt it. The block's only job is to make the

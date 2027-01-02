@@ -92,8 +92,8 @@ PLAN_TERMINAL_SUBJECT = re.compile(
 )
 
 # A terminal status means "this plan's work is finished; delete it". Deferral is
-# NOT terminal. optional-playwright-browser-download reads "Parked -- deferred until
-# the next desktop portable release" and must stay, because that trigger is real
+# NOT terminal. A deferred plan that reads "Parked -- deferred until
+# the next desktop portable release" must stay, because that trigger is real
 # and checkable. task-abort-control reads "Implemented baseline, refinement-ready"
 # and must stay too, because its acceptance criteria are the next step. Flagging
 # either would be a false positive in the enforcing phase, and a guardrail that
